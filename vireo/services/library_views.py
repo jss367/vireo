@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from library_view import AXES, EXTRA_AXES, LibraryView, digest, positive
+from repositories.collections import SnapshotMembers
 from services.library_sections import extra_rules, section_nodes
 from services.navigation import date_navigation, place_navigation
 from services.species_navigation import species_navigation
@@ -87,7 +88,7 @@ class ResolvedView:
             self.name = owner["name"]
         self.rules = inject_active_visual_model([*self.view.rules(skip), *extra_rules(db, self.view, skip)])
         if self.saved and self.saved["snapshot"]:
-            self.rules.append({"field": "photo_ids", "value": db.library.snapshot_ids(self.saved["id"])})
+            self.rules.append(SnapshotMembers(self.saved["id"]))
         self.folder = self.view.folder(skip)
         self.rel = db.library.relation(self.ws, self.rules, self.folder)
         self.model = get_active_model()

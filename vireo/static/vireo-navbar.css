@@ -1739,6 +1739,11 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .delete-progress-stage.partial .inat-progress-fill { background: var(--danger); }
 
 /* ---------- Workspace switcher ---------- */
+#navLibrary, html[data-library-mode] #wsDropdown { display:none; }
+html[data-library-mode] #navLibrary { display:inline-flex; }
+/* Keep classic tabs under the pointer while the active name loads. */
+#wsCurrentBtn { width:clamp(9em, 10vw, 180px); }
+#wsCurrentName { flex:1; overflow:hidden; text-overflow:ellipsis; text-align:left; }
 .ws-dropdown { position: relative; }
 .ws-current {
   background: none; border: 1px solid var(--border-primary);

@@ -1484,6 +1484,12 @@
   ],
   [
    "table",
+   "library_transition",
+   "library_transition",
+   "CREATE TABLE library_transition (\n        workspace_id INTEGER PRIMARY KEY,\n        outcome TEXT NOT NULL DEFAULT 'pending',\n        definition TEXT,\n        view_id INTEGER\n    )"
+  ],
+  [
+   "table",
    "location_picks",
    "location_picks",
    "CREATE TABLE location_picks (\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        displaced_prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        cell TEXT NOT NULL,\n        taxon_group TEXT NOT NULL,\n        min_score REAL NOT NULL,\n        decided_at TEXT NOT NULL,\n        PRIMARY KEY (workspace_id, detection_id)\n    ) WITHOUT ROWID"

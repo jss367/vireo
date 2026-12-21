@@ -197,6 +197,22 @@ def test_workspace_dropdown_does_not_wait_for_active_workspace(live_server, page
         route.abort()
 
 
+def test_classic_tabs_stay_in_place_when_workspace_name_arrives(live_server, page):
+    # A moving strip can put the tab's close button under the pointer.
+    pending = []
+    page.route("**/api/workspaces/active?include_folders=0", lambda route: pending.append(route))
+    page.goto(live_server["url"] + "/browse")
+    browse = page.get_by_test_id("nav-browse")
+    expect(browse).to_be_visible()
+    expect(page.locator("#wsCurrentName")).to_have_text("Workspace")
+    before = browse.bounding_box()
+    assert pending
+    for route in pending:
+        route.continue_()
+    expect(page.locator("#wsCurrentName")).to_have_text("Default")
+    assert browse.bounding_box()["x"] == before["x"]
+
+
 def test_workspace_name_and_switch_skip_slow_folder_counts(live_server, page):
     """Slow full-workspace requests cannot leave navigation saying Default."""
     url = live_server["url"]
@@ -660,7 +676,9 @@ def test_tab_scroll_position_is_scoped_to_workspace(live_server, page):
         assert strip.evaluate("el => el.scrollLeft") == start
         strip.evaluate("(el, offset) => { el.scrollLeft = offset; }", end)
         page.click("[data-testid='workspace-dropdown']")
-        with page.expect_navigation():
+        # Browse can replace its URL while the switch request is pending.
+        # Wait for the new document before reading the restored strip position.
+        with page.expect_event("load"):
             page.locator(".ws-menu-item", has_text=target).click()
     expect(strip.locator(".nav-tab.active")).to_be_visible()
     assert strip.evaluate("el => el.scrollLeft") == 60

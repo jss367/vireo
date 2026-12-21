@@ -270,6 +270,20 @@ workspace for speed. Keep saved views as reusable rules. Changes to which
 photos a workspace can access, or which settings and review history apply,
 require separate decisions.
 
+The [workspace transition](library-views.md#where-previous-workspaces-went)
+records the existing workspace IDs at upgrade time. Once the first grid is
+ready, the client processes one set per transaction. The same transaction
+checks membership, creates any saved view and records the result. A restart
+or a second window can resume from the first pending set. A fresh catalog
+starts with no pending sets.
+
+For a proposed date or place rule, compare the original count, proposed
+count and intersection in the same database snapshot. Keep unknown or
+mixed memberships linked. Copy individual selections directly into the
+snapshot membership table. When opening a snapshot, intersect that table
+with current visibility and filters in SQL so the application never needs
+a Python list of every member to render a page.
+
 The weekly run uses [the library view benchmark](../scripts/benchmark_library_views.py)
 to compare Dates with a workspace containing the same year's photos. It
 also measures the newest page, a trip, and both trip and library Highlights.

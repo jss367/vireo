@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
 from library_view import LibraryView, positive
-from services import library_actions
+from services import library_actions, library_transition
 from services.library_views import ResolvedView, edit_saved
 from services.navigation import read_navigation
 from web.media_originals import OriginalRoutes
@@ -45,7 +45,13 @@ def create_library_blueprint(
             active=db.require_workspace_id(),
             workspaces=[{"id": r["id"], "name": r["name"]} for r in db.workspaces.list_all()],
             saved=db.library.list_saved(),
+            previous=library_transition.previous_views(db),
         )
+
+    @bp.post("/api/library/transition")
+    def bring_across() -> ResponseReturnValue:
+        more = library_transition.advance(get_db(), _body().get("catalog"))
+        return jsonify(more=more)
 
     @bp.post("/api/library/views")
     def save_view() -> ResponseReturnValue:

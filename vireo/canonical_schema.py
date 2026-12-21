@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 74
+SCHEMA_VERSION = 75
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -218,6 +218,16 @@ def create_detection_evidence_reviews(conn):
         revision INTEGER NOT NULL DEFAULT 1,
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         PRIMARY KEY (detection_id, workspace_id)
+    )""")
+
+
+def create_library_transition(conn):
+    """One checkpoint per pre-upgrade workspace. The source remains intact."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_transition (
+        workspace_id INTEGER PRIMARY KEY,
+        outcome TEXT NOT NULL DEFAULT 'pending',
+        definition TEXT,
+        view_id INTEGER
     )""")
 
 
@@ -2120,6 +2130,7 @@ class CanonicalSchema:
 
         create_photo_visibility_schema(self.conn)
         create_library_views(self.conn)
+        create_library_transition(self.conn)
         # After the tables its triggers watch, and before the stored ranking,
         # which watches it.
         create_location_picks(self.conn)

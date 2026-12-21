@@ -100,7 +100,7 @@ export async function finishSetup() {
   try {
     await safeFetch('/api/setup/complete', { method: 'POST' });
   } catch(e) {}
-  window.location.href = '/browse';
+  window.location.href = '/library';
 }
 
 /** @param {string} message */

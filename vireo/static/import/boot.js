@@ -58,6 +58,9 @@ const IMPORT_HANDLERS = {
 };
 
 function bindImportMarkup() {
+  if (document.documentElement.dataset.libraryMode) {
+    document.getElementById('importOwnership')?.removeAttribute('open');
+  }
   document.querySelectorAll('[data-import-on]').forEach((node) => {
     const el = /** @type {HTMLElement} */ (node);
     (el.dataset.importOn || '').split(/\s+/).filter(Boolean).forEach((spec) => {

@@ -2405,15 +2405,17 @@ def _is_scalar(value):
     return value is None or isinstance(value, str | int | float | bool)
 
 
-def _names_photos_by_id(root):
-    """True when every match of a validated rule tree is in a ``photo_ids`` list.
+class SnapshotMembers(dict):
+    """Internal rule for a resolved snapshot. JSON filters cannot construct one."""
 
-    That holds when the root requires all of its rules and one of them is a
-    ``photo_ids`` rule: whatever the others say, the result is a subset of
-    those ids.
-    """
+    def __init__(self, view_id):
+        super().__init__(field="library_snapshot", value=view_id)
+
+
+def _names_photos_by_id(root):
+    """A required ID list or snapshot bounds the result to the named photos."""
     return root.get("mode", "all") == "all" and any(
-        child.get("field") == "photo_ids" for child in root["rules"]
+        child.get("field") == "photo_ids" or isinstance(child, SnapshotMembers) for child in root["rules"]
     )
 
 
@@ -2727,6 +2729,9 @@ class _RuleQueryBuilder:
         return self.build_leaf(node)
 
     def build_leaf(self, rule):
+        if isinstance(rule, SnapshotMembers):
+            # Intersect with current visibility and the other filters as usual.
+            return "p.id IN (SELECT photo_id FROM library_snapshot_members WHERE view_id=?)", [rule["value"]]
         field = rule["field"]
         op = rule.get("op", "")
         value = rule.get("value")

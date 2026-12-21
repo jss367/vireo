@@ -320,6 +320,64 @@ class LibraryRepository:
             rel.params,
         ).fetchall()
 
+    def transitions(self, *, pending=False):
+        # One item to work on, plus one to indicate whether there is more.
+        where = "WHERE t.outcome='pending'" if pending else ""
+        limit = "LIMIT 2" if pending else ""
+        return [
+            dict(row)
+            for row in self.conn.execute(f"""
+                SELECT w.id, w.name, w.pinned_at, t.outcome, t.definition, t.view_id
+                FROM library_transition t JOIN workspaces w ON w.id=t.workspace_id
+                {where} ORDER BY w.pinned_at IS NULL, w.name COLLATE NOCASE, w.id {limit}
+            """)
+        ]
+
+    def record_transition(self, workspace, outcome, definition, view_id):
+        changed = self.conn.execute(
+            """UPDATE library_transition SET outcome=?, definition=?, view_id=?
+               WHERE workspace_id=? AND outcome='pending'""",
+            (outcome, definition, view_id, workspace),
+        )
+        if changed.rowcount != 1:
+            raise ValueError("This catalog has already brought that selection across. Refresh the library.")
+
+    def membership_kind(self, workspace):
+        # A grant to a specific frame is evidence of a curated selection,
+        # even if its current membership happens to equal a date range.
+        if self.conn.execute("SELECT 1 FROM workspace_photos WHERE workspace_id=? LIMIT 1", (workspace,)).fetchone():
+            return "mixed" if self.conn.execute(
+                "SELECT 1 FROM workspace_folders WHERE workspace_id=? LIMIT 1", (workspace,)
+            ).fetchone() else "manual"
+        if self.conn.execute(
+            """SELECT 1 FROM workspace_folders wf JOIN photos p ON p.folder_id=wf.folder_id
+               WHERE wf.workspace_id=? LIMIT 1""", (workspace,)
+        ).fetchone():
+            return "folders"
+        return "empty"
+
+    def individual_grants(self, workspace):
+        return Relation("SELECT photo_id AS id FROM workspace_photos WHERE workspace_id=?", [workspace])
+
+    def places(self):
+        return self.conn.execute(
+            """SELECT id, name, place_id FROM keywords WHERE type='location' AND name IS NOT NULL"""
+        )
+
+    def same_members(self, workspace, candidate):
+        # Both directions matter, including offline photos. This path is
+        # only for folder-based selections with no individual grants.
+        row = self.conn.execute(
+            f"""
+            WITH linked AS (SELECT folder_id FROM workspace_folders WHERE workspace_id=?)
+            SELECT count(*) AS proposed,
+                   count(*) FILTER (WHERE p.folder_id IN (SELECT folder_id FROM linked)) AS shared,
+                   (SELECT count(*) FROM photos WHERE folder_id IN (SELECT folder_id FROM linked)) AS original
+            FROM ({candidate.sql}) s JOIN photos p ON p.id=s.id""",
+            [workspace, *candidate.params],
+        ).fetchone()
+        return row["proposed"] == row["shared"] == row["original"]
+
     def catalog(self):
         return self.conn.execute("SELECT value FROM db_meta WHERE key = 'library_id'").fetchone()[0]
 
@@ -340,12 +398,12 @@ class LibraryRepository:
         """)
         ]
 
-    def create(self, name, definition, now, snapshot=None):
+    def create(self, name, definition, now, snapshot=None, *, group=None, pin=None):
         result = self.conn.execute(
             """
-            INSERT INTO library_views(name, definition, created, updated, snapshot)
-            VALUES (?, ?, ?, ?, ?)""",
-            (name, definition, now, now, int(snapshot is not None)),
+            INSERT INTO library_views(name, definition, created, updated, snapshot, group_name, pin_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (name, definition, now, now, int(snapshot is not None), group, pin),
         )
         view_id = result.lastrowid
         if snapshot is not None:
@@ -376,14 +434,6 @@ class LibraryRepository:
         if cur.rowcount != 1:
             raise ValueError("This view changed. Refresh before editing.")
         return self.saved(row["id"])
-
-    def snapshot_ids(self, view_id):
-        return [
-            r[0]
-            for r in self.conn.execute(
-                "SELECT photo_id FROM library_snapshot_members WHERE view_id = ?", (view_id,)
-            )
-        ]
 
     def next_pin(self):
         return self.conn.execute("SELECT coalesce(max(pin_order), 0) + 1 FROM library_views").fetchone()[0]

@@ -144,7 +144,7 @@ def test_models_status_label_model_with_labels_ready(app_and_db, monkeypatch, tm
 def test_models_status_empty_label_file_not_ready(app_and_db, monkeypatch, tmp_path):
     """An active-but-empty label file must NOT report ready: classify loads
     and merges the files and treats an empty merged list as no labels, so
-    reporting ready here would redirect to /browse and then fail at classify."""
+    reporting ready here would redirect to /library and then fail at classify."""
     import models
     monkeypatch.setattr(models, "get_active_model", lambda: {
         "id": "bioclip-vit-b-16", "name": "BioCLIP", "downloaded": True,
@@ -207,8 +207,8 @@ def test_index_redirects_to_welcome_when_no_model(app_and_db, monkeypatch):
     assert "/welcome" in resp.headers["Location"]
 
 
-def test_index_redirects_to_browse_when_model_ready(app_and_db, monkeypatch, tmp_path):
-    """GET / redirects to /browse when classification is usable (label-free
+def test_index_redirects_to_library_when_model_ready(app_and_db, monkeypatch, tmp_path):
+    """GET / redirects to /library when classification is usable (label-free
     Tree-of-Life model, so no species list needed). The classification-
     readiness gate now checks the ToL artifacts are on disk under
     `weights_path`, so the mocked model must ship a real weights dir."""
@@ -227,13 +227,13 @@ def test_index_redirects_to_browse_when_model_ready(app_and_db, monkeypatch, tmp
     client = app.test_client()
     resp = client.get("/")
     assert resp.status_code == 302
-    assert "/browse" in resp.headers["Location"]
+    assert "/library" in resp.headers["Location"]
 
 
 def test_index_resumes_welcome_when_model_downloaded_but_no_labels(app_and_db, monkeypatch):
     """A user who downloaded the model but bailed before the labels step
     (setup_complete still false) must be sent back to /welcome to finish —
-    not stranded in /browse with a pipeline that can't classify."""
+    not stranded in /library with a pipeline that can't classify."""
     import labels
     import models
     monkeypatch.setattr(models, "get_active_model", lambda: {
@@ -260,7 +260,7 @@ def test_welcome_page_renders(app_and_db):
 
 
 def test_welcome_page_redirects_when_setup_done(app_and_db, monkeypatch, tmp_path):
-    """GET /welcome without ?force redirects to /browse if classification is
+    """GET /welcome without ?force redirects to /library if classification is
     usable (label-free Tree-of-Life model). The classification-readiness
     gate now checks the ToL artifacts are on disk under `weights_path`, so
     the mocked model must ship a real weights dir."""
@@ -279,7 +279,7 @@ def test_welcome_page_redirects_when_setup_done(app_and_db, monkeypatch, tmp_pat
     client = app.test_client()
     resp = client.get("/welcome")
     assert resp.status_code == 302
-    assert "/browse" in resp.headers["Location"]
+    assert "/library" in resp.headers["Location"]
 
 
 def test_welcome_page_force_bypasses_redirect(app_and_db, monkeypatch):
@@ -369,7 +369,7 @@ def test_welcome_page_contains_download_button(app_and_db, monkeypatch):
 
 
 def test_welcome_page_contains_skip_link(app_and_db, monkeypatch):
-    """Welcome page contains skip link to /browse."""
+    """Welcome page contains skip link to /library."""
     import models
     monkeypatch.setattr(models, "get_active_model", lambda: None)
 
@@ -379,7 +379,7 @@ def test_welcome_page_contains_skip_link(app_and_db, monkeypatch):
     assert resp.status_code == 200
     assert b"Browse without AI" in resp.data.split(b'id="errorContainer"')[0]
     # Skipping finishes setup and lands on Browse (static/welcome/).
-    assert "window.location.href = '/browse'" in page_with_scripts(client, "/welcome")
+    assert "window.location.href = '/library'" in page_with_scripts(client, "/welcome")
 
 
 def test_setup_complete_flag_default(tmp_path, monkeypatch):
@@ -390,7 +390,7 @@ def test_setup_complete_flag_default(tmp_path, monkeypatch):
 
 
 def test_index_respects_setup_complete_flag(app_and_db, monkeypatch):
-    """GET / goes to /browse when setup_complete is True, even without model."""
+    """GET / goes to /library when setup_complete is True, even without model."""
     import config as cfg
     import models
 
@@ -401,7 +401,7 @@ def test_index_respects_setup_complete_flag(app_and_db, monkeypatch):
     client = app.test_client()
     resp = client.get("/")
     assert resp.status_code == 302
-    assert "/browse" in resp.headers["Location"]
+    assert "/library" in resp.headers["Location"]
 
 
 def test_welcome_sets_setup_complete_on_skip(app_and_db, monkeypatch):
