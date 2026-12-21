@@ -60,11 +60,13 @@ def inventory(root):
         path = os.path.join(path, part)
         if excluded(part) or not stat.S_ISDIR(os.lstat(path).st_mode) or staging(path):
             raise OSError('unavailable folder')
-    pending = [root]
+    # Build the prefix once per directory. Calling relpath on every file
+    # can consume the entire timeout on a large library.
+    pending = [(root, '')]
     folders = 0
     files = []
     while pending:
-        path = pending.pop()
+        path, prefix = pending.pop()
         folders += 1
         with os.scandir(path) as entries:
             for e in entries:
@@ -72,9 +74,9 @@ def inventory(root):
                     files.append(e.name)
                 elif e.is_dir(follow_symlinks=False):
                     if e.path not in q["exclude"] and not excluded(e.name) and not staging(e.path):
-                        pending.append(e.path)
+                        pending.append((e.path, prefix + e.name + '/'))
                 elif e.is_file(follow_symlinks=False):
-                    files.append(os.path.relpath(e.path, root))
+                    files.append(prefix + e.name)
     return [folders, files]
 
 for root in q['roots']:
@@ -134,8 +136,10 @@ def _read(target, roots, recursive, exclude):
     request = dict(roots=list(roots.values()), recursive=recursive, exclude=exclude,
                    bundles=sorted(_EXCLUDED_DIR_NAMES), suffixes=_EXCLUDED_DIR_SUFFIXES,
                    prefix=IMPORT_STAGE_PREFIX, marker=IMPORT_STAGE_MARKER, magic=IMPORT_STAGE_MAGIC)
+    # ConnectTimeout bounds SSH setup. A recursive batch must also walk and
+    # return the entire tree, which can take tens of seconds on a busy NAS.
     reply = subprocess.run(argv, input=json.dumps(request).encode(), capture_output=True,
-                           timeout=15, **no_window_kwargs())
+                           timeout=60 if recursive else 15, **no_window_kwargs())
     if reply.returncode:
         raise OSError(reply.stderr.decode(errors="replace").strip()[-300:] or "SSH failed")
     return _parse(reply.stdout, roots, recursive)
@@ -148,7 +152,7 @@ _retry_at = {}
 BACKOFF_SECONDS = 300
 
 
-def _batch(target, roots, recursive, manual, exclude):
+def _batch(target, roots, recursive, manual, exclude, timed_out):
     key = tuple(target[k] for k in ("host", "port", "user", "ssh_key", "remote_path"))
     with _lock:
         if not manual and _retry_at.get(key, 0) > time.monotonic():
@@ -156,7 +160,13 @@ def _batch(target, roots, recursive, manual, exclude):
     try:
         answer = _read(target, roots, recursive, exclude)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        log.warning("Could not check %s over SSH: %s", target["name"], exc)
+        if isinstance(exc, subprocess.TimeoutExpired):
+            # TimeoutExpired includes the entire remote program in its message.
+            log.warning("SSH inventory of %s timed out after %s seconds", target["name"], exc.timeout)
+            if timed_out is not None:
+                timed_out.extend(roots)
+        else:
+            log.warning("Could not check %s over SSH: %s", target["name"], exc)
         with _lock:
             _retry_at[key] = time.monotonic() + BACKOFF_SECONDS
         return dict.fromkeys(roots)
@@ -190,8 +200,12 @@ class Inventory:
     def covers(self, path):
         return next(self._matches(path), None) is not None
 
-    def read(self, paths, *, recursive, manual, checkpoint, exclusions=None):
-        """Return only mapped folders. A None entry means coverage is unknown."""
+    def read(self, paths, *, recursive, manual, checkpoint, exclusions=None, timed_out=None):
+        """Return only mapped folders. A None entry means coverage is unknown.
+
+        If supplied, timed_out collects paths whose batch hit its deadline
+        during this check, excluding paths skipped by connection backoff.
+        """
         batches = {}
         results = {}
         for path in paths:
@@ -206,6 +220,6 @@ class Inventory:
             checkpoint()
             exclude = [posixpath.join(remote, *os.path.relpath(child, path).split(os.sep))
                        for path, remote in batch.items() for child in (exclusions or {}).get(path, [])]
-            results.update(_batch(self.targets[index], batch, recursive, manual, exclude))
+            results.update(_batch(self.targets[index], batch, recursive, manual, exclude, timed_out))
             checkpoint()
         return results

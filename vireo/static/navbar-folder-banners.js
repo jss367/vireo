@@ -541,9 +541,8 @@ function _renderNewImagesBanner(data) {
   // would keep "20 === 20" active through the round-trip dismiss-20 ->
   // scan-to-0 -> import-20-again, leaving the banner hidden when it
   // should show.
-  // Roots the walk could not check because their volume is offline. The
-  // count above covers only the reachable roots, so the banner must say
-  // so rather than present a partial number as the whole truth.
+  // The count covers only the roots we could check. A NAS inventory can
+  // time out even while the share is mounted and readable.
   /** @type {string[]} */ const unreachable = Array.isArray(data.unreachable_roots) ? data.unreachable_roots : [];
   // Folders whose originals are staged as a local copy (Work Locally). The
   // walk leaves them out -- the catalog knows those photos by their local
@@ -551,6 +550,7 @@ function _renderNewImagesBanner(data) {
   // discarded -- so the count does not cover them and the banner says so.
   /** @type {string[]} */ const localCopies = Array.isArray(data.local_copy_excluded) ? data.local_copy_excluded : [];
   const sshUnchecked = data.ssh_unchecked && data.ssh_unchecked.length;
+  const timeoutNotice = data.ssh_timed_out?.length ? ' A NAS check timed out.' : '';
   const uncheckedRoots = [
     ...unreachable.map(path => 'offline:' + path),
     ...localCopies.map(path => 'local:' + path),
@@ -575,7 +575,7 @@ function _renderNewImagesBanner(data) {
     const s = data.new_count === 1 ? '' : 's';
     let text = `${data.new_count} new image${s} detected in your registered folders.`;
     if (unreachable.length) {
-      text += sshUnchecked ? ` ${_offlineRootsPhrase(unreachable)} unchecked.`
+      text += sshUnchecked ? ` ${_offlineRootsPhrase(unreachable)} unchecked.${timeoutNotice}`
         : ` ${_offlineRootsPhrase(unreachable)} offline and not checked.`;
     }
     if (data.ssh_new_count) text += ' Importing the NAS photos requires a mounted share.';
@@ -587,12 +587,8 @@ function _renderNewImagesBanner(data) {
     banner.dataset.count = String(data.new_count);
     banner.style.display = 'flex';
   } else if (data.new_count === 0 && uncheckedRoots.length && wsId !== '' && !_isNewImagesDismissed(wsId, 0, uncheckedRoots)) {
-    // Nothing importable was found, but that is not a real zero: at least
-    // one registered folder is on a volume that is offline right now.
-    // Say that instead of silently hiding, and offer nothing to import.
-    // (Gated on a zero count: a dismissed *positive* banner with offline
-    // roots must stay dismissed, not fall through to this notice.)
-    msg.textContent = (sshUnchecked ? `${_offlineRootsPhrase(unreachable)} unchecked. Check the NAS connection.`
+    // A dismissed positive count must not fall through to this notice.
+    msg.textContent = (sshUnchecked ? `${_offlineRootsPhrase(unreachable)} unchecked.${timeoutNotice || ' Check the NAS connection.'}`
       : unreachable.length ? `Couldn't check for new images: ${_offlineRootsPhrase(unreachable)} offline.`
       : 'No new images found in the checked folders.')
       + _localCopiesSentence(localCopies);

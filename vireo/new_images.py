@@ -275,6 +275,7 @@ class _NewImagesTally:
         self.ssh_new_count = 0
         self.ssh_folders = 0
         self.ssh_unchecked = []
+        self.ssh_timed_out = []
 
     def unreachable(self, root, mount_root, *, ssh=False):
         if ssh:
@@ -296,6 +297,7 @@ class _NewImagesTally:
             "ssh_new_count": self.ssh_new_count,
             "ssh_folders": self.ssh_folders,
             "ssh_unchecked": self.ssh_unchecked,
+            "ssh_timed_out": self.ssh_timed_out,
             "per_root": self.per_root,
             "sample": self.sample,
             "sample_complete": sample_limit is None or len(self.sample) >= self.total,
@@ -488,7 +490,8 @@ def _remote_roots(inventory, roots, staged_sources, resolutions, manual, checkpo
             exclusions[path] = list(nested.values())
             tally.local_copy_excluded.extend(nested.values())
     listings = inventory.read(paths, recursive=True, manual=manual,
-                              checkpoint=checkpoint, exclusions=exclusions)
+                              checkpoint=checkpoint, exclusions=exclusions,
+                              timed_out=tally.ssh_timed_out)
     return {**skipped, **listings}, exclusions
 
 

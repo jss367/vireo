@@ -748,7 +748,9 @@ def _new_images_walk(result: dict, config: dict) -> tuple[str, list[str], bool]:
     staged = result.get("local_copy_excluded") or []
     ssh_unchecked = bool(result.get("ssh_unchecked"))
     if ssh_unchecked:
-        details = _list_details(skipped, "Unchecked folders:")
+        timed_out = result.get("ssh_timed_out") or []
+        details = _list_details(timed_out, "NAS check timed out:")
+        details += _list_details([p for p in skipped if p not in timed_out], "Unchecked folders:")
     else:
         details = _list_details(skipped, "Offline, not checked:")
     details += _list_details(partial, "Could not read every entry in:")
