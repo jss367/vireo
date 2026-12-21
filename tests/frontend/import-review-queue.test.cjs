@@ -53,4 +53,11 @@ test('review history links to the frozen run and a queue page links the entire b
     ['/frame/12', '/focus/12', '/frame/17', '/focus/17']);
   assert.ok(detail.nodes.find(n => n.textContent === '12.jpg · completed context'));
   assert.ok(detail.nodes.find(n => n.textContent === '17.jpg'));
+  const quality = {alternatives: [{photo_id: 17, score: .86, difference: .5, basis: 'subject_and_eye',
+    eye: {focus_url: '/eye', native_window_px: 64}}], unranked_ids: [12], concerns: []};
+  const comparison = await render('import-review-queue.js', page, target + '&proposals=1', [{
+    ...queue, group, evidence: {frames, retryable_ids: []}, proposals: {quality, tracking: {links: 1, tracks: []}},
+  }]);
+  assert.ok(comparison.nodes.find(n => n.href === '/eye'));
+  assert.ok(comparison.nodes.find(n => n.tag === 'li' && n.textContent.includes('17.jpg')));
 });

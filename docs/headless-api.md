@@ -1242,3 +1242,28 @@ review. Existing labels are preserved. Evaluate frozen sets separately using
 `services.import_species.evaluate` with one independent reference set per
 photo, including empty sets for confirmed negatives. A species match alone
 cannot prove which individual animal was followed.
+
+### Compare possible keepers
+
+For a quality group, `proposals.quality` keeps the current leader in
+`control_id` and lists a separate experimental inspection order. Each row
+shows the focus basis, component values and difference from earlier choices
+in framing, aspect or silhouette. Only an original, detection-bound eye
+measurement with adequate resolution, confidence and contrast adds support.
+A head crop link pins that measurement. No penalty applies for a hidden eye.
+Unmatched, unmeasured, completed, rated, flagged and multi-animal frames stay
+visible. Check every frame for different actions, obstruction and unique
+records. Neither the inspection order nor a clipping warning changes a flag.
+Animal presence and absolute usable focus still need independent validation.
+
+Run `python vireo/keeper_replay.py groups.json` on a local array of objects
+with `encounter`, `frames` (review cards), and `preferred` (all preferred IDs,
+including an empty list for no picks). Supply an optional `behavior` per frame.
+Keep encounter IDs stable across related groups and derivatives. The report
+compares the saved order when present, detail alone, individual features,
+a weighted order with and without diversity and a linear preference model
+trained on other encounters. It counts frames inspected, preferences and
+distinct behaviors recovered within each group. Missing behavior labels
+cannot measure behavior coverage. No flags are issued, so false pick and
+reject rates are unavailable. Use the separate keeper evaluation tool for
+absolute usability. Replay on earlier agent decisions is for development only.

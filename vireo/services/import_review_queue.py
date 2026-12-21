@@ -192,6 +192,10 @@ def queue(
             from services.import_species import propose_species
             result["species"] = propose_species(evidence["frames"], result["tracking"])
             result["version"] = fingerprint([result["version"], result["species"]["version"]])
+        else:
+            from services.import_keepers import propose_keepers
+            result["quality"] = propose_keepers(evidence["frames"], evidence["comparison"])
+            result["version"] = fingerprint([result["version"], result["quality"]["version"]])
         data["proposals"] = result
     return {**data, "group": selected, "evidence": evidence}
 

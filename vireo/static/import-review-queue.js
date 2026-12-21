@@ -15,9 +15,11 @@
    *   comparison:{ranking_status:string, ranked_candidate_id:number|null, reason:string|null}|null}} Evidence
    * @typedef {{photo_id:number, all_subjects_supported:boolean, existing_assignment:boolean,
    *   subjects:{identity:{name:string}|null, reason:string, basis:string}[]}} SpeciesSet
+   * @typedef {{alternatives:{photo_id:number, basis:string, difference:number, score:number, eye:{focus_url:string,native_window_px:number}|null}[],
+   *   concerns:{photo_id:number, reason:string}[], unranked_ids:number[]}} Quality
    * @typedef {{workspace_id:number, run_key:string, task:string, revision:number, unavailable:number,
    *   show:string, grouping_error:string|null, grouping_jobs:{id:string}[], groups:Group[], next_cursor:string|null,
-   *   group?:Group, evidence?:Evidence, proposals?:{species?:{photos:SpeciesSet[],unresolved:number,conflicts:{reason:string}[]},tracking:{links:number,tracks:{members:{photo_id:number,detection_id:number}[]}[]}}, matching_groups:number,
+   *   group?:Group, evidence?:Evidence, proposals?:{quality?:Quality,species?:{photos:SpeciesSet[],unresolved:number,conflicts:{reason:string}[]},tracking:{links:number,tracks:{members:{photo_id:number,detection_id:number}[]}[]}}, matching_groups:number,
    *   counts:{groups:number, open_groups:number, pending:number, unchecked:number, sidecar_pending:number,
    *     missing_subjects:number, affected_frames:number, deferred_missing_subjects:number, deferred_affected_frames:number,
    *     by_status:{completed:number, deferred:number, changed:number, unstarted:number}},
@@ -162,6 +164,20 @@
       tracks.tracks.filter(t => t.members.length > 1).forEach(t => {
         add(parent, 'small', t.members.map(m => names.get(m.photo_id) + ' · region ' + m.detection_id).join(' → '));
       });
+      const quality = queue.proposals.quality;
+      if (quality) {
+        add(parent, 'h3', 'Alternative frames to inspect');
+        add(parent, 'p', 'Even the sharpest frame may be unusable. Check all frames for distinctive behavior. No picks or rejects are automatic.');
+        const order = add(parent, 'ol');
+        quality.alternatives.forEach(item => {
+          const row = add(order, 'li', names.get(item.photo_id) + ' · ' +
+            item.basis.replaceAll('_', ' ') + ' · score ' + item.score.toFixed(2) +
+            ' · difference from earlier frames ' + item.difference.toFixed(2));
+          if (item.eye) add(row, 'a', ' · Inspect eye at original scale (' + item.eye.native_window_px + ' px)').href = item.eye.focus_url;
+        });
+        for (const c of quality.concerns) add(parent, 'p', names.get(c.photo_id) + ' · ' + c.reason);
+        if (quality.unranked_ids.length) add(parent, 'p', quality.unranked_ids.length + ' frames excluded from ranking remain in the comparison.');
+      }
     } else if (group.grouped && !group.partial && !queue.grouping_jobs.length) {
       add(parent, 'a', 'Compare animals in original frames').href = url(queue, {group_key:group.key, proposals:'1'});
     }
