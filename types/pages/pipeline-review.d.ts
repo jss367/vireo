@@ -45,7 +45,7 @@ interface Window {
   safeFetch(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<unknown>;
   showToast(message: string, kind?: string): void;
   showRevealFeedback?(response: unknown): void;
-  isTauri?(): boolean;
+  isVireoDesktop?(): boolean;
   nativeMenuActivePhotoIds?(): number[];
   openContextMenu?(event: MouseEvent, items: ReviewMenuItem[]): void;
   openLightbox(photoId: number, filename: string, photos?: ReviewPhoto[], options?: ReviewLightboxOptions): void;

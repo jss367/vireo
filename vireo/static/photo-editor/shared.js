@@ -122,7 +122,7 @@ export const pickDirectory = forward('pickDirectory');
 
 /** Whether the page runs inside the desktop app. */
 export function isTauri() {
-  return typeof window.isTauri === 'function' && window.isTauri();
+  return typeof window.isVireoDesktop === 'function' && window.isVireoDesktop();
 }
 
 // ---- the folder browser, the export modal's controllers, batch edits ----

@@ -467,7 +467,7 @@ async function testAsyncModalOwnership() {
     _lbGuardReadOnly: () => false,
     document: {getElementById: element, querySelector: element, querySelectorAll: () => []},
     safeFetch: () => new Promise(resolve => {finish = resolve;}),
-    isTauri: () => false, showToast() {}, escapeAttr: s => s,
+    isVireoDesktop: () => false, showToast() {}, escapeAttr: s => s,
   });
   vm.runInContext(['previewToken', 'usableInatCoordinates', 'readInatSubmission', 'inatDoSubmit'].map(name => fn(navbar, name)).join('\n'), ctx);
   const pending = ctx.inatDoSubmit();

@@ -276,7 +276,7 @@ def test_remote_target_native_picker_cancel_and_selection(live_server, page):
       pageModules.state.state.remoteTargets = [{id: 'nas', host: 'nas', user: 'me', remote_path: '/photos',
                                                mount_path: '/original'}];
       pageModules['remote-targets'].renderRemoteTargets();
-      window.isTauri = () => true;
+      window.isVireoDesktop = () => true;
       window.pickDirectory = async () => null;
     }""")
     button = page.get_by_role("button", name="Browse for Local mount path", exact=True)
@@ -1351,6 +1351,8 @@ def test_desktop_update_channel(live_server, page):
     expect(page.locator("#cfgOpenInBrowser")).to_be_visible()
     expect(channel).to_be_hidden()
     page.add_init_script("""
+        // The desktop shell installs a read-only boolean before any page scripts run.
+        Object.defineProperty(window, 'isTauri', {value: true});
         window.__TAURI_INTERNALS__ = {async invoke(command, args) {
           if (command === 'update_channel') return localStorage.getItem('channel') || 'stable';
           if (command === 'set_update_channel') {
@@ -1361,6 +1363,7 @@ def test_desktop_update_channel(live_server, page):
         }};
     """)
     page.reload()
+    expect(channel).to_be_visible()
     expect(channel).to_be_enabled()
     expect(channel).to_have_value("stable")
     channel.select_option("beta")

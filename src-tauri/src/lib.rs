@@ -233,6 +233,7 @@ fn finish_startup(
     let browser_mode = !defaults && config::load_launch_config().open_in_browser();
     let port = state.port;
     app.manage(state);
+    app.add_capability(update_channel::backend_capability(port))?;
     if !browser_mode && !cfg!(debug_assertions) {
         if let Some(window) = app.get_webview_window("main") {
             window.navigate(format!("http://127.0.0.1:{port}/").parse().unwrap())?;
@@ -279,6 +280,10 @@ fn finish_startup(
     }
 
     Ok(())
+}
+
+fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -442,7 +447,7 @@ pub fn run() {
             updater::set_update_channel,
             updater::respond_update_restart,
         ])
-        .build(tauri::generate_context!())
+        .build(app_context())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             if let RunEvent::Exit = event {

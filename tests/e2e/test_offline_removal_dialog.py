@@ -81,7 +81,7 @@ def test_remove_all_orphans_offers_to_save_a_batch(live_server, page, tmp_path):
     destination = tmp_path / "saved"
     destination.mkdir()
     page.evaluate("""folder => {
-        window.isTauri = () => true;
+        window.isVireoDesktop = () => true;
         window.pickDirectory = async () => folder;
     }""", str(destination))
     dialog.get_by_text("Save Copies…").click()

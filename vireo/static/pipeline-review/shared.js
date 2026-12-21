@@ -49,7 +49,7 @@ export function showRevealFeedback(response) {
 
 /** Whether the page runs in the desktop app, which has no browser tabs. */
 export function isTauri() {
-  return typeof window.isTauri === 'function' && window.isTauri();
+  return typeof window.isVireoDesktop === 'function' && window.isVireoDesktop();
 }
 
 /** A capture timestamp's time of day, in the user's time format. @param {string | null | undefined} value */

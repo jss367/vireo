@@ -161,7 +161,7 @@ def test_new_cards_inherit_menu_and_unrelated_targets_keep_native_menu(live_serv
 
 def test_cull_reject_stays_pending_and_blocks_desktop_navigation(live_server, page):
     _open_cull(page, live_server, _results())
-    page.evaluate("window.isTauri = () => true")
+    page.evaluate("window.isVireoDesktop = () => true")
     card = page.locator('.cull-card[data-photo-id="2"]')
     _menu(page, card).get_by_role("menuitem", name="Stage photo rejection", exact=True).click()
     expect(card.locator(".cull-keeper")).to_contain_text("Will be rejected")

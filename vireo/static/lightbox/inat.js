@@ -234,7 +234,7 @@ function openInatQuickUpload(/** @type {MouseEvent | undefined} */ event, /** @t
   var link = event && event.currentTarget;
   if (link instanceof HTMLAnchorElement) link.href = url;
 
-  if (typeof isTauri === 'function' && isTauri()) {
+  if (typeof isVireoDesktop === 'function' && isVireoDesktop()) {
     if (event) event.preventDefault();
     _openInatQuickUploadNative(url);
     return false;
@@ -621,7 +621,7 @@ function _inatExportFailed(/** @type {InatExportRun} */ run, /** @type {string} 
 }
 
 async function _inatPickExportFolder() {
-  if (typeof pickDirectory === 'function' && typeof isTauri === 'function' && isTauri()) {
+  if (typeof pickDirectory === 'function' && typeof isVireoDesktop === 'function' && isVireoDesktop()) {
     return await pickDirectory('Export for iNaturalist');
   }
   return await Vireo.prompt({
@@ -727,7 +727,7 @@ export async function exportInatQuickPhotos() {
       body: JSON.stringify({
         destination: destination,
         submissions: submissions,
-        reveal: typeof isTauri === 'function' && isTauri(),
+        reveal: typeof isVireoDesktop === 'function' && isVireoDesktop(),
       }),
     }, { toast: false }));
     if (run.generation !== _inatModalGeneration || inatQueue !== queue) return;
@@ -895,7 +895,7 @@ export async function inatDoSubmit() {
         statusEl.className = 'inat-card-status success';
         statusEl.innerHTML = '&#10003; Submitted — <a href="' + escapeAttr(result.observation_url || '') + '" target="_blank" data-external-link style="color:var(--accent);">View on iNaturalist</a>';
         bindExternalLinks(statusEl);
-        if (total === 1 && result.observation_url && isTauri()) {
+        if (total === 1 && result.observation_url && isVireoDesktop()) {
           var opened = await openExternal(result.observation_url);
           if (!opened) showToast('Submitted, but could not open iNaturalist: ' + result.observation_url, 'error');
         }

@@ -68,7 +68,7 @@ Page files never reach for a navbar or `vireo-utils.js` global directly
   `refreshEditRecipeCache`, `refreshNavigationHrefs` and `submitToInat`
 - from `vireo-utils.js` and `vireo-time.js`: `confirmInPage`, `promptInPage`,
   `VireoViewPreferences` and `VireoTime`
-- from `tauri-bridge.js`: `pickDirectory` / `hasDirectoryPicker` and `isTauri`
+- from `tauri-bridge.js`: `pickDirectory` / `hasDirectoryPicker` and `isTauri` (wrapping `window.isVireoDesktop`)
 - the classic scripts the template loads before the page: `VireoFolderBrowser`,
   `VireoExportPresets`, `VireoExportCollisions`, `VireoExportJob` and
   `VireoBatchEdits`

@@ -51,7 +51,7 @@ export function pickDirectory(title, options) {
 }
 
 export function isTauri() {
-  return typeof window.isTauri === 'function' && window.isTauri();
+  return typeof window.isVireoDesktop === 'function' && window.isVireoDesktop();
 }
 
 /** The time left in the running import phase, or '' (vireo-eta.js). @param {VireoEtaProgress} data */

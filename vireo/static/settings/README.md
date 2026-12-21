@@ -58,7 +58,7 @@ global.
 Page files import shared code from `shared.js` and never reach for a global
 (ESLint's `no-undef` fails on a bare `safeFetch`). Its forwarders look the
 global up at call time, so one replaced at runtime (a test stubbing
-`window.isTauri` or `window.pickDirectory`) is the one called. `escapeHtml`,
+`window.isVireoDesktop` or `window.pickDirectory`) is the one called. `escapeHtml`,
 `escapeAttr`, `formatBytes` and `VireoPipelineConfig` come from
 `vireo-utils.js`, which `_navbar.html` loads first, and are bound once.
 `showToast`, `invalidateEditorsCache`, `checkPendingSync` and `isTauri` are

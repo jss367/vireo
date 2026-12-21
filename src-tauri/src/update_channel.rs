@@ -48,6 +48,18 @@ fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_config_dir().map_err(|e| e.to_string())
 }
 
+/// Tauri treats the packaged app's HTTP backend as a remote origin.
+/// Grant the main window's desktop commands, including the channel commands,
+/// only to the main window on its selected port.
+pub fn backend_capability(port: u16) -> tauri::ipc::CapabilityBuilder {
+    tauri::ipc::CapabilityBuilder::new("backend-main")
+        .window("main")
+        .local(false)
+        .remote(format!("http://127.0.0.1:{port}/*"))
+        .permission("allow-local-main")
+        .permission("allow-update-channel")
+}
+
 #[tauri::command]
 pub fn update_channel(app: AppHandle) -> Result<Channel, String> {
     Channel::read(&config_dir(&app)?.join(FILE))
@@ -69,6 +81,49 @@ pub fn updater(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_commands_are_available_only_to_the_expected_window_and_backend() {
+        use tauri::ipc::Origin;
+        let mut context = crate::app_context();
+        let acl = context.runtime_authority_mut();
+        acl.add_capability(backend_capability(54321)).unwrap();
+        let allowed = |command, window, origin: &Origin| {
+            acl.resolve_access(command, window, window, origin)
+                .is_some()
+        };
+        let backend = |port: u16| Origin::Remote {
+            url: format!("http://127.0.0.1:{port}/settings?category=browsing")
+                .parse()
+                .unwrap(),
+        };
+        for command in ["update_channel", "set_update_channel"] {
+            assert!(allowed(command, "main", &backend(54321)));
+            assert!(allowed(command, "main", &Origin::Local));
+            assert!(!allowed(command, "main", &backend(54322)));
+            assert!(!allowed(command, "recovery", &backend(54321)));
+        }
+        // The packaged main window runs on the backend origin, so its existing
+        // desktop commands must stay available there too.
+        for command in [
+            "update_status",
+            "restart_to_update",
+            "respond_update_restart",
+            "preview_uninstall",
+            "apply_uninstall",
+            "get_server_port",
+            "sync_navigation_shortcuts",
+            "set_job_progress",
+            "open_external_url",
+        ] {
+            assert!(allowed(command, "main", &backend(54321)));
+            assert!(allowed(command, "main", &Origin::Local));
+            assert!(!allowed(command, "main", &backend(54322)));
+            assert!(!allowed(command, "recovery", &backend(54321)));
+        }
+        assert!(allowed("startup_recovery", "recovery", &Origin::Local));
+        assert!(!allowed("startup_recovery", "main", &backend(54321)));
+    }
 
     #[test]
     fn installation_defaults_to_stable_and_only_accepts_known_channels() {
