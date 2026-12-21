@@ -89,6 +89,7 @@
     'updateHighlightsLightboxControls',
     // In-app navigation with staged work.
     'navigateFromPage',
+    'openLibraryTool',
     // Undo/redo transport.
     'beforeHistoryChange',
     'afterHistoryChange',

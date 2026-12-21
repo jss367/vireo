@@ -2,7 +2,7 @@ import { handleNativeMenuCommand, nativeMenuActivePhotoIds, showToast } from './
 import { createPageSearch } from './navbar-page-search.js';
 import { closeCommandPalette, revealCommandPalette } from './navbar-command-palette-open.js';
 import {
-  NAV_ALL_PAGES, NAV_DEFAULT_TABS, _navTabs, navigateToPage,
+  NAV_ALL_PAGES, NAV_DEFAULT_TABS, _navTabs, currentPageId, navigateToPage,
 } from './navbar-tabs.js';
 
 // Enrich the workspace's pages locally. Tasks can open dialogs and should
@@ -46,6 +46,7 @@ let browseCount = 0;
 function taskDescription(page) {
   if (!['export', 'compare', 'rank', 'burst'].includes(page.id)) return page.description;
   const minimum = page.id === 'compare' || page.id === 'burst' ? 2 : 1;
+  if (page.id === 'export' && location.pathname === '/library') return 'Preview selected photos or the current view';
   if (page.id === 'export' && /^\/edit\//.test(location.pathname)) return 'Export the current edit';
   if (browseCount < minimum) {
     if (page.id === 'rank') return 'Best Batch · Select photos in Browse to rank similar frames';
@@ -79,15 +80,6 @@ function refreshFromTabsState() {
   });
 }
 
-function currentNavId() {
-  const p = window.location.pathname;
-  if (p.startsWith('/pipeline/rapid-review')) return 'pipeline_rapid_review';
-  if (p.startsWith('/pipeline/review')) return 'pipeline_review';
-  if (p.startsWith('/locations/review')) return 'location_review';
-  if (p === '/' || p.startsWith('/browse')) return 'browse';
-  return (p.split('/')[1] || '').replace(/-/g, '_');
-}
-
 function defaultSorted() {
   // Pinned in pinned-order (use _navTabs if available), then unpinned
   // alphabetically by label.
@@ -114,7 +106,7 @@ function render(query) {
     results = searchPages(query, VireoTextSearch.readOptions('cmdPalette'));
   }
   if (selectedIndex >= results.length) selectedIndex = 0;
-  const cur = currentNavId();
+  const cur = currentPageId();
   results.forEach((p, idx) => {
     const row = document.createElement('div');
     row.className = 'cmd-palette-result' + (idx === selectedIndex ? ' selected' : '');
@@ -149,7 +141,8 @@ function navigateTo(page) {
   closeCommandPalette();
   // Resolve targets only after closing the palette. The same overlay guards
   // used by desktop commands protect a selection behind a preview or dialog.
-  if (page.id === 'export' && (Vireo.pageHook('openPhotoExportModal') || /^\/edit\//.test(location.pathname))) {
+  if (page.id === 'export' && (location.pathname === '/library' ||
+      Vireo.pageHook('openPhotoExportModal') || /^\/edit\//.test(location.pathname))) {
     return handleNativeMenuCommand('export_selected');
   }
   const compare = Vireo.pageHook('openBrowseCompare');

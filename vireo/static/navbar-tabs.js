@@ -8,14 +8,27 @@ import { _applyNavHotkeyHints } from './navbar-tab-reorder-hotkeys.js';
 // centering, and highlight; navigation surfaces only need to hand it the
 // editor photo currently shown in the URL.
 /** @type {NavbarApi['vireoResolveNavigationHref']} */ export function vireoResolveNavigationHref(path) {
-  if (path !== '/browse') return path;
-  var match = window.location.pathname.match(/^\/edit\/(\d+)\/?$/);
-  return match ? '/browse?photo_id=' + encodeURIComponent(match[1] || '') : path;
+  if (path === '/browse') {
+    const match = window.location.pathname.match(/^\/edit\/(\d+)\/?$/);
+    if (match) return '/browse?photo_id=' + encodeURIComponent(match[1] || '');
+  }
+  const tool = document.documentElement.dataset.libraryMode && window.libraryToolForPath(path);
+  return tool ? '/library?tool=' + tool : path;
+}
+
+/** @param {string} path */
+function switchLibraryTool(path) {
+  const open = Vireo.pageHook('openLibraryTool');
+  const tool = open && window.libraryToolForPath(path);
+  if (!open || !tool) return false;
+  open(tool);
+  return true;
 }
 
 /** Route in-app navigation through the current page's unsaved-work prompt.
  * @param {string} path */
 export function navigateToPage(path) {
+  if (switchLibraryTool(path)) return;
   const href = vireoResolveNavigationHref(path);
   const navigate = Vireo.pageHook('navigateFromPage');
   if (navigate) return navigate(() => window.location.assign(href));
@@ -102,12 +115,11 @@ function postJSON(url, body) {
   }).then(r => r.json());
 }
 
-function currentPageId() {
+export function currentPageId() {
   const p = window.location.pathname;
   if (p === '/library') {
     const tool = new URLSearchParams(window.location.search).get('tool') || 'browse';
-    const ids = /** @type {Record<string,string>} */ ({'life-list':'life_list', process:'pipeline', export:'browse', compare:'browse'});
-    return ids[tool] || tool;
+    return ALL_PAGES.find(page => window.libraryToolForPath(page.href) === tool)?.id || 'browse';
   }
   if (p.startsWith('/pipeline/rapid-review')) return 'pipeline_rapid_review';
   if (p.startsWith('/pipeline/review')) return 'pipeline_review';
@@ -121,7 +133,7 @@ function currentPageId() {
 // while Pages and the secondary navigation still identify the actual view.
 function currentNavId() {
   const id = currentPageId();
-  if (TABS.includes(id)) return id;
+  if (TABS.includes(id) || window.location.pathname === '/library') return id;
   if (id === 'id_conflicts' && TABS.includes('review')) return 'review';
   if (['pipeline_rapid_review', 'cull', 'misses', 'best_batch'].includes(id)
       && TABS.includes('pipeline_review')) return 'pipeline_review';
@@ -152,8 +164,10 @@ function buildTabAnchor(page, opts) {
   // The editor swaps photos with history.replaceState(), without rebuilding
   // the tab strip. Resolve again at activation time so Prev/Next and search
   // navigation cannot leave Browse pointing at the previous photo.
-  a.addEventListener('click', () => {
+  a.addEventListener('click', event => {
     a.href = vireoResolveNavigationHref(page.href);
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (switchLibraryTool(page.href)) event.preventDefault();
   });
   a.draggable = false;
   a.className = 'nav-tab';
@@ -196,8 +210,10 @@ function buildTabAnchor(page, opts) {
 function applyActiveClass() {
   const cur = currentNavId();
   /** @type {NodeListOf<HTMLAnchorElement>} */ (STRIP().querySelectorAll('a.nav-tab')).forEach(a => {
-    if (a.dataset.navId === cur) a.classList.add('active');
-    else a.classList.remove('active');
+    const active = a.dataset.navId === cur;
+    a.classList.toggle('active', active);
+    if (active) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
   });
 }
 
@@ -246,10 +262,26 @@ function scrollStripWithWheel(event) {
   strip.scrollLeft += step;
 }
 
+// The view picker, shortcut hints and Jobs badge can resize the strip
+// after the first paint. Keep the active tool visible across layout changes
+// unless the user has deliberately scrolled it out of view.
+function fitTabs() {
+  const strip = STRIP();
+  if (window.location.pathname === '/library') {
+    const active = strip.querySelector('a.active:not(.is-clipped)')?.getBoundingClientRect();
+    if (active) {
+      const bounds = strip.getBoundingClientRect();
+      if (active.left < bounds.left) strip.scrollLeft -= Math.ceil(bounds.left - active.left);
+      else if (active.right > bounds.right) strip.scrollLeft += Math.ceil(active.right - bounds.right);
+    }
+  }
+  updateTabVisibility();
+}
+
 function watchStripOverflow() {
   const strip = STRIP();
   if (!tabSizeObserver) {
-    tabSizeObserver = new ResizeObserver(updateTabVisibility);
+    tabSizeObserver = new ResizeObserver(fitTabs);
     strip.addEventListener('scroll', updateTabVisibility, {passive: true});
     strip.addEventListener('wheel', scrollStripWithWheel, {passive: false});
     strip.addEventListener('focusin', event => {
@@ -268,7 +300,7 @@ function watchStripOverflow() {
   observer.disconnect();
   observer.observe(strip);
   strip.querySelectorAll('.nav-tab').forEach(tab => observer.observe(tab));
-  updateTabVisibility();
+  fitTabs();
 }
 
 /** @param {string | null} nextScrollKey */
@@ -293,8 +325,8 @@ function renderStrip(nextScrollKey = scrollKey) {
     strip.appendChild(buildTabAnchor(pageById[cur], {ephemeral: true}));
   }
   strip.scrollLeft = scrollLeft;
-  watchStripOverflow();
   applyActiveClass();
+  watchStripOverflow();
   if (OVERMENU() && !OVERMENU().hidden) rebuildPagesMenu();
   if (vireoSyncNumberedNavigation) vireoSyncNumberedNavigation();
   // Re-apply hotkey hints (underline + (key) suffix) — tabs are
@@ -328,7 +360,18 @@ function renderPageResults() {
     return;
   }
   const cur = currentPageId();
+  const grouped = !query && document.documentElement.dataset.libraryMode;
+  if (grouped) pages.sort((a, b) => Number(!!window.libraryToolForPath(b.href)) - Number(!!window.libraryToolForPath(a.href)));
+  let section = '';
   pages.forEach(page => {
+    const label = window.libraryToolForPath(page.href) ? 'Current photo view' : 'Other pages';
+    if (grouped && section !== label) {
+      section = label;
+      const heading = document.createElement('div');
+      heading.className = 'nav-page-heading';
+      heading.textContent = label;
+      pageResults.append(heading);
+    }
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'nav-overflow-item';
@@ -344,6 +387,8 @@ function renderPageResults() {
       item.appendChild(pin);
     }
     item.addEventListener('click', () => {
+      closePagesMenu();
+      OVERBTN().focus();
       navigateToPage(page.href);
     });
     pageResults.appendChild(item);
@@ -419,9 +464,10 @@ function unpinTab(navId) {
       navigateToPage(
         (nextId && pageById[nextId]?.href) || '/browse'
       );
-    } else {
-      return fetchAndRender();
     }
+    // Library tools switch in place without a page load, so the strip
+    // must reload the pinned tabs itself.
+    return fetchAndRender();
   });
 }
 

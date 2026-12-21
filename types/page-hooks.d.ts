@@ -33,6 +33,8 @@ interface VireoPageHooks {
   getPhotos?(): VireoHookPhoto[];
   /** The photo whose detail panel is showing, whose image the lightbox refreshes after edits. */
   getDetailPhotoId?(): number | null;
+  /** Switch tools within the current library view without reloading the page. */
+  openLibraryTool?(tool: string): void;
   /** The active page owns navigation when leaving can discard staged changes. */
   navigateFromPage?(navigate: () => void | Promise<void>): Promise<void>;
   /** An explicit job selection, including a pending deep link. */

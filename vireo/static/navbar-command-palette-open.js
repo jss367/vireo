@@ -95,23 +95,10 @@ export function bindCommandPaletteKeys() {
     }
     // cmd+W → close current tab (pinned or ephemeral)
     if (mod && e.key.toLowerCase() === 'w') {
-      const cur = (function() {
-        const p = window.location.pathname;
-        if (p.startsWith('/pipeline/rapid-review')) return 'pipeline_rapid_review';
-        if (p.startsWith('/pipeline/review')) return 'pipeline_review';
-        if (p.startsWith('/locations/review')) return 'location_review';
-        if (p === '/' || p.startsWith('/browse')) return 'browse';
-        return (p.split('/')[1] || '').replace(/-/g, '_');
-      })();
-      if (cur) {
-        // The ephemeral tab also renders as .nav-tab with a .nav-tab-close
-        // that calls clearEphemeral(), so a single selector handles both.
-        const tabAnchor = document.querySelector('.nav-tab[data-nav-id="' + cur + '"]');
-        if (tabAnchor) {
-          e.preventDefault();
-          const closeBtn = /** @type {HTMLAnchorElement | null} */ (tabAnchor.querySelector('.nav-tab-close'));
-          if (closeBtn instanceof HTMLElement) closeBtn.click();
-        }
+      const close = document.querySelector('.nav-tab.active .nav-tab-close');
+      if (close instanceof HTMLElement) {
+        e.preventDefault();
+        close.click();
       }
     }
   });

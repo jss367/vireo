@@ -624,8 +624,8 @@ async function nativeMenuReviewOrToolCommand(command) {
         navigateToPage('/import?mode=copy&pick=source');
         break;
       case 'export_selected': {
-        if (!nativeMenuLightboxOpen() && /^\/edit(?:\/|$)/.test(location.pathname)) {
-          // The editor owns its recipe and virtual copy. A report is never a photo export.
+        if (!nativeMenuLightboxOpen() && (location.pathname === '/library' || /^\/edit(?:\/|$)/.test(location.pathname))) {
+          // The library owns its target preview. The editor owns its recipe and virtual copy.
           await Vireo.pageHook('openExportModal')?.();
         } else {
           const ids = nativeMenuRequirePhotos('Export');

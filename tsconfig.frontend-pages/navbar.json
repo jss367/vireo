@@ -11,6 +11,7 @@
     "../types/navbar.d.ts",
     "../types/shared-controllers.d.ts",
     "../types/pages/lightbox.d.ts",
+    "../vireo/static/vireo-library-links.js",
     "../vireo/static/help.js",
     "../vireo/static/lightbox/controls.js",
     "../vireo/static/lightbox/crop.js",

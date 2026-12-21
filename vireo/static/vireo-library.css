@@ -1,8 +1,7 @@
 #library { height:calc(100dvh - 80px); display:grid; grid-template-columns:clamp(225px,22vw,330px) 1fr;
-  grid-template-rows:auto minmax(0,1fr); color:var(--text-primary); font-size:13px; line-height:1.45; }
+  grid-template-rows:minmax(0,1fr); color:var(--text-primary); font-size:13px; line-height:1.45; }
 #library [hidden] { display:none !important; }
 #library :is(main,aside) { min-width:0; overflow:auto; padding:16px 20px 48px; }
-#library header { grid-column:1/-1; padding:12px 20px 0; border-bottom:1px solid var(--border-secondary); }
 #library aside { border-right:1px solid var(--border-secondary); padding:18px 14px 44px; background:var(--bg-secondary); }
 #library :is(select,button,input:not([type=checkbox])) { border:1px solid var(--border-secondary); color:inherit;
   background:var(--bg-tertiary); border-radius:6px; font:inherit; padding:5px 9px; min-width:0; max-width:100%; }
@@ -11,19 +10,19 @@
 #library button:disabled { opacity:.5; cursor:default; }
 #library :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 #library :is(button.lv-primary,button[aria-pressed=true]) { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
-#library :is(.lv-title,nav,.lv-search,form,#refinements,#viewPager,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
-#viewName { font-size:19px; overflow-wrap:anywhere; }
+#library :is(.lv-title,.lv-search,form,#refinements,#viewPager,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+#library .lv-title { margin-bottom:12px; }
+#library #savedViews button[aria-current=true] { background:color-mix(in srgb,var(--accent) 12%,transparent); color:var(--accent); }
 #library :is(#coverage,p,#toolSummary,small,.lv-kicker) { color:var(--text-secondary); }
 #library .lv-kicker { display:block; text-transform:uppercase; letter-spacing:.08em; font-size:11px; margin-bottom:6px; }
 #coverage { margin-right:auto; }
-#library nav { margin-top:8px; gap:3px; }
-#library nav button { padding:8px; background:none; border:0; border-radius:0; border-bottom:2px solid transparent; }
-#library nav button[aria-pressed=true] { border-bottom-color:var(--accent); }
 #library summary { padding:11px 0; font-weight:600; }
 #library details { border-bottom:1px solid var(--border-secondary); padding-bottom:4px; }
 #library aside :is(input[type=search],select) { flex:1; min-width:78px; }
 #library .lv-tools:has(#datesOrder) input { flex-basis:100%; }
 #viewSource, #findViews { width:100%; }
+#savedViews { padding-block:5px; }
+#savedViews > small { display:block; padding:0 0 5px; }
 #library .lv-list { max-height:38vh; overflow:auto; margin:5px 0; }
 #library .lv-row { flex-wrap:nowrap; gap:3px; }
 #library .lv-row button { border-color:transparent; text-align:left; background:transparent; padding:4px; overflow-wrap:anywhere; }
@@ -66,13 +65,22 @@
 @media(max-width:760px) {
   #library { display:block; overflow:auto; }
   #library aside { max-height:35vh; padding-bottom:6px; }
-  #library header { padding:10px; }
   #library :is(aside,main) { padding-inline:10px; }
 }
 
 /* The library is the browsing home. Active project controls live in classic tools. */
 html[data-library-mode] .navbar #navLibrary { display:none; }
-#library #allPhotos { width:100%; text-align:left; padding:8px 10px; font-weight:600; }
+#navPhotoView {
+  width:clamp(120px,14vw,220px); color:var(--text-primary); background:var(--bg-tertiary);
+  padding:5px 8px; border:1px solid var(--border-secondary); border-radius:6px;
+  font:inherit; font-size:13px; font-weight:500; text-overflow:ellipsis; cursor:pointer;
+}
+#navPhotoView:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#navPhotoView:hover { border-color:var(--accent); }
+@media(max-width:900px) {
+  .navbar { padding-inline:10px; }
+  .navbar .nav-cmd-hint { display:none; }
+}
 #library h2.lv-kicker { margin:20px 0 2px; }
 #transitionNotice { padding:10px 0; color:var(--text-secondary); }
 #library #previousTools .lv-tools { margin:10px 0; }

@@ -75,9 +75,9 @@ On the **iNaturalist** species list, choose **Prepare best photo** to compare mu
 
 ## Working with videos
 
-Open the workspace menu and choose **Manage videos…** to scan a folder of MP4 and MOV files in place. You can also press **⌘K** or **Ctrl+K** and search for **Manage videos**.
+Open **Library tools** in the library sidebar and choose **Manage videos…** to scan a folder of MP4 and MOV files in place. You can also press **⌘K** or **Ctrl+K** and search for **Manage videos**.
 
-Browse shows clips alongside photos with a duration badge. Choose **Filters → Media type → Videos** to see just the clips. **Manage videos** appears beside the result count. If the workspace has no clips, **Scan for videos** opens the folder scanner.
+Classic Browse shows clips alongside photos with a duration badge. Choose **Filters → Media type → Videos** to see just the clips. **Manage videos** appears beside the result count. If the workspace has no clips, **Scan for videos** opens the folder scanner.
 
 To copy clips alongside photos from a card, select **Also copy all MP4 and MOV clips to Videos** in Import. Choose a direct destination on a local or mounted drive. Vireo preserves the source folder structure under `Videos/`, verifies the copies by hash, and leaves the card alone. Check your backups before formatting a card. Video files are outside Vireo’s photo cleanup workflow.
 

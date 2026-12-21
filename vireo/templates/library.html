@@ -11,18 +11,7 @@
 <body>
 {% include '_navbar.html' %}
 <div id="library">
-  <header>
-    <div class="lv-title">
-      <strong id="viewName">Library</strong>
-      <span id="coverage" role="status"></span>
-      <button id="refreshView">Refresh</button>
-      <button id="leaveLibrary">Classic Browse</button>
-      <button id="saveView" class="lv-primary">Save view…</button>
-    </div>
-    <nav id="viewTools" aria-label="Explore this view"></nav>
-  </header>
   <aside>
-    <button id="allPhotos" type="button">All photos</button>
     <div id="transitionNotice" role="status" hidden></div>
     <details open>
       <summary>Saved views</summary>
@@ -36,6 +25,7 @@
       <div class="lv-tools">
         <a href="/import">Import photos</a>
         <a href="/storage">Storage</a>
+        <button type="button" id="leaveLibrary">Classic Browse</button>
         <a href="/workspace">Classic tools</a>
       </div>
       <p id="libraryOwner"></p>
@@ -57,11 +47,17 @@
     </details>
     <details>
       <summary>About library views</summary>
+      <p>Switch views beside the Vireo logo. Choose a tab or open Pages to find more tools for this view. Use Actions to export a selection or the whole view.</p>
       <p>Combine dates, places, folders and species across your library. Trips suggests periods with several capture days, allowing one day off. Choose one and save it to name your trip. Search inside a section to find a hidden parent. Save a live view to include future matches, or a snapshot to keep today’s membership.</p>
       <p>All photos includes offline originals. Each photo appears once, even in overlapping folders. Imports shows recorded, fixed import collections. Cameras and Lenses use recorded equipment names. Grouping and sorting only affect this grid. Classic tools keep your original settings and review history.</p>
     </details>
   </aside>
   <main>
+    <div class="lv-title">
+      <span id="coverage" role="status"></span>
+      <button id="refreshView">Refresh</button>
+      <button id="saveView" class="lv-primary">Save view…</button>
+    </div>
     <div class="lv-search">
       <form id="viewSearch">
         <input id="findPhotos" aria-label="Search photos" type="search" placeholder="Search photos…">
