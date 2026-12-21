@@ -113,8 +113,8 @@ def _place_key(name: str) -> str:
 def classification_labels(db: Database) -> list[str] | None:
     """Explicit workspace choice, unambiguous local region, or unrestricted labels.
 
-    A missing workspace choice used to inherit even a different continent's
-    list. Leave only nonregional global lists eligible for inheritance. An
+    A missing workspace choice never inherits another continent's list: only
+    nonregional global lists are eligible for inheritance. An
     empty result lets the loader check for installed Tree of Life files.
     """
     explicit = get_workspace_active_labels(db)

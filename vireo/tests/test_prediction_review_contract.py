@@ -50,6 +50,10 @@ RAW_READS = {
     # decisions: accepting/rejecting a prediction does not regenerate raw boxes.
     'repositories/predictions.py:PredictionRepository.legacy_detection_folders': 1,
     'repositories/collections.py:CollectionRepository._suggest_field_sql': 1,
+    # Catalog-wide calibration compares each model's raw top guess with
+    # manually assigned species tags. Review status includes automatic
+    # matches, so workspace decisions must not decide the ground truth.
+    'repositories/calibration.py:reviewed_examples': 1,
     'repositories/companion_pairing.py:CompanionPairingRepository.carry_prediction_reviews_to_survivors': 1,
     'repositories/computation_cache.py:ComputationCacheRepository.delete_run_predictions': 1,
     'repositories/computation_cache.py:ComputationCacheRepository.manual_review_exists': 1,
