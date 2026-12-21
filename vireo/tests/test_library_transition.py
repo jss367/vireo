@@ -166,6 +166,34 @@ def test_two_windows_advancing_same_selection_only_create_one_view(tmp_path, mon
         assert _run(second)[ws]["outcome"] == "linked"
 
 
+def test_thumbnail_writes_can_invalidate_multiple_startup_snapshots(tmp_path, monkeypatch):
+    path = str(tmp_path / "thumbnails.db")
+    with Database(path) as first, Database(path) as thumbnails:
+        ws = first.create_workspace("Winter visitors")
+        with first.transaction():
+            photo = _folder(first, "winter", [ws], "2026-01-04")
+            schema._queue_library_transition(first.conn)
+        convert = library_transition._convert
+        attempts = []
+
+        def race(db, row):
+            if row["id"] != ws:
+                return convert(db, row)
+            attempts.append(row["id"])
+            if len(attempts) <= 2:
+                with thumbnails.transaction():
+                    thumbnails.conn.execute(
+                        "UPDATE photos SET thumb_path=? WHERE id=?", (f"preview-{len(attempts)}.jpg", photo)
+                    )
+            convert(db, row)
+
+        monkeypatch.setattr(library_transition, "_convert", race)
+        assert _run(first)[ws]["outcome"] == "linked"
+        assert attempts == [ws, ws, ws]
+        assert [r["name"] for r in first.library.list_saved()] == ["Winter visitors"]
+        assert first.conn.execute("SELECT thumb_path FROM photos WHERE id=?", (photo,)).fetchone()[0] == "preview-2.jpg"
+
+
 def test_snapshot_queries_stay_in_sql_and_keep_current_visibility(app_and_db):
     app, db = app_and_db
     with db.transaction():

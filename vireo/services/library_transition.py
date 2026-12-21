@@ -94,12 +94,16 @@ def _convert(db: Database, row: JsonDict) -> None:
 
 
 def advance(db: Database, catalog: object) -> bool:
-    """Retry with a fresh snapshot if another window or import won the write."""
-    try:
-        return _step(db, catalog)
-    except sqlite3.OperationalError as exc:
-        if getattr(exc, "sqlite_errorcode", 0) & 0xFF not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-            raise
+    """A burst of thumbnail writes can invalidate successive read snapshots."""
+    # Release the stale snapshot before waiting. Re-read the pending item
+    # because a second window may have completed it during the pause.
+    for delay in (0.025, 0.1, 0.4):
+        try:
+            return _step(db, catalog)
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 0xFF not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+        time.sleep(delay)
     return _step(db, catalog)
 
 
