@@ -25,7 +25,8 @@ def test_shortcut_failed_save_and_later_edits_converge(live_server, page):
         key.click()
         page.keyboard.press(letter)
 
-    assign("v")
+    assign("n")
+    expect(key).to_have_text("N")
     expect(page.locator("#shortcutSave")).to_contain_text("Saving")
     pending.pop().fulfill(status=503, json={"error": "Disk unavailable"})
     expect(page.locator("#shortcutSave")).to_contain_text("Disk unavailable")
@@ -36,7 +37,7 @@ def test_shortcut_failed_save_and_later_edits_converge(live_server, page):
     with page.expect_request(lambda req: req.url.endswith("/api/config") and req.method == "POST"):
         pending.pop().fulfill(json={"ok": True})
     expect(page.locator("#shortcutSave")).to_contain_text("Shortcuts saved")
-    page.keyboard.press("v")
+    page.keyboard.press("n")
     expect(page).to_have_url(re.compile("/shortcuts$"))
     page.keyboard.press("d")
     expect(page).to_have_url(re.compile("/dashboard$"))
@@ -182,11 +183,12 @@ def test_restore_resends_the_last_confirmed_shortcuts(live_server, page):
     page.goto(f"{live_server['url']}/shortcuts")
     key = page.locator('.shortcut-key-btn[data-ctx="navigation"][data-action="dashboard"]')
     key.click()
-    page.keyboard.press("v")
+    page.keyboard.press("n")
+    expect(key).to_have_text("N")
     page.click("#shortcutRestore")
     expect(page.locator("#shortcutSaveMessage")).to_have_text("Shortcuts saved.")
     expect(key).to_have_text("Unassigned")
-    assert writes == ["v", ""]
+    assert writes == ["n", ""]
 
 
 def test_lightroom_unknown_receipt_does_not_authorize_another_import(live_server, page):
