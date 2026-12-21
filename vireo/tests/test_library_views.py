@@ -437,3 +437,123 @@ def test_folder_tree_includes_visible_empty_ancestors(shared):
     filtered = view(rules=[{"field": "photo_ids", "value": [2]}])
     rows = client.post("/api/library/navigation", json=dict(view=filtered, section="folders")).get_json()["folders"]
     assert [(row["total"], row["subtree"]) for row in rows] == [(0, 1), (1, 1)]
+
+
+def test_library_year_follows_camera_dates_and_preserves_page_ties(shared):
+    client, db, _, remote, sibling = shared
+    stamp = "2026-01-01T00:10:00+12:00"
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp=?", (stamp,))
+        db.conn.execute("UPDATE photos SET timestamp='2026-02-29' WHERE id=3")
+    # The local New Year frames share a timestamp (one burst on two drives).
+    # The invalid day and the ungranted sibling must not reach any page.
+    for period in ("2026", "2026-01", "2026-01-01"):
+        dated = view(choices={"dates": {"id": period, "op": "under"}})
+        pages = [post(client, view=dated, size=2, page=i) for i in (1, 2)]
+        assert [(r["total"], r["offline"]) for r in pages] == [(3, 1), (3, 1)]
+        frames = pages[0]["photos"] + pages[1]["photos"]
+        assert [p["id"] for p in frames] == [1, 2, remote]
+        assert sibling not in {p["id"] for p in frames}
+    extra = view(choices=dated["choices"], rules=[{"field": "photo_ids", "value": [remote]}])
+    assert [p["id"] for p in post(client, view=extra)["photos"]] == [remote]
+
+
+@pytest.mark.parametrize("tool", ["highlights", "life-list", "keywords"])
+def test_library_group_pages_match_filtered_results_for_aliases_and_hidden_photos(shared, tool):
+    client, db, _, remote, sibling = shared
+    with db.transaction():
+        db.conn.execute("DELETE FROM photo_keywords")
+        db.conn.executemany(
+            "INSERT INTO taxa(id,inat_id,name,rank) VALUES (?,?,?,'species')",
+            [(901, 801, "Red Finch"), (902, 802, "Gold Finch"), (903, 803, "Hidden")],
+        )
+        db.conn.executemany(
+            "INSERT INTO keywords(id,name,type,taxon_id,source_taxon_id) VALUES (?,?,'taxonomy',?,?)",
+            [(701, "Red", 901, None), (702, "Alias", None, 801), (703, "Gold", 902, None), (704, "Hidden", 903, None)],
+        )
+        db.conn.executemany(
+            "INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,?)",
+            [(1, 701), (1, 702), (remote, 702), (2, 703), (sibling, 704), (sibling, 701)],
+        )
+        db.conn.execute("UPDATE photos SET rating=CASE WHEN id=? THEN 5 WHEN id=? THEN 4 ELSE 1 END", (sibling, remote))
+
+    # Matching every ID goes through the general, filtered query.
+    manual = view(rules=[{"field": "photo_ids", "value": [1, 2, 3, remote, sibling]}])
+    expected = post(client, tool=tool, view=manual)["groups"]
+    assert [(g["label"], g["total"], g["id"]) for g in expected] == [("Gold Finch", 1, 2), ("Red Finch", 2, remote)]
+    for page in (1, 2):
+        actual = post(client, tool=tool, view=view(), size=1, page=page)
+        assert actual["card_total"] == 2
+        assert actual["groups"] == [expected[page - 1]]
+    match = post(client, tool=tool, view=view(), term="ReD")
+    assert match["card_total"] == 1
+    assert match["groups"][0]["folder_status"] == "missing"
+    assert post(client, tool=tool, view=view(), term="hidden")["groups"] == []
+
+
+def test_visual_ranking_streams_vectors_and_keeps_one_global_order(monkeypatch):
+    import numpy as np
+    from services.visual_scope import VisualScope
+
+    scorer = VisualScope()
+    scorer._text_query_cache[("model", "bird")] = np.array([1.0, 0.0], dtype=np.float32)
+    stack = np.stack
+    batches = []
+
+    def record_batch(rows):
+        batches.append(len(rows))
+        return stack(rows)
+
+    monkeypatch.setattr(np, "stack", record_batch)
+
+    def pairs():
+        for pid in range(3001):
+            if pid == 3000:
+                assert batches, "The scorer read every vector before starting"
+            score = {0: 0.3, 1287: 0.95, 3000: 0.7}.get(pid, 0.05)
+            yield pid, np.array([score, 0.0], dtype=np.float32).tobytes()
+
+    info, ids, scores = scorer.score({"prompt": "bird", "strength": "balanced"}, {"name": "model"}, pairs(), 4000)
+    assert ids == [1287, 3000, 0]
+    assert scores == {0: 0.3, 1287: 0.95, 3000: 0.7}
+    assert (info["candidates"], info["indexed"], info["matched"]) == (4000, 3001, 3)
+    assert len(batches) > 1
+
+
+def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    import models
+    import numpy as np
+
+    client, db, owner, remote, sibling = shared
+    vector = np.array([1.0, 0.0], dtype=np.float32)
+    monkeypatch.setattr(models, "get_active_model", lambda: {"name": "demo", "model_str": "demo"})
+    monkeypatch.setitem(sys.modules, "text_encoder", SimpleNamespace(encode_text=lambda *a, **kw: vector))
+    with db.transaction():
+        db.conn.executemany(
+            "INSERT INTO photo_embeddings(photo_id,model,variant,embedding) VALUES (?,?,?,?)",
+            [
+                (pid, model, variant, vector.tobytes())
+                for pid, model, variant in (
+                    (1, "demo", ""),
+                    (2, "demo", "crop"),
+                    (3, "other", ""),
+                    (remote, "demo", ""),
+                    (sibling, "demo", ""),
+                )
+            ],
+        )
+    query = view(visual={"prompt": "bird", "strength": "balanced"})
+    data = post(client, view=query)
+    assert {row["id"] for row in data["photos"]} == {1, remote}
+    assert data["coverage"]["indexed"] == 2
+    assert data["coverage"]["candidates"] == 4
+
+    ids = [1, remote, sibling]
+    assert [pid for pid, _ in db.masks_features.iter_embeddings("demo", photo_ids=ids)] == [1]
+    with db.transaction():
+        db.photo_visibility.grant(owner, [remote])
+    rows = db.masks_features.iter_embeddings("demo", photo_ids=ids, include_offline_folders=True)
+    assert {pid for pid, _ in rows} == {1, remote}

@@ -22,5 +22,7 @@ jobs:
           python-version: "3.14"
       - name: Install Vireo
         run: pip install -e .
+      - name: Report library view timings and check the year against the same workspace photos
+        run: python scripts/benchmark_library_views.py --photos 1000000
       - name: Enforce million-photo interactive budgets
         run: python scripts/benchmark_library.py --photos 1000000 --enforce

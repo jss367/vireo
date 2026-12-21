@@ -11,6 +11,9 @@ from repositories.photo_sql import PHOTO_DATE_DESC_ORDER
 _VISIBLE = """(p.folder_id IN (SELECT folder_id FROM workspace_folders)
               OR p.id IN (SELECT photo_id FROM workspace_photos))"""
 _ONLINE = "f.status IN ('ok','partial')"
+_TAG_LABEL = "coalesce(t.common_name, t.name, k.name)"
+_TAG_TAXON = """LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
+                    ELSE (SELECT id FROM taxa WHERE inat_id = k.source_taxon_id) END"""
 
 
 class Relation(NamedTuple):
@@ -24,7 +27,9 @@ class _EntireLibrary(CollectionRepository):
         super().__init__(conn, lambda: None)
 
     def _scope_rules(self, root, folder_join, condition, params):
-        where = _VISIBLE + (f" AND ({condition})" if condition else "")
+        # Start with the narrower predicate (such as a capture year) instead
+        # of building the union of all folder and photo grants first.
+        where = f"{_VISIBLE} IS TRUE AND ({condition})" if condition else _VISIBLE
         return folder_join, "", "WHERE " + where, params
 
     def _navigation_visibility(self, scope, root):
@@ -118,13 +123,14 @@ class LibraryRepository:
         )
 
     def embeddings(self, rel, model):
-        return self.conn.execute(
+        # Stream blobs into the scorer while the caller holds its read snapshot.
+        yield from self.conn.execute(
             f"""
             SELECT e.photo_id, e.embedding FROM ({rel.sql}) s
             JOIN photo_embeddings e ON e.photo_id = s.id WHERE e.model = ? AND e.variant = ''
         """,
             [*rel.params, model],
-        ).fetchall()
+        )
 
     def folders(self, rel, workspace):
         visible = "WHERE workspace_id = ?" if workspace is not None else ""
@@ -179,19 +185,20 @@ class LibraryRepository:
         )
         return {**dict(row), "tags": [dict(t) for t in tags]}
 
-    def _latest(self, page, size):
+    def _latest(self, repo, rules, page, size):
         # SQLite sorts NULLs last for DESC already. Walking the timestamp
         # index lets LIMIT stop after the last tie on this page, instead of
         # sorting every visible photo. Keep the shared filename/id tie breaks.
+        folders, joins, where, params = repo.build_query_from_rules(rules, include_offline_folders=True)
         order = PHOTO_DATE_DESC_ORDER.removeprefix("p.timestamp IS NULL, ")
         return self.conn.execute(
             f"""
             SELECT p.id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status
-            FROM photos p INDEXED BY idx_photos_timestamp JOIN folders f ON f.id=p.folder_id
-            WHERE {_VISIBLE}
+            FROM photos p INDEXED BY idx_photos_timestamp {folders} {joins}
+            {where}
             ORDER BY {order} LIMIT ? OFFSET ?
             """,
-            (size, (page - 1) * size),
+            [*params, size, (page - 1) * size],
         ).fetchall()
 
     def page(self, workspace, rules, folder, sort, page, size, stacks, anchor=None):
@@ -203,8 +210,9 @@ class LibraryRepository:
             hit = locate(rules, [anchor], sort=sort, **args)
             if hit is not None:
                 page = hit[1] // size + 1
-        if workspace is None and not rules and folder is None and sort == "date_desc" and not stacks:
-            rows = self._latest(page, size)
+        period = len(rules) == 1 and rules[0].get("field") == "capture_period" and rules[0].get("op") == "under"
+        if workspace is None and (not rules or period) and folder is None and sort == "date_desc" and not stacks:
+            rows = self._latest(repo, rules, page, size)
         else:
             rows = read(rules, page=page, per_page=size, sort=sort, **args)
         result = []
@@ -380,25 +388,55 @@ class LibraryRepository:
     def next_pin(self):
         return self.conn.execute("SELECT coalesce(max(pin_order), 0) + 1 FROM library_views").fetchone()[0]
 
+    def _tag_page(self, where, term, limit, offset):
+        # Find represented identities first. An existence check can stop at
+        # the first visible frame for each keyword. Keep aliases together and
+        # rank photographs only for identities that made this page.
+        return self.conn.execute(
+            f"""
+            SELECT {identity_sql()} AS identity, min({_TAG_LABEL}) AS label, count(*) OVER () AS groups_total
+            FROM keywords k {_TAG_TAXON}
+            WHERE EXISTS (
+                SELECT 1 FROM photo_keywords pk JOIN photos p ON p.id=pk.photo_id
+                JOIN folders f ON f.id=p.folder_id
+                WHERE pk.keyword_id=k.id AND {_VISIBLE} IS TRUE
+            ) {where}
+            GROUP BY identity HAVING instr(lower(min({_TAG_LABEL})), lower(?))
+            ORDER BY label COLLATE NOCASE, identity LIMIT ? OFFSET ?
+            """,
+            (term, limit, offset),
+        ).fetchall()
+
     def summary_groups(self, rel, tool, limit, offset, term):
-        # A photograph carrying two aliases of one taxon gets one opportunity
-        # in its bucket. Evidence is restricted before ranking.
+        # Aliases share an identity. COUNT(DISTINCT id) counts the photo once,
+        # and equal copies of the winning id never change the first row.
         where = ""
         if tool in ("highlights", "life-list"):
             where = "AND (k.type = 'taxonomy' OR k.is_species = 1)"
         if tool == "life-list":
             where += " AND t.rank = 'species'"
+        params = list(rel.params)
+        total = None
+        if rel.entire_library:
+            page = self._tag_page(where, term, limit, offset)
+            if not page:
+                return {"groups": [], "card_total": 0}
+            total = page[0]["groups_total"]
+            placeholders = ",".join("?" for _ in page)
+            where += f""" AND pk.keyword_id IN (
+                SELECT k.id FROM keywords k WHERE {identity_sql()} IN ({placeholders})
+            )"""
+            params.extend(row["identity"] for row in page)
+            term, offset = "", 0
         rows = self.conn.execute(
             f"""
             WITH members AS (
-                SELECT DISTINCT s.id, {identity_sql()} AS identity,
-                    coalesce(t.common_name, t.name, k.name) AS label,
+                SELECT s.id, {identity_sql()} AS identity, {_TAG_LABEL} AS label,
                     p.rating, p.quality_score, p.timestamp, f.status
                 FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
                 JOIN folders f ON f.id = p.folder_id
                 JOIN photo_keywords pk ON pk.photo_id = s.id JOIN keywords k ON k.id = pk.keyword_id
-                LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
-                    ELSE (SELECT id FROM taxa WHERE inat_id = k.source_taxon_id) END
+                {_TAG_TAXON}
                 WHERE 1 {where}
             ), ranked AS (
                 SELECT *, row_number() OVER (PARTITION BY identity
@@ -412,9 +450,11 @@ class LibraryRepository:
             FROM ranked GROUP BY identity HAVING instr(lower(min(label)), lower(?))
             ORDER BY label COLLATE NOCASE, identity LIMIT ? OFFSET ?
         """,
-            [*rel.params, term, limit, offset],
+            [*params, term, limit, offset],
         ).fetchall()
-        return {"groups": [dict(r) for r in rows], "card_total": rows[0]["groups_total"] if rows else 0}
+        if total is None:
+            total = rows[0]["groups_total"] if rows else 0
+        return {"groups": [dict(r, groups_total=total) for r in rows], "card_total": total}
 
     def dashboard(self, rel):
         rows = self.conn.execute(
