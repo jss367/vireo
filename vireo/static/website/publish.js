@@ -333,10 +333,11 @@ function showRemainingPublishErrors(errors) {
 function showPreparation(prep) {
   const status = /** @type {HTMLElement} */ (document.getElementById('publishStatus'));
   const line = document.createElement('div');
-  line.textContent = prep.compared.toLocaleString() + ' candidates checked · ' + prep.inspected.toLocaleString()
+  line.textContent = (prep.reused ? pluralizePublishCount(prep.reused, 'selection reused', 'selections reused') + ' · ' : '')
+    + prep.compared.toLocaleString() + ' candidates checked · ' + prep.inspected.toLocaleString()
     + ' original checks · ' + (prep.measurement_note ? prep.measurement_note + ' · ' : '')
     + (prep.eyes ? prep.eyes + ' eye focus checks · ' : '')
-    + prep.automatic_edits + ' automatic edits prepared, including ' + prep.automatic_crops + ' crops.';
+    + prep.automatic_edits + ' automatic edits, including ' + prep.automatic_crops + ' crops.';
   status.append(line);
   /** @param {string} label @param {string[]} items */
   function explain(label, items) {
@@ -362,6 +363,7 @@ export function publishProgressText(progress) {
   if (progress.phase_total) {
     return progress.phase + ' · ' + (progress.checked || 0).toLocaleString() + ' checked, '
       + (progress.skipped || 0).toLocaleString() + ' skipped out of ' + progress.phase_total.toLocaleString()
+      + (progress.reused ? ' · ' + pluralizePublishCount(progress.reused, 'selection reused', 'selections reused') : '')
       + estimateSuffix(progress);
   }
   if (!progress.total) return progress.phase || 'Publishing…';

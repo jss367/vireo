@@ -233,6 +233,10 @@ def test_publish_website_end_to_end(live_server, page, tmp_path):
     expect(page.locator("#publishStatus")).to_contain_text(str(destination / "index.html"))
     expect(page.locator("#publishStatus")).to_contain_text("candidates checked")
     expect(page.locator("#publishDone")).to_be_visible()
+    page.locator("#publishSubmitBtn").click()
+    expect(page.locator("#publishStatus")).to_contain_text("2 selections reused", timeout=60_000)
+    expect(page.locator("#publishStatus")).to_contain_text("0 candidates checked")
+    expect(page.locator("#publishDone")).to_be_visible()
     with page.expect_request("**/published-site"):
         page.get_by_role("button", name="Open website").click()
     with page.expect_request("**/published-site"):

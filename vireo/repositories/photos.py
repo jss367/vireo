@@ -334,6 +334,29 @@ class PhotoRepository:
                 result[row["id"]] = row
         return result
 
+    def publication_inputs(self, photo_ids: list[int]) -> dict[int, dict]:
+        """Visible render and ranking inputs beyond the subject evidence signature."""
+        result = {}
+        for chunk in self._chunks(photo_ids):
+            placeholders = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                f"""SELECT p.id, f.path AS folder_path, p.filename, p.file_hash, p.timestamp,
+                           p.working_copy_path, p.companion_path, p.exif_data, p.lens, p.focal_length,
+                           p.aperture, p.flag, p.rating, p.quality_score, p.subject_sharpness,
+                           p.sharpness, p.subject_size, p.mask_path, pm.path AS active_path, pm.detector_model,
+                           pm.prompt_x, pm.prompt_y, pm.prompt_w, pm.prompt_h,
+                           e.recipe_json, s.revision, s.status, s.fingerprint, s.adjustments
+                    FROM photos p JOIN folders f ON f.id=p.folder_id
+                    JOIN photo_workspace_visibility v ON v.photo_id=p.id
+                    LEFT JOIN photo_masks pm ON pm.photo_id=p.id AND pm.variant=p.active_mask_variant
+                    LEFT JOIN photo_edit_recipes e ON e.photo_id=p.id
+                    LEFT JOIN edit_suggestions s ON s.photo_id=p.id
+                    WHERE v.workspace_id=? AND p.id IN ({placeholders})""",
+                [self.workspace_id, *chunk],
+            )
+            result.update({row["id"]: dict(row) for row in rows})
+        return result
+
     def review_rows(self, photo_ids: list[int]) -> dict[int, dict]:
         """Visible catalog fields only. Never resolve paths or inspect originals."""
         result = {}
