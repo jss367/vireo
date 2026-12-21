@@ -1366,27 +1366,41 @@ def test_publication_comparison_gets_an_eta_before_export_and_resets_it(tmp_path
     from itertools import count
     from types import SimpleNamespace
 
-    import publication
+    import job_contract
     from job_runner import events
+    from web import export as export_routes
 
     client, db, *_ = _competing_frames(tmp_path, monkeypatch)
     ticks = count(0, 3)
     clock = SimpleNamespace(monotonic=lambda: next(ticks), time=events.time.time)
-    monkeypatch.setattr(publication, "time", clock)
+    monkeypatch.setattr(job_contract, "time", clock)
+    monkeypatch.setattr(export_routes, "time", clock)
     monkeypatch.setattr(events, "time", clock)
     response = client.post("/api/jobs/publish-site", json={
         "destination": str(tmp_path / "site"), "auto_prepare": True, "max_size": 3600,
     })
     job_id = response.get_json()["job_id"]
-    job = wait_for_job_via_client(client, job_id)
+    job = wait_for_job_via_client(client, job_id, wait_for_history=True)
     assert job["status"] == "completed", job
     progress = [e["data"] for e in client.application._job_runner.get_events(job_id) if e["type"] == "progress"]
     comparing = [p for p in progress if p["phase"] == "Comparing publication candidates"]
     assert [(p["phase_current"], p["phase_total"]) for p in comparing] == [(i, 3) for i in range(4)]
     assert comparing[1]["job_eta"]["range"]
+    assert "overall" not in comparing[1]["job_eta"]
     assert comparing[-1]["job_eta"] is None
     publishing = [p for p in progress if p["phase"] == "Publishing website"]
     assert publishing[0]["current"] == 0 and not publishing[0].get("job_eta")
     assert job["progress"]["phase_current"] is None
     assert job["progress"]["total"] == 1
+    # A repeat publish can also estimate the time to render the final
+    # choices. No private timing fields should enter the public website.
+    assert "output_timing" not in (tmp_path / "site" / "data" / "site.json").read_text()
+    timing = job["result"]["preparation"]["output_timing"]
+    assert timing["placements"] == 2 and timing["seconds"] > 0
+    response = client.post("/api/jobs/publish-site", json=job["config"])
+    second = response.get_json()["job_id"]
+    assert wait_for_job_via_client(client, second)["status"] == "completed"
+    again = [e["data"] for e in client.application._job_runner.get_events(second) if e["type"] == "progress"]
+    estimate = again[1]["job_eta"]
+    assert estimate["overall"][1] > estimate["range"][1]
     db.close()

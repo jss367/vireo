@@ -116,7 +116,8 @@ class JobEta:
         # Keep a separate window for each concurrent pipeline worker.
         # For ordinary jobs there is only one window, even if phase
         # strings contain filenames or other unbounded detail.
-        if not all(isinstance(n, (int, float)) and isfinite(n) for n in (current, total)) or not 0 <= current < total:
+        if not (all(isinstance(n, (int, float)) and isfinite(n) for n in (current, total))
+                and 0 <= current < total):
             self.rates.pop(channel, None)
             return None
         if channel not in self.rates or self.rates[channel][0] != phase:
@@ -166,6 +167,12 @@ class JobEta:
         estimate = self._measure("job", key, now, current, total)
         if estimate and step_id:
             estimate["step"] = step_id
+        if estimate and data.get("later_seconds"):
+            # A rough forecast for serial follow-up work, e.g. rendering
+            # the selected photos after publication choices settle.
+            low, high = estimate.get("range", (estimate["seconds"], estimate["seconds"]))
+            later = data["later_seconds"]
+            estimate["overall"] = (low + round(later / 2), high + round(later * 2))
         return estimate
 
     def _pipeline(self, job, data, now):
@@ -173,7 +180,7 @@ class JobEta:
         stages = data.get("stages") or {}
         name = data.get("stage_id")
         stage = stages.get(name)
-        if not stage or stage.get("status") != "running" or data.get("pause_reason"):
+        if not stage or stage.get("status") != "running":
             return None
         step_id = data.get("step_id") or name
         total = stage.get("total")
@@ -193,9 +200,9 @@ class JobEta:
             total = progress.get("total")
         else:
             result = self._measure(name, data.get("phase"), now, stage.get("count"), total)
-        seconds = result and result["seconds"]
-        if not seconds or seconds <= 0 or not total:
+        if not result or not result["seconds"] or result["seconds"] <= 0 or not total:
             return None
+        seconds = result["seconds"]
         result["step"] = step_id
         overall = _process_range(job, step_id, stages, seconds, total, self.costs)
         if overall:

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import config
 from db import Database
 from flask import Blueprint, jsonify, request
+from job_contract import ProgressInterval
 from move.archive_plan import build, scope, validate
 from move.archive_run import execute
 from web.background_jobs import make_background_job
@@ -21,10 +22,12 @@ if TYPE_CHECKING:
 
 
 def _progress(ctx: JobLaunch, job: JobDict) -> Callable[[int, int, str], None]:
+    interval = ProgressInterval()
+
     def progress(current: int, total: int, phase: str) -> None:
         ctx.checkpoint(job)
         job["progress"].update(current=current, total=total, phase=phase)
-        if current % 25 == 0 or current == total:
+        if interval.due(current, total, phase):
             ctx.runner.push_event(job["id"], "progress", dict(job["progress"]))
     return progress
 

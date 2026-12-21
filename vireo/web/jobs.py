@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, cast
 from app_paths import media_root
 from db import Database
 from flask import Blueprint, Response, jsonify, request
-from job_contract import counted_items, progress_event
+from job_contract import ProgressInterval, counted_items, progress_event
 from job_runner.history import JobHistoryUnavailable
 from web.background_jobs import make_background_job
 from web.request_args import reject_visual_collection, too_many_photo_ids
@@ -380,14 +380,11 @@ def create_jobs_blueprint(
         def work(job: JobDict) -> JsonDict:
             from duplicate_scan import run_duplicate_scan
 
-            last = 0.0
+            interval = ProgressInterval()
 
             def progress(phase: str, current: int, total: int) -> None:
-                nonlocal last
-                now = time.monotonic()
-                if 0 < current < total and now - last < 0.25:
+                if not interval.due(current, total, phase):
                     return
-                last = now
                 ctx.runner.push_event(job["id"], "progress", {
                     "phase": phase, "current": current, "total": total, "current_file": "",
                 })
@@ -419,11 +416,10 @@ def create_jobs_blueprint(
             from audit import verify_hashes
 
             thread_db = ctx.thread_db()
+            interval = ProgressInterval()
 
             def progress_cb(current: int, total: int, filename: str) -> None:
-                # Throttle SSE events; hashing is per-file fast on small
-                # files and the stream doesn't need every one.
-                if current % 10 != 0 and current not in (1, total):
+                if not interval.due(current, total):
                     return
                 ctx.runner.push_event(
                     job["id"],

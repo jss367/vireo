@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from db import Database
+from job_contract import ProgressInterval
 from job_runner.lineage import JobLineage
 from job_runner.work_control import JobCancelled, JobNotStarted, SerializedWork, WorkControl
 from services.local_folder import (
@@ -795,7 +796,7 @@ def _move_progress_callback(
     ``current_steps()`` returns the job's ``MoveSteps`` once a stepped
     transfer has started, else ``None`` (the single throttled line).
     """
-    last_phase: dict[str, str | None] = {"value": None}
+    interval = ProgressInterval()
 
     def progress_cb(
         current: int, total: int, filename: str, phase: str = "Moving folder",
@@ -813,17 +814,8 @@ def _move_progress_callback(
         if steps is not None:
             if not steps.report(current, total, filename, phase):
                 return
-        else:
-            # The copy phase fires once per file; on a large folder
-            # that would flood the SSE stream and tie up Flask
-            # threads. Throttle to every 10th file, but always emit
-            # on a phase change and on the first/last file so the
-            # panel never looks stalled.
-            phase_changed = phase != last_phase["value"]
-            last_phase["value"] = phase
-            if not phase_changed and current % 10 != 0 \
-                    and current not in (1, total):
-                return
+        elif not interval.due(current, total, phase):
+            return
         runner.push_event(job["id"], "progress", {
             "current": current,
             "total": total,

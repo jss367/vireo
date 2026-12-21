@@ -22,7 +22,7 @@
 
   /** @param {VireoEtaProgress} data */
   function phaseEstimate(data) {
-    if (data.eta_state === 'ready' && data.eta_seconds && data.eta_seconds > 0) {
+    if (data.eta_phase && data.eta_state === 'ready' && data.eta_seconds && data.eta_seconds > 0) {
       var what = data.eta_phase === 'working_copies' ? 'Working copies' : 'Copy and index';
       return what + ' · ~' + estimatedDuration(data.eta_seconds) + ' left';
     }

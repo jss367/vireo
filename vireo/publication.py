@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import secrets
-import time
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -22,6 +21,7 @@ from edit_suggestion_rules import describe_adjustments
 from export import _DevelopedDirIndex, _find_developed_output, load_export_image
 from image_loader import RAW_DECODE_ALIGNED, load_image
 from itsdangerous import BadData, URLSafeTimedSerializer
+from job_contract import ProgressInterval
 from PIL import Image
 from publication_quality import Appearance, measure, native_focus, projected, projected_mask
 from resource_ledger import ResourceWaitCancelled
@@ -172,8 +172,8 @@ class Publication:
         self.index = _DevelopedDirIndex()
         self.checkpoint = checkpoint
         self.progress = progress
-        self.candidate_total = self.skipped = 0
-        self.last_report = None
+        self.candidate_total = self.skipped = self.placements = 0
+        self.interval = ProgressInterval()
         self.filenames = {}
         self.samples = {}
         self.versions = {}
@@ -229,13 +229,8 @@ class Publication:
         return sample
 
     def _report(self, filename):
-        if not self.progress:
-            return
-        now = time.monotonic()
-        if filename and self.last_report is not None and now - self.last_report < .25:
-            return
-        self.last_report = now
-        self.progress(self.checked, self.skipped, self.candidate_total, filename)
+        if self.progress and self.interval.due(self.checked + self.skipped, self.candidate_total):
+            self.progress(self.checked, self.skipped, self.candidate_total, filename)
 
     def _candidates(self, photos, chosen):
         ids = [p["id"] for p in photos]
@@ -485,6 +480,9 @@ def prepare_site(run, life_list, highlights, options):
     # Each appearance is a separate selection decision, even when the
     # Life List and Highlights share a photo and reuse its measurements.
     run.candidate_total = sum(len(entry["photos"]) for entry, _, _ in groups)
+    # The number of requested placements is known before ranking. The
+    # unique output count is not: sections can share photos or omit a tie.
+    run.placements = sum(min(count, len(entry["photos"])) for entry, count, _ in groups)
     for entry, count, life in groups:
         photos = entry["photos"]
         if not photos:

@@ -1826,7 +1826,7 @@ function renderJobList(jobs) {
   jobs.forEach(function(j) {
     var phase = j.progress && j.progress.phase ? j.progress.phase : '';
     var detail = bpCountText(j, bpActiveProgress(j.progress));
-    if (j.status === 'running' && j.progress) detail += window.VireoEta.estimateSuffix(j.progress);
+    if (j.status === 'running' && j.progress && detail) detail += window.VireoEta.estimateSuffix(j.progress);
     // Queued/pending work gets a muted dot so the user can tell it apart
     // from jobs actually consuming the GPU.
     var isWaiting = isWaitingJob(j);

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import os
+import sqlite3
 import time
 from collections.abc import Callable
 from contextlib import ExitStack
+from statistics import median
 from typing import TYPE_CHECKING
 
 import config as cfg
@@ -26,11 +30,36 @@ if TYPE_CHECKING:
     from web.web_types import AppConfig, GetDb, GetRunner, ResolveVisual
 
 
+def _site_output_cost(db: Database, options: JsonDict) -> float | None:
+    """Typical active seconds per requested placement, including site assembly."""
+    try:
+        rows = db.job_history.publication_timings(db.active_workspace_id)
+    except sqlite3.Error:
+        logging.getLogger(__name__).warning("Site timing history unavailable", exc_info=True)
+        return None
+    samples = []
+    for config, timing in rows:
+        try:
+            previous = json.loads(config)
+            if previous != options:
+                continue
+            sample = json.loads(timing)
+            placements, seconds = sample["placements"], sample["seconds"]
+        except (TypeError, ValueError, KeyError):
+            continue
+        if (isinstance(placements, int) and 0 < placements < 2**63 and isinstance(seconds, (int, float))
+                and 0 < seconds < 365 * 86400):
+            samples.append(seconds / placements)
+    return median(samples) if samples else None
+
+
 def _prepare_publication(
     ctx: JobLaunch, job: JobDict, db: Database, media_dir: str, options: JsonDict,
     life_list: JsonDict, highlights: JsonDict,
 ) -> Publication:
     from publication import Publication, prepare_site
+
+    cost = _site_output_cost(db, options)
 
     def comparing(checked: int, skipped: int, total: int, filename: str) -> None:
         ctx.runner.push_event(job["id"], "progress", {
@@ -38,6 +67,7 @@ def _prepare_publication(
             "phase_label": "Candidates checked or skipped",
             "phase_current": checked + skipped, "phase_total": total,
             "checked": checked, "skipped": skipped,
+            "later_seconds": cost * run.placements if cost else None,
         })
 
     run = Publication(db, media_dir, db.effective_config(), progress=comparing,
@@ -809,11 +839,14 @@ def create_export_blueprint(
             started = time.monotonic()
             paused = job.get("paused_seconds", 0)
 
+            def active_seconds() -> float:
+                return time.monotonic() - started - (job.get("paused_seconds", 0) - paused)
+
             def progress_cb(current: int, total: int, filename: str) -> None:
-                active = time.monotonic() - started - (job.get("paused_seconds", 0) - paused)
                 ctx.runner.push_event(job["id"], "progress", {
                     "current": current, "total": total, "current_file": filename,
-                    "rate": round(current / max(active, .01), 1), "phase": "Publishing website",
+                    "rate": round(current / max(active_seconds(), .01), 1), "phase": "Publishing website",
+                    "later_seconds": None,
                     "phase_current": None, "phase_total": None, "phase_label": None,
                 })
 
@@ -842,6 +875,7 @@ def create_export_blueprint(
             # job history without reporting the entire publish as failed.
             if run:
                 result["preparation"] = run.summary(photo_ids)
+                result["preparation"]["output_timing"] = {"placements": run.placements, "seconds": active_seconds()}
             result["ok"] = bool(result["data_files"])
             # The runner deduplicates identical messages from same-named files.
             result["errors_total"] = len(result["errors"])

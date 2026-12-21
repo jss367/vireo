@@ -230,3 +230,41 @@ def test_proxy_progress_ignores_incomplete_and_unavailable_timestamps(tmp_path):
     assert _encoded_seconds(path) == 0
     path.write_bytes(b"." * 4096 + b"\nout_time_us=7350000\r\nprogress=continue\r\nout_time_us=80")
     assert _encoded_seconds(path) == 7
+
+
+def test_site_output_estimate_filters_bad_history_and_other_publishes(app_and_db):
+    from web.export import _site_output_cost
+    _, db = app_and_db
+    workspace = db.create_workspace("Publication estimates")
+    other = db.create_workspace("Another workspace")
+    db.set_active_workspace(workspace)
+    config = {"max_size": 1200, "destination": "/site"}
+    for i, (ws, size, errors, seconds) in enumerate([
+        (workspace, 1200, 0, 50), (workspace, 1200, 0, 60), (workspace, 1200, 0, 5000),
+        (workspace, 1200, 1, 5), (workspace, 3600, 0, 5), (other, 1200, 0, 5),
+        (workspace, 1200, 0, "bad"), (workspace, 1200, 0, -100),
+    ]):
+        result = {"preparation": {"output_timing": {"placements": 10, "seconds": seconds}}}
+        db.conn.execute(
+            "INSERT INTO job_history (id, workspace_id, type, status, config, error_count, result) "
+            "VALUES (?, ?, 'publish-site', 'completed', ?, ?, ?)",
+            (str(i), ws, json.dumps({**config, "max_size": size}), errors, json.dumps(result)),
+        )
+    db.commit()
+    assert _site_output_cost(db, config) == 6
+    assert _site_output_cost(db, {**config, "destination": "/other"}) is None
+
+
+def test_composite_timing_follows_passes_even_when_the_filename_changes():
+    from web.export import _composite_progress
+    estimator = JobEta()
+    job = {"type": "focus-stack", "status": "running"}
+    for i in (0, 1, 2):
+        data = _composite_progress("focus-stack", 6, i, 13, f"Aligning {i}.jpg")
+        eta = estimator.estimate(job, data, 2 * i)
+    assert eta["seconds"] == 8
+    blend = _composite_progress("focus-stack", 6, 6, 13, "Blending")
+    assert estimator.estimate(job, blend, 15) is None
+    assert blend["phase_current"] == 0 and blend["phase_total"] == 6
+    saving = _composite_progress("focus-stack", 6, 12, 13, "Saving focus stack")
+    assert saving["phase_current"] is None and saving["phase_total"] is None
