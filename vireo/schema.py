@@ -60,7 +60,7 @@ from canonical_schema import (
     job_history_columns,
 )
 from db import Database, IncompatibleDatabaseError
-from repositories.catalog_upgrade import ARCHIVED, unify
+from repositories.catalog_upgrade import ARCHIVED, local_copy_blocker, unify
 from repositories.species_choices import SpeciesChoiceRepository
 from species_preference import Comparison, Preferences, split_contradictions
 
@@ -1285,6 +1285,13 @@ def ensure_schema(db_path):
                     "can be rekeyed into workspace_sync_only_photos"
                 ),
             )
+        if current is not None and current < 80:
+            # Canonical table setup commits the rename of ``workspaces``
+            # for catalogs older than 79, so refuse before changing anything.
+            with contextlib.closing(sqlite3.connect(db_path, timeout=30)) as conn:
+                blocker = local_copy_blocker(conn, "workspaces")
+            if blocker:
+                raise IncompatibleDatabaseError(db_path, cause=blocker)
         upgrading = current is not None and current < latest
         if upgrading:
             catalog_backups.snapshot(db_path, latest)

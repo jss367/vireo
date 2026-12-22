@@ -11,6 +11,9 @@ AXES = {"species": "species_branch", "places": "place_branch", "dates": "capture
 EXTRA_AXES = {"cameras", "lenses", "imports", "trips"}
 GLOBAL_FIELDS = frozenset(
     [
+        # Default collections ("All Photos", "Untagged") open as views.
+        "all",
+        "keyword_count",
         "rating",
         "flag",
         "timestamp",

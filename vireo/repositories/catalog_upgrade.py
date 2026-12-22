@@ -278,6 +278,30 @@ def _rekey(conn: sqlite3.Connection, catalog: int) -> None:
     conn.execute("UPDATE archive_plans SET workspace=?", (catalog,))
 
 
+LOCAL_COPY_BLOCKER = "Finish the open local copies in the previous Vireo version before upgrading."
+
+
+def local_copy_blocker(conn: sqlite3.Connection, table: str = "catalog_settings") -> str | None:
+    """Why the earlier sets cannot be folded yet, or None.
+
+    A local copy keeps its manifest and edited files under
+    ``local-workspaces/<workspace_id>``. Only a copy already owned by the
+    surviving set keeps that identity, so refuse any other before changes.
+    """
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if table not in tables or "local_workspaces" not in tables:
+        return None
+    columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    order = "last_opened_at DESC,id" if "last_opened_at" in columns else "id"
+    owners = [row[0] for row in conn.execute(f"SELECT id FROM {table} ORDER BY {order}")]
+    if len(owners) < 2:
+        return None
+    copies = [row[0] for row in conn.execute("SELECT workspace_id FROM local_workspaces")]
+    if len(copies) > 1 or any(owner != owners[0] for owner in copies):
+        return LOCAL_COPY_BLOCKER
+    return None
+
+
 def unify(conn: sqlite3.Connection) -> None:
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
         conn.execute("ALTER TABLE workspaces RENAME TO catalog_settings")
@@ -306,8 +330,9 @@ def unify(conn: sqlite3.Connection) -> None:
         SELECT id FROM photos WHERE folder_id IN (SELECT folder_id FROM library_folders)
         UNION SELECT photo_id FROM library_photos""")
     if len(records) > 1:
-        if conn.execute("SELECT count(*) FROM local_workspaces").fetchone()[0] > 1:
-            raise ValueError("Finish the open local copies in the previous Vireo version before upgrading.")
+        blocker = local_copy_blocker(conn)
+        if blocker:
+            raise ValueError(blocker)
         conn.execute("""UPDATE workspace_folders SET is_root=1 WHERE folder_id IN
             (SELECT folder_id FROM workspace_folders WHERE is_root=1)""")
         _collections(conn, catalog)

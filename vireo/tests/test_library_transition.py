@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 import schema
-from db import Database
+from db import Database, IncompatibleDatabaseError
 from repositories import catalog_upgrade
 from services import site_source
 from services.library_views import ResolvedView
@@ -149,6 +149,18 @@ def test_snapshot_queries_stay_in_sql_and_keep_current_visibility(app_and_db):
     assert app.test_client().post("/api/library/resolve", json={"view": forged}).status_code == 400
 
 
+def test_default_collection_rules_open_as_views(app_and_db):
+    from library_view import LibraryView
+
+    _, db = app_and_db
+    everything = set(db.library.identities(db.library.relation([])))
+    for rules in ([{"field": "all"}], [{"field": "keyword_count", "op": "equals", "value": 0}]):
+        for source in ({"kind": "library"}, {"kind": "imported", "id": 1}):
+            LibraryView.parse({"version": 1, "source": source, "rules": rules})
+    view = {"version": 1, "source": {"kind": "library"}, "rules": [{"field": "all"}]}
+    assert _selection(db, {"view": view}) == everything
+
+
 def test_version_78_upgrade_preserves_visibility_and_old_destinations(tmp_path):
     from services.site_source import sites
 
@@ -197,17 +209,41 @@ def test_version_78_upgrade_preserves_visibility_and_old_destinations(tmp_path):
 
 
 
-def test_unfinished_multiple_local_copies_are_untouched(earlier_catalog):
+@pytest.mark.parametrize("version", [79, 78])
+def test_unfinished_multiple_local_copies_are_untouched(earlier_catalog, version):
     path, owners, _ = earlier_catalog
     with sqlite3.connect(path) as conn:
         conn.executemany("INSERT INTO local_workspaces(workspace_id,state) VALUES (?,'active')",
                          [(key,) for key in owners])
-    with pytest.raises(ValueError, match="local copies"):
+        conn.execute(f"PRAGMA user_version={version}")
+    with pytest.raises(IncompatibleDatabaseError, match="local copies"):
+        schema.ensure_schema(path)
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == version
+        assert conn.execute("SELECT count(*) FROM workspaces").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM local_workspaces").fetchone()[0] == 2
+
+
+def test_local_copy_of_an_earlier_set_keeps_its_identity(earlier_catalog):
+    path, (first, other), _ = earlier_catalog
+    # ``other`` was opened last and survives; ``first`` owns the local copy.
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO local_workspaces(workspace_id,state) VALUES (?,'active')", (first,))
+    with pytest.raises(IncompatibleDatabaseError, match="local copies"):
         schema.ensure_schema(path)
     with sqlite3.connect(path) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 79
         assert conn.execute("SELECT count(*) FROM workspaces").fetchone()[0] == 2
-        assert conn.execute("SELECT count(*) FROM local_workspaces").fetchone()[0] == 2
+        assert conn.execute("SELECT workspace_id FROM local_workspaces").fetchall() == [(first,)]
+
+
+def test_local_copy_of_the_surviving_set_upgrades(earlier_catalog):
+    path, (_, other), _ = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO local_workspaces(workspace_id,state) VALUES (?,'active')", (other,))
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert [r[0] for r in db.conn.execute("SELECT workspace_id FROM local_workspaces")] == [other]
 
 
 def test_pending_edits_keep_the_latest_intent_and_genuine_rename_pairs(earlier_catalog):
