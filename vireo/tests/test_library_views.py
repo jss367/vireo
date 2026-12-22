@@ -90,6 +90,28 @@ def test_saved_views_revisions_and_snapshot(shared):
     assert edit("restore", saved_id=ref["saved_id"], revision=3).status_code == 200
 
 
+def test_collection_with_navigation_rule_saves_as_view(shared):
+    import json
+
+    client, db, owner, photo, _ = shared
+    rules = [{"field": "capture_period", "op": "under", "value": "2026", "workspace_id": owner}]
+    cid = db.collections.add("Dated", json.dumps(rules))
+    db.commit()
+    members = db.collections.get_photo_ids(cid)
+    assert [p["id"] for p in post(client, view=view(), collection_id=cid)["photos"]] == [photo]
+    catalog = client.get("/api/library/views").get_json()["catalog"]
+    saved = client.post("/api/library/views", json=dict(
+        action="create", catalog=catalog, view=view(), collection_id=cid, name="Dated"))
+    assert saved.status_code == 200, saved.get_json()
+    assert [p["id"] for p in post(client, saved_id=saved.get_json()["id"])["photos"]] == [photo]
+    assert json.loads(db.collections.get(cid)["rules"]) == rules
+    assert db.collections.get_photo_ids(cid) == members
+    foreign = [{**rules[0], "workspace_id": owner + 1}]
+    other = db.collections.add("Foreign", json.dumps(foreign))
+    db.commit()
+    assert client.post("/api/library/resolve", json=dict(view=view(), collection_id=other)).status_code == 400
+
+
 @pytest.mark.parametrize(
     "raw",
     [

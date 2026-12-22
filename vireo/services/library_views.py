@@ -32,6 +32,28 @@ def saved_reference(db: Database, body: JsonDict) -> JsonDict | None:
     return saved
 
 
+def _view_rules(node: Any, catalog_key: int) -> Any:
+    """Copy collection rules, dropping this catalog's key from navigation rules.
+
+    Collection queries require navigation rules to carry the catalog key, while
+    views carry no source ID. Keys from another catalog are kept so the view
+    validator still rejects them.
+    """
+    if isinstance(node, list):
+        return [_view_rules(child, catalog_key) for child in node]
+    if not isinstance(node, dict):
+        return node
+    copy = {k: _view_rules(v, catalog_key) for k, v in node.items()}
+    workspace_id = copy.get("workspace_id")
+    if (
+        copy.get("field") in (*AXES.values(), "direct_folder")
+        and type(workspace_id) is int
+        and workspace_id == catalog_key
+    ):
+        copy["workspace_id"] = None
+    return copy
+
+
 def from_collection(db: Database, body: JsonDict) -> JsonDict:
     """Copy the existing collection expression."""
     if not isinstance(body.get("view"), dict):
@@ -40,7 +62,7 @@ def from_collection(db: Database, body: JsonDict) -> JsonDict:
     row = db.collections.get(positive(body.get("collection_id")))
     if not row:
         raise ValueError("This collection is unavailable")
-    base = json.loads(row["rules"])
+    base = _view_rules(json.loads(row["rules"]), db.catalog_key)
     if raw.get("rules"):
         existing = raw["rules"]
         groups = [{"mode": "all", "rules": r} if isinstance(r, list) else r for r in (base, existing)]
