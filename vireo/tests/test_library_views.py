@@ -112,6 +112,19 @@ def test_collection_with_navigation_rule_saves_as_view(shared):
     assert client.post("/api/library/resolve", json=dict(view=view(), collection_id=other)).status_code == 400
 
 
+def test_view_rules_read_catalog_color_labels(shared):
+    client, db, owner, photo, _ = shared
+    db.conn.execute("INSERT INTO photo_color_labels(photo_id, workspace_id, color) VALUES (?,?,?)",
+                    (photo, owner, "purple"))
+    db.commit()
+    metadata = {"field": "metadata", "op": "contains", "value": "purple"}
+    period = {"field": "capture_period", "op": "under", "value": "2026", "workspace_id": None}
+    for rules in ([metadata], [metadata, period]):
+        assert [p["id"] for p in post(client, view=view(rules=rules))["photos"]] == [photo], rules
+    excluded = {**metadata, "op": "not_contains"}
+    assert photo not in {p["id"] for p in post(client, view=view(rules=[excluded]))["photos"]}
+
+
 @pytest.mark.parametrize(
     "raw",
     [

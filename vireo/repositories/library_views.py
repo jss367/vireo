@@ -24,8 +24,16 @@ class Relation(NamedTuple):
 
 
 class _EntireLibrary(CollectionRepository):
-    def __init__(self, conn):
-        super().__init__(conn, lambda: None)
+    def __init__(self, conn, catalog_key):
+        # Membership stays library-wide (see the overrides below), but color
+        # labels, prediction reviews and settings are still stored under the
+        # catalog key, so metadata, color and prediction rules bind it.
+        super().__init__(conn, lambda: catalog_key)
+
+    def _owns_navigation_rule(self, owner):
+        # Views store navigation rules without an owner. Earlier selections
+        # may still name this catalog; any other owner is a different catalog.
+        return owner is None or (type(owner) is int and owner == self.workspace_id)
 
     def _scope_rules(self, root, folder_join, condition, params):
         # Start with the narrower predicate (such as a capture year) instead
@@ -53,11 +61,12 @@ class _EntireLibrary(CollectionRepository):
 
 
 class LibraryRepository:
-    def __init__(self, conn):
+    def __init__(self, conn, catalog_key):
         self.conn = conn
+        self.catalog_key = catalog_key
 
     def source(self):
-        return _EntireLibrary(self.conn)
+        return _EntireLibrary(self.conn, self.catalog_key)
 
     def relation(self, rules, folder=None):
         compiler = self.source()

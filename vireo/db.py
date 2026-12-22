@@ -3237,7 +3237,7 @@ class Database:
     def library(self) -> LibraryRepository:
         from repositories.library_views import LibraryRepository
 
-        return LibraryRepository(self.conn)
+        return LibraryRepository(self.conn, self.catalog_key)
 
     @property
     def import_reviews(self) -> ImportReviewRepository:

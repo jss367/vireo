@@ -396,6 +396,11 @@ class CollectionRepository:
         """The active workspace id, resolved at each read (raises if none)."""
         return self._resolve_workspace_id()
 
+    def _owns_navigation_rule(self, owner):
+        """Whether a navigation rule recorded for ``owner`` belongs to this scope."""
+        ws = self.workspace_id
+        return type(owner) is type(ws) and owner == ws
+
     def effective_config(self):
         """The global settings with the active workspace's overrides applied."""
         return active_effective_config(self.conn, self._resolve_workspace_id)
@@ -2919,8 +2924,7 @@ class _RuleQueryBuilder:
         return (f"NOT {condition}" if op == "not_contains" else condition), params
 
     def _navigation_rule(self, field, op, value, rule):
-        if ("workspace_id" not in rule or type(rule["workspace_id"]) is not type(self._repo.workspace_id)
-                or rule["workspace_id"] != self._repo.workspace_id):
+        if "workspace_id" not in rule or not self._repo._owns_navigation_rule(rule["workspace_id"]):
             raise ValueError("Selection belongs to a different catalog")
         condition = {"species_branch": species_condition, "place_branch": place_condition,
                      "capture_period": date_condition, "direct_folder": folder_condition}[field]
