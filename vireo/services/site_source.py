@@ -22,7 +22,8 @@ def sites(db: Database) -> list[JsonDict]:
     for site in db.library.sites():
         settings = json.loads(site["settings"])
         settings.pop("published_photos", None)
-        profiles.append(dict(destination=site["destination"], source=json.loads(site["source"]), settings=settings))
+        profiles.append(dict(destination=site["destination"], source=_current(db, json.loads(site["source"])),
+                             settings=settings))
     for row in db.library.previous_sites():
         view = {"version": 1, "source": {"kind": "workspace", "id": row["origin"]}}
         profiles.append(dict(destination=row["destination"], previous=row["name"] or "Unavailable source",
@@ -31,10 +32,30 @@ def sites(db: Database) -> list[JsonDict]:
     return profiles
 
 
+def _current(db: Database, source: JsonDict) -> JsonDict:
+    # Renaming, pinning or regrouping a saved view bumps its revision. The
+    # saved site follows the view's latest revision; deleted views stay as
+    # stored so they still fail clearly.
+    if isinstance(source, dict) and "saved_id" in source and "revision" in source:
+        try:
+            saved = db.library.saved(source["saved_id"])
+        except (ValueError, TypeError):
+            return source
+        if not saved["deleted"]:
+            return {**source, "revision": saved["revision"]}
+    return source
+
+
+def _identity(source: JsonDict) -> JsonDict:
+    # The revision only validates a preview. Which photos may be dropped is
+    # still guarded by the published_photos superset check.
+    return {k: v for k, v in source.items() if k != "revision"} if isinstance(source, dict) else source
+
+
 def protect_destination(db: Database, destination: str, source: JsonDict) -> None:
     path = os.path.realpath(destination)
     matches = [site for site in sites(db) if os.path.realpath(site["destination"]) == path]
-    if matches and (len(matches) > 1 or source != matches[0]["source"]):
+    if matches and (len(matches) > 1 or _identity(source) != _identity(matches[0]["source"])):
         raise ValueError("This destination belongs to a different source. Choose its saved site or a new folder.")
 
 

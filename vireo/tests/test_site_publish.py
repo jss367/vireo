@@ -1706,3 +1706,42 @@ def test_library_publish_rejects_changed_metadata_and_a_different_site_source(tm
     assert "fresh folder" in str(rejected)
     assert (tmp_path / "site" / "index.html").read_bytes() == original
     db.close()
+
+
+def test_saved_site_survives_renaming_its_saved_view(tmp_path, monkeypatch):
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    site = str(tmp_path / "site")
+    definition = json.dumps({"version": 1, "source": {"kind": "library"},
+                             "rules": [{"field": "photo_ids", "value": [meta["p1"]]}]})
+    with db.transaction():
+        view = db.library.create("Cardinals", definition, 1)
+        other = db.library.create("Other", definition, 1)
+    catalog = db.library.catalog()
+    url = "/api/jobs/publish-site"
+
+    def publish(source):
+        body = dict(library_source=source, destination=site)
+        pre = client.post(url + "/preflight", json=body)
+        assert pre.status_code == 200, pre.json
+        return client.post(url, json={**body, "source_token": pre.json["source_token"]})
+
+    def completes(source):
+        res = publish(source)
+        assert res.status_code == 200, res.json
+        done = wait_for_job_via_client(client, res.json["job_id"])
+        assert done["status"] == "completed", done
+
+    completes({"catalog": catalog, "saved_id": view["id"], "revision": view["revision"]})
+    with db.transaction():
+        renamed = db.library.update({**view, "name": "Red birds"}, view["revision"], 2)
+    assert renamed["revision"] == view["revision"] + 1
+    current = {"catalog": catalog, "saved_id": view["id"], "revision": renamed["revision"]}
+    sites = client.get("/api/website/sites").get_json()["sites"]
+    saved = [s["source"] for s in sites if os.path.realpath(s["destination"]) == os.path.realpath(site)]
+    assert saved == [current]
+    completes(saved[0])
+    completes(current)
+    different = publish({"catalog": catalog, "saved_id": other["id"], "revision": other["revision"]})
+    assert different.status_code == 400 and "different source" in different.json["error"]
+    db.close()
