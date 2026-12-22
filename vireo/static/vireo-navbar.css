@@ -702,7 +702,8 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 #lightboxShowSpecies { min-width: 0; max-width: 32%; text-align: left; padding-block: 2px; }
 #lightboxShowSpecies > span { min-width: 0; display: grid; }
 #lightboxShowSpecies .lb-icon { color: var(--lb-gold); }
-#lightboxSpeciesStatus { color: var(--lb-muted); font-size: 11px; }
+/* Reserve the status line while identification loads or has no status. */
+#lightboxSpeciesStatus { min-height: 1lh; color: var(--lb-muted); font-size: 11px; }
 #lightboxMore { border-color: var(--lb-line); }
 .vireo-ctx-menu.lb-more-menu {
   --bg-secondary: #222529;

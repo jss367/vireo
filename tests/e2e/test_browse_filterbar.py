@@ -58,7 +58,7 @@ def test_browse_view_preferences_persist_across_navigation(live_server, page):
     page.locator("#sortSelect").select_option("name_desc")
     page.locator("#thumbSizeSlider").fill("300")
 
-    page.goto(live_server["url"] + "/")
+    page.goto(live_server["url"] + "/dashboard")
     _open_browse(page, live_server)
 
     assert page.locator("#sortSelect").input_value() == "name_desc"
