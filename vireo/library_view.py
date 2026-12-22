@@ -7,45 +7,10 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from repositories.collections import COLLECTION_RULE_FIELDS
+
 AXES = {"species": "species_branch", "places": "place_branch", "dates": "capture_period"}
 EXTRA_AXES = {"cameras", "lenses", "imports", "trips"}
-GLOBAL_FIELDS = frozenset(
-    [
-        # Default collections ("All Photos", "Untagged") open as views.
-        "all",
-        "keyword_count",
-        "rating",
-        "flag",
-        "timestamp",
-        "extension",
-        "metadata",
-        "keyword",
-        "keyword_identity",
-        "species",
-        "species_branch",
-        "place_branch",
-        "capture_period",
-        "direct_folder",
-        "photo_ids",
-        "imported_set",
-        "has_gps",
-        "has_reviewed_gps",
-        "has_location_keyword",
-        "has_species",
-        "has_edits",
-        "has_jpeg_companion",
-        "camera_make",
-        "camera_model",
-        "lens",
-        "filename",
-        "quality_score",
-        "sharpness",
-        "iso",
-        "focal_length",
-        "aperture",
-        "has_visual_index",
-    ]
-)
 
 
 def positive(value: object) -> int:
@@ -78,7 +43,7 @@ def _validate(node: Any, depth: int = 0) -> None:
     field = node.get("field")
     if not isinstance(field, str):
         raise ValueError("Missing filter field")
-    if field not in GLOBAL_FIELDS:
+    if field not in COLLECTION_RULE_FIELDS:
         raise ValueError(f"Unsupported photo filter {field}")
     if field in (*AXES.values(), "direct_folder"):
         if node.get("workspace_id") is not None:

@@ -194,6 +194,32 @@ def test_collection_with_navigation_rule_saves_as_view(shared):
     assert client.post("/api/library/resolve", json=dict(view=view(), collection_id=other)).status_code == 400
 
 
+def test_saved_view_keeps_collection_model_and_review_filters(app_and_db):
+    import json
+
+    app, db = app_and_db
+    client = app.test_client()
+    rules = {"mode": "all", "rules": [
+        {"field": "classifier_model", "op": "is", "value": "bioclip"},
+        {"field": "prediction_status", "op": "is", "value": "reviewed"},
+    ]}
+    with db.transaction():
+        for pid, model, status in [(1, "bioclip", "reviewed"), (2, "other", "reviewed"), (3, "bioclip", "pending")]:
+            detection, = db.detections.save(
+                pid, [{"box": {"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8}, "confidence": 0.95}], "MegaDetector",
+            )
+            db.predictions.add(detection, species="Cardinal", confidence=0.9, model=model, status=status)
+        cid = db.collections.add("Reviewed predictions", json.dumps(rules))
+    assert db.collections.get_photo_ids(cid) == [1]
+    saved = client.post("/api/library/views", json={
+        "action": "create", "catalog": db.library.catalog(), "name": "Reviewed", "view": view(), "collection_id": cid,
+    })
+    assert saved.status_code == 200, saved.get_json()
+    reopened = post(client, saved_id=saved.get_json()["id"])
+    assert reopened["view"]["rules"] == rules
+    assert [photo["id"] for photo in reopened["photos"]] == [1]
+
+
 def test_view_rules_read_catalog_color_labels(shared):
     client, db, owner, photo, _ = shared
     db.conn.execute("INSERT INTO photo_color_labels(photo_id, workspace_id, color) VALUES (?,?,?)",
@@ -213,6 +239,7 @@ def test_view_rules_read_catalog_color_labels(shared):
         {},
         view(source={"kind": "all"}),
         view(version=42),
+        view(rules=[{"field": "imported_set", "value": True}]),
         view(rules=[{"field": "prediction_status", "value": "accepted"}]),
         view(choices={"dates": {"id": "2025-02-29", "op": "under"}}),
     ],

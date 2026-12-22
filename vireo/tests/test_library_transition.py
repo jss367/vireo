@@ -115,6 +115,23 @@ def test_upgrade_preserves_selections_imports_history_and_sites(earlier_catalog)
         assert _selection(db, {"saved_id": 1}) == {photo, picked}
 
 
+def test_upgraded_color_filter_stays_within_the_original_selection(earlier_catalog):
+    path, (first, other), (_, outside, picked) = earlier_catalog
+    rules = [{"field": "color_label", "op": "is", "value": "red"}]
+    with sqlite3.connect(path) as conn:
+        conn.executemany(
+            "INSERT INTO photo_color_labels VALUES (?,?,?)", [(outside, first, "red"), (picked, other, "red")]
+        )
+        definition = {"version": 1, "source": {"kind": "workspace", "id": other}, "rules": rules}
+        conn.execute("UPDATE library_views SET definition=? WHERE id=1", (json.dumps(definition),))
+
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert _selection(db, {"saved_id": 1}) == {picked}
+        library = {**definition, "source": {"kind": "library"}}
+        assert _selection(db, {"view": library}) == {outside, picked}
+
+
 def test_navigation_rules_in_earlier_collections_follow_the_catalog(earlier_catalog):
     path, (first, other), (_, second, _) = earlier_catalog
     rule = {"field": "capture_period", "op": "under", "value": "2020", "workspace_id": first}
@@ -243,10 +260,11 @@ def test_snapshot_queries_stay_in_sql_and_keep_current_visibility(app_and_db):
 
 def test_default_collection_rules_open_as_views(app_and_db):
     from library_view import LibraryView
+    from repositories.collections import DEFAULT_COLLECTIONS
 
     _, db = app_and_db
     everything = set(db.library.identities(db.library.relation([])))
-    for rules in ([{"field": "all"}], [{"field": "keyword_count", "op": "equals", "value": 0}]):
+    for _, rules in DEFAULT_COLLECTIONS:
         for source in ({"kind": "library"}, {"kind": "imported", "id": 1}):
             LibraryView.parse({"version": 1, "source": source, "rules": rules})
     view = {"version": 1, "source": {"kind": "library"}, "rules": [{"field": "all"}]}

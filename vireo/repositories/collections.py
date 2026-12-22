@@ -2730,8 +2730,6 @@ class _RuleQueryBuilder:
         return self.build_leaf(node)
 
     def build_leaf(self, rule):
-        if rule.get("field") == "imported_set":
-            return "p.id IN (SELECT photo_id FROM library_origin_members WHERE origin=?)", [rule["value"]]
         if isinstance(rule, SnapshotMembers):
             # Intersect with current visibility and the other filters as usual.
             return "p.id IN (SELECT photo_id FROM library_snapshot_members WHERE view_id=?)", [rule["value"]]
@@ -2940,6 +2938,11 @@ class _RuleQueryBuilder:
         so the workspace-folder join alone determines matches.
         """
         return None, []
+
+    def _imported_set_rule(self, field, op, value, rule):
+        if type(value) is not int or not 0 < value < 2**63:
+            raise ValueError("Invalid imported set identifier")
+        return "p.id IN (SELECT photo_id FROM library_origin_members WHERE origin=?)", [value]
 
     def _photo_ids_rule(self, field, op, value, rule):
         ids = value if isinstance(value, list) else []
@@ -3625,6 +3628,7 @@ _LEAF_RULE_BUILDERS = {
     "direct_folder": _RuleQueryBuilder._navigation_rule,
     "keyword_identity": _RuleQueryBuilder._keyword_identity_rule,
     "all": _RuleQueryBuilder._all_rule,
+    "imported_set": _RuleQueryBuilder._imported_set_rule,
     "photo_ids": _RuleQueryBuilder._photo_ids_rule,
     "life_list_uncounted": _RuleQueryBuilder._life_list_uncounted_rule,
     **dict.fromkeys(_NUMERIC_RULE_COLUMNS, _RuleQueryBuilder._numeric_column_rule),
@@ -3664,3 +3668,7 @@ _LEAF_RULE_BUILDERS = {
     "has_visual_index": _RuleQueryBuilder._has_visual_index_rule,
     "species": _RuleQueryBuilder._species_rule,
 }
+
+# Saved views reuse collection expressions. Keep internal SnapshotMembers
+# outside the JSON rule registry so clients cannot forge snapshot membership.
+COLLECTION_RULE_FIELDS = frozenset(_LEAF_RULE_BUILDERS)
