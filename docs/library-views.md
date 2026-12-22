@@ -2,6 +2,10 @@
 
 Vireo opens in **All photos** after setup. Use **Browse by** to explore Dates, Places, Species or Folders. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**.
 
+## Open a photo
+
+Click a thumbnail to open the photo. Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. Choose **Full resolution** to request the full-size image immediately. If the drive is offline, Vireo uses a cached preview when available.
+
 ## Add a photography folder
 
 Choose **Library folders → Add folder** in Browse or follow the **Library folders** link in Import. Choose the folder containing your originals. Leave **Include subfolders** checked to pick up new shoots. Add exclusions as relative paths, one per line. Choose **Review folder** to see the number of existing photos, new files and skipped folders before saving.

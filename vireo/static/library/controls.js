@@ -1,4 +1,6 @@
 export let dialogGeneration = 0;
+let panelController = new AbortController();
+export function panelSignal() { return panelController.signal; }
 /** @param {string} id */
 export function el(id) { return /** @type {HTMLElement} */ (document.getElementById(id)); }
 /** @param {string} id */
@@ -46,10 +48,12 @@ export function failure(error) {
 }
 /** @param {string} title */
 export function panel(title) {
+  panelController.abort();
+  panelController = new AbortController();
   modal.replaceChildren(node('h2', title));
   el('dialogError').replaceChildren();
   if (!dialog.open) dialog.showModal();
   return ++dialogGeneration;
 }
-dialog.addEventListener('close', () => { dialogGeneration++; });
+dialog.addEventListener('close', () => { panelController.abort(); dialogGeneration++; });
 el('closeViewDialog').addEventListener('click', () => dialog.close());

@@ -196,18 +196,20 @@ def _materialize_requested_preview(
 
 
 def _current_preview_photo(
-    db: Database, photo_id: int, prepare_source: Row | None,
+    db: Database, photo_id: int, prepare_source: Row | None, *, library: bool,
 ) -> Row | tuple[str, int]:
     """The photo row to preview, or the 404 response when it may not be served.
 
     Confirm the photo still exists before any cache return so that a
     deleted photo can't be served from a stale per-size cache (and so
-    SQLite id reuse can't surface the wrong image). verify_workspace
-    keeps cross-workspace photos from being served here at all
-    (mirrors serve_thumbnail). ``prepare_source`` is the row full-resolution
+    SQLite id reuse can't surface the wrong image). Recheck membership
+    in the route's scope each time a render joins or starts a flight.
+    ``prepare_source`` is the row full-resolution
     preparation selected; a changed source is refused.
     """
-    photo = db.photos.get(photo_id, verify_workspace=True)
+    if library and not db.library.contains(photo_id):
+        return "Not found", 404
+    photo = db.photos.get(photo_id, verify_workspace=not library)
     if not photo:
         return "Not found", 404
     if prepare_source is not None:
@@ -230,9 +232,10 @@ class _PreviewServer:
 
     def __init__(
         self, get_db: GetDb, config: AppConfig, *, invalid_preview_cache_paths: set[str],
-        clear_preview_cache_invalid: ClearPreviewCacheInvalid,
+        clear_preview_cache_invalid: ClearPreviewCacheInvalid, library: bool = False,
     ) -> None:
         self._get_db = get_db
+        self._library = library
         self._config = config
         self._invalid_preview_cache_paths = invalid_preview_cache_paths
         self._clear_preview_cache_invalid = clear_preview_cache_invalid
@@ -487,7 +490,7 @@ class _PreviewServer:
         from flask import send_file
 
         db = self._get_db()
-        photo = _current_preview_photo(db, photo_id, _prepare_source)
+        photo = _current_preview_photo(db, photo_id, _prepare_source, library=self._library)
         if isinstance(photo, tuple):
             return photo
 
@@ -532,6 +535,8 @@ class _PreviewServer:
         )
         if cached is not None:
             return cached
+        if self._library and folder_row["status"] == "missing":
+            return "Preview unavailable offline", 404
         # Rendering reads the photo's folder from here on, except for a paired
         # JPEG: its resolved file (on a stalled volume, the local offline
         # copy) is all it decodes.
@@ -617,6 +622,8 @@ class _PreviewServer:
             return "Invalid size", 400
         if size not in self.allowed_preview_sizes():
             return "Unsupported size", 400
+        if self._library and request.args.get("view"):
+            return "Unsupported view", 400
         if request.args.get("view") == "subject":
             return self._serve_subject_frame(photo_id, size)
         if request.args.get("view") == "source":

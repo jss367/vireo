@@ -7,6 +7,7 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,source,f
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {createDateOrder,request} from './shared.js';
 import {initFilters,describe} from './filters.js';
+import {showPhoto} from './viewer.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
@@ -513,16 +514,12 @@ async function detail(id) {
   if (seq !== dialogGeneration) return;
   const image = node('img','','lv-large');
   image.alt = data.filename;
-  image.src = media(id);
   const buttons = node('div','','lv-tools');
   const photos = result.photos || result.groups || [];
   const index = photos.findIndex(/** @param {Data} p */ p => p.id === id);
   if (index > 0) buttons.append(button('Previous', () => detail(photos[index-1].id)));
   if (index >= 0 && photos[index+1]) buttons.append(button('Next', () => detail(photos[index+1].id)));
-  if (data.status !== 'missing') buttons.append(button('Full resolution', () => {
-    image.addEventListener('error', () => { image.src = media(id); failure(new Error('Original unavailable')); }, {once:true});
-    image.src = media(id,'original');
-  }));
+  showPhoto(image, buttons, media(id, ''), data.preview_sizes, data.status === 'missing');
   const current = photos[index];
   for (const member of current?.members || []) buttons.append(button('#' + member, () => detail(member)));
   modal.replaceChildren(node('h2',data.filename), image, buttons,

@@ -64,6 +64,60 @@ def test_library_and_workspace_are_distinct(shared):
             assert data["total"] == (4 if section == "dates" else 1)
 
 
+@pytest.mark.parametrize("setting, sizes", [(0, []), (1280, [1280, 2560, 3840]), (3840, [3840])])
+def test_library_preview_uses_classic_fit_sizes(shared, setting, sizes):
+    client, db, owner, _, _ = shared
+    db.workspaces.update(owner, config_overrides={"preview_max_size": setting})
+    db.commit()
+    assert post(client, view=view(), photo_id=1)["preview_sizes"] == sizes
+
+
+def test_library_preview_checks_access_even_for_cached_photos(shared, tmp_path):
+    from PIL import Image
+
+    client, db, owner, photo, sibling = shared
+    catalog = db.library.catalog()
+    previews = tmp_path / "previews"
+    previews.mkdir(exist_ok=True)
+    for pid in (photo, sibling):
+        path = previews / f"{pid}_1920.jpg"
+        Image.new("RGB", (1920, 1080)).save(path)
+        with db.transaction():
+            db.caches.preview_insert(pid, 1920, path.stat().st_size)
+
+    url = f"/api/library/media/{catalog}/{photo}/preview?size=1920"
+    assert post(client, view=view(), photo_id=photo)["preview_sizes"] == [1920]
+    assert client.get(url).data == (previews / f"{photo}_1920.jpg").read_bytes()
+    assert client.get(f"/photos/{photo}/preview?size=1920").status_code == 404
+    assert client.get(url.replace(catalog, "wrong")).status_code == 404
+    assert client.get(f"/api/library/media/{catalog}/{sibling}/preview?size=1920").status_code == 404
+    assert client.get(f"/api/library/media/{catalog}/{photo}/preview?size=444").status_code == 400
+    assert client.get(f"/api/library/media/{catalog}/{photo}/preview?size=2560").status_code == 404
+    assert db.require_workspace_id() == owner
+    with db.transaction():
+        db.conn.execute("DELETE FROM workspace_photos WHERE photo_id=?", (photo,))
+    assert client.get(url).status_code == 404
+
+
+def test_library_preview_renders_and_reuses_a_granted_photo(shared, tmp_path):
+    from PIL import Image
+
+    client, db, _, photo, _ = shared
+    Image.new("RGB", (3000, 2000)).save(tmp_path / "remote.jpg")
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET path=?, status='ok' WHERE path='/extras'", (str(tmp_path),))
+    assert post(client, view=view(), photo_id=photo)["preview_sizes"] == [1920, 2560, 3840]
+    url = f"/api/library/media/{db.library.catalog()}/{photo}/preview?size=1920"
+    response = client.get(url)
+    assert response.status_code == 200
+    path = tmp_path / "previews" / f"{photo}_1920.jpg"
+    with Image.open(path) as preview:
+        assert preview.size == (1920, 1280)
+    assert db.caches.preview_get(photo, 1920)
+    (tmp_path / "remote.jpg").unlink()
+    assert client.get(url).data == response.data
+
+
 def test_saved_views_revisions_and_snapshot(shared):
     client, db, _, photo, _ = shared
     catalog = client.get("/api/library/views").get_json()["catalog"]
