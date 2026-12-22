@@ -1,0 +1,209 @@
+"""Automatic website selections use per-animal evidence without revising the catalog."""
+
+import pytest
+from publication import Publication, Version, prepare_site
+from publication_quality import Appearance
+from publication_species import WebsiteSubjects
+from services import keyword_tagging, photo_ingest, workspace_folders
+
+
+@pytest.fixture
+def frame(db, tmp_path):
+    folder = workspace_folders.add_folder(db, str(tmp_path), name="Wetlands")
+
+    def create(filename, *labels, boxes=((.35, .35, .3, .3),), detector="megadetector-v6"):
+        pid = photo_ingest.add_photo(db, folder, filename, ".jpg", 100, 1.0, width=1200, height=800)
+        for label in labels:
+            keyword_tagging.tag_photo(db, pid, db.keywords.add(label, is_species=True))
+        regions = db.detections.save(pid, [
+            {"box": dict(zip("xywh", box, strict=True)), "confidence": .95 - i * .1, "category": "animal"}
+            for i, box in enumerate(boxes)
+        ], detector)
+        db.conn.execute("UPDATE photos SET quality_score=.8 WHERE id=?", (pid,))
+        db.commit()
+        return {"id": pid, "filename": filename, "timestamp": None, "quality_score": .8, "highlight_score": .8}, regions
+
+    return create
+
+
+def _check(db, photo, species, *, override=None, **fields):
+    pid = photo["id"]
+    subjects = WebsiteSubjects(db, lambda: None)
+    return dict(subjects.check(dict(species=species, **fields), [pid], {pid: override} if override else {}))[pid]
+
+
+def _prepare(db, monkeypatch, entries, *, cover=None, limit=1, highlights=False):
+    run = Publication(db, "/cache", db.effective_config())
+    monkeypatch.setattr(run, "_version", lambda c: Version(Appearance(.8, 500, 0, 1), None, False))
+    monkeypatch.setattr(run, "_focus", lambda *args: None)
+    life = {"species": [] if highlights else entries, "meta": {}}
+    gallery = {"buckets": entries if highlights else [], "meta": {}, "unidentified": {"photos": []}}
+    prepare_site(run, life, gallery, {"photos_per_species": limit, "limit_per_bucket": limit, "cover_id": cover})
+    return run, gallery["buckets"] if highlights else life["species"]
+
+
+@pytest.mark.parametrize("highlights", [False, True])
+def test_two_models_dispute_a_pick_and_a_matching_unflagged_photo_replaces_it(db, frame, monkeypatch, highlights):
+    ducks, [bird] = frame("ducks.jpg", "Canada Goose")
+    goose, [subject] = frame("goose.jpg", "Canada Goose")
+    db.predictions.add(bird, "Northern Shoveler", .96, "one")
+    db.predictions.add(bird, "Spotted Sandpiper", .75, "two")
+    db.predictions.add(subject, "Canada Goose", .94, "one")
+    ducks["flag"] = "flagged"
+    entry = {"species": "Canada Goose", "photos": [ducks, goose]}
+    run, [published] = _prepare(db, monkeypatch, [entry], highlights=highlights)
+    assert published["photos"] == [goose]
+    assert published["best_decision"] == {"kind": "publication", "photo_id": goose["id"]}
+    assert run.changed == ["Canada Goose — ducks.jpg → goose.jpg"]
+    assert not run.review
+    assert (run.checked, run.skipped) == (2, 0)
+
+
+@pytest.mark.parametrize("choice", ["highlight", "cover"])
+def test_explicit_choices_are_never_replaced_by_predictions(db, frame, monkeypatch, choice):
+    photo, [det] = frame("bird.jpg", "Canada Goose")
+    db.predictions.add(det, "Mallard", .99, "one")
+    db.predictions.add(det, "Mallard", .95, "two")
+    photo["is_highlighted"] = choice == "highlight"
+    entry = {"species": "Canada Goose", "photos": [photo]}
+    run, [published] = _prepare(db, monkeypatch, [entry], cover=photo["id"] if choice == "cover" else None)
+    assert published["best"] == photo
+    assert not run.review
+
+
+def test_shared_frame_is_evaluated_separately_for_each_species(db, frame, monkeypatch):
+    pond, (large, small) = frame("pond.jpg", "American White Pelican", "American Coot",
+                                boxes=((.2, .2, .45, .45), (.75, .7, .07, .08)))
+    db.predictions.add(large, "American White Pelican", .98, "one")
+    db.predictions.add(small, "American Coot", .97, "one")
+    pond["flag"] = "flagged"
+    entries = [{"species": species, "photos": [pond]} for species in ("American Coot", "American White Pelican")]
+    run, [published] = _prepare(db, monkeypatch, entries)
+    assert published["species"] == "American White Pelican"
+    assert len(run.review) == 1 and "American Coot" in run.review[0] and "main subject" in run.review[0]
+    assert run.checked == 2
+
+
+def test_no_replacement_from_outside_scope_or_from_an_unverified_candidate(db, frame, monkeypatch):
+    photo, [bird] = frame("bird.jpg", "Canada Goose")
+    unverified, _ = frame("unknown.jpg", "Canada Goose")
+    _, [other] = frame("outside.jpg", "Canada Goose")
+    db.predictions.add(bird, "Mallard", .96, "one")
+    db.predictions.add(bird, "Northern Shoveler", .92, "two")
+    db.predictions.add(other, "Canada Goose", .99, "one")
+    entry = {"species": "Canada Goose", "photos": [dict(photo, flag="flagged"), unverified]}
+    run, entries = _prepare(db, monkeypatch, [entry])
+    assert not entries and len(run.review) == 1
+    assert "multiple models" in run.review[0] and "Canada Goose" in run.review[0]
+
+
+def test_replacement_ranking_preserves_other_slots_and_counts_each_photo_once(db, frame, monkeypatch):
+    favorite, _ = frame("favorite.jpg", "Canada Goose")
+    duck, [bird] = frame("duck.jpg", "Canada Goose")
+    goose, [subject] = frame("goose.jpg", "Canada Goose")
+    db.predictions.add(bird, "Mallard", .99, "one")
+    db.predictions.add(bird, "Mallard", .97, "two")
+    db.predictions.add(subject, "Canada Goose", .91, "one")
+    favorite["is_highlighted"] = True
+    duck["highlight_score"] = .95
+    entry = {"species": "Canada Goose", "photos": [favorite, duck, goose]}
+    run, [result] = _prepare(db, monkeypatch, [entry], limit=2)
+    assert result["photos"] == [favorite, goose]
+    assert (run.checked, run.skipped, run.candidate_total) == (3, 0, 3)
+    assert not run.review
+
+    # Keep the photo revision fixed to isolate the last check before commit.
+    monkeypatch.setattr("publication._revision", lambda db, pid: "same")
+    run.revisions = {p["id"]: "same" for p in result["photos"]}
+    run.validate(run.revisions)
+    prediction = db.predictions.get_live_rows_by_photo([goose["id"]])[goose["id"]][0]
+    db.predictions.update_status(prediction["id"], "rejected")
+    with pytest.raises(ValueError, match="changed"):
+        run.validate(run.revisions)
+
+
+def test_one_vote_per_live_model_on_the_same_animal(db, frame):
+    photo, (bird, second) = frame("pond.jpg", "Canada Goose", boxes=((.2, .2, .4, .4), (.8, .7, .1, .1)))
+    db.predictions.add(bird, "Mallard", .9, "one")
+    db.predictions.add(bird, "Northern Shoveler", .8, "one")
+    db.predictions.add(second, "Mallard", .95, "two")
+    db.predictions.add(bird, "Mallard", .96, "old", labels_fingerprint="obsolete")
+    db.predictions.add(bird, "Mallard", .95, "old", labels_fingerprint="current", status="rejected")
+    assert not _check(db, photo, "Canada Goose").conflict
+    db.predictions.add(bird, "Canada Goose", .75, "two")
+    check = _check(db, photo, "Canada Goose")
+    assert not check.conflict and not check.match
+
+
+def test_a_small_background_animal_does_not_exempt_the_main_subject(db, frame):
+    photo, (bird, small) = frame("pond.jpg", "Canada Goose", boxes=((.2, .2, .5, .5), (.8, .8, .05, .05)))
+    db.predictions.add(bird, "Mallard", .96, "one")
+    db.predictions.add(bird, "Mallard", .94, "two")
+    db.predictions.add(small, "Canada Goose", .9, "one")
+    assert "multiple models" in _check(db, photo, "Canada Goose").conflict
+
+
+def test_a_matching_co_subject_keeps_a_shared_frame_publishable(db, frame):
+    photo, (bird, other) = frame("pond.jpg", "Canada Goose", boxes=((.2, .2, .4, .4), (.65, .6, .3, .3)))
+    db.predictions.add(bird, "Mallard", .96, "one")
+    db.predictions.add(bird, "Mallard", .94, "two")
+    db.predictions.add(other, "Canada Goose", .9, "one")
+    assert not _check(db, photo, "Canada Goose").conflict
+
+
+def test_background_or_whole_frame_guesses_cannot_overrule_a_tag(db, frame):
+    photo, [det] = frame("pond.jpg", "Canada Goose", detector="full-image")
+    db.predictions.add(det, "Dunlin", .99, "one")
+    db.predictions.add(det, "Mallard", .98, "two")
+    check = _check(db, photo, "Canada Goose")
+    assert not check.conflict and not check.match
+
+
+def test_source_identity_settles_both_name_collisions_and_aliases(db, frame):
+    photo, [bird] = frame("parrot.jpg", "Red-crowned Amazon")
+    taxon = {"taxon_id": 18976, "scientific_name": "Amazona viridigenalis"}
+    db.predictions.add(bird, "Red-crowned Amazon", .98, "one", taxonomy=taxon)
+    db.predictions.add(bird, "Red-crowned Parrot", .94, "two", taxonomy=taxon)
+    assert _check(db, photo, "Red-crowned Amazon", inat_id=18997).conflict
+    assert _check(db, photo, "Red-crowned Parrot", inat_id=18976).match
+
+
+def test_sole_tag_is_checked_against_the_actual_crop(db, frame):
+    photo, [bird] = frame("bird.jpg", "Belted Kingfisher")
+    db.predictions.add(bird, "Belted Kingfisher", .99, "one")
+    assert _check(db, photo, "Belted Kingfisher").match
+    crop = {"version": 1, "crop": {"x": .01, "y": .01, "w": .2, "h": .2}}
+    assert "crop" in _check(db, photo, "Belted Kingfisher", override=crop).conflict
+    db.set_photo_edit_recipe(photo["id"], crop)
+    assert "crop" in _check(db, photo, "Belted Kingfisher").conflict
+    crop["adjustments"] = {"lens_profile": True}
+    assert not _check(db, photo, "Belted Kingfisher", override=crop).conflict
+
+
+def test_models_must_describe_the_main_animal_in_the_published_crop(db, frame):
+    photo, (first, second) = frame("birds.jpg", "Canada Goose", boxes=((.1, .1, .3, .3), (.7, .7, .2, .2)))
+    db.predictions.add(first, "Great Egret", .99, "one")
+    db.predictions.add(second, "Mallard", .95, "one")
+    db.predictions.add(second, "Mallard", .9, "two")
+    assert not _check(db, photo, "Canada Goose").conflict
+    crop = {"version": 1, "crop": {"x": .5, "y": .5, "w": .5, "h": .5}}
+    assert "multiple models" in _check(db, photo, "Canada Goose", override=crop).conflict
+
+
+def test_shortlist_limits_comparison_to_distinct_moments(db, frame):
+    photos = []
+    for index, second in enumerate([1, 1, 2, 3, 4]):
+        photo, [bird] = frame(f"goose{index}.jpg", "Canada Goose")
+        db.predictions.add(bird, "Canada Goose", .91, "one")
+        photo["timestamp"] = f"2025-04-03T11:00:0{second}.{index}"
+        photos.append(photo)
+    subjects = WebsiteSubjects(db, lambda: None)
+    assert subjects.alternatives({"species": "Canada Goose"}, photos, 1) == [photos[0], photos[2], photos[3]]
+
+
+def test_family_label_cannot_borrow_an_unrelated_species_photo(db, frame, monkeypatch):
+    photo, _ = frame("blackbird.jpg", "Red-winged Blackbird")
+    entry = {"species": "Thrushes", "taxon_rank": "family", "photos": [photo]}
+    run, entries = _prepare(db, monkeypatch, [entry])
+    assert not entries
+    assert "Thrushes" in run.review[0] and "species tag" in run.review[0]
