@@ -223,7 +223,7 @@ def test_review_sort_persists_across_navigation(live_server, page):
     page.locator("[data-pred-id]").first.wait_for(state="visible", timeout=5000)
 
     page.locator("#sortSelect").select_option("confidence_asc")
-    page.goto(f"{url}/")
+    page.goto(f"{url}/dashboard")
     page.goto(f"{url}/review", timeout=5000)
     page.locator("[data-pred-id]").first.wait_for(state="visible", timeout=5000)
 

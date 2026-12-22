@@ -117,6 +117,8 @@ def test_taking_a_keep_back_says_its_predictions_were_removed(live_server, page,
     expect(page.locator("#lightboxOverlay")).to_be_hidden()
     page.locator("#historyUndoBtn").click()
     expect(page.locator('#toastContainer [data-type="info"]')).to_contain_text(REMOVED)
+    # The removal toast precedes the end of Undo, which blocks new verdicts.
+    expect(page.locator("#historyRedoBtn")).to_be_enabled()
     _open_subjects(page, photo)
     expect(unkept).to_contain_text("person · 44%")
     assert db.predictions.id_for_key(region, "BioCLIP", "fp1", "Toco Toucan") is None

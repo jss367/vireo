@@ -268,7 +268,7 @@ def test_highlights_sort_preference_persists_across_navigation(live_server, page
         "Red-tailed Hawk"
     )
 
-    page.goto(f"{live_server['url']}/")
+    page.goto(f"{live_server['url']}/dashboard")
     _goto_highlights(page, live_server["url"])
     expect(page.locator(".highlights-card").first).to_be_visible(timeout=5000)
 
