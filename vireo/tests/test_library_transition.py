@@ -128,6 +128,30 @@ def test_navigation_rules_in_earlier_collections_follow_the_catalog(earlier_cata
         assert stored[0]["rules"][0]["workspace_id"] == other == db.catalog_key
 
 
+def test_default_collections_stay_live_and_custom_ones_keep_their_history(earlier_catalog):
+    from datetime import datetime
+
+    from repositories.collections import DEFAULT_COLLECTIONS
+
+    path, (first, other), (_, second, picked) = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.executemany("INSERT INTO collections(name,rules,workspace_id) VALUES (?,?,?)", [
+            (name, json.dumps(rules), owner) for owner in (first, other) for name, rules in DEFAULT_COLLECTIONS])
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        with db.transaction():
+            db.collections.create_defaults()
+        names = [r[0] for r in db.conn.execute("SELECT name FROM collections ORDER BY id")]
+        assert sorted(names) == sorted(["Earlier photos", *(name for name, _ in DEFAULT_COLLECTIONS)])
+        ids = {r["name"]: r["id"] for r in db.conn.execute("SELECT id,name FROM collections")}
+        assert set(db.collections.get_photo_ids(ids["All Photos"])) == {second, picked}
+        with db.transaction():
+            later = _folder(db, "later", [other], datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+        assert later in db.collections.get_photo_ids(ids["All Photos"])
+        assert later in db.collections.get_photo_ids(ids["Recent Import"])
+        assert db.collections.get_photo_ids(ids["Earlier photos"]) == [second]
+
+
 def test_conversion_failure_leaves_the_old_catalog_usable(earlier_catalog, monkeypatch):
     path, _, _ = earlier_catalog
     def fail(*args):

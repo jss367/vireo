@@ -146,6 +146,18 @@ GPS_WITHOUT_LOCATION_KEYWORD_RULES = [
 ]
 
 
+# Smart collections every catalog gets, by name. The catalog upgrade also
+# uses this to recognise unmodified defaults that must stay live.
+DEFAULT_COLLECTIONS = (
+    ("All Photos", [{"field": "all"}]),
+    ("Needs Identification", NEEDS_IDENTIFICATION_RULES),
+    ("Untagged", [{"field": "keyword_count", "op": "equals", "value": 0}]),
+    ("Flagged", [{"field": "flag", "op": "equals", "value": "flagged"}]),
+    ("Recent Import", [{"field": "timestamp", "op": "recent_days", "value": 30}]),
+    ("GPS Without Location Keyword", GPS_WITHOUT_LOCATION_KEYWORD_RULES),
+)
+
+
 def rule_upper_bound(value):
     """Pad only bare ``YYYY-MM-DD`` values for universal-filter upper bounds.
 
@@ -2089,24 +2101,7 @@ class CollectionRepository:
             ).fetchall()
         }
 
-        defaults = [
-            ("All Photos", [{"field": "all"}]),
-            (
-                "Needs Identification",
-                NEEDS_IDENTIFICATION_RULES,
-            ),
-            ("Untagged", [{"field": "keyword_count", "op": "equals", "value": 0}]),
-            ("Flagged", [{"field": "flag", "op": "equals", "value": "flagged"}]),
-            (
-                "Recent Import",
-                [{"field": "timestamp", "op": "recent_days", "value": 30}],
-            ),
-            (
-                "GPS Without Location Keyword",
-                GPS_WITHOUT_LOCATION_KEYWORD_RULES,
-            ),
-        ]
-        for name, rules in defaults:
+        for name, rules in DEFAULT_COLLECTIONS:
             if name not in existing_names:
                 self.conn.execute(
                     "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",

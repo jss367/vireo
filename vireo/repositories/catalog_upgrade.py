@@ -165,9 +165,50 @@ def _rekey_rules(value: Any, catalog: int) -> Any:
     return obj
 
 
+def _collection_references(value: Any, found: set[Any]) -> set[Any]:
+    if isinstance(value, list):
+        for v in value:
+            _collection_references(v, found)
+    elif isinstance(value, dict):
+        if "collection_id" in value:
+            found.add(value["collection_id"])
+        for v in value.values():
+            _collection_references(v, found)
+    return found
+
+
+def _referenced_collections(conn: sqlite3.Connection) -> set[Any]:
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    found: set[Any] = set()
+    if "library_reviews" in tables:
+        found.update(r[0] for r in conn.execute("SELECT collection_id FROM library_reviews"))
+    for table, column in (("library_views", "definition"), ("library_sites", "source")):
+        if table in tables:
+            for (data,) in conn.execute(f"SELECT {column} FROM {table}"):
+                try:
+                    _collection_references(json.loads(data or "null"), found)
+                except ValueError:
+                    continue
+    return found
+
+
 def _collections(conn: sqlite3.Connection, catalog: int) -> None:
-    for key, origin, raw in conn.execute("SELECT id,workspace_id,rules FROM collections WHERE workspace_id IS NOT NULL").fetchall():
+    from repositories.collections import DEFAULT_COLLECTIONS
+
+    defaults = {name: rules for name, rules in DEFAULT_COLLECTIONS}
+    referenced = _referenced_collections(conn)
+    for key, origin, name, raw in conn.execute(
+            "SELECT id,workspace_id,name,rules FROM collections WHERE workspace_id IS NOT NULL").fetchall():
         rules = _rekey_rules(json.loads(raw or "[]"), catalog)
+        if name in defaults and rules == defaults[name]:
+            # An unmodified default is catalog-wide and live, not a history
+            # of one set. Keep the surviving copy unrestricted so it includes
+            # later imports, and drop the duplicates the other sets carried.
+            if origin == catalog:
+                continue
+            if key not in referenced:
+                conn.execute("DELETE FROM collections WHERE id=?", (key,))
+                continue
         if isinstance(rules, list) and len(rules) == 1 and rules[0].get("field") == "photo_ids":
             ids = rules[0]["value"]
             # Keep the order and the import provenance of explicit lists.
