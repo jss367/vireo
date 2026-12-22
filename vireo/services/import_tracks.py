@@ -52,6 +52,7 @@ def _measure(db: Database, photo: JsonDict, region: JsonDict, image: Image.Image
     fields = ("subject_detail", "subject_y_median", "subject_tenengrad", "bg_tenengrad", "eye_tenengrad", "eye_x", "eye_y", "eye_conf",
               "eye_status", "eye_measurement_box", "crop_complete", "subject_size", "subject_clip_low", "subject_clip_high")
     return {"generation": generation, "analysis": status["status"], "runtime": fingerprint(runtime),
+            "detector": fingerprint([selected["detector_model"], dict(selected).get("runtime_fingerprint")]),
             "mask_shape": _silhouette(data["mask_png"], region) if data else None,
             "values": {k: features.get(k) for k in fields}, "scale": {k: (features.get("analysis") or {}).get(k) for k in ("width", "height", "source")}}
 

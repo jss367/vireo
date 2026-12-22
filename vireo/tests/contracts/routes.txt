@@ -513,6 +513,8 @@ POST         /api/remote-targets/test
 POST         /api/report-issue
 POST         /api/review/imports
 POST         /api/review/imports/activity
+POST         /api/review/imports/apply
+POST         /api/review/imports/proposals
 POST         /api/review/photos
 POST         /api/selection/keyword-suggestions
 POST         /api/selection/prediction-suggestions
@@ -551,6 +553,8 @@ POST         /api/v1/photos/burst-evidence
 POST         /api/v1/photos/species-evidence
 POST         /api/v1/review/imports
 POST         /api/v1/review/imports/activity
+POST         /api/v1/review/imports/apply
+POST         /api/v1/review/imports/proposals
 POST         /api/v1/review/photos
 POST         /api/v1/shutdown
 POST         /api/v1/species-best/choose

@@ -106,6 +106,7 @@ def test_tools_are_the_documented_set(mcp):
         "set_flag", "set_rating", "add_keyword", "remove_keyword",
         "start_import_review", "report_import_review", "get_import_review",
         "get_import_review_queue", "retry_import_review_analysis",
+        "prepare_import_proposal", "inspect_import_proposal", "apply_import_proposal",
         "get_species_evidence", "preview_species_assignment", "apply_species_assignment",
         "list_assignment_conflicts", "review_species_assignment", "reject_region", "restore_region",
         "best_of_each_species", "choose_best_photo",
@@ -2221,6 +2222,28 @@ def test_preview_frame_repair_runs_only_the_unreviewed_scope(mcp, process_model)
     assert job["status"] == "completed", job
     params, = process_model
     assert params.skip_regroup and params.repair.frames == {str(second): "a" * 64}
+
+
+def test_import_review_proposal_stays_blind_until_individual_review(mcp):
+    import pipeline
+    server, db, _ = mcp
+    ids = [p["id"] for p in db.photos.list_page()]
+    collection = db.collections.add_import("Batch", ids)
+    db.commit()
+    pipeline.save_results_raw({"encounters": [{"photo_ids": ids, "bursts": [ids]}]},
+                              str(Path(db._db_path).parent), db.active_workspace_id)
+    scope = {"expected_workspace_id": db.active_workspace_id, "run_key": "new-import"}
+    call(server, "start_import_review", **scope, tasks=["species"], collection_ids=[collection])
+    group, = call(server, "get_import_review_queue", **scope, task="species")["groups"]
+    saved = call(server, "prepare_import_proposal", **scope, action="species", group_key=group["key"])
+    assert saved["blind"] and "prediction" not in saved
+    call(server, "report_import_review", **scope, task="species", activity="decide", photo_ids=ids,
+         request_id="checked", expected_revision=0)
+    result = call(server, "inspect_import_proposal", **scope, token=saved["token"])
+    assert result["prediction"]["photos"] and not result["changes"]
+    audit = call(server, "inspect_import_proposal", **scope, token=saved["token"],
+                 photo_id=ids[0], result="ok", expected_revision=1)
+    assert audit["revision"] == 2
 
 
 def test_import_review_tools_count_agent_work_without_edits(mcp):

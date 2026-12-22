@@ -24,6 +24,7 @@
       "POST /api/edit-suggestions/<int:photo_id>/accept",
       "POST /api/encounters/species",
       "POST /api/encounters/species/bulk",
+      "POST /api/review/imports/apply",
       "POST /api/highlights/confirm",
       "POST /api/highlights/relabel",
       "POST /api/identity-alternatives",
@@ -63,6 +64,7 @@
       "POST /api/v1/batch/flag",
       "POST /api/v1/encounters/species",
       "POST /api/v1/encounters/species/bulk",
+      "POST /api/v1/review/imports/apply",
       "POST /api/v1/photos/<int:photo_id>/flag",
       "POST /api/v1/species-best/choose",
       "PUT /api/photos/<int:photo_id>/edit-recipe",
@@ -376,8 +378,10 @@
     "routes": [
       "POST /api/review/imports",
       "POST /api/review/imports/activity",
+      "POST /api/review/imports/proposals",
       "POST /api/v1/review/imports",
-      "POST /api/v1/review/imports/activity"
+      "POST /api/v1/review/imports/activity",
+      "POST /api/v1/review/imports/proposals"
     ]
   },
   "local_history": {

@@ -17,6 +17,7 @@
    *   subjects:{identity:{name:string}|null, reason:string, basis:string}[]}} SpeciesSet
    * @typedef {{alternatives:{photo_id:number, basis:string, difference:number, score:number, eye:{focus_url:string,native_window_px:number}|null}[],
    *   concerns:{photo_id:number, reason:string}[], unranked_ids:number[]}} Quality
+   * @typedef {{token:string, blind:boolean, changes:{photo_id:number, species:string}[], review_ids:number[], policy:{mode:string}}} Preview
    * @typedef {{workspace_id:number, run_key:string, task:string, revision:number, unavailable:number,
    *   show:string, grouping_error:string|null, grouping_jobs:{id:string}[], groups:Group[], next_cursor:string|null,
    *   group?:Group, evidence?:Evidence, proposals?:{quality?:Quality,species?:{photos:SpeciesSet[],unresolved:number,conflicts:{reason:string}[]},tracking:{links:number,tracks:{members:{photo_id:number,detection_id:number}[]}[]}}, matching_groups:number,
@@ -152,11 +153,69 @@
     }
   }
 
+  /** @param {HTMLElement} parent @param {Queue} queue @param {Group} group @param {string} action @param {boolean} blind */
+  function prepare(parent, queue, group, action, blind) {
+    const label = blind ? 'Save blind ' + action + ' proposal' : 'Preview exact ' + action + ' changes';
+    const button = add(parent, 'button', label);
+    button.type = 'button';
+    const scope = {expected_workspace_id:queue.workspace_id, run_key:queue.run_key};
+    const status = add(parent, 'small');
+    status.setAttribute('role', 'status');
+    button.addEventListener('click', async () => {
+      const api = window.Vireo?.api;
+      if (!api) return;
+      button.disabled = true;
+      status.textContent = 'Checking original frames…';
+      try {
+        /** @type {Preview} */
+        const result = await api.json('/api/review/imports/proposals', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...scope, operation:blind ? 'observe' : 'preview', action, group_key:group.key}),
+        });
+        if (result.blind) {
+          status.textContent = 'Saved for comparison after review. No catalog decisions changed. ' +
+            'Reveal it from this import’s review history once every photo in the group has an individual judgment.';
+          return;
+        }
+        status.textContent = result.changes.length + ' additions · ' + result.review_ids.length + ' photos require individual review';
+        if (!result.changes.length) return;
+        const rows = add(parent, 'ul');
+        for (const item of result.changes) add(rows, 'li', 'Photo ' + item.photo_id + ' · add ' + item.species);
+        const approve = add(parent, 'button', 'Apply these ' + result.changes.length + ' additions');
+        approve.type = 'button';
+        approve.addEventListener('click', async () => {
+          approve.disabled = true;
+          try {
+            /** @type {{photo_ids:number[], sidecar_pending_ids:number[]}} */
+            const receipt = await api.json('/api/review/imports/apply', {
+              method:'POST', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({...scope, token:result.token, mode:result.policy.mode, actor:'photographer'}),
+            });
+            status.textContent = receipt.photo_ids.length + ' additions verified at apply time · ' +
+              receipt.sidecar_pending_ids.length + ' sidecars queued. Refresh the queue to check current decisions.';
+            add(parent, 'a', 'Refresh queue').href = url(queue);
+          } catch (error) {
+            status.textContent = error instanceof Error ? error.message : 'Refresh the queue before trying again.';
+          }
+        });
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : 'Refresh to check the comparison.';
+        button.disabled = false;
+      }
+    });
+  }
+
   /** @param {HTMLElement} parent @param {Queue} queue @param {Group} group @param {Evidence} evidence */
   function detail(parent, queue, group, evidence) {
     add(parent, 'a', '← Open groups').href = url(queue);
     add(parent, 'h2', 'Group ' + group.number + ' · ' + group.photo_ids.length + ' frames');
     add(parent, 'p', group.next_action);
+    if (group.grouped && !group.partial && !queue.grouping_jobs.length) {
+      if (queue.proposals) prepare(parent, queue, group, queue.task === 'species' ? 'species' : 'pick', false);
+      else if (group.status === 'unstarted') {
+        for (const action of queue.task === 'species' ? ['species'] : ['pick', 'reject']) prepare(parent, queue, group, action, true);
+      }
+    }
     if (queue.proposals) {
       const tracks = queue.proposals.tracking;
       add(parent, 'h3', tracks.links + ' provisional links between subjects');

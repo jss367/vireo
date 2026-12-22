@@ -9,6 +9,9 @@
 <style>
 main.content { max-width:1080px; line-height:1.5; font-size:14px; }
 main a { color:var(--accent); }
+main button { font:inherit; padding:5px 12px; margin:4px 6px 8px 0; border:1px solid var(--border-primary); border-radius:5px; background:var(--bg-primary); color:var(--text-primary); cursor:pointer; }
+main button:hover, main button[aria-pressed="true"] { color:var(--accent); border-color:currentColor; }
+main button:disabled { cursor:default; }
 main h1 { margin:18px 0 4px; font-size:24px; }
 main p { color:var(--text-secondary); max-width:85ch; margin:6px 0 12px; }
 main section { margin-top:20px; }
