@@ -331,7 +331,7 @@ def test_reinference_replaces_candidates_preserving_surviving_reviews(tmp_path, 
     from db import Database
 
     db = Database(str(tmp_path / "refresh.db"))
-    workspace = db._active_workspace_id
+    workspace = db.catalog_key
     folder = workspace_folders.add_folder(db, str(tmp_path))
     photo = photo_ingest.add_photo(db, folder, "bird.nef", ".nef", 100, 1)
     detection = db.detections.save(photo, [{
@@ -345,10 +345,10 @@ def test_reinference_replaces_candidates_preserving_surviving_reviews(tmp_path, 
     other_workspace = db.create_workspace("Other")
     db.commit()
     workspace_folders.add_workspace_folder(db, other_workspace, folder)
-    db.set_active_workspace(other_workspace)
+    db.verify_catalog_key(other_workspace)
     db.predictions.add(detection, "Robin", 0.2, "model", status="rejected", labels_fingerprint="labels")
     db.commit()
-    db.set_active_workspace(workspace)
+    db.verify_catalog_key(workspace)
     db.predictions.add(detection, "Stale species", 0.99, "model", labels_fingerprint="labels")
     db.predictions.add(detection, "Other labels", 0.7, "model", labels_fingerprint="other-labels")
     db.predictions.add(detection, "Other model", 0.7, "other-model", labels_fingerprint="labels")
@@ -409,7 +409,7 @@ def test_reinference_refreshes_burst_metadata(tmp_path, status, new_group):
     from db import Database
 
     db = Database(str(tmp_path / "burst.db"))
-    workspace = db._active_workspace_id
+    workspace = db.catalog_key
     folder = workspace_folders.add_folder(db, str(tmp_path))
     photo = photo_ingest.add_photo(db, folder, "bird.nef", ".nef", 100, 1)
     detection = db.detections.save(photo, [{

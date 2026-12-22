@@ -28,7 +28,7 @@ def seed(app, db, species=None):
         }],
         'summary': {'total_photos': len(ids), 'encounter_count': 1, 'burst_count': 1},
     }
-    path = os.path.join(os.path.dirname(app.config['DB_PATH']), f'pipeline_results_ws{db.active_workspace_id}.json')
+    path = os.path.join(os.path.dirname(app.config['DB_PATH']), f'pipeline_results_ws{db.catalog_key}.json')
     with open(path, 'w') as handle:
         json.dump(result, handle)
     return ids, path
@@ -411,7 +411,7 @@ def test_combined_apply_failure_rolls_back_every_effect(app_and_db, monkeypatch,
     # normalized summary counts. Match that on-disk shape for exact rollback.
     from pipeline import load_results_raw, save_results_raw
     cache_dir = os.path.dirname(path)
-    save_results_raw(load_results_raw(cache_dir, db.active_workspace_id), cache_dir, db.active_workspace_id)
+    save_results_raw(load_results_raw(cache_dir, db.catalog_key), cache_dir, db.catalog_key)
     client = app.test_client()
     body = combined_request(ids)
     body['split'] = split
@@ -1199,7 +1199,7 @@ def test_combined_removal_from_later_burst_restores_exact_full_cache(app_and_db,
         json.dump(cached, handle)
     from pipeline import load_results_raw, save_results_raw
     cache_dir = os.path.dirname(path)
-    save_results_raw(load_results_raw(cache_dir, db.active_workspace_id), cache_dir, db.active_workspace_id)
+    save_results_raw(load_results_raw(cache_dir, db.catalog_key), cache_dir, db.catalog_key)
     before = json.load(open(path))
     before_species = db.photo_species.get_species_for_photos(ids, include_identities=True)
     client = app.test_client()
@@ -1365,7 +1365,7 @@ def test_pre_grouping_confirmation_survives_grouping_and_one_undo(app_and_db, tm
     response = apply(client, body, request_preview(client, body))
     assert response.status_code == 200, response.get_json()
     edit_id = response.get_json()['undo']['edit_id']
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     assert load_results_raw(str(tmp_path), ws) is None
     for pid in body['photo_ids']:
         assignment = next(a for a in db.species_provenance.assignments(pid) if a['species'] == 'Robin')

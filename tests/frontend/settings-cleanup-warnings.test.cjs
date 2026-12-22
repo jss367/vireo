@@ -133,7 +133,7 @@ for (const failure of ['transport', 'values-json', 'curated', 'not-reloaded']) {
     await h.ctx.importSettingsFile({name: 'invented.json', text: async () => '{}'});
     // The warning is a notice the user closes, not a toast that fades.
     assert(h.alerts.some(text => text.includes(warning)));
-    assert(!h.toasts.some(args => args[0] === 'Settings imported. Workspace overrides preserved.'));
+    assert(!h.toasts.some(args => args[0] === 'Settings imported. Library overrides preserved.'));
     assert.equal(h.rows.get(key).notice.textContent, warning);
     assert.equal(h.ctx.state.autosaveSuspended, true);
   });
@@ -345,7 +345,7 @@ test('an older import response cannot overwrite a later schema warning', async (
   finishWrite(pending, 0, {ok: true, warning: 'old import warning'}); await imported;
   assert.equal(h.rows.get(key).notice.textContent, 'new warning');
   // The import reports that it finished, without the warning it no longer owns.
-  assert.deepEqual(h.toasts.slice(count), [['Settings imported. Workspace overrides preserved.', 'success']]);
+  assert.deepEqual(h.toasts.slice(count), [['Settings imported. Library overrides preserved.', 'success']]);
   assert(!h.alerts.some(text => text.includes('old import warning')));
 });
 

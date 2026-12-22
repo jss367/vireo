@@ -2058,7 +2058,7 @@ def test_pick_shortcut_during_automatic_nas_move(live_server, page, batch):
         moving.set()
         assert release.wait(synchronization_timeout(30))
 
-    job_id = runner.start("move-folder", move, workspace_id=db.active_workspace_id,
+    job_id = runner.start("move-folder", move, workspace_id=db.catalog_key,
                           workspace_transfer_batch="automatic")
     try:
         assert moving.wait(synchronization_timeout(30))

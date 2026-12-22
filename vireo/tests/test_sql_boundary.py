@@ -7,8 +7,8 @@ active-workspace state:
 
 - No module outside ``db.py`` and ``vireo/repositories/`` reads or writes
   ``Database._active_workspace_id`` or calls ``Database._ws_id()``. Read the
-  active workspace with ``db.active_workspace_id`` (``None`` when unset) or
-  ``db.require_workspace_id()`` (raises when unset), and change it with
+  active workspace with ``db.catalog_key`` (``None`` when unset) or
+  ``db.catalog_key`` (raises when unset), and change it with
   ``db.set_active_workspace``.
 - ``<expr>.conn`` outside the data layer (``db.conn.execute(...)``,
   ``self.db.conn``, ``thread_db.conn.commit()``, a stored ``self.conn``) may only shrink. Each file is
@@ -276,8 +276,8 @@ def test_no_private_workspace_state_outside_data_layer():
     }
     assert not offenders, (
         "Private Database workspace state used outside the data layer "
-        f"(module: lines): {offenders}. Use db.active_workspace_id, "
-        "db.require_workspace_id() or db.set_active_workspace() instead."
+        f"(module: lines): {offenders}. Use db.catalog_key, "
+        "db.catalog_key or db.verify_catalog_key() instead."
     )
 
 

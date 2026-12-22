@@ -97,7 +97,7 @@ def lib(db, tmp_path, monkeypatch):
     import config as cfg
 
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     root = tmp_path / "photos"
     root.mkdir()
     fid = workspace_folders.add_folder(db, str(root), name="photos")
@@ -872,8 +872,8 @@ def test_accept_prediction_hands_species_resolver_a_taxon_catalog(db, lib, monke
 def test_accept_prediction_requires_an_active_workspace(db, lib):
     pid = _pred(db, _det(db, lib["p"][0]), "Robin")
     db.conn.commit()
-    db._active_workspace_id = None
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         review_decisions.accept_prediction(db, pid)
 
 
@@ -969,7 +969,7 @@ def test_keyword_provenance_repository_takes_no_facade(db):
     # Built without a resolver, the catalog-wide writers still work and the
     # scoped reads raise as they do with no active workspace.
     bare = module.KeywordProvenanceRepository(db.conn)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         bare.workspace_id  # noqa: B018
 
 

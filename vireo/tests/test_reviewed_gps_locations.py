@@ -9,13 +9,13 @@ from test_db_locations import _kw, _link, _photo
 def locations(app_and_db, tmp_path):
     app, db = app_and_db
     baseline_missing = db.locations.count_photos_without_coordinates()
-    workspace = db.require_workspace_id()
+    workspace = db.catalog_key
     root = workspace_folders.add_folder(db, str(tmp_path / "visible"))
     child = workspace_folders.add_folder(db, str(tmp_path / "visible" / "child"), parent_id=root)
     offline = workspace_folders.add_folder(db, str(tmp_path / "offline"))
     hidden = workspace_folders.add_folder(db, str(tmp_path / "hidden"), link_to_workspace=False)
     elsewhere = db.create_workspace("Synthetic other workspace")
-    db.set_active_workspace(workspace)
+    db.verify_catalog_key(workspace)
     ids = {name: _photo(db, root, name + ".jpg") for name in (
         "reviewed", "raw", "assigned", "none", "partial_raw", "text_only", "reviewed_raw", "reviewed_assigned",
     )}
@@ -59,7 +59,7 @@ def test_marker_status_count_and_plottable_ids_agree_for_reviewed_gps(locations)
 
 def test_reviewed_locations_stay_scoped_to_the_active_workspace(locations):
     _app, db, ids, _root, _child, elsewhere, _baseline = locations
-    db.set_active_workspace(elsewhere)
+    db.verify_catalog_key(elsewhere)
     assert db.locations.get_plottable_photo_ids() == [ids["hidden"]]
     assert [row["id"] for row in db.locations.get_geolocated_photos()] == [ids["hidden"]]
     assert db.locations.count_photos_without_coordinates() == 0

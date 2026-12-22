@@ -631,14 +631,14 @@ def test_terminal_runner_descendant_overrides_unpersisted_history(tmp_path, stat
     with Database(str(tmp_path / "catalog.db")) as db:
         history_runner = JobRunner(db)
         assert history_runner.shutdown()
-        row["workspace_id"] = db._active_workspace_id
+        row["workspace_id"] = db.catalog_key
         runner.list_jobs.return_value = [row]
         service = ImportService(
             lambda: runner, str(tmp_path / "catalog.db"), {},
             invalidate_missing_originals=Mock(), enqueue_process_job=Mock(),
             chain_after_move=Mock(),
         )
-        rows = service._import_resume_rows(db, PARENT_ID, {}, db._active_workspace_id)
+        rows = service._import_resume_rows(db, PARENT_ID, {}, db.catalog_key)
         assert import_resume_takeover(PARENT_ID, _parent()["result"], rows)["by"] == "resume"
 
 
@@ -698,13 +698,13 @@ def test_takeover_reads_never_started_descendant_pipeline_history(tmp_path):
             db.conn.execute(
                 "INSERT INTO job_history (id,type,status,started_at,config,result,workspace_id) VALUES (?,?,?,?,?,?,?)",
                 (row["id"], row["type"], row["status"], row["started_at"],
-                 json.dumps(row["config"]), json.dumps(row["result"]), db._active_workspace_id),
+                 json.dumps(row["config"]), json.dumps(row["result"]), db.catalog_key),
             )
         db.conn.commit()
         service = ImportService(lambda: runner, db._db_path, {},
                                 invalidate_missing_originals=Mock(), enqueue_process_job=Mock(),
                                 chain_after_move=Mock())
-        rows = service._import_resume_rows(db, PARENT_ID, {}, db._active_workspace_id)
+        rows = service._import_resume_rows(db, PARENT_ID, {}, db.catalog_key)
         assert {row["id"] for row in rows} == {"d", "process-d"}
         takeover = import_resume_takeover(PARENT_ID, _parent()["result"], rows)
         assert takeover["by"] is None
@@ -727,19 +727,19 @@ def test_takeover_fetches_transitive_legacy_descendants(tmp_path, unpersisted_ch
                      {"ok": False, "failed": 1, "photo_ids": [3]}, root=None, status="failed")
         grandchild = _row("grandchild", "2026-09-01T12:00:00", DONE,
                           parent="legacy-child", root="legacy-child")
-        child["workspace_id"] = db._active_workspace_id
+        child["workspace_id"] = db.catalog_key
         runner.list_jobs.return_value = [child] if unpersisted_child else []
         for row in ((grandchild,) if unpersisted_child else (child, grandchild)):
             db.conn.execute(
                 "INSERT INTO job_history (id,type,status,started_at,config,result,workspace_id) VALUES (?,?,?,?,?,?,?)",
                 (row["id"], row["type"], row["status"], row["started_at"],
-                 json.dumps(row["config"]), json.dumps(row["result"]), db._active_workspace_id),
+                 json.dumps(row["config"]), json.dumps(row["result"]), db.catalog_key),
             )
         db.conn.commit()
         service = ImportService(lambda: runner, db._db_path, {},
                                 invalidate_missing_originals=Mock(), enqueue_process_job=Mock(),
                                 chain_after_move=Mock())
-        rows = service._import_resume_rows(db, PARENT_ID, {}, db._active_workspace_id)
+        rows = service._import_resume_rows(db, PARENT_ID, {}, db.catalog_key)
         assert {row["id"] for row in rows} == {"legacy-child", "grandchild"}
         assert import_resume_takeover(PARENT_ID, _parent()["result"], rows)["by"] == "grandchild"
 

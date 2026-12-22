@@ -139,7 +139,7 @@ export function updateImportMode() {
   updateImportSelectionUI();
   showError('');
   updateFileTypeControls();
-  updateWorkspaceMode();
+  updateAdvancedImportOptions();
   onImportDestModeChange();
   scheduleImportPreview();
   updateAfterMoveUI();
@@ -158,20 +158,6 @@ export function updateFileTypeControls() {
   const custom = /** @type {HTMLElement} */ (document.getElementById('customFileTypes'));
   if (!preset || !custom) return;
   custom.style.display = preset.value === 'custom' ? '' : 'none';
-}
-
-export function updateWorkspaceMode() {
-  const newMode = !!/** @type {HTMLInputElement} */ (document.getElementById('workspaceNew'))?.checked;
-  const row = /** @type {HTMLElement} */ (document.getElementById('newWorkspaceRow'));
-  if (row) row.style.display = newMode ? '' : 'none';
-  // Flipping between "current workspace" and "new workspace" changes
-  // which default (workspace-scoped vs global) the server will resolve
-  // after_import against, so the After Import display must resync.
-  updateAdvancedImportOptions();
-  // ...and the resync can change whether a process chains at all, which
-  // gates the "Then move to NAS" row.
-  updateAfterMoveUI();
-  updateStartGate();
 }
 
 export function importFormProblem() {
@@ -198,16 +184,6 @@ export function importFormProblem() {
       message: 'Repair ExifTool before importing, or use Advanced → Import without metadata.',
       target: /** @type {HTMLElement} */ (document.getElementById('exiftoolCard')),
     };
-  }
-  if (/** @type {HTMLInputElement} */ (document.getElementById('workspaceNew'))?.checked) {
-    const name =
-      (/** @type {HTMLInputElement} */ (document.getElementById('newWorkspaceName'))?.value || '').trim();
-    if (!name) {
-      return {
-        message: 'Enter a name for the new workspace.',
-        target: /** @type {HTMLInputElement} */ (document.getElementById('newWorkspaceName')),
-      };
-    }
   }
   const locationProblem = importLocationChoicesProblem();
   if (locationProblem) {

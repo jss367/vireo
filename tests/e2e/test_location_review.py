@@ -2033,8 +2033,8 @@ def test_location_review_keeps_its_height_when_a_notice_appears(live_server, pag
 
     # Control the poll response instead of forcing its DOM row visible: a
     # late zero-count response could otherwise hide the notice mid-assertion.
-    new_images = {"workspace_id": live_server["db"].active_workspace_id, "new_count": 0}
-    page.route("**/api/workspaces/active/new-images", lambda route: route.fulfill(json=new_images))
+    new_images = {"workspace_id": live_server["db"].catalog_key, "new_count": 0}
+    page.route("**/api/catalog/new-images", lambda route: route.fulfill(json=new_images))
     # Folder health checks must not change the badge's baseline asynchronously.
     page.route("**/api/folders/missing", lambda route: route.fulfill(json=[]))
     page.route("**/api/photos/missing", lambda route: route.fulfill(json=[]))

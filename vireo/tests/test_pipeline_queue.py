@@ -1064,7 +1064,7 @@ def test_retention_does_not_prune_queued_row_under_load(tmp_path):
     """
     runner, db = _make_runner_with_db(tmp_path)
     try:
-        ws = db._active_workspace_id
+        ws = db.catalog_key
 
         # Long-running pipelines fill every slot so the next enqueue
         # lands in 'queued'.
@@ -1141,7 +1141,7 @@ def test_get_history_excludes_queued_rows(tmp_path):
     """
     runner, db = _make_runner_with_db(tmp_path)
     try:
-        ws = db._active_workspace_id
+        ws = db.catalog_key
 
         filler_ids, blocker = _fill_slots(runner, workspace_id=ws)
         queued_id = runner.enqueue_pipeline(

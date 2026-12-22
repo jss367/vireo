@@ -537,7 +537,7 @@ def test_pipeline_plan_summary_says_what_it_will_ask_inaturalist(live_server, pa
         "locations, each rounded to a half-degree grid: 1 location to check (birds)."
     )
 
-    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"species_location_checks": False})
     db.commit()
     page.reload()
     page.locator("#folderScopeList input[type=checkbox]").first.check()
@@ -1239,7 +1239,7 @@ def test_pipeline_common_names_note_is_not_a_skip(live_server, page):
 def test_return_to_process_shows_launched_job_and_stage(live_server, page):
     url = live_server["url"]
     db = live_server["db"]
-    workspace = db.active_workspace_id
+    workspace = db.catalog_key
     other = db.create_workspace("Another Process workspace")
     db.commit()
     job_id = "pipeline-test-return"
@@ -1348,7 +1348,7 @@ def test_pipeline_start_button_stops_the_run_it_started(live_server, page):
 
     def start(route):
         starts.append(route.request.post_data_json)
-        route.fulfill(json={"job_id": job_id, "workspace_id": live_server["db"].active_workspace_id})
+        route.fulfill(json={"job_id": job_id, "workspace_id": live_server["db"].catalog_key})
 
     def cancel(route):
         cancels.append(route.request.method)

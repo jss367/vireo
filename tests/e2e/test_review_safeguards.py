@@ -154,12 +154,12 @@ def test_reopened_location_review_keeps_its_own_selection(live_server, page):
     with page.expect_request("**/api/location-review/preview") as preview:
         page.reload()
     assert preview.value.post_data_json["photo_ids"] == ids
-    page.route("**/api/workspaces/active?include_folders=0", lambda r: r.fulfill(json={"id": 999}))
+    page.route("**/api/catalog?include_folders=0", lambda r: r.fulfill(json={"id": 999}))
     page.reload()
     expect(page.locator("#locationReviewEmptyMessage")).to_contain_text("expired")
-    page.unroute("**/api/workspaces/active?include_folders=0")
+    page.unroute("**/api/catalog?include_folders=0")
     token = parse_qs(urlparse(first).query)["selection"][0]
-    page.evaluate("key => sessionStorage.removeItem(key)", f"vireoLocationReview:{db.active_workspace_id}:{token}")
+    page.evaluate("key => sessionStorage.removeItem(key)", f"vireoLocationReview:{db.catalog_key}:{token}")
     page.reload()
     expect(page.locator("#locationReviewEmptyMessage")).to_contain_text("expired")
     expect(page.locator("#locationReviewCollection")).to_have_value("")

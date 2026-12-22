@@ -149,7 +149,7 @@ def test_initialized_connection_does_not_run_schema_creation(tmp_path, monkeypat
 
     monkeypatch.setattr(Database, "_create_tables", fail_if_called)
     with Database(db_path, initialize_schema=False) as db:
-        assert db._active_workspace_id is not None
+        assert db.catalog_key is not None
 
 
 def test_failed_registry_migration_rolls_back_version_and_data(tmp_path, monkeypatch):
@@ -215,7 +215,7 @@ def test_ensure_schema_backs_up_before_pending_migrations(tmp_path):
     # The snapshot reflects the pre-migration state.
     with sqlite3.connect(backup_path) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == schema.OLDEST_UPGRADABLE_VERSION
-        assert conn.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0] >= 1
+        assert conn.execute("SELECT COUNT(*) FROM catalog_settings").fetchone()[0] >= 1
 
 
 def test_ensure_schema_no_backup_for_fresh_or_current_db(tmp_path):

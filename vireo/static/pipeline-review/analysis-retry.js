@@ -68,7 +68,7 @@ export async function openAnalysisRetry(photoIds) {
  * @returns {Promise<ReviewAnalysisReadiness>}
  */
 async function fetchAnalysisReadiness(ids, workspaceId, previewOpen) {
-  if (workspaceId === null) throw new Error('Select a workspace before checking analysis.');
+  if (workspaceId === null) throw new Error('Wait for the library to load before checking analysis.');
   var batchSize = 200;
   /** @type {ReviewAnalysisPhoto[]} */ var photos = [];
   for (var start = 0; start < ids.length; start += batchSize) {
@@ -78,7 +78,7 @@ async function fetchAnalysisReadiness(ids, workspaceId, previewOpen) {
     }, {toast: false}));
     if (previewOpen && !previewOpen()) throw new Error('Analysis preview closed.');
     if (data.workspace_id !== workspaceId || state.pipelineReviewWorkspaceId !== workspaceId) {
-      throw new Error('The active workspace changed. Reload the intended workspace before retrying analysis.');
+      throw new Error('The library changed. Reload the library before retrying analysis.');
     }
     var byId = new Map(data.photos.map(function(photo) { return [photo.photo_id, photo]; }));
     for (var id of batch) {
@@ -215,10 +215,10 @@ async function refreshAnalysisRetryView() {
   if (snapshot.source === 'browse-selection') {
     fresh = await safeFetch('/api/pipeline/selection-results', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({photo_ids: snapshot.photos.map(function(photo) { return photo.id; })})});
-    if (fresh.workspace_id !== reviewAnalysisRetry.workspaceId) throw new Error('The active workspace changed.');
+    if (fresh.workspace_id !== reviewAnalysisRetry.workspaceId) throw new Error('The library changed.');
   } else {
     var data = await safeFetch('/api/pipeline/page-init?include=results', {}, {toast: false});
-    if (data.workspace_id !== reviewAnalysisRetry.workspaceId) throw new Error('The active workspace changed.');
+    if (data.workspace_id !== reviewAnalysisRetry.workspaceId) throw new Error('The library changed.');
     fresh = data.results;
   }
   if (state.pipelineResults !== snapshot || state.reviewScopeRequestSeq !== reviewAnalysisRetry.scopeSequence) return false;

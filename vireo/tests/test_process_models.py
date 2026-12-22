@@ -73,8 +73,8 @@ def test_migration_preserves_custom_processes_and_later_pins():
 
 def test_unset_workspace_cannot_silently_inherit_a_foreign_list(app_and_db, tmp_path, monkeypatch):
     _, db = app_and_db
-    ws = db.require_workspace_id()
-    db.workspaces.update(ws, name="Brazil 2026", config_overrides={})
+    ws = db.catalog_key
+    db.catalog_settings.update(ws, name="Brazil 2026", config_overrides={})
     path = tmp_path / "species.txt"
     path.write_text("Bird\n")
     ca = {"place_name": "California, US", "labels_file": str(path)}
@@ -94,7 +94,7 @@ def test_unset_workspace_cannot_silently_inherit_a_foreign_list(app_and_db, tmp_
 
 def test_unset_workspace_keeps_global_nonregional_lists(app_and_db, tmp_path, monkeypatch):
     _, db = app_and_db
-    db.workspaces.update(db.require_workspace_id(), name="Brazil 2026", config_overrides={})
+    db.catalog_settings.update(db.catalog_key, name="Brazil 2026", config_overrides={})
     ca = {"place_name": "California, US", "labels_file": str(tmp_path / "ca.txt")}
     custom = {"labels_file": str(tmp_path / "custom.txt")}
     active = [ca, custom]

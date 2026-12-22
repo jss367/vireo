@@ -116,7 +116,7 @@ export function renderCacheScopeBanner(info) {
   var shown = info.cached_photo_count || 0;
   var total = info.workspace_photo_count || 0;
   text.innerHTML = '<strong>Showing ' + shown + ' of ' + total
-    + ' active workspace photo' + (total === 1 ? '' : 's') + '.</strong> '
+    + ' library photo' + (total === 1 ? '' : 's') + '.</strong> '
     + 'Run Process on additional photos to include them.';
   banner.style.display = 'flex';
 }
@@ -237,7 +237,7 @@ export function scopedViewReadOnlyMessage() {
   if (state.pipelineResults && currentReviewResults().source === 'browse-selection') {
     return 'Browse selection is view-only.';
   }
-  var label = state.reviewScopeRegrouped ? 'This regrouped view' : 'Whole workspace (regrouped)';
+  var label = state.reviewScopeRegrouped ? 'This regrouped view' : 'Whole library (regrouped)';
   return label + ' is view-only. ' + scopedViewEditHint() + '.';
 }
 

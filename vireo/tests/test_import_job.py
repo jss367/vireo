@@ -202,7 +202,7 @@ def _run_import(tmp_path, params, runner=None, job=None):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     runner = runner or FakeRunner()
     job = job or _make_job()
     result = run_import_job(job, runner, db_path, ws_id, params)
@@ -792,7 +792,7 @@ def test_duplicate_only_import_links_matched_folders(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -888,7 +888,7 @@ def test_duplicate_only_import_does_not_reread_unchanged_twins(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Catalog the archive exactly as a normal scan would, so the rows
     # carry the file_mtime/metadata an incremental pass needs to skip on.
     scanner.scan(str(archive), db)
@@ -936,7 +936,7 @@ def test_duplicate_only_import_does_not_scan_matched_folder(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     scanner.scan(str(archive), db)
 
     card = tmp_path / "card"
@@ -979,7 +979,7 @@ def test_duplicate_only_import_leaves_stray_for_explicit_rescan(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     scanner.scan(str(archive), db)
     _mark_exif_extracted(db)
     db.conn.execute(
@@ -1047,7 +1047,7 @@ def test_duplicate_only_import_skips_twins_cataloged_in_other_workspace(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    seed_ws = db._active_workspace_id
+    seed_ws = db.catalog_key
     # Seed the catalog by scanning under the default workspace so rows
     # carry the file_mtime/metadata an incremental pass needs to skip on.
     scanner.scan(str(archive), db)
@@ -1078,7 +1078,7 @@ def test_duplicate_only_import_skips_twins_cataloged_in_other_workspace(
     assert str(twin_dir) in _ws_visible_folder_paths(db, fresh_ws)
     assert read_paths == [], (
         "duplicate-only import re-read twins whose folder was cataloged "
-        "but not yet linked to the active workspace: "
+        "but not yet linked to the library: "
         f"{read_paths}"
     )
 
@@ -1121,7 +1121,7 @@ def test_duplicate_only_import_links_alias_spelled_twin(tmp_path):
     # folder to the workspace.
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(alias_dest_dir), alias_dest_dir.name),
@@ -1236,7 +1236,7 @@ def test_hash_backed_duplicate_is_safe_to_format(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -1293,7 +1293,7 @@ def test_stale_hash_row_without_on_disk_twin_imports_as_fresh(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(library), "old-library"),
@@ -1353,7 +1353,7 @@ def test_stale_hash_row_with_modified_bytes_imports_as_fresh(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(library), "old-library"),
@@ -1406,7 +1406,7 @@ def test_catalog_twin_under_source_root_does_not_prove_duplicate(tmp_path):
     # card because it WAS computed by hashing the card file.
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(card), card.name),
@@ -1468,7 +1468,7 @@ def test_key_match_with_different_bytes_imports_as_distinct(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(library), "library"),
@@ -1528,7 +1528,7 @@ def test_trust_likely_duplicates_skips_metadata_match_without_byte_check(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(library), "library"),
@@ -1594,7 +1594,7 @@ def test_intra_run_key_collision_across_cards_imports_second_as_fresh(tmp_path):
     archive = tmp_path / "archive"
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id, ImportParams(
             sources=[str(card1), str(card2)], destination=str(archive),
@@ -1663,7 +1663,7 @@ def test_key_candidate_source_read_error_fails_only_that_file(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(library), "library"),
@@ -2658,8 +2658,8 @@ def test_planner_keeps_companion_group_in_one_batch(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(ws_id)
+    ws_id = db.catalog_key
+    db.verify_catalog_key(ws_id)
 
     params = import_job.ImportParams(
         sources=[str(card)], destination=str(tmp_path / "archive"),
@@ -2733,7 +2733,7 @@ def test_remote_import_wc_identity_captured_before_transfer(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(sources=[str(card)], destination=ra["mount_base"],
                      remote_target=ra, verify_by_hash=True,
                      vireo_dir=str(tmp_path / "vdir")))
@@ -2782,7 +2782,7 @@ def test_checker_record_oserror_does_not_kill_job(tmp_path, monkeypatch):
     archive = tmp_path / "archive"
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(sources=[str(card)], destination=str(archive)),
@@ -2818,7 +2818,7 @@ def test_dup_workspace_link_failure_marks_unsafe(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -2883,7 +2883,7 @@ def test_dup_workspace_link_runtime_error_marks_unsafe(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -3902,7 +3902,7 @@ def test_landed_file_failed_after_scan_is_not_double_counted(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(sources=[str(card)], destination=str(archive)),
@@ -3960,7 +3960,6 @@ def test_import_photos_rejects_case_variant_source_nested_destination(
     thumb_dir = str(tmp_path / "thumbs")
     os.makedirs(thumb_dir)
     d = Database(db_path)
-    d.ensure_default_workspace()
     d.commit()
     d.close()
 
@@ -4085,7 +4084,7 @@ def test_paired_companion_archive_mutation_after_scan_reclassifies(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(sources=[str(card)], destination=str(archive)),
@@ -4149,7 +4148,7 @@ def test_non_empty_null_scan_hash_reclassifies_when_rehash_disagrees(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(sources=[str(card)], destination=str(archive)),
@@ -4369,7 +4368,7 @@ def test_import_invalidates_new_images_cache(tmp_path):
     # gone by the time the job returns.
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     db._new_images_cache.set(
         db_path, ws_id, {"new_count": 999, "sample": []},
     )
@@ -4416,7 +4415,7 @@ def test_zero_byte_destination_collision_is_adopted_and_cataloged(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     assert db.conn.execute(
         "SELECT id FROM folders WHERE path = ?", (str(dest_dir),),
     ).fetchone() is None
@@ -4466,7 +4465,7 @@ def test_import_promotes_missing_destination_folder_to_ok(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Pre-existing missing row for the same path that this import will
     # populate (simulates: archive drive was disconnected during a health
     # check and got reattached before this import).
@@ -4509,7 +4508,7 @@ def test_import_missing_promotion_narrow_status_guard(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     # A sibling folder marked 'missing' whose path is NOT this import's
     # destination must NOT be promoted — the pre-scan UPDATE is targeted
@@ -4552,7 +4551,7 @@ def test_duplicate_only_import_promotes_missing_twin_folder(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Pre-catalog the twin at MISSING status (simulates a health check
     # that flipped the folder to missing right before a reattach).
     fid = db.conn.execute(
@@ -4626,7 +4625,7 @@ def test_duplicate_only_import_links_twin_folder_when_destination_is_symlink(tmp
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(twin_dir), twin_dir.name),
@@ -4693,7 +4692,7 @@ def test_import_invalidates_derived_caches_on_content_change(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -4790,7 +4789,7 @@ def test_import_invalidates_derived_caches_when_pre_row_had_null_hash(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -4889,7 +4888,7 @@ def test_remote_zero_byte_reimport_invalidates_derived_caches(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -4981,7 +4980,7 @@ def test_local_zero_byte_reimport_invalidates_derived_caches(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -5063,7 +5062,7 @@ def test_import_invalidates_raw_caches_when_new_jpeg_pairs(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -5196,7 +5195,7 @@ def test_key_duplicate_links_only_byte_verified_twin_folder(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Catalog both twins with file_hash=NULL — this forces
     # DuplicateChecker to return a ('key', …) token (not 'hash') so
     # we exercise the metadata-only branch. The timestamp is
@@ -5320,7 +5319,7 @@ def test_hash_duplicate_links_only_byte_verified_twin_folder(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Catalog both twins with file_hash == card_hash. Both rows appear
     # in ``_hash_twin_rows`` — but only ``verified_dir`` currently
     # holds those bytes.
@@ -5413,7 +5412,7 @@ def test_restricted_scan_does_not_link_unrelated_archive_subtrees(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     for folder_dir in (unrelated_a, unrelated_b):
         db.conn.execute(
             "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
@@ -5438,14 +5437,14 @@ def test_restricted_scan_does_not_link_unrelated_archive_subtrees(tmp_path):
     # point of the import).
     dest_folder = archive / "2026" / "2026-07-05"
     assert str(dest_folder) in linked, (
-        "the imported dest_folder must be visible in the active workspace"
+        "the imported dest_folder must be visible in the library"
     )
     # Neither pre-existing unrelated archive subtree should have been
     # dragged into the active workspace by the restricted scan.
     for path in unrelated_paths:
         assert path not in linked, (
             f"unrelated pre-existing archive folder {path} was linked "
-            f"into the active workspace by the restricted scan — the "
+            f"into the library by the restricted scan — the "
             f"cascade in ``_add_workspace_folder_no_commit`` fired for "
             f"``destination`` even though it was not the user's target"
         )
@@ -5607,7 +5606,7 @@ def _run_remote_import(root, monkeypatch, params_kwargs, *, runner=None):
     db = Database(db_path)
     result = run_import_job(
         _make_job(), runner or FakeRunner(), db_path,
-        db._active_workspace_id,
+        db.catalog_key,
         ImportParams(
             destination=ra["mount_base"], remote_target=ra,
             verify_by_hash=True, **params_kwargs,
@@ -5640,7 +5639,7 @@ def test_remote_import_rsyncs_to_remote_and_catalogs_at_mount(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -5690,7 +5689,7 @@ def test_remote_import_per_batch_rsync_invocation(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -5726,7 +5725,7 @@ def test_remote_import_without_verify_still_hash_checks_every_landing(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -5766,7 +5765,7 @@ def test_remote_import_with_verify_stamps_ok_and_can_be_safe(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -5821,7 +5820,7 @@ def test_remote_import_staged_mismatch_fails_specific_file(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -5874,7 +5873,7 @@ def test_remote_import_same_basename_collision_parity(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -5923,7 +5922,7 @@ def test_remote_import_source_card_twin_does_not_back_duplicate_skip(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     # Seed the catalog with a row whose folder path IS the card — as if the
     # mounted card had been scanned into the DB in a previous session.
@@ -5991,7 +5990,7 @@ def test_remote_import_fails_files_rsync_reports_but_never_stages(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -6048,7 +6047,7 @@ def test_remote_import_never_overwrites_a_file_that_appears_at_the_final_name(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -6112,7 +6111,7 @@ def test_remote_import_rsync_dereferences_symlinked_source_files(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -6150,7 +6149,7 @@ def test_remote_import_promotes_missing_destination_folder_to_ok(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     # Pre-seed the destination folder row as missing (as if a prior health
     # check ran while the NAS mount was offline).
@@ -6206,7 +6205,7 @@ def test_remote_import_promotes_missing_folder_preserves_partial(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
     os.makedirs(mount_dir, exist_ok=True)
@@ -6267,7 +6266,7 @@ def test_remote_import_accepts_paired_jpeg_companion_row(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (mount_dir, os.path.basename(mount_dir)),
@@ -6352,7 +6351,7 @@ def test_remote_import_invalidates_derived_caches_on_content_change(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (mount_dir, os.path.basename(mount_dir)),
@@ -6454,7 +6453,7 @@ def test_remote_import_invalidates_derived_caches_when_pre_row_had_null_hash(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (mount_dir, os.path.basename(mount_dir)),
@@ -6536,7 +6535,7 @@ def test_remote_import_invalidates_raw_caches_when_new_jpeg_pairs(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (mount_dir, os.path.basename(mount_dir)),
@@ -6658,7 +6657,7 @@ def test_remote_import_invalidates_raw_caches_when_adopted_jpeg_pairs(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (mount_dir, os.path.basename(mount_dir)),
@@ -6751,7 +6750,7 @@ def test_remote_import_paired_jpeg_fails_on_staged_mismatch(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (mount_dir, os.path.basename(mount_dir)),
@@ -6836,7 +6835,7 @@ def test_remote_import_rejects_dest_folder_under_source(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -6948,7 +6947,7 @@ def test_local_import_dest_under_source_refusal_reports_progress(
     # /api/jobs/import-photos route refuses this shape up front, but the
     # job-level guard is the backstop this test pins).
     result = run_import_job(
-        _make_job(), runner, db_path, db._active_workspace_id,
+        _make_job(), runner, db_path, db.catalog_key,
         ImportParams(sources=[str(card)], destination=str(card),
                      verify_by_hash=True))
 
@@ -7062,7 +7061,7 @@ def test_remote_import_links_verified_twin_folder_in_other_layout(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Catalog the twin via raw SQL so its folder row is NOT linked into
     # the active workspace (running scanner.scan() here would link it via
     # the cascade in ``_add_workspace_folder_no_commit``, breaking the
@@ -7129,7 +7128,7 @@ def test_remote_import_direct_dup_link_does_not_read_unchanged_twins(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Catalog the twins the way a real scan would, so the rows carry the
     # file_mtime/metadata an incremental pass needs to skip on.
     scanner.scan(ra["mount_base"], db)
@@ -7181,7 +7180,7 @@ def test_remote_import_dup_only_batch_does_not_read_dest_folder_twins(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     scanner.scan(ra["mount_base"], db)
     _mark_exif_extracted(db)
     assert len(_photo_rows(db)) == 2
@@ -7245,7 +7244,7 @@ def test_remote_import_landing_refreshes_stale_row_with_matching_mtime(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     scanner.scan(ra["mount_base"], db)
     _mark_exif_extracted(db)
     stale_row = db.conn.execute(
@@ -7327,7 +7326,7 @@ def test_remote_import_scans_adopted_duplicate_in_mixed_batch(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -7391,7 +7390,7 @@ def test_remote_adopted_only_scan_failure_counts_each_file_once(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -7429,7 +7428,7 @@ def test_remote_import_result_carries_imported_photo_ids(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     # First run: two fresh copies -> two photo_ids in the result.
     result = run_import_job(
@@ -7499,7 +7498,7 @@ def test_remote_import_null_scan_hash_but_mount_matches_still_ok(
     monkeypatch.setattr(_scanner, "scan", scan_then_null_hash)
 
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -7562,7 +7561,7 @@ def test_remote_import_null_scan_hash_with_stale_mount_fails(
     monkeypatch.setattr(_scanner, "scan", scan_then_null_and_wipe)
 
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -7627,7 +7626,7 @@ def test_remote_import_backfills_file_hash_when_scan_left_null(
     monkeypatch.setattr(_scanner, "scan", scan_then_null_hash)
 
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -7679,7 +7678,7 @@ def test_local_import_backfills_file_hash_when_scan_left_null(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -7887,7 +7886,7 @@ def test_remote_import_links_alias_spelled_twin_folder(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (alias_twin_folder, os.path.basename(alias_twin_folder)),
@@ -7988,7 +7987,7 @@ def test_remote_import_links_case_only_twin_folder(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (twin_folder_case, os.path.basename(twin_folder_case)),
@@ -8050,7 +8049,7 @@ def test_remote_import_records_landings_in_intra_run_checker(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -8108,7 +8107,7 @@ def test_remote_import_queues_both_when_skip_duplicates_disabled(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -8179,7 +8178,7 @@ def test_remote_import_works_when_mount_root_absent(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -8257,7 +8256,7 @@ def test_remote_import_case_only_basename_collision_on_ci_destination(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -8353,7 +8352,7 @@ def test_remote_import_cancel_mid_batch_does_not_start_rsync(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), runner, db_path, ws_id,
         ImportParams(
@@ -8440,7 +8439,7 @@ def test_remote_import_stop_kills_in_flight_rsync_batch(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        job, runner, db_path, db._active_workspace_id,
+        job, runner, db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=True,
@@ -8522,7 +8521,7 @@ def test_remote_import_stop_between_renamed_transfers_keeps_completed_files(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        job, runner, db_path, db._active_workspace_id,
+        job, runner, db_path, db.catalog_key,
         ImportParams(sources=[str(card)], destination=ra["mount_base"],
                      remote_target=ra, verify_by_hash=True))
 
@@ -8611,7 +8610,7 @@ def test_remote_import_stop_after_flat_batch_keeps_flat_outcomes(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        job, runner, db_path, db._active_workspace_id,
+        job, runner, db_path, db.catalog_key,
         ImportParams(sources=[str(card)], destination=ra["mount_base"],
                      remote_target=ra, verify_by_hash=True))
 
@@ -8714,7 +8713,7 @@ def test_remote_import_rsync_watchdog_does_not_block_on_pause(
     # pause request. The transfer completes on its own since nothing was
     # cancelled.
     result = run_import_job(
-        job, runner, db_path, db._active_workspace_id,
+        job, runner, db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=False,
@@ -8777,7 +8776,7 @@ def test_remote_import_reports_per_file_transfer_progress(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        job, runner, db_path, db._active_workspace_id,
+        job, runner, db_path, db.catalog_key,
         ImportParams(
             sources=[str(card1), str(card2)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=True,
@@ -9091,7 +9090,7 @@ def test_deselected_then_vanished_also_blocks_the_amber_verdict(tmp_path):
     card, card_file = _seed_likely_twin(tmp_path, db)
 
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=str(tmp_path / "archive"),
             trust_likely_duplicates=True,
@@ -9116,7 +9115,7 @@ def test_vanished_file_also_blocks_the_amber_verdict(tmp_path):
     card, card_file = _seed_likely_twin(tmp_path, db)
 
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=str(tmp_path / "archive"),
             trust_likely_duplicates=True,
@@ -9679,7 +9678,7 @@ def test_remote_import_honors_include_paths_and_card_safety(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=True,
@@ -9724,7 +9723,7 @@ def test_remote_deselected_then_vanished_is_unsafe(tmp_path, monkeypatch):
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=True,
@@ -10125,7 +10124,7 @@ def test_remote_progress_total_covers_the_batch_guard_emits(
     db = Database(db_path)
     runner = FakeRunner()
     result = run_import_job(
-        _make_job(), runner, db_path, db._active_workspace_id,
+        _make_job(), runner, db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=str(card), remote_target=ra,
             verify_by_hash=True,
@@ -10319,7 +10318,7 @@ def _linked_folder_rels(db, dest_root):
         """SELECT f.path FROM folders f
            JOIN workspace_folders wf ON wf.folder_id = f.id
            WHERE wf.workspace_id = ?""",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchall()
     return {os.path.relpath(r["path"], str(dest_root)).replace(os.sep, "/")
             for r in rows}
@@ -10371,7 +10370,7 @@ def _run_local_behavior_case(root, monkeypatch, specs, *, seed=None,
         seed(dest_root, db_path)
     runner = runner or FakeRunner()
     result = run_import_job(
-        _make_job(), runner, db_path, db._active_workspace_id,
+        _make_job(), runner, db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=str(dest_root),
             verify_by_hash=verify_by_hash, **(params_kwargs or {}),
@@ -10399,7 +10398,7 @@ def _run_remote_behavior_case(root, monkeypatch, specs, *, seed=None,
         seed(Path(ra["mount_base"]), db_path)
     runner = runner or FakeRunner()
     result = run_import_job(
-        _make_job(), runner, db_path, db._active_workspace_id,
+        _make_job(), runner, db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=verify_by_hash,
@@ -10423,7 +10422,7 @@ def _run_local_selection_case(root, monkeypatch, specs, selection):
     db_path = str(root / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), runner, db_path, db._active_workspace_id,
+        _make_job(), runner, db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=str(root / "archive"),
             verify_by_hash=True, **selection(card),
@@ -10498,7 +10497,7 @@ def _seed_prior_import(specs):
         db = Database(db_path)
         run_import_job(
             _make_job("seed-import"), FakeRunner(), db_path,
-            db._active_workspace_id,
+            db.catalog_key,
             ImportParams(sources=[str(card)], destination=str(dest_root),
                          verify_by_hash=True))
     seed.seed_specs = specs
@@ -10788,7 +10787,7 @@ def test_remote_zero_byte_adoption_revalidates_before_stamping(
     db = Database(db_path)
     runner = FakeRunner()
     result = run_import_job(
-        _make_job(), runner, db_path, db._active_workspace_id,
+        _make_job(), runner, db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=True,
@@ -10846,7 +10845,7 @@ def test_remote_zero_byte_adopted_companion_revalidates_before_stamping(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (mount_dir, os.path.basename(mount_dir)),
@@ -10961,7 +10960,7 @@ def test_local_zero_byte_adoption_revalidates_before_stamping(
     db = Database(db_path)
     runner = FakeRunner()
     result = run_import_job(
-        _make_job(), runner, db_path, db._active_workspace_id,
+        _make_job(), runner, db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=str(archive),
             verify_by_hash=True, skip_duplicates=False,
@@ -11005,7 +11004,7 @@ def test_local_zero_byte_adopted_companion_revalidates_before_stamping(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -11089,7 +11088,7 @@ def test_remote_zero_byte_accept_leaves_file_hash_null(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=True,
@@ -11133,7 +11132,7 @@ def test_local_zero_byte_accept_leaves_file_hash_null(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=str(archive),
             verify_by_hash=True, skip_duplicates=False,
@@ -11439,7 +11438,7 @@ def test_selection_filter_matches_unresolved_paths_local(tmp_path):
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(
             sources=[str(link)], destination=str(tmp_path / "archive"),
             verify_by_hash=True,
@@ -12016,7 +12015,7 @@ def test_local_import_invalidates_duplicate_skips_when_mount_detaches(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(dest_dir), dest_dir.name),
@@ -12109,7 +12108,7 @@ def test_local_import_mount_loss_is_sticky_across_batches(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     card = tmp_path / "card"
     card.mkdir()
@@ -12392,7 +12391,7 @@ def test_local_import_cancel_interrupts_stuck_twin_hash(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _catalog_twin_row(
         db, dest_dir, "IMG_0300.jpg",
         os.path.getsize(str(card_file)), compute_file_hash(str(card_file)),
@@ -12461,7 +12460,7 @@ def test_remote_import_cancel_interrupts_stuck_twin_hash(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _catalog_twin_row(
         db, dest_dir, "IMG_0300.jpg",
         os.path.getsize(str(card_file)), compute_file_hash(str(card_file)),
@@ -12539,7 +12538,7 @@ def test_remote_import_cancel_interrupts_stuck_collision_hash(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     runner = FakeRunner()
     job = _make_job()
@@ -12606,7 +12605,7 @@ def test_local_import_cancel_skips_post_loop_mount_probe(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _catalog_twin_row(
         db, dest_dir, "IMG_0300.jpg",
         os.path.getsize(str(card_file)), compute_file_hash(str(card_file)),
@@ -12787,7 +12786,7 @@ def test_local_import_hash_watchdog_does_not_block_on_pause(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _catalog_twin_row(
         db, dest_dir, "IMG_0300.jpg",
         os.path.getsize(str(twin_file)),
@@ -12847,7 +12846,7 @@ def test_remote_import_hash_watchdog_does_not_block_on_pause(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _catalog_twin_row(
         db, dest_dir, "IMG_0300.jpg",
         os.path.getsize(str(twin_file)),
@@ -12947,7 +12946,7 @@ def test_local_import_dest_read_cancel_skips_catalog_scan(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _catalog_twin_row(
         db, twin_folder, "B.jpg",
         os.path.getsize(str(b_file)), compute_file_hash(str(b_file)),
@@ -13069,7 +13068,7 @@ def test_remote_import_dest_read_cancel_skips_catalog_scan(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _catalog_twin_row(
         db, twin_folder, "B.jpg",
         os.path.getsize(str(b_file)), compute_file_hash(str(b_file)),
@@ -13198,7 +13197,7 @@ def test_local_import_dest_read_cancel_skips_catalog_scan_adoption_path(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _catalog_twin_row(
         db, twin_folder, "B.jpg",
         os.path.getsize(str(b_file)), compute_file_hash(str(b_file)),
@@ -13326,7 +13325,7 @@ def test_remote_import_dest_read_cancel_skips_catalog_scan_fresh_transfer(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _catalog_twin_row(
         db, twin_folder, "B.jpg",
         os.path.getsize(str(b_file)), compute_file_hash(str(b_file)),
@@ -13442,7 +13441,7 @@ def test_remote_same_basename_identical_sibling_is_dup_skipped(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -13491,7 +13490,7 @@ def test_remote_intra_batch_content_dedup_skips_renamed_twin(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -13679,7 +13678,7 @@ def test_remote_zero_byte_twin_at_primary_adopts_with_checker(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -13783,7 +13782,7 @@ def test_remote_size_mismatched_candidate_not_hashed(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -14025,7 +14024,7 @@ def test_remote_source_backed_suffix_candidate_not_adopted(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
@@ -14189,7 +14188,7 @@ def test_local_walk_observes_stop_while_advancing_candidates(
     db = Database(db_path)
     result = run_import_job(
         _make_job(), CancelOnFileImportingRunner("B_0400.jpg"), db_path,
-        db._active_workspace_id,
+        db.catalog_key,
         ImportParams(sources=[str(card)], destination=str(archive)),
     )
 
@@ -14245,7 +14244,7 @@ def test_remote_walk_observes_stop_while_advancing_candidates(
     db = Database(db_path)
     result = run_import_job(
         _make_job(), CancelOnFileImportingRunner("B_0400.jpg"), db_path,
-        db._active_workspace_id,
+        db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=True,
@@ -14490,7 +14489,7 @@ def test_remote_zero_byte_source_that_grows_is_not_adopted(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
             remote_target=ra, verify_by_hash=True,
@@ -14546,7 +14545,7 @@ def test_file_type_import_matches_preview_and_recovers_existing_files(
     raw_dest.write_bytes(raw.read_bytes())
     db_path = str(tmp_path / "test.db")
     with Database(db_path) as db:
-        result = run_import_job(_make_job(), FakeRunner(), db_path, db._active_workspace_id, params)
+        result = run_import_job(_make_job(), FakeRunner(), db_path, db.catalog_key, params)
         assert result["failed"] == 0
         assert result["copied"] == 1
         assert result["skipped_duplicate"] == 1

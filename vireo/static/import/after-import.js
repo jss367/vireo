@@ -433,21 +433,6 @@ export function retireHiddenDefaultOption(sel) {
   if (sel && sel.value === '__hidden_default__') sel.value = '__none__';
 }
 
-/** @param {string | number | null} processId */
-function afterImportOptionLabel(processId) {
-  const sel = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
-  const value = processId == null ? '__none__' : String(processId);
-  const fallback = processId == null ? 'None — import only' : String(processId);
-  if (!sel) return fallback;
-  const opt = Array.from(sel.options).find(
-    (o) => o.value === value && o.id !== 'afterImportHiddenDefault');
-  return opt ? (opt.textContent || '').trim() : fallback;
-}
-
-// Keep the After Import display honest about what a Start Import will do.
-// (Named for the advanced-mode listener it's still wired to; saved processes
-// no longer have an "advanced" tier, so there's nothing to hide/show — the
-// only remaining job is the new-workspace default placeholder.)
 export function updateAdvancedImportOptions() {
   const sel = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
   if (!sel) return;
@@ -462,31 +447,6 @@ export function updateAdvancedImportOptions() {
     return;
   }
 
-  const newMode = !!/** @type {HTMLInputElement} */ (document.getElementById('workspaceNew'))?.checked;
-
-  // "New workspace" untouched: startImport() omits after_import so the
-  // server resolves it against the freshly-created workspace (which
-  // inherits the GLOBAL default, since a brand-new workspace has no
-  // overrides yet). The visible dropdown, prefilled from the currently-
-  // active workspace's default, would otherwise lie about what the
-  // server is going to do — show a placeholder that names the real target.
-  if (newMode && state.afterImportConfigLoaded) {
-    const label = afterImportOptionLabel(state.globalDefaultProcessId);
-    placeholder.textContent =
-      'New workspace default: ' + label + ' (applied to the new workspace)';
-    placeholder.dataset.maskedValue =
-      state.globalDefaultProcessId == null ? '' : String(state.globalDefaultProcessId);
-    placeholder.hidden = false;
-    placeholder.disabled = false;
-    state.afterImportHidingDefault = true;
-    sel.value = '__hidden_default__';
-    return;
-  }
-
-  // Not new-workspace mode: track the workspace's own default (or the HTML
-  // fallback if config didn't load). Re-derive it every call so switching
-  // workspaceNew off restores the workspace default rather than sticking on
-  // whatever placeholder we were showing.
   const wsDef = state.afterImportConfigLoaded
     ? (state.workspaceDefaultProcessId == null
         ? '__none__' : String(state.workspaceDefaultProcessId))

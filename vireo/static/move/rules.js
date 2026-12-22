@@ -2,7 +2,6 @@
 
 import { state } from './state.js';
 import { showConfirm } from './confirm-modal.js';
-import { refreshMoveVisibility } from './move-visibility.js';
 import { showRuleForm } from './rule-form.js';
 import { escapeHtml, safeFetch, showToast } from './shared.js';
 
@@ -103,19 +102,15 @@ export async function runRule(ruleId) {
       return;
     }
 
-    if (!state.moveVisibilityReady) return;
-    var names = await refreshMoveVisibility(photoIds);
-    var keepVisible = /** @type {HTMLInputElement} */ (document.getElementById('moveKeepVisible')).checked;
     showConfirm(
       'Run Rule: ' + rule.name,
-      'Move ' + photoIds.length + ' matching photo' + (photoIds.length !== 1 ? 's' : '') + ' to "' + rule.destination + '"? Other workspaces: ' + (names.join(', ') || 'none') +
-        (keepVisible ? '. Keep moved photos visible there.' : '. Allow removal of their visibility there.'),
+      'Move ' + photoIds.length + ' matching photo' + (photoIds.length !== 1 ? 's' : '') + ' to "' + rule.destination + '"?',
       async function() {
         try {
           var resp = await safeFetch('/api/jobs/move-photos', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({photo_ids: photoIds, destination: rule.destination, rule_id: ruleId, keep_visible: keepVisible}),
+            body: JSON.stringify({photo_ids: photoIds, destination: rule.destination, rule_id: ruleId, keep_visible: true}),
           });
           showToast('Rule running (job ' + resp.job_id + ') — track progress in the bottom panel', 'info');
         } catch (e) {

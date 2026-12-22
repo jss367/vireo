@@ -52,7 +52,7 @@ def test_update_rating_rejects_photo_outside_workspace(db):
     pid = _photo(db)
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     with pytest.raises(ValueError, match="does not belong"):
         db.photo_review.set_rating(pid, 2)
         db.commit()
@@ -62,7 +62,7 @@ def test_update_rating_skips_workspace_check_when_disabled(db):
     pid = _photo(db)
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     db.photo_review.set_rating(pid, 2, verify_workspace=False)
     db.commit()
     assert _rating(db, pid) == 2
@@ -82,7 +82,7 @@ def test_update_flag_rejects_photo_outside_workspace(db):
     pid = _photo(db)
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     with pytest.raises(ValueError, match="does not belong"):
         db.photo_review.set_flag(pid, "flagged")
         db.commit()
@@ -118,7 +118,7 @@ def test_batch_update_rating_rejects_photo_outside_workspace(db):
     a = _photo(db, "a.jpg")
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     with pytest.raises(ValueError, match="does not belong"):
         db.photo_review.set_ratings([a], 2)
         db.commit()
@@ -165,7 +165,7 @@ def test_photo_review_signatures_unchanged():
 
 
 def test_photo_review_repository_builds_without_an_active_workspace(db):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     repo = db.photo_review
     assert repo.conn is db.conn
     assert repo.workspace_id is None
@@ -177,21 +177,21 @@ def test_photo_review_is_a_fresh_repository_on_the_connection_per_access(db):
     assert isinstance(first, PhotoReviewRepository)
     assert first is not second
     assert first.conn is db.conn
-    assert first.workspace_id == db.active_workspace_id
+    assert first.workspace_id == db.catalog_key
 
 
 def test_photo_review_follows_a_workspace_switch_between_accesses(db):
     """Each access carries the workspace active at that moment."""
     a = _photo(db, "a.jpg")
-    home = db.require_workspace_id()
+    home = db.catalog_key
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert db.photo_review.workspace_id == other
     with pytest.raises(ValueError, match="does not belong"):
         db.photo_review.set_rating(a, 2)
         db.commit()
-    db.set_active_workspace(home)
+    db.verify_catalog_key(home)
     db.photo_review.set_rating(a, 2)
     db.commit()
     assert db.photos.get(a)["rating"] == 2

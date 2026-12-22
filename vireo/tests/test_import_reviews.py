@@ -15,7 +15,7 @@ def batch(app_and_db):
     collections = [db.collections.add_import("Original", ids[:2]),
                    db.collections.add_import("Retry", ids[1:])]
     db.commit()
-    scope = dict(expected_workspace_id=db.active_workspace_id, run_key="run-1",
+    scope = dict(expected_workspace_id=db.catalog_key, run_key="run-1",
                  collection_ids=collections, tasks=["quality", "species"])
     return app.test_client(), db, ids, scope
 
@@ -124,7 +124,7 @@ def test_actor_dependencies_and_silent_clients(batch):
     assert quality["vireo_percent"] == 0
 
 
-def test_report_cannot_cross_workspace_or_reused_photo_id(batch):
+def test_report_cannot_cross_catalog_or_reused_photo_id(batch):
     client, db, ids, scope = batch
     assert client.post(PATH, json=scope).status_code == 401
     post(client, PATH, scope)
@@ -135,14 +135,10 @@ def test_report_cannot_cross_workspace_or_reused_photo_id(batch):
     db.commit()
     post(client, ACTIVITY, event(scope, ids[-1:], 1), 409)
     assert summary(client, scope)["overall"]["inspected"]["agent"] == 3
-    other = db.create_workspace("Other")
-    db.commit()
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
-    post(client, ACTIVITY, event(scope, ids, 1), 409)
-    wrong = {**scope, "expected_workspace_id": other}
-    post(client, ACTIVITY, event(wrong, ids, 1), 404)
+    wrong = {**scope, "expected_workspace_id": db.catalog_key + 1}
+    post(client, ACTIVITY, event(wrong, ids, 1), 409)
     post(client, PATH, wrong, 409)
-    assert client.get(PATH, headers=TOKEN, query_string={"expected_workspace_id": other}).json["runs"] == []
+    assert client.get(PATH, headers=TOKEN, query_string={"expected_workspace_id": db.catalog_key + 1}).status_code == 409
 
 
 def test_history_page_and_cursor(batch):
@@ -151,7 +147,7 @@ def test_history_page_and_cursor(batch):
     assert b"/import/reviews" in client.get("/import").data
     for n in range(11):
         post(client, PATH, {**scope, "run_key": f"review-{n}"})
-    query = {"expected_workspace_id": db.active_workspace_id}
+    query = {"expected_workspace_id": db.catalog_key}
     page = client.get(PATH, headers=TOKEN, query_string=query).json
     assert len(page["runs"]) == 10
     assert page["runs"][0]["run_key"] == "review-10"
@@ -173,7 +169,7 @@ def test_one_hundred_photo_example_and_rollback(db, tmp_path):
     ids = [r[0] for r in db.conn.execute("SELECT id FROM photos WHERE folder_id=?", (folder,))]
     cid = db.collections.add_import("Shoot", ids)
     db.commit()
-    scope = dict(expected_workspace_id=db.active_workspace_id, run_key="example",
+    scope = dict(expected_workspace_id=db.catalog_key, run_key="example",
                  collection_ids=[cid], tasks=["quality"])
     with db.transaction(immediate=True):
         import_reviews.start(db, scope, "test", None)
@@ -235,8 +231,8 @@ def test_upgrade_adds_empty_review_history_without_inferring_decisions(tmp_path)
 
     catalog = str(tmp_path / "upgrade.db")
     db = Database(catalog)
-    ws = db.ensure_default_workspace()
-    db.set_active_workspace(ws)
+    ws = db.catalog_key
+    db.verify_catalog_key(ws)
     db.collections.add_import("Old import", [])
     db.commit()
     db.close()
@@ -248,7 +244,7 @@ def test_upgrade_adds_empty_review_history_without_inferring_decisions(tmp_path)
     schema.ensure_schema(catalog)
     db = Database(catalog)
     try:
-        db.set_active_workspace(ws)
+        db.verify_catalog_key(ws)
         assert db.import_reviews.recent(100, 1) == []
         assert any(c["name"] == "Old import" for c in db.collections.list_all())
     finally:
@@ -273,7 +269,7 @@ def save_bursts(db, ids, bursts):
     import pipeline
 
     pipeline.save_results_raw({"encounters": [{"photo_ids": ids, "bursts": bursts}]},
-                              str(Path(db._db_path).parent), db.active_workspace_id)
+                              str(Path(db._db_path).parent), db.catalog_key)
 
 
 def add_subject(db, pid):
@@ -353,7 +349,7 @@ def test_queue_reports_corrections_and_pending_sidecars(batch):
     species = db.conn.execute("INSERT INTO keywords(name,is_species) VALUES('Kestrel',1)").lastrowid
     db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES(?,?)", (c, species))
     db.conn.execute("INSERT INTO pending_changes(photo_id,change_type,workspace_id) VALUES(?,'flag',?)",
-                    (a, db.active_workspace_id))
+                    (a, db.catalog_key))
     db.commit()
     post(client, ACTIVITY, first)
     post(client, ACTIVITY, event(scope, ids, 2, "approve_batch"))
@@ -406,7 +402,7 @@ def test_queue_evidence_read_only_and_retry_guards(batch, task):
     else:
         assert frames[0]["species"]["review_reasons"]
     assert ids[0] not in data["retryable_ids"] and ids[2] in data["retryable_ids"]
-    retry = dict(expected_workspace_id=db.active_workspace_id, photo_ids=[ids[0]], import_review=dict(
+    retry = dict(expected_workspace_id=db.catalog_key, photo_ids=[ids[0]], import_review=dict(
         task=task, run_key=scope["run_key"], group_key=group["key"], evidence_version=data["version"]))
     path = "/api/v1/photos/analysis-retry"
     post(client, path, retry, 409)
@@ -441,7 +437,7 @@ def test_queue_reports_only_scoped_import_attempts_and_transfers(batch):
         result = {"collection_id": cid, "verified": 1, "copied": 2, "failed": 1, "unsafe_files": ["private"]}
         db.conn.execute(
             "INSERT INTO job_history(id,type,workspace_id,status,result,config) VALUES(?, 'import', ?, 'failed', ?, ?)",
-            (name, db.active_workspace_id, json.dumps(result), json.dumps({"parent_import_job_id": parent})))
+            (name, db.catalog_key, json.dumps(result), json.dumps({"parent_import_job_id": parent})))
         db.pending_archives.register(name, "private", "private", {})
         db.pending_archives.attach_collection(cid, name)
     db.commit()

@@ -63,7 +63,7 @@ def update_catalog(db, row, record, plan, evidence):
             linked = {r[0] for r in db.workspace_folders.direct_workspaces_for_folder(fid)}
             if linked - visible:
                 raise ValueError("Destination workspace access changed. Review a new plan.")
-            if plan["options"]["scope"] != "catalog" and db.require_workspace_id() not in visible:
+            if plan["options"]["scope"] != "catalog" and db.catalog_key not in visible:
                 raise ValueError("The photo left this workspace.")
             # Preserve access to these photos only. A folder grant would
             # silently add unrelated destination siblings to a workspace.
@@ -79,7 +79,7 @@ def verify_plan(db, plan, records, guard, progress):
     if guard_root(options["root"][0]) != options["root"]:
         raise ValueError("The destination volume or directory changed.")
     if options["action"] != "organize":
-        workspace = None if options["scope"] == "catalog" else db.require_workspace_id()
+        workspace = None if options["scope"] == "catalog" else db.catalog_key
         selected = folders = None
     else:
         workspace, selected, folders = scope(db, options)
@@ -104,7 +104,7 @@ def verify_plan(db, plan, records, guard, progress):
         rows[row["id"]] = {"folder_id": row["folder_id"]}
     if len(rows) != len(records):
         raise ValueError("Photos left the workspace or catalog. Analyze again.")
-    if db.archive.affected(records, db.require_workspace_id()) != plan["summary"]["affected"]:
+    if db.archive.affected(records, db.catalog_key) != plan["summary"]["affected"]:
         raise ValueError("Other workspace access changed. Review a new plan.")
     return rows
 
@@ -151,6 +151,6 @@ def execute(db, store, plan, guard, progress, job_id, invalidate):
                 store.finish(pid, result)
             with db.transaction():
                 db.folders.update_counts()
-            db.invalidate_new_images_cache_for_workspace(db.require_workspace_id())
+            db.invalidate_new_images_cache_for_workspace(db.catalog_key)
             db.invalidate_new_images_cache_for_workspaces([w["id"] for w in plan["summary"]["affected"]])
             invalidate()

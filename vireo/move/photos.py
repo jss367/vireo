@@ -512,7 +512,7 @@ class _PhotoCatalogRewrite:
     def update_catalog(self, item):
         """Repoint the verified photo's row at the destination folder."""
         db = self.db
-        link_destination = not self.workspace_linked and db.active_workspace_id is not None
+        link_destination = not self.workspace_linked and db.catalog_key is not None
         # Link destination and repoint the photo together, before deleting
         # originals. A failed visibility write must not leave a folder-wide
         # link exposing unrelated destination siblings after a failed move.
@@ -524,7 +524,7 @@ class _PhotoCatalogRewrite:
                 # A savepoint of this unit; it drops the new-images cache
                 # once the unit commits.
                 workspace_folders.add_workspace_folder(
-                    db, db.active_workspace_id, self.dest_folder_id, restore_removed=True,
+                    db, db.catalog_key, self.dest_folder_id, restore_removed=True,
                 )
             db.photo_visibility.preserve_for_move(item.pid, self.keep_visible)
             moves.repoint_moved_photo(item.pid, self.dest_folder_id, item.src_dir)

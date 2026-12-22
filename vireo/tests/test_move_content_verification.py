@@ -40,7 +40,7 @@ def _folder(tmp_path, names=("a.jpg", "b.jpg"), extras=(), root_name="shoot"):
     sidecar, a file in a subfolder); a folder move carries them along.
     """
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     src = tmp_path / root_name
     src.mkdir()
     dst = tmp_path / "archive"

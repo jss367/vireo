@@ -145,7 +145,7 @@ def test_apply_records_attribution_history_without_flag_transition(app_and_db):
     # Snapshot edit history count.
     before = db.conn.execute(
         "SELECT COUNT(*) AS n FROM edit_history WHERE workspace_id = ?",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchone()['n']
 
     resp = client.post('/api/pipeline/group/apply', json={
@@ -158,7 +158,7 @@ def test_apply_records_attribution_history_without_flag_transition(app_and_db):
 
     after = db.conn.execute(
         "SELECT COUNT(*) AS n FROM edit_history WHERE workspace_id = ?",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchone()['n']
     assert after == before + 1  # explicit confirmation records one row
 
@@ -193,7 +193,7 @@ def test_apply_skips_keyword_when_already_applied(app_and_db):
     pending = db.conn.execute(
         "SELECT COUNT(*) AS n FROM pending_changes "
         "WHERE photo_id = ? AND change_type = 'keyword_add' AND value = ? AND workspace_id = ?",
-        (pid, 'Coyote', db._active_workspace_id),
+        (pid, 'Coyote', db.catalog_key),
     ).fetchone()['n']
     assert pending == 0
 
@@ -221,7 +221,7 @@ def test_apply_does_not_touch_keyword_pending_changes(app_and_db):
     pending = db.conn.execute(
         "SELECT change_type FROM pending_changes "
         "WHERE photo_id = ? AND value = 'Coyote' AND workspace_id = ?",
-        (pid, db._active_workspace_id),
+        (pid, db.catalog_key),
     ).fetchall()
     types = {row['change_type'] for row in pending}
     # The remove is left untouched and no add is queued in its place.
@@ -248,7 +248,7 @@ def test_apply_records_edit_history_for_undo(app_and_db):
 
     rows = db.conn.execute(
         "SELECT action_type FROM edit_history WHERE workspace_id = ? ORDER BY id",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchall()
     actions = [r['action_type'] for r in rows]
     assert 'flag' in actions
@@ -292,7 +292,7 @@ def test_apply_rejects_non_integer_photo_ids(app_and_db):
     assert db.photos.get(pid)['flag'] == before_flag
     rows = db.conn.execute(
         "SELECT id FROM edit_history WHERE workspace_id = ?",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchall()
     assert rows == []
 
@@ -326,7 +326,7 @@ def test_apply_rejects_photo_outside_workspace(app_and_db):
     # so the request-scoped Database picks it as the active workspace.
     other_ws = db.create_workspace('Other')
     db.commit()
-    db.workspaces.update(other_ws, last_opened_at='2099-01-01T00:00:00')
+    db.catalog_settings.update(other_ws, last_opened_at='2099-01-01T00:00:00')
     db.commit()
 
     client = app.test_client()
@@ -393,7 +393,7 @@ def test_state_endpoint_scopes_to_active_workspace(app_and_db):
 
     other_ws = db.create_workspace('Other')
     db.commit()
-    db.workspaces.update(other_ws, last_opened_at='2099-01-01T00:00:00')
+    db.catalog_settings.update(other_ws, last_opened_at='2099-01-01T00:00:00')
     db.commit()
 
     client = app.test_client()

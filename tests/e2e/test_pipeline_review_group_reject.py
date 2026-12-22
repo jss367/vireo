@@ -85,7 +85,7 @@ def _write_grouped_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as cache_file:
         json.dump(cache, cache_file)
@@ -221,7 +221,7 @@ def _write_partially_confirmed_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as cache_file:
         json.dump(cache, cache_file)
@@ -321,7 +321,7 @@ def _write_mixed_label_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as cache_file:
         json.dump(cache, cache_file)

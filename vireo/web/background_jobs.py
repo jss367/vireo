@@ -65,7 +65,7 @@ class JobLaunch:
         """
         db = self._db_factory(self.db_path)
         if self.workspace_id is not None:
-            db.set_active_workspace(self.workspace_id)
+            db.verify_catalog_key(self.workspace_id)
         return db
 
     @contextmanager
@@ -149,7 +149,7 @@ def make_background_job(
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
             ctx = JobLaunch(
                 get_runner(),
-                get_db().active_workspace_id,
+                get_db().catalog_key,
                 db_path,
                 db_factory,
             )

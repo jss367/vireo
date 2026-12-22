@@ -95,7 +95,7 @@ def test_pending_identity_remap_bounds_scans_for_empty_and_duplicate_alias_names
     try:
         alias = db.keywords.name_of(aliases[0])
         for index in range(3):
-            workspace = db.require_workspace_id() if index == 0 else db.create_workspace(f'Pending alias {index}')
+            workspace = db.catalog_key if index == 0 else db.create_workspace(f'Pending alias {index}')
             db.pending_changes.queue(photos[0], 'keyword_add', alias, workspace_id=workspace)
             db.commit()
         before = [dict(row) for row in db.conn.execute('SELECT * FROM pending_changes')]

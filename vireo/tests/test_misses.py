@@ -254,12 +254,12 @@ def test_compute_misses_scoped_to_active_workspace(tmp_path):
     from misses import compute_misses_for_workspace
 
     db = Database(str(tmp_path / "m.db"))
-    ws_a = db._active_workspace_id
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("Other")
     db.commit()
 
     # Folder linked to A only — add it while A is active.
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     fa = workspace_folders.add_folder(db, "/tmp/a", name="a")
     p_a = photo_ingest.add_photo(
         db, fa, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0,
@@ -279,7 +279,7 @@ def test_compute_misses_scoped_to_active_workspace(tmp_path):
     db.commit()
 
     # Folder linked to B — add while B is active.
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     fb = workspace_folders.add_folder(db, "/tmp/b", name="b")
     p_b = photo_ingest.add_photo(
         db, fb, "b.jpg", extension=".jpg", file_size=100, file_mtime=2.0,

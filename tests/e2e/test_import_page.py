@@ -1886,7 +1886,7 @@ def test_import_preview_older_response_does_not_clobber_newer_summary(
 
 def test_import_dest_structure_invalidation_survives_slow_startup(live_server, page):
     # initImportPage() awaits /api/volumes, /api/config, and
-    # /api/workspaces/active before the rest of setup runs. If the
+    # /api/catalog before the rest of setup runs. If the
     # destination-structure invalidation listeners are wired after those
     # awaits, a user can render a structure preview and edit destInput
     # while startup is still blocked, leaving the stale structure
@@ -3575,7 +3575,7 @@ def test_import_new_workspace_shows_target_default_in_after_import_display(
         )
 
     page.route("**/api/config", config_route)
-    page.route("**/api/workspaces/active", active_workspace_route)
+    page.route("**/api/catalog", active_workspace_route)
     models = {"active_id": None}
     page.route("**/api/models", lambda route: route.fulfill(json=models))
     page.goto(f"{url}/import")
@@ -4997,7 +4997,7 @@ def test_a_single_render_pass_produces_a_correct_folder_header(
     """
     page.goto(f"{live_server['url']}/import")
     # page.goto() returns on `load`, but initImportPage() is still awaiting
-    # /api/volumes, /api/config and /api/workspaces/active at that point, and
+    # /api/volumes, /api/config and /api/catalog at that point, and
     # its trailing updateImportMode() calls clearImportPreviewGrid() ->
     # grid.innerHTML = ''. This test drives the renderer directly, so it has
     # no network round trip of its own to hide behind and the wipe lands
@@ -5902,7 +5902,7 @@ def _stub_snapshot_import(page, files):
             status=200, content_type="application/json", body="[]"),
     )
     page.route(
-        "**/api/workspaces/active/new-images/snapshot/42",
+        "**/api/catalog/new-images/snapshot/42",
         lambda route: route.fulfill(
             status=200, content_type="application/json",
             body=json.dumps({
@@ -6007,7 +6007,7 @@ def test_snapshot_mode_leaves_a_captured_folder_out(live_server, page):
             status=200, content_type="application/json", body="[]"),
     )
     page.route(
-        "**/api/workspaces/active/new-images/snapshot/42",
+        "**/api/catalog/new-images/snapshot/42",
         lambda route: route.fulfill(
             status=200, content_type="application/json",
             body=json.dumps({

@@ -359,10 +359,10 @@ def test_rank_traverses_through_representatives_visible_in_other_workspaces(trip
         (first_ws, folders["first"]),
     )
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     with db.transaction():
         choose_best(db, "Bald Eagle", photos["a2"], over=[photos["b2"]])
-    db.set_active_workspace(first_ws)
+    db.verify_catalog_key(first_ws)
     with db.transaction():
         choose_best(db, "Bald Eagle", photos["b2"])
         choose_best(db, "Bald Eagle", photos["b1"], over=[photos["a2"]])
@@ -391,10 +391,10 @@ def test_life_list_rank_traverses_through_other_workspace_representatives(trips)
         (first_ws, folders["first"]),
     )
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     with db.transaction():
         choose_best(db, "Bald Eagle", photos["a2"], over=[photos["b2"]])
-    db.set_active_workspace(first_ws)
+    db.verify_catalog_key(first_ws)
     with db.transaction():
         choose_best(db, "Bald Eagle", photos["b2"])
         choose_best(db, "Bald Eagle", photos["b1"], over=[photos["a2"]])

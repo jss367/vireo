@@ -29,7 +29,7 @@ The compositions with no SQL of their own (``rules_resolvable``,
 ``query_photo_position``, ``query_browse_stack_position``,
 ``count_browse_stacks``, the ``*_stacked`` id lists) live in
 ``services/browse_queries.py`` and
-``create_default_collections_for_all_workspaces`` in
+``create_default_collections_for_catalog`` in
 ``services/workspace_config.py``.
 """
 
@@ -518,7 +518,7 @@ class CollectionRepository:
     def rename(self, collection_id, new_name):
         """Rename a collection within the active workspace.
 
-        Raises ``ValueError`` if the collection isn't in the active workspace.
+        Raises ``ValueError`` if the collection isn't in the library.
         """
         ws = self.workspace_id
         cur = self.conn.execute(
@@ -2730,6 +2730,8 @@ class _RuleQueryBuilder:
         return self.build_leaf(node)
 
     def build_leaf(self, rule):
+        if rule.get("field") == "imported_set":
+            return "p.id IN (SELECT photo_id FROM library_origin_members WHERE origin=?)", [rule["value"]]
         if isinstance(rule, SnapshotMembers):
             # Intersect with current visibility and the other filters as usual.
             return "p.id IN (SELECT photo_id FROM library_snapshot_members WHERE view_id=?)", [rule["value"]]
@@ -2919,7 +2921,7 @@ class _RuleQueryBuilder:
     def _navigation_rule(self, field, op, value, rule):
         if ("workspace_id" not in rule or type(rule["workspace_id"]) is not type(self._repo.workspace_id)
                 or rule["workspace_id"] != self._repo.workspace_id):
-            raise ValueError("Selection belongs to a different workspace")
+            raise ValueError("Selection belongs to a different catalog")
         condition = {"species_branch": species_condition, "place_branch": place_condition,
                      "capture_period": date_condition, "direct_folder": folder_condition}[field]
         return condition(op, value)

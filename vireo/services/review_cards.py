@@ -93,10 +93,10 @@ def validate_review_card(
     db: Database, entry_id: int, ids: list[int], observed_workspace: int,
 ) -> list[JsonDict]:
     """Re-read current visible rows, their statuses and identities before writes."""
-    if observed_workspace != db.require_workspace_id() or (
-        observed_workspace != db.workspaces.most_recently_opened_id()
+    if observed_workspace != db.catalog_key or (
+        observed_workspace != db.catalog_key
     ):
-        raise ReviewCardConflict('The active workspace changed. Reload Review before deciding.')
+        raise ReviewCardConflict('The library changed. Reload Review before deciding.')
     if entry_id not in ids:
         raise ReviewCardConflict('The clicked prediction is missing from the reviewed card.')
     photo_by_id = db.predictions.photo_ids_by_prediction(ids)

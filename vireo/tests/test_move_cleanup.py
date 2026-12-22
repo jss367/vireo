@@ -21,7 +21,7 @@ def cleanup_case(app_and_db, tmp_path):
     db.conn.execute(
         "INSERT INTO job_history (id, type, status, workspace_id, config, result) "
         "VALUES (?, ?, ?, ?, ?, ?)",
-        ("old-move", "move-folder", "completed", db._active_workspace_id,
+        ("old-move", "move-folder", "completed", db.catalog_key,
          json.dumps({"source_path": str(source), "folder_id": folder_id,
                      "folder_template": "%Y-%m-%d"}),
          json.dumps({"moved": 1, "errors": []})),
@@ -99,7 +99,7 @@ def test_cleanup_refuses_cataloged_photos_in_another_workspace(cleanup_case):
     review = review_source(db, str(source))
     ws = db.create_workspace("Another workspace")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     child = source / "child"
     child.mkdir()
     fid = workspace_folders.add_folder(db, str(child), name="child")
@@ -397,9 +397,9 @@ def test_staged_source_mappings_block_cleanup_after_catalog_rebase(cleanup_case,
     db.conn.execute("UPDATE folders SET path = ? WHERE id = ?", (managed, folder_id))
     if kind == "workspace":
         db.conn.execute("INSERT INTO local_workspaces (workspace_id, state) VALUES (?, 'active')",
-                        (db._active_workspace_id,))
+                        (db.catalog_key,))
         db.conn.execute("INSERT INTO local_workspace_folders (workspace_id, folder_id, source_path, local_path) "
-                        "VALUES (?, ?, ?, ?)", (db._active_workspace_id, folder_id, mapped_source, managed))
+                        "VALUES (?, ?, ?, ?)", (db.catalog_key, folder_id, mapped_source, managed))
     else:
         db.conn.execute("INSERT INTO local_folders (root_folder_id, state) VALUES (?, 'active')", (folder_id,))
         db.conn.execute("INSERT INTO local_folder_mappings (root_folder_id, folder_id, source_path, local_path) "

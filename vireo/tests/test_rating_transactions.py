@@ -112,7 +112,7 @@ def test_batch_without_existing_photos_preserves_redo(db, rated_photos):
 
 
 def test_single_rating_outside_workspace_changes_nothing(db, rated_photos):
-    db.set_active_workspace(db.create_workspace("Other"))
+    db.verify_catalog_key(db.create_workspace("Other"))
     before = _snapshot(db.conn)
     with pytest.raises(ValueError, match="does not belong"):
         PhotoReviewService(db).set_rating(rated_photos[0], 5)

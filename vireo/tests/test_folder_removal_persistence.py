@@ -53,7 +53,7 @@ def test_removed_shared_folders_stay_removed_after_refresh_and_restart(shared_tr
             db_path = db._db_path
             db.close()
             db = Database(db_path)
-            db.set_active_workspace(workspace)
+            db.verify_catalog_key(workspace)
     db.close()
 
 
@@ -96,7 +96,7 @@ def test_removing_shared_folder_preserves_other_workspaces_photos(shared_tree):
 def test_new_descendants_still_materialize(shared_tree):
     db, workspace, other, parent, missing, child = shared_tree
     catalog_deletion.delete_folder(db, missing)
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     new_folder = workspace_folders.add_folder(db, db.folders.get(parent)["path"] + "/new",
                                parent_id=parent, workspace_root=False)
     assert {f["id"] for f in workspace_folders.get_workspace_folders(db, workspace)} == {parent, new_folder}
@@ -109,7 +109,7 @@ def test_new_folders_under_removed_subtree_stay_hidden(shared_tree, operation):
         catalog_deletion.delete_folder(db, missing)
     else:
         workspace_folders.remove_workspace_folder_tree(db, workspace, missing)
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     removed_path = db.folders.get(missing)["path"]
     new_folder = workspace_folders.add_folder(db, removed_path + "/new", parent_id=missing, workspace_root=False)
     sibling = workspace_folders.add_folder(db, removed_path + "-sibling", parent_id=parent, workspace_root=False)
@@ -117,7 +117,7 @@ def test_new_folders_under_removed_subtree_stay_hidden(shared_tree, operation):
     assert {f["id"] for f in workspace_folders.get_workspace_folders(db, workspace)} == {parent, sibling}
 
     # Registration during a parent rescan must use the same subtree rule.
-    db.set_active_workspace(workspace)
+    db.verify_catalog_key(workspace)
     workspace_folders.add_folder(db, db.folders.get(parent)["path"])
     assert {f["id"] for f in workspace_folders.get_workspace_folders(db, workspace)} == {parent, sibling}
     workspace_folders.add_workspace_folder(db, workspace, missing)
@@ -129,7 +129,7 @@ def test_new_folders_under_removed_subtree_stay_hidden(shared_tree, operation):
 def test_single_folder_unlink_does_not_remove_descendants(shared_tree):
     db, workspace, other, parent, missing, child = shared_tree
     workspace_folders.remove_workspace_folder(db, workspace, missing)
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     new_folder = workspace_folders.add_folder(db, db.folders.get(missing)["path"] + "/new",
                                parent_id=missing, workspace_root=False)
     assert {f["id"] for f in workspace_folders.get_workspace_folders(db, workspace)} == {parent, child, new_folder}
@@ -167,7 +167,7 @@ def test_explicit_subfolder_root_can_override_removed_ancestor(shared_tree):
     db, workspace, other, parent, missing, child = shared_tree
     catalog_deletion.delete_folder(db, missing)
     workspace_folders.add_workspace_folder(db, workspace, child)
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     new_folder = workspace_folders.add_folder(db, db.folders.get(child)["path"] + "/new",
                                parent_id=child, workspace_root=False)
     assert {f["id"] for f in workspace_folders.get_workspace_folders(db, workspace)} == {parent, child, new_folder}
@@ -186,7 +186,7 @@ def test_background_discovery_cannot_restore_a_concurrent_removal(shared_tree, m
         snapshot = original(self, workspace_id)
         if self.conn is db.conn:  # only the discovering reader races the writer
             with Database(db._db_path, initialize_schema=False) as writer:
-                writer.set_active_workspace(workspace)
+                writer.verify_catalog_key(workspace)
                 catalog_deletion.delete_folder(writer, missing)
         return snapshot
 
@@ -211,7 +211,7 @@ def test_existing_catalog_gains_removal_tracking(shared_tree):
     db.conn.execute("DROP TABLE workspace_folder_removals")
     db.conn.commit()
     with Database(db._db_path) as upgraded:
-        upgraded.set_active_workspace(workspace)
+        upgraded.verify_catalog_key(workspace)
         catalog_deletion.delete_folder(upgraded, missing)
         assert {f["id"] for f in workspace_folders.get_workspace_folders(upgraded, workspace)} == {parent}
 
@@ -232,7 +232,7 @@ def test_upgrade_preserves_recorded_recursive_scope_with_restored_child(shared_t
     db.conn.execute("DELETE FROM db_meta WHERE key = 'workspace_folder_removal_scope_version'")
     db.conn.commit()
     with Database(db._db_path) as upgraded:
-        upgraded.set_active_workspace(other)
+        upgraded.verify_catalog_key(other)
         workspace_folders.add_folder(upgraded, upgraded.folders.get(missing)["path"] + "/sibling",
                             parent_id=missing, workspace_root=False)
         new_child = workspace_folders.add_folder(upgraded, upgraded.folders.get(child)["path"] + "/new",
@@ -243,7 +243,7 @@ def test_upgrade_preserves_recorded_recursive_scope_with_restored_child(shared_t
 def test_global_folder_delete_cleans_up_removal_records(shared_tree):
     db, workspace, other, parent, missing, child = shared_tree
     catalog_deletion.delete_folder(db, missing)
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     catalog_deletion.delete_folder(db, missing)
     assert db.folders.get(missing) is None
     assert db.conn.execute("SELECT * FROM workspace_folder_removals").fetchall() == []
@@ -268,8 +268,8 @@ def test_missing_folder_delete_survives_background_polls(app_and_db, tmp_path):
     assert response.get_json() == {"deleted_photos": 0}
 
     # These ordinary background reads used to recreate the removed link.
-    for url in ("/api/workspaces/active/local-folders/blocker",
-                "/api/workspaces/active/local-folders",
+    for url in ("/api/catalog/local-folders/blocker",
+                "/api/catalog/local-folders",
                 f"/api/workspaces/{workspace}/folders"):
         assert client.get(url).status_code == 200
     after = client.post("/api/folders/check-health").get_json()["missing"]

@@ -111,12 +111,12 @@ def test_folder_rescan_rejects_folder_outside_active_workspace(app_and_db, tmp_p
     real_dir.mkdir()
     # Create a second workspace, add the folder while it's active, then
     # switch back so the folder is only linked to the other workspace.
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     folder_id = workspace_folders.add_folder(db, str(real_dir), name="other-ws")
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
 
     with app.test_client() as c:
         resp = c.post(f"/api/folders/{folder_id}/rescan", json={})
@@ -150,7 +150,7 @@ def test_partial_scan_details_filter_private_errors_and_distinguish_job_history(
     app, db = app_and_db
     path = "/photos/2026"
     fid = workspace_folders.add_folder(db, path)
-    ws = db.active_workspace_id
+    ws = db.catalog_key
     other = db.create_workspace("Other")
     db.scanning.set_folder_status("partial", folder_ids=[fid], partial_scan=json.dumps({
         "workspace_id": other, "stopped_at": "2026-05-04T12:00:00Z", "reason": "private file",

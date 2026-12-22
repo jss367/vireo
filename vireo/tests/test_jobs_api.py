@@ -347,7 +347,7 @@ def test_pipeline_slots_restore_retained_terminal_status(app_and_db):
     app, db = app_and_db
     db.conn.execute(
         "INSERT INTO job_history (id, type, status, workspace_id) VALUES (?, ?, ?, ?)",
-        ("past-run", "pipeline", "failed", db.active_workspace_id),
+        ("past-run", "pipeline", "failed", db.catalog_key),
     )
     db.commit()
     data = app.test_client().get("/api/pipeline/slots?job=past-run").get_json()
@@ -928,7 +928,7 @@ def test_jobs_list_includes_active_workspace_id(app_and_db):
     assert resp.status_code == 200
     data = resp.get_json()
     assert 'active_workspace_id' in data
-    assert data['active_workspace_id'] == db._active_workspace_id
+    assert data['active_workspace_id'] == db.catalog_key
 
 
 def test_jobs_list_includes_resource_budget_snapshot(app_and_db):
@@ -1178,7 +1178,7 @@ def test_pipeline_job_with_collection_returns_job_id(app_and_db):
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
     col_id = db.collections.add("Test", json.dumps([]))
     db.commit()
 
@@ -1203,7 +1203,7 @@ def test_pipeline_job_config_includes_collection_name(app_and_db, monkeypatch):
 
     app, _ = app_and_db
     db = Database(app.config["DB_PATH"])
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
     col_id = db.collections.add("Costa Rica selects", json.dumps([]))
     db.commit()
 
@@ -1235,7 +1235,7 @@ def test_pipeline_auto_skips_classify_when_no_model(app_and_db):
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
     col_id = db.collections.add("Test", json.dumps([]))
     db.commit()
 
@@ -1552,7 +1552,7 @@ def test_job_export_preflight_lists_files_only_when_asked(app_and_db, tmp_path, 
         "photo_id": photo["id"], "path": str(tmp_path / "out" / "bird1.jpg"), "edited": False,
         "has_coordinates": False, "has_place_name": False,
     }]
-    assert listed["skipped"] == [{"photo_id": 999_999, "reason": "not visible in this workspace"}]
+    assert listed["skipped"] == [{"photo_id": 999_999, "reason": "not visible in this library"}]
     db.set_photo_edit_recipe(photo["id"], {"rotation": 90})
     db.commit()
     edited = client.post("/api/jobs/export/preflight", json=body).get_json()["files"][0]
@@ -2406,7 +2406,7 @@ def test_pipeline_with_healthy_collection_skips_scan(app_and_db):
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     photo_ids = [p["id"] for p in db.conn.execute(
         "SELECT id FROM photos"
@@ -2443,7 +2443,7 @@ def test_pipeline_with_broken_collection_repairs_metadata(app_and_db, tmp_path, 
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     # Create a real image file on disk and register a new folder+photo
     # pointing at it. The fixture's /photos/... folders don't exist on
@@ -2454,7 +2454,7 @@ def test_pipeline_with_broken_collection_repairs_metadata(app_and_db, tmp_path, 
     Image.new("RGB", (640, 480), color="red").save(str(image_file), "JPEG")
 
     fid = workspace_folders.add_folder(db, str(photos_root), name="real_photos")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="broken.jpg", extension=".jpg",
         file_size=image_file.stat().st_size,
@@ -2520,7 +2520,7 @@ def test_pipeline_repair_does_not_ingest_untracked_files(app_and_db, tmp_path, m
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     # Create a real folder with two files — one in the DB (broken), one
     # untracked. The repair run should touch the broken one and leave
@@ -2533,7 +2533,7 @@ def test_pipeline_repair_does_not_ingest_untracked_files(app_and_db, tmp_path, m
     Image.new("RGB", (640, 480), color="blue").save(str(untracked), "JPEG")
 
     fid = workspace_folders.add_folder(db, str(photos_root), name="real_photos")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="tracked.jpg", extension=".jpg",
         file_size=tracked.stat().st_size,
@@ -2596,7 +2596,7 @@ def test_pipeline_with_broken_collection_handles_unreachable_folder(app_and_db):
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     bird1 = db.conn.execute(
         "SELECT id FROM photos WHERE filename='bird1.jpg'"
@@ -2650,7 +2650,7 @@ def test_pipeline_repair_does_not_double_process_thumbnails(
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     photos_root = tmp_path / "real_photos"
     photos_root.mkdir()
@@ -2658,7 +2658,7 @@ def test_pipeline_repair_does_not_double_process_thumbnails(
     Image.new("RGB", (640, 480), color="red").save(str(image_file), "JPEG")
 
     fid = workspace_folders.add_folder(db, str(photos_root), name="real_photos")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="broken.jpg", extension=".jpg",
         file_size=image_file.stat().st_size,
@@ -2733,7 +2733,7 @@ def test_pipeline_repair_respects_excluded_photo_ids(
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     # The fixture's bird1.jpg doesn't exist on disk, but that's fine —
     # we only need to verify the scan stage takes the fast-path skip
@@ -3299,7 +3299,7 @@ def test_cancel_queued_endpoint_cancels_all_queued_in_active_workspace(app_and_d
     app, db = app_and_db
     runner = app._job_runner
     client = app.test_client()
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     # Fill every slot so the next two enqueues stay queued.
     occupant_ids, release = _fill_pipeline_slots(runner, ws_id)
@@ -3354,7 +3354,7 @@ def test_cancel_queued_endpoint_rejects_malformed_json_without_cancel(app_and_db
     app, db = app_and_db
     runner = app._job_runner
     client = app.test_client()
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     occupant_ids, release = _fill_pipeline_slots(runner, ws_id)
     queued_id = runner.enqueue_pipeline(
@@ -3399,7 +3399,7 @@ def test_cancel_queued_endpoint_leaves_other_workspaces_alone(app_and_db):
     app, db = app_and_db
     runner = app._job_runner
     client = app.test_client()
-    ws_a = db._active_workspace_id
+    ws_a = db.catalog_key
     # Create a second workspace so we have a meaningful "other" id.
     ws_b = db.create_workspace("scoped-other")
     db.commit()
@@ -3695,7 +3695,7 @@ def _make_collection(app):
     from db import Database
 
     db = Database(app.config["DB_PATH"])
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
     with db.transaction():
         return db.collections.add("Strategy test", json_mod.dumps([]))
 
@@ -3997,12 +3997,12 @@ def test_pipeline_folder_ids_unlinked_folder_404(app_and_db):
     rescan guard — otherwise a stale UI could pollute this workspace with
     another workspace's scan output."""
     app, db = app_and_db
-    original_ws = db._active_workspace_id
+    original_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     foreign_id = workspace_folders.add_folder(db, "/photos/elsewhere", name="elsewhere")
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
     with app.test_client() as client:
         resp = client.post("/api/jobs/pipeline", json={
             "folder_ids": [foreign_id], "skip_classify": True, "skip_extract_masks": True, "skip_eye_keypoints": True, "skip_regroup": True,
@@ -4088,7 +4088,7 @@ def test_pipeline_folder_ids_includes_legacy_null_parent_descendants(app_and_db)
         "UPDATE folders SET parent_id = NULL WHERE id = ?", (legacy_id,),
     )
     db.conn.commit()
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, legacy_id, is_root=False)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, legacy_id, is_root=False)
     legacy_photo = photo_ingest.add_photo(
         db, folder_id=legacy_id, filename="legacy.jpg", extension=".jpg",
         file_size=42, file_mtime=42.0,
@@ -4333,7 +4333,7 @@ def test_pipeline_folder_ids_chunks_wide_subtree(app_and_db, monkeypatch):
             file_size=100 + i, file_mtime=100.0 + i,
         )
         photo_ids.append(pid)
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, parent)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, parent)
 
     with app.test_client() as client:
         resp = client.post("/api/jobs/pipeline", json={
@@ -4501,8 +4501,8 @@ def _stub_regroup_pipeline(monkeypatch, photos, saved):
 
 def _group_fingerprint(db):
     return db.conn.execute(
-        "SELECT last_group_fingerprint FROM workspaces WHERE id = ?",
-        (db._active_workspace_id,),
+        "SELECT last_group_fingerprint FROM catalog_settings WHERE id = ?",
+        (db.catalog_key,),
     ).fetchone()[0]
 
 
@@ -4525,8 +4525,8 @@ def test_jobs_regroup_collection_scope_clears_group_fingerprint(app_and_db, monk
     subset output, so it must clear ``last_group_fingerprint``; otherwise the
     pipeline page keeps reporting Group as done-prior for a partial cache."""
     app, db = app_and_db
-    ws_id = db._active_workspace_id
-    db.workspaces.set_group_state(workspace_id=ws_id, fingerprint="stale", when_ts=1)
+    ws_id = db.catalog_key
+    db.catalog_settings.set_group_state(workspace_id=ws_id, fingerprint="stale", when_ts=1)
     db.commit()
     first = db.conn.execute("SELECT MIN(id) FROM photos").fetchone()[0]
     col_id = db.collections.add(
@@ -4583,7 +4583,7 @@ def test_jobs_regroup_waits_for_workspace_regroup_lock(app_and_db, monkeypatch):
     app, db = app_and_db
     saved = []
     _stub_regroup_pipeline(monkeypatch, [{"id": 1}], saved)
-    lock = acquire_workspace_regroup(db._active_workspace_id)
+    lock = acquire_workspace_regroup(db.catalog_key)
     with app.test_client() as client:
         with lock:
             job_id = client.post("/api/jobs/regroup", json={}).get_json()["job_id"]
@@ -4591,7 +4591,7 @@ def test_jobs_regroup_waits_for_workspace_regroup_lock(app_and_db, monkeypatch):
             assert saved == [], "regroup saved results without the regroup lock"
         job = wait_for_job_via_client(client, job_id)
     assert job["status"] == "completed"
-    assert saved == [db._active_workspace_id]
+    assert saved == [db.catalog_key]
 
 
 def test_jobs_regroup_cancel_breaks_workspace_regroup_lock_wait(
@@ -4608,7 +4608,7 @@ def test_jobs_regroup_cancel_breaks_workspace_regroup_lock_wait(
     saved = []
     _stub_regroup_pipeline(monkeypatch, [{"id": 1}], saved)
     runner = app._job_runner
-    lock = acquire_workspace_regroup(db._active_workspace_id)
+    lock = acquire_workspace_regroup(db.catalog_key)
     with app.test_client() as client:
         with lock:
             job_id = client.post(
@@ -4694,7 +4694,7 @@ def test_jobs_regroup_pause_does_not_hold_workspace_regroup_lock(
         return [{"id": 1}]
 
     monkeypatch.setattr(pipeline, "load_photo_features", _blocking_load)
-    lock = acquire_workspace_regroup(db._active_workspace_id)
+    lock = acquire_workspace_regroup(db.catalog_key)
     with app.test_client() as client:
         job_id = client.post("/api/jobs/regroup", json={}).get_json()["job_id"]
         assert entered.wait(synchronization_timeout(10)), "regroup never reached the feature load"
@@ -4704,7 +4704,7 @@ def test_jobs_regroup_pause_does_not_hold_workspace_regroup_lock(
         # despite the pending pause.
         assert lock.acquire(timeout=10), "paused regroup kept the regroup lock"
         lock.release()
-        assert saved == [db._active_workspace_id]
+        assert saved == [db.catalog_key]
         assert runner.resume_job(job_id) is True
         job = wait_for_job_via_runner(runner, job_id)
     assert job["status"] == "completed"
@@ -4718,8 +4718,8 @@ def test_jobs_regroup_coverage_uses_photo_snapshot(app_and_db, monkeypatch):
     re-resolve would falsely report full-workspace coverage and stamp the
     fingerprint for a cache that in fact excluded the newly-eligible photo."""
     app, db = app_and_db
-    ws_id = db._active_workspace_id
-    db.workspaces.set_group_state(workspace_id=ws_id, fingerprint="stale", when_ts=1)
+    ws_id = db.catalog_key
+    db.catalog_settings.set_group_state(workspace_id=ws_id, fingerprint="stale", when_ts=1)
     db.commit()
     all_ids = [
         row["id"] for row in db.conn.execute(
@@ -5568,7 +5568,7 @@ def test_automatic_staged_transfer_reserves_workspace_after_processing(app_and_d
         assert client.post(f"/api/workspaces/{other_workspace}/activate").status_code == 200
         delete_workspace = client.delete(f"/api/workspaces/{original_workspace}")
         assert delete_workspace.status_code == 409, delete_workspace.get_json()
-        assert db.workspaces.get(original_workspace) is not None
+        assert db.catalog_settings.get(original_workspace) is not None
         assert client.post(f"/api/workspaces/{original_workspace}/activate").status_code == 200
         deleted = client.post("/api/batch/delete", json={
             "photo_ids": imported["result"]["photo_ids"], "mode": "disk_permanent",
@@ -5661,7 +5661,7 @@ def test_recovery_options_reads_pipeline_outside_history_window(
         "VALUES ('old-pipeline','pipeline',?,'2020-01-01',?,?,?)",
         (pipeline_status, "interrupted-import",
          json.dumps(pipeline_result) if pipeline_result is not None else None,
-         db.active_workspace_id),
+         db.catalog_key),
     )
     db.conn.execute(
         "INSERT INTO job_history (id,type,status,started_at,config,result,workspace_id) "
@@ -5669,12 +5669,12 @@ def test_recovery_options_reads_pipeline_outside_history_window(
         (json.dumps({"sources": ["/card"], "destination": "/archive", "chain_already_ran": recorded,
                      "chain_process_job_ids": ["old-pipeline"] if recorded else []}),
          json.dumps({"interrupted": True, "photo_ids": [1], "tags_applied": True}),
-         db.active_workspace_id),
+         db.catalog_key),
     )
     db.conn.executemany(
         "INSERT INTO job_history (id,type,status,started_at,workspace_id) "
         "VALUES (?,'thumbnail','completed','2025-01-01',?)",
-        [(f"filler-{i}", db.active_workspace_id) for i in range(100)],
+        [(f"filler-{i}", db.catalog_key) for i in range(100)],
     )
     db.commit()
     with app.test_client() as client:
@@ -5809,7 +5809,7 @@ def test_direct_nas_retry_refuses_existing_local_import_work(
                 "VALUES ('before-copy-child', 'import', 'failed', ?, ?, ?)",
                 (json.dumps({"parent_import_job_id": parent["id"]}),
                  json.dumps({"never_started": True} if remaining_work == "never_started_ancestor"
-                            else {"import_not_started": True}), db.active_workspace_id),
+                            else {"import_not_started": True}), db.catalog_key),
             )
             child_parent = "before-copy-child"
         db.conn.execute(
@@ -5817,7 +5817,7 @@ def test_direct_nas_retry_refuses_existing_local_import_work(
             "VALUES ('cancelled-retry', 'import', 'cancelled', ?, ?, ?)",
             (json.dumps({"parent_import_job_id": child_parent}),
              json.dumps({"cancelled": True, "landed_files": {"/local/photo.jpg": [1, 2, "hash"]}}),
-             db.active_workspace_id),
+             db.catalog_key),
         )
         db.commit()
     else:
@@ -6239,7 +6239,7 @@ def test_pending_archive_sync_first_guards_final_verification(app_and_db, tmp_pa
             waiting = wait_for_job(sync_waiting, terminal=("ready",), timeout=5)
             assert waiting["job"]["status"] == "running", waiting
             with Database(app.config["DB_PATH"]) as sibling_db:
-                sibling_db.set_active_workspace(sibling)
+                sibling_db.verify_catalog_key(sibling)
                 assert sibling_db.pending_changes.count() == 1, "the sibling edit was cleared before commit"
             release.set()
             sent = wait_for_job_via_client(client, job_id)
@@ -6318,12 +6318,12 @@ def test_pending_archive_persists_without_job_history_and_scopes_workspace(app_a
     db.conn.execute("DELETE FROM job_history")
     db.conn.commit()
     with Database(str(tmp_path / "test.db")) as reopened:
-        reopened.set_active_workspace(workspace_id)
+        reopened.verify_catalog_key(workspace_id)
         from pending_archives import get_pending_archive
         assert get_pending_archive(reopened, archive_id)["state"] == "pending"
         other = reopened.create_workspace("Another workspace")
         reopened.commit()
-        reopened.set_active_workspace(other)
+        reopened.verify_catalog_key(other)
         assert get_pending_archive(reopened, archive_id) is None
 
 
@@ -6717,7 +6717,7 @@ def test_pending_archive_sends_when_a_workspace_declines_to_write_flags(app_and_
     imported = _import_for_review(app, db, tmp_path, monkeypatch)
     client = app.test_client()
     archive_id = imported["config"]["pending_archive_id"]
-    db.workspaces.update(db._ws_id(), config_overrides={"sync_flags_to_xmp": False})
+    db.catalog_settings.update(db._ws_id(), config_overrides={"sync_flags_to_xmp": False})
     db.commit()
     db.pending_changes.queue(imported["result"]["photo_ids"][0], "flag", "flagged")
     db.commit()
@@ -7941,8 +7941,8 @@ def test_after_process_move_failure_does_not_create_workspace(
     _save_nas_target(tmp_path, local_root=tmp_path / "archive")
     card = _import_card(tmp_path)
     cull_ready_id = _process_id(db, "Cull-ready")
-    before = {w["id"] for w in db.workspaces.list_all()}
-    old_ws = db._active_workspace_id
+    before = {w["id"] for w in db.catalog_settings.list_all()}
+    old_ws = db.catalog_key
 
     # Destination outside the target's local_archive_root — validated by
     # _validate_after_process_move; must fail before workspace creation.
@@ -7955,11 +7955,11 @@ def test_after_process_move_failure_does_not_create_workspace(
     })
     assert resp.status_code == 400, resp.get_json()
 
-    after = {w["id"] for w in db.workspaces.list_all()}
+    after = {w["id"] for w in db.catalog_settings.list_all()}
     assert after == before, (
         "workspace was created before after_process_move validation ran")
-    assert db._active_workspace_id == old_ws
-    names = {w["name"] for w in db.workspaces.list_all()}
+    assert db.catalog_key == old_ws
+    names = {w["name"] for w in db.catalog_settings.list_all()}
     assert "Should Not Exist" not in names
 
 
@@ -8208,7 +8208,7 @@ def test_after_process_move_bad_target_does_not_strand_new_workspace(
     app, db = app_and_db
     client = app.test_client()
     before = client.get("/api/workspaces").get_json()
-    active_before = client.get("/api/workspaces/active").get_json()
+    active_before = client.get("/api/catalog").get_json()
     cull_ready_id = _process_id(db, "Cull-ready")
 
     resp = client.post("/api/jobs/import-photos", json={
@@ -8221,7 +8221,7 @@ def test_after_process_move_bad_target_does_not_strand_new_workspace(
     assert resp.status_code == 400, resp.get_json()
     assert "nope" in resp.get_json()["error"]
     assert client.get("/api/workspaces").get_json() == before
-    assert client.get("/api/workspaces/active").get_json() == active_before
+    assert client.get("/api/catalog").get_json() == active_before
 
     # Same guarantee for the explicit after_import-null pairing error.
     local_root = tmp_path / "archive"
@@ -8236,7 +8236,7 @@ def test_after_process_move_bad_target_does_not_strand_new_workspace(
     assert resp.status_code == 400, resp.get_json()
     assert "after_import" in resp.get_json()["error"]
     assert client.get("/api/workspaces").get_json() == before
-    assert client.get("/api/workspaces/active").get_json() == active_before
+    assert client.get("/api/catalog").get_json() == active_before
 
 
 def test_chain_accepts_case_alias_destination(app_and_db, tmp_path, stub_move):
@@ -9036,7 +9036,7 @@ def test_import_in_place_reuses_catalog_across_workspaces(
 
     app, db = app_and_db
     client = app.test_client()
-    old_ws = db._active_workspace_id
+    old_ws = db.catalog_key
     source = tmp_path / "archive"
     source.mkdir()
     unchanged = source / "unchanged.jpg"
@@ -9148,7 +9148,7 @@ def test_import_in_place_reuses_catalog_across_workspaces(
     assert set(result["photo_ids"]) == {row["id"] for row in rows.values()}
     new_ws = job["workspace_id"]
     assert new_ws != old_ws
-    db.set_active_workspace(new_ws)
+    db.verify_catalog_key(new_ws)
     assert {p["id"] for p in db.collections.get_photos(
         result["collection_id"], per_page=999999,
     )} == set(result["photo_ids"])
@@ -9993,7 +9993,7 @@ def test_import_in_place_snapshot_rejects_replaced_restricted_directory(
     first_raw.write_bytes(b"first")
     second_raw.write_bytes(b"second")
     workspace_folders.add_folder(db, str(root), name="registered")
-    snap_id = db.workspaces.create_new_images_snapshot([
+    snap_id = db.catalog_settings.create_new_images_snapshot([
         str(first_raw), str(second_raw),
     ])
     db.commit()
@@ -10143,10 +10143,10 @@ def test_import_in_place_snapshot_admits_only_frozen_files(
         row["folder_id"] for row in db.conn.execute(
             "SELECT folder_id FROM workspace_folders "
             "WHERE workspace_id = ? AND is_root = 1",
-            (db._active_workspace_id,),
+            (db.catalog_key,),
         )
     }
-    snap_id = db.workspaces.create_new_images_snapshot([str(captured)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(captured)])
     db.commit()
     # Arrived after discovery: it belongs to the next snapshot, not this one.
     Image.new("RGB", (16, 16), "blue").save(late)
@@ -10178,7 +10178,7 @@ def test_import_in_place_snapshot_admits_only_frozen_files(
     roots = db.conn.execute(
         "SELECT folder_id FROM workspace_folders "
         "WHERE workspace_id = ? AND is_root = 1",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchall()
     assert {row["folder_id"] for row in roots} == roots_before
     assert root_id in roots_before
@@ -10217,7 +10217,7 @@ def test_import_in_place_snapshot_leaves_out_excluded_folders(
     for path in (kept, left_out):
         Image.new("RGB", (16, 16), "red").save(path)
     workspace_folders.add_folder(db, str(root), name="registered")
-    snap_id = db.workspaces.create_new_images_snapshot(
+    snap_id = db.catalog_settings.create_new_images_snapshot(
         [str(kept), str(left_out)],
     )
     db.commit()
@@ -10255,7 +10255,7 @@ def test_import_in_place_snapshot_rejects_bad_exclusions(app_and_db, tmp_path):
     photo = root / "photo.jpg"
     Image.new("RGB", (16, 16), "red").save(photo)
     workspace_folders.add_folder(db, str(root), name="registered")
-    snap_id = db.workspaces.create_new_images_snapshot([str(photo)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(photo)])
     db.commit()
     photos_before = db.conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
 
@@ -10290,7 +10290,7 @@ def test_import_in_place_snapshot_reports_missing_without_processing(
     root_id = workspace_folders.add_folder(db, str(root), name="registered")
     vanished = root / "vanished.jpg"
     Image.new("RGB", (16, 16), "red").save(vanished)
-    snap_id = db.workspaces.create_new_images_snapshot([str(vanished)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(vanished)])
     db.commit()
     quick_look_id = _process_id(db, "Quick look")
     vanished.unlink()
@@ -10331,7 +10331,7 @@ def test_import_in_place_snapshot_normalizes_raw_companion_and_replay(
     raw_id = photo_ingest.add_photo(
         db, root_id, raw.name, ".nef", raw.stat().st_size, raw.stat().st_mtime,
     )
-    snap_id = db.workspaces.create_new_images_snapshot([str(companion)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(companion)])
     db.commit()
 
     with app.test_client() as client:
@@ -10384,7 +10384,7 @@ def test_import_in_place_snapshot_rejects_path_outside_registered_roots(
     workspace_folders.add_folder(db, str(root), name="registered")
     path = outside / "bird.jpg"
     Image.new("RGB", (16, 16), "red").save(path)
-    snap_id = db.workspaces.create_new_images_snapshot([str(path)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(path)])
     db.commit()
 
     with app.test_client() as client:
@@ -10412,7 +10412,7 @@ def test_import_in_place_snapshot_preserves_registered_root_spelling(
     root_parent_before = db.conn.execute(
         "SELECT parent_id FROM folders WHERE id = ?", (root_id,),
     ).fetchone()["parent_id"]
-    snap_id = db.workspaces.create_new_images_snapshot([captured])
+    snap_id = db.catalog_settings.create_new_images_snapshot([captured])
     db.commit()
 
     with app.test_client() as client:
@@ -10456,7 +10456,7 @@ def test_concurrent_snapshot_imports_serialize_and_report_one_replay(
     captured = root / "captured.jpg"
     Image.new("RGB", (16, 16), "red").save(captured)
     workspace_folders.add_folder(db, str(root), name="registered")
-    snap_id = db.workspaces.create_new_images_snapshot([str(captured)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(captured)])
     db.commit()
     quick_look_id = _process_id(db, "Quick look")
 
@@ -10531,7 +10531,7 @@ def test_import_in_place_snapshot_validation(app_and_db, body):
 def test_import_in_place_can_target_new_workspace(app_and_db, tmp_path):
     app, db = app_and_db
     client = app.test_client()
-    old_ws = db._active_workspace_id
+    old_ws = db.catalog_key
 
     resp = client.post("/api/jobs/import-in-place", json={
         "sources": [_import_card(tmp_path)],
@@ -10545,7 +10545,7 @@ def test_import_in_place_can_target_new_workspace(app_and_db, tmp_path):
     config = _job_config(client, data["job_id"])
     assert config["workspace_id"] != old_ws
     assert config["created_workspace"]["name"] == "Card Import"
-    active = client.get("/api/workspaces/active").get_json()
+    active = client.get("/api/catalog").get_json()
     assert active["id"] == config["workspace_id"]
 
 
@@ -10567,7 +10567,7 @@ def test_import_photos_null_after_import_is_import_only(app_and_db, tmp_path):
 def test_import_photos_can_target_new_workspace(app_and_db, tmp_path):
     app, db = app_and_db
     client = app.test_client()
-    old_ws = db._active_workspace_id
+    old_ws = db.catalog_key
 
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [_import_card(tmp_path)],
@@ -10582,7 +10582,7 @@ def test_import_photos_can_target_new_workspace(app_and_db, tmp_path):
     config = _job_config(client, data["job_id"])
     assert config["workspace_id"] != old_ws
     assert config["created_workspace"]["name"] == "Archive Import"
-    active = client.get("/api/workspaces/active").get_json()
+    active = client.get("/api/catalog").get_json()
     assert active["id"] == config["workspace_id"]
 
 
@@ -10616,10 +10616,10 @@ def test_import_photos_after_import_defaults_from_workspace(
         app_and_db, tmp_path):
     app, db = app_and_db
     client = app.test_client()
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     pid = next(p["id"] for p in db.processes.list_all()
                if p["name"] == "Cull-ready")
-    db.workspaces.update(ws_id, config_overrides={
+    db.catalog_settings.update(ws_id, config_overrides={
         "pipeline": {"default_process_id": pid},
     })
     db.commit()
@@ -10640,9 +10640,9 @@ def test_import_photos_new_workspace_ignores_old_default_process(
     workspace silently chains onto a fresh-workspace import."""
     app, db = app_and_db
     client = app.test_client()
-    old_ws = db._active_workspace_id
+    old_ws = db.catalog_key
     pid = db.processes.list_all()[0]["id"]
-    db.workspaces.update(old_ws, config_overrides={
+    db.catalog_settings.update(old_ws, config_overrides={
         "pipeline": {"default_process_id": pid},
     })
     db.commit()
@@ -10663,7 +10663,7 @@ def test_full_import_resolves_classifiers_against_new_workspace(app_and_db, tmp_
     full = next(p for p in db.processes.list_all() if p["name"] == "Full")
 
     def selected(proc, catalog):
-        return ["target-model"] if catalog.workspaces.get(catalog.require_workspace_id())["name"] == "New" else []
+        return ["target-model"] if catalog.workspaces.get(catalog.catalog_key)["name"] == "New" else []
 
     monkeypatch.setattr(saved_processes, "selected_models", selected)
     response = client.post("/api/jobs/import-photos", json={
@@ -11318,7 +11318,7 @@ def test_import_photos_parent_job_wrong_workspace_rejected(
     from wait import wait_for_job_via_client
 
     app, db = app_and_db
-    original_ws = db._active_workspace_id
+    original_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
 
@@ -11326,7 +11326,7 @@ def test_import_photos_parent_job_wrong_workspace_rejected(
     # last_opened_at; nudge each in turn to switch what /api/jobs/*
     # sees as active.
     now = datetime.now()
-    db.workspaces.update(
+    db.catalog_settings.update(
         other_ws, last_opened_at=(now + timedelta(seconds=10)).isoformat())
     db.commit()
     with app.test_client() as client:
@@ -11335,7 +11335,7 @@ def test_import_photos_parent_job_wrong_workspace_rejected(
         parent_result = wait_for_job_via_client(client, parent_id)["result"]
         parent_photo_ids = list(parent_result["photo_ids"])
         assert parent_photo_ids
-    db.workspaces.update(
+    db.catalog_settings.update(
         original_ws, last_opened_at=(now + timedelta(seconds=20)).isoformat())
     db.commit()
     with app.test_client() as client:
@@ -11366,7 +11366,7 @@ def test_import_photos_parent_job_must_be_terminal(
             "id": parent_id,
             "type": "import",
             "status": status,
-            "workspace_id": db._active_workspace_id,
+            "workspace_id": db.catalog_key,
             "config": {},
             "result": {},
         }
@@ -11391,7 +11391,7 @@ def test_import_photos_retry_cannot_create_new_workspace(
     from wait import wait_for_job_via_client
 
     app, db = app_and_db
-    original_workspace = db._active_workspace_id
+    original_workspace = db.catalog_key
     with app.test_client() as client:
         card = _import_card(tmp_path)
         parent_id = _post_import(
@@ -11409,7 +11409,7 @@ def test_import_photos_retry_cannot_create_new_workspace(
 
     assert resp.status_code == 400, resp.get_json()
     assert "cannot create a new workspace" in resp.get_json()["error"]
-    assert db._active_workspace_id == original_workspace
+    assert db.catalog_key == original_workspace
 
 
 def test_import_photos_parent_job_missing_404(app_and_db, tmp_path):
@@ -11461,9 +11461,9 @@ def test_import_in_place_new_workspace_ignores_old_default_process(
     both routes call _prepare_import_workspace so both had the bug."""
     app, db = app_and_db
     client = app.test_client()
-    old_ws = db._active_workspace_id
+    old_ws = db.catalog_key
     pid = db.processes.list_all()[0]["id"]
-    db.workspaces.update(old_ws, config_overrides={
+    db.catalog_settings.update(old_ws, config_overrides={
         "pipeline": {"default_process_id": pid},
     })
     db.commit()
@@ -12902,7 +12902,7 @@ def test_resume_allows_a_parent_whose_chained_pipeline_never_started(
                     "never_started": True,
                     "last_progress_at": None,
                 }),
-                db._active_workspace_id,
+                db.catalog_key,
             ),
         )
         db.conn.commit()
@@ -13109,7 +13109,7 @@ def test_retry_checks_save_the_relocated_scope_on_the_running_row(app_and_db):
     db.conn.execute(
         "INSERT INTO job_history (id, type, status, started_at, config, workspace_id) "
         "VALUES ('retry-1', 'import', 'running', '2026-12-08T00:00:00', ?, ?)",
-        (json.dumps(config), db.active_workspace_id),
+        (json.dumps(config), db.catalog_key),
     )
     db.conn.commit()
     checks = object.__new__(_RetryChecks)
@@ -13260,7 +13260,7 @@ def test_resume_stays_available_when_the_resume_failed_before_any_work(
                     "root_import_job_id": parent_id,
                 }),
                 json.dumps({"error": "disk vanished"}),
-                db._active_workspace_id,
+                db.catalog_key,
             ),
         )
         db.conn.commit()
@@ -13379,7 +13379,7 @@ def test_retry_of_a_failed_import_goes_through_a_retry_that_failed_too(
                     "root_import_job_id": parent_id,
                 }),
                 json.dumps({"error": "disk vanished"}),
-                db._active_workspace_id,
+                db.catalog_key,
             ),
         )
         db.conn.commit()
@@ -13439,7 +13439,7 @@ def test_resume_preparation_failure_preserves_paid_chain_on_retry(
         db.conn.execute(
             "INSERT INTO job_history (id, type, status, parent_job_id, result, workspace_id) "
             "VALUES ('original-process', 'pipeline', 'queued', ?, '{}', ?)",
-            (original_id, db.active_workspace_id),
+            (original_id, db.catalog_key),
         )
     db.conn.execute("UPDATE job_history SET result=?, config=? WHERE id=?", (
         json.dumps(original["result"]), json.dumps(original["config"]), original_id,
@@ -13468,7 +13468,7 @@ def test_resume_preparation_failure_preserves_paid_chain_on_retry(
             failed["config"]["chain_process_job_groups"] = [["original-process", "alternative-process"]]
             db.conn.execute(
                 "INSERT INTO job_history (id,type,status,config,result,workspace_id) "
-                "VALUES ('alternative-process','pipeline','completed','{}','{}',?)", (db.active_workspace_id,),
+                "VALUES ('alternative-process','pipeline','completed','{}','{}',?)", (db.catalog_key,),
             )
         else:
             failed["config"].pop("chain_process_job_ids")
@@ -14353,7 +14353,7 @@ def test_pending_archive_sync_repairs_keyword_cancelled_during_publish(app_and_d
     def cancel_before_publish(tree, path):
         if not cancelled:
             with Database(db._db_path, initialize_schema=False) as editor_db:
-                editor_db.set_active_workspace(db._ws_id())
+                editor_db.verify_catalog_key(db._ws_id())
                 with editor_db.transaction():
                     editor_db._flip_pending_keyword_change(
                         photo_id, "Osprey", "keyword_add", "keyword_remove",

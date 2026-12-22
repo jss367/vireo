@@ -59,7 +59,7 @@ def test_notice_review_transfers_keyboard_focus(live_server, page, banner, overl
 
 def test_pending_import_keeps_its_progress_visible(live_server, page):
     held = []
-    page.route('**/api/workspaces/active/new-images/snapshot', lambda route: held.append(route))
+    page.route('**/api/catalog/new-images/snapshot', lambda route: held.append(route))
     page.goto(f"{live_server['url']}/browse")
     page.locator('.grid-card').first.wait_for(state='visible')
     page.evaluate("() => { document.getElementById('newImagesBanner').style.display = 'flex'; }")

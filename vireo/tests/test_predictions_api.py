@@ -90,7 +90,7 @@ def test_prediction_lists_honor_detector_floor_and_current_labels(app_and_db):
     """Review and Compare agree on live detections and full-image fallback."""
     app, db = app_and_db
     pid = db.photos.list_page()[0]["id"]
-    db.workspaces.update(db.require_workspace_id(), config_overrides={"detector_confidence": 0.8})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"detector_confidence": 0.8})
     db.commit()
     detections = {}
     for name, confidence, model in [
@@ -150,7 +150,7 @@ def test_accept_prediction(app_and_db):
     assert resp.get_json()['photo_ids'] == [photos[2]['id']]
 
     # Prediction status should be accepted (workspace-scoped via prediction_review)
-    assert db.predictions.get_review_status(pred['id'], db._active_workspace_id) == 'accepted'
+    assert db.predictions.get_review_status(pred['id'], db.catalog_key) == 'accepted'
 
     # Species keyword should have been added to the photo
     keywords = db.photo_keywords.get_for_photo(photos[2]['id'])
@@ -192,7 +192,7 @@ def test_grouped_accept_names_every_row_it_decided(app_and_db):
     """
     app, db = app_and_db
     photo_ids, (pred_a, pred_b) = _burst_pair(db, 'gburst', 'Steller Jay')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     resp = client.post(f'/api/predictions/{pred_a}/accept')
@@ -217,7 +217,7 @@ def test_grouped_replace_names_every_row_it_decided(app_and_db):
     """
     app, db = app_and_db
     _, (pred_a, pred_b) = _burst_pair(db, 'greplace', 'Scrub Jay')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     resp = client.post(f'/api/predictions/{pred_a}/replace-keywords')
@@ -240,7 +240,7 @@ def test_reject_prediction(app_and_db):
     assert resp.status_code == 200
     assert resp.get_json()['ok'] is True
 
-    assert db.predictions.get_review_status(pred['id'], db._active_workspace_id) == 'rejected'
+    assert db.predictions.get_review_status(pred['id'], db.catalog_key) == 'rejected'
 
     # Verify no species keyword was added
     keywords = db.photo_keywords.get_for_photo(photos[0]['id'])
@@ -265,7 +265,7 @@ def test_mark_prediction_reviewed(app_and_db):
     resp = client.post(f'/api/predictions/{pred["id"]}/reviewed')
     assert resp.status_code == 200
     assert resp.get_json()['ok'] is True
-    assert db.predictions.get_review_status(pred['id'], db._active_workspace_id) == 'reviewed'
+    assert db.predictions.get_review_status(pred['id'], db.catalog_key) == 'reviewed'
 
 
 def test_mark_prediction_reviewed_rejects_non_pending(app_and_db):
@@ -292,7 +292,7 @@ def test_mark_prediction_reviewed_rejects_non_pending(app_and_db):
     resp = client.post(f'/api/predictions/{accepted["id"]}/reviewed')
     assert resp.status_code == 409
     assert db.predictions.get_review_status(
-        accepted['id'], db._active_workspace_id) == 'accepted'
+        accepted['id'], db.catalog_key) == 'accepted'
 
     rejected = db.conn.execute(
         "SELECT id FROM predictions WHERE species = 'Northern Cardinal'"
@@ -303,7 +303,7 @@ def test_mark_prediction_reviewed_rejects_non_pending(app_and_db):
     resp = client.post(f'/api/predictions/{rejected["id"]}/reviewed')
     assert resp.status_code == 409
     assert db.predictions.get_review_status(
-        rejected['id'], db._active_workspace_id) == 'rejected'
+        rejected['id'], db.catalog_key) == 'rejected'
 
 
 def test_mark_prediction_reviewed_missing_id_returns_404(app_and_db):
@@ -314,7 +314,7 @@ def test_mark_prediction_reviewed_missing_id_returns_404(app_and_db):
 
     resp = client.post('/api/predictions/999999/reviewed')
     assert resp.status_code == 404
-    assert db.predictions.get_review_status(999999, db._active_workspace_id) == 'pending'
+    assert db.predictions.get_review_status(999999, db.catalog_key) == 'pending'
 
 
 def test_reject_prediction_missing_id_returns_404(app_and_db):
@@ -331,7 +331,7 @@ def test_reject_prediction_missing_id_returns_404(app_and_db):
     resp = client.post('/api/predictions/999999/reject')
     assert resp.status_code == 404
     # And nothing got written to prediction_review for the stale id
-    assert db.predictions.get_review_status(999999, db._active_workspace_id) == 'pending'
+    assert db.predictions.get_review_status(999999, db.catalog_key) == 'pending'
 
 
 def test_get_prediction_group(app_and_db):
@@ -393,7 +393,7 @@ def test_prediction_group_apply(app_and_db):
     assert reject_photo['flag'] == 'rejected'
 
     # Predictions for the pick should be accepted (review state in prediction_review)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     pick_preds = db.conn.execute(
         """SELECT COALESCE(pr_rev.status, 'pending') AS status
            FROM predictions pr
@@ -607,7 +607,7 @@ def test_accept_alternative_prediction(app_and_db):
                       model='test-model')
     db.commit()
 
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Mark Sparrow as an alternative in the workspace's review table.
     alt = db.conn.execute(
         "SELECT id FROM predictions WHERE species = 'Sparrow'"
@@ -1094,7 +1094,7 @@ def test_undo_of_an_accept_still_works_under_the_decision_lock(app_and_db):
     app, db = app_and_db
     _seed_predictions(db)
     client = app.test_client()
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     pred_id, photo_id = _one_prediction(db, species='Unicolored Jay')
     assert client.post(f'/api/predictions/{pred_id}/accept').status_code == 200
@@ -1141,7 +1141,7 @@ def test_group_apply_records_decisions_under_the_lock(app_and_db):
     pred_b = db.conn.execute(
         "SELECT id FROM predictions WHERE detection_id = ?", (det_b,)
     ).fetchone()['id']
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     client = app.test_client()
     resp = client.post('/api/predictions/group/apply', json={
@@ -1199,7 +1199,7 @@ def test_group_apply_preserves_already_decided_predictions(app_and_db):
     pred_b = db.conn.execute(
         "SELECT id FROM predictions WHERE detection_id = ?", (det_b,)
     ).fetchone()['id']
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     client = app.test_client()
 
@@ -1307,7 +1307,7 @@ def test_group_apply_skips_photos_decided_since_the_modal_rendered(app_and_db):
     """
     app, db = app_and_db
     (pred_a, photo_a), (pred_b, photo_b) = _seed_burst_group(db)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     # A decision lands on photo A alone after the modal rendered. Written
@@ -1370,7 +1370,7 @@ def test_group_apply_missing_observed_rows_falls_back_to_current_members(app_and
     })
     assert response.status_code == 200, response.get_data(as_text=True)
     assert response.get_json()['already_decided'] == 0
-    assert db.predictions.get_review_status(current, db._active_workspace_id) == 'accepted'
+    assert db.predictions.get_review_status(current, db.catalog_key) == 'accepted'
     assert db.photos.get(photo)['flag'] == 'flagged'
     assert 'Azure Jay' in {keyword['name'] for keyword in db.photo_keywords.get_for_photo(photo)}
 
@@ -1387,7 +1387,7 @@ def test_group_apply_allows_a_deliberate_re_decision(app_and_db):
     """
     app, db = app_and_db
     (pred_a, photo_a), (pred_b, photo_b) = _seed_burst_group(db, 'gredecide')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     first = client.post('/api/predictions/group/apply', json={
@@ -1439,7 +1439,7 @@ def test_group_apply_writes_every_side_effect_in_one_transaction(
 
     app, db = app_and_db
     (pred_a, photo_a), (pred_b, photo_b) = _seed_burst_group(db, 'gatomic')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     # Photo B detaches from the workspace after the route's pre-lock check
@@ -1449,7 +1449,7 @@ def test_group_apply_writes_every_side_effect_in_one_transaction(
     def detached_for_b(self, photo_id):
         if photo_id == photo_b:
             raise ValueError(
-                f"Photo {photo_id} does not belong to the active workspace"
+                f"Photo {photo_id} does not belong to the library"
             )
         return original_verify(self, photo_id)
 
@@ -1499,7 +1499,7 @@ def test_group_apply_treats_regenerated_predictions_as_stale(app_and_db):
     """
     app, db = app_and_db
     (pred_a, photo_a), (pred_b, photo_b) = _seed_burst_group(db, 'gregen')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     # Classifier reruns on photo A between render and click: a new prediction
@@ -1596,7 +1596,7 @@ def test_reject_covers_the_whole_burst_like_accept(app_and_db):
     """
     app, db = app_and_db
     _, (pred_a, pred_b) = _burst_pair(db, 'grejectburst', 'Pinyon Jay')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     resp = client.post(f'/api/predictions/{pred_a}/reject')
@@ -1611,7 +1611,7 @@ def test_reject_expansion_leaves_decided_burst_members_alone(app_and_db):
     """Expansion only picks up undecided members, as accept's does."""
     app, db = app_and_db
     _, (pred_a, pred_b) = _burst_pair(db, 'grejectdecided', 'Gray Jay')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     review_decisions.update_prediction_status(db, pred_b, 'reviewed')
     db.commit()
     client = app.test_client()
@@ -1660,7 +1660,7 @@ def test_group_apply_pick_accepts_only_its_member_and_undo_restores_it(
     reject_member = _pred(det_reject, 'Canada Jay')
     review_decisions.update_prediction_status(db, runner_up, 'alternative')
     db.commit()
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     resp = client.post('/api/predictions/group/apply', json={
@@ -1687,7 +1687,7 @@ def test_group_apply_without_species_is_undoable(app_and_db):
     """A species-less pick records a no-tag accept that undo can replay."""
     app, db = app_and_db
     (pred_a, pick), (_pred_b, reject) = _seed_burst_group(db, 'gnospecies')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     resp = client.post('/api/predictions/group/apply', json={
@@ -1716,7 +1716,7 @@ def test_group_apply_undo_restores_pick_prior_rejected_status(app_and_db):
     """
     app, db = app_and_db
     (pred_a, pick), (_pred_b, reject) = _seed_burst_group(db, 'gprior')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     # A prior decision explicitly rejects the burst member the modal will
@@ -1762,7 +1762,7 @@ def test_group_apply_repick_rejects_accepted_sibling_and_undo_restores(app_and_d
     """
     app, db = app_and_db
     (pred_a, pick), (_pred_b, reject) = _seed_burst_group(db, 'gsibling')
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     det = db.conn.execute(
@@ -1810,7 +1810,7 @@ def test_undo_replay_is_one_transaction(app_and_db, monkeypatch):
     """
     app, db = app_and_db
     client = app.test_client()
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     pred_a, _ = _one_prediction(db, species='Brown Jay', photo_index=0)
     pred_b, _ = _one_prediction(db, species='Brown Jay', photo_index=1)
     resp = client.post('/api/predictions/batch-accept', json={

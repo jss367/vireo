@@ -61,7 +61,7 @@ def _queue(db, photo_id, change_type, value, created_at, *, ws=None,
            token=None):
     """Insert a pending change with an explicit timestamp; returns its id."""
     if ws is None:
-        ws = db._active_workspace_id
+        ws = db.catalog_key
     cur = db.conn.execute(
         "INSERT INTO pending_changes "
         "(photo_id, change_type, value, change_token, created_at, workspace_id) "
@@ -611,7 +611,7 @@ def test_carry_keyword_associations_ignores_rows_already_deleted(db, two_photos)
     gone = _queue(db, loser, "keyword_add", "Heron", "2026-01-01 00:00:00")
     by_key = {
         "heron": {
-            loser: {db._active_workspace_id: {
+            loser: {db.catalog_key: {
                 "add": [{"id": gone, "change_type": "keyword_add",
                          "created_at": "2026-01-01 00:00:00"}],
                 "remove": []}},
@@ -786,7 +786,7 @@ def test_transfer_edit_recipe_inserts_missing_survivor_row(db, two_photos):
 
 
 def test_link_survivor_for_sibling_edits(db, caplog):
-    active = db._active_workspace_id
+    active = db.catalog_key
     sibling = db.create_workspace("Sibling")
     db.commit()
     fid = _folder(db, "/arch", root=True)
@@ -812,7 +812,7 @@ def test_link_survivor_for_sibling_edits(db, caplog):
 
 
 def test_get_sync_only_photo_paths(db):
-    active = db._active_workspace_id
+    active = db.catalog_key
     sibling = db.create_workspace("Sibling")
     db.commit()
     ok = _folder(db, "/ok", root=True)
@@ -828,9 +828,9 @@ def test_get_sync_only_photo_paths(db):
 
     assert moves_merge.get_sync_only_photo_paths(db) == {a: "/ok"}
     assert moves_merge.get_sync_only_photo_paths(db, sibling) == {c: "/ok"}
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert moves_merge.get_sync_only_photo_paths(db, sibling) == {c: "/ok"}
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         moves_merge.get_sync_only_photo_paths(db)
 
 
@@ -896,10 +896,10 @@ def test_query_move_rule_matches_scopes_to_active_workspace_and_visible_folders(
     assert p["other"] not in moves_merge.query_move_rule_matches(db, {})
     empty_ws = db.create_workspace("Empty")
     db.commit()
-    db.set_active_workspace(empty_ws)
+    db.verify_catalog_key(empty_ws)
     assert moves_merge.query_move_rule_matches(db, {}) == []
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         moves_merge.query_move_rule_matches(db, {})
 
 
@@ -925,7 +925,7 @@ def test_query_move_rule_matches_reads_config_only_for_has_predictions(
     assert moves_merge.query_move_rule_matches(db, {"has_predictions": True}) == [p["hi"]]
     assert len(calls) == 1
     # A workspace override above the detection's confidence hides it.
-    db.workspaces.update(db._active_workspace_id,
+    db.catalog_settings.update(db.catalog_key,
                         config_overrides={"detector_confidence": 0.6})
     db.commit()
     assert moves_merge.query_move_rule_matches(db, {"has_predictions": True}) == []
@@ -945,15 +945,15 @@ def test_merge_missing_staged_root_returns_empty_counts_before_workspace(
         db, monkeypatch):
     calls = []
     monkeypatch.setattr(FolderRepository, "update_counts", lambda self: calls.append(1))
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert moves_merge.merge_staged_tree_into_archive(db, 99999, "/arch") == EMPTY_COUNTS
     assert calls == []
 
 
 def test_merge_requires_active_workspace_when_staged_root_exists(db):
     stage = _folder(db, "/stage", root=True)
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         moves_merge.merge_staged_tree_into_archive(db, stage, "/arch")
 
 
@@ -999,7 +999,7 @@ def test_duplicate_archive_merge_keeps_review_undo(db, tmp_path, monkeypatch, sy
 
     tree = _collision_tree(db, tmp_path)
     staged, survivor = tree["staged"], tree["survivor"]
-    db.photo_visibility.grant(db.require_workspace_id(), [staged])
+    db.photo_visibility.grant(db.catalog_key, [staged])
     db.commit()
     monkeypatch.setattr(db, "effective_config", lambda: {"sync_flags_to_xmp": sync_flags})
     ids = [survivor, staged] if include_survivor else [staged]
@@ -1033,7 +1033,7 @@ def test_duplicate_archive_merge_preserves_representative_choice(db, tmp_path):
     tree = _collision_tree(db, tmp_path)
     staged, survivor, other = (tree[key] for key in ("staged", "survivor", "fresh"))
     species = "Tropical Kingbird"
-    workspace = db.require_workspace_id()
+    workspace = db.catalog_key
     db.photo_visibility.grant(workspace, [staged, other])
     keyword = db.keywords.add(species, is_species=True)
     for pid in (staged, survivor, other):
@@ -1082,7 +1082,7 @@ def test_duplicate_merge_preserves_global_identity_and_retargets_audit(db, tmp_p
     from services.identity_alternatives import resolve_alternatives, save_alternatives
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
     losing, survivor = (t['staged'], t['survivor']) if same_hash else (t['survivor'], t['staged'])
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Shared review')
     db.commit()
     db.photo_visibility.grant(first, [losing, survivor])
@@ -1119,7 +1119,7 @@ def test_duplicate_merge_preserves_global_identity_and_retargets_audit(db, tmp_p
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == state
     assert unrelated in _kw_ids(db, survivor)
     assert db.photos.get(survivor)['flag'] == 'rejected'
-    db.set_active_workspace(second)
+    db.verify_catalog_key(second)
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == state
     assert set(db.identity_alternatives.for_photos()) == ({survivor} if status == 'unresolved' else set())
 
@@ -1200,7 +1200,7 @@ def test_survivor_uncertainty_keeps_unrelated_synced_source_species_and_provenan
     from services.identity_alternatives import save_alternatives
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
     losing, survivor = (t['staged'], t['survivor']) if same_hash else (t['survivor'], t['staged'])
-    db.photo_visibility.grant(db.require_workspace_id(), [survivor])
+    db.photo_visibility.grant(db.catalog_key, [survivor])
     with db.transaction():
         save_alternatives(db, [survivor], ['Tropical Kingbird', "Couch's Kingbird"], 'Need calls', 'Audio')
     keyword = db.keywords.add('American Robin', is_species=True)
@@ -1218,7 +1218,7 @@ def test_identity_merge_carry_respects_newer_unrelated_species_removal(db, tmp_p
     from services.identity_alternatives import save_alternatives
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
     losing, survivor = (t['staged'], t['survivor']) if same_hash else (t['survivor'], t['staged'])
-    db.photo_visibility.grant(db.require_workspace_id(), [survivor])
+    db.photo_visibility.grant(db.catalog_key, [survivor])
     with db.transaction():
         save_alternatives(db, [survivor], ['Tropical Kingbird', "Couch's Kingbird"], 'Need calls', 'Audio')
     keyword = db.keywords.add('American Robin', is_species=True)
@@ -1236,7 +1236,7 @@ def test_identity_merge_preserves_higher_rank_taxonomy_without_confirming_candid
     from services.identity_alternatives import save_alternatives
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
     losing, survivor = (t['staged'], t['survivor']) if same_hash else (t['survivor'], t['staged'])
-    db.photo_visibility.grant(db.require_workspace_id(), [losing])
+    db.photo_visibility.grant(db.catalog_key, [losing])
     db.conn.execute("INSERT INTO taxa(id,inat_id,name,common_name,rank) VALUES (92001,55555,'Puma','Puma','genus')")
     keyword = db.keywords.add('Puma', kw_type='taxonomy')
     db.conn.execute('UPDATE keywords SET taxon_id=92001 WHERE id=?', (keyword,))
@@ -1258,7 +1258,7 @@ def test_identity_merge_rejects_candidate_removal_that_would_erase_same_named_hi
     from services.identity_alternatives import save_alternatives
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
     losing, survivor = (t['staged'], t['survivor']) if same_hash else (t['survivor'], t['staged'])
-    db.photo_visibility.grant(db.require_workspace_id(), [losing])
+    db.photo_visibility.grant(db.catalog_key, [losing])
     db.conn.execute("INSERT INTO taxa(id,inat_id,name,common_name,rank) VALUES (92001,55555,'Puma','Puma','genus')")
     keyword = db.keywords.add('Puma', kw_type='taxonomy')
     db.conn.execute('UPDATE keywords SET taxon_id=92001 WHERE id=?', (keyword,))
@@ -1281,7 +1281,7 @@ def test_identity_merge_rejects_candidate_removal_that_would_erase_same_named_hi
 def test_merge_commits_counts_and_invalidates_after_reparent(
         db, tmp_path, monkeypatch):
     t = _collision_tree(db, tmp_path)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     _queue(db, t["staged"], "rating", "4", "2026-01-01 00:00:00", token="tok")
     recorder = _CacheRecorder()
     order = []
@@ -1533,7 +1533,7 @@ def test_embedded_merge_keeps_survivor_manual_provenance(db, tmp_path, same_hash
 
 
 def test_merge_links_archive_base_through_the_service(db, monkeypatch):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     base = _folder(db, "/arch", link=False)
     stage = _folder(db, "/stage", link=False)
     _photo(db, stage, "a.raf")
@@ -1601,7 +1601,7 @@ def _ws_links(db, ws):
 
 
 def test_merge_materializes_missing_intermediates_top_down(db):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     base = _folder(db, "/arch", root=True)
     stage = _folder(db, "/stage", link=False)
     _photo(db, stage, "a.raf")
@@ -1640,7 +1640,7 @@ def test_merge_flips_missing_archive_base_and_target_to_ok(db):
 
 
 def test_merge_scoped_workspace_prunes_instead_of_linking_broad_base(db):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     base = _folder(db, "/arch", link=False)
     usa = _folder(db, "/arch/USA", base, link=False)
     _folder(db, "/arch/USA/2026", usa, root=True)
@@ -1672,11 +1672,11 @@ def test_merge_into_existing_folder_keeps_photo_in_sharing_workspace(db):
     """A staged photo folded into an existing archive folder stays visible to
     a workspace that shared the staged folder, without exposing that
     workspace to the archive folder's other photos."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     sharing = db.create_workspace("Sharing")
     linked = db.create_workspace("Linked")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     arch = _folder(db, "/arch", root=True)
     _photo(db, arch, "old.jpg")
     workspace_folders.add_workspace_folder(db, linked, arch)
@@ -1697,12 +1697,12 @@ def test_merge_into_existing_folder_keeps_photo_in_sharing_workspace(db):
 
 
 def test_merge_new_path_roots_deepest_tracked_ancestor(db):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     _folder(db, "/photos", root=True)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     stage = _folder(db, "/stage", link=False)
     _photo(db, stage, "a.raf")
     moves_merge.merge_staged_tree_into_archive(db, stage, "/photos/sub/new")
@@ -1713,7 +1713,7 @@ def test_merge_new_path_roots_deepest_tracked_ancestor(db):
 
 
 def test_merge_new_path_under_descendant_root_prunes_ancestor(db):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     top = _folder(db, "/photos", link=False)
     _folder(db, "/photos/2026", top, root=True)
     db.conn.execute(
@@ -1774,7 +1774,7 @@ def test_photo_syncable_in_workspace(db):
     stranger = _photo(db, other, "stranger.jpg")
     db.conn.execute(
         "INSERT INTO workspace_sync_only_photos (workspace_id, photo_id) "
-        "VALUES (?, ?)", (db._active_workspace_id, granted))
+        "VALUES (?, ?)", (db.catalog_key, granted))
     db.conn.commit()
 
     assert db._photo_syncable_in_workspace(member) is True
@@ -1784,11 +1784,11 @@ def test_photo_syncable_in_workspace(db):
     db._verify_photo_syncable_in_workspace(granted)
     with pytest.raises(ValueError):
         db._verify_photo_syncable_in_workspace(stranger)
-    db.set_active_workspace(sibling)
+    db.verify_catalog_key(sibling)
     assert db._photo_syncable_in_workspace(member) is False
     assert db._photo_syncable_in_workspace(granted) is False
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db._photo_syncable_in_workspace(member)
 
 
@@ -2286,10 +2286,10 @@ def test_collision_preserves_identity_decision_history_and_sharing(db, tmp_path,
     from services.identity_alternatives import resolve_alternatives, save_alternatives
 
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     sharing = db.create_workspace("Identity sharing")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, t["stage_root"])
     workspace_folders.add_workspace_folder(db, sharing, t["stage_root"])
     loser, survivor = ((t["staged"], t["survivor"]) if same_hash
@@ -2307,11 +2307,11 @@ def test_collision_preserves_identity_decision_history_and_sharing(db, tmp_path,
     if resolved:
         assert db.conn.execute("SELECT source FROM photo_keywords WHERE photo_id=?", (survivor,)).fetchone()[0] == "manual"
     assert db.conn.execute("SELECT photo_id FROM edit_history_items WHERE edit_id=?", (history_id,)).fetchone()[0] == survivor
-    db.set_active_workspace(sharing)
+    db.verify_catalog_key(sharing)
     # The phantom archive row was never visible here, but the real staged
     # survivor was; a real collision carries staged visibility to the archive.
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     assert undo_last_edit(db) is not None
     if resolved:
         assert db.identity_alternatives.for_photos([survivor])[survivor]["status"] == "unresolved"
@@ -2327,7 +2327,7 @@ def test_collision_refuses_conflicting_identity_without_losing_evidence(db, tmp_
     from services.identity_alternatives import save_alternatives
 
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, t["stage_root"])
+    workspace_folders.add_workspace_folder(db, db.catalog_key, t["stage_root"])
     loser, survivor = ((t["staged"], t["survivor"]) if same_hash
                        else (t["survivor"], t["staged"]))
     with db.transaction():
@@ -2355,7 +2355,7 @@ def test_collision_deduplicates_batch_identity_history_and_preserves_redo(db, tm
     from services.identity_alternatives import resolve_alternatives, save_alternatives
 
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, t["stage_root"])
+    workspace_folders.add_workspace_folder(db, db.catalog_key, t["stage_root"])
     loser, survivor = ((t["staged"], t["survivor"]) if same_hash
                        else (t["survivor"], t["staged"]))
     with db.transaction():
@@ -2403,7 +2403,7 @@ def test_collision_rolls_back_when_pending_edit_conflicts_with_identity(db, tmp_
     from services.identity_alternatives import save_alternatives
 
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, t["stage_root"])
+    workspace_folders.add_workspace_folder(db, db.catalog_key, t["stage_root"])
     loser, survivor = ((t["staged"], t["survivor"]) if same_hash
                        else (t["survivor"], t["staged"]))
     db.keywords.add("Heron", is_species=True)
@@ -2423,7 +2423,7 @@ def test_collision_preserves_incompatible_batch_history_by_rolling_back(db, tmp_
     from services.identity_alternatives import save_alternatives
 
     t = _collision_tree(db, tmp_path)
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, t["stage_root"])
+    workspace_folders.add_workspace_folder(db, db.catalog_key, t["stage_root"])
     kid = db.keywords.add("Heron", is_species=True)
     keyword_tagging.tag_photo(db, t["staged"], kid, source="manual")
     with db.transaction():
@@ -2446,7 +2446,7 @@ def test_same_resolution_batch_collapses_with_deduplicated_replay(db, tmp_path, 
     from services.identity_alternatives import resolve_alternatives, save_alternatives
 
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
-    workspace_folders.add_workspace_folder(db, db.require_workspace_id(), t['stage_root'])
+    workspace_folders.add_workspace_folder(db, db.catalog_key, t['stage_root'])
     ids = [t['staged'], t['survivor']]
     survivor = t['survivor'] if same_hash else t['staged']
     with db.transaction():
@@ -2476,7 +2476,7 @@ def test_collision_keeps_higher_rank_taxonomy_outside_species_decision(db, tmp_p
     from services.identity_alternatives import save_alternatives
 
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
-    workspace_folders.add_workspace_folder(db, db.require_workspace_id(), t['stage_root'])
+    workspace_folders.add_workspace_folder(db, db.catalog_key, t['stage_root'])
     losing, survivor = (t['staged'], t['survivor']) if same_hash else (t['survivor'], t['staged'])
     tagged = losing if tag_owner == 'losing' else survivor
     identity_photo = survivor if tag_owner == 'losing' else losing
@@ -2507,11 +2507,11 @@ def test_higher_rank_homonym_collision_rollback_survives_sync_and_history(db, tm
     from xmp import read_keywords, write_sidecar
 
     t = _collision_tree(db, tmp_path, same_hash=same_hash)
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     workspace_folders.add_workspace_folder(db, ws, t['stage_root'])
     sharing = db.create_workspace('Homonym sync sharing')
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, sharing, t['stage_root'])
     workspace_folders.add_workspace_folder(db, sharing, t['base'])
     losing, survivor = (t['staged'], t['survivor']) if same_hash else (t['survivor'], t['staged'])
@@ -2543,11 +2543,11 @@ def test_higher_rank_homonym_collision_rollback_survives_sync_and_history(db, tm
     assert [tuple(r) for r in db.conn.execute('SELECT * FROM pending_changes ORDER BY id')] == pending
     assert [tuple(r) for r in db.conn.execute('SELECT * FROM edit_history_items ORDER BY id')] == history
     for action in (None, 'undo', 'redo'):
-        db.set_active_workspace(ws)
+        db.verify_catalog_key(ws)
         if action:
             result = undo_last_edit(db) if action == 'undo' else redo_last_undo(db)
             assert result['id'] == edit
-        db.set_active_workspace(sharing)
+        db.verify_catalog_key(sharing)
         assert sync_to_xmp(db)['failed'] == 0
         sync_from_xmp(db, list(paths))
         assert 'Ardea' in read_keywords(str(paths[metadata_photo]))
@@ -2561,7 +2561,7 @@ def test_higher_rank_homonym_collision_rollback_survives_sync_and_history(db, tm
 
 @pytest.mark.parametrize("existing_day", [False, True])
 def test_send_to_nas_keeps_imported_day_without_exposing_archive(db, existing_day):
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     base = _folder(db, "/archive", link=False)
     year = _folder(db, "/archive/2026", base, link=False)
     _folder(db, "/archive/2026/day-a", year, root=True)
@@ -2585,7 +2585,7 @@ def test_send_to_nas_keeps_imported_day_without_exposing_archive(db, existing_da
 
 
 def test_send_to_nas_does_not_root_a_missing_parent_of_other_days(db):
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     base = _folder(db, "/archive", link=False)
     _folder(db, "/archive/2025", base, root=True)
     other = _folder(db, "/archive/2026/other", link=False)

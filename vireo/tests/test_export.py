@@ -263,9 +263,9 @@ def test_export_timestamp_parts_normalizes_utc_suffix():
 def export_env(tmp_path):
     """Set up a DB with photos and real image files for export testing."""
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     src = tmp_path / "src"
     src.mkdir()
@@ -2083,11 +2083,11 @@ def test_concurrent_exports_claim_distinct_output_paths(export_env, monkeypatch)
         export_mod, "_save_export_image", synchronized_save,
     )
     db_path = str(env["tmp_path"] / "test.db")
-    workspace_id = env["db"]._active_workspace_id
+    workspace_id = env["db"].catalog_key
 
     def run_export(photo_id):
         thread_db = Database(db_path)
-        thread_db.set_active_workspace(workspace_id)
+        thread_db.verify_catalog_key(workspace_id)
         try:
             return export_photos(
                 db=thread_db,
@@ -2501,9 +2501,9 @@ def test_preview_export_renames_verifies_colliding_directory_identities(
     Image.new("RGB", (20, 20), color="red").save(first / "bird.jpg", "JPEG")
     Image.new("RGB", (20, 20), color="blue").save(second / "bird.jpg", "JPEG")
     db = Database(str(tmp_path / "identity.db"))
-    workspace_id = db.ensure_default_workspace()
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     first_folder = workspace_folders.add_folder(db, str(first), name="First")
     second_folder = workspace_folders.add_folder(db, str(second), name="Second")
     first_photo = photo_ingest.add_photo(
@@ -3236,9 +3236,9 @@ def test_export_configured_developed_dir_disambiguates_same_basename(tmp_path):
     (see `developed_folder_key`), so matches are one-to-one.
     """
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     # Two source folders, each with a photo that shares the same basename.
     src_a = tmp_path / "folderA"
@@ -3327,9 +3327,9 @@ def test_export_developed_stem_match_is_case_sensitive(tmp_path):
         pytest.skip("filesystem is case-insensitive; scenario cannot occur here")
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     src = tmp_path / "src"
     src.mkdir()
@@ -3524,9 +3524,9 @@ def test_export_reused_folder_id_does_not_inherit_stale_developed(tmp_path):
     distinct on-disk keys, so the stale files never match.
     """
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     vireo_dir = tmp_path / "vireo"
     vireo_dir.mkdir()
@@ -3610,9 +3610,9 @@ def test_export_case_variant_developed_prefers_lowercase_extension(tmp_path):
         pytest.skip("filesystem is case-insensitive; scenario cannot occur here")
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     src = tmp_path / "src"
     src.mkdir()
@@ -3834,9 +3834,9 @@ def test_move_folder_rebases_configured_developed_dir(tmp_path):
     from move import move_folder
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     src_parent = tmp_path / "old_parent"
     src_parent.mkdir()
@@ -4032,9 +4032,9 @@ def test_move_folder_descendant_query_ignores_like_wildcard_matches(tmp_path, mo
     from move import move_folder
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     src_parent = tmp_path / "src"
     src_parent.mkdir()

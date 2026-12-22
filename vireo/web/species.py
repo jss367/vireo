@@ -83,7 +83,7 @@ def create_species_blueprint(get_db: GetDb, json_error: JsonError, db_path: str)
     @blueprint.get("/api/species/assignment-conflicts")
     def outstanding_assignment_conflicts() -> ResponseReturnValue:
         db = get_db()
-        return jsonify(assignments=db.species_provenance.outstanding_reviews(db.require_workspace_id()))
+        return jsonify(assignments=db.species_provenance.outstanding_reviews(db.catalog_key))
 
     @blueprint.post("/api/photos/<int:photo_id>/species/<int:keyword_id>/review")
     def review_assignment(photo_id: int, keyword_id: int) -> ResponseReturnValue:
@@ -97,7 +97,7 @@ def create_species_blueprint(get_db: GetDb, json_error: JsonError, db_path: str)
 
         def write() -> JsonDict | ErrorResponse:
             ws = body.get('observed_workspace_id')
-            if type(ws) is not int or ws != db.require_workspace_id() or ws != db.workspaces.most_recently_opened_id():
+            if type(ws) is not int or ws != db.catalog_key or ws != db.catalog_key:
                 return json_error('Workspace changed. Reload before reviewing.', 409)
             if not db.photos.get(photo_id, verify_workspace=True):
                 return json_error('Photo not found', 404)
@@ -169,7 +169,7 @@ def create_species_blueprint(get_db: GetDb, json_error: JsonError, db_path: str)
                 seen.add(name_key)
                 matches.append(kw_name)
 
-        if db.active_workspace_id:
+        if db.catalog_key:
             from video_sightings import confirmed_rows
 
             for row in confirmed_rows(db):

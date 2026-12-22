@@ -257,7 +257,7 @@ def scoped_highlights(trips, request):
             keyword_tagging.tag_photo(db, photos[key], kid)
         db.commit()
         scope = {"rules": [{"field": "species_branch", "op": "exact", "value": f"keyword:{kid}",
-                            "workspace_id": db.require_workspace_id()}]}
+                            "workspace_id": db.catalog_key}]}
     else:
         scope = {"rules": rules}
     return client, db, folders, photos, scope
@@ -441,10 +441,10 @@ def test_prediction_only_highlight_elsewhere_can_carry_order(trips, ineligible):
     from test_highlights_multi_species import _pred, _subjects
 
     app, db, folders, photos = trips
-    workspace = db.require_workspace_id()
+    workspace = db.catalog_key
     elsewhere = db.create_workspace("Synthetic prediction workspace", config_overrides={"detector_confidence": .4})
-    db.set_active_workspace(workspace)
-    db.conn.execute("UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+    db.verify_catalog_key(workspace)
+    db.conn.execute("UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
                     (json.dumps({"detector_confidence": .95}), workspace))
     first, middle, last = [photos[key] for key in ("a1", "b1", "a3")]
     keyword_tagging.untag_photo(db, middle, db.keywords.add("Bald Eagle", is_species=True))
@@ -461,7 +461,7 @@ def test_prediction_only_highlight_elsewhere_can_carry_order(trips, ineligible):
     if ineligible == "prediction_review":
         db.predictions.set_review_status(prediction, elsewhere, "rejected")
     elif ineligible == "detector_floor":
-        db.conn.execute("UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+        db.conn.execute("UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
                         (json.dumps({"detector_confidence": .8}), elsewhere))
     elif ineligible == "photo_flag":
         db.conn.execute("UPDATE photos SET flag = 'rejected' WHERE id = ?", (middle,))
@@ -475,7 +475,7 @@ def test_prediction_only_highlight_elsewhere_can_carry_order(trips, ineligible):
     globally_chosen = db.species_curation.get_globally_eligible_representatives("Bald Eagle")
 
     assert (middle in globally_chosen.get("Bald Eagle", [])) == eligible
-    assert db.require_workspace_id() == workspace
+    assert db.catalog_key == workspace
     expected = [first, last] if eligible else [last, first]
     assert ranked_in_scope(db, "Bald Eagle") == expected
     bucket = _row(db)
@@ -484,9 +484,9 @@ def test_prediction_only_highlight_elsewhere_can_carry_order(trips, ineligible):
     response = app.test_client().get(f"/api/photos/{last}")
     entry = next(e for e in response.get_json()["highlight_list"] if e["species"] == "Bald Eagle")
     assert entry["highlight_rank"] == (2 if eligible else 1)
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.species_curation.get_globally_eligible_representatives("Bald Eagle") == globally_chosen
-    assert db.active_workspace_id is None
+    assert db.catalog_key is None
 
 
 def test_removing_the_middle_highlight_keeps_the_others_in_order(trips):

@@ -371,7 +371,7 @@ def test_a_keeper_hidden_from_the_active_workspace_is_reported_as_not_visible(ap
     other = db.create_workspace("January only")
     workspace_folders.add_workspace_folder(db, other, photos["bird2.jpg"]["folder_id"])
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     states = db.photo_review.culling_flag_states([loser])
     assert states[loser]["keeper_photo_id"] == keeper
     assert states[loser]["keeper_visible"] is False

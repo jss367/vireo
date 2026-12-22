@@ -26,7 +26,7 @@ def _library(client, section, *, source=None, choices=None, **kwargs):
 def test_reuse_is_scoped_and_invalidated_by_commits(app_and_db, counted, section):
     app, db = app_and_db
     client = app.test_client()
-    owner = db.require_workspace_id()
+    owner = db.catalog_key
     other = db.create_workspace("Selected frames")
     db.photo_visibility.grant(other, [1])
     db.commit()

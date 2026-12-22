@@ -129,7 +129,7 @@ class Client:
         self.active()
 
     def request(self, path, body=None):
-        if self.paused and path != "/api/workspaces/active?include_folders=0":
+        if self.paused and path != "/api/catalog?include_folders=0":
             raise Deferred(PAUSED)
         check(path.startswith("/api/") and "#" not in path, "Expected a local API path")
         # HTTPConnection never follows redirects or environment proxies.
@@ -160,7 +160,7 @@ class Client:
 
     def active(self, wait=0):
         deadline, delay = time.monotonic() + wait, 1
-        while self.request("/api/workspaces/active?include_folders=0").get("id") != self.workspace:
+        while self.request("/api/catalog?include_folders=0").get("id") != self.workspace:
             self.paused = True
             check(time.monotonic() < deadline, PAUSED)
             time.sleep(min(delay, max(0, deadline - time.monotonic())))

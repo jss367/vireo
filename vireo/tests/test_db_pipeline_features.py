@@ -19,7 +19,7 @@ from services import detection_store, photo_ingest, workspace_folders
 
 @pytest.fixture
 def catalog(db, tmp_path):
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     folder = workspace_folders.add_folder(db, str(tmp_path), name="Pipeline")
     photos = [
         photo_ingest.add_photo(db, folder_id=folder, filename=f"{i}.jpg", extension=".jpg",

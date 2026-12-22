@@ -23,17 +23,15 @@ def test_work_locally_full_cycle(live_server, page, tmp_path):
     source.mkdir()
     (source / "bird.jpg").write_bytes(b"original-bytes")
 
-    ws_id = db.create_workspace("Local Cycle")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     folder_id = workspace_folders.add_folder(db, str(source), name="nas-src")
 
-    activate = page.request.post(f"{live_server['url']}/api/workspaces/{ws_id}/activate")
-    assert activate.ok
 
-    page.goto(f"{live_server['url']}/workspace", timeout=5000)
+    page.goto(f"{live_server['url']}/library-tools", timeout=5000)
 
-    work_locally = page.get_by_role("button", name="Work Locally", exact=True)
+    work_locally = page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]')
     expect(work_locally).to_be_visible(timeout=5000)
     work_locally.click()
     modal = page.locator("#stageLocalFoldersModal")
@@ -54,7 +52,7 @@ def test_work_locally_full_cycle(live_server, page, tmp_path):
 
     page.get_by_role("button", name="Sync Back", exact=True).click()
     _answer_in_page(page)
-    expect(page.get_by_role("button", name="Work Locally", exact=True)).to_be_visible(timeout=15000)
+    expect(page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]')).to_be_visible(timeout=15000)
 
     assert (source / "bird.jpg").read_bytes() == b"edited-locally"
     restored = db.conn.execute("SELECT path FROM folders WHERE id=?", (folder_id,)).fetchone()["path"]
@@ -73,16 +71,13 @@ def test_sync_back_replaces_folder_actions_with_live_progress(
     source = tmp_path / "inline-progress-source"
     source.mkdir()
     (source / "bird.jpg").write_bytes(b"original")
-    workspace_id = db.create_workspace("Inline Sync Progress")
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     folder_id = workspace_folders.add_folder(db, str(source), name="inline-progress-source")
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
 
-    page.goto(f"{live_server['url']}/workspace", timeout=5000)
-    page.get_by_role("button", name="Work Locally", exact=True).click()
+    page.goto(f"{live_server['url']}/library-tools", timeout=5000)
+    page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]').click()
     modal = page.locator("#stageLocalFoldersModal")
     destination = tmp_path / "inline-progress-local"
     modal.locator("[data-local-destination-base]").fill(str(destination))
@@ -156,7 +151,7 @@ def test_sync_back_replaces_folder_actions_with_live_progress(
         release_sync.set()
 
     expect(
-        page.get_by_role("button", name="Work Locally", exact=True)
+        page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]')
     ).to_be_visible(timeout=15000)
 
 
@@ -170,9 +165,9 @@ def test_bulk_sync_snapshot_marks_an_already_completed_folder(
     from services.local_folder import stage_folder
 
     db = live_server["db"]
-    workspace_id = db.create_workspace("Bulk Sync Progress")
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     folder_ids = []
     for name in ("first-source", "second-source"):
         source = tmp_path / name
@@ -185,9 +180,6 @@ def test_bulk_sync_snapshot_marks_an_already_completed_folder(
     for folder_id in folder_ids:
         stage_folder(db, folder_id, vireo_dir, local_base=local_base)
 
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
 
     started = threading.Event()
     release = threading.Event()
@@ -230,7 +222,7 @@ def test_bulk_sync_snapshot_marks_an_already_completed_folder(
     )
     try:
         assert started.wait(timeout=2)
-        page.goto(f"{live_server['url']}/workspace", timeout=5000)
+        page.goto(f"{live_server['url']}/library-tools", timeout=5000)
         first = page.locator(
             f'.workspace-folder-job[data-local-folder-job-id="{job_id}"]'
             f'[data-local-folder-root-id="{folder_ids[0]}"]'
@@ -259,10 +251,10 @@ def test_work_locally_explains_processing_blocker(live_server, page, tmp_path):
     recovery_source = tmp_path / "nas-recovery"
     recovery_source.mkdir()
     (recovery_source / "fox.jpg").write_bytes(b"original-bytes")
-    workspace_id = db.create_workspace("Processing")
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
-    workspace_folders.add_folder(db, str(source), name="nas-blocked")
+    db.verify_catalog_key(workspace_id)
+    folder_id = workspace_folders.add_folder(db, str(source), name="nas-blocked")
     recovery_folder_id = workspace_folders.add_folder(
         db, str(recovery_source), name="nas-recovery"
     )
@@ -273,9 +265,6 @@ def test_work_locally_explains_processing_blocker(live_server, page, tmp_path):
     )
     db.conn.commit()
 
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
 
     started = threading.Event()
     release = threading.Event()
@@ -290,7 +279,7 @@ def test_work_locally_explains_processing_blocker(live_server, page, tmp_path):
     )
     try:
         assert started.wait(timeout=2)
-        page.goto(f"{live_server['url']}/workspace", timeout=5000)
+        page.goto(f"{live_server['url']}/library-tools", timeout=5000)
 
         panel = page.locator("#localWorkspaceContent")
         expect(panel).to_contain_text(
@@ -298,7 +287,7 @@ def test_work_locally_explains_processing_blocker(live_server, page, tmp_path):
             timeout=5000,
         )
         expect(panel.get_by_role("link", name="View Jobs")).to_be_visible()
-        folder_action = page.get_by_role("button", name="Work Locally", exact=True)
+        folder_action = page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]')
         cleanup_action = page.get_by_role("button", name="Clean Up", exact=True)
         expect(folder_action).to_be_disabled()
         expect(cleanup_action).to_be_disabled()
@@ -322,16 +311,13 @@ def test_open_work_locally_dialog_disables_when_processing_starts(
     source = tmp_path / "nas-late-blocker"
     source.mkdir()
     (source / "bird.jpg").write_bytes(b"original-bytes")
-    workspace_id = db.create_workspace("Late Processing")
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
-    workspace_folders.add_folder(db, str(source), name="nas-late-blocker")
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
+    db.verify_catalog_key(workspace_id)
+    folder_id = workspace_folders.add_folder(db, str(source), name="nas-late-blocker")
 
-    page.goto(f"{live_server['url']}/workspace", timeout=5000)
-    page.get_by_role("button", name="Work Locally", exact=True).click()
+    page.goto(f"{live_server['url']}/library-tools", timeout=5000)
+    page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]').click()
     modal = page.locator("#stageLocalFoldersModal")
     copy_button = modal.get_by_role("button", name="Copy Locally", exact=True)
     expect(copy_button).to_be_enabled(timeout=5000)
@@ -362,43 +348,30 @@ def test_open_work_locally_dialog_disables_when_processing_starts(
         live_server["app"]._job_runner.cancel_job(job_id)
 
 
-def test_workspace_page_lists_all_workspaces(live_server, page):
-    """Workspace page shows both Default and Field Work workspaces."""
-    url = live_server["url"]
-    page.goto(f"{url}/workspace", timeout=5000)
-
-    container = page.locator("#workspacesContent")
-
-    # Workspace names are rendered as <input> elements inside the container.
-    # Wait for the async JS fetch to populate the list.
-    default_input = container.locator("input[value='Default']")
-    field_work_input = container.locator("input[value='Field Work']")
-
-    expect(default_input).to_be_visible(timeout=5000)
-    expect(field_work_input).to_be_visible(timeout=5000)
-    expect(page.get_by_role("button", name="Work Locally", exact=True).first).to_be_visible()
+def test_library_tools_only_shows_catalog_controls(live_server, page):
+    page.goto(f"{live_server['url']}/library-tools", timeout=5000)
+    expect(page.get_by_role("heading", name="Library tools")).to_be_visible()
+    expect(page.locator("#workspacesContent")).to_have_count(0)
+    expect(page.get_by_role("link", name="Manage library folders and automatic imports")).to_be_visible()
 
 
-def test_shared_folder_local_status_follows_workspace_switch(live_server, page, tmp_path):
-    """One managed copy is visible and controllable from every linked workspace."""
+def test_local_copy_status_survives_reopening_library_tools(live_server, page, tmp_path):
+    """Reopening the library keeps the managed copy visible and controllable."""
     db = live_server["db"]
     source = tmp_path / "shared-source"
     source.mkdir()
     (source / "bird.jpg").write_bytes(b"original")
-    first = db.create_workspace("Shared First")
-    second = db.create_workspace("Shared Second")
+    first = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="shared-source", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, first, folder_id)
-    workspace_folders.add_workspace_folder(db, second, folder_id)
 
-    assert page.request.post(f"{live_server['url']}/api/workspaces/{first}/activate").ok
-    page.goto(f"{live_server['url']}/workspace", timeout=5000)
-    page.get_by_role("button", name="Work Locally", exact=True).click()
+    page.goto(f"{live_server['url']}/library-tools", timeout=5000)
+    page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]').click()
     page.locator("#stageLocalFoldersModal").get_by_role(
         "button", name="Copy Locally", exact=True
     ).click()
-    expect(page.get_by_text("Local · 2 workspaces", exact=True)).to_be_visible(timeout=15000)
+    expect(page.get_by_text("Local", exact=True)).to_be_visible(timeout=15000)
 
     local_row = page.locator(".workspace-folder-row-stacked")
     expect(local_row).to_have_count(1)
@@ -408,12 +381,11 @@ def test_shared_folder_local_status_follows_workspace_switch(live_server, page, 
     assert actions_box is not None
     assert actions_box["y"] >= main_box["y"] + main_box["height"]
 
-    assert page.request.post(f"{live_server['url']}/api/workspaces/{second}/activate").ok
     page.reload(timeout=5000)
-    expect(page.get_by_text("Local · 2 workspaces", exact=True)).to_be_visible(timeout=5000)
+    expect(page.get_by_text("Local", exact=True)).to_be_visible(timeout=5000)
     page.get_by_role("button", name="Discard", exact=True).click()
     _answer_in_page(page)
-    expect(page.get_by_role("button", name="Work Locally", exact=True)).to_be_visible(timeout=15000)
+    expect(page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]')).to_be_visible(timeout=15000)
     assert (source / "bird.jpg").read_bytes() == b"original"
 
 
@@ -425,14 +397,13 @@ def test_sync_asks_before_deleting_a_file_the_trash_refused(live_server, page, t
     source.mkdir()
     (source / "bird.jpg").write_bytes(b"original")
     (source / "culled.jpg").write_bytes(b"culled")
-    workspace_id = db.create_workspace("Trash Refused")
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     folder_id = workspace_folders.add_folder(db, str(source), name="trash-refused-source")
-    assert page.request.post(f"{live_server['url']}/api/workspaces/{workspace_id}/activate").ok
 
-    page.goto(f"{live_server['url']}/workspace", timeout=5000)
-    page.get_by_role("button", name="Work Locally", exact=True).click()
+    page.goto(f"{live_server['url']}/library-tools", timeout=5000)
+    page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]').click()
     modal = page.locator("#stageLocalFoldersModal")
     modal.locator("[data-local-destination-base]").fill(str(tmp_path / "trash-refused-local"))
     modal.get_by_role("button", name="Copy Locally", exact=True).click()
@@ -461,7 +432,7 @@ def test_sync_asks_before_deleting_a_file_the_trash_refused(live_server, page, t
             },
         })
 
-    page.route("**/api/workspaces/active/local-folders/sync", start_sync)
+    page.route("**/api/catalog/local-folders/sync", start_sync)
     page.route("**/api/jobs/sync-ui-test-1/stream", refused_sync)
     page.route("**/api/jobs/sync-ui-test-2/stream", refused_sync)
     page.route("**/api/jobs/sync-ui-test-3/stream", lambda route: route.abort())
@@ -502,7 +473,7 @@ def test_sync_asks_before_deleting_a_file_the_trash_refused(live_server, page, t
     _answer_in_page(page)
     expect(page.locator(f"{CONFIRM_DIALOG} h3")).to_have_text("Delete permanently instead?")
     assert len(sync_requests) == 2
-    with page.expect_request("**/api/workspaces/active/local-folders/sync") as permanent:
+    with page.expect_request("**/api/catalog/local-folders/sync") as permanent:
         _answer_in_page(page)
     assert permanent.value.post_data_json == {
         "folder_ids": [folder_id],

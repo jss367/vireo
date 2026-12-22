@@ -11,7 +11,6 @@ import { closeCommandPalette } from './navbar-command-palette-open.js';
 import { closeReportModal, downloadDiagnostics, openPhotoDestination, openReportModal, resetReportPreview, reviewReport } from './navbar-report-context-menu.js';
 import { navigateToPage, toggleOverflowMenu } from './navbar-tabs.js';
 import { closeShortcutsSheet } from './navbar-tab-reorder-hotkeys.js';
-import { vireoWorkspaceSwitcher } from './navbar-workspace-switcher-init.js';
 import { lbState } from './lightbox/shared-state.js';
 import { vireoLightboxSession, vireoLightboxViewport } from './lightbox/state.js';
 import {
@@ -63,14 +62,8 @@ function inputValue(element) {
 const HANDLERS = {
   // Navbar strip and workspace menu.
   openPhotoLibrary: function() { navigateToPage('/library'); },
-  toggleWorkspaceMenu: function() { vireoWorkspaceSwitcher.toggle(); },
-  showCreateWorkspace: function() { vireoWorkspaceSwitcher.showCreate(); },
-  createWorkspace: function() { vireoWorkspaceSwitcher.createWorkspace(); },
-  hideCreateWorkspace: function() { vireoWorkspaceSwitcher.hideCreate(); },
   openRescanModal: function() { openRescanModal(); },
   manageVideos: function() {
-    vireoWorkspaceSwitcher.close();
-    document.getElementById('wsCurrentBtn')?.focus();
     manageVideos();
   },
   openCommandPalette: function() { openCommandPalette(); },

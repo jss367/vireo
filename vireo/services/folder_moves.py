@@ -406,7 +406,7 @@ class FolderMoves:
         from move import move_folder, move_folder_by_date
 
         thread_db = Database(self._db_path)
-        thread_db.set_active_workspace(workspace_id)
+        thread_db.verify_catalog_key(workspace_id)
 
         job["_start_time"] = time.time()
 
@@ -515,7 +515,7 @@ class FolderMoves:
         target = dict(staging.archive_target)
         try:
             with Database(self._db_path) as db:
-                db.set_active_workspace(workspace_id)
+                db.verify_catalog_key(workspace_id)
                 return retain_unsent_staging(db, target, reason)
         except (OSError, sqlite3.Error, KeyError):
             # The move's own result still reports the failure; only the

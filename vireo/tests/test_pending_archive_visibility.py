@@ -34,12 +34,12 @@ def test_transfer_summary_counts_the_staging_tree_and_retains_rejected_photos(ap
 
 def test_transfer_estimates_are_scoped_to_the_active_workspaces_records(app_and_db, tmp_path):
     app, db = app_and_db
-    active = db.require_workspace_id()
+    active = db.catalog_key
     db.pending_archives.register("mine", "/nas/mine", str(tmp_path / "mine"), {})
-    db.set_active_workspace(db.create_workspace("Other"))
+    db.verify_catalog_key(db.create_workspace("Other"))
     db.commit()
     db.pending_archives.register("theirs", "/nas/theirs", str(tmp_path / "theirs"), {})
-    db.set_active_workspace(active)
+    db.verify_catalog_key(active)
     items = app.test_client().get("/api/import/pending-archives").get_json()["items"]
     assert [item["id"] for item in items] == ["mine"]
     assert items[0]["photo_count"] == items[0]["cataloged_bytes"] == 0
@@ -78,7 +78,7 @@ def test_browse_observes_auto_move_without_pending_archive(app_and_db, tmp_path)
     assert not result["errors"]
     assert "merge" not in result
     poll = client.get("/api/import/pending-archives").get_json()
-    assert poll == {"workspace_id": db.require_workspace_id(), "items": [], "archive_version": 1}
+    assert poll == {"workspace_id": db.catalog_key, "items": [], "archive_version": 1}
 
     def snapshot(since):
         return client.get(f"/api/folders?with_workspace=1&archive_since={since}").get_json()

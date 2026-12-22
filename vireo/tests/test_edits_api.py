@@ -257,10 +257,10 @@ def test_photo_review_routes_preserve_workspace_isolation(app_and_db):
     """Individual and batch review edits reject hidden photos atomically."""
     app, db = app_and_db
     visible_id = db.photos.list_page()[0]["id"]
-    active_workspace_id = db._active_workspace_id
+    active_workspace_id = db.catalog_key
     other_workspace_id = db.create_workspace("Other review workspace")
     db.commit()
-    db.set_active_workspace(other_workspace_id)
+    db.verify_catalog_key(other_workspace_id)
     folder_id = workspace_folders.add_folder(db, "/photos/other-review", name="other-review")
     hidden_id = photo_ingest.add_photo(
         db, folder_id=folder_id,
@@ -269,7 +269,7 @@ def test_photo_review_routes_preserve_workspace_isolation(app_and_db):
         file_size=10,
         file_mtime=1.0,
     )
-    db.set_active_workspace(active_workspace_id)
+    db.verify_catalog_key(active_workspace_id)
     client = app.test_client()
 
     for field, value in (("rating", 4), ("flag", "flagged")):
@@ -423,7 +423,7 @@ def _active_transfer(app, db):
     release = threading.Event()
     transfer, _, _ = runner.start_singleton(
         "send-to-nas", lambda job: release.wait(synchronization_timeout(30)),
-        singleton_key="archive", workspace_id=db.active_workspace_id, exclusive_workspace=True,
+        singleton_key="archive", workspace_id=db.catalog_key, exclusive_workspace=True,
     )
     try:
         yield
@@ -453,7 +453,7 @@ def test_transfer_allows_review_edits_and_replay(active_transfer, prefix, field,
         if batch:
             body["photo_ids"] = ids
         elif field == "flag":
-            body.update(observed_flag=before[0] or "none", observed_workspace_id=db.active_workspace_id)
+            body.update(observed_flag=before[0] or "none", observed_workspace_id=db.catalog_key)
         response = client.post(path, json=body, headers=headers)
         assert response.status_code == 200, response.get_json()
         assert all(db.photos.get(pid)[field] == value for pid in ids)
@@ -507,7 +507,7 @@ def test_exclusive_workspace_change_still_blocks_review(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     pid = db.photos.list_page()[0]["id"]
-    with app._job_runner.workspace_mutation(db.active_workspace_id, exclusive=True):
+    with app._job_runner.workspace_mutation(db.catalog_key, exclusive=True):
         for path, body in [(f"/api/photos/{pid}/flag", {"flag": "flagged"}),
                            ("/api/batch/rating", {"photo_ids": [pid], "rating": 3}),
                            ("/api/undo", {}), ("/api/redo", {})]:
@@ -815,9 +815,9 @@ def test_sync_preview_cache_isolated_by_database(app_and_db, tmp_path):
 
     second_db = Database(str(tmp_path / "second-catalog.db"))
     try:
-        second_ws = second_db.ensure_default_workspace()
+        second_ws = second_db.catalog_key
         second_db.commit()
-        second_db.set_active_workspace(second_ws)
+        second_db.verify_catalog_key(second_ws)
         second_folder = workspace_folders.add_folder(
             second_db, str(tmp_path / "second-photos"), name="second-photos",
         )
@@ -1816,7 +1816,7 @@ def test_accept_prediction_undo_restores_status(app_and_db):
     assert resp.status_code == 200
 
     # Verify accepted state (review status lives in prediction_review per workspace)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     assert db.predictions.get_review_status(pred_id, ws_id) == 'accepted'
     kws = {k['name'] for k in db.photo_keywords.get_for_photo(pid)}
     assert 'Blue Jay' in kws
@@ -2409,7 +2409,7 @@ def test_history_isolated_between_workspaces(app_and_db):
     # Create and switch to a new workspace
     ws2 = db.create_workspace('Second')
     db.commit()
-    db.set_active_workspace(ws2)
+    db.verify_catalog_key(ws2)
 
     # New workspace has no history
     assert len(db.edit_history.list_recent()) == 0
@@ -2419,8 +2419,8 @@ def test_history_isolated_between_workspaces(app_and_db):
     assert result is None
 
     # Original workspace still has its history
-    ws1 = db.conn.execute("SELECT id FROM workspaces WHERE name = 'Default'").fetchone()['id']
-    db.set_active_workspace(ws1)
+    ws1 = db.conn.execute("SELECT id FROM catalog_settings WHERE name = 'Default'").fetchone()['id']
+    db.verify_catalog_key(ws1)
     assert len(db.edit_history.list_recent()) == 1
 
 
@@ -2730,7 +2730,7 @@ def test_disabling_location_keywords_via_workspace_override_queues_cleanup(
 
     client = app.test_client()
     resp = client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "write_location_keywords_to_xmp", "value": False},
     )
     assert resp.status_code == 200
@@ -2767,7 +2767,7 @@ def _turn_location_keywords_off(client, route):
         )
     if route == "workspace_patch":
         return client.patch(
-            "/api/settings/workspace", json={"key": key, "value": False},
+            "/api/settings/catalog", json={"key": key, "value": False},
         )
     raise AssertionError(route)
 
@@ -2820,13 +2820,13 @@ def test_failed_cleanup_on_workspace_override_reset_is_reported(
     client = app.test_client()
     key = "write_location_keywords_to_xmp"
     assert client.patch(
-        "/api/settings/workspace", json={"key": key, "value": True},
+        "/api/settings/catalog", json={"key": key, "value": True},
     ).status_code == 200
     _assign_location(db, photo_id, ["United States", "Kumeyaay Lake"])
     _drop_all_pending(db)
     _fail_location_cleanup_queue(monkeypatch)
 
-    resp = client.delete(f"/api/settings/workspace/{key}")
+    resp = client.delete(f"/api/settings/catalog/{key}")
 
     assert resp.status_code == 200
     body = resp.get_json()
@@ -2840,7 +2840,7 @@ def test_failed_workspace_enumeration_is_reported_in_save_response(
     """When the workspaces cannot even be listed, the warning still says so."""
     import sqlite3
 
-    import repositories.workspaces as workspaces_repo
+    import repositories.catalog_settings as workspaces_repo
 
     app, db, photo_id = client_with_photo
     _enable_location_keyword_writes(db)
@@ -2850,7 +2850,7 @@ def test_failed_workspace_enumeration_is_reported_in_save_response(
     def _raise(self):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(workspaces_repo.WorkspaceRepository, "list_all", _raise)
+    monkeypatch.setattr(workspaces_repo.CatalogSettingsRepository, "list_all", _raise)
 
     resp = _turn_location_keywords_off(app.test_client(), "global_patch")
 
@@ -3246,7 +3246,7 @@ def test_disabling_location_keywords_via_full_workspace_put_queues_cleanup(
     _enable_location_keyword_writes(db)  # global on
     _assign_location(db, photo_id, ["United States", "Kumeyaay Lake"])
     _drop_all_pending(db)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     client = app.test_client()
     resp = client.put(

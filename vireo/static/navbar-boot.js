@@ -15,7 +15,6 @@ import './navbar-edit-nav.js';
 import './navbar-report-context-menu.js';
 import './navbar-tabs.js';
 import './navbar-tab-reorder-hotkeys.js';
-import './navbar-workspace-switcher-init.js';
 import './lightbox/shared-state.js';
 import './lightbox/session-requests.js';
 import './lightbox/session-preloads.js';

@@ -1709,7 +1709,7 @@ def _regroup_cached_plan(db, params, ws_id, effective_cfg):
     # the cache is stale even though it's there.
     from pipeline import compute_group_fingerprint
     current_fp = compute_group_fingerprint(effective_cfg)
-    row = db.workspaces.get(ws_id)
+    row = db.catalog_settings.get(ws_id)
     last_fp = row["last_group_fingerprint"] if row else None
     if last_fp is None:
         # Cache file exists but no fingerprint stamp. Two paths land
@@ -2313,7 +2313,7 @@ def compute_plan(db, params, db_path):
 
     effective_cfg = db.get_effective_config(cfg.load())
     pipeline_cfg = effective_cfg.get("pipeline", {})
-    ws_id = db.require_workspace_id()
+    ws_id = db.catalog_key
 
     photo_ids = None
     new_count = 0

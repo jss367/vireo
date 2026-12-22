@@ -54,7 +54,7 @@ def test_remove_orphans_history_survives_deletion_and_reopen(app_and_db, tmp_pat
         assert reopened.edit_history.list_recent()[0]['id'] == entry['id']
     other = db.create_workspace('Other')
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert db.edit_history.list_recent() == []
 
 

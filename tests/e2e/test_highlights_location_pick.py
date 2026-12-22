@@ -64,10 +64,10 @@ def test_a_card_under_a_species_chosen_by_location_says_so(live_server, page):
         "SELECT 1 FROM prediction_review WHERE status IN ('accepted', 'rejected')").fetchall()
 
     # With the setting off the stored pick is ignored at once: score order, no chip.
-    db.workspaces.update(db.require_workspace_id(), config_overrides={'species_location_picks': False})
+    db.catalog_settings.update(db.catalog_key, config_overrides={'species_location_picks': False})
     db.commit()
     page.goto(live_server['url'] + '/highlights', timeout=NAVIGATION_TIMEOUT_MS)
     card = _row(page, 'American Robin').locator(f'.highlights-card[data-photo-id="{robin}"]')
     expect(card).to_have_count(1, timeout=5000)
     expect(page.locator('.card-chip.location-pick')).to_have_count(0)
-    assert db.location_picks.count(db.require_workspace_id()) == 1
+    assert db.location_picks.count(db.catalog_key) == 1

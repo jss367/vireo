@@ -244,7 +244,7 @@ def test_storage_retention_limits_apply_to_global_settings(live_server, page):
 
 def test_workspace_delete_explains_shared_analysis_and_removes_saved_results(live_server, page):
     db = live_server["db"]
-    workspace = db.workspaces.id_for_name('Field Work')
+    workspace = db.catalog_settings.id_for_name('Field Work')
     result = Path(db._db_path).parent / f"culling_results_ws{workspace}.json"
     result.write_text('{}')
     page.goto(f"{live_server['url']}/workspace")
@@ -394,7 +394,7 @@ def test_review_cleanup_and_apply_policy(live_server, page):
 
 def test_backup_controls_and_settings_filters(live_server, page, tmp_path):
     url = live_server["url"]
-    assert page.request.patch(url + "/api/settings/workspace", data={"key":"classification_threshold", "value":0.6}).ok
+    assert page.request.patch(url + "/api/settings/catalog", data={"key":"classification_threshold", "value":0.6}).ok
     page.goto(url + "/settings#catalogBackupsSection")
     expect(page.locator("#cfgBackupKeep")).to_have_value("3")
     expect(page.locator("#secondaryStatus")).to_contain_text("off")

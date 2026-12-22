@@ -62,7 +62,7 @@ def test_reopening_reloads_analysis_and_current_decisions_without_writes(db, tmp
 
     ids = [_photo(db, tmp_path, f"duck{i}.jpg") for i in range(4)]
     old = _old_review(ids)
-    save_results_raw(old, str(tmp_path), db.active_workspace_id)
+    save_results_raw(old, str(tmp_path), db.catalog_key)
     PhotoReviewService(db).set_flag(ids[1], "flagged")
     PhotoReviewService(db).set_flag(ids[2], "rejected")
     db.photo_review.set_rating(ids[1], 5)
@@ -70,7 +70,7 @@ def test_reopening_reloads_analysis_and_current_decisions_without_writes(db, tmp
     _analyze(db, tmp_path, ids[3])
     db.commit()
     before = list(db.conn.iterdump())
-    result = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    result = load_results(str(tmp_path), db.catalog_key, db=db)
     rows = {p["id"]: p for p in result["photos"]}
     assert [rows[pid]["label"] for pid in ids[:3]] == ["REVIEW", "KEEP", "REJECT"]
     # Ranking may retain a complete frame for manual review when absolute
@@ -93,13 +93,13 @@ def test_reopening_reloads_analysis_and_current_decisions_without_writes(db, tmp
     assert result["summary"]["reject_count"] == 1
     assert result["summary"]["review_count"] == 1 + (rows[ids[3]]["label"] == "REVIEW")
     assert list(db.conn.iterdump()) == before
-    persisted = (tmp_path / f"pipeline_results_ws{db.active_workspace_id}.json").read_bytes()
-    assert load_results(str(tmp_path), db.active_workspace_id, db=db) == result
-    assert (tmp_path / f"pipeline_results_ws{db.active_workspace_id}.json").read_bytes() == persisted
+    persisted = (tmp_path / f"pipeline_results_ws{db.catalog_key}.json").read_bytes()
+    assert load_results(str(tmp_path), db.catalog_key, db=db) == result
+    assert (tmp_path / f"pipeline_results_ws{db.catalog_key}.json").read_bytes() == persisted
     assert list(db.conn.iterdump()) == before
     # A later confirmed clear is authoritative too.
     PhotoReviewService(db).set_flag(ids[1], "none")
-    cleared = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    cleared = load_results(str(tmp_path), db.catalog_key, db=db)
     assert next(p for p in cleared["photos"] if p["id"] == ids[1])["label"] == "REVIEW"
 
 
@@ -108,13 +108,13 @@ def test_species_only_saved_review_does_not_acquire_quality_suggestions(db, tmp_
     saved = _old_review([pid])
     saved["review_mode"] = "species"
     saved["photos"][0]["label"] = "REVIEW"
-    save_results_raw(saved, str(tmp_path), db.active_workspace_id)
+    save_results_raw(saved, str(tmp_path), db.catalog_key)
 
     def quality_not_requested(*args, **kwargs):
         pytest.fail("Species review must not start quality triage")
 
     monkeypatch.setattr("pipeline.load_photo_features", quality_not_requested)
-    result = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    result = load_results(str(tmp_path), db.catalog_key, db=db)
     assert {k: result["photos"][0][k] for k in saved["photos"][0]} == saved["photos"][0]
     assert result["review_mode"] == "species"
 
@@ -122,14 +122,14 @@ def test_species_only_saved_review_does_not_acquire_quality_suggestions(db, tmp_
 @pytest.mark.parametrize("state", ["not_run", "failed", "stale", "complete"])
 def test_historic_reason_is_not_relabelled_without_current_evidence(db, tmp_path, monkeypatch, state):
     pid = _photo(db, tmp_path)
-    save_results_raw(_old_review([pid]), str(tmp_path), db.active_workspace_id)
+    save_results_raw(_old_review([pid]), str(tmp_path), db.catalog_key)
     current = complete_photo(pid, crop_complete=0.)
     if state != "complete":
         current["analysis_provenance"]["segmentation"] = {
             "status": "complete" if state == "stale" else state, "current": state != "stale",
         }
     monkeypatch.setattr("pipeline.load_photo_features", lambda *a, **kw: [deepcopy(current)])
-    row = load_results(str(tmp_path), db.active_workspace_id, db=db)["photos"][0]
+    row = load_results(str(tmp_path), db.catalog_key, db=db)["photos"][0]
     if state == "complete":
         assert row["label"] == "REJECT"
         assert any(r.startswith("crop_incomplete") for r in row["reject_reasons"])
@@ -143,48 +143,48 @@ def test_reopening_updates_settings_source_and_comparison_cohort(db, tmp_path):
     ids = [_photo(db, tmp_path, f"duck{i}.jpg") for i in range(2)]
     for pid, sharpness in zip(ids, [100., 1000.], strict=True):
         _analyze(db, tmp_path, pid, subject_tenengrad=sharpness)
-    save_results_raw(_old_review(ids), str(tmp_path), db.active_workspace_id)
-    first = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    save_results_raw(_old_review(ids), str(tmp_path), db.catalog_key)
+    first = load_results(str(tmp_path), db.catalog_key, db=db)
     assert all(p["analysis_status"] == "complete" for p in first["photos"])
     # Removing a member from the saved grouping changes the relative focus cohort.
-    edited = load_results_raw(str(tmp_path), db.active_workspace_id)
+    edited = load_results_raw(str(tmp_path), db.catalog_key)
     edited["photos"] = edited["photos"][:1]
-    save_results_raw(edited, str(tmp_path), db.active_workspace_id)
-    single = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    save_results_raw(edited, str(tmp_path), db.catalog_key)
+    single = load_results(str(tmp_path), db.catalog_key, db=db)
     assert single["photos"][0]["focus_score"] != first["photos"][0]["focus_score"]
     assert single["encounters"][0]["photo_count"] == 1
-    db.workspaces.update(db.active_workspace_id, config_overrides={"pipeline": {"sam2_variant": "sam2-large"}})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"pipeline": {"sam2_variant": "sam2-large"}})
     db.commit()
-    changed = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    changed = load_results(str(tmp_path), db.catalog_key, db=db)
     assert changed["photos"][0]["label"] == "REVIEW"
     assert changed["photos"][0]["analysis_reasons"] == ["segmentation_stale"]
     # Reverting settings recovers the complete current input, then source changes invalidate it.
-    db.workspaces.update(db.active_workspace_id, config_overrides=None)
+    db.catalog_settings.update(db.catalog_key, config_overrides=None)
     db.commit()
-    assert load_results(str(tmp_path), db.active_workspace_id, db=db)["photos"][0]["analysis_status"] == "complete"
+    assert load_results(str(tmp_path), db.catalog_key, db=db)["photos"][0]["analysis_status"] == "complete"
     from computation_cache import source_input
     db.model_runs.record_detector_run(ids[0], "megadetector-v6", 1, "r", source_input(
         "a" * 64, "vireo-detector-source-v1")[1])
     db.commit()
     db.conn.execute("UPDATE photos SET file_hash=? WHERE id=?", ("b" * 64, ids[0]))
     db.commit()
-    assert load_results(str(tmp_path), db.active_workspace_id, db=db)["photos"][0]["analysis_reasons"] == ["detection_stale"]
+    assert load_results(str(tmp_path), db.catalog_key, db=db)["photos"][0]["analysis_reasons"] == ["detection_stale"]
 
 
 def test_saved_recovery_stays_in_its_workspace(db, tmp_path):
     pid = _photo(db, tmp_path)
-    ws1 = db.active_workspace_id
-    ws2 = db.workspaces.create("Other")
+    ws1 = db.catalog_key
+    ws2 = db.catalog_settings.create("Other")
     db.commit()
     old = _old_review([pid])
     save_results_raw(old, str(tmp_path), ws1)
     save_results_raw(old, str(tmp_path), ws2)
-    db.set_active_workspace(ws2)
+    db.verify_catalog_key(ws2)
     assert load_results(str(tmp_path), ws2, db=db)["photos"] == []
     assert load_results_raw(str(tmp_path), ws1)["photos"][0]["label"] == "REJECT"
     with pytest.raises(ValueError, match="workspace"):
         load_results(str(tmp_path), ws1, db=db)
-    db.set_active_workspace(ws1)
+    db.verify_catalog_key(ws1)
     assert load_results(str(tmp_path), ws1, db=db)["photos"][0]["label"] == "REVIEW"
 
 
@@ -199,7 +199,7 @@ def test_saved_view_entry_points_recover_exact_reported_membership(db, tmp_path,
                         "VALUES (?, ?, ?, '.NEF', ?, ?, 0)",
                         (photo["id"], folder, photo["filename"], photo["timestamp"], photo["flag"]))
     db.commit()
-    save_results_raw(fixture, str(tmp_path), db.active_workspace_id)
+    save_results_raw(fixture, str(tmp_path), db.catalog_key)
     before = list(db.conn.iterdump())
     app = create_app(str(tmp_path / "test.db"), str(tmp_path / "thumbs"), api_token="recovery-test")
     app.config["TESTING"] = True
@@ -242,14 +242,14 @@ def test_reopening_rebuilds_species_aggregates_after_classifier_changes(db, tmp_
         _classification(db, pid, 'Old Species', .99, 'old-labels')
     saved = _old_review(ids)
     saved['encounters'][0]['bursts'][0]['species_override'] = {'species': 'Old Species', 'confirmed': False}
-    save_results_raw(saved, str(tmp_path), db.active_workspace_id)
-    initial = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    save_results_raw(saved, str(tmp_path), db.catalog_key)
+    initial = load_results(str(tmp_path), db.catalog_key, db=db)
     assert initial['encounters'][0]['species'] == ['Old Species', .99]
     for pid in ids:
         _classification(db, pid, 'Current Species', .85, 'new-labels')
     db.commit()
     before = list(db.conn.iterdump())
-    refreshed = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    refreshed = load_results(str(tmp_path), db.catalog_key, db=db)
     encounter = refreshed['encounters'][0]
     assert encounter['species'] == ['Current Species', .85]
     assert encounter['species_predictions'] == [{
@@ -261,9 +261,9 @@ def test_reopening_rebuilds_species_aggregates_after_classifier_changes(db, tmp_
     assert burst['species_override'] == {'species': 'Current Species', 'confirmed': False}
     assert encounter['confirmed_species'] == 'Mandarin Duck' and encounter['species_confirmed']
     assert list(db.conn.iterdump()) == before
-    persisted = (tmp_path / f'pipeline_results_ws{db.active_workspace_id}.json').read_bytes()
-    assert load_results(str(tmp_path), db.active_workspace_id, db=db) == refreshed
-    assert (tmp_path / f'pipeline_results_ws{db.active_workspace_id}.json').read_bytes() == persisted
+    persisted = (tmp_path / f'pipeline_results_ws{db.catalog_key}.json').read_bytes()
+    assert load_results(str(tmp_path), db.catalog_key, db=db) == refreshed
+    assert (tmp_path / f'pipeline_results_ws{db.catalog_key}.json').read_bytes() == persisted
 
 
 def test_species_aggregates_clear_when_current_evidence_disappears(db, tmp_path):
@@ -273,11 +273,11 @@ def test_species_aggregates_clear_when_current_evidence_disappears(db, tmp_path)
     burst = saved['encounters'][0]['bursts'][0]
     burst['species'] = ['Old Species', .9]
     burst['species_override'] = {'species': 'Old Species', 'confirmed': False}
-    save_results_raw(saved, str(tmp_path), db.active_workspace_id)
-    assert load_results(str(tmp_path), db.active_workspace_id, db=db)['encounters'][0]['species'][0] == 'Old Species'
+    save_results_raw(saved, str(tmp_path), db.catalog_key)
+    assert load_results(str(tmp_path), db.catalog_key, db=db)['encounters'][0]['species'][0] == 'Old Species'
     db.conn.execute('DELETE FROM predictions WHERE id=?', (prediction,))
     db.commit()
-    refreshed = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    refreshed = load_results(str(tmp_path), db.catalog_key, db=db)
     encounter = refreshed['encounters'][0]
     assert refreshed['photos'][0]['species_top5'] == []
     assert encounter['species'] == [None, 0.] and encounter['species_predictions'] == []
@@ -299,8 +299,8 @@ def test_species_refresh_preserves_authoritative_burst_edits(db, tmp_path, overr
     saved = _old_review([pid])
     saved['encounters'][0]['confirmed_species_list'] = ['Mandarin Duck', 'Saved Bird']
     saved['encounters'][0]['bursts'][0]['species_override'] = deepcopy(override)
-    save_results_raw(saved, str(tmp_path), db.active_workspace_id)
-    refreshed = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    save_results_raw(saved, str(tmp_path), db.catalog_key)
+    refreshed = load_results(str(tmp_path), db.catalog_key, db=db)
     encounter = refreshed['encounters'][0]
     assert encounter['bursts'][0]['species_override'] == override
     assert encounter['confirmed_species_list'] == ['Mandarin Duck', 'Saved Bird']
@@ -324,9 +324,9 @@ def test_species_refresh_uses_surviving_members_and_retains_raw_bursts(db, tmp_p
          'species_override': {'species': 'Old Bird', 'confirmed': False}, 'grouping_edit': 'detached'},
         [ids[1], ids[2]],
     ]
-    save_results_raw(saved, str(tmp_path), db.active_workspace_id)
+    save_results_raw(saved, str(tmp_path), db.catalog_key)
     before = list(db.conn.iterdump())
-    refreshed = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    refreshed = load_results(str(tmp_path), db.catalog_key, db=db)
     encounter = refreshed['encounters'][0]
     assert encounter['photo_ids'] == ids[:2] and encounter['photo_count'] == 2
     assert encounter['burst_count'] == 2
@@ -355,8 +355,8 @@ def _review_with_detachable_bursts(db, tmp_path, ids, override):
     ]
     for pid in ids:
         _classification(db, pid, 'Old Species', .9, 'old-labels')
-    save_results_raw(saved, str(tmp_path), db.active_workspace_id)
-    return load_results(str(tmp_path), db.active_workspace_id, db=db)
+    save_results_raw(saved, str(tmp_path), db.catalog_key)
+    return load_results(str(tmp_path), db.catalog_key, db=db)
 
 
 def _group_membership(results):
@@ -375,25 +375,25 @@ def test_classifier_refresh_preserves_real_grouping_undo_redo(app_and_db, tmp_pa
     client = app.test_client()
     detach = client.post('/api/pipeline/detach-burst', json={'encounter_index': 0, 'burst_index': 0})
     assert detach.status_code == 200, detach.get_json()
-    detached = load_results_raw(str(tmp_path), db.active_workspace_id)
+    detached = load_results_raw(str(tmp_path), db.catalog_key)
     history_id = client.get('/api/undo/status').get_json()['id']
     for pid in ids:
         _classification(db, pid, 'Current Species', .8, 'new-labels')
-    refreshed = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    refreshed = load_results(str(tmp_path), db.catalog_key, db=db)
     assert all(encounter['species'] == ['Current Species', .8] for encounter in refreshed['encounters'])
     assert _group_membership(refreshed) == _group_membership(detached)
     decisions = [(db.photos.get(pid)['flag'], db.photos.get(pid)['rating']) for pid in ids]
     undo = client.post('/api/undo')
     assert undo.status_code == 200, undo.get_json()
     assert undo.get_json()['entry_id'] == history_id
-    restored = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    restored = load_results(str(tmp_path), db.catalog_key, db=db)
     assert _group_membership(restored) == _group_membership(original)
     assert restored['encounters'][0]['species'] == ['Current Species', .8]
     assert restored['encounters'][0]['bursts'][0]['species_override'] == override
     redo = client.post('/api/redo')
     assert redo.status_code == 200, redo.get_json()
     assert redo.get_json()['entry_id'] == history_id
-    replayed = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    replayed = load_results(str(tmp_path), db.catalog_key, db=db)
     assert _group_membership(replayed) == _group_membership(detached)
     burst = next(burst for encounter in replayed['encounters'] for burst in encounter['bursts']
                  if burst['photo_ids'] == ids[:2])
@@ -412,17 +412,17 @@ def test_classifier_refresh_does_not_hide_actual_newer_grouping_edits(app_and_db
     assert client.post('/api/pipeline/detach-burst', json={'encounter_index': 0, 'burst_index': 0}).status_code == 200
     for pid in ids:
         _classification(db, pid, 'Current Species', .8, 'new-labels')
-    newer = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    newer = load_results(str(tmp_path), db.catalog_key, db=db)
     detached = next(encounter for encounter in newer['encounters'] if encounter['photo_ids'] == ids[:2])
     if newer_edit == 'membership':
         detached['bursts'] = [{'photo_ids': [pid]} for pid in ids[:2]]
         detached['burst_count'] = 2
     else:
         detached['bursts'][0]['species_override'] = {'species': None, 'confirmed': False, 'species_list': []}
-    save_results_raw(newer, str(tmp_path), db.active_workspace_id)
+    save_results_raw(newer, str(tmp_path), db.catalog_key)
     response = client.post('/api/undo')
     assert response.status_code == 409, response.get_json()
-    assert load_results_raw(str(tmp_path), db.active_workspace_id)['encounters'] == newer['encounters']
+    assert load_results_raw(str(tmp_path), db.catalog_key)['encounters'] == newer['encounters']
     assert not client.get('/api/undo/status').get_json()['available']
 
 
@@ -442,16 +442,16 @@ def test_classifier_refresh_preserves_burst_label_undo_redo(app_and_db, tmp_path
     assert clear.status_code == 200, clear.get_json()
     for pid in ids:
         _classification(db, pid, 'Current Species', .8, 'new-labels')
-    refreshed = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    refreshed = load_results(str(tmp_path), db.catalog_key, db=db)
     assert refreshed['encounters'][0]['bursts'][0]['species_override'] is None
     undo = client.post('/api/undo')
     assert undo.status_code == 200, undo.get_json()
-    restored = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    restored = load_results(str(tmp_path), db.catalog_key, db=db)
     assert restored['encounters'][0]['bursts'][0]['species_override'] == override
     assert restored['encounters'][0]['species'] == ['Current Species', .8]
     redo = client.post('/api/redo')
     assert redo.status_code == 200, redo.get_json()
-    replayed = load_results(str(tmp_path), db.active_workspace_id, db=db)
+    replayed = load_results(str(tmp_path), db.catalog_key, db=db)
     assert replayed['encounters'][0]['bursts'][0]['species_override'] is None
     assert replayed['encounters'][0]['species'] == ['Current Species', .8]
 
@@ -463,7 +463,7 @@ def test_cull_reuses_only_current_saved_decisions(db, tmp_path, monkeypatch):
 
     pid = _photo(db, tmp_path)
     _analyze(db, tmp_path, pid)
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     saved = _old_review([pid])
     save_results_raw(saved, str(tmp_path), ws)
     app = create_app(db._db_path, str(tmp_path / "thumbs"))

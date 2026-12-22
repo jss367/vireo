@@ -623,7 +623,7 @@ body { padding-bottom: 36px; }
         <div class="source-option" id="sourceOptionFolders">
           <div class="source-option-header" data-process-on="click:selectSourceMode" data-source-mode="folders" data-testid="source-folders-option">
             <input type="radio" name="sourceMode" value="folders" id="radioFolders" checked data-testid="source-folders">
-            <label for="radioFolders" style="cursor:pointer;font-weight:600;font-size:13px;">Workspace Folders</label>
+            <label for="radioFolders" style="cursor:pointer;font-weight:600;font-size:13px;">Library Folders</label>
           </div>
           <div class="source-option-body" id="sourceImportBody">
             <div class="setting-row">
@@ -660,7 +660,7 @@ body { padding-bottom: 36px; }
       <div class="hint" style="font-size:12px;color:var(--text-secondary);line-height:1.4;margin-top:12px;" data-testid="source-import-hint">
         Adding new photos to your library happens on the
         <a href="/import" style="color:var(--accent);">Import</a> page.
-        Process only works on photos already in the active workspace.
+        Process only works on photos already in the library.
       </div>
       <div class="progress-wrap" id="progressSource" style="display:none;">
         <div class="progress-bar-track"><div class="progress-bar-fill" id="fillSource"></div></div>
@@ -943,7 +943,7 @@ body { padding-bottom: 36px; }
     <span class="status-msg" id="pipelineLeaveHint">Keep Vireo open while processing. You can leave this screen and return to Process to check progress.</span>
     <a id="pipelineLastRun" hidden>View your last Process run</a>
   </div>
-  <details id="subjectCounts"><summary>Workspace subject evidence</summary>
+  <details id="subjectCounts"><summary>Library subject evidence</summary>
     <p id="subjectCountsResult" role="status"></p><a href="/audit#subjects">Review subject evidence in Audit</a>
   </details>
   <div id="pipelineActionStatus" class="status-msg" style="margin-top:8px;"></div>

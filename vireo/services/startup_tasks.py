@@ -151,24 +151,18 @@ class StartupTasks:
                              source_is_readable=source_verifier(
                                  db, settings, check_cancelled, read_checkpoint=io_checkpoint),
                              checkpoint=io_checkpoint, progress=progress)
-            workspaces = db.workspaces.list_all()
-            retired_total: dict[str, int] = {}
-            for workspace in workspaces:
-                io_checkpoint()
-                db.set_active_workspace(workspace["id"])
-                with db.transaction(immediate=True):
-                    retired = db.prune_edit_history()
-                for key, count in retired.items():
-                    result[key] = result.get(key, 0) + count
-                    retired_total[key] = retired_total.get(key, 0) + count
+            io_checkpoint()
+            with db.transaction(immediate=True):
+                retired_total = db.prune_edit_history()
+            for key, count in retired_total.items():
+                result[key] = result.get(key, 0) + count
+            # Previous results remain available alongside their archived edits.
+            retained_ids = {db.catalog_key, *(item["id"] for item in db.library.origins())}
             result_workspace_ids = {ws_id for _path, _kind, ws_id in result_files(os.path.dirname(self._db_path))}
             orphans_removed: list[str] = []
             for ws_id in result_workspace_ids:
                 io_checkpoint()
-                # A workspace may have been created while the preceding
-                # maintenance passes were running. Check current ownership
-                # rather than deleting from the earlier workspace snapshot.
-                if db.workspaces.get(ws_id) is None:
+                if ws_id not in retained_ids:
                     errors = delete_workspace_results(
                         os.path.dirname(self._db_path), ws_id, orphans_removed,
                     )
@@ -205,7 +199,7 @@ class StartupTasks:
                 init_db.merge_taxonomy_root_twins()
         except Exception:
             log.exception("Could not merge top-level species keyword twins")
-        workspace_config.create_default_collections_for_all_workspaces(init_db)
+        workspace_config.create_default_collections_for_catalog(init_db)
         self.prune_collection_ids_of_missing_photos()
 
     def prune_collection_ids_of_missing_photos(self) -> list[JsonDict]:
@@ -707,7 +701,7 @@ class StartupTasks:
         db_path = self._db_path
         try:
             with closing(Database(db_path)) as check_db:
-                workspace_id = check_db.active_workspace_id
+                workspace_id = check_db.catalog_key
                 behind = workspace_id is not None and highlight_rankings.pending(check_db)
         except (sqlite3.Error, OSError, RuntimeError):
             log.exception("Highlights ranking: startup check failed")
@@ -718,7 +712,7 @@ class StartupTasks:
 
         def work(job: JobDict) -> JsonDict:
             with closing(Database(db_path)) as thread_db:
-                thread_db.set_active_workspace(workspace_id)
+                thread_db.verify_catalog_key(workspace_id)
                 outcome = highlight_rankings.refresh(thread_db, retry_busy=True)
             return {
                 "mode": outcome["mode"], "noop": outcome["mode"] == "current",

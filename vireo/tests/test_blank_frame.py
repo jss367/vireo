@@ -192,7 +192,7 @@ def catalog(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     folder_path = tmp_path / "photos"
     folder_path.mkdir()
     folder_id = workspace_folders.add_folder(db, str(folder_path))

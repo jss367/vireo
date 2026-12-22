@@ -2,7 +2,6 @@
 
 import { state } from './state.js';
 import { showConfirm } from './confirm-modal.js';
-import { refreshMoveVisibility } from './move-visibility.js';
 import { escapeAttr, escapeHtml, safeFetch, showToast, thumbnailUrl } from './shared.js';
 
 /* ---------- Photo Move ---------- */
@@ -127,25 +126,19 @@ export function updatePhotoSelectionUI() {
   }
 
   var dest = /** @type {HTMLInputElement} */ (document.getElementById('photoDestInput')).value.trim();
-  btn.disabled = !(count > 0 && dest && state.moveVisibilityReady);
-  refreshMoveVisibility(Array.from(state.selectedPhotos)).catch(function() {});
+  btn.disabled = !(count > 0 && dest);
 }
 
 export async function startPhotoMove() {
   var ids = Array.from(state.selectedPhotos);
   var dest = /** @type {HTMLInputElement} */ (document.getElementById('photoDestInput')).value.trim();
-  if (ids.length === 0 || !dest || !state.moveVisibilityReady) return;
-  var names;
-  try { names = await refreshMoveVisibility(ids); } catch (e) { return; }
-  var keepVisible = /** @type {HTMLInputElement} */ (document.getElementById('moveKeepVisible')).checked;
-  var visibilityText = names.length ? ' Other workspaces: ' + names.join(', ') +
-    (keepVisible ? '. Keep moved photos visible there.' : '. Allow removal of their visibility there.') : '';
+  if (ids.length === 0 || !dest) return;
 
   showConfirm(
     'Move Photos',
-    'Move ' + ids.length + ' photo' + (ids.length !== 1 ? 's' : '') + ' to "' + dest + '"? Companion files will be included automatically.' + visibilityText,
+    'Move ' + ids.length + ' photo' + (ids.length !== 1 ? 's' : '') + ' to "' + dest + '"? Companion files will be included automatically.',
     function() {
-      executePhotoMove(ids, dest, keepVisible);
+      executePhotoMove(ids, dest, true);
     }
   );
 }

@@ -106,7 +106,7 @@ def create_moves_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
             # Date moves act on the physical subtree, including detached
             # descendants. Validate the linked root, then preview that exact
             # planner scope rather than filtering it through Browse membership.
-            if not db.workspace_folders.has_direct_link(db.active_workspace_id, folder_id):
+            if not db.workspace_folders.has_direct_link(db.catalog_key, folder_id):
                 return json_error("folder not found", 404)
             from move import folder_date_move_photo_ids
 
@@ -340,7 +340,7 @@ def _date_organized_preflight_response(get_db: GetDb, json_error: JsonError, fol
     if mode == "preview":
         db = get_db()
         affected = db.archive.affected(
-            [pid for item in plan for pid in item["changing_ids"]], db.require_workspace_id())
+            [pid for item in plan for pid in item["changing_ids"]], db.catalog_key)
     return jsonify({
         "resolved_dest": destination,
         "date_organized": True,

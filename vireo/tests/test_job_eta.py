@@ -237,7 +237,7 @@ def test_site_output_estimate_filters_bad_history_and_other_publishes(app_and_db
     _, db = app_and_db
     workspace = db.create_workspace("Publication estimates")
     other = db.create_workspace("Another workspace")
-    db.set_active_workspace(workspace)
+    db.verify_catalog_key(workspace)
     config = {"max_size": 1200, "destination": "/site"}
     for i, (ws, size, errors, seconds) in enumerate([
         (workspace, 1200, 0, 50), (workspace, 1200, 0, 60), (workspace, 1200, 0, 5000),

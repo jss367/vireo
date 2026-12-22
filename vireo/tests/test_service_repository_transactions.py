@@ -24,10 +24,10 @@ def test_location_sync_rejects_photo_outside_explicit_workspace(db, tmp_path):
 
 @pytest.mark.parametrize("commit", [False, True])
 def test_location_sync_uses_explicit_workspace_and_leaves_the_commit_to_its_unit(db, tmp_path, commit):
-    workspace = db.active_workspace_id
+    workspace = db.catalog_key
     folder = workspace_folders.add_folder(db, str(tmp_path / "source"))
     photo = photo_ingest.add_photo(db, folder, "synthetic.jpg", ".jpg", 1, 1.0)
-    db.set_active_workspace(db.create_workspace("Other workspace"))
+    db.verify_catalog_key(db.create_workspace("Other workspace"))
     db.commit()
 
     query = "SELECT workspace_id, value FROM pending_changes WHERE photo_id=? AND change_type='location'"
@@ -56,26 +56,26 @@ def test_service_domain_accessors_are_fresh_on_the_live_connection(db, name):
 
 
 def test_collection_service_reads_resolve_workspace_at_use(db):
-    first = db.active_workspace_id
+    first = db.catalog_key
     collection_id = db.collections.add("First workspace collection", "[]")
     db.commit()
     repo = db.collections
     assert repo.get(collection_id)["id"] == collection_id
     second = db.create_workspace("Second workspace")
     db.commit()
-    db.set_active_workspace(second)
+    db.verify_catalog_key(second)
     assert repo.get(collection_id) is None
     assert repo.visual_source_row(collection_id) is None
-    db.set_active_workspace(first)
+    db.verify_catalog_key(first)
     assert repo.visual_source_row(collection_id)["id"] == collection_id
-    db._active_workspace_id = None
+    db.verify_catalog_key(None)
     with pytest.raises(RuntimeError):
         repo.get(collection_id)
 
 
 @pytest.mark.parametrize("kind", ["folder", "workspace"])
 def test_local_copy_activation_can_be_rolled_back_as_one_transaction(db, tmp_path, kind):
-    workspace_id = db.active_workspace_id
+    workspace_id = db.catalog_key
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "source"))
     original_path = db.folders.get(folder_id)["path"]
     folder = {
@@ -115,11 +115,11 @@ def test_local_copy_activation_can_be_rolled_back_as_one_transaction(db, tmp_pat
 
 
 def test_explicit_local_workspace_ids_do_not_follow_the_active_workspace(db):
-    first = db.active_workspace_id
+    first = db.catalog_key
     second = db.create_workspace("Other workspace")
     db.commit()
     repo = db.local_workspaces
-    db.set_active_workspace(second)
+    db.verify_catalog_key(second)
     repo.create_staging(first, 1.0)
     assert repo.get_state(first)["state"] == "staging"
     assert repo.get_state(second) is None

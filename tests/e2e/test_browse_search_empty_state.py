@@ -311,7 +311,7 @@ def test_check_health_dispatch_ignores_cross_workspace_flips(
     # ``missing`` and bump the global change count without affecting the
     # active Default workspace's missing set.
     field_ws = db.conn.execute(
-        "SELECT id FROM workspaces WHERE name = 'Field Work'"
+        "SELECT id FROM catalog_settings WHERE name = 'Field Work'"
     ).fetchone()["id"]
     other_folder_id = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
@@ -966,7 +966,7 @@ def test_check_health_null_baseline_ignores_cross_workspace_flip(
     # check-health scan will flip it to ``missing`` and bump the global
     # ``changed`` count without changing the active workspace's set.
     field_ws = db.conn.execute(
-        "SELECT id FROM workspaces WHERE name = 'Field Work'"
+        "SELECT id FROM catalog_settings WHERE name = 'Field Work'"
     ).fetchone()["id"]
     other_folder_id = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",

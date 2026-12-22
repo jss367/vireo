@@ -42,18 +42,18 @@ def test_service_binds_workspace_and_closes_database(db, tmp_path, monkeypatch, 
         "preview_quality": 73,
     })
     db.commit()
-    db.set_active_workspace(workspace)
+    db.verify_catalog_key(workspace)
     selected = _photo(db, tmp_path, "selected")
     other_workspace = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_workspace)
+    db.verify_catalog_key(other_workspace)
     other = _photo(db, tmp_path, "other")
     opened = []
     runner = Runner(cancelled=exit_path == "cancelled")
 
     def open_db():
         worker = Database(str(tmp_path / "test.db"))
-        worker.set_active_workspace(workspace)
+        worker.verify_catalog_key(workspace)
         opened.append(worker)
         return worker
 

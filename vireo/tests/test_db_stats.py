@@ -109,9 +109,9 @@ def seed(db):
     ws = db._ws_id()
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     f_other = workspace_folders.add_folder(db, "/other", name="other")
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     f_root = workspace_folders.add_folder(db, "/lib", name="lib")
     f_child = workspace_folders.add_folder(db, "/lib/a", name="a", parent_id=f_root)
     f_empty = workspace_folders.add_folder(db, "/lib/empty", name="empty", parent_id=f_root)
@@ -259,7 +259,7 @@ def test_coverage_stats_counts_label_embeddings_and_honors_the_floor(db, lib):
     db.conn.commit()
     stats = dashboard_stats.get_coverage_stats(db)
     assert stats["label_embedding"] == 1
-    db.workspaces.update(lib["ws"], config_overrides={"detector_confidence": 0.95})
+    db.catalog_settings.update(lib["ws"], config_overrides={"detector_confidence": 0.95})
     db.commit()
     stats = dashboard_stats.get_coverage_stats(db)
     # Only full-image anchors (confidence 1.0) clear 0.95.
@@ -310,11 +310,11 @@ def test_dashboard_scope_clause_shape(db, lib):
 
 
 def test_dashboard_scope_clause_needs_no_workspace_until_folder_scoped(db, lib):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert dashboard_stats.dashboard_scope_clause(db, date_from="2024-01-01") == (
         " AND p.timestamp >= ?", ["2024-01-01"],
     )
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         dashboard_stats.dashboard_scope_clause(db, folder_id=lib["f_root"])
 
 
@@ -447,7 +447,7 @@ def test_dashboard_top_keywords_builds_the_scoped_tags_once(db, lib):
 
 
 def test_dashboard_stats_with_previews_disabled(db, lib):
-    db.workspaces.update(lib["ws"], config_overrides={"preview_max_size": 0})
+    db.catalog_settings.update(lib["ws"], config_overrides={"preview_max_size": 0})
     db.commit()
     statements = _trace(db)
     attention = dashboard_stats.get_dashboard_stats(db)["attention"]
@@ -494,7 +494,7 @@ def test_detection_counts(db, lib):
     assert stage_counts.count_primary_detections_in_scope(db, min_conf=0.99) == {
         "photos_with_dets": 0, "total_dets": 0,
     }
-    db.workspaces.update(lib["ws"], config_overrides={"detector_confidence": 0.6})
+    db.catalog_settings.update(lib["ws"], config_overrides={"detector_confidence": 0.6})
     db.commit()
     assert stage_counts.count_real_detections_in_scope(db)["total_dets"] == 2
 
@@ -585,7 +585,7 @@ def test_extract_stale(db, lib):
     assert stage_counts.count_extract_stale(db, "sam2-large") == 0
     assert stage_counts.count_extract_stale(db, "sam2-small", detector_confidence=0.85) == 0
     assert stage_counts.count_extract_stale(db, "sam2-small", photo_ids=[lib["p1"]]) == 0
-    db.workspaces.update(lib["ws"], config_overrides={"detector_confidence": 0.85})
+    db.catalog_settings.update(lib["ws"], config_overrides={"detector_confidence": 0.85})
     db.commit()
     assert stage_counts.count_extract_stale(db, "sam2-small") == 0
 
@@ -603,7 +603,7 @@ def test_eye_keypoint_counts(db, lib):
     _set(db, lib["p1"], eye_kp_fingerprint="v0")
     db.conn.commit()
     assert stage_counts.count_eye_keypoint_stale(db) == 1
-    db.workspaces.update(lib["ws"], config_overrides={"detector_confidence": 0.95})
+    db.catalog_settings.update(lib["ws"], config_overrides={"detector_confidence": 0.95})
     db.commit()
     assert stage_counts.count_eye_keypoint_eligible(db) == 0
     assert stage_counts.count_eye_keypoint_stale(db) == 0
@@ -657,15 +657,15 @@ def test_classification_inventory_pair_without_predictions(db, lib):
 
 
 def test_classification_inventory_reads_the_target_workspace_floor(db, lib):
-    db.workspaces.update(lib["other_ws"], config_overrides={"detector_confidence": 0.95})
+    db.catalog_settings.update(lib["other_ws"], config_overrides={"detector_confidence": 0.95})
     db.commit()
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     other = stage_counts.get_classification_inventory(db, lib["other_ws"])
     assert other["total_real_detections"] == 0
-    assert db._active_workspace_id is None
-    db.set_active_workspace(lib["ws"])
+    assert db.catalog_key is None
+    db.verify_catalog_key(lib["ws"])
     assert stage_counts.get_classification_inventory(db, lib["ws"])["total_real_detections"] == 4
-    assert db._active_workspace_id == lib["ws"]
+    assert db.catalog_key == lib["ws"]
 
 
 def test_classification_inventory_restores_workspace_when_config_fails(
@@ -681,11 +681,11 @@ def test_classification_inventory_restores_workspace_when_config_fails(
     with pytest.raises(RuntimeError, match="config broke"):
         stage_counts.get_classification_inventory(db, lib["other_ws"])
     assert seen == [lib["other_ws"]]
-    assert db._active_workspace_id == lib["ws"]
+    assert db.catalog_key == lib["ws"]
 
 
 def test_classification_inventory_needs_no_active_workspace(db, lib):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     inventory = stage_counts.get_classification_inventory(db, lib["ws"], min_conf=0.2)
     assert inventory["total_real_detections"] == 4
 
@@ -807,9 +807,9 @@ def _reader(name):
 
 @pytest.mark.parametrize("name,args", SCOPED_READERS)
 def test_scoped_reader_requires_active_workspace(db, lib, name, args):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     statements = _trace(db)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         _reader(name)(db, *args)
     assert statements == []
 
@@ -831,9 +831,9 @@ def test_scoped_reader_checks_the_workspace_before_config_or_scope(
     kwargs = {}
     if "photo_ids" in inspect.signature(_reader(name)).parameters:
         kwargs["photo_ids"] = range(1, 900)
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     statements = _trace(db)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         _reader(name)(db, *args, **kwargs)
     assert statements == []
 
@@ -982,14 +982,14 @@ def test_stats_is_a_fresh_repository_on_the_connection_per_access(db):
 def test_stats_accessor_needs_a_workspace_only_for_scoped_reads(db, lib):
     """Reaching ``db.stats`` and the unscoped methods work with no workspace;
     a workspace-scoped read raises when called, before any SQL."""
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     repo = db.stats
     db.stats.stage_scope_ids("scope_ids", [1, 2])
     assert db.stats.sampled_top1_medians(lib["ws"], 0.99, 100) == {}
     statements = _trace(db)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         repo.folder_linked(lib["f_root"])
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         repo.count_photos_missing_thumb("", [])
     assert statements == []
 
@@ -1000,10 +1000,10 @@ def test_stats_scoped_reads_follow_the_workspace_active_at_each_call(db, lib):
     held = db.stats
     assert db.stats.folder_linked(lib["f_root"]) is True
     assert db.stats.folder_linked(lib["f_other"]) is False
-    db.set_active_workspace(lib["other_ws"])
+    db.verify_catalog_key(lib["other_ws"])
     assert db.stats.folder_linked(lib["f_root"]) is False
     assert held.folder_linked(lib["f_other"]) is True
-    db.set_active_workspace(lib["ws"])
+    db.verify_catalog_key(lib["ws"])
     assert held.folder_linked(lib["f_root"]) is True
 
 

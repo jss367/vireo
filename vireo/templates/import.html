@@ -347,23 +347,6 @@ body {
       </div>
     </div>
 
-    <div class="card" id="workspaceCard">
-      <h3>Import to library</h3>
-      <p class="hint">Find photos by date, place or import. Live views include new matches automatically.</p>
-      <details id="importOwnership" open>
-      <summary>Import settings and history <span class="hint" id="activeWorkspaceName"></span></summary>
-      <p class="hint">New folders also join the original photo set shown here. Opening a saved view does not change your import destination.</p>
-      <div class="option-stack">
-        <label><input type="radio" name="workspaceMode" value="current" id="workspaceCurrent" checked data-import-on="change:updateWorkspaceMode"> Current workspace</label>
-        <label><input type="radio" name="workspaceMode" value="new" id="workspaceNew" data-import-on="change:updateWorkspaceMode"> New workspace</label>
-      </div>
-      <div class="row" id="newWorkspaceRow" style="display:none;">
-        <label>Workspace name</label>
-        <input type="text" id="newWorkspaceName" class="input-fixed" placeholder="New workspace">
-      </div>
-      </details>
-    </div>
-
     <div class="card" id="tagsCard">
       <h3>Tags</h3>
       <div class="row">

@@ -47,7 +47,7 @@
 
   async function verify() {
     if (!active) return;
-    const workspace = await window.safeFetch('/api/workspaces/active?include_folders=0');
+    const workspace = await window.safeFetch('/api/catalog?include_folders=0');
     if (workspace.id !== active.workspace_id) {
       active = null;
       remember();
@@ -472,7 +472,7 @@
         method: 'POST', headers: {'Content-Type': 'application/json'}, body,
       }, {toast: false}).then(/** @param {SpeciesFacet} result */ result => {
         if (this.generation !== seq) return;
-        if (source.workspace_id && source.workspace_id !== result.workspace_id) throw new Error('Workspace changed');
+        if (source.workspace_id && source.workspace_id !== result.workspace_id) throw new Error('Library changed');
         setWorkspace(result.workspace_id, result.workspace);
         this.update(result);
       }).catch(() => {
@@ -529,7 +529,7 @@
     element('saveLibraryView').addEventListener('click', () => {
       if (!source.workspace_id) return;
       sessionStorage.setItem('vireo.library.transfer', JSON.stringify({...source, ...active, base: scope()}));
-      location.assign('/library?source=workspace&save=1' + tool);
+      location.assign('/library?source=filters&save=1' + tool);
     });
     window.addEventListener('popstate', event => {
       if (event.state && typeof event.state === 'object' && key in event.state) location.reload();

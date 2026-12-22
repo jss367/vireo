@@ -23,11 +23,11 @@ def page(browser, page):
 
 
 def seed_same_shot_review(db, tmp_path, count=2):
-    active = db.active_workspace_id
+    active = db.catalog_key
     photos = []
     for index, date in enumerate(("2023-01-01T01:02:03", "2026-04-03T01:02:03", "2026-04-03T01:02:04")[:count]):
         if index:
-            db.set_active_workspace(db.create_workspace("Corrected dates" if index == 1 else "Other version"))
+            db.verify_catalog_key(db.create_workspace("Corrected dates" if index == 1 else "Other version"))
         folder = tmp_path / ("Original camera date", "Corrected capture date", "Other version")[index]
         folder.mkdir()
         path = folder / "DSC_0386.jpg"
@@ -47,7 +47,7 @@ def seed_same_shot_review(db, tmp_path, count=2):
         db.conn.execute("UPDATE photos SET exif_data=?, phash='123456789abcdef0' WHERE id=?",
                         (json.dumps(metadata), pid))
         photos.append(pid)
-    db.set_active_workspace(active)
+    db.verify_catalog_key(active)
     db.commit()
     result = run_duplicate_scan({}, db)
     db.conn.execute(

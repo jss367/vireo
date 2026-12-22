@@ -94,7 +94,7 @@ def test_automatic_missing_originals_check_defers_to_nas_transfer(app_and_db):
     release = threading.Event()
     transfer = runner.start(
         "send-to-nas", lambda _: release.wait(synchronization_timeout(5)),
-        workspace_id=db.active_workspace_id,
+        workspace_id=db.catalog_key,
     )
     try:
         data = app.test_client().post(
@@ -130,7 +130,7 @@ def test_folder_health_abandons_observations_when_transfer_starts(app_and_db, tm
         if path == second_path:
             transfer_ids.append(runner.start(
                 "send-to-nas", lambda _: release.wait(synchronization_timeout(5)),
-                workspace_id=db.active_workspace_id,
+                workspace_id=db.catalog_key,
             ))
         return real_exists(path)
 
@@ -182,7 +182,7 @@ def test_running_automatic_missing_scan_yields_and_can_retry(app_and_db, monkeyp
         assert entered.wait(synchronization_timeout(5))
         transfer = runner.start(
             transfer_type, lambda _: release.wait(synchronization_timeout(10)),
-            workspace_id=db.active_workspace_id,
+            workspace_id=db.catalog_key,
         )
         next_probe.set()
         # The scan must finish BEFORE the transfer is released: parking here
@@ -237,7 +237,7 @@ def test_automatic_missing_scan_stops_between_live_symlink_target_probes(app_and
     probes, transfers = [], []
     release = threading.Event()
     real_exists = os.path.exists
-    ws_id = db.active_workspace_id
+    ws_id = db.catalog_key
 
     def exists(path):
         if path in paths:

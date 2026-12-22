@@ -32,7 +32,7 @@ def _install_retry(live_server, page, ids, *, failed=False, held=False, workspac
                    delay_refresh=False, preview_workspace_mismatch=False, deferred_refresh=False, failed_refresh=False):
     state = {"submitted": [], "previews": [], "polls": 0, "terminal": False, "cancelled": False, "refresh_held": [],
              "refreshes": 0, "refresh_failed": failed_refresh}
-    workspace_id = live_server["db"].active_workspace_id
+    workspace_id = live_server["db"].catalog_key
 
     def readiness(route):
         selected = route.request.post_data_json["photo_ids"]
@@ -118,7 +118,7 @@ def test_retry_previews_exact_selection_and_refreshes_without_losing_staged_flag
     page.locator("#analysisRetryStart").click()
     expect(page.locator("#analysisRetryStatus")).to_contain_text("1 ready for comparison")
     expect(page.locator("#analysisRetryStatus")).to_contain_text("0 without current subject measurements")
-    assert state["submitted"] == [{"photo_ids": [ids[0]], "expected_workspace_id": live_server["db"].active_workspace_id}]
+    assert state["submitted"] == [{"photo_ids": [ids[0]], "expected_workspace_id": live_server["db"].catalog_key}]
     assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).subject_tenengrad", ids[0]) == 777
     assert page.evaluate("pid => pageModules.groupSession.grmState.picks.has(pid)", ids[1])
     assert live_server["db"].photos.get(ids[1])["flag"] == "none"
@@ -155,7 +155,7 @@ def test_retry_refuses_to_refresh_from_another_workspace(live_server, page):
     before = page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).subject_tenengrad ?? null", ids[0])
     page.locator("#grmAnalysisRetryAction").click()
     page.locator("#analysisRetryStart").click()
-    expect(page.locator("#analysisRetryStatus")).to_contain_text("active workspace changed")
+    expect(page.locator("#analysisRetryStatus")).to_contain_text("library changed")
     assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).subject_tenengrad ?? null", ids[0]) == before
 
 
@@ -230,9 +230,9 @@ def test_preview_cannot_adopt_another_workspace_for_shared_photos(live_server, p
     ids = _open_review(live_server, page)
     state = _install_retry(live_server, page, ids, preview_workspace_mismatch=True)
     page.locator("#grmAnalysisRetryAction").click()
-    expect(page.locator("#analysisRetryStatus")).to_contain_text("active workspace changed")
+    expect(page.locator("#analysisRetryStatus")).to_contain_text("library changed")
     expect(page.locator("#analysisRetryStart")).to_be_disabled()
-    assert page.evaluate("pageModules.analysisRetry.reviewAnalysisRetry.workspaceId") == live_server["db"].active_workspace_id
+    assert page.evaluate("pageModules.analysisRetry.reviewAnalysisRetry.workspaceId") == live_server["db"].catalog_key
     assert state["submitted"] == []
 
 

@@ -22,7 +22,7 @@ def _archive(db, archive_id, *, workspace_id=None, state="pending",
         "INSERT INTO pending_archives (id, workspace_id, collection_id, destination, "
         "staging_destination, target_json, state, created_at) "
         "VALUES (?, ?, ?, ?, ?, '{}', ?, ?)",
-        (archive_id, workspace_id or db.require_workspace_id(), collection_id,
+        (archive_id, workspace_id or db.catalog_key, collection_id,
          f"/nas/{archive_id}", f"/staging/{archive_id}", state, created_at),
     )
     db.conn.commit()
@@ -36,7 +36,7 @@ def _committed(db, archive_id):
 
 
 def test_open_with_review_collection(db):
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     other = db.create_workspace("Other")
     db.commit()
     review = db.collections.add("Review", "[]")
@@ -45,10 +45,10 @@ def test_open_with_review_collection(db):
     _archive(db, "early", created_at="2026-01-01 00:00:00", state="sending")
     _archive(db, "done", state="complete")
     _archive(db, "elsewhere", workspace_id=other)
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     foreign_collection = db.collections.add("Foreign", "[]")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     _archive(db, "foreign-collection", created_at="2026-03-01 00:00:00",
              collection_id=foreign_collection)
 
@@ -66,13 +66,13 @@ def test_open_with_review_collection(db):
     assert by_id["early"]["staging_destination"] == "/staging/early"
     assert by_id["early"]["state"] == "sending"
 
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     with pytest.raises(RuntimeError):
         db.pending_archives.open_with_review_collection()
 
 
 def test_delete_is_workspace_scoped(db):
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     other = db.create_workspace("Other")
     db.commit()
     _archive(db, "mine")
@@ -84,11 +84,11 @@ def test_delete_is_workspace_scoped(db):
     assert not db.in_transaction
     assert _committed(db, "mine") is None
     assert _committed(db, "theirs") is not None
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     db.pending_archives.delete("theirs")
     db.commit()
     assert _committed(db, "theirs") is None
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
 
 def test_set_state_writes_by_id_in_any_workspace(db):
@@ -103,14 +103,14 @@ def test_set_state_writes_by_id_in_any_workspace(db):
     db.commit()
     assert tuple(_committed(db, "a")) == ("complete", "")
     # Needs no active workspace: the send job addresses the transfer by id.
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     db.pending_archives.set_state("a", "sending")
     db.commit()
     assert tuple(_committed(db, "a")) == ("sending", "")
 
 
 def test_register_writes_once_per_id_and_get_is_workspace_scoped(db):
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     db.pending_archives.register("a1", "/nas/a1", "/staging/a1", {"host": "nas", "port": 22})
     db.commit()
     assert not db.in_transaction
@@ -126,7 +126,7 @@ def test_register_writes_once_per_id_and_get_is_workspace_scoped(db):
     assert db.pending_archives.get("missing") is None
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert db.pending_archives.get("a1") is None
 
 
@@ -148,7 +148,7 @@ def test_scoped_operations_raise_before_any_sql_without_a_workspace(db):
     touching the table, as the wrapper's eager ``_ws_id()`` did.
     """
     _archive(db, "kept")
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     repo = db.pending_archives
     statements = []
     db.conn.set_trace_callback(statements.append)
@@ -169,14 +169,14 @@ def test_scoped_operations_raise_before_any_sql_without_a_workspace(db):
 
 def test_scoped_operations_resolve_the_workspace_active_at_the_call(db):
     """A fresh repository per access, and each call reads the current workspace."""
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     other = db.create_workspace("Other")
     db.commit()
     _archive(db, "mine")
     _archive(db, "theirs", workspace_id=other)
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert [r["id"] for r in db.pending_archives.open_with_review_collection()] == ["theirs"]
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     assert [r["id"] for r in db.pending_archives.open_with_review_collection()] == ["mine"]
 
 

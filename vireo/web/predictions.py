@@ -329,7 +329,7 @@ def create_predictions_blueprint(
             return json_error(str(e), 400)
         if explicit_photo_ids is not None:
             for pid in explicit_photo_ids:
-                if not db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id()):
+                if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
                     return json_error(
                         f"Photo {pid} does not belong to the active workspace",
                         403,
@@ -362,7 +362,7 @@ def create_predictions_blueprint(
         if "after_photo" in request.args:
             after = request.args.get("after_photo", type=int)
             size = request.args.get("page_size", type=int) if "page_size" in request.args else 64
-            workspace = db.require_workspace_id()
+            workspace = db.catalog_key
             if (after is None or after < 0 or after >= 2**63 or size is None or not 1 <= size <= 512
                     or collection_id or explicit_photo_ids is not None or rules or visual or status):
                 return json_error("Invalid workspace prediction page", 400)
@@ -416,13 +416,13 @@ def create_predictions_blueprint(
 
         def save() -> ErrorResponse | Response:
             if type(body.get('observed_workspace_id')) is not int or (
-                body['observed_workspace_id'] != db.require_workspace_id()
-                or body['observed_workspace_id'] != db.workspaces.most_recently_opened_id()
+                body['observed_workspace_id'] != db.catalog_key
+                or body['observed_workspace_id'] != db.catalog_key
             ):
                 return json_error('Workspace changed; reload Review', 409)
             current = db.predictions.evidence_review(detection_id)
             if current is None:
-                return json_error('Detection not found in the active workspace', 404)
+                return json_error('Detection not found in the library', 404)
             if current['revision'] != revision:
                 return json_error('Subject assessment changed; reload Review', 409)
             db.predictions.set_evidence_review(detection_id, decision)
@@ -475,7 +475,7 @@ def create_predictions_blueprint(
         refresh_ids: list[int] | None,
     ) -> id_conflicts.Snapshot:
         """The ID Conflicts snapshot for this request, rebuilt when it is spent."""
-        workspace_id = db.require_workspace_id()
+        workspace_id = db.catalog_key
         store = config["ID_CONFLICTS_SNAPSHOTS"]
         snapshot = store.get(request.args.get("token"))
         if snapshot is not None and not snapshot.matches(
@@ -1477,7 +1477,7 @@ def create_predictions_blueprint(
         # One workspace query per distinct photo, not per prediction id:
         # several rows on one photo must not cost several round trips each.
         for photo_id in dict.fromkeys(photo_by_pred.values()):
-            if not db.workspace_folders.photo_in_workspace(photo_id, db.require_workspace_id()):
+            if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
                 return [], json_error(
                     f"Photo {photo_id} does not belong to the "
                     "active workspace", 403,
@@ -1627,7 +1627,7 @@ def create_predictions_blueprint(
             if 'review_prediction_ids' in body:
                 return _review_card_decision(db, pred_id, 'accept', body)
             if prediction_decisions.out_of_workspace_prediction_ids(db, [pred_id]):
-                return json_error("Prediction does not belong to the active workspace", 404)
+                return json_error("Prediction does not belong to the library", 404)
             current_status = _prediction_status(db, pred_id)
             # Missing row falls through to ``accept_prediction`` returning None
             # — the endpoint's historical contract for unknown ids is a 200
@@ -1767,7 +1767,7 @@ def create_predictions_blueprint(
             if 'review_prediction_ids' in body:
                 return _review_card_decision(db, pred_id, 'reject', body)
             if prediction_decisions.out_of_workspace_prediction_ids(db, [pred_id]):
-                return json_error("Prediction does not belong to the active workspace", 404)
+                return json_error("Prediction does not belong to the library", 404)
             # Review state lives in prediction_review now; predictions.model
             # is renamed to classifier_model. Sibling-alternative rejection
             # goes through the workspace-scoped review table.
@@ -2001,8 +2001,8 @@ def create_predictions_blueprint(
             return zones_err
 
         for pid in picks + rejects + clears:
-            if not db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id()):
-                return json_error(f"Photo {pid} is not in the active workspace", 403)
+            if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
+                return json_error(f"Photo {pid} is not in the library", 403)
 
         return prediction_decisions.under_prediction_decision_lock(
             db,

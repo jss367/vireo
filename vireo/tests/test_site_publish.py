@@ -34,9 +34,9 @@ def _seed_publish_app(tmp_path, monkeypatch):
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
 
     p1 = photo_ingest.add_photo(
@@ -172,14 +172,12 @@ def test_website_destination_recovers_history_and_respects_workspace_and_clear(a
     app, db = app_and_db
     client = app.test_client()
     url = "/api/website/destination"
-    ws = db.require_workspace_id()
-    other = db.create_workspace("Other")
-    db.workspaces.update(ws, ui_state={"last_path": "/browse"})
+    ws = db.catalog_key
+    db.catalog_settings.update(ws, ui_state={"last_path": "/browse"})
     previous = str(tmp_path / "Previous")
     for job, workspace, kind, config in [
         ("old", ws, "publish-site", json.dumps({"destination": previous})),
         ("export", ws, "export-site", json.dumps({"destination": str(tmp_path / "All")})),
-        ("other", other, "publish-site", json.dumps({"destination": str(tmp_path / "Other")})),
         ("broken", ws, "publish-site", "{"),
     ]:
         db.conn.execute(
@@ -192,12 +190,8 @@ def test_website_destination_recovers_history_and_respects_workspace_and_clear(a
     new = {"workspace_id": ws, "destination": str(tmp_path / "New")}
     assert client.put(url, json=new).status_code == 200
     assert client.get(url).json == new
-    assert json.loads(db.workspaces.get(ws)["ui_state"])["last_path"] == "/browse"
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
-    assert client.put(url, json=new).status_code == 409
-    assert client.get(url).json["destination"] == str(tmp_path / "Other")
-    assert client.post(f"/api/workspaces/{ws}/activate").status_code == 200
-    assert client.get(url).json == new
+    assert json.loads(db.catalog_settings.get(ws)["ui_state"])["last_path"] == "/browse"
+    assert client.put(url, json={**new, "workspace_id": ws + 1}).status_code == 409
     assert client.put(url, json={"workspace_id": ws, "destination": ""}).status_code == 200
     assert client.get(url).json["destination"] == ""
 
@@ -1630,7 +1624,7 @@ def test_new_candidate_and_failed_probe_are_reconsidered(tmp_path, monkeypatch):
     db.close()
 
 
-def test_website_follows_library_source_across_workspaces(tmp_path, monkeypatch):
+def test_website_follows_library_source_with_stronger_competitor(tmp_path, monkeypatch):
     app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
     client = app.test_client()
     source = {"catalog": db.library.catalog(), "view": {"version": 1, "source": {"kind": "library"},
@@ -1641,9 +1635,6 @@ def test_website_follows_library_source_across_workspaces(tmp_path, monkeypatch)
         db.conn.execute("UPDATE photos SET quality_score=1.0 WHERE id=2")
         db.conn.execute("""INSERT INTO photo_keywords(photo_id,keyword_id)
                            SELECT 2,id FROM keywords WHERE name='Northern Cardinal'""")
-        other = db.create_workspace("Just the sparrow")
-        db.photo_visibility.grant(other, [2])
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
     payload = dict(library_source=source, include_highlights=True, cover_choices=True)
     for action in ("publish-site", "export-site"):
         path = "/api/jobs/" + action

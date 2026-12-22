@@ -132,7 +132,6 @@ def sam_variant_rerun_warning(
 
     # Resolve the workspace before staging the photo scope, as the
     # eagerly scoped repository did.
-    db.require_workspace_id()
     repo = db.masks_features
     scope_sql, scope_params = stage_counts.staged_scope_clause(db, photo_ids)
     return repo.sam_variant_rerun_warning(
@@ -159,7 +158,6 @@ def get_photos_missing_masks(
     """
     # Resolve the workspace before reading the config, as the eagerly
     # scoped repository did.
-    db.require_workspace_id()
     repo = db.masks_features
     min_conf = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
     return repo.photos_missing_masks(folder_ids, min_conf)
@@ -210,7 +208,6 @@ def list_photos_for_eye_keypoint_stage(
     # Resolve the workspace before reading the config or staging the
     # photo scope (an empty scope returns early), as the eagerly scoped
     # repository did.
-    db.require_workspace_id()
     repo = db.masks_features
     min_conf = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
     if photo_ids is not None:

@@ -11,7 +11,7 @@ def view(**kw):
 @pytest.fixture
 def shared(app_and_db):
     app, db = app_and_db
-    owner = db.require_workspace_id()
+    owner = db.catalog_key
     folder = workspace_folders.add_folder(db, "/extras", name="Extras", link_to_workspace=False)
     photo, sibling = [
         photo_ingest.add_photo(
@@ -26,9 +26,9 @@ def shared(app_and_db):
         for name in ("remote.jpg", "hidden.jpg")
     ]
     with db.transaction():
-        for i in range(3):
-            ws = db.create_workspace(f"Other {i}")
-            db.photo_visibility.grant(ws, [1, photo])
+        db.photo_visibility.grant(owner, [1, photo])
+        db.conn.execute("INSERT INTO library_origins VALUES (?, 'First set', '{}')", (owner,))
+        db.conn.executemany("INSERT INTO library_origin_members VALUES (?,?)", [(owner,i) for i in (1,2,3)])
         db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (folder,))
     return app.test_client(), db, owner, photo, sibling
 
@@ -39,20 +39,20 @@ def post(client, **opts):
     return result.get_json()
 
 
-def test_library_and_workspace_are_distinct(shared):
+def test_library_and_imported_snapshot_are_distinct(shared):
     client, db, owner, photo, sibling = shared
     data = post(client, view=view())
     assert {p["id"] for p in data["photos"]} == {1, 2, 3, photo}
     assert (data["total"], data["available"], data["offline"]) == (4, 3, 1)
     assert post(client, view=view(), photo_id=photo)["status"] == "missing"
-    restricted = view(source={"kind": "workspace", "id": owner})
+    restricted = view(source={"kind": "imported", "id": owner})
     assert post(client, view=restricted)["total"] == 3
-    assert client.get(f"/api/photos/{photo}").status_code == 404
+    assert client.get(f"/api/photos/{photo}").status_code == 200
     assert client.post("/api/library/resolve", json=dict(view=restricted, photo_id=photo)).status_code == 400
     catalog = db.library.catalog()
     assert client.get(f"/api/library/media/{catalog}/{sibling}/thumbnail").status_code == 404
     assert client.get(f"/api/library/media/{catalog}/{sibling}/original").status_code == 404
-    assert db.require_workspace_id() == owner
+    assert db.catalog_key == owner
     narrowed = view(choices={"dates": {"op": "under", "id": "2026"}})
     assert post(client, view=narrowed, stacks=True)["photos"][0]["id"] == photo
     assert post(client, view=view(rules=[{"field": "metadata", "op": "contains", "value": "remote"}]))["total"] == 1
@@ -106,7 +106,7 @@ def test_bad_views_do_not_widen(app_and_db, raw):
 
 
 @pytest.mark.parametrize(
-    "tool", ["map", "dashboard", "keywords", "life-list", "highlights", "compare", "review", "cull"]
+    "tool", ["map", "dashboard", "keywords", "life-list", "highlights", "review", "cull"]
 )
 def test_each_tool_keeps_the_view(shared, tool):
     client, db, _, photo, _ = shared
@@ -127,7 +127,7 @@ def test_freeze_and_check_action_targets(shared):
 
     client, db, owner, _, _ = shared
     data = client.post("/api/library/preview", json={"view": view(), "action": "process"}).get_json()
-    assert data["count"] == 3 and data["offline"] == 1 and data["owner"] == owner
+    assert data["count"] == 3 and data["offline"] == 1 and "owner" not in data
     token = data["token"]
     photo_ingest.add_photo(db, folder_id=1, filename="later.jpg", extension=".jpg", file_size=9, file_mtime=1)
     db.commit()
@@ -139,24 +139,12 @@ def test_freeze_and_check_action_targets(shared):
         library_actions.verify(db, token, "process", worker=True)
 
 
-def test_working_set_never_grants_siblings(shared):
+def test_working_set_creation_is_retired(shared):
     client, db, owner, photo, sibling = shared
-    selected = [1, photo]
-    resp = client.post("/api/library/preview", json=dict(action="working-set", view=view(), selection=selected))
-    result = client.post(
-        "/api/library/working-set", json=dict(token=resp.get_json()["token"], name="Study", action="working-set")
-    )
-    ws = result.get_json()["workspace"]
-    assert db.require_workspace_id() == owner
-    matches = post(client, view=view(source=dict(kind="workspace", id=ws)))
-    assert sorted(p["id"] for p in matches["photos"]) == selected
-    assert sibling not in db.library.identities(db.library.relation(ws, []))
-    assert (
-        client.post(
-            "/api/library/preview", json=dict(action="working-set", view=view(), selection=[sibling])
-        ).status_code
-        == 400
-    )
+    resp = client.post("/api/library/preview", json=dict(action="working-set", view=view(), selection=[1, photo]))
+    assert resp.status_code == 400
+    assert client.post("/api/library/working-set", json={}).status_code == 404
+    assert not db.library.contains(sibling)
 
 
 def test_real_export_preflight_is_required_and_bound_to_settings(app_and_db, tmp_path):
@@ -198,7 +186,7 @@ def test_process_manifest_through_queue(app_and_db, monkeypatch):
         from db import Database
 
         with Database(path) as worker:
-            worker.set_active_workspace(owner)
+            worker.verify_catalog_key(owner)
             started.append((owner, sorted(worker.collections.get_photo_ids(params.collection_id))))
         return {"ok": True}
 
@@ -216,7 +204,7 @@ def test_process_manifest_through_queue(app_and_db, monkeypatch):
     assert job.status_code == 200, job.get_json()
     finished = wait_for_job_via_client(client, job.get_json()["job_id"])
     assert finished["status"] == "completed", finished["errors"]
-    assert started == [(db.require_workspace_id(), [1, 2, 3])], finished
+    assert started == [(db.catalog_key, [1, 2, 3])], finished
 
 
 @pytest.mark.parametrize("action,value", [("rating", 1), ("flag", "rejected")])
@@ -254,19 +242,15 @@ def test_equipment_import_and_trip_rows_are_reusable_predicates(shared):
 def test_whole_library_matches_filtered_query_with_ties_and_overlapping_grants(shared):
     client, db, _, photo, sibling = shared
     with db.transaction():
-        second = db.create_workspace("Overlapping folder")
-        db.conn.execute(
-            "INSERT INTO workspace_folders(workspace_id,folder_id) SELECT ?,folder_id FROM photos WHERE id=1",
-            (second,),
-        )
+        db.photo_visibility.grant(db.catalog_key, [1])
         db.conn.execute("UPDATE photos SET timestamp=CASE WHEN id=2 THEN NULL ELSE '2026-02-04T01:00:00' END")
         db.conn.executemany(
             "INSERT INTO photo_embeddings(photo_id,model,variant,embedding) VALUES (?,'sample',?,X'00')",
             [(1, ""), (1, "crop"), (photo, ""), (sibling, "")],
         )
-    all_photos = db.library.relation(None, [])
+    all_photos = db.library.relation([])
     rules = [{"field": "photo_ids", "value": [1, 2, 3, photo, sibling]}]
-    reference = db.library.relation(None, rules)
+    reference = db.library.relation(rules)
     counts = db.library.totals(all_photos, "sample")
     assert counts == db.library.totals(reference, "sample") == {"total": 4, "available": 3, "indexed": 2}
     pages = [post(client, view=view(), sort="date_desc", page=i, size=2)["photos"] for i in (1, 2, 3)]
@@ -278,14 +262,14 @@ def test_whole_library_matches_filtered_query_with_ties_and_overlapping_grants(s
 
 def test_library_query_uses_membership_indexes(shared):
     _, db, _, _, _ = shared
-    rel = db.library.relation(None, [])
+    rel = db.library.relation([])
     details = [r["detail"] for r in db.conn.execute("EXPLAIN QUERY PLAN " + rel.sql, rel.params)]
     assert not any("photo_workspace_visibility" in text for text in details)
     assert any("library_photos" in text for text in details)
     assert any("library_folders" in text for text in details)
 
 
-def test_upgrade_and_reopen_keeps_workspace_and_catalog(tmp_path):
+def test_upgrade_and_reopen_keeps_catalog_identity(tmp_path):
     import sqlite3
 
     import schema
@@ -293,7 +277,7 @@ def test_upgrade_and_reopen_keeps_workspace_and_catalog(tmp_path):
 
     path = str(tmp_path / "upgrade.db")
     with Database(path) as db:
-        owner = db.ensure_default_workspace()
+        owner = db.catalog_key
         db.commit()
     with sqlite3.connect(path) as conn:
         for trigger in ("invalidate_library_folder", "invalidate_library_target"):
@@ -306,7 +290,7 @@ def test_upgrade_and_reopen_keeps_workspace_and_catalog(tmp_path):
     with Database(path, initialize_schema=False) as upgraded:
         key = upgraded.library.catalog()
         assert len(key) == 32
-        assert upgraded.workspaces.get(owner)
+        assert upgraded.catalog_settings.get(owner)
         assert upgraded.library.list_saved() == []
     schema.ensure_schema(path)
     with Database(path, initialize_schema=False) as reopened:
@@ -339,13 +323,6 @@ def test_saved_manual_ids_and_snapshots_follow_photo_merges(app_and_db):
 def test_view_comparison_includes_differences_and_group_organization(shared):
     client, db, owner, remote, _ = shared
     selection = view(rules=[{"field": "photo_ids", "value": [1, remote]}])
-    data = post(client, view=selection, tool="compare", against=owner)
-    assert {(row["category"], row["id"]) for row in data["examples"]} == {
-        ("added", remote),
-        ("unchanged", 1),
-        ("excluded", 2),
-        ("excluded", 3),
-    }
     catalog = db.library.catalog()
     saved = client.post(
         "/api/library/views", json=dict(action="create", catalog=catalog, view=selection, name="Shared")
@@ -356,8 +333,6 @@ def test_view_comparison_includes_differences_and_group_organization(shared):
     )
     assert result.status_code == 200
     assert db.library.list_saved()[0]["group_name"] == "Trips"
-    with db.transaction():
-        db.workspaces.delete(db.workspaces.id_for_name("Other 1"))
     assert post(client, saved_id=saved["id"])["total"] == 2
 
 
@@ -367,7 +342,7 @@ def test_local_transition_and_changed_settings_block_actions(shared):
     token = client.post("/api/library/preview", json=data).get_json()["token"]
     with db.transaction():
         db.conn.execute(
-            "UPDATE workspaces SET config_overrides=? WHERE id=?", ('{"similarity_threshold":0.2}', owner)
+            "UPDATE catalog_settings SET config_overrides=? WHERE id=?", ('{"similarity_threshold":0.2}', owner)
         )
     response = client.post("/api/batch/rating", json=dict(library_manifest=token, rating=2))
     assert response.status_code == 409
@@ -411,13 +386,13 @@ def test_named_workspace_highlights_uses_only_scoped_contenders(shared):
         db.conn.execute("UPDATE keywords SET type='taxonomy',is_species=1")
     data = post(
         client,
-        view=view(source={"kind": "workspace", "id": owner}, rules=[{"field": "photo_ids", "value": [1]}]),
+        view=view(source={"kind": "imported", "id": owner}, rules=[{"field": "photo_ids", "value": [1]}]),
         tool="highlights",
     )
-    assert data["eligible"] == 1
-    assert [group["contenders"] for group in data["groups"]] == [[1]]
-    assert data["groups"][0]["label"] == "Cardinal"
-    assert db.workspaces.most_recently_opened_id() == owner
+    assert data["total"] == 1
+    assert len(data["groups"]) == 1
+    assert data["groups"][0]["id"] == 1
+    assert db.catalog_key == owner
 
 
 @pytest.mark.parametrize("stacked", [False, True])
@@ -563,14 +538,14 @@ def test_catalog_batch_does_not_need_a_covering_workspace(shared):
     client, db, owner, remote, sibling = shared
     ids = [2, remote]
     data = client.post("/api/library/preview", json=dict(action="rating", view=view(), selection=ids)).json
-    assert data["owners"] == []
+    assert "owners" not in data
     result = client.post("/api/batch/rating", json={"rating": 4, "library_manifest": data["token"]})
     assert result.status_code == 200, result.json
-    assert db.photo_visibility.visible_photo_ids([remote, sibling]) == []
+    assert db.photo_visibility.visible_photo_ids([remote, sibling]) == [remote]
     assert [db.photos.get(i)["rating"] for i in ids] == [4, 4]
     assert client.post("/api/undo").status_code == 200
     assert [db.photos.get(i)["rating"] for i in ids] == [0, 0]
-    assert db.workspaces.most_recently_opened_id() == owner
+    assert db.catalog_key == owner
 
 
 def test_multiple_folder_branches_are_live_and_respect_exclusions(shared):
@@ -588,7 +563,7 @@ def test_multiple_folder_branches_are_live_and_respect_exclusions(shared):
 def test_fixed_review_is_scoped_to_one_window(shared):
     client, db, owner, remote, sibling = shared
     preview = client.post("/api/library/preview", json=dict(action="collection", view=view(), selection=[2, remote]))
-    result = client.post("/api/library/working-set", json=dict(
+    result = client.post("/api/library/collections", json=dict(
         token=preview.json["token"], name="Review", action="collection"))
     assert result.status_code == 200, result.json
     headers = {"X-Vireo-Review": result.json["review"]}
@@ -596,9 +571,9 @@ def test_fixed_review_is_scoped_to_one_window(shared):
         assert client.get(f"/api/photos/{photo_id}", headers=headers).status_code == 200
     for photo_id in [1, sibling]:
         assert client.get(f"/api/photos/{photo_id}", headers=headers).status_code == 404
-    assert client.get(f"/api/photos/{remote}").status_code == 404
+    assert client.get(f"/api/photos/{remote}").status_code == 200
     assert client.get("/api/photos/1", headers={"X-Vireo-Review": "missing"}).status_code == 409
-    assert db.workspaces.most_recently_opened_id() == owner
+    assert db.catalog_key == owner
 
 
 def test_mixed_export_and_process_use_private_connections(shared, tmp_path, monkeypatch):
@@ -645,7 +620,7 @@ def test_mixed_export_and_process_use_private_connections(shared, tmp_path, monk
     finished = wait_for_job_via_client(client, job.json["job_id"])
     assert finished["status"] == "completed", finished["errors"]
     assert {p.name for p in (tmp_path / "out").glob("*.jpg")} == {"bird1.jpg", "remote.jpg"}
-    assert db.photo_visibility.visible_photo_ids([remote, sibling]) == []
+    assert db.photo_visibility.visible_photo_ids([remote, sibling]) == [remote]
 
 
 def test_review_export_projects_targets_into_worker(shared, tmp_path):
@@ -662,7 +637,7 @@ def test_review_export_projects_targets_into_worker(shared, tmp_path):
         db.conn.execute("UPDATE folders SET status='ok',path=? WHERE id=(SELECT folder_id FROM photos WHERE id=?)",
                         (str(extra), remote))
     preview = client.post("/api/library/preview", json=dict(action="collection", view=view(), selection=[1, remote]))
-    result = client.post("/api/library/working-set", json=dict(
+    result = client.post("/api/library/collections", json=dict(
         token=preview.json["token"], name="Review", action="collection"))
     assert result.status_code == 200, result.json
     headers = {"X-Vireo-Review": result.json["review"]}
@@ -673,4 +648,4 @@ def test_review_export_projects_targets_into_worker(shared, tmp_path):
     assert finished["status"] == "completed", finished["errors"]
     assert not finished["errors"]
     assert {p.name for p in (tmp_path / "out").glob("*.jpg")} == {"bird1.jpg", "remote.jpg"}
-    assert db.photo_visibility.visible_photo_ids([remote]) == []
+    assert db.photo_visibility.visible_photo_ids([remote]) == [remote]

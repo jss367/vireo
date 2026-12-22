@@ -300,16 +300,16 @@ def test_reveal_photo_outside_active_workspace_returns_404(app_and_db):
     hidden from the current workspace by guessing photo IDs.
     """
     app, db = app_and_db
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     other_fid = workspace_folders.add_folder(db, '/secret/ws-photos', name='secret')
     pid = photo_ingest.add_photo(
         db, folder_id=other_fid, filename='hidden.jpg', extension='.jpg',
         file_size=10, file_mtime=1.0, timestamp='2024-01-01T00:00:00',
     )
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     with app.test_client() as c:
         resp = c.post("/api/files/reveal", json={"photo_id": pid})
         assert resp.status_code == 404
@@ -318,12 +318,12 @@ def test_reveal_photo_outside_active_workspace_returns_404(app_and_db):
 def test_reveal_folder_outside_active_workspace_returns_404(app_and_db):
     """A folder not linked to the active workspace must 404."""
     app, db = app_and_db
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     other_fid = workspace_folders.add_folder(db, '/secret/ws-dir', name='secret')
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     with app.test_client() as c:
         resp = c.post("/api/files/reveal", json={"folder_id": other_fid})
         assert resp.status_code == 404
@@ -333,17 +333,17 @@ def test_reveal_folder_outside_active_workspace_returns_404(app_and_db):
 def test_reveal_duplicate_outside_workspace(app_and_db, rejected):
     """Both unresolved and rejected copies shown in Duplicates can be revealed."""
     app, db = app_and_db
-    default_ws = db.active_workspace_id
+    default_ws = db.catalog_key
     fid = workspace_folders.add_folder(db, '/photos/duplicates')
     photo_ingest.add_photo(db, folder_id=fid, filename='kept.jpg', extension='.jpg',
                  file_size=10, file_mtime=1.0, file_hash='REVEAL_DUPLICATE')
-    db.set_active_workspace(db.create_workspace("Other"))
+    db.verify_catalog_key(db.create_workspace("Other"))
     other_fid = workspace_folders.add_folder(db, '/other/duplicates')
     pid = photo_ingest.add_photo(db, folder_id=other_fid, filename='copy.jpg', extension='.jpg',
                        file_size=10, file_mtime=1.0, file_hash='REVEAL_DUPLICATE')
     db.photo_review.set_flag(pid, 'rejected' if rejected else 'none')
     db.commit()
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
 
     with app.test_client() as c, \
          patch("web.system.sys.platform", "darwin"), \
@@ -360,12 +360,12 @@ def test_reveal_duplicate_outside_workspace(app_and_db, rejected):
 def test_reveal_duplicate_scope_rejects_nonmember(app_and_db):
     """The duplicate scope cannot reveal arbitrary photos by guessing IDs."""
     app, db = app_and_db
-    default_ws = db.active_workspace_id
-    db.set_active_workspace(db.create_workspace("Other"))
+    default_ws = db.catalog_key
+    db.verify_catalog_key(db.create_workspace("Other"))
     fid = workspace_folders.add_folder(db, '/other/private')
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='hidden.jpg', extension='.jpg',
                        file_size=10, file_mtime=1.0, file_hash='UNIQUE_REVEAL')
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     with app.test_client() as c, patch("web.system.subprocess.run") as run:
         for photo_id in (pid, 999999):
             resp = c.post("/api/files/reveal", json={"photo_id": photo_id, "scope": "duplicates"})

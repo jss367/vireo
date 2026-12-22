@@ -99,7 +99,7 @@ def durable_fixture():
         CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT);
         CREATE TABLE photo_workspace_visibility(photo_id INTEGER, workspace_id INTEGER);
         CREATE TABLE invented_queue(photo_id INTEGER, flag TEXT);
-        INSERT INTO workspaces VALUES(1),(2);
+        INSERT INTO catalog_settings VALUES(1),(2);
         INSERT INTO photos VALUES(7,'none','p7.jpg');
         INSERT INTO photo_workspace_visibility VALUES(7,1),(7,2);""")
     tree = ast.parse((ROOT / "canonical_schema.py").read_text(encoding="utf-8"))
@@ -166,7 +166,7 @@ def test_durable_note_survives_pruning_but_never_revives_after_other_writers():
     ws[0] = 1
     assert note(db, 7, "flagged") is None
     conn.execute("DELETE FROM edit_history WHERE workspace_id=2")
-    conn.execute("DELETE FROM workspaces WHERE id=2")
+    conn.execute("DELETE FROM catalog_settings WHERE id=2")
     conn.commit()
     assert note(db, 7, "flagged") is None
     conn.execute("UPDATE photos SET flag='rejected' WHERE id=7")

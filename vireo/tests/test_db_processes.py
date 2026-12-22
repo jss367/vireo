@@ -50,7 +50,7 @@ def _clear_processes(db):
 
 def _set_overrides_raw(db, workspace_id, raw):
     db.conn.execute(
-        "UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+        "UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
         (raw, workspace_id),
     )
     db.conn.commit()
@@ -58,7 +58,7 @@ def _set_overrides_raw(db, workspace_id, raw):
 
 def _overrides_raw(db, workspace_id):
     return db.conn.execute(
-        "SELECT config_overrides FROM workspaces WHERE id = ?", (workspace_id,)
+        "SELECT config_overrides FROM catalog_settings WHERE id = ?", (workspace_id,)
     ).fetchone()[0]
 
 
@@ -364,7 +364,7 @@ def test_delete_rewrites_only_the_matching_pointer(db):
     conn = _other_conn(db)
     try:
         raw = conn.execute(
-            "SELECT config_overrides FROM workspaces WHERE id = ?", (ws,)
+            "SELECT config_overrides FROM catalog_settings WHERE id = ?", (ws,)
         ).fetchone()[0]
     finally:
         conn.close()
@@ -405,7 +405,7 @@ def test_delete_rewrites_every_referencing_workspace(db):
 def test_delete_skips_workspaces_it_cannot_or_need_not_rewrite(db, raw):
     pid = db.processes.create("Skip")
     db.commit()
-    ws = db.create_workspace("WS")
+    ws = db.catalog_key
     db.commit()
     _set_overrides_raw(db, ws, raw)
     assert saved_processes.delete_saved_process(db, pid) is True
@@ -416,7 +416,7 @@ def test_delete_skips_workspaces_it_cannot_or_need_not_rewrite(db, raw):
 def test_delete_skips_null_overrides(db):
     pid = db.processes.create("Nulls")
     db.commit()
-    ws = db.create_workspace("WS")
+    ws = db.catalog_key
     db.commit()
     assert _overrides_raw(db, ws) is None
     assert saved_processes.delete_saved_process(db, pid) is True
@@ -470,7 +470,7 @@ def test_static_helpers_live_on_the_repository(db):
 
 
 def test_saved_processes_do_not_require_an_active_workspace(db):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     pid = db.processes.create("Global")
     db.commit()
     assert db.processes.get(pid)["name"] == "Global"

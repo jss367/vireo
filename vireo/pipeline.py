@@ -188,7 +188,7 @@ def edge_rescue_runs(db, photo_ids, effective_cfg, *, rescue_sequences=None):
         with db.transaction(join=True):
             db.pipeline_features.stage_scope_photo_ids(sorted(scope))
         rows = partly_scoped_sequences(
-            db.pipeline_features.selected_folder_context(db.require_workspace_id()),
+            db.pipeline_features.selected_folder_context(db.catalog_key),
             scope, max_gap=max_gap,
         )
     else:
@@ -292,7 +292,7 @@ def load_photo_features(db, collection_id=None, config=None,
     """
     from subject_readiness import attach_flag_confirmations
 
-    ws_id = db.require_workspace_id()
+    ws_id = db.catalog_key
 
     # Resolve optional scopes to a single ID set.
     scoped_photo_ids = _resolve_feature_scope(db, collection_id, photo_ids)
@@ -1921,8 +1921,8 @@ def load_results(cache_dir, workspace_id, db=None, *, prune_missing=False, persi
         dict or None if no cache exists
     """
     if db is not None:
-        if db.require_workspace_id() != workspace_id:
-            raise ValueError("Saved review workspace does not match the active workspace")
+        if db.catalog_key != workspace_id:
+            raise ValueError("Saved review workspace does not match the library")
         from pipeline_locks import acquire_workspace_regroup
         from services.review_refresh import refresh_pending
         from services.saved_review import refresh_saved_suggestions
@@ -2282,7 +2282,7 @@ def _count_stage_targets(db):
     """
     import config as cfg
 
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     min_conf = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
     detected = db.pipeline_features.count_detected_photos(ws, min_conf)
 
@@ -2295,7 +2295,7 @@ def _count_usable_embeddings(db, expected_variant, detected_only=False):
     via :func:`_embedding_usable`. Without ``expected_variant`` we accept any
     non-null embedding (back-compat for callers that don't know the variant).
     """
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     detection_min_conf = None
     if detected_only:
         import config as cfg
@@ -2331,7 +2331,7 @@ def _count_eye_keypoint_attempts(db):
     """
     import config as cfg
 
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     min_conf = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
     return db.pipeline_features.count_eye_keypoint_attempts(
         ws, min_conf, EYE_KP_FINGERPRINT_VERSION, rescue=stage_counts.weak_rescue_enabled(db),

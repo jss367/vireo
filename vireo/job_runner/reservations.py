@@ -246,7 +246,7 @@ class WorkspaceReservations:
             parts.append("a queued pipeline" if queued == 1 else f"{queued} queued pipelines")
         if self._queue.admissions.get(workspace_id):
             parts.append("a pipeline being added to the queue")
-        return _join_blockers(parts) or "other work in this workspace"
+        return _join_blockers(parts) or "other work in this library"
 
     def check_admission_locked(self, workspace_id, blocking=True, exclusive=False,
                                paths=None, defer_transfer_check=False, mutation_label=None):

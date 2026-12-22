@@ -530,7 +530,7 @@ def test_caches_are_catalog_wide(db):
     db.caches.preview_insert(pid, 1920, 100)
     db.caches.offline_original_upsert(**_offline_args(pid))
     db.commit()
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
 
     assert db.caches.preview_get(pid, 1920)["bytes"] == 100
     assert db.caches.preview_total_bytes() == 100

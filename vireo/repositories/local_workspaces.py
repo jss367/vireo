@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 
-class LocalWorkspaceRepository:
+class LocalCopyRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
 

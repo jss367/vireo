@@ -236,7 +236,7 @@ def _bracket(db: Any, vireo_dir: str, photo_ids: list[int], folders: dict[int, s
     """The selected frames with their exposures, refusing a set that is not a bracket."""
     photos = db.photos.get_by_ids(photo_ids)
     if set(photos) != set(photo_ids) or set(db.photo_visibility.visible_photo_ids(photo_ids)) != set(photo_ids):
-        raise ValueError("Every selected photo must be available in the current workspace")
+        raise ValueError("Every selected photo must be available in the library")
     camera = db.photo_metadata.camera_data_by_ids(photo_ids)
     rows = [{**photos[pid], **camera[pid]} for pid in photo_ids]
     for photo in rows:

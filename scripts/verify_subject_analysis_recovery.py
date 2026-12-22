@@ -114,7 +114,7 @@ def prepare(args: argparse.Namespace) -> None:
     target.execute("PRAGMA foreign_keys=OFF")
     folder_ids = {row["folder_id"] for row in rows}
     folder_marks = ",".join("?" for _ in folder_ids)
-    copy_rows(source, target, "workspaces", "id=?", (args.workspace,))
+    copy_rows(source, target, "catalog_settings", "id=?", (args.workspace,))
     copy_rows(source, target, "folders", f"id IN ({folder_marks})", tuple(folder_ids))
     copy_rows(source, target, "workspace_folders", f"workspace_id=? AND folder_id IN ({folder_marks})", (args.workspace, *folder_ids))
     copy_rows(source, target, "photos", f"id IN ({marks})", parameters)
@@ -242,7 +242,7 @@ def seed(args: argparse.Namespace) -> None:
         raise ValueError("Saved review is missing exact encounter members")
     cfg.CONFIG_PATH = str(root / "config.json")
     db = Database(str(root / "catalog.db"))
-    db.set_active_workspace(manifest["workspace_id"])
+    db.verify_catalog_key(manifest["workspace_id"])
     save_results_raw({"encounters": [encounter], "photos": [photos[pid] for pid in ids], "summary": {}}, str(root), manifest["workspace_id"])
     refreshed = load_results(str(root), manifest["workspace_id"], db=db)
     (root / "baseline-saved-review.json").write_text(json.dumps(refreshed, indent=2) + "\n")

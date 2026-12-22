@@ -90,7 +90,7 @@ def test_offline_restore_waits_for_restart_and_keeps_previous_catalog(catalog):
     for path, count in [(previous, 1), (db_path, 0)]:
         conn = sqlite3.connect(path)
         try:
-            assert conn.execute("SELECT COUNT(*) FROM workspaces WHERE name='Created after backup'").fetchone()[0] == count
+            assert conn.execute("SELECT COUNT(*) FROM catalog_settings WHERE name='Created after backup'").fetchone()[0] == count
         finally:
             conn.close()
 

@@ -25,7 +25,6 @@ from services import (
     subject_masks,
     workspace_config,
     workspace_folders,
-    workspace_lifecycle,
 )
 from services.edit_history import redo_last_undo, undo_last_edit
 
@@ -662,7 +661,7 @@ def test_keyword_hierarchy(tmp_path):
 
     # Keywords need photos in the workspace to appear in the tree
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                        file_size=100, file_mtime=1.0)
     keyword_tagging.tag_photo(db, pid, birds)
@@ -701,9 +700,9 @@ def test_pending_changes_queue(tmp_path):
     """queue_change adds entries, pending_changes.list_all reads them, clear_pending removes them."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
 
@@ -733,9 +732,9 @@ def test_staged_sync_scope_by_photos_finds_reparented_changes(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     staging = workspace_folders.add_folder(db, '/staging/trip', name='trip')
     destination = workspace_folders.add_folder(db, '/nas/trip', name='trip')
     pid = photo_ingest.add_photo(
@@ -775,10 +774,10 @@ def test_staged_sync_scope_by_photos_separates_sibling_workspaces(tmp_path):
     """Same shape as staged_scope: here/elsewhere/overlap counts match."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws1 = db.ensure_default_workspace()
+    ws1 = db.catalog_key
     ws2 = db.create_workspace('sibling')
     db.commit()
-    db.set_active_workspace(ws1)
+    db.verify_catalog_key(ws1)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     shared = photo_ingest.add_photo(
         db, folder_id=fid, filename='a.jpg', extension='.jpg',
@@ -808,7 +807,7 @@ def test_staged_sync_scope_by_photos_separates_sibling_workspaces(tmp_path):
 def test_staged_sync_scope_by_photos_empty_input_is_a_no_op(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     assert db.pending_changes.staged_scope_by_photos([]) == ([], 0, 0, 0)
 
 
@@ -825,9 +824,9 @@ def test_clear_pending_by_expected_token_survives_rowid_reuse(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename='a.jpg', extension='.jpg',
@@ -881,9 +880,9 @@ def test_clear_pending_legacy_null_token_still_clears_by_id(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename='a.jpg', extension='.jpg',
@@ -915,9 +914,9 @@ def test_clear_pending_chunks_large_change_sets(tmp_path):
     """Clearing a large sync batch stays below SQLite's bind limit."""
     from db import _SQLITE_PARAM_CHUNK_SIZE, Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename='a.jpg', extension='.jpg',
@@ -1075,9 +1074,9 @@ def test_collection_crud(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     rules = [{"field": "rating", "op": ">=", "value": 4}]
     cid = db.collections.add('Best Photos', json.dumps(rules))
     db.commit()
@@ -1094,9 +1093,9 @@ def test_collection_photos_rating_rule(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='good.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
     p2 = photo_ingest.add_photo(db, folder_id=fid, filename='bad.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
@@ -1120,9 +1119,9 @@ def test_collection_photos_date_sort_puts_missing_timestamps_last(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     photo_ingest.add_photo(db, folder_id=fid, filename='undated.jpg', extension='.jpg', file_size=100,
                  file_mtime=1.0, timestamp=None)
@@ -1152,9 +1151,9 @@ def test_collection_photo_ids_honors_sort(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p_a = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                        file_size=100, file_mtime=1.0,
@@ -1202,9 +1201,9 @@ def test_collection_photo_ids_stacked_puts_cover_before_hidden_members(tmp_path)
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     # Burst pair where the earlier-named member is the low-quality frame and
     # a later-named member is the quality-ranked cover. Under sort=name the
@@ -1279,9 +1278,9 @@ def test_query_photo_ids_stacked_puts_cover_before_hidden_members(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     burst_soft = photo_ingest.add_photo(
         db, folder_id=fid, filename='burst-a.jpg', extension='.jpg',
@@ -1390,7 +1389,7 @@ def test_query_photo_position_agrees_with_the_paged_order(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     ids = _seed_position_photos(db, fid)
 
@@ -1411,7 +1410,7 @@ def test_query_photo_position_is_scoped_like_the_grid(tmp_path):
     the filter or folder scope has no position, rather than borrowing one."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     other = workspace_folders.add_folder(db, '/elsewhere', name='elsewhere')
     ids = _seed_position_photos(db, fid)
@@ -1439,7 +1438,7 @@ def test_query_browse_stack_position_agrees_with_the_stacked_grid(tmp_path):
     have been if stacking were off and land on the wrong screen."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     ids = _seed_position_photos(db, fid)
     hidden, cover = ids[3], ids[4]
@@ -1476,7 +1475,7 @@ def test_query_browse_stack_position_agrees_with_the_stacked_grid(tmp_path):
 def test_query_browse_stack_position_is_none_for_non_matching_photo(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     ids = _seed_position_photos(db, fid)
     rules = [{"field": "rating", "op": ">=", "value": 4}]
@@ -1496,9 +1495,9 @@ def test_query_photo_ids_stacked_folder_scoped(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid_a = workspace_folders.add_folder(db, '/photos/a', name='a')
     fid_b = workspace_folders.add_folder(db, '/photos/b', name='b')
     in_a = photo_ingest.add_photo(
@@ -1522,9 +1521,9 @@ def test_collection_photos_keyword_rule(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='hawk.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
     p2 = photo_ingest.add_photo(db, folder_id=fid, filename='sparrow.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
@@ -1550,9 +1549,9 @@ def test_count_photos_for_rules_unsaved(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='good.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -1585,9 +1584,9 @@ def test_smart_collection_can_select_photos_with_jpeg_companions(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     paired = photo_ingest.add_photo(
         db, folder_id=fid, filename="paired.nef", extension=".nef",
@@ -1615,9 +1614,9 @@ def test_count_photos_for_rules_rejects_malformed_input(tmp_path):
     import pytest
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     with pytest.raises(ValueError):
         db.collections.count_photos_for_rules("not a list")
@@ -1663,9 +1662,9 @@ def test_collection_untagged_rule(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='tagged.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
     p2 = photo_ingest.add_photo(db, folder_id=fid, filename='untagged.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
@@ -1689,9 +1688,9 @@ def test_collection_recent_days_rule(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
 
     recent_ts = (datetime.now() - timedelta(days=5)).isoformat()
@@ -1719,9 +1718,9 @@ def test_collection_timestamp_between_subsec(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
 
     photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
@@ -1757,9 +1756,9 @@ def test_collection_timestamp_rules_match_ui_shape(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
 
     # Five photos spanning more than 30 days, including ones on the bare
@@ -1815,9 +1814,9 @@ def test_collection_has_species_rule(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='classified.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
     p2 = photo_ingest.add_photo(db, folder_id=fid, filename='location_only.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
@@ -1850,9 +1849,9 @@ def test_has_subject_rule_matches_photos_without_subject_keywords(tmp_path, monk
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -1879,9 +1878,9 @@ def test_collection_wildlife_excluded_rule(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='wild.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -1908,9 +1907,9 @@ def test_default_needs_identification_excludes_not_wildlife(tmp_path, monkeypatc
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     needs_id = photo_ingest.add_photo(db, folder_id=fid, filename='needs.jpg',
                             extension='.jpg', file_size=100, file_mtime=1.0)
@@ -1947,9 +1946,9 @@ def test_has_subject_rule_value_one_matches_identified_photos(tmp_path, monkeypa
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -1979,10 +1978,10 @@ def test_has_subject_rule_empty_subject_types_value_one_matches_no_photos(tmp_pa
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.update(ws_id, config_overrides={"subject_types": []})
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.update(ws_id, config_overrides={"subject_types": []})
     db.commit()
 
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
@@ -2017,10 +2016,10 @@ def test_has_subject_rule_counts_legacy_is_species_when_taxonomy_in_subject_type
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.update(ws_id, config_overrides={"subject_types": ["taxonomy"]})
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.update(ws_id, config_overrides={"subject_types": ["taxonomy"]})
     db.commit()
 
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
@@ -2075,10 +2074,10 @@ def test_has_subject_rule_ignores_legacy_is_species_when_taxonomy_excluded(tmp_p
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.update(ws_id, config_overrides={"subject_types": ["genre"]})
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.update(ws_id, config_overrides={"subject_types": ["genre"]})
     db.commit()
 
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
@@ -2120,10 +2119,10 @@ def test_has_subject_rule_rejects_invalid_op_when_subject_types_empty(tmp_path, 
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.update(ws_id, config_overrides={"subject_types": []})
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.update(ws_id, config_overrides={"subject_types": []})
     db.commit()
 
     with pytest.raises(ValueError):
@@ -2146,10 +2145,10 @@ def test_has_subject_rule_empty_subject_types_value_zero_matches_all(tmp_path, m
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.update(ws_id, config_overrides={"subject_types": []})
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.update(ws_id, config_overrides={"subject_types": []})
     db.commit()
 
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
@@ -3854,9 +3853,9 @@ def test_default_collections_created(tmp_path):
     """create_default_collections creates default collections."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     db.collections.create_defaults()
     db.commit()
 
@@ -3874,9 +3873,9 @@ def test_default_collections_idempotent(tmp_path):
     """create_default_collections doesn't duplicate if called twice."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     db.collections.create_defaults()
     db.commit()
     db.collections.create_defaults()
@@ -3892,9 +3891,9 @@ def test_default_collections_adds_missing(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     # Create just one collection manually
     db.collections.add('Flagged', json.dumps([{"field": "flag", "op": "equals", "value": "flagged"}]))
     db.commit()
@@ -3917,7 +3916,7 @@ def test_default_collections_for_all_workspaces_adds_missing_defaults(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws1 = db.ensure_default_workspace()
+    ws1 = db.catalog_key
     ws2 = db.create_workspace("ws-b")
     db.commit()
 
@@ -3934,8 +3933,8 @@ def test_default_collections_for_all_workspaces_adds_missing_defaults(tmp_path):
     )
     db.conn.commit()
 
-    db.set_active_workspace(ws1)
-    workspace_config.create_default_collections_for_all_workspaces(db)
+    db.verify_catalog_key(ws1)
+    workspace_config.create_default_collections_for_catalog(db)
 
     for ws in (ws1, ws2):
         rows = db.conn.execute(
@@ -3953,9 +3952,9 @@ def test_default_collection_uses_has_subject_for_new_workspaces(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     db.collections.create_defaults()
     db.commit()
 
@@ -3974,9 +3973,9 @@ def test_default_gps_without_location_keyword_collection_matches_expected_photos
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     needs_location = photo_ingest.add_photo(
         db, folder_id=fid, filename='gps-no-location.jpg',
@@ -4014,9 +4013,9 @@ def test_has_location_keyword_rule_and_no_location_information_definition(tmp_pa
     from db import NO_LOCATION_INFORMATION_RULES, Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     no_location = photo_ingest.add_photo(
         db, folder_id=fid, filename='no-location.jpg',
@@ -4079,9 +4078,9 @@ def test_all_photos_collection_returns_all_photos(tmp_path):
     """The default 'All Photos' collection matches every photo in the workspace."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
     photo_ingest.add_photo(db, folder_id=fid, filename='b.jpg', extension='.jpg', file_size=100, file_mtime=2.0)
@@ -4105,9 +4104,9 @@ def _make_workspace_with_photos(tmp_path, photo_overrides=None):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     workspace_folders.add_workspace_folder(db, ws_id, fid)
     overrides = photo_overrides or [{}]
@@ -4202,9 +4201,9 @@ def test_dashboard_scope_combines_folder_collection_and_dates(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     park = workspace_folders.add_folder(db, "/photos/park", name="park")
     yard = workspace_folders.add_folder(db, "/photos/yard", name="yard")
     workspace_folders.add_workspace_folder(db, ws_id, park)
@@ -4261,9 +4260,9 @@ def test_dashboard_collection_scope_preserves_offline_photos(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     ok_folder = workspace_folders.add_folder(db, "/photos/ok", name="ok")
     gone_folder = workspace_folders.add_folder(db, "/photos/gone", name="gone")
     workspace_folders.add_workspace_folder(db, ws_id, ok_folder)
@@ -4354,9 +4353,9 @@ def test_get_coverage_stats_empty_workspace(tmp_path):
     """Totals are zero when the workspace has no photos at all."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     stats = dashboard_stats.get_coverage_stats(db)
     assert stats['total'] == 0
     for key in ('thumbnail', 'phash', 'quality', 'detected', 'classified',
@@ -4413,24 +4412,24 @@ def test_coverage_stats_scoped_to_active_workspace(tmp_path):
     """Photos and detections in other workspaces must not leak in."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws1 = db.ensure_default_workspace()
+    ws1 = db.catalog_key
     ws2 = db.create_workspace('Other')
     db.commit()
-    db.set_active_workspace(ws1)
+    db.verify_catalog_key(ws1)
     fid1 = workspace_folders.add_folder(db, '/ws1', name='ws1')
     workspace_folders.add_workspace_folder(db, ws1, fid1)
     photo_ingest.add_photo(db, folder_id=fid1, filename='a.jpg', extension='.jpg',
                  file_size=1, file_mtime=1.0)
-    db.set_active_workspace(ws2)
+    db.verify_catalog_key(ws2)
     fid2 = workspace_folders.add_folder(db, '/ws2', name='ws2')
     workspace_folders.add_workspace_folder(db, ws2, fid2)
     photo_ingest.add_photo(db, folder_id=fid2, filename='b.jpg', extension='.jpg',
                  file_size=1, file_mtime=1.0)
     photo_ingest.add_photo(db, folder_id=fid2, filename='c.jpg', extension='.jpg',
                  file_size=1, file_mtime=1.0)
-    db.set_active_workspace(ws1)
+    db.verify_catalog_key(ws1)
     assert dashboard_stats.get_coverage_stats(db)['total'] == 1
-    db.set_active_workspace(ws2)
+    db.verify_catalog_key(ws2)
     assert dashboard_stats.get_coverage_stats(db)['total'] == 2
 
 
@@ -4438,9 +4437,9 @@ def test_get_folder_coverage_stats_per_folder_totals(tmp_path):
     """Returned rows are one per workspace folder with correct per-folder totals."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid_a = workspace_folders.add_folder(db, '/A', name='A')
     fid_b = workspace_folders.add_folder(db, '/B', name='B')
     workspace_folders.add_workspace_folder(db, ws_id, fid_a)
@@ -4470,9 +4469,9 @@ def test_folder_coverage_keeps_zero_match_folders_with_scopes(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     folder_a = workspace_folders.add_folder(db, "/A", name="A")
     folder_b = workspace_folders.add_folder(db, "/B", name="B")
     workspace_folders.add_workspace_folder(db, ws_id, folder_a)
@@ -5027,13 +5026,13 @@ def test_move_folders_moves_prediction_review(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_src = db.create_workspace("src")
+    ws_src = db.catalog_key
     ws_tgt = db.create_workspace("tgt")
     db.commit()
     fid = workspace_folders.add_folder(db, "/p", name="p")
     workspace_folders.add_workspace_folder(db, ws_src, fid)
 
-    db._active_workspace_id = ws_src
+    db.verify_catalog_key(ws_src)
     pid = photo_ingest.add_photo(db, fid, "a.jpg", extension=".jpg",
                        file_size=100, file_mtime=1.0)
     det_id = db.detections.save(pid, [
@@ -5194,7 +5193,7 @@ def test_accept_prediction_sibling_rejection_scoped_to_fingerprint(tmp_path):
     Each label set should have independent review state.
     """
     db, pids = _make_workspace_with_photos(tmp_path, [{}])
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     det_id = db.detections.save(pids[0], [
         {"box": {"x": 0, "y": 0, "w": 1, "h": 1}, "confidence": 0.9, "category": "animal"}
     ], detector_model="MDV6")[0]
@@ -5228,7 +5227,7 @@ def test_get_group_predictions_alternatives_scoped_to_fingerprint(tmp_path):
     alternatives in the group-review UI.
     """
     db, pids = _make_workspace_with_photos(tmp_path, [{}])
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     det_id = db.detections.save(pids[0], [
         {"box": {"x": 0, "y": 0, "w": 1, "h": 1}, "confidence": 0.9, "category": "animal"}
     ], detector_model="MDV6")[0]
@@ -5312,7 +5311,7 @@ def test_get_photos_missing_masks_folder_ids_scoped_to_workspace(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.create_workspace("A")
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("B")
     db.commit()
     fa = workspace_folders.add_folder(db, "/a", name="a")
@@ -5320,10 +5319,10 @@ def test_get_photos_missing_masks_folder_ids_scoped_to_workspace(tmp_path):
     workspace_folders.add_workspace_folder(db, ws_a, fa)
     workspace_folders.add_workspace_folder(db, ws_b, fb)
 
-    db._active_workspace_id = ws_a
+    db.verify_catalog_key(ws_a)
     pa = photo_ingest.add_photo(db, fa, "x.jpg", extension=".jpg",
                       file_size=100, file_mtime=1.0)
-    db._active_workspace_id = ws_b
+    db.verify_catalog_key(ws_b)
     pb = photo_ingest.add_photo(db, fb, "y.jpg", extension=".jpg",
                       file_size=100, file_mtime=2.0)
 
@@ -5338,7 +5337,7 @@ def test_get_photos_missing_masks_folder_ids_scoped_to_workspace(tmp_path):
 
     # Active ws = A. Even if caller passes B's folder id by mistake,
     # results must not include B's photo.
-    db._active_workspace_id = ws_a
+    db.verify_catalog_key(ws_a)
     hits = subject_masks.get_photos_missing_masks(db, folder_ids=[fa, fb])
     hit_ids = {h["id"] for h in hits}
     assert pa in hit_ids
@@ -5500,9 +5499,9 @@ def _make_calendar_db(tmp_path):
     """Create a db with workspace, folders, and photos suitable for calendar tests."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos/2024', name='2024')
     fid2 = workspace_folders.add_folder(db, '/photos/2024/January', name='January', parent_id=fid)
 
@@ -5587,7 +5586,7 @@ def test_get_geolocated_photos_workspace_scoped(tmp_path):
     # Create a second workspace without this folder
     ws2 = db.create_workspace('Other')
     db.commit()
-    db.set_active_workspace(ws2)
+    db.verify_catalog_key(ws2)
     results = db.locations.get_geolocated_photos()
     assert len(results) == 0
 
@@ -5654,7 +5653,7 @@ def test_get_geolocated_photos_with_species(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='hawk.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
     db.conn.execute("UPDATE photos SET latitude=37.0, longitude=-122.0 WHERE id=?", (p1,))
@@ -5692,7 +5691,7 @@ def test_get_geolocated_photos_species_filter(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='hawk.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
     p2 = photo_ingest.add_photo(db, folder_id=fid, filename='heron.jpg', extension='.jpg',
@@ -5728,7 +5727,7 @@ def test_get_geolocated_photos_species_filter_multi_species(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='both.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
     db.conn.execute("UPDATE photos SET latitude=37.0, longitude=-122.0 WHERE id=?", (p1,))
@@ -5762,7 +5761,7 @@ def test_get_geolocated_photos_falls_back_to_keyword_coords(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='no_gps.jpg', extension='.jpg',
                        file_size=100, file_mtime=1.0)
     # No EXIF GPS — leave latitude/longitude as NULL.
@@ -5794,7 +5793,7 @@ def test_get_geolocated_photos_prefers_exif_over_keyword(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='both.jpg', extension='.jpg',
                        file_size=100, file_mtime=1.0)
     db.conn.execute("UPDATE photos SET latitude=?, longitude=? WHERE id=?",
@@ -5826,7 +5825,7 @@ def test_get_geolocated_photos_excludes_photos_with_neither(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     # Photo 1: no GPS, no keyword link at all.
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='lonely.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -5857,7 +5856,7 @@ def test_get_geolocated_photos_with_partial_exif_uses_keyword_pair(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='partial.jpg', extension='.jpg',
                        file_size=100, file_mtime=1.0)
     # Partial EXIF: latitude present, longitude missing (sometimes seen on
@@ -6004,7 +6003,7 @@ def test_get_effective_photo_location_enforces_active_workspace(tmp_path):
 
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
 
     with pytest.raises(ValueError, match="active workspace"):
         photo_locations.get_effective_photo_location(db, pid)
@@ -6015,7 +6014,7 @@ def test_get_accepted_species(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='hawk.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
     p2 = photo_ingest.add_photo(db, folder_id=fid, filename='heron.jpg', extension='.jpg',
@@ -6047,7 +6046,7 @@ def test_get_accepted_species_excludes_non_geolocated(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='hawk.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
     # p1 has no GPS coordinates
@@ -6059,7 +6058,7 @@ def test_get_accepted_species_excludes_non_geolocated(tmp_path):
     preds = db.predictions.get_rows(photo_ids=[p1])
     # Review status now lives in the workspace-scoped prediction_review
     # table; absent rows are 'pending'.
-    review_decisions.set_review_status(db, preds[0]['id'], db._active_workspace_id, 'accepted')
+    review_decisions.set_review_status(db, preds[0]['id'], db.catalog_key, 'accepted')
 
     species = db.photo_species.get_accepted_species()
     assert species == []
@@ -6070,7 +6069,7 @@ def test_get_accepted_species_excludes_non_accepted(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='hawk.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
     db.conn.execute("UPDATE photos SET latitude=37.0, longitude=-122.0 WHERE id=?", (p1,))
@@ -6090,7 +6089,7 @@ def test_get_accepted_species_multiple_species_per_photo(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='hawk.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
     db.conn.execute("UPDATE photos SET latitude=37.0, longitude=-122.0 WHERE id=?", (p1,))
@@ -6119,7 +6118,7 @@ def test_get_accepted_species_includes_keyword_coord_photos(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='hawk.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
     # No EXIF GPS — only a location keyword with coords.
@@ -6153,7 +6152,7 @@ def test_get_accepted_species_ignores_coordless_location_keywords(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='hawk.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
     # Free-text location keyword: no coords.
@@ -6203,7 +6202,7 @@ def test_count_photos_without_gps_excludes_keyword_coord_photos(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
 
     # Photo 1: full EXIF GPS — definitely plottable.
     photo_ingest.add_photo(db, folder_id=fid, filename='exif.jpg', extension='.jpg',
@@ -6365,7 +6364,7 @@ def test_keyword_tree_includes_type(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                        file_size=100, file_mtime=1.0)
     kid = db.keywords.add('Cardinal', is_species=True)
@@ -6433,13 +6432,13 @@ def test_get_photos_with_embedding_excludes_other_workspaces(tmp_path):
     import numpy as np
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("Other")
     db.commit()
     # add_folder auto-links to the active workspace, so switch before each.
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     fid_a = workspace_folders.add_folder(db, '/a', name='a')
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     fid_b = workspace_folders.add_folder(db, '/b', name='b')
     pid_a = photo_ingest.add_photo(db, folder_id=fid_a, filename='a.jpg', extension='.jpg',
                          file_size=1, file_mtime=1.0)
@@ -6449,11 +6448,11 @@ def test_get_photos_with_embedding_excludes_other_workspaces(tmp_path):
     detection_store.upsert_photo_embedding(db, pid_a, "BioCLIP", emb)
     detection_store.upsert_photo_embedding(db, pid_b, "BioCLIP", emb)
 
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     results_a = db.masks_features.photos_with_embedding("BioCLIP")
     assert [r[0] for r in results_a] == [pid_a]
 
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     results_b = db.masks_features.photos_with_embedding("BioCLIP")
     assert [r[0] for r in results_b] == [pid_b]
 
@@ -6763,7 +6762,7 @@ def test_list_photos_for_eye_keypoint_stage_prefers_routable_prediction(tmp_path
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
 
@@ -6826,7 +6825,7 @@ def test_list_photos_for_eye_keypoint_stage_keeps_confidence_order_when_routable
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
 
@@ -6886,7 +6885,7 @@ def test_list_photos_for_eye_keypoint_stage_filters_to_active_fingerprint(tmp_pa
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
     pid = photo_ingest.add_photo(db, fid, "a.jpg", ".jpg", 1000, 1.0, width=800, height=600)
@@ -6938,7 +6937,7 @@ def test_list_photos_for_eye_keypoint_stage_scopes_to_photo_ids(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
 
@@ -7088,8 +7087,8 @@ def test_database_supports_in_memory_sqlite():
 
     db = Database(":memory:")
     row = db.conn.execute(
-        "SELECT name FROM workspaces WHERE id = ?",
-        (db._active_workspace_id,),
+        "SELECT name FROM catalog_settings WHERE id = ?",
+        (db.catalog_key,),
     ).fetchone()
 
     assert row is not None
@@ -7162,9 +7161,9 @@ def test_save_detections_replaces_existing(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0)
 
@@ -7191,20 +7190,20 @@ def test_save_detections_is_global(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws_a = db.create_workspace("A")
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("B")
     db.commit()
     workspace_folders.add_workspace_folder(db, ws_a, folder_id)
     workspace_folders.add_workspace_folder(db, ws_b, folder_id)
     photo_id = photo_ingest.add_photo(db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0)
 
-    db._active_workspace_id = ws_a
+    db.verify_catalog_key(ws_a)
     db.detections.save(photo_id,
         [{"box": {"x": 0, "y": 0, "w": 1, "h": 1}, "confidence": 0.9, "category": "animal"}],
         detector_model="megadetector-v6")
     db.commit()
 
-    db._active_workspace_id = ws_b
+    db.verify_catalog_key(ws_b)
     rows = db.conn.execute(
         "SELECT id FROM detections WHERE photo_id = ?", (photo_id,),
     ).fetchall()
@@ -7223,9 +7222,9 @@ def test_get_detections_threshold_filter(tmp_path, monkeypatch):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -7260,7 +7259,7 @@ def test_get_detections_cross_workspace_read(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws_a = db.create_workspace("A")
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("B")
     db.commit()
     workspace_folders.add_workspace_folder(db, ws_a, folder_id)
@@ -7269,7 +7268,7 @@ def test_get_detections_cross_workspace_read(tmp_path):
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
     )
 
-    db._active_workspace_id = ws_a
+    db.verify_catalog_key(ws_a)
     db.detections.save(
         photo_id,
         [{"box": {"x": 0, "y": 0, "w": 1, "h": 1}, "confidence": 0.9, "category": "animal"}],
@@ -7277,7 +7276,7 @@ def test_get_detections_cross_workspace_read(tmp_path):
     )
     db.commit()
 
-    db._active_workspace_id = ws_b
+    db.verify_catalog_key(ws_b)
     rows = detection_store.get_detections(db, photo_id, min_conf=0)
     assert len(rows) == 1
     assert rows[0]["detector_confidence"] == 0.9
@@ -7292,7 +7291,7 @@ def test_get_detections_for_photos_threshold_filter(tmp_path, monkeypatch):
 
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, "/tmp/p")
-    ws_a = db.create_workspace("A")
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("B")
     db.commit()
     workspace_folders.add_workspace_folder(db, ws_a, fid)
@@ -7300,7 +7299,7 @@ def test_get_detections_for_photos_threshold_filter(tmp_path, monkeypatch):
     p1 = photo_ingest.add_photo(db, fid, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0)
     p2 = photo_ingest.add_photo(db, fid, "b.jpg", extension=".jpg", file_size=100, file_mtime=2.0)
 
-    db._active_workspace_id = ws_a
+    db.verify_catalog_key(ws_a)
     db.detections.save(p1, [
         {"box": {"x": 0, "y": 0, "w": 1, "h": 1}, "confidence": 0.05, "category": "animal"},
         {"box": {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5}, "confidence": 0.6, "category": "animal"},
@@ -7328,7 +7327,7 @@ def test_get_detections_for_photos_threshold_filter(tmp_path, monkeypatch):
     assert len(result[p1]) == 1
 
     # Cross-workspace: read from B, see A's writes.
-    db._active_workspace_id = ws_b
+    db.verify_catalog_key(ws_b)
     result = detection_store.get_detections_for_photos(db, [p1, p2], min_conf=0)
     assert len(result[p1]) == 2
     assert len(result[p2]) == 1
@@ -7401,7 +7400,7 @@ def test_get_detections_for_photos_is_global(tmp_path):
 
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
 
     # Global cache: workspace "Other" sees detections written under the default workspace.
     result = detection_store.get_detections_for_photos(db, [pid], min_conf=0)
@@ -7414,9 +7413,9 @@ def test_get_predictions_for_detection_filters(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -7640,9 +7639,9 @@ def test_replace_prediction_migrates_curation_from_canonical_root_of_alias(tmp_p
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     taxa = _seed_taxa(
         db,
         [
@@ -8835,9 +8834,9 @@ def test_write_detection_batch_is_atomic_under_commit_failure(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -8907,9 +8906,9 @@ def test_write_detection_batch_writes_both_tables_atomically(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -8947,9 +8946,9 @@ def test_write_detection_batch_records_empty_scene(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -8976,9 +8975,9 @@ def test_write_detection_batch_ids_are_stable_for_same_content(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_a = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -9022,9 +9021,9 @@ def test_write_detection_batch_retires_stale_rows(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -9085,9 +9084,9 @@ def test_runtime_change_retires_unreviewed_detector_output(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -9135,12 +9134,12 @@ def test_runtime_change_preserves_output_reviewed_in_any_workspace(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws_a = db.create_workspace("A")
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("B")
     db.commit()
     for ws in (ws_a, ws_b):
         workspace_folders.add_workspace_folder(db, ws, folder_id)
-    db._active_workspace_id = ws_a
+    db.verify_catalog_key(ws_a)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
         file_size=100, file_mtime=1.0,
@@ -9154,7 +9153,7 @@ def test_runtime_change_preserves_output_reviewed_in_any_workspace(tmp_path):
         runtime_fingerprint="runtime-a", input_fingerprint="input-a",
     )[0]
 
-    db._active_workspace_id = ws_b
+    db.verify_catalog_key(ws_b)
     db.predictions.add(
         old_id, "Robin", 0.95, "bioclip", status="accepted",
         individual="reviewed by user",
@@ -9212,9 +9211,9 @@ def test_write_detection_batch_second_writer_does_not_cascade_predictions(tmp_pa
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -9266,9 +9265,9 @@ def test_write_detection_batch_conflict_refreshes_box_fields(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -9313,9 +9312,9 @@ def test_write_detection_batch_deduplicates_same_batch_ids(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -9364,9 +9363,9 @@ def test_pairing_recomputes_detection_ids_so_photo_id_reuse_is_safe(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, fid)
     jpeg_id = photo_ingest.add_photo(db, folder_id=fid, filename="IMG_1.jpg", extension=".jpg",
                            file_size=1, file_mtime=1.0)
@@ -9419,9 +9418,9 @@ def test_pairing_redirects_classifier_runs_so_cache_gate_still_hits(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, fid)
     jpeg_id = photo_ingest.add_photo(db, folder_id=fid, filename="IMG_1.jpg", extension=".jpg",
                            file_size=1, file_mtime=1.0)
@@ -9565,9 +9564,9 @@ def test_pairing_preserves_review_when_duplicate_prediction_collapses(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, fid)
     jpeg_id = photo_ingest.add_photo(db, folder_id=fid, filename="IMG_1.jpg", extension=".jpg",
                            file_size=1, file_mtime=1.0)
@@ -9607,9 +9606,9 @@ def test_multiple_predictions_per_detection(tmp_path):
     """Multiple species predictions can be stored for the same detection."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
@@ -9638,9 +9637,9 @@ def test_alternative_predictions_filtered_from_pending(tmp_path):
     """get_predictions with status='pending' excludes alternatives."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
@@ -9680,9 +9679,8 @@ def test_folder_status_column_exists(tmp_path):
     """Folders table has a status column defaulting to 'ok'."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.ensure_default_workspace()
     db.commit()
-    db.set_active_workspace(1)
+    db.verify_catalog_key(1)
     fid = workspace_folders.add_folder(db, "/photos/test", name="test")
     row = db.conn.execute("SELECT status FROM folders WHERE id = ?", (fid,)).fetchone()
     assert row["status"] == "ok"
@@ -9692,9 +9690,9 @@ def test_check_folder_health_marks_missing(tmp_path):
     """folders.check_health sets status='missing' for non-existent folders."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     real_dir = str(tmp_path / "real")
     os.makedirs(real_dir)
@@ -9715,9 +9713,9 @@ def test_check_folder_health_recovers(tmp_path):
     """folders.check_health sets status back to 'ok' when folder reappears."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = str(tmp_path / "comeback")
     fid = workspace_folders.add_folder(db, folder, name="comeback")
@@ -9749,9 +9747,9 @@ def test_check_folder_health_preserves_partial_when_path_exists(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = str(tmp_path / "partial_folder")
     os.makedirs(folder)
@@ -9778,9 +9776,9 @@ def test_check_folder_health_partial_becomes_missing_when_path_gone(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid = workspace_folders.add_folder(db, "/nope/partial_gone", name="partial_gone")
     db.conn.execute("UPDATE folders SET status = 'partial' WHERE id = ?", (fid,))
@@ -9799,9 +9797,9 @@ def test_get_missing_folders(tmp_path):
     """folders.missing returns missing folders with photo counts."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid = workspace_folders.add_folder(db, "/gone/folder", name="gone")
     photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
@@ -9819,24 +9817,24 @@ def test_get_missing_folders_scoped_to_active_workspace(tmp_path):
     """Missing folders from other workspaces must not leak into the active one."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("Other")
     db.commit()
 
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     fid_a = workspace_folders.add_folder(db, "/gone/in_a", name="in_a")
 
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     fid_b = workspace_folders.add_folder(db, "/gone/in_b", name="in_b")
 
     db.conn.execute("UPDATE folders SET status = 'missing'")
     db.conn.commit()
 
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     missing = db.folders.missing()
     assert [row["path"] for row in missing] == ["/gone/in_a"]
 
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     missing = db.folders.missing()
     assert [row["path"] for row in missing] == ["/gone/in_b"]
 
@@ -9845,9 +9843,9 @@ def test_get_missing_photos_returns_photos_with_missing_source(tmp_path):
     """get_missing_photos returns photos whose source file is gone but folder remains."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = tmp_path / "photos"
     folder.mkdir()
@@ -9875,9 +9873,9 @@ def test_get_missing_photos_excludes_photos_in_missing_folders(tmp_path):
     don't double-count them here."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid = workspace_folders.add_folder(db, "/gone/folder", name="gone")
     photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
@@ -9900,9 +9898,9 @@ def test_get_missing_photos_skips_folder_whose_root_is_offline(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     # Folder is 'ok' in DB but its path doesn't exist (unmounted volume).
     fid = workspace_folders.add_folder(db, "/Volumes/never_mounted/dir", name="offline")
@@ -9919,7 +9917,7 @@ def test_get_missing_photos_scoped_to_active_workspace(tmp_path):
     """Missing photos in other workspaces don't leak into the active one."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("Other")
     db.commit()
 
@@ -9928,19 +9926,19 @@ def test_get_missing_photos_scoped_to_active_workspace(tmp_path):
     folder_b = tmp_path / "b"
     folder_b.mkdir()
 
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     fid_a = workspace_folders.add_folder(db, str(folder_a), name="a")
     photo_ingest.add_photo(db, folder_id=fid_a, filename="ghost_a.jpg", extension=".jpg",
                  file_size=1, file_mtime=1.0)
 
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     fid_b = workspace_folders.add_folder(db, str(folder_b), name="b")
     photo_ingest.add_photo(db, folder_id=fid_b, filename="ghost_b.jpg", extension=".jpg",
                  file_size=1, file_mtime=1.0)
 
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     assert [row["filename"] for row in missing_originals.get_missing_photos(db)] == ["ghost_a.jpg"]
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     assert [row["filename"] for row in missing_originals.get_missing_photos(db)] == ["ghost_b.jpg"]
 
 
@@ -9960,9 +9958,9 @@ def test_get_missing_photos_does_not_stat_every_photo(tmp_path, monkeypatch):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = tmp_path / "shoot"
     folder.mkdir()
@@ -10003,9 +10001,9 @@ def test_get_missing_photos_ignores_progress_callback_errors(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = tmp_path / "shoot"
     folder.mkdir()
@@ -10026,9 +10024,9 @@ def test_get_missing_photos_reports_periodic_photo_progress(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = tmp_path / "shoot"
     folder.mkdir()
@@ -10062,9 +10060,9 @@ def test_get_missing_photos_handles_unicode_normalization(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = tmp_path / "shoot"
     folder.mkdir()
@@ -10098,9 +10096,9 @@ def test_get_missing_photos_defers_case_to_filesystem(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = tmp_path / "shoot"
     folder.mkdir()
@@ -10134,9 +10132,9 @@ def test_get_missing_photos_distinguishes_case_on_case_sensitive_fs(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = tmp_path / "shoot"
     folder.mkdir()
@@ -10173,9 +10171,9 @@ def test_get_missing_photos_treats_broken_symlink_as_missing(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder = tmp_path / "shoot"
     folder.mkdir()
@@ -10202,9 +10200,9 @@ def test_relocate_folder(tmp_path):
     """folder_merges.relocate updates path and sets status to 'ok'."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid = workspace_folders.add_folder(db, "/old/path", name="photos")
     db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (fid,))
@@ -10224,9 +10222,9 @@ def test_relocate_folder_cascade(tmp_path):
     """folder_merges.relocate returns child folders that also exist at new location."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     parent = workspace_folders.add_folder(db, "/old/root", name="root")
     child = workspace_folders.add_folder(db, "/old/root/sub", name="sub", parent_id=parent)
@@ -10250,9 +10248,9 @@ def test_nearest_ancestor_folder_id(tmp_path):
     """folders.nearest_ancestor_id returns the longest proper-ancestor row."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     usa = workspace_folders.add_folder(db, "/vol/USA", name="USA")
     usa_2026 = workspace_folders.add_folder(db, "/vol/USA/2026", name="2026", parent_id=usa)
@@ -10273,9 +10271,9 @@ def test_relocate_folder_relinks_parent_by_path(tmp_path):
     not stay nested under its pre-move parent (browse-tree mis-nesting bug)."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     pics_2026 = workspace_folders.add_folder(db, "/pics/2026", name="2026")
     usa = workspace_folders.add_folder(db, "/vol/USA", name="USA")
@@ -10300,9 +10298,9 @@ def test_relocate_folder_merge_into_existing(tmp_path):
     """folder_merges.relocate merges photos into existing folder when paths conflict."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     existing_path = str(tmp_path / "existing")
     os.makedirs(existing_path)
@@ -10353,9 +10351,9 @@ def test_relocate_folder_merge_revalidates_source_path(tmp_path):
     and keeps the folder's refreshed status."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     source_path = str(tmp_path / "source")
     target_path = str(tmp_path / "target")
@@ -10392,9 +10390,9 @@ def test_relocate_folder_rejects_conflict_for_ok_folder(tmp_path):
     """folder_merges.relocate raises ValueError when source folder is not missing."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     dir_a = str(tmp_path / "folder_a")
     dir_b = str(tmp_path / "folder_b")
@@ -10419,9 +10417,9 @@ def test_relocate_folder_merge_updates_photo_count(tmp_path):
     """folder_merges.merge_into_existing recomputes photo_count on the target folder."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     existing_path = str(tmp_path / "existing")
     os.makedirs(existing_path)
@@ -10448,9 +10446,9 @@ def test_relocate_folder_merge_marks_target_ok(tmp_path):
     """folder_merges.merge_into_existing sets target folder status to ok."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     existing_path = str(tmp_path / "existing")
     os.makedirs(existing_path)
@@ -10472,9 +10470,9 @@ def test_relocate_folder_merge_reparents_children(tmp_path):
     """folder_merges.merge_into_existing reparents child folders to the target folder."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     existing_path = str(tmp_path / "existing")
     os.makedirs(existing_path)
@@ -10501,9 +10499,9 @@ def test_relocate_folder_merge_preserves_workspace_links(tmp_path):
     """folder_merges.merge_into_existing transfers workspace visibility to the target folder."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws1 = db.ensure_default_workspace()
+    ws1 = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws1)
+    db.verify_catalog_key(ws1)
 
     existing_path = str(tmp_path / "existing")
     os.makedirs(existing_path)
@@ -10513,7 +10511,7 @@ def test_relocate_folder_merge_preserves_workspace_links(tmp_path):
 
     # Create a second workspace and add target folder to it (NOT to ws1)
     ws2 = db.conn.execute(
-        "INSERT INTO workspaces (name) VALUES (?)", ("Second",)
+        "INSERT INTO catalog_settings (name) VALUES (?)", ("Second",)
     ).lastrowid
     db.conn.commit()
     fid_existing = db.conn.execute(
@@ -10545,9 +10543,9 @@ def test_relocate_folder_merge_preserves_non_root_workspace_link(tmp_path):
     """folder_merges.merge_into_existing must not promote materialized descendants to roots."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws1 = db.ensure_default_workspace()
+    ws1 = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws1)
+    db.verify_catalog_key(ws1)
 
     existing_path = str(tmp_path / "existing")
     os.makedirs(existing_path)
@@ -10583,9 +10581,9 @@ def test_relocate_folder_cascade_skips_duplicate(tmp_path):
     """folder_merges.relocate skips cascading a child if its target path is already tracked."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     parent = workspace_folders.add_folder(db, "/old/root", name="root")
     child = workspace_folders.add_folder(db, "/old/root/sub", name="sub", parent_id=parent)
@@ -10614,9 +10612,9 @@ def test_relocate_folder_cascade_skips_descendants_of_conflict(tmp_path):
     """folder_merges.relocate skips descendants when their ancestor's path conflicts."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     parent = workspace_folders.add_folder(db, "/old/root", name="root")
     child = workspace_folders.add_folder(db, "/old/root/sub", name="sub", parent_id=parent)
@@ -10648,9 +10646,9 @@ def test_relocate_folder_cascade_skips_mixed_separator_descendants_of_conflict(t
     """Conflicted ancestors must be processed before mixed-separator descendants."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     parent = workspace_folders.add_folder(db, "C:/old/root", name="root")
     child = workspace_folders.add_folder(db, "C:\\old\\root\\sub", name="sub", parent_id=parent)
@@ -10681,9 +10679,9 @@ def test_delete_folder(tmp_path):
     """delete_folder removes folder and its photos from the database."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid = workspace_folders.add_folder(db, "/delete/me", name="me")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
@@ -10702,9 +10700,9 @@ def test_delete_folder_with_descendants(tmp_path):
     after its photos were already deleted."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     parent = workspace_folders.add_folder(db, "/tree", name="tree")
     child = workspace_folders.add_folder(db, "/tree/sub", name="sub", parent_id=parent)
@@ -10734,9 +10732,9 @@ def test_delete_folder_keeps_descendant_rooted_in_other_workspace(tmp_path):
     unlinked from the deleting workspace."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
+    ws_a = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
 
     parent = workspace_folders.add_folder(db, "/tree", name="tree")
     child = workspace_folders.add_folder(db, "/tree/sub", name="sub", parent_id=parent,
@@ -10805,9 +10803,9 @@ def test_delete_folder_keeps_target_rooted_in_other_workspace(tmp_path):
     only the deleting workspace's links are removed."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
+    ws_a = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
 
     parent = workspace_folders.add_folder(db, "/tree", name="tree")
     child = workspace_folders.add_folder(db, "/tree/sub", name="sub", parent_id=parent,
@@ -10868,9 +10866,9 @@ def test_delete_folder_keeps_target_covered_by_other_workspace_ancestor_root(tmp
     deleted subtree. Any foreign link protects — not just is_root = 1."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
+    ws_a = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
 
     parent = workspace_folders.add_folder(db, "/photos", name="photos")
     child = workspace_folders.add_folder(db, "/photos/2024", name="2024", parent_id=parent,
@@ -10927,9 +10925,9 @@ def test_delete_folder_includes_path_only_descendants(tmp_path):
     paths), not by parent_id, or those rows and their photos survive."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     parent = workspace_folders.add_folder(db, "/photos", name="photos")
     # Legacy shape: path is under /photos but parent_id was never set.
@@ -10963,9 +10961,9 @@ def test_delete_folder_keeps_path_only_descendant_linked_in_other_workspace(tmp_
     links go."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
+    ws_a = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
 
     parent = workspace_folders.add_folder(db, "/photos", name="photos")
     # Legacy shape: under /photos by path, parent_id NULL.
@@ -11005,9 +11003,9 @@ def test_missing_folder_photos_hidden_from_browse(tmp_path):
     """Photos in missing folders don't appear in get_photos or count_photos."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid_ok = workspace_folders.add_folder(db, "/ok/folder", name="ok")
     fid_gone = workspace_folders.add_folder(db, "/gone/folder", name="gone")
@@ -11040,9 +11038,9 @@ def test_count_photos_in_workspace_includes_missing(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid_ok = workspace_folders.add_folder(db, "/ok/folder", name="ok")
     fid_gone = workspace_folders.add_folder(db, "/gone/folder", name="gone")
@@ -11071,9 +11069,9 @@ def test_count_keywords_in_workspace_includes_missing(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
@@ -11101,17 +11099,17 @@ def test_count_photos_in_workspace_scoped_to_active_workspace(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("OtherWS")
     db.commit()
 
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     fid = workspace_folders.add_folder(db, "/some/folder", name="folder")
     photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
                  file_size=1000, file_mtime=1.0)
 
     assert db.photos.count_in_workspace() == 1
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     assert db.photos.count_in_workspace() == 0
 
 
@@ -11124,9 +11122,9 @@ def test_dashboard_stats_metadata_survives_missing_folders(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
@@ -11160,9 +11158,9 @@ def test_missing_folder_hidden_from_folder_tree(tmp_path):
     """Missing folders don't appear in folders.tree."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid_ok = workspace_folders.add_folder(db, "/ok/folder", name="ok")
     fid_gone = workspace_folders.add_folder(db, "/gone/folder", name="gone")
@@ -11184,9 +11182,9 @@ def test_folder_tree_orphan_parent_becomes_root(tmp_path):
     parent bucket."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     # Parent folder exists in the folders table but is NOT linked to the
     # active workspace (simulated by detaching it after add_folder auto-links).
@@ -11206,9 +11204,9 @@ def test_folder_tree_linked_parent_preserved(tmp_path):
     """When the parent is linked to the workspace, parent_id is unchanged."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid_parent = workspace_folders.add_folder(db, "/photos", name="photos")
     fid_child = workspace_folders.add_folder(db, "/photos/2024", name="2024", parent_id=fid_parent)
@@ -11223,9 +11221,9 @@ def test_folder_tree_walks_past_unlinked_ancestor(tmp_path):
     parent_id is rewritten to the nearest linked ancestor."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid_gp = workspace_folders.add_folder(db, "/photos", name="photos")
     fid_mid = workspace_folders.add_folder(db, "/photos/2024", name="2024", parent_id=fid_gp)
@@ -11246,9 +11244,9 @@ def test_folder_tree_walks_past_missing_ancestor(tmp_path):
     child should reparent to the next linked+ok ancestor instead of dangling."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid_gp = workspace_folders.add_folder(db, "/photos", name="photos")
     fid_mid = workspace_folders.add_folder(db, "/photos/2024", name="2024", parent_id=fid_gp)
@@ -11270,9 +11268,9 @@ def test_folder_tree_null_parent_stays_null(tmp_path):
     """A top-level folder (parent_id NULL) stays at root."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     tree = db.folders.tree()
@@ -11281,36 +11279,13 @@ def test_folder_tree_null_parent_stays_null(tmp_path):
     assert tree[0]["parent_id"] is None
 
 
-def test_folder_tree_orphan_resolution_is_workspace_scoped(tmp_path):
-    """The parent_id rewrite considers the ACTIVE workspace's links — the
-    same folder linked to two workspaces can have different effective parents
-    depending on which workspace is active."""
-    from db import Database
-    db = Database(str(tmp_path / "test.db"))
-    ws_a = db.create_workspace("A")
-    ws_b = db.create_workspace("B")
-    db.commit()
-
-    # Build hierarchy in workspace A: parent AND child linked.
-    db.set_active_workspace(ws_a)
-    fid_parent = workspace_folders.add_folder(db, "/photos", name="photos")
-    fid_child = workspace_folders.add_folder(db, "/photos/2024", name="2024", parent_id=fid_parent)
-
-    # Link only the child into workspace B (not the parent).
-    workspace_folders.add_workspace_folder(db, ws_b, fid_child)
-
-    # In A: parent is linked -> preserved.
-    db.set_active_workspace(ws_a)
-    tree_a = db.folders.tree()
-    child_a = [f for f in tree_a if f["id"] == fid_child][0]
-    assert child_a["parent_id"] == fid_parent
-
-    # In B: parent is not linked -> reparented to None.
-    db.set_active_workspace(ws_b)
-    tree_b = db.folders.tree()
-    assert len(tree_b) == 1
-    assert tree_b[0]["id"] == fid_child
-    assert tree_b[0]["parent_id"] is None
+def test_folder_tree_orphan_resolution_follows_library_membership(db):
+    parent = workspace_folders.add_folder(db, "/photos", name="photos")
+    child = workspace_folders.add_folder(db, "/photos/2024", name="2024", parent_id=parent)
+    assert next(r for r in db.folders.tree() if r["id"] == child)["parent_id"] == parent
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, parent)
+    rows = db.folders.tree()
+    assert [(r["id"], r["parent_id"]) for r in rows] == [(child, None)]
 
 
 def test_missing_folder_hidden_from_collection(tmp_path):
@@ -11319,9 +11294,9 @@ def test_missing_folder_hidden_from_collection(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     fid_ok = workspace_folders.add_folder(db, "/ok/folder", name="ok")
     fid_gone = workspace_folders.add_folder(db, "/gone/folder", name="gone")
@@ -11546,7 +11521,7 @@ def test_repair_stale_folder_parents_preserves_managed_local_links(db, managed_k
     else:
         db.conn.execute(
             "INSERT INTO local_workspace_folders (workspace_id, folder_id, source_path, local_path) "
-            "VALUES (?, ?, ?, ?)", (db._active_workspace_id, managed_id, "/archive/source", "/local/copy"),
+            "VALUES (?, ?, ?, ?)", (db.catalog_key, managed_id, "/archive/source", "/local/copy"),
         )
     db.conn.commit()
 
@@ -11566,9 +11541,9 @@ def test_bulk_photo_id_apis_chunk_param_lists(tmp_path):
     API must chunk or stage rather than inline one placeholder per id."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
                        file_size=100, file_mtime=1.0)
@@ -11665,7 +11640,7 @@ def test_merge_staged_tree_new_subfolders(db):
     """Staged tree merged under an existing tracked base: new date folders
     are repointed under the base, parent_id fixed, workspace linked, and the
     base's existing photos are untouched."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Existing tracked archive base with one prior shoot, linked as a root.
     base_id = workspace_folders.add_folder(db, "/arch/USA", name="USA")
@@ -11737,7 +11712,7 @@ def test_merge_staged_tree_downgrades_staged_root_leaf(db):
     inside the archive. The prior new-subfolders test seeds the staged rows with
     workspace_root=False, so it would pass even with the fix removed; this one
     genuinely exercises the downgrade."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Existing tracked archive base, linked as the workspace root.
     base_id = workspace_folders.add_folder(db, "/arch/USA", name="USA")
@@ -11792,7 +11767,7 @@ def test_merge_staged_tree_existing_folder_and_collision(db, tmp_path):
     Regression guard for the photo_keywords FK that has no ON DELETE CASCADE —
     deleting the collided photo without first clearing its keyword rows would
     raise FOREIGN KEY constraint failed."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Real on-disk archive so the collision drop's "archived file exists" check
     # sees the byte-identical file rsync --ignore-existing preserved. Both the
@@ -11865,27 +11840,17 @@ def test_merge_staged_tree_existing_folder_and_collision(db, tmp_path):
 
 
 def test_merge_staged_tree_links_archive_to_active_workspace(db):
-    """Regression: when the pre-existing archive base is linked only to a
-    DIFFERENT workspace, merging staged photos into it must link the base
-    (and its subtree) to the active workspace too. Workspace-scoped photo
-    queries join ``workspace_folders`` on ``p.folder_id``; without the link,
-    the else-branch UPDATE moves photos onto a ``target["id"]`` that has no
-    ``workspace_folders`` row for the active ws, and every merged-in photo
-    silently vanishes from ws-scoped views even though the import reports
-    success. Reproduces via two workspaces: the archive lives under ``other``
-    only, and ``active`` runs the merge."""
-    # Archive lives under the default workspace; ``active`` never scans it.
-    other_ws = db._active_workspace_id
-    base_id = workspace_folders.add_folder(db, "/arch/USA", name="USA")
+    """Merging into an unlinked archive must preserve access to the new photos."""
+    base_id = workspace_folders.add_folder(db, "/arch/USA", name="USA", link_to_workspace=False)
     date_id = workspace_folders.add_folder(db, "/arch/USA/2025-06-30", name="2025-06-30",
-                            parent_id=base_id, workspace_root=False)
+                            parent_id=base_id, workspace_root=False, link_to_workspace=False)
     photo_ingest.add_photo(db, folder_id=date_id, filename="prior.raf", extension=".raf",
                  file_size=100, file_mtime=1.0)
 
     # Switch to a fresh workspace — the one running the pipeline.
-    active_ws = db.create_workspace("Active")
+    active_ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(active_ws)
+    db.verify_catalog_key(active_ws)
 
     # Precondition: the active ws cannot see the archive yet.
     assert db.conn.execute(
@@ -11919,14 +11884,7 @@ def test_merge_staged_tree_links_archive_to_active_workspace(db):
         (active_ws, date_id),
     ).fetchone() is not None
 
-    # The other workspace's link on the archive base is preserved — the
-    # is_root UPDATE in add_workspace_folder is scoped by workspace_id.
-    other_link = db.conn.execute(
-        "SELECT is_root FROM workspace_folders "
-        "WHERE workspace_id=? AND folder_id=?",
-        (other_ws, base_id),
-    ).fetchone()
-    assert other_link is not None and other_link["is_root"] == 1
+
 
     # The merged-in photo landed on the existing date folder and is now
     # visible via the exact workspace_folders join every scoped query uses.
@@ -11941,30 +11899,14 @@ def test_merge_staged_tree_links_archive_to_active_workspace(db):
 
 def test_merge_staged_tree_new_descendant_roots_tracked_ancestor_for_active_ws(
         db):
-    """Regression: when the archive destination is a BRAND-NEW subfolder
-    inside a tracked archive that belongs only to a DIFFERENT workspace,
-    the merge used to skip the ``if archive_row:`` linking block (the new
-    subfolder has no folder row yet), then the reconciliation loop
-    reparented the staged root onto the new archive path and explicitly
-    demoted it to ``is_root=0``. The active workspace was left with NO
-    ``is_root=1`` row covering the merged tree, and
-    ``get_workspace_folder_roots()`` (which filters on ``is_root=1``)
-    returned nothing — the newly-archived photos silently disappeared from
-    the active workspace even though the import reported success.
-
-    The fix roots the deepest tracked ancestor in the active workspace
-    when no root ancestor is present, so the merged tree has a visible
-    anchor."""
-    # Archive tracked only under the default ws.
-    other_ws = db._active_workspace_id
-    tracked_id = workspace_folders.add_folder(db, "/arch", name="arch")
-    workspace_folders.add_workspace_folder(db, other_ws, tracked_id, is_root=True)
+    """Merging into an unlinked archive must preserve access to the new photos."""
+    tracked_id = workspace_folders.add_folder(db, "/arch", name="arch", link_to_workspace=False)
 
     # Switch to a fresh workspace with NO link to /arch and NO root
     # ancestor above it.
-    active_ws = db.create_workspace("Active")
+    active_ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(active_ws)
+    db.verify_catalog_key(active_ws)
     assert db.conn.execute(
         "SELECT 1 FROM workspace_folders "
         "WHERE workspace_id=? AND folder_id=?",
@@ -12001,14 +11943,7 @@ def test_merge_staged_tree_new_descendant_roots_tracked_ancestor_for_active_ws(
     ).fetchone()
     assert row is not None and row["filename"] == "new.raf"
 
-    # The other workspace's root on /arch is preserved (is_root scoping in
-    # add_workspace_folder is per-workspace).
-    other_link = db.conn.execute(
-        "SELECT is_root FROM workspace_folders "
-        "WHERE workspace_id=? AND folder_id=?",
-        (other_ws, tracked_id),
-    ).fetchone()
-    assert other_link is not None and other_link["is_root"] == 1
+
 
 
 def test_merge_staged_tree_ancestor_base_stays_non_root(db):
@@ -12018,7 +11953,7 @@ def test_merge_staged_tree_ancestor_base_stays_non_root(db):
     root it. Rooting it would leave ``/Photos`` and ``/Photos/USA`` as two
     overlapping workspace roots. When there is no root ancestor the base IS the
     root (covered by the other merge tests)."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Existing workspace root ancestor.
     root_id = workspace_folders.add_folder(db, "/Photos", name="Photos")
@@ -12063,7 +11998,7 @@ def test_merge_staged_tree_materializes_missing_intermediate_parent(db):
     row, and each intermediate must be linked to the active workspace as
     a non-root (they sit under the existing tracked root).
     """
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Existing tracked archive root — a single folder row, no descendants
     # under it in the catalog. The intermediate ``/Photos/2026`` was
@@ -12132,7 +12067,7 @@ def test_merge_staged_tree_intermediate_insert_survives_race(db):
     already done, stranding the merge. The reconciliation must instead fall
     back to the winner's row and finish parenting the staged tree under it.
     """
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Tracked archive root; the shared intermediate /Photos/2026 has never
     # been scanned (no folder row for it yet).
@@ -12209,7 +12144,7 @@ def test_merge_staged_tree_missing_target_file_keeps_new_photo(db, tmp_path):
     represented by the phantom row's hash/metadata and lose the new photo.
     Instead the phantom row is removed and the staged photo reparented in its
     place, so the surviving row describes the real on-disk file."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Real on-disk archive, but the archived file is ABSENT (stale catalog row).
     arch = tmp_path / "arch" / "USA"
@@ -12270,7 +12205,7 @@ def test_merge_staged_tree_phantom_row_replaces_when_file_on_disk_after_rsync(
     Distinguish real collision from phantom by the target row's
     bytes-identity (``file_hash``) instead of raw file existence.
     """
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-06-30"
@@ -12330,7 +12265,7 @@ def test_merge_staged_tree_defaults_to_phantom_when_hashes_missing(
     freshly-imported pipeline output survives; the alternative (silently
     dropping the new photo behind a same-size stale row) is the worse
     failure mode. Regression for the Codex finding at db.py:3221."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-06-30"
@@ -12393,7 +12328,7 @@ def test_merge_staged_tree_case_alias_collision_on_case_insensitive_volume(
     case-sensitive so UNIQUE(folder_id, filename) doesn't fire to catch
     the mistake). The staged row must be dropped as ``already_present``.
     """
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-06-30"
@@ -12481,7 +12416,7 @@ def test_merge_staged_tree_intra_staged_case_alias_collision(
     on-disk file (losing the second image). The second staged row must be
     dropped as ``already_present`` instead of reparented.
     """
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-06-30"
@@ -12545,7 +12480,7 @@ def test_merge_staged_tree_intra_staged_case_alias_case_sensitive_volume(
     normalizes with ``str.casefold`` unconditionally and drops legitimate
     distinct files on case-sensitive targets.
     """
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-06-30"
@@ -12593,7 +12528,7 @@ def test_merge_staged_tree_intra_staged_after_phantom_replacement_case_alias(
     the remap targets the dead phantom id and the ``pending_changes.photo_id``
     FK raises, aborting catalog reconciliation after the files were copied.
     """
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-06-30"
@@ -12696,7 +12631,7 @@ def test_merge_staged_tree_rolls_back_on_error(db, monkeypatch):
     contains no ``add_workspace_folder`` call, so its ``UPDATE photos SET
     folder_id`` is genuinely pending until the end-of-body commit — a raise
     before that commit must roll it back."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Existing tracked archive base + a pre-existing date folder so the
     # first staged-folder iteration hits the else-branch (target exists),
@@ -12794,7 +12729,7 @@ def test_merge_staged_tree_new_folder_reparent_rolls_back_on_later_error(
     new-folder iteration's UPDATE is fully rolled back — a companion to
     ``test_merge_staged_tree_rolls_back_on_error`` (which covers the
     else-branch photo reparent)."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Existing tracked archive base + one pre-existing descendant so the
     # deepest staged iteration hits the else-branch (crash point).
@@ -12876,7 +12811,7 @@ def test_merge_staged_tree_restores_missing_archive_base_status(db):
     ``ok`` when the merge succeeds, otherwise the ws-scoped photo queries
     (which filter ``status IN ('ok', 'partial')``) hide the newly-merged
     photos even though the import reported success."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     base_id = workspace_folders.add_folder(db, "/arch/USA", name="USA")
     workspace_folders.add_workspace_folder(db, ws, base_id, is_root=True)
     # Simulate a prior health scan that saw the drive unmounted.
@@ -12902,7 +12837,7 @@ def test_merge_staged_tree_restores_missing_target_folder_status(
     an existing DESCENDANT target folder that the merge folds staged photos
     into. Any lingering ``missing`` from an older health scan must flip to
     ``ok`` after the merge so photos aren't hidden."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -12936,7 +12871,7 @@ def test_merge_staged_tree_partial_archive_base_status_preserved(db):
     marked ``partial`` (some verified photos missing on disk) still has
     unverified state and should remain ``partial`` after the merge — the
     merge only proves the newly-added files exist, not the earlier ones."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     base_id = workspace_folders.add_folder(db, "/arch/USA", name="USA")
     workspace_folders.add_workspace_folder(db, ws, base_id, is_root=True)
     db.conn.execute(
@@ -12963,7 +12898,7 @@ def test_merge_staged_tree_reports_dropped_photo_ids_for_collisions(
     cache files on disk; SQLite reuses freed rowids so a later import that
     lands on the same id would inherit stale imagery. The merge must report
     the dropped ids up to the caller so it can clean the on-disk cache."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13005,7 +12940,7 @@ def test_merge_staged_tree_reports_dropped_photo_ids_for_phantom_target(
     merge deletes the phantom and reparents the staged photo. The phantom's
     freed photo id must also be reported as dropped so its cache files get
     cleaned."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13049,7 +12984,7 @@ def test_merge_staged_tree_preserves_pending_edits_on_real_collision(
     that now lives on NAS, so remap the pending change onto the surviving
     target photo before the delete fires, and report the count so the caller
     can add it to "still need a sync"."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13111,7 +13046,7 @@ def test_merge_staged_tree_preserves_pending_edits_on_phantom_target(
     would ON DELETE CASCADE with it. Remap it onto the surviving staged
     photo so the sidecar write the user asked for still happens on the
     file that will represent that (folder_id, filename)."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13175,7 +13110,7 @@ def test_merge_staged_tree_preserved_off_staging_only_on_real_collision(
     ``staged_photo_ids``. Only in that case is the remap invisible to the
     residual re-read, so only in that case must
     ``preserved_off_staging_identities`` report it."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13223,7 +13158,7 @@ def test_merge_staged_tree_preserves_location_on_real_collision(db, tmp_path):
     coordinates from whatever unrelated location keyword the survivor
     carries, silently writing the wrong GPS. The merge must move the
     location keyword link onto the survivor before the delete."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13292,7 +13227,7 @@ def test_merge_staged_tree_preserves_location_on_phantom_target(db, tmp_path):
     unrelated location tag the staged survivor carries. Move the phantom's
     location keyword links onto the survivor before the delete, mirroring
     the collision→staged handling, so the queued edit's intent survives."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13371,7 +13306,7 @@ def test_merge_staged_tree_keeps_newer_survivor_location_on_real_collision(
     made later -- and ``sync_to_xmp`` would then clear both queue rows as
     successfully written, so nothing would ever say the newer one was
     lost."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13452,7 +13387,7 @@ def test_merge_staged_tree_keeps_newer_survivor_location_on_phantom_target(
     archive row still holds an older queued one; deleting the phantom must
     not drag its older assignment onto the row that will represent the
     file."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13524,7 +13459,7 @@ def test_merge_staged_tree_location_same_second_prefers_later_queue_row(
     ``pending_changes`` rowid), not "the row being deleted wins" -- without
     it a same-second pair would silently fall back to the old arbitrary
     rule."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13597,7 +13532,7 @@ def test_merge_staged_tree_takes_newer_staged_location_over_survivor_change(
     rule from collapsing into "the survivor always wins": when BOTH rows
     carry a queued location change and the staged row's is newer, the
     staged assignment moves onto the survivor."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13668,7 +13603,7 @@ def test_merge_staged_tree_takes_newer_phantom_location_over_staged_change(
         db, tmp_path):
     """Phantom-branch mirror: the deleted phantom holds the newer queued
     assignment, so it wins over the staged survivor's older one."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13739,7 +13674,7 @@ def test_merge_staged_tree_location_same_second_prefers_deleted_row_if_later(
     holds the later ``pending_changes`` id, so its assignment wins. Paired
     with the survivor-wins tie case, this pins the tiebreak to insertion
     order rather than to either row's role in the merge."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13822,7 +13757,7 @@ def _queued_keyword_changes(db, photo_id):
 
 
 def test_merge_staged_tree_newer_keyword_remove_beats_older_add(db, tmp_path):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13862,7 +13797,7 @@ def test_merge_staged_tree_newer_keyword_remove_beats_older_add(db, tmp_path):
 
 
 def test_merge_staged_tree_newer_staged_keyword_add_beats_older_remove(db, tmp_path):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13899,7 +13834,7 @@ def test_merge_staged_tree_newer_staged_keyword_add_beats_older_remove(db, tmp_p
 
 
 def test_merge_staged_tree_keeps_existing_keyword_rename_pair(db, tmp_path):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13940,6 +13875,21 @@ def test_merge_staged_tree_keeps_existing_keyword_rename_pair(db, tmp_path):
     }
 
 
+def _seed_previous_owner(db, name):
+    """Reconstruct pre-upgrade ownership so pending changes can conflict."""
+    db.conn.execute("DROP INDEX IF EXISTS one_catalog")
+    return db.conn.execute("INSERT INTO catalog_settings(name) VALUES (?)", (name,)).lastrowid
+
+
+def _upgrade_pending_edits(db):
+    from repositories.catalog_upgrade import unify
+
+    db.commit()
+    with db.transaction(immediate=True):
+        unify(db.conn)
+    assert db.conn.execute("SELECT count(*) FROM catalog_settings").fetchone()[0] == 1
+
+
 def test_merge_staged_tree_keyword_rename_pair_exemption_is_workspace_scoped(
         db, tmp_path):
     """A rename pair is a queued ``add``+``remove`` in ONE workspace's queue
@@ -13950,7 +13900,7 @@ def test_merge_staged_tree_keyword_rename_pair_exemption_is_workspace_scoped(
     reconciliation would let a newer opposing edit in workspace A survive
     the merge alongside the older add and have the sync planner read them as
     a normalization rename that re-adds the keyword."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -13971,9 +13921,9 @@ def test_merge_staged_tree_keyword_rename_pair_exemption_is_workspace_scoped(
         db, folder_id=stage_leaf, filename="dup.raf", extension=".raf",
         file_size=8, file_mtime=2.0, file_hash="DUPHASH",
     )
-    sibling_ws = db.create_workspace("Sibling")
+    sibling_ws = _seed_previous_owner(db, "Sibling")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     # Losing (staged) photo: older ``keyword_add`` in ws + a ``keyword_remove``
     # in the sibling workspace. That is NOT a rename pair -- they belong to
     # different workspaces' queues.
@@ -13989,6 +13939,7 @@ def test_merge_staged_tree_keyword_rename_pair_exemption_is_workspace_scoped(
                           "2026-01-02 00:00:00", "tok-new-remove", ws)
     db.conn.commit()
 
+    _upgrade_pending_edits(db)
     moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
     # The older add in ws is gone; the newer remove in ws survives, and
@@ -14014,7 +13965,7 @@ def test_merge_staged_tree_rename_pair_reconciles_against_newer_remove_on_other_
     would end up inconsistent with the catalog. Reconcile the pair
     against the opposing intent by newest row on each side of the merge
     boundary."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14067,7 +14018,7 @@ def test_merge_staged_tree_rename_pair_wins_over_older_opposing_remove(
     remove on the other photo. Reconciling by newest row still lets the
     pair survive as a unit; discarding it and keeping the older remove
     would drop the pair's association carry as well."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14116,7 +14067,7 @@ def test_merge_staged_tree_keyword_conflict_spans_workspaces(db, tmp_path):
     remove queued here are two intents for one file. Keeping both would just
     hand the result to whichever workspace syncs last; the newer one wins,
     whoever queued it."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14137,15 +14088,16 @@ def test_merge_staged_tree_keyword_conflict_spans_workspaces(db, tmp_path):
         db, folder_id=stage_leaf, filename="dup.raf", extension=".raf",
         file_size=8, file_mtime=2.0, file_hash="DUPHASH",
     )
-    sibling_ws = db.create_workspace("Sibling")
+    sibling_ws = _seed_previous_owner(db, "Sibling")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     _queue_keyword_change(db, dup_pid, "keyword_add", "Birds",
                           "2026-01-01 00:00:00", "tok-add", sibling_ws)
     _queue_keyword_change(db, survivor_pid, "keyword_remove", "Birds",
                           "2026-01-02 00:00:00", "tok-remove", ws)
     db.conn.commit()
 
+    _upgrade_pending_edits(db)
     moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
     assert _queued_keyword_changes(db, survivor_pid) == {
@@ -14162,7 +14114,7 @@ def test_merge_staged_tree_drops_older_opposing_row_on_winning_photo(
     intent asked to keep. Reconcile every opposing atom -- across both
     photos and every workspace -- against the newest, so only rows on
     the winning side of the contest survive."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14183,10 +14135,10 @@ def test_merge_staged_tree_drops_older_opposing_row_on_winning_photo(
         db, folder_id=stage_leaf, filename="dup.raf", extension=".raf",
         file_size=8, file_mtime=2.0, file_hash="DUPHASH",
     )
-    sibling_a = db.create_workspace("SiblingA")
-    sibling_b = db.create_workspace("SiblingB")
+    sibling_a = _seed_previous_owner(db, "SiblingA")
+    sibling_b = _seed_previous_owner(db, "SiblingB")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     # Surviving photo already holds contradictory intents in two
     # workspaces: an OLD remove and the NEWEST add. Before this merge
     # they lived on the same photo but neither reconciled against the
@@ -14204,6 +14156,7 @@ def test_merge_staged_tree_drops_older_opposing_row_on_winning_photo(
                           "2026-01-02 00:00:00", "tok-mid-remove", ws)
     db.conn.commit()
 
+    _upgrade_pending_edits(db)
     moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
     tokens = {r["change_token"] for r in db.conn.execute(
@@ -14224,7 +14177,7 @@ def test_merge_staged_tree_flat_only_cleanup_does_not_fight_a_keyword_add(
     the normalization rename working as designed. Treating it as a removal
     would delete the add and drop the association the add had already
     written."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14270,7 +14223,7 @@ def test_merge_staged_tree_newer_keyword_remove_beats_older_phantom_add(
     """Phantom-branch counterpart: the deleted row is the archive phantom
     and the survivor is the staged photo, but the same fold applies once
     their queues share a photo."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14309,7 +14262,7 @@ def test_merge_staged_tree_carries_queued_rating_onto_survivor(db, tmp_path):
     survivor's catalog rating untouched, so the next sync writes the queued
     value into the sidecar, clears the row, and the catalog is left
     permanently disagreeing with the file on disk."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14356,7 +14309,7 @@ def test_merge_staged_tree_newest_queued_rating_wins_and_older_row_goes(
     """Two rating rows on one photo make ``_plan_photo_sync`` keep whichever
     it folds last. Drop the older one per workspace and set the catalog to
     the newest queued value, so the column and the sidecar agree."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14409,7 +14362,7 @@ def test_merge_staged_tree_newest_queued_rating_wins_and_older_row_goes(
 def test_merge_staged_tree_carries_queued_flag_onto_survivor(db, tmp_path):
     """Same shape as the rating: ``photos.flag`` is catalog state the queue
     row does not carry."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14452,7 +14405,7 @@ def test_merge_staged_tree_carries_queued_rating_on_phantom_target(
     """Phantom-branch counterpart: the deleted row is the archive phantom
     and the staged row survives, but the catalog column has to follow the
     queued value just the same."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14495,10 +14448,10 @@ def test_assigned_location_accepts_sync_only_grant(db, tmp_path):
     against ``workspace_folders``, so without honoring the grant a remapped
     ``location`` change would resolve its path and then fail this check,
     staying queued on every retry."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     arch.mkdir(parents=True)
-    folder_id = workspace_folders.add_folder(db, str(arch), name="USA")
+    folder_id = workspace_folders.add_folder(db, str(arch), name="USA", link_to_workspace=False)
     pid = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.raf", extension=".raf",
         file_size=8, file_mtime=1.0, file_hash="AHASH",
@@ -14510,9 +14463,9 @@ def test_assigned_location_accepts_sync_only_grant(db, tmp_path):
     db.conn.execute(
         "INSERT INTO photo_keywords (photo_id, keyword_id) VALUES (?, ?)",
         (pid, kw))
-    sibling_ws = db.create_workspace("Sibling")
+    sibling_ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(sibling_ws)
+    db.verify_catalog_key(sibling_ws)
     db.conn.commit()
 
     # No membership of any kind: both paths refuse.
@@ -14531,7 +14484,7 @@ def test_assigned_location_accepts_sync_only_grant(db, tmp_path):
         db, pid, allow_sync_only=True)["latitude"] == 37.865
     with pytest.raises(ValueError):
         photo_locations.get_assigned_photo_location(db, pid)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
 
 def _photo_keyword_names(db, photo_id):
@@ -14548,7 +14501,7 @@ def test_merge_staged_tree_carries_keyword_add_association(db, tmp_path):
     row; the queue row only records what the sidecar still owes. Deleting
     the losing photo discards the association, so the sync would write the
     keyword to XMP while the catalog reports the photo untagged."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14589,7 +14542,7 @@ def test_merge_staged_tree_carries_keyword_remove_association(db, tmp_path):
     """Mirror: the removal already deleted the association on the losing
     photo, so the survivor must lose its own tag too -- otherwise the sync
     strips the keyword from the sidecar and the catalog still claims it."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14630,7 +14583,7 @@ def test_merge_staged_tree_keyword_association_follows_chronology(
         db, tmp_path):
     """The survivor's own newer removal is not undone by the staged row's
     older addition -- the same chronology rule the queue rows follow."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14680,7 +14633,7 @@ def test_merge_staged_tree_carries_queued_edit_recipe(db, tmp_path):
     sync would write the queued recipe to XMP while
     ``get_photo_edit_recipe`` on the survivor still returns its older one --
     the UI and any future render disagreeing with the sidecar."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14730,7 +14683,7 @@ def test_merge_staged_tree_cleared_edit_recipe_clears_survivor_row(
     """An empty queued value is the "recipe cleared" edit: the survivor's
     row goes too, or the catalog keeps a recipe the sidecar no longer
     describes."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14777,7 +14730,7 @@ def test_merge_staged_tree_flag_conflict_spans_workspaces(db, tmp_path):
     whichever synced last and disagreeing with the catalog either way. The
     newer row wins, whoever queued it, and any older competing row on the
     other photo is dropped."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14798,9 +14751,9 @@ def test_merge_staged_tree_flag_conflict_spans_workspaces(db, tmp_path):
         db, folder_id=stage_leaf, filename="dup.raf", extension=".raf",
         file_size=8, file_mtime=2.0, file_hash="DUPHASH",
     )
-    sibling_ws = db.create_workspace("Sibling")
+    sibling_ws = _seed_previous_owner(db, "Sibling")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     db.conn.execute(
         "INSERT INTO pending_changes "
         "(photo_id, change_type, value, change_token, created_at, "
@@ -14817,6 +14770,7 @@ def test_merge_staged_tree_flag_conflict_spans_workspaces(db, tmp_path):
     )
     db.conn.commit()
 
+    _upgrade_pending_edits(db)
     moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
     assert db.conn.execute(
@@ -14836,7 +14790,7 @@ def test_merge_staged_tree_edit_recipe_conflict_spans_workspaces(
     remap: only the newer JSON becomes the survivor's recipe row, and the
     older workspace's queue entry is dropped so it does not later overwrite
     the newer XMP."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14857,9 +14811,9 @@ def test_merge_staged_tree_edit_recipe_conflict_spans_workspaces(
         db, folder_id=stage_leaf, filename="dup.raf", extension=".raf",
         file_size=8, file_mtime=2.0, file_hash="DUPHASH",
     )
-    sibling_ws = db.create_workspace("Sibling")
+    sibling_ws = _seed_previous_owner(db, "Sibling")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     db.conn.execute(
         "INSERT INTO photo_edit_recipes (photo_id, recipe_json) "
         "VALUES (?, ?)", (survivor_pid, '{"exposure": 0.1}'))
@@ -14884,6 +14838,7 @@ def test_merge_staged_tree_edit_recipe_conflict_spans_workspaces(
     )
     db.conn.commit()
 
+    _upgrade_pending_edits(db)
     moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
     import json as _json
@@ -14903,7 +14858,7 @@ def test_merge_staged_tree_scalar_conflict_spans_workspaces(db, tmp_path):
     ``photos.rating`` is a single global column. Keeping one row per
     workspace would leave the file's final value to whichever workspace
     synced last -- and disagreeing with the catalog either way."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
     date_dir.mkdir(parents=True)
@@ -14924,9 +14879,9 @@ def test_merge_staged_tree_scalar_conflict_spans_workspaces(db, tmp_path):
         db, folder_id=stage_leaf, filename="dup.raf", extension=".raf",
         file_size=8, file_mtime=2.0, file_hash="DUPHASH",
     )
-    sibling_ws = db.create_workspace("Sibling")
+    sibling_ws = _seed_previous_owner(db, "Sibling")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     db.conn.execute(
         "INSERT INTO pending_changes "
         "(photo_id, change_type, value, change_token, created_at, "
@@ -14943,6 +14898,7 @@ def test_merge_staged_tree_scalar_conflict_spans_workspaces(db, tmp_path):
     )
     db.conn.commit()
 
+    _upgrade_pending_edits(db)
     moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
     assert db.conn.execute(
@@ -14960,20 +14916,20 @@ def test_sync_only_grant_follows_the_photo_across_a_move(db, tmp_path):
     nothing about the grant table; a folder-keyed grant would stop applying
     the moment the active workspace moved the survivor, stranding the
     sibling's preserved edit again."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     first = tmp_path / "arch" / "USA"
     second = tmp_path / "arch" / "Canada"
     first.mkdir(parents=True)
     second.mkdir(parents=True)
-    first_id = workspace_folders.add_folder(db, str(first), name="USA")
-    second_id = workspace_folders.add_folder(db, str(second), name="Canada")
+    first_id = workspace_folders.add_folder(db, str(first), name="USA", link_to_workspace=False)
+    second_id = workspace_folders.add_folder(db, str(second), name="Canada", link_to_workspace=False)
     pid = photo_ingest.add_photo(
         db, folder_id=first_id, filename="a.raf", extension=".raf",
         file_size=8, file_mtime=1.0, file_hash="AHASH",
     )
-    sibling_ws = db.create_workspace("Sibling")
+    sibling_ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     assert db.moves_merge.link_survivor_for_sibling_edits(sibling_ws, pid) is True
     db.conn.commit()
     assert moves_merge.get_sync_only_photo_paths(db, sibling_ws) == {pid: str(first)}
@@ -14984,11 +14940,11 @@ def test_sync_only_grant_follows_the_photo_across_a_move(db, tmp_path):
     db.conn.commit()
 
     assert moves_merge.get_sync_only_photo_paths(db, sibling_ws) == {pid: str(second)}
-    db.set_active_workspace(sibling_ws)
+    db.verify_catalog_key(sibling_ws)
     try:
         assert db._photo_syncable_in_workspace(pid) is True
     finally:
-        db.set_active_workspace(ws)
+        db.verify_catalog_key(ws)
 
 
 def test_merge_staged_tree_links_survivor_into_sibling_workspace(
@@ -15003,8 +14959,8 @@ def test_merge_staged_tree_links_survivor_into_sibling_workspace(
     a ``workspace_folders`` link would widen library membership over every
     other photo in that folder."""
     from sync import _resolve_xmp_paths
-    ws = db._active_workspace_id
-    sibling_ws = db.create_workspace("Sibling")
+    ws = db.catalog_key
+    sibling_ws = _seed_previous_owner(db, "Sibling")
     db.commit()
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
@@ -15024,7 +14980,7 @@ def test_merge_staged_tree_links_survivor_into_sibling_workspace(
         db, folder_id=date_id, filename="other.raf", extension=".raf",
         file_size=9, file_mtime=1.0, file_hash="OTHERHASH",
     )
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, base_id, is_root=True)
     stage = tmp_path / "stage" / "USA"
     stage_root = workspace_folders.add_folder(db, str(stage), name="USA", workspace_root=False)
@@ -15042,50 +14998,15 @@ def test_merge_staged_tree_links_survivor_into_sibling_workspace(
     )
     db.conn.commit()
 
+    _upgrade_pending_edits(db)
     moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
     row = db.conn.execute(
         "SELECT photo_id FROM pending_changes "
         "WHERE change_token = 'tok-sibling'").fetchone()
     assert row is not None and row["photo_id"] == survivor_pid
-    # The sibling workspace's sync can now resolve the survivor -- the
-    # map used by ``_resolve_xmp_paths`` consults sync-only grants one
-    # photo at a time via ``get_sync_only_photo_paths``.
-    db.set_active_workspace(sibling_ws)
-    try:
-        resolved = _resolve_xmp_paths(db, [survivor_pid])
-        assert resolved[survivor_pid] == str(date_dir / "dup.xmp")
-        # But the survivor's folder is NOT part of the sibling
-        # workspace's library membership: it is not in
-        # ``workspace_folders`` and does not show up in
-        # ``folders.tree``.
-        assert date_id not in {f["id"] for f in db.folders.tree()}
-        assert db.conn.execute(
-            "SELECT COUNT(*) AS n FROM workspace_folders "
-            "WHERE workspace_id = ?", (sibling_ws,),
-        ).fetchone()["n"] == 0
-        # And the unrelated photo in the same folder does NOT gain a
-        # resolvable sidecar path from the survivor's grant. The grant
-        # authorizes one photo's sidecar; a folder-scoped union would
-        # widen it to every neighbour, letting a next sync write the
-        # unrelated photo's sidecar without any grant of its own.
-        other_resolved = _resolve_xmp_paths(db, [other_pid])
-        assert other_resolved[other_pid] == "other.xmp"
-    finally:
-        db.set_active_workspace(ws)
-    # Grant is recorded in the sync-only table, not ``workspace_folders``.
-    assert db.conn.execute(
-        "SELECT COUNT(*) AS n FROM workspace_sync_only_photos "
-        "WHERE workspace_id = ? AND photo_id = ?",
-        (sibling_ws, survivor_pid)).fetchone()["n"] == 1
-    assert db.conn.execute(
-        "SELECT COUNT(*) AS n FROM workspace_folders "
-        "WHERE workspace_id = ? AND folder_id = ?",
-        (sibling_ws, date_id)).fetchone()["n"] == 0
-    assert db.conn.execute(
-        "SELECT COUNT(*) AS n FROM workspace_folders "
-        "WHERE workspace_id = ? AND folder_id = ?",
-        (sibling_ws, base_id)).fetchone()["n"] == 0
+    assert db.library.contains(survivor_pid)
+    assert _resolve_xmp_paths(db, [survivor_pid])[survivor_pid] == str(date_dir / "dup.xmp")
 
 
 def test_merge_staged_tree_links_staged_survivor_into_sibling_workspace(
@@ -15095,8 +15016,8 @@ def test_merge_staged_tree_links_staged_survivor_into_sibling_workspace(
     sync-only grant has to name its final folder rather than the staged
     one it occupied when its edits were remapped."""
     from sync import _resolve_xmp_paths
-    ws = db._active_workspace_id
-    sibling_ws = db.create_workspace("Sibling")
+    ws = db.catalog_key
+    sibling_ws = _seed_previous_owner(db, "Sibling")
     db.commit()
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-01-01"
@@ -15109,7 +15030,7 @@ def test_merge_staged_tree_links_staged_survivor_into_sibling_workspace(
         db, folder_id=date_id, filename="dup.raf", extension=".raf",
         file_size=100, file_mtime=1.0, file_hash="STALEHASH",
     )
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, base_id, is_root=True)
     stage = tmp_path / "stage" / "USA"
     stage_root = workspace_folders.add_folder(db, str(stage), name="USA", workspace_root=False)
@@ -15127,6 +15048,7 @@ def test_merge_staged_tree_links_staged_survivor_into_sibling_workspace(
     )
     db.conn.commit()
 
+    _upgrade_pending_edits(db)
     moves_merge.merge_staged_tree_into_archive(db, stage_root, str(arch))
 
     row = db.conn.execute(
@@ -15137,24 +15059,8 @@ def test_merge_staged_tree_links_staged_survivor_into_sibling_workspace(
         "SELECT folder_id FROM photos WHERE id = ?",
         (new_pid,)).fetchone()["folder_id"]
     assert survivor_folder == date_id
-    db.set_active_workspace(sibling_ws)
-    try:
-        # The sync engine can resolve the survivor even though the
-        # sibling workspace has no library membership on the folder.
-        resolved = _resolve_xmp_paths(db, [new_pid])
-        assert resolved[new_pid] == str(date_dir / "dup.xmp")
-        # No workspace_folders link -- browse/library queries stay clean.
-        assert survivor_folder not in {f["id"] for f in db.folders.tree()}
-    finally:
-        db.set_active_workspace(ws)
-    # Grant names the survivor itself, so it resolves through whatever
-    # folder the photo is in -- here the archive folder it was reparented
-    # into, and still correct if it is moved again later.
-    assert db.conn.execute(
-        "SELECT COUNT(*) AS n FROM workspace_sync_only_photos "
-        "WHERE workspace_id = ? AND photo_id = ?",
-        (sibling_ws, new_pid)).fetchone()["n"] == 1
-    assert moves_merge.get_sync_only_photo_paths(db, sibling_ws) == {new_pid: str(date_dir)}
+    assert db.library.contains(new_pid)
+    assert _resolve_xmp_paths(db, [new_pid])[new_pid] == str(date_dir / "dup.xmp")
 
 
 def test_link_survivor_sync_only_grant_is_idempotent(db, tmp_path):
@@ -15162,12 +15068,12 @@ def test_link_survivor_sync_only_grant_is_idempotent(db, tmp_path):
     share one sync-only grant. The insert uses OR IGNORE and the caller
     also short-circuits when a grant already exists, so the row count
     stays at one."""
-    ws = db._active_workspace_id
-    sibling_ws = db.create_workspace("Sibling")
+    ws = db.catalog_key
+    sibling_ws = db.catalog_key
     db.commit()
     arch = tmp_path / "arch"
     arch.mkdir()
-    folder_id = workspace_folders.add_folder(db, str(arch), name="arch")
+    folder_id = workspace_folders.add_folder(db, str(arch), name="arch", link_to_workspace=False)
     pid = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.raf", extension=".raf",
         file_size=1, file_mtime=1.0, file_hash="H1",
@@ -15186,8 +15092,8 @@ def test_link_survivor_skips_when_workspace_already_owns_folder(
     link to the survivor's folder, no sync-only grant is needed on top --
     the workspace-scoped map already covers it. Keeps the sync-only
     table free of noise rows that would linger past merge."""
-    ws = db._active_workspace_id
-    sibling_ws = db.create_workspace("Sibling")
+    ws = db.catalog_key
+    sibling_ws = db.catalog_key
     db.commit()
     arch = tmp_path / "arch"
     arch.mkdir()
@@ -15196,9 +15102,9 @@ def test_link_survivor_skips_when_workspace_already_owns_folder(
         db, folder_id=folder_id, filename="a.raf", extension=".raf",
         file_size=1, file_mtime=1.0, file_hash="H1",
     )
-    db.set_active_workspace(sibling_ws)
+    db.verify_catalog_key(sibling_ws)
     workspace_folders.add_workspace_folder(db, sibling_ws, folder_id, is_root=True)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     assert db.moves_merge.link_survivor_for_sibling_edits(sibling_ws, pid) is False
     assert db.conn.execute(
         "SELECT COUNT(*) AS n FROM workspace_sync_only_photos "
@@ -15213,7 +15119,7 @@ def test_merge_staged_tree_off_staging_identities_skip_sibling_workspace(
     sync would not have written them either way, so counting them as
     "queued during transfer" would inflate the number the summary shows
     the user."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     sibling_ws = db.create_workspace("Sibling")
     db.commit()
     arch = tmp_path / "arch" / "USA"
@@ -15277,7 +15183,7 @@ def test_merge_staged_tree_intra_staged_non_ascii_case_alias(
     ``ä.raf`` even though ``str.casefold`` (used to detect the collision)
     does. The merge must remember the winner directly, or the pending
     edit's remap silently no-ops and the CASCADE drops it."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     arch = tmp_path / "arch" / "USA"
     date_dir = arch / "2026-06-30"
     date_dir.mkdir(parents=True)
@@ -15328,9 +15234,9 @@ def test_folder_under_rule_excludes_siblings_and_escapes_wildcards(tmp_path, mon
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     f_2023 = workspace_folders.add_folder(db, "/photos/2023", name="2023")
     f_sub = workspace_folders.add_folder(db, "/photos/2023/trip", name="trip", parent_id=f_2023)
@@ -15361,9 +15267,9 @@ def test_folder_under_rule_matches_backslash_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     f_root = workspace_folders.add_folder(db, "C:\\Photos\\2023", name="2023")
     f_sub = workspace_folders.add_folder(db, "C:\\Photos\\2023\\trip", name="trip", parent_id=f_root)
@@ -15398,9 +15304,9 @@ def test_folder_legacy_is_op_resolves_like_under(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     f_2023 = workspace_folders.add_folder(db, "/photos/2023", name="2023")
     f_sub = workspace_folders.add_folder(db, "/photos/2023/trip", name="trip", parent_id=f_2023)
@@ -15961,19 +15867,19 @@ def test_color_label_workspace_scoped(tmp_path):
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg', file_size=100, file_mtime=1.0)
 
     # Default workspace
-    ws1 = db._active_workspace_id
+    ws1 = db.catalog_key
     db.photo_labels.set(pid, 'red')
 
     # Create second workspace and add the folder
     ws2 = db.create_workspace('Second')
     db.commit()
-    db.set_active_workspace(ws2)
+    db.verify_catalog_key(ws2)
     workspace_folders.add_workspace_folder(db, ws2, fid)
     db.photo_labels.set(pid, 'blue')
 
     # Verify each workspace has its own label
     assert db.photo_labels.get(pid) == 'blue'
-    db.set_active_workspace(ws1)
+    db.verify_catalog_key(ws1)
     assert db.photo_labels.get(pid) == 'red'
 
 
@@ -15981,17 +15887,17 @@ def test_color_label_descriptions_are_workspace_scoped(tmp_path):
     """Each workspace can give the same color a different meaning."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws1 = db._active_workspace_id
+    ws1 = db.catalog_key
     db.photo_labels.set_description("red", "Reptiles")
 
     ws2 = db.create_workspace("Second")
     db.commit()
-    db.set_active_workspace(ws2)
+    db.verify_catalog_key(ws2)
     assert db.photo_labels.get_descriptions() == {}
     db.photo_labels.set_description("red", "Needs review")
     assert db.photo_labels.get_descriptions() == {"red": "Needs review"}
 
-    db.set_active_workspace(ws1)
+    db.verify_catalog_key(ws1)
     assert db.photo_labels.get_descriptions() == {"red": "Reptiles"}
 
 
@@ -16001,15 +15907,15 @@ def test_color_label_description_preserves_other_workspace_config(tmp_path):
 
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
-    db.workspaces.update(
+    ws_id = db.catalog_key
+    db.catalog_settings.update(
         ws_id,
         config_overrides={"detector_confidence": 0.15, "active_labels": ["birds.txt"]},
     )
     db.commit()
 
     db.photo_labels.set_description("blue", "Waterbirds")
-    overrides = json.loads(db.workspaces.get(ws_id)["config_overrides"])
+    overrides = json.loads(db.catalog_settings.get(ws_id)["config_overrides"])
     assert overrides == {
         "detector_confidence": 0.15,
         "active_labels": ["birds.txt"],
@@ -16017,7 +15923,7 @@ def test_color_label_description_preserves_other_workspace_config(tmp_path):
     }
 
     db.photo_labels.set_description("blue", "")
-    overrides = json.loads(db.workspaces.get(ws_id)["config_overrides"])
+    overrides = json.loads(db.catalog_settings.get(ws_id)["config_overrides"])
     assert overrides == {
         "detector_confidence": 0.15,
         "active_labels": ["birds.txt"],
@@ -16483,9 +16389,9 @@ def test_record_detector_run_and_lookup(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    db._active_workspace_id = db.create_workspace("WS")
+    db.verify_catalog_key(db.catalog_key)
     db.commit()
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
         file_size=100, file_mtime=1.0,
@@ -16512,7 +16418,7 @@ def test_detector_run_is_not_workspace_scoped(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws_a = db.create_workspace("A")
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("B")
     db.commit()
     workspace_folders.add_workspace_folder(db, ws_a, folder_id)
@@ -16522,7 +16428,7 @@ def test_detector_run_is_not_workspace_scoped(tmp_path):
         file_size=100, file_mtime=1.0,
     )
 
-    db._active_workspace_id = ws_a
+    db.verify_catalog_key(ws_a)
     # Save the matching detection rows alongside the run so the cached-run
     # state is consistent — get_detector_run_photo_ids excludes torn states
     # where box_count>0 has no matching detections.
@@ -16535,7 +16441,7 @@ def test_detector_run_is_not_workspace_scoped(tmp_path):
     db.model_runs.record_detector_run(photo_id, "megadetector-v6", box_count=2)
     db.commit()
 
-    db._active_workspace_id = ws_b
+    db.verify_catalog_key(ws_b)
     assert photo_id in db.model_runs.get_detector_run_photo_ids("megadetector-v6")
 
 
@@ -16543,9 +16449,9 @@ def test_record_classifier_run_and_lookup(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    db._active_workspace_id = db.create_workspace("WS")
+    db.verify_catalog_key(db.catalog_key)
     db.commit()
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
         file_size=100, file_mtime=1.0,
@@ -16601,9 +16507,9 @@ def test_review_status_absence_is_pending(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("WS")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
@@ -16840,17 +16746,17 @@ def test_list_misses_scoped_to_active_workspace(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "m.db"))
 
-    ws_a = db.ensure_default_workspace()
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("Other")
     db.commit()
 
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     fa = workspace_folders.add_folder(db, "/tmp/a", name="a")
     p_a = photo_ingest.add_photo(db, fa, "a.jpg", ".jpg", file_size=100, file_mtime=1.0)
     db.conn.execute("UPDATE photos SET miss_clipped=1 WHERE id=?", (p_a,))
     db.conn.commit()
 
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     fb = workspace_folders.add_folder(db, "/tmp/b", name="b")
     p_b = photo_ingest.add_photo(db, fb, "b.jpg", ".jpg", file_size=100, file_mtime=2.0)
     db.conn.execute("UPDATE photos SET miss_clipped=1 WHERE id=?", (p_b,))
@@ -16874,7 +16780,7 @@ def test_list_misses_scoped_to_active_workspace(tmp_path):
     assert flag_b == "rejected"
 
     # Switching back to A should still reveal its untouched miss.
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     ids_a = [m["id"] for m in miss_flags.list_misses(db, category="clipped")]
     assert ids_a == [p_a]
 
@@ -17051,17 +16957,17 @@ def test_clear_miss_flag_scoped_to_active_workspace(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "m.db"))
 
-    ws_a = db._active_workspace_id
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("Other")
     db.commit()
 
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     fa = workspace_folders.add_folder(db, "/tmp/a", name="a")
     p_a = photo_ingest.add_photo(db, fa, "a.jpg", ".jpg", file_size=100, file_mtime=1.0)
     db.conn.execute("UPDATE photos SET miss_clipped=1 WHERE id=?", (p_a,))
     db.conn.commit()
 
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     with pytest.raises(ValueError):
         miss_flags.clear_miss_flag(db, p_a, "clipped")
 
@@ -17088,13 +16994,13 @@ def test_new_image_snapshots_tables_exist(tmp_path):
 def test_create_and_get_new_images_snapshot(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     paths = ["/tmp/a/IMG_001.JPG", "/tmp/b/IMG_002.JPG"]
-    snap_id = db.workspaces.create_new_images_snapshot(paths)
+    snap_id = db.catalog_settings.create_new_images_snapshot(paths)
     db.commit()
     assert isinstance(snap_id, int)
 
-    snap = db.workspaces.get_new_images_snapshot(snap_id)
+    snap = db.catalog_settings.get_new_images_snapshot(snap_id)
     assert snap is not None
     assert snap["file_count"] == 2
     assert snap["workspace_id"] == ws_id
@@ -17106,9 +17012,9 @@ def test_create_new_images_snapshot_file_count_matches_unique_paths(tmp_path):
     db = Database(str(tmp_path / "test.db"))
     paths = ["/tmp/a/IMG_001.JPG", "/tmp/a/IMG_001.JPG", "/tmp/b/IMG_002.JPG"]
 
-    snap_id = db.workspaces.create_new_images_snapshot(paths)
+    snap_id = db.catalog_settings.create_new_images_snapshot(paths)
     db.commit()
-    snap = db.workspaces.get_new_images_snapshot(snap_id)
+    snap = db.catalog_settings.get_new_images_snapshot(snap_id)
 
     assert snap["file_count"] == 2
     assert snap["file_paths"] == ["/tmp/a/IMG_001.JPG", "/tmp/b/IMG_002.JPG"]
@@ -17120,33 +17026,18 @@ def test_get_snapshot_from_different_workspace_returns_none(tmp_path):
     other_ws = db.create_workspace("Other")
     db.commit()
     paths = ["/tmp/a/IMG_001.JPG"]
-    snap_id = db.workspaces.create_new_images_snapshot(paths)
+    snap_id = db.catalog_settings.create_new_images_snapshot(paths)
     db.commit()
-    db.set_active_workspace(other_ws)
-    assert db.workspaces.get_new_images_snapshot(snap_id) is None
-
-
-def test_snapshot_deleted_with_workspace(tmp_path):
-    from db import Database
-    db = Database(str(tmp_path / "test.db"))
-    throwaway_ws = db.create_workspace("Throwaway")
-    db.commit()
-    db.set_active_workspace(throwaway_ws)
-    snap_id = db.workspaces.create_new_images_snapshot(["/tmp/a.jpg"])
-    db.commit()
-    workspace_lifecycle.delete_workspace(db, throwaway_ws)
-    row = db.conn.execute(
-        "SELECT id FROM new_image_snapshots WHERE id = ?", (snap_id,)
-    ).fetchone()
-    assert row is None
+    db.verify_catalog_key(other_ws)
+    assert db.catalog_settings.get_new_images_snapshot(snap_id) is None
 
 
 def test_create_snapshot_empty_paths(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    snap_id = db.workspaces.create_new_images_snapshot([])
+    snap_id = db.catalog_settings.create_new_images_snapshot([])
     db.commit()
-    snap = db.workspaces.get_new_images_snapshot(snap_id)
+    snap = db.catalog_settings.get_new_images_snapshot(snap_id)
     assert snap["file_count"] == 0
     assert snap["file_paths"] == []
 
@@ -17227,9 +17118,9 @@ def test_get_folder_tree_includes_partial_folders_with_status(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "tree.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     ok_id = workspace_folders.add_folder(db, "/ok", name="ok")
     partial_id = workspace_folders.add_folder(db, "/partial", name="partial")
@@ -17263,7 +17154,6 @@ def test_add_keyword_accepts_valid_types(tmp_path):
     """add_keyword stores the requested type when it's a valid enum value."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     kid = db.keywords.add("Charlie", kw_type="individual")
     db.commit()
     row = db.conn.execute("SELECT type FROM keywords WHERE id = ?", (kid,)).fetchone()
@@ -17275,7 +17165,6 @@ def test_add_keyword_rejects_unknown_type(tmp_path):
     import pytest
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     with pytest.raises(ValueError, match="invalid keyword type"):
         db.keywords.add("BadType", kw_type="alien")
         db.commit()
@@ -17286,7 +17175,6 @@ def test_add_keyword_explicit_taxonomy_for_unknown_name_skips_taxa_lookup(tmp_pa
     is_species is auto-corrected to 1 to match the type."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     kid = db.keywords.add("DefinitelyNotASpecies42", kw_type="taxonomy")
     db.commit()
     row = db.conn.execute(
@@ -17303,7 +17191,6 @@ def test_add_keyword_is_species_with_non_taxonomy_type_raises(tmp_path):
     import pytest
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     with pytest.raises(ValueError, match="is_species=True requires kw_type='taxonomy'"):
         db.keywords.add("Mismatch", is_species=True, kw_type="general")
         db.commit()
@@ -17314,7 +17201,6 @@ def test_add_keyword_explicit_taxonomy_sets_is_species(tmp_path):
     so the legacy column stays in sync with the type."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     kid = db.keywords.add("Some Bird", kw_type="taxonomy")
     db.commit()
     row = db.conn.execute(
@@ -17329,7 +17215,6 @@ def test_add_keyword_existing_general_upgrades_to_requested_type(tmp_path):
     when add_keyword is called again with an explicit kw_type."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     # Use a name that isn't pre-seeded as a default genre keyword.
     kid1 = db.keywords.add("Cityscape")
     db.commit()
@@ -17348,7 +17233,6 @@ def test_add_keyword_existing_general_upgrades_to_taxonomy_sets_is_species(tmp_p
     flip is_species to 1 so the legacy column stays consistent."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     kid1 = db.keywords.add("Mystery Bird")
     db.commit()
     row1 = db.conn.execute(
@@ -17383,7 +17267,6 @@ def test_add_keyword_taxonomy_preserves_individual_type_and_is_species(tmp_path)
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
 
     kid_individual = db.keywords.add("Charlie", kw_type="individual")
     db.commit()
@@ -17422,7 +17305,6 @@ def test_get_subject_types_returns_default(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     assert db.get_subject_types() == {"taxonomy", "individual", "genre"}
 
 
@@ -17432,10 +17314,10 @@ def test_get_subject_types_honors_workspace_override(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.update(ws_id, config_overrides={"subject_types": ["taxonomy"]})
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.update(ws_id, config_overrides={"subject_types": ["taxonomy"]})
     db.commit()
     assert db.get_subject_types() == {"taxonomy"}
 
@@ -17446,10 +17328,10 @@ def test_get_subject_types_drops_unknown_values(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace("ws")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.update(ws_id, config_overrides={"subject_types": ["taxonomy", "alien"]})
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.update(ws_id, config_overrides={"subject_types": ["taxonomy", "alien"]})
     db.commit()
     assert db.get_subject_types() == {"taxonomy"}
 
@@ -17459,7 +17341,6 @@ def test_filter_out_subject_tagged_excludes_tagged_photos(tmp_path):
     type is in the supplied set."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
 
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
@@ -17480,9 +17361,9 @@ def test_filter_out_wildlife_excluded_drops_marked_photos(tmp_path):
     """Explicit Not Wildlife state is independent of keyword subject tagging."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws = db.create_workspace("ws")
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     workspace_folders.add_workspace_folder(db, ws, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
@@ -17501,7 +17382,6 @@ def test_filter_out_subject_tagged_empty_set_returns_all(tmp_path):
     so every input photo is kept."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -17512,7 +17392,6 @@ def test_filter_out_subject_tagged_empty_photo_ids_returns_empty(tmp_path):
     """An empty photo_ids list short-circuits to an empty result."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     assert db.photo_keywords.filter_out_subject_tagged([], {"genre"}) == []
 
 
@@ -17520,7 +17399,6 @@ def test_filter_out_subject_tagged_preserves_input_order(tmp_path):
     """Output preserves the input order of photo_ids for the kept rows."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
 
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     # Insert several photos; we'll then ask filter_out_subject_tagged
@@ -17547,12 +17425,12 @@ def test_get_subject_types_drops_non_string_entries(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     # Persist deliberately-malformed subject_types via the workspace
     # config (mirrors what api_update_workspace would let through).
-    db.workspaces.update(ws_id, config_overrides={
+    db.catalog_settings.update(ws_id, config_overrides={
         "subject_types": ["taxonomy", ["nested"], {"obj": 1}, 42, None, "genre"],
     })
     db.commit()
@@ -17567,7 +17445,6 @@ def test_update_keyword_rejects_non_string_type(tmp_path):
     import pytest
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     kid = db.keywords.add("Tag", kw_type="general")
     db.commit()
     with pytest.raises(ValueError, match="Invalid keyword type"):
@@ -17594,7 +17471,6 @@ def test_filter_out_subject_tagged_chunks_large_input(tmp_path, monkeypatch):
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
 
     # 25 photos, alternating tagged/untagged so the result spans multiple
@@ -17631,7 +17507,6 @@ def test_filter_out_subject_tagged_excludes_legacy_is_species_when_taxonomy_requ
     """
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -17663,7 +17538,6 @@ def test_filter_out_subject_tagged_ignores_legacy_is_species_when_taxonomy_exclu
     matches the requested set count."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -17691,7 +17565,6 @@ def test_tag_photo_with_taxonomy_keyword_does_not_add_wildlife_genre(tmp_path):
     """A species association is complete without a redundant Wildlife tag."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -17722,9 +17595,9 @@ def test_manual_keyword_add_stamps_durable_provenance(tmp_path):
     from db import KEYWORD_SOURCE_MANUAL, KEYWORD_SOURCE_UNKNOWN, Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.create_workspace("ws")
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws, fid)
     p1 = photo_ingest.add_photo(
@@ -17773,7 +17646,6 @@ def test_manual_keyword_add_stamps_durable_provenance(tmp_path):
 def test_pending_keyword_removal_keys_distinguish_flat_and_hierarchical(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -17794,7 +17666,6 @@ def test_tag_photo_legacy_species_does_not_add_wildlife_genre(tmp_path):
     """Legacy is_species rows also avoid materializing a Wildlife tag."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -17824,7 +17695,6 @@ def test_tag_photo_legacy_species_does_not_add_wildlife_genre(tmp_path):
 def test_tag_photo_multiple_species_store_only_taxonomy_terms(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -17857,7 +17727,6 @@ def test_tag_photo_multiple_species_store_only_taxonomy_terms(tmp_path):
 def test_tag_photo_no_op_retag_keeps_single_taxonomy_association(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='p1.jpg', extension='.jpg',
                       file_size=100, file_mtime=1.0)
@@ -17939,7 +17808,6 @@ def test_add_keyword_is_species_with_no_kw_type_treats_as_taxonomy(tmp_path):
     linkage, species workflows, subject_types semantics)."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
 
     # User has 'Robin' typed as 'individual' (their kid).
     kid_individual = db.keywords.add("Robin", kw_type="individual")
@@ -17973,7 +17841,6 @@ def test_add_keyword_is_species_promotes_general_row(tmp_path):
     typed-lookup includes 'general' as a promotable candidate."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
 
     kid = db.keywords.add("Robin", kw_type="general")
     kid2 = db.keywords.add("Robin", is_species=True)
@@ -17998,7 +17865,6 @@ def test_add_keyword_kw_type_falls_through_when_only_other_types_exist(tmp_path)
     a wrong-typed row and stay stuck in 'Needs Identification'."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
 
     # User has 'Backyard' typed as 'location' (a place they care about).
     # No 'general' or 'genre' Backyard exists.
@@ -18037,7 +17903,6 @@ def test_add_keyword_no_kw_type_prefers_canonical_genre_over_location(tmp_path):
     default subject_types."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     # Wipe the genre defaults; force-create a 'location' Landscape FIRST,
     # then a 'genre' Landscape — so id-ASC alone would pick location.
     db.conn.execute("DELETE FROM keywords WHERE type = 'genre'")
@@ -18070,7 +17935,6 @@ def test_add_keyword_no_kw_type_prefers_taxonomy_over_general(tmp_path):
     stuck around) should still be picked as the taxonomy row."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.create_workspace("ws"))
     # 'general' Robin first (older id), 'taxonomy' Robin second.
     db.conn.execute(
         "INSERT INTO keywords (name, type, is_species) VALUES (?, 'general', 0)",
@@ -19718,9 +19582,9 @@ def test_photo_life_list_species_canonicalizes_hierarchy_leaf_to_root_spelling(
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     taxa = _seed_taxa(db, [(2912, "Auriparus flaviceps", "Verdin")])
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(
@@ -19755,9 +19619,9 @@ def test_photo_life_list_species_preserves_attached_root_alias(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     taxa = _seed_taxa(db, [(2912, "Auriparus flaviceps", "Verdin")])
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(
@@ -19830,9 +19694,9 @@ def test_photo_life_list_species_preserves_linked_homonyms(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     taxa = _seed_taxa(
         db,
         [
@@ -19877,9 +19741,9 @@ def test_photo_life_list_species_preserves_unlinked_case_variants(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="a.jpg", extension=".jpg",
@@ -20775,9 +20639,9 @@ def test_merge_keyword_into_preserves_preexisting_survivor_tag(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     try:
-        ws = db.ensure_default_workspace()
+        ws = db.catalog_key
         db.commit()
-        db.set_active_workspace(ws)
+        db.verify_catalog_key(ws)
         fid = workspace_folders.add_folder(db, "/photos", name="photos")
         pid_had_both = photo_ingest.add_photo(
             db, folder_id=fid, filename="both.jpg", extension=".jpg",
@@ -20860,9 +20724,9 @@ def test_merge_keyword_into_preserves_preexisting_survivor_for_keyword_remove(tm
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     try:
-        ws = db.ensure_default_workspace()
+        ws = db.catalog_key
         db.commit()
-        db.set_active_workspace(ws)
+        db.verify_catalog_key(ws)
         fid = workspace_folders.add_folder(db, "/photos", name="photos")
         pid_had_both = photo_ingest.add_photo(
             db, folder_id=fid, filename="both.jpg", extension=".jpg",
@@ -20939,9 +20803,9 @@ def test_merge_keyword_into_preserves_preexisting_survivor_for_prediction_accept
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     try:
-        ws = db.ensure_default_workspace()
+        ws = db.catalog_key
         db.commit()
-        db.set_active_workspace(ws)
+        db.verify_catalog_key(ws)
         fid = workspace_folders.add_folder(db, "/photos", name="photos")
         pid_had_both = photo_ingest.add_photo(
             db, folder_id=fid, filename="both.jpg", extension=".jpg",
@@ -22800,11 +22664,11 @@ def test_min_detector_confidence_no_overrides(tmp_path):
     """
     from db import Database
     db = Database(str(tmp_path / "v.db"))
-    assert workspace_config.min_detector_confidence_across_workspaces(
+    assert workspace_config.catalog_detector_confidence(
         db, {"detector_confidence": 0.3}
     ) == 0.3
     # Falls back to 0.2 if the global config doesn't define it.
-    assert workspace_config.min_detector_confidence_across_workspaces(db, {}) == 0.2
+    assert workspace_config.catalog_detector_confidence(db, {}) == 0.2
 
 
 def test_min_detector_confidence_picks_lowest_override(tmp_path):
@@ -22824,12 +22688,12 @@ def test_min_detector_confidence_picks_lowest_override(tmp_path):
     )
     db.commit()
     # Active workspace shouldn't matter — try both.
-    db.set_active_workspace(strict)
-    assert workspace_config.min_detector_confidence_across_workspaces(
+    db.verify_catalog_key(strict)
+    assert workspace_config.catalog_detector_confidence(
         db, {"detector_confidence": 0.3}
     ) == 0.1
-    db.set_active_workspace(permissive)
-    assert workspace_config.min_detector_confidence_across_workspaces(
+    db.verify_catalog_key(permissive)
+    assert workspace_config.catalog_detector_confidence(
         db, {"detector_confidence": 0.3}
     ) == 0.1
 
@@ -22847,7 +22711,7 @@ def test_min_detector_confidence_includes_unoverridden_workspaces(tmp_path):
     )
     db.commit()
     # The auto-created Default workspace has no overrides → uses 0.2.
-    assert workspace_config.min_detector_confidence_across_workspaces(
+    assert workspace_config.catalog_detector_confidence(
         db, {"detector_confidence": 0.2}
     ) == 0.2
 
@@ -23080,14 +22944,14 @@ def test_mask_variant_coverage_is_workspace_scoped(tmp_path):
     subject_masks.set_active_mask_variant(db, p1, "sam2-large")
     db.commit()
 
-    db.set_active_workspace(ws_in)
+    db.verify_catalog_key(ws_in)
     cov = {c["variant"]: c for c in db.masks_features.variant_coverage()}
     assert cov["sam2-small"]["count"] == 2
     assert cov["sam2-small"]["active_count"] == 0
     assert cov["sam2-large"]["count"] == 1  # p3 excluded
     assert cov["sam2-large"]["active_count"] == 1
 
-    db.set_active_workspace(ws_out)
+    db.verify_catalog_key(ws_out)
     cov_out = {c["variant"]: c for c in db.masks_features.variant_coverage()}
     assert cov_out["sam2-large"]["count"] == 1
     assert "sam2-small" not in cov_out
@@ -23167,7 +23031,7 @@ def test_workspaces_has_group_state_columns(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "v.db"))
     db.conn.execute(
-        "SELECT last_grouped_at, last_group_fingerprint FROM workspaces LIMIT 0"
+        "SELECT last_grouped_at, last_group_fingerprint FROM catalog_settings LIMIT 0"
     )
 
 
@@ -23175,12 +23039,12 @@ def test_set_workspace_group_state(tmp_path):
     """workspaces.set_group_state writes both columns atomically."""
     from db import Database
     db = Database(str(tmp_path / "v.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     assert ws_id is not None
-    db.workspaces.set_group_state(ws_id, fingerprint="abc123", when_ts=1714579200)
+    db.catalog_settings.set_group_state(ws_id, fingerprint="abc123", when_ts=1714579200)
     db.commit()
     row = db.conn.execute(
-        "SELECT last_grouped_at, last_group_fingerprint FROM workspaces WHERE id=?",
+        "SELECT last_grouped_at, last_group_fingerprint FROM catalog_settings WHERE id=?",
         (ws_id,),
     ).fetchone()
     assert row["last_grouped_at"] == 1714579200
@@ -23191,13 +23055,13 @@ def test_set_workspace_group_state_overwrites(tmp_path):
     """Calling workspaces.set_group_state again replaces both values."""
     from db import Database
     db = Database(str(tmp_path / "v.db"))
-    ws_id = db._active_workspace_id
-    db.workspaces.set_group_state(ws_id, fingerprint="old", when_ts=1)
+    ws_id = db.catalog_key
+    db.catalog_settings.set_group_state(ws_id, fingerprint="old", when_ts=1)
     db.commit()
-    db.workspaces.set_group_state(ws_id, fingerprint="new", when_ts=2)
+    db.catalog_settings.set_group_state(ws_id, fingerprint="new", when_ts=2)
     db.commit()
     row = db.conn.execute(
-        "SELECT last_grouped_at, last_group_fingerprint FROM workspaces WHERE id=?",
+        "SELECT last_grouped_at, last_group_fingerprint FROM catalog_settings WHERE id=?",
         (ws_id,),
     ).fetchone()
     assert row["last_grouped_at"] == 2
@@ -23227,14 +23091,14 @@ def test_get_workspace_extensions_scoped_to_active_workspace(tmp_path):
     """Extensions from another workspace's folders must not leak in."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     f_default = workspace_folders.add_folder(db, '/a', name='a')
     photo_ingest.add_photo(db, folder_id=f_default, filename='x.jpg', extension='.jpg',
                  file_size=1, file_mtime=1.0)
 
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     f_other = workspace_folders.add_folder(db, '/b', name='b')
     photo_ingest.add_photo(db, folder_id=f_other, filename='y.nef', extension='.nef',
                  file_size=1, file_mtime=1.0)
@@ -23242,7 +23106,7 @@ def test_get_workspace_extensions_scoped_to_active_workspace(tmp_path):
     # Active = other_ws
     assert workspace_folders.get_workspace_extensions(db) == ['.nef']
 
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     assert workspace_folders.get_workspace_extensions(db) == ['.jpg']
 
 
@@ -23409,7 +23273,7 @@ def test_eye_keypoint_stage_chunks_large_photo_id_scope(tmp_path):
     collections. Must route through stats.scope_clause like its count siblings."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
 
@@ -23608,10 +23472,10 @@ def test_workspace_active_labels_survive_non_dict_overrides(tmp_path):
     get_subject_types do, not raise AttributeError/TypeError."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     for bad in (["not", "a", "dict"], "just a string", 42):
-        db.workspaces.update(ws_id, config_overrides=bad)
+        db.catalog_settings.update(ws_id, config_overrides=bad)
         db.commit()
         assert workspace_config.get_workspace_active_labels(db) is None
         # Setter must replace the junk rather than crash on item assignment.
@@ -23726,9 +23590,9 @@ def test_import_tab_in_nav_registries(tmp_path):
     assert DEFAULT_TABS[0] == "import", DEFAULT_TABS
 
     db = Database(str(tmp_path / "t.db"))
-    db.workspaces.set_tabs(["import", "browse"])
+    db.catalog_settings.set_tabs(["import", "browse"])
     db.commit()
-    assert db.workspaces.get_tabs()[:2] == ["import", "browse"]
+    assert db.catalog_settings.get_tabs()[:2] == ["import", "browse"]
 
 
 def test_storage_tab_migration_not_reapplied_after_unpin(tmp_path):
@@ -23739,17 +23603,17 @@ def test_storage_tab_migration_not_reapplied_after_unpin(tmp_path):
 
     db_path = str(tmp_path / "m.db")
     db = Database(db_path)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     db.conn.execute(
-        "UPDATE workspaces SET tabs = ? WHERE id = ?",
+        "UPDATE catalog_settings SET tabs = ? WHERE id = ?",
         (json_mod.dumps(["browse", "pipeline", "review", "settings"]), ws),
     )
     db.conn.commit()
     db.close()
 
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
-    assert "storage" not in db2.workspaces.get_tabs()
+    db2.verify_catalog_key(ws)
+    assert "storage" not in db2.catalog_settings.get_tabs()
 
 
 # ---------------------------------------------------------------------------
@@ -23798,9 +23662,9 @@ def test_get_default_explorer_root_finds_aves(db):
 
 def test_life_list_taxon_ids_scope(db):
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                       file_size=1, file_mtime=1.0, timestamp='2024-01-01T00:00:00')
@@ -23832,9 +23696,9 @@ def test_life_list_taxon_ids_excludes_non_species_matches(db):
     # and would otherwise silently drop the match. It should surface in the
     # unmatched list instead so the "not counted" honesty footnote is accurate.
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                      file_size=1, file_mtime=1.0)
@@ -23855,9 +23719,9 @@ def test_life_list_uncounted_suppresses_redundant_ancestor_per_photo(db):
     """Imported family/order parents are noise when a descendant is present,
     but the same broad label must remain actionable on a broad-only photo."""
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     species_photo = photo_ingest.add_photo(
         db, folder_id=fid, filename='species.jpg', extension='.jpg',
@@ -23919,9 +23783,9 @@ def test_life_list_uncounted_filter_targets_only_unsuppressed_photos(db):
     The server-side token must preserve that scope without serializing IDs.
     """
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     broad_photo = photo_ingest.add_photo(
         db, folder_id=fid, filename='broad.jpg', extension='.jpg',
@@ -23974,9 +23838,9 @@ def test_life_list_uncounted_filter_targets_only_unsuppressed_photos(db):
 
 def test_life_list_taxon_ids_excludes_rejected(db):
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                      file_size=1, file_mtime=1.0)
@@ -24029,9 +23893,9 @@ def test_get_classes_for_taxa_chunks_large_id_lists(db):
 
 def test_best_photo_by_taxon(db):
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='low.jpg', extension='.jpg',
                       file_size=1, file_mtime=1.0)
@@ -24057,9 +23921,9 @@ def test_best_photo_by_taxon_chunks_large_id_list(db):
     SQLite variable limit; chunking returns correct results for the real ids
     mixed in among thousands of non-matching ones."""
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                      file_size=1, file_mtime=1.0)
@@ -24094,9 +23958,9 @@ def test_curation_setters_canonicalize_species_casing(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     try:
-        ws_id = db.ensure_default_workspace()
+        ws_id = db.catalog_key
         db.commit()
-        db.set_active_workspace(ws_id)
+        db.verify_catalog_key(ws_id)
         fid = workspace_folders.add_folder(db, '/photos', name='photos')
         pid = photo_ingest.add_photo(
             db, folder_id=fid, filename='a.jpg', extension='.jpg',
@@ -25507,9 +25371,9 @@ def test_accept_prediction_replace_migrates_each_case_variant_curation_row(tmp_p
 def _filter_db(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     return db, fid
 
@@ -26760,8 +26624,8 @@ def test_browse_stack_settings_apply_workspace_overrides(tmp_path):
         "time_gap": 3.0, "split_mode": "break",
     }
 
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={
             "browse_stack_time_gap": 0.5,
             "browse_stack_split_mode": "partition",
@@ -27357,13 +27221,13 @@ def test_prediction_confidence_rejection_is_workspace_scoped(tmp_path):
     other_ws = db.create_workspace("Other")
     db.commit()
     workspace_folders.add_workspace_folder(db, other_ws, fid)
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     prediction_id = db.conn.execute(
         "SELECT id FROM predictions").fetchone()["id"]
     review_decisions.update_prediction_status(db, prediction_id, "rejected")
 
     assert db.predictions.get_top_confidences([photo_id]) == {}
-    db.set_active_workspace(home)
+    db.verify_catalog_key(home)
     assert db.predictions.get_top_confidences([photo_id]) == {photo_id: 0.9}
 
 
@@ -27477,9 +27341,9 @@ def test_get_filter_field_values_folder_counts_over_subtree(tmp_path):
     photos must not undercount."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     root = workspace_folders.add_folder(db, '/photos', name='photos')
     year = workspace_folders.add_folder(db, '/photos/2024', name='2024', parent_id=root)
     month = workspace_folders.add_folder(db, '/photos/2024/01', name='01', parent_id=year)
@@ -27537,9 +27401,9 @@ def test_get_filter_field_values_species_canonicalizes_hierarchy_leaf(tmp_path):
     raw leaf spelling (``Desert Verdin``) that never appears elsewhere."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     taxa = _seed_taxa(db, [(2912, "Auriparus flaviceps", "Verdin")])
     # Photo p_leaf: tagged only with a hierarchy leaf linked to Verdin taxon.
@@ -27586,9 +27450,9 @@ def test_get_filter_field_values_species_preserves_attached_root_spelling(tmp_pa
     return nothing."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos', name='photos')
     taxa = _seed_taxa(db, [(9999, "Corvus brachyrhynchos", "American Crow")])
     # Two top-level roots for the same taxon: one earlier, one later.
@@ -27642,9 +27506,9 @@ def test_get_filter_field_values_folder_escapes_like_metacharacters(tmp_path):
     filters to."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     literal = workspace_folders.add_folder(db, '/photos/my_dir', name='my_dir')
     look_alike = workspace_folders.add_folder(db, '/photos/myXdir', name='myXdir')
     photo_ingest.add_photo(db, folder_id=literal, filename='a.jpg', extension='.jpg',
@@ -27676,9 +27540,9 @@ def test_get_filter_field_values_folder_root_with_trailing_separator(tmp_path):
     ``folder under=<root>`` actually returns every photo on the drive."""
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     # POSIX root stored with trailing '/', descendants without.
     root = workspace_folders.add_folder(db, '/', name='root')
     child = workspace_folders.add_folder(db, '/dcim', name='dcim', parent_id=root)
@@ -28062,9 +27926,9 @@ def test_get_workspace_root_folder_ids_matches_roots_without_counting_photos(tmp
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     assert workspace_folders.get_workspace_root_folder_ids(db, ws_id) == []
 
     a = workspace_folders.add_folder(db, str(tmp_path / "a"), name="a")
@@ -28097,7 +27961,7 @@ def test_get_workspace_root_folder_ids_matches_roots_without_counting_photos(tmp
     assert late_child not in ids, "a newly materialized descendant is not a root"
     # Defaults to the active workspace and refuses to run without one.
     assert workspace_folders.get_workspace_root_folder_ids(db) == ids
-    db._active_workspace_id = None
+    db.verify_catalog_key(None)
     import pytest
     with pytest.raises(RuntimeError):
         workspace_folders.get_workspace_root_folder_ids(db)
@@ -28124,7 +27988,7 @@ def test_get_photo_location_paths_returns_the_whole_chain(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     pid, _leaf, folder_id = _located_photo(
         db, tmp_path, "a.jpg", ["United States", "California", "Kumeyaay Lake"],
     )
@@ -28143,7 +28007,7 @@ def test_get_photo_location_paths_stops_at_a_non_location_parent(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     pid, leaf, _folder = _located_photo(db, tmp_path, "a.jpg", ["Kumeyaay Lake"])
     general = db.keywords.add("Trips")
     db.commit()
@@ -28170,7 +28034,7 @@ def test_get_photo_location_paths_prefers_coordinate_bearing_over_text_only(
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "photos"), name="photos")
     pid = photo_ingest.add_photo(db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
                        file_size=1, file_mtime=0)
@@ -28213,7 +28077,7 @@ def test_get_photo_location_paths_falls_back_to_text_only_when_no_coordinates(
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "photos"), name="photos")
     pid = photo_ingest.add_photo(db, folder_id=folder_id, filename="a.jpg", extension=".jpg",
                        file_size=1, file_mtime=0)
@@ -28236,7 +28100,7 @@ def test_queue_location_changes_for_tagged_photos_is_idempotent(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     first, _leaf, folder_id = _located_photo(
         db, tmp_path, "a.jpg", ["United States", "Kumeyaay Lake"],
     )
@@ -28268,7 +28132,7 @@ def test_has_pending_location_change(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     pid, _leaf, _folder = _located_photo(db, tmp_path, "a.jpg", ["Kumeyaay Lake"])
 
     assert db.locations.has_pending_change(pid) is False

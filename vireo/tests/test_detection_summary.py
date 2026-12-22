@@ -101,7 +101,7 @@ def test_stage_counts_the_examined_photos_at_the_workspace_floor(tmp_path):
         {"with_animal": 2, "person_or_vehicle_only": 1, "nothing_detected": 1}, 0.2,
     )
     # A workspace that raised its detector confidence reads the faint region as nothing.
-    db.workspaces.update(db.active_workspace_id, config_overrides={"detector_confidence": 0.5})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"detector_confidence": 0.5})
     assert detect._subject_groups() == (
         {"with_animal": 1, "person_or_vehicle_only": 1, "nothing_detected": 2}, 0.5,
     )

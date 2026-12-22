@@ -376,7 +376,7 @@ def test_selected_evidence_reads_but_not_analysis_run_during_transfer(app_and_db
     release = threading.Event()
     transfer, _, _ = runner.start_singleton(
         "send-to-nas", lambda job: release.wait(synchronization_timeout(30)),
-        singleton_key="archive", workspace_id=db.active_workspace_id, exclusive_workspace=True,
+        singleton_key="archive", workspace_id=db.catalog_key, exclusive_workspace=True,
     )
     reservations = []
     reserve = runner.workspace_mutation
@@ -423,9 +423,9 @@ def test_burst_evidence_photo_outside_workspace_is_not_found(app_and_db):
     pids = _seed_burst(db, _folder_id(db), 3069, [10, 80])
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     db.conn.execute(
-        "UPDATE workspaces SET last_opened_at = datetime('now', '+1 hour') WHERE id = ?", (other,)
+        "UPDATE catalog_settings SET last_opened_at = datetime('now', '+1 hour') WHERE id = ?", (other,)
     )
     db.conn.commit()
     client = app.test_client()
@@ -646,9 +646,9 @@ def test_focus_crop_validates_size_and_basis_and_workspace(app_and_db):
 
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     db.conn.execute(
-        "UPDATE workspaces SET last_opened_at = datetime('now', '+1 hour') WHERE id = ?", (other,)
+        "UPDATE catalog_settings SET last_opened_at = datetime('now', '+1 hour') WHERE id = ?", (other,)
     )
     db.conn.commit()
     assert client.get(f"/photos/{pid}/focus-crop").status_code == 404

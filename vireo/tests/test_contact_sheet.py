@@ -227,8 +227,8 @@ def test_route_serves_only_photos_of_the_active_workspace(app_and_db):
 
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
-    db.conn.execute("UPDATE workspaces SET last_opened_at = datetime('now', '+1 hour') WHERE id = ?", (other,))
+    db.verify_catalog_key(other)
+    db.conn.execute("UPDATE catalog_settings SET last_opened_at = datetime('now', '+1 hour') WHERE id = ?", (other,))
     db.conn.commit()
     hidden = client.get(f"/api/photos/contact-sheet?photo_ids={pid}")
     assert hidden.status_code == 403 and "active workspace" in hidden.get_json()["error"]

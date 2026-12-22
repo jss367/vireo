@@ -19,14 +19,14 @@ from services import photo_ingest, workspace_folders
 def scoped(app_and_db, tmp_path):
     """The fixture app plus a photo and folder visible only to "Other"."""
     app, db = app_and_db
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     visible_pid = db.conn.execute(
         "SELECT id FROM photos ORDER BY id LIMIT 1"
     ).fetchone()[0]
 
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     other_dir = tmp_path / "other"
     other_dir.mkdir()
     other_fid = workspace_folders.add_folder(db, str(other_dir), name="other")
@@ -37,7 +37,7 @@ def scoped(app_and_db, tmp_path):
     # Hand the "last opened" workspace back to Default so the per-request
     # Database restores it.
     time.sleep(0.01)
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     assert db.photo_visibility.visible_photo_ids([foreign_pid]) == []
 
     return {
@@ -256,14 +256,14 @@ def test_collection_add_photos_refuses_foreign_and_unknown_ids(scoped):
 
 def test_collection_photos_404_for_unknown_or_foreign_collection(scoped):
     db, client = scoped["db"], scoped["client"]
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     other_ws = db.conn.execute(
-        "SELECT id FROM workspaces WHERE name = 'Other'"
+        "SELECT id FROM catalog_settings WHERE name = 'Other'"
     ).fetchone()[0]
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     foreign_cid = _static_collection(db)
     time.sleep(0.01)
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     own_cid = _static_collection(db)
 
     assert client.get(f"/api/collections/{own_cid}/photos").status_code == 200
@@ -512,7 +512,7 @@ def test_snapshot_import_refuses_paths_inside_staged_source(staged):
     # workspace root, exactly like the "captured before staging" case.
     workspace_folders.add_folder(db, staged["archive"], name="archive")
     frozen = os.path.join(staged["source"], "a.jpg")
-    snap_id = db.workspaces.create_new_images_snapshot([frozen])
+    snap_id = db.catalog_settings.create_new_images_snapshot([frozen])
     db.commit()
 
     resp = staged["client"].post(
@@ -548,14 +548,14 @@ def test_new_images_leaves_out_staged_source_so_snapshot_import_runs(staged):
     staged_original = os.path.join(staged["source"], "a.jpg")
 
     result = count_new_images_for_workspace(
-        db, db._active_workspace_id, sample_limit=None,
+        db, db.catalog_key, sample_limit=None,
     )
     assert genuinely_new in result["sample"]
     assert staged_original not in result["sample"]
     assert result["new_count"] == len(result["sample"])
     assert result["local_copy_excluded"] == [staged["source"]]
 
-    banner = client.get("/api/workspaces/active/new-images").get_json()
+    banner = client.get("/api/catalog/new-images").get_json()
     # A cold-cache GET returns ``pending`` when the background walk slips
     # past the endpoint's ~500ms fast-path wait, which the Windows CI
     # runner hits under load. Poll until the walk lands (see #1958 for
@@ -563,7 +563,7 @@ def test_new_images_leaves_out_staged_source_so_snapshot_import_runs(staged):
     deadline = time.monotonic() + 5.0
     while banner.get("pending") and time.monotonic() < deadline:
         time.sleep(0.05)
-        banner = client.get("/api/workspaces/active/new-images").get_json()
+        banner = client.get("/api/catalog/new-images").get_json()
     assert not banner.get("pending"), banner
     assert banner["new_count"] == result["new_count"]
     assert banner["local_copy_excluded"] == [staged["source"]]
@@ -571,7 +571,7 @@ def test_new_images_leaves_out_staged_source_so_snapshot_import_runs(staged):
     # Snapshot can likewise return 202 while the cache is still cold.
     deadline = time.monotonic() + 5.0
     while True:
-        snap = client.post("/api/workspaces/active/new-images/snapshot")
+        snap = client.post("/api/catalog/new-images/snapshot")
         if snap.status_code == 200:
             break
         assert snap.status_code == 202, snap.get_data(as_text=True)
@@ -609,7 +609,7 @@ def test_pending_stage_refusal_names_owner_and_status(
     )
 
     db = staged["db"]
-    active = db._active_workspace_id
+    active = db.catalog_key
     pending_source = tmp_path / "pending-source"
     pending_source.mkdir()
     fid = workspace_folders.add_folder(db, str(pending_source), name="pending")
@@ -675,8 +675,8 @@ def test_import_in_place_conflict_rolls_back_new_workspace(
     workspace even though no import was queued.
     """
     db = staged["db"]
-    active_before = db._active_workspace_id
-    workspaces_before = {int(ws["id"]) for ws in db.workspaces.list_all()}
+    active_before = db.catalog_key
+    workspaces_before = {int(ws["id"]) for ws in db.catalog_settings.list_all()}
     # A source outside the staged tree so the pre-flight passes; the
     # simulated race makes the atomic final check reject it anyway.
     fresh_source = tmp_path / "unrelated"
@@ -702,14 +702,14 @@ def test_import_in_place_conflict_rolls_back_new_workspace(
     )
     assert resp.status_code == 409
     assert "simulated race" in resp.get_json()["error"]
-    workspaces_after = {int(ws["id"]) for ws in db.workspaces.list_all()}
+    workspaces_after = {int(ws["id"]) for ws in db.catalog_settings.list_all()}
     assert workspaces_after == workspaces_before
     assert not any(
-        ws["name"] == "Orphan In-Place" for ws in db.workspaces.list_all()
+        ws["name"] == "Orphan In-Place" for ws in db.catalog_settings.list_all()
     )
     # A per-request Database is instantiated by the app, so re-check active
     # workspace through the API rather than the fixture db.
-    active = staged["client"].get("/api/workspaces/active").get_json()
+    active = staged["client"].get("/api/catalog").get_json()
     assert int(active["id"]) == int(active_before)
 
 
@@ -722,8 +722,8 @@ def test_import_photos_conflict_rolls_back_new_workspace(
     silent active-workspace change behind.
     """
     db = staged["db"]
-    active_before = db._active_workspace_id
-    workspaces_before = {int(ws["id"]) for ws in db.workspaces.list_all()}
+    active_before = db.catalog_key
+    workspaces_before = {int(ws["id"]) for ws in db.catalog_settings.list_all()}
     card = tmp_path / "card"
     card.mkdir()
     (card / "DSC_0001.jpg").write_bytes(b"jpg")
@@ -745,12 +745,12 @@ def test_import_photos_conflict_rolls_back_new_workspace(
 
     assert resp.status_code == 409
     assert "simulated race" in resp.get_json()["error"]
-    workspaces_after = {int(ws["id"]) for ws in db.workspaces.list_all()}
+    workspaces_after = {int(ws["id"]) for ws in db.catalog_settings.list_all()}
     assert workspaces_after == workspaces_before
     assert not any(
-        ws["name"] == "Orphan Photos" for ws in db.workspaces.list_all()
+        ws["name"] == "Orphan Photos" for ws in db.catalog_settings.list_all()
     )
-    active = staged["client"].get("/api/workspaces/active").get_json()
+    active = staged["client"].get("/api/catalog").get_json()
     assert int(active["id"]) == int(active_before)
 
 
@@ -784,7 +784,7 @@ def test_repair_metadata_refuses_root_containing_staged_source(
     staged, monkeypatch,
 ):
     """``/api/jobs/repair-metadata`` walks every reachable workspace root the
-    same way ``/api/jobs/scan-workspace`` does. When a root contains another
+    same way ``/api/jobs/scan-library`` does. When a root contains another
     workspace's staged descendant, that walk would recreate the original-path
     rows the local copy replaced; the route must refuse before starting the
     job.
@@ -844,7 +844,7 @@ def test_scan_conflict_names_source_when_visible_to_workspace(staged):
     db = staged["db"]
     conflict = local_copy_scan_conflict(
         db, [staged["source"]],
-        active_workspace_id=db._active_workspace_id,
+        active_workspace_id=db.catalog_key,
     )
     assert conflict is not None
     assert staged["source"] in conflict
@@ -878,7 +878,7 @@ def test_scan_conflict_hides_source_path_from_foreign_workspace(staged):
     # echo) from the mapping's ``source_path`` (which it may not).
     conflict = local_copy_scan_conflict(
         db, [staged["archive"]],
-        active_workspace_id=db._active_workspace_id,
+        active_workspace_id=db.catalog_key,
     )
     assert conflict is not None
     assert staged["source"] not in conflict
@@ -995,7 +995,7 @@ def test_stage_admission_refuses_when_scan_registered_first(
     )
 
     resp = staged["client"].post(
-        "/api/workspaces/active/local-folders/stage",
+        "/api/catalog/local-folders/stage",
         json={"root_folder_ids": [stage_fid]},
     )
     assert resp.status_code == 409
@@ -1034,7 +1034,7 @@ def test_stage_admission_refuses_when_pipeline_registered_first(
     )
 
     resp = staged["client"].post(
-        "/api/workspaces/active/local-folders/stage",
+        "/api/catalog/local-folders/stage",
         json={"root_folder_ids": [stage_fid]},
     )
     assert resp.status_code == 409
@@ -1069,7 +1069,7 @@ def test_stage_admission_refuses_when_video_frame_registered_first(
     )
 
     resp = staged["client"].post(
-        "/api/workspaces/active/local-folders/stage",
+        "/api/catalog/local-folders/stage",
         json={"root_folder_ids": [stage_fid]},
     )
     assert resp.status_code == 409
@@ -1118,7 +1118,7 @@ def test_stage_admission_refuses_when_scan_overlaps_destination(
     )
 
     resp = staged["client"].post(
-        "/api/workspaces/active/local-folders/stage",
+        "/api/catalog/local-folders/stage",
         json={
             "root_folder_ids": [stage_fid],
             "destination_bases": {str(stage_fid): str(destination_base)},

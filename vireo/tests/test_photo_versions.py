@@ -216,10 +216,10 @@ def test_all_workspaces_queue_current_versions_with_fresh_sync_tokens(app_and_db
     first = db.conn.execute("SELECT change_token FROM pending_changes WHERE change_type='photo_versions'").fetchone()[0]
     workspace = db.create_workspace("Second editing workspace")
     db.commit()
-    db.set_active_workspace(workspace)
+    db.verify_catalog_key(workspace)
     changed = dict(version, name="Renamed in the second workspace")
     db.photo_versions.put(pid, changed)
-    db.photo_versions.queue_sync(pid, db.require_workspace_id())
+    db.photo_versions.queue_sync(pid, db.catalog_key)
     db.commit()
     rows = db.conn.execute("SELECT value, change_token FROM pending_changes WHERE change_type='photo_versions'").fetchall()
     assert len(rows) == 2

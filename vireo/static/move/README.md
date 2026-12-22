@@ -24,7 +24,6 @@ and the browser loads every other file through `boot.js`'s imports. See [Organiz
 | `quick-move-preflight.js` | The debounced `/api/move-folder/preflight` status line: local, remote and capture-date preflights, the exists warning, and the exact-count follow-up |
 | `quick-move-start.js` | `startQuickMove()` (the preview preflight and the confirm or merge dialog) and `executeQuickMove()` (`/api/jobs/move-folder`) |
 | `photo-move.js` | Photo Move: paged loading of a folder's photos, the grid, click/shift/ctrl selection, the selection bar, `startPhotoMove()` and `executePhotoMove()` (`/api/jobs/move-photos`) |
-| `move-visibility.js` | The remembered keep-visible choice (`/api/config`) and the affected-workspaces check (`/api/move-photos/visibility`), shared by Quick Move, Photo Move and rules |
 | `rules.js` | The move rule list (`/api/move-rules`), criteria summaries, and running, editing and deleting a rule |
 | `rule-form.js` | The rule editor: `showRuleForm()`, `gatherCriteria()`, preview, save, and `hideRuleForm()` |
 | `folder-browser.js` | The destination browser modal: `openBrowser()`, `browseTo()` (Pictures and Volumes shortcuts), the folder list, selection, and New Folder |

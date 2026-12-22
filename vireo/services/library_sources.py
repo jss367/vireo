@@ -63,7 +63,7 @@ def configure(db: Database, body: JsonDict, *, preview: bool = False) -> JsonDic
     if old and signature != old["identity"] and body.get("relink") is not True:
         raise ValueError("The folder has changed. Verify the original location and relink it.")
     source = dict(path=path, identity=signature, mode=mode, recursive=recursive, exclusions=canonical(skip),
-                  process_id=process, import_context=(old and old["import_context"]) or db.require_workspace_id())
+                  process_id=process)
     with db.transaction(immediate=True):
         if old and db.library.source_by_id(key)["revision"] != body.get("revision"):
             raise ValueError("Folder settings changed. Reopen Library folders.")

@@ -169,7 +169,7 @@ def _locked(db: Database) -> Iterator[None]:
     path = db._db_path
     key = (
         str(id(db)) if path == ":memory:" else os.path.abspath(path),
-        db.require_workspace_id(),
+        db.catalog_key,
     )
     with _LOCKS_GUARD:
         lock = _LOCKS.setdefault(key, threading.Lock())

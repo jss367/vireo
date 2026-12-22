@@ -60,6 +60,7 @@ from canonical_schema import (
     job_history_columns,
 )
 from db import Database, IncompatibleDatabaseError
+from repositories.catalog_upgrade import ARCHIVED, unify
 from repositories.species_choices import SpeciesChoiceRepository
 from species_preference import Comparison, Preferences, split_contradictions
 
@@ -974,8 +975,8 @@ def _queue_library_transition(conn):
     # Capture only the upgrade cohort. Walk no photo rows during startup.
     # A fresh installation has no previous organization to bring across.
     create_library_transition(conn)
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
-        conn.execute("INSERT OR IGNORE INTO library_transition(workspace_id) SELECT id FROM workspaces")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_settings'").fetchone():
+        conn.execute("INSERT OR IGNORE INTO library_transition(workspace_id) SELECT id FROM catalog_settings")
 
 
 def _upgrade_library_sources(conn):
@@ -1141,6 +1142,7 @@ MIGRATIONS = (
     Migration(77, "import_review_checks", create_import_review_checks),
     Migration(78, "import_review_journal", create_import_review_journal),
     Migration(79, "library_sources", _upgrade_library_sources),
+    Migration(80, "one_library", unify, deletes=ARCHIVED),
 )
 
 
@@ -1286,6 +1288,15 @@ def ensure_schema(db_path):
         upgrading = current is not None and current < latest
         if upgrading:
             catalog_backups.snapshot(db_path, latest)
+        # Upgrade the last multi-set schema before canonical table setup,
+        # whose executescript commits DDL. The rename, data transfer and
+        # version stamp must all roll back together on a failed conversion.
+        if current == 79:
+            with contextlib.closing(sqlite3.connect(db_path, timeout=30)) as conn:
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
+                    conn.row_factory = sqlite3.Row
+                    conn.execute("PRAGMA foreign_keys=ON")
+                    _apply_pending(conn)
         with Database(db_path) as db:
             _apply_pending(db.conn)
         if upgrading and os.path.exists(catalog_backups.backup_path(db_path, latest)):

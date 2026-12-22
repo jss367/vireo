@@ -1304,7 +1304,7 @@ def test_extension_picker_unavailable_chip_keeps_keyboard_focus(live_server, pag
     expect(remove).to_have_count(0)
     if empty_workspace:
         expect(picker).to_be_focused()
-        expect(picker).to_contain_text("No file formats in this workspace.")
+        expect(picker).to_contain_text("No file formats in this library.")
     else:
         jpg = picker.get_by_role("checkbox", name="JPG", exact=True)
         expect(jpg).to_be_focused()
@@ -1344,7 +1344,7 @@ def test_extension_picker_keyboard_retry_keeps_focus(live_server, page, outcome)
             expect(jpg).to_be_checked()
         else:
             expect(picker).to_be_focused()
-            expect(picker).to_contain_text("No file formats in this workspace.")
+            expect(picker).to_contain_text("No file formats in this library.")
 
 
 def test_extension_picker_load_failure_retry_and_empty_workspace(live_server, page):
@@ -1363,7 +1363,7 @@ def test_extension_picker_load_failure_retry_and_empty_workspace(live_server, pa
     page.route("**/api/photos/extensions",
                lambda route: route.fulfill(json=[]))
     page.click(".vf-filters-btn")
-    expect(picker).to_contain_text("No file formats in this workspace.")
+    expect(picker).to_contain_text("No file formats in this library.")
 
 
 def test_sidebar_highlights_follow_scope_switches(live_server, page):

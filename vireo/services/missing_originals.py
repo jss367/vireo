@@ -343,7 +343,7 @@ def get_missing_photos(
             raise MissingPhotosCancelled("missing photos scan cancelled")
 
     check_cancelled()
-    params: list[Any] = [db.require_workspace_id()]
+    params: list[Any] = [db.catalog_key]
     subtree_clause = missing_photos_subtree_clause(db, folder_id, params)
     if subtree_clause is None:
         return []
@@ -462,14 +462,14 @@ def resolve_folder_id(db: Database, folder_id: Any) -> int | None:
         folder_id = int(folder_id)
     except (TypeError, ValueError):
         raise ValueError("folder_id must be an integer") from None
-    linked = db.workspace_folders.visible_ids(db.active_workspace_id, [folder_id])
+    linked = db.workspace_folders.visible_ids(db.catalog_key, [folder_id])
     if not linked:
         raise LookupError("folder not found")
     return folder_id
 
 
 def cache_key(db: Database, folder_id: int | None) -> CacheKey:
-    return (db._db_path, db.active_workspace_id, folder_id)
+    return (db._db_path, db.catalog_key, folder_id)
 
 
 @dataclass(frozen=True)
@@ -610,7 +610,7 @@ class MissingOriginals:
                 "unchecked_folders": entry.get("unchecked", []) if entry and status == "ready" else [],
                 "ssh_folders": entry.get("ssh_folders", 0) if entry and status == "ready" else 0,
                 "backoff_seconds": backoff_seconds,
-                "workspace_id": db.active_workspace_id,
+                "workspace_id": db.catalog_key,
                 "folder_id": folder_id,
             }
 
@@ -766,7 +766,7 @@ class MissingOriginals:
             return self.payload(db, folder_id)
 
         runner = self._get_runner()
-        ws_id = db.active_workspace_id
+        ws_id = db.catalog_key
         scan = _ScanRun(
             key=key,
             token=token,
@@ -883,7 +883,7 @@ class MissingOriginals:
         try:
             thread_db = Database(scan.db_file)
             if scan.ws_id is not None:
-                thread_db.set_active_workspace(scan.ws_id)
+                thread_db.verify_catalog_key(scan.ws_id)
 
             progress = _scan_progress_callback(runner, job)
 

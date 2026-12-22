@@ -24,6 +24,7 @@ GLOBAL_FIELDS = frozenset(
         "capture_period",
         "direct_folder",
         "photo_ids",
+        "imported_set",
         "has_gps",
         "has_reviewed_gps",
         "has_location_keyword",
@@ -58,7 +59,7 @@ def digest(value: object) -> str:
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
-def _validate(node: Any, workspace: int | None, depth: int = 0) -> None:
+def _validate(node: Any, depth: int = 0) -> None:
     if depth > 12 or not isinstance(node, dict):
         raise ValueError("Invalid filter")
     if "rules" in node:
@@ -69,17 +70,17 @@ def _validate(node: Any, workspace: int | None, depth: int = 0) -> None:
         ):
             raise ValueError("Invalid filter group")
         for child in node["rules"]:
-            _validate(child, workspace, depth + 1)
+            _validate(child, depth + 1)
         return
     field = node.get("field")
     if not isinstance(field, str):
         raise ValueError("Missing filter field")
-    if workspace is None and field not in GLOBAL_FIELDS:
-        raise ValueError(f"Choose a workspace for the {field} filter")
+    if field not in GLOBAL_FIELDS:
+        raise ValueError(f"Unsupported photo filter {field}")
     if field in (*AXES.values(), "direct_folder"):
-        if node.get("workspace_id", workspace) != workspace:
+        if node.get("workspace_id") is not None:
             raise ValueError("This filter belongs to another source")
-        node["workspace_id"] = workspace
+        node["workspace_id"] = None
     if field == "photo_ids":
         if not isinstance(node.get("value"), list):
             raise ValueError("Invalid photo list")
@@ -89,7 +90,6 @@ def _validate(node: Any, workspace: int | None, depth: int = 0) -> None:
 
 @dataclass(frozen=True)
 class LibraryView:
-    workspace: int | None
     definition: str
 
     @property
@@ -107,13 +107,12 @@ class LibraryView:
             raise ValueError("This view is too large")
         value = json.loads(text)
         source = value.get("source")
-        workspace = None
         if source != {"kind": "library"}:
-            if not isinstance(source, dict) or set(source) != {"kind", "id"} or source["kind"] != "workspace":
-                raise ValueError("Choose a library or workspace source")
-            workspace = positive(source["id"])
+            if not isinstance(source, dict) or set(source) != {"kind", "id"} or source["kind"] != "imported":
+                raise ValueError("Reopen this selection from Saved views")
+            positive(source["id"])
         rules = value.get("rules", [])
-        _validate({"rules": rules} if isinstance(rules, list) else rules, workspace)
+        _validate({"rules": rules} if isinstance(rules, list) else rules)
         choices = value.get("choices", {})
         if not isinstance(choices, dict) or choices.keys() - {*AXES, *EXTRA_AXES, "folders"}:
             raise ValueError("Unknown navigation section")
@@ -134,28 +133,30 @@ class LibraryView:
                 if "include" in choice:
                     if not isinstance(manual, dict) or set(manual) != {"field", "value"} or manual["field"] != "photo_ids":
                         raise ValueError("Invalid included photos")
-                    _validate(manual, workspace)
+                    _validate(manual)
                 if choice["op"] not in ("exact", "under"):
                     raise ValueError("Unknown folder operation")
             elif not isinstance(choice["id"], str) or not isinstance(choice["op"], str):
                 raise ValueError("Invalid navigation identity")
-        return cls(workspace, canonical(value))
+        return cls(canonical(value))
 
     def rules(self, skip: str = "") -> list[dict[str, Any]]:
         data = self.data
         base = data.get("rules", [])
         rules = base if isinstance(base, list) else [base]
+        if data["source"]["kind"] == "imported":
+            rules.append({"field": "imported_set", "value": data["source"]["id"]})
         for axis, item in data.get("choices", {}).items():
             if axis == skip or axis in EXTRA_AXES:
                 continue
             if axis == "folders":
                 if item.get("exclude"):
                     rules.append({"mode": "none", "rules": [
-                        dict(field="direct_folder", op="under", value=item["exclude"], workspace_id=self.workspace)
+                        dict(field="direct_folder", op="under", value=item["exclude"], workspace_id=None)
                     ]})
                 if "include" in item:
                     ids = item["id"] if isinstance(item["id"], list) else [item["id"]]
-                    branches = dict(field="direct_folder", op=item["op"], value=ids, workspace_id=self.workspace)
+                    branches = dict(field="direct_folder", op=item["op"], value=ids, workspace_id=None)
                     rules.append({"mode": "any", "rules": [branches, item["include"]]})
                     continue
                 if item["op"] == "under" and isinstance(item["id"], int):
@@ -165,7 +166,7 @@ class LibraryView:
                     field=AXES.get(axis, "direct_folder"),
                     op=item["op"],
                     value=item["id"],
-                    workspace_id=self.workspace,
+                    workspace_id=None,
                 )
             )
         return rules

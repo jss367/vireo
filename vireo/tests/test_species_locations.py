@@ -533,7 +533,7 @@ def _stage_run(db, *, abort=False, collection_id=None, exclude=None, cancel_afte
         pause_or_cancel_pending=lambda: False,
     )
     return PipelineRun(
-        job={"id": "job-1"}, runner=MagicMock(), db_path=db._db_path, workspace_id=db.active_workspace_id,
+        job={"id": "job-1"}, runner=MagicMock(), db_path=db._db_path, workspace_id=db.catalog_key,
         params=PipelineParams(exclude_photo_ids=exclude), abort=event,
         stages={"location_checks": {"status": "pending", "count": 0}}, result={"stages": {}}, errors=[],
         collection_id=collection_id, database_factory=Database,
@@ -607,7 +607,7 @@ def test_stage_fetches_only_missing_and_stale_lists(trip, answers):
 def test_stage_off_makes_no_request_and_says_so(trip, answers):
     _app, db, collection, _ids = trip
     calls, _lists = answers
-    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"species_location_checks": False})
     db.commit()
     run, final = _run_stage(db, collection_id=collection)
     assert calls == [] and not run.errors
@@ -735,7 +735,7 @@ def _process(db, collection):
         collection_id=collection, skip_classify=True, skip_extract_masks=True, skip_regroup=True,
     )
     runner = JobRunner()
-    workspace = db.require_workspace_id()
+    workspace = db.catalog_key
     job_id = runner.start(
         "pipeline", lambda job: run_pipeline_job(job, runner, db._db_path, workspace, params),
     )
@@ -784,7 +784,7 @@ def test_a_process_run_with_an_unreachable_inaturalist_fails_and_keeps_its_count
 def test_a_process_run_with_the_checks_off_asks_nothing(outing, answers):
     db, collection = outing
     calls, _lists = answers
-    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"species_location_checks": False})
     db.commit()
     job = _process(db, collection)
     assert job["status"] == "completed", job["errors"]
@@ -999,7 +999,7 @@ def test_an_unknown_result_or_the_setting_off_adds_no_reason(app_and_db):
     assert found["Unlocated Cormorant"]["geography"]["reason"] == "no_location"
     assert found["Mallard × American Black Duck"]["reasons"] == found["Unlocated Cormorant"]["reasons"] == []
 
-    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"species_location_checks": False})
     db.commit()
     off = _evidence(app)
     assert {evidence["geography"]["reason"] for evidence in off.values()} == {"checks_off"}
@@ -1217,7 +1217,7 @@ def test_the_setting_off_shows_none_of_it(cormorant):
     _two_models(db, photo_id, "Pelagic Cormorant", "Urile pelagicus")
     _store(db)
     assert "location_comparison" in _evidence(app)["Pelagic Cormorant"]
-    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"species_location_checks": False})
     db.commit()
     for evidence in _evidence(app).values():
         assert "location_comparison" not in evidence
@@ -1294,8 +1294,8 @@ def test_the_setting_turns_the_statement_off_per_workspace(cormorant):
     assert _geography(app)["Brandt's Cormorant"]["state"] == "recorded_nearby"
 
     # A workspace override turns it off here while the global setting stays on.
-    workspace = db.require_workspace_id()
-    db.workspaces.update(workspace, config_overrides={"species_location_checks": False})
+    workspace = db.catalog_key
+    db.catalog_settings.update(workspace, config_overrides={"species_location_checks": False})
     db.commit()
     off = _geography(app)["Brandt's Cormorant"]
     assert (off["state"], off["reason"]) == ("unknown", "checks_off")
@@ -1311,10 +1311,10 @@ def test_the_setting_turns_the_statement_off_per_workspace(cormorant):
 
     # Off globally, on for this workspace.
     cfg.save({**cfg.load(), "species_location_checks": False})
-    db.workspaces.update(workspace, config_overrides={"species_location_checks": True})
+    db.catalog_settings.update(workspace, config_overrides={"species_location_checks": True})
     db.commit()
     assert _geography(app)["Brandt's Cormorant"]["state"] == "recorded_nearby"
-    db.workspaces.update(workspace, config_overrides={})
+    db.catalog_settings.update(workspace, config_overrides={})
     db.commit()
     assert _geography(app)["Brandt's Cormorant"]["reason"] == "checks_off"
 

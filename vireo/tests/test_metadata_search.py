@@ -33,7 +33,7 @@ def catalog(tmp_path, monkeypatch):
     import config
     monkeypatch.setattr(config, "load", lambda: {"detector_confidence": 0.2})
     db = Database(str(tmp_path / "search.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     folder = workspace_folders.add_folder(db, "/photos/Wetlands", name="Lake visit")
     ids = {}
     for name in ("hawk", "owl", "robin", "empty"):
@@ -226,7 +226,7 @@ def test_metadata_search_sees_edits_and_scopes(catalog):
     assert db.collections.count_photos_for_rules([], collection_id=collection) == 1
     other_ws = db.create_workspace("Other workspace")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     assert db.collections.query_photo_ids(rules) == []
 
 
@@ -328,9 +328,9 @@ def test_color_search_is_workspace_scoped_for_shared_photos(catalog):
     workspace_folders.add_workspace_folder(db, other_ws, folder)
     rule = [{"field": "metadata", "op": "contains", "value": "purple"}]
     assert db.collections.query_photo_ids(rule) == [ids["robin"]]
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     assert db.collections.query_photo_ids(rule) == []
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
     assert db.collections.query_photo_ids(rule) == [ids["robin"]]
 
 

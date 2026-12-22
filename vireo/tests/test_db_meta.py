@@ -93,7 +93,7 @@ def test_get_sees_uncommitted_write_on_same_connection(db):
 
 def test_get_needs_no_active_workspace(db):
     db.meta.set("meta_test_ws", "1")
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.meta.get("meta_test_ws") == "1"
 
 
@@ -179,7 +179,7 @@ def test_set_rolls_back_with_its_unit(db):
 
 
 def test_set_needs_no_active_workspace(db):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     with db.transaction():
         db.meta.set("meta_test_ws_set", "1")
     assert _read_other(db, "meta_test_ws_set") == "1"

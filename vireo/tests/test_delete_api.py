@@ -1227,7 +1227,7 @@ def test_api_batch_delete_chunked_failure_preserves_pipeline_cache(
     # Seed a pipeline review cache that references every photo.
     cache_dir = os.path.dirname(db._db_path)
     cache_path = os.path.join(
-        cache_dir, f"pipeline_results_ws{db._active_workspace_id}.json"
+        cache_dir, f"pipeline_results_ws{db.catalog_key}.json"
     )
     cache = {
         "encounters": [{
@@ -1320,7 +1320,7 @@ def test_api_batch_delete_chunked_success_prunes_pipeline_cache(
 
     cache_dir = os.path.dirname(db._db_path)
     cache_path = os.path.join(
-        cache_dir, f"pipeline_results_ws{db._active_workspace_id}.json"
+        cache_dir, f"pipeline_results_ws{db.catalog_key}.json"
     )
     all_in_cache = list(bulk_ids) + [survivor]
     cache = {
@@ -1405,10 +1405,10 @@ def _photo_only_in_other_workspace(db, tmp_path):
     Leaves the original workspace active (and most recently opened, so the
     app's per-request Database restores it).
     """
-    home_ws = db._active_workspace_id
+    home_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     folder = tmp_path / "other"
     folder.mkdir()
     fid = workspace_folders.add_folder(db, str(folder), name="other")
@@ -1418,7 +1418,7 @@ def _photo_only_in_other_workspace(db, tmp_path):
         db, folder_id=fid, filename="theirs.jpg", extension=".jpg",
         file_size=os.path.getsize(path), file_mtime=1.0,
     )
-    db.set_active_workspace(home_ws)
+    db.verify_catalog_key(home_ws)
     return pid, str(path)
 
 
@@ -1804,7 +1804,7 @@ def test_delete_photos_prunes_pipeline_cache(app_and_db):
 
     cache_dir = os.path.dirname(db._db_path)
     cache_path = os.path.join(
-        cache_dir, f"pipeline_results_ws{db._active_workspace_id}.json"
+        cache_dir, f"pipeline_results_ws{db.catalog_key}.json"
     )
     cache = {
         "encounters": [{
@@ -1851,7 +1851,7 @@ def test_delete_photos_no_pipeline_cache_does_not_raise(app_and_db):
 
     cache_dir = os.path.dirname(db._db_path)
     cache_path = os.path.join(
-        cache_dir, f"pipeline_results_ws{db._active_workspace_id}.json"
+        cache_dir, f"pipeline_results_ws{db.catalog_key}.json"
     )
     assert not os.path.exists(cache_path)
 
@@ -1879,9 +1879,9 @@ def test_delete_photos_with_companions_chunks_expanded_ids(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, str(tmp_path / "lib"), name="lib")
 
     # 900 primaries + 900 companions = 1800 expanded ids.

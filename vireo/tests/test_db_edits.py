@@ -152,7 +152,7 @@ def test_set_invalid_recipe_raises_and_writes_nothing(db, photos):
 
 def test_set_recipe_verifies_workspace_by_default(db, photos):
     _, outside = photos
-    with pytest.raises(ValueError, match="does not belong to the active workspace"):
+    with pytest.raises(ValueError, match="does not belong to the library"):
         db.set_photo_edit_recipe(outside, EXPOSURE)
         db.commit()
     assert _stored_recipe(db, outside) is None
@@ -163,11 +163,11 @@ def test_set_recipe_verifies_workspace_by_default(db, photos):
 
 def test_set_recipe_without_verify_needs_no_active_workspace(db, photos):
     inside, _ = photos
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.set_photo_edit_recipe(
         inside, EXPOSURE, verify_workspace=False
     ) == NORMALIZED_EXPOSURE
-    with pytest.raises(RuntimeError, match="No active workspace set"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.set_photo_edit_recipe(inside, EXPOSURE)
         db.commit()
 
@@ -175,7 +175,7 @@ def test_set_recipe_without_verify_needs_no_active_workspace(db, photos):
 def test_get_recipe_skips_workspace_check_by_default(db, photos):
     _, outside = photos
     _raw_recipe(db, outside, json.dumps(EXPOSURE))
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.get_photo_edit_recipe(outside) == NORMALIZED_EXPOSURE
 
 
@@ -186,7 +186,7 @@ def test_get_recipe_with_verify_checks_workspace(db, photos):
     assert db.get_photo_edit_recipe(inside, verify_workspace=True) == (
         NORMALIZED_EXPOSURE
     )
-    with pytest.raises(ValueError, match="does not belong to the active workspace"):
+    with pytest.raises(ValueError, match="does not belong to the library"):
         db.get_photo_edit_recipe(outside, verify_workspace=True)
 
 
@@ -206,7 +206,7 @@ def test_get_recipe_returns_none_for_empty_stored_recipe(db, photos):
 
 
 def test_get_recipes_empty_input_needs_no_workspace(db):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.edits.get_photo_recipes([]) == {}
     assert db.edits.get_photo_recipes(()) == {}
 
@@ -221,7 +221,7 @@ def test_get_recipes_maps_ids_and_skips_bad_empty_and_missing(db, photos, caplog
     _raw_recipe(db, outside, json.dumps({"rotation": 90}))
     _raw_recipe(db, bad, "not json")
     _raw_recipe(db, empty, "{}")
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     with caplog.at_level("WARNING"):
         out = db.edits.get_photo_recipes([inside, outside, bad, empty, missing])
     assert out == {
@@ -270,11 +270,11 @@ def test_clear_recipe_reports_whether_a_row_was_removed(db, photos):
 def test_clear_recipe_verifies_workspace_by_default(db, photos):
     _, outside = photos
     _raw_recipe(db, outside, json.dumps(EXPOSURE))
-    with pytest.raises(ValueError, match="does not belong to the active workspace"):
+    with pytest.raises(ValueError, match="does not belong to the library"):
         db.clear_photo_edit_recipe(outside)
         db.commit()
     assert _stored_recipe(db, outside) is not None
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     with db.transaction():
         assert db.clear_photo_edit_recipe(outside, verify_workspace=False) is True
     assert _stored_recipe(db, outside) is None
@@ -304,7 +304,7 @@ def test_recipes_with_local_adjustments_prefilters_on_the_local_key(db, photos):
     local = json.dumps({"local": [{"mask": {"ref": "0123456789ab"}}]})
     _raw_recipe(db, inside, local)
     _raw_recipe(db, outside, json.dumps(EXPOSURE))
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.edits.recipes_with_local_adjustments() == [local]
 
 
@@ -320,7 +320,7 @@ def _raw_preset(db, name, recipe_json):
 
 
 def test_presets_are_global_and_need_no_workspace(db):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     saved = db.edits.save_preset("Global", EXPOSURE)
     db.commit()
     assert db.edits.list_presets() == [saved]
@@ -575,7 +575,7 @@ def test_production_code_uses_facade_for_single_photo_recipes():
 
 
 def test_edits_repository_builds_without_an_active_workspace(db):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     repo = db.edits
     assert repo.conn is db.conn
     assert repo.preset_name_max == Database.EDIT_PRESET_NAME_MAX

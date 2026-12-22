@@ -255,7 +255,7 @@ def describe_run(
                              "include_reviewed": body.get("include_reviewed", False)}}
     return {
         **repair,
-        "workspace_id": db.require_workspace_id(),
+        "workspace_id": db.catalog_key,
         "photo_count": len(ids),
         "photo_digest": photo_digest(ids),
         "models": [{"id": m["id"], "name": m["name"]} for m in models],
@@ -284,10 +284,10 @@ def refuse_changed_run(db_path: str, collection_id: int | None, params: Pipeline
     expected = body["expected_run"]
     db = Database(db_path)
     try:
-        db.set_active_workspace(expected["workspace_id"])
+        db.verify_catalog_key(expected["workspace_id"])
         if "library_manifest" in body:
             with db.transaction():
-                db.library.bind_targets(db.require_workspace_id(), body["photo_ids"])
+                db.library.bind_targets(db.catalog_key, body["photo_ids"])
         rows = db.collections.get_photos(collection_id, per_page=1_000_000, include_offline_folders=True)
         mismatch = expected_run_error(expected, describe_run(db, params, [row["id"] for row in rows], body))
     finally:

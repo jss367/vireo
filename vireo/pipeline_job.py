@@ -1800,8 +1800,8 @@ def _scope_to_source_snapshot(params, db_path, workspace_id):
     snapshot_paths: list[str] | None = None
     if params.source_snapshot_id is not None:
         db_ro = Database(db_path)
-        db_ro.set_active_workspace(workspace_id)
-        snap = db_ro.workspaces.get_new_images_snapshot(params.source_snapshot_id)
+        db_ro.verify_catalog_key(workspace_id)
+        snap = db_ro.catalog_settings.get_new_images_snapshot(params.source_snapshot_id)
         if snap is None:
             raise ValueError(
                 f"snapshot {params.source_snapshot_id} not found"
@@ -2522,7 +2522,7 @@ def _pipeline_database_factory(workspace_id, params):
 
     def scoped(path):
         db = Database(path, initialize_schema=False)
-        db.set_active_workspace(workspace_id)
+        db.verify_catalog_key(workspace_id)
         with db.transaction():
             db.library.bind_targets(workspace_id, targets)
         return db

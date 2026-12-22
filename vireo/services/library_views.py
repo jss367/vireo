@@ -1,4 +1,4 @@
-"""Resolve explicit photo sources without activating or mutating a workspace."""
+"""Resolve each selection against one library."""
 
 from __future__ import annotations
 
@@ -32,16 +32,11 @@ def saved_reference(db: Database, body: JsonDict) -> JsonDict | None:
     return saved
 
 
-def from_workspace(db: Database, body: JsonDict) -> JsonDict:
-    """Copy an existing collection's expression, never its mutable workspace handle."""
-    ws = positive(body.get("workspace"))
-    if ws != db.require_workspace_id():
-        raise ValueError("The active workspace changed")
+def from_collection(db: Database, body: JsonDict) -> JsonDict:
+    """Copy the existing collection expression."""
     if not isinstance(body.get("view"), dict):
-        raise ValueError("Choose a workspace source")
+        raise ValueError("Choose a photo view")
     raw = dict(body["view"])
-    if raw.get("source") != {"kind": "workspace", "id": ws}:
-        raise ValueError("Wrong workspace")
     row = db.collections.get(positive(body.get("collection_id")))
     if not row:
         raise ValueError("This collection is unavailable")
@@ -72,25 +67,25 @@ class ResolvedView:
         if raw is None and self.saved:
             raw = json.loads(self.saved["definition"])
         if "collection_id" in body:
-            raw = from_workspace(db, body)
+            raw = from_collection(db, body)
         self.view = LibraryView.parse(raw)
         data = self.view.data
         if self.saved and data["source"] != json.loads(self.saved["definition"])["source"]:
             raise ValueError("Reset the saved view before changing its source")
         if data.get("catalog", db.library.catalog()) != db.library.catalog():
             raise ValueError("This selection belongs to another catalog")
-        self.ws = self.view.workspace
         self.name = "Entire library"
-        if self.ws is not None:
-            owner = db.workspaces.get(self.ws)
-            if not owner:
-                raise ValueError("This workspace is unavailable")
-            self.name = owner["name"]
+        if data["source"]["kind"] == "imported":
+            key = data["source"]["id"]
+            name = next((r["name"] for r in db.library.origins() if r["id"] == key), None)
+            if not name:
+                raise ValueError("The original source is unavailable")
+            self.name = name
         self.rules = inject_active_visual_model([*self.view.rules(skip), *extra_rules(db, self.view, skip)])
         if self.saved and self.saved["snapshot"]:
             self.rules.append(SnapshotMembers(self.saved["id"]))
         self.folder = self.view.folder(skip)
-        self.rel = db.library.relation(self.ws, self.rules, self.folder)
+        self.rel = db.library.relation(self.rules, self.folder)
         self.model = get_active_model()
         self.coverage: JsonDict | None = None
         clause = validate_visual_arg(data.get("visual"))
@@ -106,7 +101,7 @@ class ResolvedView:
                     raise ValueError("Visual search could not resolve this view. Check index coverage.")
                 self.coverage = info
                 self.rules.append({"field": "photo_ids", "value": ids})
-                self.rel = db.library.relation(self.ws, self.rules, self.folder)
+                self.rel = db.library.relation(self.rules, self.folder)
 
     def summary(self) -> JsonDict:
         totals = self.db.library.totals(self.rel, self.model["name"] if self.model else None)
@@ -144,21 +139,11 @@ class ResolvedView:
             return repo.points(self.rel)
         if tool == "dashboard":
             return repo.dashboard(self.rel)
-        if tool == "compare":
-            if "against" in body:
-                workspace = positive(body["against"])
-                if not self.db.workspaces.get(workspace):
-                    raise ValueError("Workspace unavailable")
-                return repo.examples(self.rel, workspace)
-            return repo.compare(self.rel)
-        if tool == "highlights" and self.ws is not None:
-            return self.workspace_highlights(size, (page - 1) * size)
         if tool in ("life-list", "highlights", "keywords"):
             return repo.summary_groups(self.rel, tool, size, (page - 1) * size, str(body.get("term", ""))[:120])
         if tool not in ("browse", "review", "cull", "process", "export"):
             raise ValueError("Unknown tool")
         return repo.page(
-            self.ws,
             self.rules,
             self.folder,
             f"{group}:{sort}" if group else sort,
@@ -168,47 +153,14 @@ class ResolvedView:
             positive(body["anchor"]) if "anchor" in body else None,
         )
 
-    def workspace_highlights(self, size: int, offset: int) -> JsonDict:
-        """Use the existing scorer, comparisons and subject policy only in their named workspace."""
-        from highlights_payload import HighlightsQuery, ranked_highlights
-
-        query = HighlightsQuery(
-            scope="folder" if self.folder else "workspace",
-            folder_id=self.folder,
-            rules=self.rules or None,
-        )
-        # This changes only this request connection's query context. No
-        # activation, stored preference or other window changes with it.
-        active = self.db.active_workspace_id
-        try:
-            self.db.set_active_workspace(self.ws)
-            ranking = ranked_highlights(self.db, query, include_score_parts=False)
-        finally:
-            self.db.set_active_workspace(active)
-        sections = [bucket for bucket in ranking["buckets"] if bucket["photos"]]
-        groups = []
-        for bucket in sections[offset : offset + size]:
-            top = bucket["photos"][0]
-            groups.append(
-                dict(
-                    id=top["id"],
-                    label=bucket["species"],
-                    total=bucket["photo_count"],
-                    timestamp=top.get("timestamp"),
-                    confirmed=bucket["is_accepted"],
-                    contenders=[p["id"] for p in bucket["photos"][:8]],
-                )
-            )
-        return dict(groups=groups, card_total=len(sections), eligible=ranking["meta"]["eligible"])
-
     def navigation(self, section: str) -> JsonDict:
         if section in EXTRA_AXES:
-            return {"nodes": section_nodes(self.db, self.ws, self.rel, section)}
+            return {"nodes": section_nodes(self.db, self.rel, section)}
         if section == "folders":
-            return {"folders": self.db.library.folders(self.rel, self.ws)}
+            return {"folders": self.db.library.folders(self.rel)}
         if section not in AXES:
             raise ValueError("Unknown section")
-        rows = self.db.library.source(self.ws).navigation_counts(
+        rows = self.db.library.source().navigation_counts(
             section,
             SimpleNamespace(
                 rules=self.rules,

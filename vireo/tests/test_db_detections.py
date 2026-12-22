@@ -949,14 +949,14 @@ def test_list_misses_is_scoped_to_the_active_workspace(db):
     _miss(db, mine, miss_clipped=1)
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     assert miss_flags.list_misses(db) == []
     assert miss_flags.bulk_reject_miss_category(db, "clipped") == []
 
 
 def test_list_misses_requires_an_active_workspace_before_category(db):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         miss_flags.list_misses(db, "blurry")
 
 
@@ -1031,8 +1031,8 @@ def test_clear_miss_flag_zeroes_one_column_and_commits(db):
 def test_clear_miss_flag_rejects_other_workspace_photos_first(db):
     pid = _photo(db)
     _miss(db, pid, miss_clipped=1)
-    db.set_active_workspace(db.create_workspace("Other"))
-    with pytest.raises(ValueError, match="does not belong to the active workspace"):
+    db.verify_catalog_key(db.create_workspace("Other"))
+    with pytest.raises(ValueError, match="does not belong to the library"):
         miss_flags.clear_miss_flag(db, pid, "blurry")
     assert db.conn.execute(
         "SELECT miss_clipped FROM photos WHERE id = ?", (pid,),
@@ -1076,10 +1076,10 @@ def test_bulk_reject_since_and_scope(db):
 
 
 def test_bulk_reject_validates_category_before_workspace(db):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     with pytest.raises(KeyError):
         miss_flags.bulk_reject_miss_category(db, "blurry")
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         miss_flags.bulk_reject_miss_category(db, "oof")
 
 
@@ -1285,12 +1285,12 @@ def test_workspace_miss_rows_read_visible_photos_with_their_best_scores(db):
     _raw_det(db, pid, conf=0.7, x=0.5)
     _raw_det(db, pid, conf=0.95, model="full-image")
     _raw_det(db, pid, conf=0.99, category="person", x=0.7)
-    rows = {r["id"]: r for r in db.detections.workspace_miss_rows(db.active_workspace_id, 0.5)}
+    rows = {r["id"]: r for r in db.detections.workspace_miss_rows(db.catalog_key, 0.5)}
     assert set(rows) == {pid, bare}
     assert rows[pid]["detection_conf"] == 0.7
     assert rows[pid]["max_prediction_conf"] is None
     assert rows[bare]["detection_conf"] is None
-    high = {r["id"]: r for r in db.detections.workspace_miss_rows(db.active_workspace_id, 0.8)}
+    high = {r["id"]: r for r in db.detections.workspace_miss_rows(db.catalog_key, 0.8)}
     assert high[pid]["detection_conf"] is None
     other = db.create_workspace("Other")
     db.commit()

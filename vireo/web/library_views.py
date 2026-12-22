@@ -1,4 +1,4 @@
-"""Internal photo views. Ordinary workspace routes retain their existing authority."""
+"""Saved views and selections in the photo library."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
 from library_view import LibraryView, positive
-from services import library_actions, library_transition
+from services import library_actions
 from services.library_views import ResolvedView, edit_saved
 from services.navigation import read_navigation
 from web.media_originals import OriginalRoutes
@@ -37,21 +37,21 @@ def create_library_blueprint(
     def invalid(exc: ValueError) -> ResponseReturnValue:
         return jsonify(error=str(exc)), 400
 
+    @bp.get("/api/library/history")
+    def library_history() -> ResponseReturnValue:
+        offset = int(request.args.get("offset", "0"))
+        if not 0 <= offset < 2**63:
+            raise ValueError("Invalid history offset")
+        return jsonify(get_db().library.import_history(offset))
+
     @bp.get("/api/library/views")
     def library_catalog() -> ResponseReturnValue:
         db = get_db()
         return jsonify(
             catalog=db.library.catalog(),
-            active=db.require_workspace_id(),
-            workspaces=[{"id": r["id"], "name": r["name"]} for r in db.workspaces.list_all()],
+            origins=db.library.origins(),
             saved=db.library.list_saved(),
-            previous=library_transition.previous_views(db),
         )
-
-    @bp.post("/api/library/transition")
-    def bring_across() -> ResponseReturnValue:
-        more = library_transition.advance(get_db(), _body().get("catalog"))
-        return jsonify(more=more)
 
     @bp.post("/api/library/views")
     def save_view() -> ResponseReturnValue:
@@ -117,7 +117,7 @@ def create_library_blueprint(
     def preview_targets() -> ResponseReturnValue:
         return jsonify(library_actions.preview(get_db(), _body(), visual))
 
-    @bp.post("/api/library/working-set")
+    @bp.post("/api/library/collections")
     def create_set() -> ResponseReturnValue:
         return jsonify(library_actions.materialize(get_db(), _body()))
 

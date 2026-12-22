@@ -28,8 +28,6 @@
  * @property {boolean} quickRsyncAvailable
  * @property {number} quickPreflightSeq
  * @property {ReturnType<typeof setTimeout> | null} quickPreflightTimer
- * @property {number} moveVisibilityRequest
- * @property {boolean} moveVisibilityReady
  * @property {MoveRule[]} rulesList
  */
 
@@ -53,7 +51,5 @@ export const state = {
   quickRsyncAvailable: false,
   quickPreflightSeq: 0,
   quickPreflightTimer: null,
-  moveVisibilityRequest: 0,
-  moveVisibilityReady: false,
   rulesList: [],
 };

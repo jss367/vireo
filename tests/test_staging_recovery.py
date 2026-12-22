@@ -106,19 +106,15 @@ def test_orphaned_staging_missing_archive_copy_blocks_delete(db, tmp_path):
     assert outcome["status"] == "needs_import"
 
 
-def test_orphaned_staging_ignores_matching_archive_in_other_workspace(db, tmp_path):
-    active_ws = db._active_workspace_id
-    other_ws = db.create_workspace("Other")
-    db.commit()
+def test_orphaned_staging_ignores_matches_outside_the_library(db, tmp_path):
     vireo_dir = tmp_path / "vireo"
     staged = _write(
         vireo_dir / "staging" / "pipeline-other-ws" / "USA" / "2026" / "a.nef"
     )
     archive_file = _write(tmp_path / "archive-other" / "USA" / "2026" / "a.nef")
 
-    db.set_active_workspace(other_ws)
-    _catalog_photo(db, archive_file.parent, "a.nef", staged.stat().st_size)
-    db.set_active_workspace(active_ws)
+    folder = workspace_folders.add_folder(db, str(archive_file.parent), link_to_workspace=False)
+    photo_ingest.add_photo(db, folder, "a.nef", ".nef", staged.stat().st_size, 1.0)
 
     result = verify_orphaned_staging(
         db, str(vireo_dir), str(vireo_dir / "staging" / "pipeline-other-ws")

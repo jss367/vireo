@@ -267,10 +267,10 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
         from db import Database
 
         self.db = Database(self.db_path)
-        self.default_ws = self.db._active_workspace_id
+        self.default_ws = self.db.catalog_key
         self.other_ws = self.db.create_workspace("Other")
         self.db.commit()
-        self.db.set_active_workspace(self.default_ws)
+        self.db.verify_catalog_key(self.default_ws)
         self.ws_id = self.default_ws
         self.next_seed = 0
         self.next_job = 0
@@ -614,7 +614,7 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
         assert not missing, (
             f"import of {card} reported success (copied={result.get('copied')}, "
             f"skipped={result.get('skipped_duplicate')}) but {len(missing)} of its photos "
-            "are not visible in the active workspace catalog"
+            "are not visible in the library catalog"
         )
 
     @precondition(lambda self: self._loaded_cards())
@@ -638,7 +638,7 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
     @rule()
     def switch_workspace(self):
         self.ws_id = self.other_ws if self.ws_id == self.default_ws else self.default_ws
-        self.db.set_active_workspace(self.ws_id)
+        self.db.verify_catalog_key(self.ws_id)
 
     @precondition(lambda self: self._has_visible_photos())
     @rule(data=st.data())
@@ -1333,10 +1333,10 @@ def test_move_photos_keeps_photo_visible_in_sharing_workspaces(tmp_path):
     _write_photo(str(shared / "DSC_0001.jpg"), 1, datetime(2026, 5, 1, 9, 0, 1))
     db = Database(str(tmp_path / "catalog.db"))
     try:
-        mine = db._active_workspace_id
+        mine = db.catalog_key
         theirs = db.create_workspace("Other")
         db.commit()
-        db.set_active_workspace(mine)
+        db.verify_catalog_key(mine)
         folder_id = workspace_folders.add_folder(db, str(shared), name="shared")
         workspace_folders.add_workspace_folder(db, theirs, folder_id)
         photo_id = photo_ingest.add_photo(
@@ -1557,7 +1557,7 @@ def test_finished_import_checks_active_workspace_catalog(
         }
         hashes = {_sha256(path)}
         if should_fail:
-            with pytest.raises(AssertionError, match="not visible in the active workspace"):
+            with pytest.raises(AssertionError, match="not visible in the library"):
                 machine._check_finished_import(result, "card", hashes)
         else:
             machine._check_finished_import(result, "card", hashes)
@@ -1627,7 +1627,7 @@ def test_finished_import_requires_offcard_catalog_row(tmp_path, location, should
         result = {"ok": True, "copied": 1, "skipped_duplicate": 1, "failed": 0}
         hashes = {_sha256(path)}
         if should_fail or workspace != 1:
-            with pytest.raises(AssertionError, match="not visible in the active workspace"):
+            with pytest.raises(AssertionError, match="not visible in the library"):
                 machine._check_finished_import(result, "C1", hashes)
         else:
             machine._check_finished_import(result, "C1", hashes)
@@ -1671,7 +1671,7 @@ def test_duplicate_skip_cannot_exempt_newly_invisible_copy(tmp_path, already_inv
             conn.execute("INSERT INTO photos VALUES (2, 20, 'copied.jpg', NULL)")
         hashes = {_sha256(visible / "duplicate.jpg"), _sha256(invisible / "copied.jpg")}
         result = {"ok": True, "copied": 1, "skipped_duplicate": 1, "failed": 0}
-        with pytest.raises(AssertionError, match="not visible in the active workspace"):
+        with pytest.raises(AssertionError, match="not visible in the library"):
             machine._check_finished_import(result, "card", hashes)
     finally:
         conn.close()
@@ -1766,7 +1766,7 @@ def test_reimport_moved_duplicate_is_visible_in_receiving_workspace():
         ]
     finally:
         machine.teardown()
-    assert visible, "successful duplicate reimport is invisible in the active workspace"
+    assert visible, "successful duplicate reimport is invisible in the library"
 
 
 

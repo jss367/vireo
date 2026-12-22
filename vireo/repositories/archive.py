@@ -48,7 +48,7 @@ class ArchiveRepository:
         counts = {}
         for row in self.conn.execute("""
             SELECT v.photo_id, w.id, w.name FROM photo_workspace_visibility v
-            JOIN workspaces w ON w.id=v.workspace_id WHERE v.workspace_id != ?
+            JOIN catalog_settings w ON w.id=v.workspace_id WHERE v.workspace_id != ?
         """, (workspace,)):
             if row["photo_id"] in ids:
                 key = (row["name"], row["id"])

@@ -29,7 +29,7 @@ def evidence_rows(app, **params):
 def save(app, db, det, decision='not_enough_evidence', revision=0, **kwargs):
     return app.test_client().post(f'/api/detections/{det}/evidence-review', json={
         'decision': decision, 'observed_revision': revision,
-        'observed_workspace_id': db.require_workspace_id(), **kwargs,
+        'observed_workspace_id': db.catalog_key, **kwargs,
     })
 
 
@@ -91,7 +91,7 @@ def test_raw_match_uses_exact_run_and_model_scale(app_and_db):
     add(db, det, 'Current species', .99, labels_fingerprint='new', match_score=.12)
     db.model_runs.record_classifier_match_score(det, 'BioCLIP-2.5', 'new', .12, label_count=100, score_kind='cosine')
     db.commit()
-    db.workspaces.update(db.require_workspace_id(), config_overrides={
+    db.catalog_settings.update(db.catalog_key, config_overrides={
         'match_thresholds': {'BioCLIP-2.5': {'threshold': .3, 'score_kind': 'cosine'}},
     })
     db.commit()
@@ -188,7 +188,7 @@ def test_assessments_are_workspace_local_and_cascade_with_detection(app_and_db):
     other_ws = db.create_workspace('Other review')
     db.commit()
     assert app.test_client().post(f'/api/workspaces/{other_ws}/activate').status_code == 200
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     assert save(app, db, det, observed_workspace_id=other_ws).status_code == 404
     db.workspace_folders.add_exact(other_ws, photo['folder_id'])
     db.commit()
@@ -214,7 +214,7 @@ def test_evidence_lookup_covers_exactly_the_workspace_photos(app_and_db):
     db.photo_visibility.grant(other_ws, [granted['id']])
     db.commit()
     assert set(db.predictions.evidence_context(list(ids.values()))) == set(ids.values())
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     assert set(db.predictions.evidence_context(list(ids.values()))) == {ids['granted']}
 
 

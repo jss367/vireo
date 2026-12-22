@@ -46,7 +46,7 @@ def _nodes(db, **scope):
 
 def _ids(db, node):
     rule = {"field": "species_branch", "op": node["op"], "value": node["id"].removesuffix(":only"),
-            "workspace_id": db.require_workspace_id()}
+            "workspace_id": db.catalog_key}
     return db.collections.query_photo_ids([rule], sort="name")
 
 
@@ -90,7 +90,7 @@ def test_scope_and_visibility(db, catalog):
     a = photo("a", 101)
     b = photo("b", 102, fid=other)
     photo("hidden", 105, fid=other)
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     db.conn.execute("DELETE FROM workspace_folders WHERE folder_id = ?", (other,))
     db.conn.execute("INSERT INTO workspace_photos (workspace_id, photo_id) VALUES (?,?)", (ws, b))
     db.commit()
@@ -147,7 +147,7 @@ def test_empty_and_malformed_scopes_do_not_broaden(app_and_db):
     for body in ({"folder_id": "missing"}, {"collection_id": 99999}, {"rules": {}}):
         assert client.post("/api/browse/species", json=body).status_code in {400, 404}
     unknown = {"field": "species_branch", "op": "under", "value": "inat:999999",
-               "workspace_id": db.require_workspace_id()}
+               "workspace_id": db.catalog_key}
     for path in ("/api/highlights", "/api/highlights/bucket"):
         params = {"rules": json.dumps([unknown]), "species": "Cardinal", "scope": "workspace"}
         response = client.get(path, query_string=params)

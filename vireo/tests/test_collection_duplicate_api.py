@@ -111,14 +111,14 @@ def test_duplicate_collection_is_workspace_scoped(app_and_db):
     app, db = app_and_db
     _clear_default_collections(db)
 
-    source_ws = db._active_workspace_id
+    source_ws = db.catalog_key
     cid = db.collections.add("Wsp", json.dumps([{"field": "all"}]))
     db.commit()
 
     # Create a second workspace with no collections, and make it active.
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
 
     # Collection belongs to source_ws — not findable from other_ws.
     import pytest
@@ -128,7 +128,7 @@ def test_duplicate_collection_is_workspace_scoped(app_and_db):
         db.commit()
 
     # Duplicating from the source workspace lands the copy there.
-    db.set_active_workspace(source_ws)
+    db.verify_catalog_key(source_ws)
     new_id = db.collections.duplicate(cid)
     db.commit()
 

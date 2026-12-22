@@ -355,7 +355,7 @@ SCHEMA = {
     # --- Subject identification -------------------------------------------
     # Workspace-overridable. Photos with at least one keyword of one of
     # these types drop out of "Needs Identification" and are skipped by
-    # the classifier. PUT /api/workspaces/<id>/subject-types persists the
+    # the classifier. PUT /api/catalog/subject-types persists the
     # override into config_overrides.
     "subject_types": {
         "type": "list_string",

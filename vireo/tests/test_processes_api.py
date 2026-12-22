@@ -134,8 +134,8 @@ def test_delete_nulls_workspace_default(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     pid = client.post("/api/processes", json={"name": "WsDefault"}).get_json()["id"]
-    ws_id = db._active_workspace_id
-    r = client.patch("/api/settings/workspace", json={
+    ws_id = db.catalog_key
+    r = client.patch("/api/settings/catalog", json={
         "key": "pipeline.default_process_id", "value": pid,
     })
     assert r.status_code == 200, r.get_json()
@@ -147,7 +147,7 @@ def test_delete_nulls_workspace_default(app_and_db):
 def test_workspace_default_rejects_unknown_id(app_and_db):
     app, _ = app_and_db
     client = app.test_client()
-    resp = client.patch("/api/settings/workspace", json={
+    resp = client.patch("/api/settings/catalog", json={
         "key": "pipeline.default_process_id", "value": 999999,
     })
     assert resp.status_code == 400
@@ -158,7 +158,7 @@ def test_workspace_default_accepts_valid_id(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     pid = db.processes.list_all()[0]["id"]
-    resp = client.patch("/api/settings/workspace", json={
+    resp = client.patch("/api/settings/catalog", json={
         "key": "pipeline.default_process_id", "value": pid,
     })
     assert resp.status_code == 200, resp.get_json()
@@ -340,7 +340,7 @@ def test_settings_schema_enum_matches_effective_default_by_strict_equality(
         p["id"] for p in db.processes.list_all()
         if p["name"] == "Identify birds"
     )
-    resp = client.patch("/api/settings/workspace", json={
+    resp = client.patch("/api/settings/catalog", json={
         "key": "pipeline.default_process_id", "value": pid,
     })
     assert resp.status_code == 200, resp.get_json()

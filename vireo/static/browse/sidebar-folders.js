@@ -127,8 +127,8 @@ export async function loadFolders(/** @type {{shouldRender?: () => boolean, work
     // One request returns both the tree and the workspace it was scoped
     // to, so ``browseWorkspaceId`` moves in lockstep with
     // ``browseFolderRows`` no matter what another tab does in between.
-    // A parallel ``/api/workspaces/active`` call would leave a window
-    // where /api/folders and /api/workspaces/active can disagree; it would
+    // A parallel ``/api/catalog`` call would leave a window
+    // where /api/folders and /api/catalog can disagree; it would
     // also drag the expensive per-root workspace_photo_count query into
     // every sidebar refresh.
     var payload = await safeFetch(
@@ -240,7 +240,7 @@ async function loadFolderCounts({body, filtered, force}) {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body,
     }, {toast: false});
     if (seq !== countGeneration) return;
-    if (result.workspace_id !== state.browseWorkspaceId) throw new Error('Workspace changed');
+    if (result.workspace_id !== state.browseWorkspaceId) throw new Error('Library changed');
     countNotice.hidden = true;
     folderCounts = new Map(result.folders.map(row => [row.id, row]));
     redrawFolders();

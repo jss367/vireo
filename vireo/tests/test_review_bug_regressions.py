@@ -40,7 +40,7 @@ def test_selective_discard_blocks_row_replacement(app_and_db, monkeypatch):
                 writer.execute(
                     """INSERT INTO pending_changes (photo_id, change_type, value, change_token, workspace_id)
                        VALUES (?, 'flag', 'rejected', 'replacement', ?)""",
-                    (pid, db.active_workspace_id),
+                    (pid, db.catalog_key),
                 )
                 writer.commit()
             except sqlite3.OperationalError as exc:

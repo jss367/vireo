@@ -198,7 +198,7 @@ class PhotoVisibilityRepository:
             marks = ",".join("?" for _ in chunk)
             for row in self.conn.execute(
                 "SELECT w.id, w.name, COUNT(DISTINCT pv.photo_id) AS photo_count "
-                "FROM photo_workspace_visibility pv JOIN workspaces w ON w.id = pv.workspace_id "
+                "FROM photo_workspace_visibility pv JOIN catalog_settings w ON w.id = pv.workspace_id "
                 f"WHERE pv.photo_id IN ({marks}) AND w.id != ? GROUP BY w.id, w.name",
                 [*chunk, active_workspace],
             ):

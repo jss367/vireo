@@ -15,7 +15,7 @@ export function bindSubjectCounts() {
     if (!event.target.open) return;
     const result = document.getElementById('subjectCountsResult');
     if (!result) return;
-    result.textContent = 'Checking workspace…';
+    result.textContent = 'Checking library…';
     try {
       const counts = /** @type {{unnamed: number, stale_mask: number, stale_score: number, unverified_box?: number}} */ (
         await safeFetch('/api/audit/subjects/counts', {}, {toast: false}));

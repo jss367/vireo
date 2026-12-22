@@ -722,7 +722,7 @@
   function persistNow() {
     if (!state.workspaceId) return;
     // Read-modify-write ui_state so other keys survive.
-    /** @type {Promise<FilterWorkspace>} */ (fetchJson('/api/workspaces/active')).then((ws) => {
+    /** @type {Promise<FilterWorkspace>} */ (fetchJson('/api/catalog')).then((ws) => {
       if (ws.id !== state.workspaceId) return;
       const uiState = parseUiState(ws.ui_state);
       if (!uiState.universal_filters) uiState.universal_filters = {};
@@ -731,7 +731,7 @@
       };
       // The server JSON-encodes ui_state itself — send the object, or the
       // stored value ends up double-encoded and unreadable on restore.
-      return fetch(`/api/workspaces/${state.workspaceId}`, {
+      return fetch(`/api/catalog`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ui_state: uiState }),
@@ -752,7 +752,7 @@
   }
 
   function restorePersisted() {
-    return /** @type {Promise<FilterWorkspace>} */ (fetchJson('/api/workspaces/active')).then((ws) => {
+    return /** @type {Promise<FilterWorkspace>} */ (fetchJson('/api/catalog')).then((ws) => {
       state.workspaceId = ws.id;
       // Startup can finish after the user has already searched or cleared
       // the bar. Saved filters must never replace that newer intent.
@@ -1547,7 +1547,7 @@
         ${Array.from(values.values()).sort((a, b) => String(a).localeCompare(String(b))).map((v) =>
           `<label><input type="${multiple ? 'checkbox' : 'radio'}" name="extension-${path}" data-action="extension-pick" data-path="${path}" data-value="${escapeHtml(v)}" ${selectedKeys.has(String(v).toLowerCase()) ? 'checked' : ''}><span>${escapeHtml(extensionLabel(v))}</span></label>`).join('')}
       </div>
-      <div class="vf-extension-status" role="status" tabindex="-1">${extensionOptions === null ? 'Loading formats…' : !values.size ? 'No file formats in this workspace.' : multiple ? 'Select one or more formats' : 'Select a format'}</div>
+      <div class="vf-extension-status" role="status" tabindex="-1">${extensionOptions === null ? 'Loading formats…' : !values.size ? 'No file formats in this library.' : multiple ? 'Select one or more formats' : 'Select a format'}</div>
     </div>`;
   }
 
@@ -1698,7 +1698,7 @@
   function pickerStatus(/** @type {FilterLeaf} */ node, /** @type {FilterPicker} */ picker) {
     if (picker.pending || picker.values === null && !picker.error) return 'Loading choices…';
     if (picker.error) return 'Could not load choices.';
-    if (!picker.values?.length) return picker.query ? 'No matching choices.' : 'No choices in this workspace.';
+    if (!picker.values?.length) return picker.query ? 'No matching choices.' : 'No choices in this library.';
     if (node.field === 'folder') {
       const q = picker.query.trim();
       const scoped = picker.scopedPaths;
@@ -2629,7 +2629,7 @@
   }
 
   const HANDOFF_PAGES = /** @type {[string, string, string, string][]} */ ([
-    ['browse', '/browse', 'Browse', 'Workspace · All available photos'],
+    ['browse', '/browse', 'Browse', 'Library · All available photos'],
     ['map', '/map', 'Map', 'Adds: plottable locations scope'],
     ['review', '/review', 'Identify', 'Adds: predictions scope'],
     ['duplicates', '/duplicates', 'Duplicates', 'Adds: duplicate groups scope'],
@@ -2797,7 +2797,7 @@
         };
         if (fromUrl) {
           // Deep-link params win; still resolve the workspace for saves.
-          return /** @type {Promise<FilterWorkspace>} */ (fetchJson('/api/workspaces/active'))
+          return /** @type {Promise<FilterWorkspace>} */ (fetchJson('/api/catalog'))
             .then((ws) => { state.workspaceId = ws.id; })
             .catch(() => {})
             .then(finish);

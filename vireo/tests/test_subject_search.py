@@ -50,7 +50,7 @@ def burst(app_and_db, tmp_path):
 
 
 def run(client, db, pid, mode="burst", **overrides):
-    body = {"mode": mode, "workspace_id": db.require_workspace_id()}
+    body = {"mode": mode, "workspace_id": db.catalog_key}
     if mode == "burst":
         subject = payload(db, pid)["subjects"][0]
         body.update(detection_id=subject["id"], revision=subject.get("revision"))
@@ -85,7 +85,7 @@ def test_both_directions_gap_preview_confirmation_and_undo(burst):
 def test_stale_anchor_wrong_workspace_and_offline_neighbor(burst, tmp_path):
     client, db, (earlier, seed, later, _) = burst
     url = f"/api/photos/{seed}/subjects/search"
-    for data in (None, {}, {"mode": "burst", "workspace_id": db.require_workspace_id(), "detection_id": True}):
+    for data in (None, {}, {"mode": "burst", "workspace_id": db.catalog_key, "detection_id": True}):
         assert client.post(url, json=data).status_code == 400
     assert client.post(url, json={"mode": "photo", "workspace_id": -1}).status_code == 409
     assert run(client, db, seed, revision="edited")["status"] == "failed"
@@ -156,7 +156,7 @@ def test_never_cross_hidden_frame(burst):
     db.conn.executemany("INSERT INTO workspace_photos(workspace_id, photo_id) VALUES (?, ?)",
                         [(workspace, first), (workspace, last)])
     db.commit()
-    db.set_active_workspace(workspace)
+    db.verify_catalog_key(workspace)
     assert list(_neighbors(db, first, True)) == []
     assert list(_neighbors(db, last, False)) == []
 

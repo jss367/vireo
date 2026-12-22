@@ -35,9 +35,9 @@ class Catalog(Client):
 
     def request(self, path, body=None):
         self.requests.append(path)
-        if self.paused and path != "/api/workspaces/active?include_folders=0":
+        if self.paused and path != "/api/catalog?include_folders=0":
             raise Deferred(PAUSED)
-        if path.startswith("/api/workspaces/active"):
+        if path.startswith("/api/catalog"):
             return {"id": self.active_id}
         if path.endswith("/photo-ids"):
             return {"photo_ids": list(self.rows)}
@@ -145,7 +145,7 @@ class ReviewTests(unittest.TestCase):
             api.active()
         api.active_id = 1
         api.active()
-        self.assertEqual(api.requests, ["/api/workspaces/active?include_folders=0"] * 2)
+        self.assertEqual(api.requests, ["/api/catalog?include_folders=0"] * 2)
 
     def test_reconcile_resumes_after_workspace_changed(self):
         api = Catalog()
@@ -176,7 +176,7 @@ def test_cli_and_python_share_one_review_against_running_app(app_and_db, tmp_pat
     selected = sorted(p["id"] for p in db.photos.list_page())[:2]
     collection = db.collections.add_import("Batch", selected)
     db.commit()
-    workspace = db.active_workspace_id
+    workspace = db.catalog_key
     selection = tmp_path / "ids.json"
     selection.write_text(json.dumps(selected), encoding="utf-8")
     runtime = tmp_path / "runtime.json"

@@ -2,14 +2,12 @@ import json
 
 import pytest
 from services import (
-    dashboard_stats,
     keyword_duplicates,
     keyword_tagging,
     moves_merge,
     photo_ingest,
     workspace_config,
     workspace_folders,
-    workspace_lifecycle,
 )
 
 
@@ -18,14 +16,14 @@ def test_database_creates_tables(db):
         "SELECT name FROM sqlite_master WHERE type='table'"
     ).fetchall()]
     assert "photos" in tables
-    assert "workspaces" in tables
+    assert "catalog_settings" in tables
 
 
 def test_workspace_tables_exist(db):
     tables = [r[0] for r in db.conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'"
     ).fetchall()]
-    assert "workspaces" in tables
+    assert "catalog_settings" in tables
     assert "workspace_folders" in tables
 
 
@@ -39,53 +37,8 @@ def test_pending_changes_has_workspace_id(db):
     assert "workspace_id" in cols
 
 
-# -- Task 3: Workspace CRUD and active workspace --
-
-
-def test_create_workspace(db):
-    ws_id = db.create_workspace("Kenya 2025")
-    db.commit()
-    assert ws_id is not None
-    ws = db.workspaces.get(ws_id)
-    assert ws["name"] == "Kenya 2025"
-
-
-def test_create_workspace_duplicate_name_raises(db):
-    db.create_workspace("Kenya")
-    db.commit()
-    with pytest.raises(Exception):
-        db.create_workspace("Kenya")
-        db.commit()
-
-
-def test_get_workspaces(db):
-    db.create_workspace("A")
-    db.create_workspace("B")
-    db.commit()
-    workspaces = db.workspaces.list_all()
-    names = [w["name"] for w in workspaces]
-    assert "A" in names
-    assert "B" in names
-
-
-def test_update_workspace(db):
-    ws_id = db.create_workspace("Old Name")
-    db.commit()
-    db.workspaces.update(ws_id, name="New Name")
-    db.commit()
-    ws = db.workspaces.get(ws_id)
-    assert ws["name"] == "New Name"
-
-
-def test_delete_workspace(db):
-    ws_id = db.create_workspace("Temp")
-    db.commit()
-    workspace_lifecycle.delete_workspace(db, ws_id)
-    assert db.workspaces.get(ws_id) is None
-
-
 def test_workspace_folders(db):
-    ws_id = db.create_workspace("Test")
+    ws_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, "/photos/kenya", name="kenya")
     workspace_folders.add_workspace_folder(db, ws_id, folder_id)
@@ -95,15 +48,14 @@ def test_workspace_folders(db):
 
 
 def test_workspace_folder_roots_hide_recursive_descendants(db):
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(None)
+    ws_id = db.catalog_key
     root_id = workspace_folders.add_folder(db, "/photos/usa/2026", name="2026")
     child_id = workspace_folders.add_folder(
         db, "/photos/usa/2026/2026-05-01",
         name="2026-05-01",
         parent_id=root_id,
     )
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     workspace_folders.add_workspace_folder(db, ws_id, root_id)
 
@@ -116,13 +68,12 @@ def test_workspace_folder_roots_hide_recursive_descendants(db):
 
 
 def test_workspace_root_materializes_existing_path_descendants(db):
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(None)
+    ws_id = db.catalog_key
     root_id = workspace_folders.add_folder(db, "/photos/usa/2026", name="2026")
     # Historical DBs can have path-descendant folders without parent_id.
     child_id = workspace_folders.add_folder(db, "/photos/usa/2026/2026-05-01", name="2026-05-01")
     photo_ingest.add_photo(db, child_id, "bird.jpg", ".jpg", 1000, 1.0)
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     workspace_folders.add_workspace_folder(db, ws_id, root_id)
 
@@ -138,8 +89,7 @@ def test_workspace_root_materializes_existing_path_descendants(db):
 
 def test_existing_folder_is_reparented_when_surrounding_root_is_added(db):
     """A standalone folder root should nest once its parent is known."""
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(None)
+    ws_id = db.catalog_key
     usa_id = workspace_folders.add_folder(db, "/photos/USA", name="USA")
     year_id = workspace_folders.add_folder(db, "/photos/USA/2026", name="2026")
     date_id = workspace_folders.add_folder(
@@ -147,7 +97,7 @@ def test_existing_folder_is_reparented_when_surrounding_root_is_added(db):
         name="2026-01-19",
         parent_id=year_id,
     )
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     workspace_folders.add_workspace_folder(db, ws_id, year_id)
     workspace_folders.add_workspace_folder(db, ws_id, usa_id)
@@ -175,7 +125,7 @@ def test_database_repairs_parentless_folder_rows_on_open(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     seed = Database(db_path)
-    ws_id = seed._active_workspace_id
+    ws_id = seed.catalog_key
     seed.conn.executemany(
         "INSERT INTO folders (id, path, name, parent_id) VALUES (?, ?, ?, ?)",
         [
@@ -197,7 +147,7 @@ def test_database_repairs_parentless_folder_rows_on_open(tmp_path):
     seed.close()
 
     reopened = Database(db_path)
-    reopened.set_active_workspace(ws_id)
+    reopened.verify_catalog_key(ws_id)
     try:
         tree = {f["id"]: f for f in reopened.folders.tree()}
     finally:
@@ -209,8 +159,7 @@ def test_database_repairs_parentless_folder_rows_on_open(tmp_path):
 
 
 def test_workspace_root_hides_materialized_descendant_when_parent_has_photos(db):
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(None)
+    ws_id = db.catalog_key
     root_id = workspace_folders.add_folder(db, "/photos/usa/2026", name="2026")
     child_id = workspace_folders.add_folder(
         db, "/photos/usa/2026/2026-05-01",
@@ -219,7 +168,7 @@ def test_workspace_root_hides_materialized_descendant_when_parent_has_photos(db)
     )
     photo_ingest.add_photo(db, root_id, "root.jpg", ".jpg", 1000, 1.0)
     photo_ingest.add_photo(db, child_id, "child.jpg", ".jpg", 1000, 1.0)
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     workspace_folders.add_workspace_folder(db, ws_id, root_id)
 
@@ -228,8 +177,7 @@ def test_workspace_root_hides_materialized_descendant_when_parent_has_photos(db)
 
 
 def test_workspace_folder_roots_report_subtree_photo_counts(db):
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(None)
+    ws_id = db.catalog_key
     # Root with no direct photos — all images live in subfolders. The
     # direct-only folders.photo_count would read 0 here.
     root_id = workspace_folders.add_folder(db, "/photos/usa", name="usa")
@@ -241,7 +189,7 @@ def test_workspace_folder_roots_report_subtree_photo_counts(db):
     # A separate sibling root — its photos must not bleed into usa's count.
     other_root = workspace_folders.add_folder(db, "/photos/canada", name="canada")
     photo_ingest.add_photo(db, other_root, "c1.jpg", ".jpg", 1000, 1.0)
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     workspace_folders.add_workspace_folder(db, ws_id, root_id)
     workspace_folders.add_workspace_folder(db, ws_id, other_root)
@@ -254,40 +202,15 @@ def test_workspace_folder_roots_report_subtree_photo_counts(db):
     assert counts["/photos/canada"] == 1
 
 
-def test_workspace_root_count_is_scoped_to_its_workspace(db):
-    # The same folder tree lives in two workspaces; each root's count must
-    # reflect only photos and folders linked to that workspace.
-    db.set_active_workspace(None)
-    root_id = workspace_folders.add_folder(db, "/photos/usa", name="usa")
-    child_id = workspace_folders.add_folder(db, "/photos/usa/2026", name="2026", parent_id=root_id)
-    photo_ingest.add_photo(db, child_id, "a.jpg", ".jpg", 1000, 1.0)
-    photo_ingest.add_photo(db, child_id, "b.jpg", ".jpg", 1000, 1.0)
-
-    ws_a = db.create_workspace("A")
-    ws_b = db.create_workspace("B")
-    db.commit()
-    db.set_active_workspace(ws_a)
-    workspace_folders.add_workspace_folder(db, ws_a, root_id)
-
-    counts_a = {
-        f["path"]: f["workspace_photo_count"]
-        for f in workspace_folders.get_workspace_folder_roots(db, ws_a)
-    }
-    assert counts_a["/photos/usa"] == 2
-    # ws_b never linked the folder — it has no roots to report.
-    assert workspace_folders.get_workspace_folder_roots(db, ws_b) == []
-
-
 def test_workspace_root_materializes_windows_style_descendants(db):
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(None)
+    ws_id = db.catalog_key
     root_id = workspace_folders.add_folder(db, r"C:\photos\usa\2026", name="2026")
     child_id = workspace_folders.add_folder(
         db, r"C:\photos\usa\2026\2026-05-01",
         name="2026-05-01",
     )
     photo_ingest.add_photo(db, child_id, "bird.jpg", ".jpg", 1000, 1.0)
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     workspace_folders.add_workspace_folder(db, ws_id, root_id)
 
@@ -302,14 +225,13 @@ def test_workspace_root_materializes_windows_style_descendants(db):
 
 
 def test_workspace_root_materialization_is_case_sensitive(db):
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(None)
-    root_id = workspace_folders.add_folder(db, "/photos/USA/2026", name="2026")
-    child_id = workspace_folders.add_folder(db, "/photos/USA/2026/2026-05-01", name="2026-05-01")
-    other_id = workspace_folders.add_folder(db, "/photos/usa/2026/2026-05-02", name="2026-05-02")
+    ws_id = db.catalog_key
+    root_id = workspace_folders.add_folder(db, "/photos/USA/2026", name="2026", link_to_workspace=False)
+    child_id = workspace_folders.add_folder(db, "/photos/USA/2026/2026-05-01", name="2026-05-01", link_to_workspace=False)
+    other_id = workspace_folders.add_folder(db, "/photos/usa/2026/2026-05-02", name="2026-05-02", link_to_workspace=False)
     photo_ingest.add_photo(db, child_id, "bird.jpg", ".jpg", 1000, 1.0)
     photo_ingest.add_photo(db, other_id, "wrong-case.jpg", ".jpg", 1000, 1.0)
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     workspace_folders.add_workspace_folder(db, ws_id, root_id)
 
@@ -321,37 +243,26 @@ def test_workspace_root_materialization_is_case_sensitive(db):
 
 
 def test_workspace_large_recursive_root_operations_chunk_sql_params(db):
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(None)
-    root_id = workspace_folders.add_folder(db, "/photos/big", name="big")
+    ws_id = db.catalog_key
+    root_id = workspace_folders.add_folder(db, "/photos/big", name="big", link_to_workspace=False)
     for idx in range(1005):
-        workspace_folders.add_folder(db, f"/photos/big/day-{idx:04d}", name=f"day-{idx:04d}")
-    db.set_active_workspace(ws_id)
+        workspace_folders.add_folder(db, f"/photos/big/day-{idx:04d}", name=f"day-{idx:04d}", link_to_workspace=False)
+    db.verify_catalog_key(ws_id)
 
     workspace_folders.add_workspace_folder(db, ws_id, root_id)
 
     assert len(workspace_folders.get_workspace_folders(db, ws_id)) == 1006
     assert [f["id"] for f in workspace_folders.get_workspace_folder_roots(db, ws_id)] == [root_id]
 
-    target_ws_id = db.create_workspace("Target")
-    db.commit()
-    result = workspace_folders.move_folders_to_workspace(db, ws_id, target_ws_id, [root_id])
-
-    assert result["folders_moved"] == 1
+    workspace_folders.remove_workspace_folder_tree(db, ws_id, root_id)
     assert len(workspace_folders.get_workspace_folders(db, ws_id)) == 0
-    assert len(workspace_folders.get_workspace_folders(db, target_ws_id)) == 1006
-    assert [f["id"] for f in workspace_folders.get_workspace_folder_roots(db, target_ws_id)] == [root_id]
-
-    workspace_folders.remove_workspace_folder_tree(db, target_ws_id, root_id)
-
-    assert len(workspace_folders.get_workspace_folders(db, target_ws_id)) == 0
 
 
 def test_materializing_workspace_descendants_invalidates_new_images_cache(db):
-    ws_id = db.create_workspace("USA 2026")
+    ws_id = db.catalog_key
     db.commit()
-    root_id = workspace_folders.add_folder(db, "/photos/usa/2026", name="2026")
-    child_id = workspace_folders.add_folder(db, "/photos/usa/2026/day-1", name="day-1")
+    root_id = workspace_folders.add_folder(db, "/photos/usa/2026", name="2026", link_to_workspace=False)
+    child_id = workspace_folders.add_folder(db, "/photos/usa/2026/day-1", name="day-1", link_to_workspace=False)
 
     db.conn.execute(
         """INSERT INTO workspace_folders (workspace_id, folder_id, is_root)
@@ -370,7 +281,7 @@ def test_materializing_workspace_descendants_invalidates_new_images_cache(db):
 
 
 def test_remove_workspace_folder(db):
-    ws_id = db.create_workspace("Test")
+    ws_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, "/photos/kenya", name="kenya")
     workspace_folders.add_workspace_folder(db, ws_id, folder_id)
@@ -379,7 +290,7 @@ def test_remove_workspace_folder(db):
 
 
 def test_remove_workspace_root_unlinks_descendants(db):
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     root_id = workspace_folders.add_folder(db, "/photos/usa/2026", name="2026")
     child_id = workspace_folders.add_folder(
         db, "/photos/usa/2026/2026-05-01",
@@ -394,72 +305,16 @@ def test_remove_workspace_root_unlinks_descendants(db):
     assert db.photos.list_page() == []
 
 
-def test_set_active_workspace(db):
-    ws_id = db.create_workspace("Active")
-    db.commit()
-    db.set_active_workspace(ws_id)
-    assert db._active_workspace_id == ws_id
-
-
-def test_ensure_default_workspace(db):
-    ws_id = db.ensure_default_workspace()
-    db.commit()
-    ws = db.workspaces.get(ws_id)
-    assert ws["name"] == "Default"
-    # Calling again returns same id
-    assert db.ensure_default_workspace() == ws_id
-
-
-# -- Task 4: Workspace-scoped predictions --
-
-
 @pytest.fixture
 def db_with_workspace(db):
     """DB with a workspace, folder, and a photo ready for predictions."""
-    ws_id = db.create_workspace("Test WS")
+    ws_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, folder_id)
     photo_id = photo_ingest.add_photo(db, folder_id, "bird.jpg", ".jpg", 1000, 1.0)
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     return db, ws_id, folder_id, photo_id
-
-
-def test_get_predictions_scoped_to_workspace(db_with_workspace):
-    """Predictions are global, but get_predictions() scopes visibility through
-    workspace_folders. A prediction on a photo whose folder is linked only to
-    ws1 is invisible to ws2."""
-    db, ws_id, folder_id, photo_id = db_with_workspace
-    det_ids1 = db.detections.save(photo_id, [
-        {"box": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.4}, "confidence": 0.9, "category": "animal"}
-    ], detector_model="MDV6")
-    db.predictions.add(det_ids1[0], "Robin", 0.95, "bioclip")
-    db.commit()
-
-    # Second workspace with a different folder + photo.
-    ws2 = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(ws2)
-    folder2 = workspace_folders.add_folder(db, "/photos2", name="photos2")
-    workspace_folders.add_workspace_folder(db, ws2, folder2)
-    photo2 = photo_ingest.add_photo(db, folder2, "bird2.jpg", ".jpg", 1000, 1.0)
-    det_ids2 = db.detections.save(photo2, [
-        {"box": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.4}, "confidence": 0.8, "category": "animal"}
-    ], detector_model="MDV6")
-    db.predictions.add(det_ids2[0], "Sparrow", 0.8, "bioclip")
-    db.commit()
-
-    # Each workspace sees only predictions on its own folders' photos.
-    preds_ws2 = db.predictions.get_rows()
-    assert len(preds_ws2) == 1
-    assert preds_ws2[0]["species"] == "Sparrow"
-    db.set_active_workspace(ws_id)
-    preds_ws1 = db.predictions.get_rows()
-    assert len(preds_ws1) == 1
-    assert preds_ws1[0]["species"] == "Robin"
-
-
-# -- Task 5: Workspace-scoped collections --
 
 
 def test_add_collection_uses_workspace(db_with_workspace):
@@ -472,76 +327,6 @@ def test_add_collection_uses_workspace(db_with_workspace):
     assert row["workspace_id"] == ws_id
 
 
-def test_get_collections_scoped(db_with_workspace):
-    db, ws_id, _, _ = db_with_workspace
-    db.collections.add("WS1 Collection", "[]")
-    db.commit()
-    ws2 = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(ws2)
-    db.collections.add("WS2 Collection", "[]")
-    db.commit()
-    # Each workspace sees only its own
-    assert len(db.collections.list_all()) == 1
-    assert db.collections.list_all()[0]["name"] == "WS2 Collection"
-    db.set_active_workspace(ws_id)
-    assert len(db.collections.list_all()) == 1
-    assert db.collections.list_all()[0]["name"] == "WS1 Collection"
-
-
-def test_create_default_collections_per_workspace(db_with_workspace):
-    db, ws_id, _, _ = db_with_workspace
-    db.collections.create_defaults()
-    db.commit()
-    count_ws1 = len(db.collections.list_all())
-    ws2 = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(ws2)
-    db.collections.create_defaults()
-    db.commit()
-    count_ws2 = len(db.collections.list_all())
-    assert count_ws1 == count_ws2
-    # Both workspaces have their own copies
-    total = db.conn.execute("SELECT COUNT(*) FROM collections").fetchone()[0]
-    assert total == count_ws1 + count_ws2
-
-
-def test_cascade_delete_removes_collections(db_with_workspace):
-    db, ws_id, _, _ = db_with_workspace
-    db.collections.add("Test", "[]")
-    db.commit()
-    workspace_lifecycle.delete_workspace(db, ws_id)
-    count = db.conn.execute("SELECT COUNT(*) FROM collections").fetchone()[0]
-    assert count == 0
-
-
-def test_get_collection_photos_prediction_join_scoped(db_with_workspace):
-    """Taxonomy rules in collection filter should use workspace-scoped predictions."""
-    db, ws_id, folder_id, photo_id = db_with_workspace
-    det_ids = db.detections.save(photo_id, [
-        {"box": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.4}, "confidence": 0.9, "category": "animal"}
-    ], detector_model="MDV6")
-    db.predictions.add(det_ids[0], "Robin", 0.95, "bioclip",
-                      taxonomy={"order": "Passeriformes"})
-    db.commit()
-    rules = json.dumps([{"field": "taxonomy_order", "op": "equals", "value": "Passeriformes"}])
-    cid = db.collections.add("Passerines", rules)
-    db.commit()
-    photos = db.collections.get_photos(cid, per_page=100)
-    assert len(photos) == 1
-    # Switch workspace — same collection rule should find nothing
-    ws2 = db.create_workspace("Empty")
-    db.commit()
-    db.set_active_workspace(ws2)
-    cid2 = db.collections.add("Passerines", rules)
-    db.commit()
-    photos2 = db.collections.get_photos(cid2, per_page=100)
-    assert len(photos2) == 0
-
-
-# -- Task 6: Workspace-scoped pending changes --
-
-
 def test_queue_change_uses_workspace(db_with_workspace):
     db, ws_id, _, photo_id = db_with_workspace
     db.pending_changes.queue(photo_id, "keyword_add", "Robin")
@@ -552,29 +337,6 @@ def test_queue_change_uses_workspace(db_with_workspace):
     assert row["workspace_id"] == ws_id
 
 
-def test_get_pending_changes_scoped(db_with_workspace):
-    db, ws_id, _, photo_id = db_with_workspace
-    db.pending_changes.queue(photo_id, "keyword_add", "Robin")
-    db.commit()
-    ws2 = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(ws2)
-    assert len(db.pending_changes.list_all()) == 0
-    db.set_active_workspace(ws_id)
-    assert len(db.pending_changes.list_all()) == 1
-
-
-def test_count_pending_changes_scoped(db_with_workspace):
-    db, ws_id, _, photo_id = db_with_workspace
-    db.pending_changes.queue(photo_id, "keyword_add", "Robin")
-    db.commit()
-    assert db.pending_changes.count() == 1
-    ws2 = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(ws2)
-    assert db.pending_changes.count() == 0
-
-
 def test_queue_change_dedup_within_workspace(db_with_workspace):
     db, ws_id, _, photo_id = db_with_workspace
     db.pending_changes.queue(photo_id, "keyword_add", "Robin")
@@ -582,18 +344,6 @@ def test_queue_change_dedup_within_workspace(db_with_workspace):
     db.pending_changes.queue(photo_id, "keyword_add", "Robin")
     db.commit()
     assert db.pending_changes.count() == 1
-
-
-def test_cascade_delete_removes_pending_changes(db_with_workspace):
-    db, ws_id, _, photo_id = db_with_workspace
-    db.pending_changes.queue(photo_id, "keyword_add", "Robin")
-    db.commit()
-    workspace_lifecycle.delete_workspace(db, ws_id)
-    count = db.conn.execute("SELECT COUNT(*) FROM pending_changes").fetchone()[0]
-    assert count == 0
-
-
-# -- Task 7: JobRunner workspace_id in job_history --
 
 
 def test_job_history_workspace_id(db_with_workspace):
@@ -635,58 +385,6 @@ def test_job_history_workspace_id(db_with_workspace):
     assert row[0] == ws_id, f"Expected workspace_id={ws_id}, got {row[0]}"
 
 
-def test_job_history_filtered_by_workspace(db_with_workspace):
-    import time
-
-    from jobs import JobRunner
-
-    db, ws_id, _, _ = db_with_workspace
-    ws2_id = db.create_workspace("Other WS")
-    db.commit()
-    runner = JobRunner(db=db)
-
-    def noop(job):
-        return {"ok": True}
-
-    # Start jobs in two different workspaces
-    job1_id = runner.start("test-ws1", noop, workspace_id=ws_id, pausable=False)
-    job2_id = runner.start("test-ws2", noop, workspace_id=ws2_id, pausable=False)
-
-    # Wait for both jobs to be fully persisted to job_history. Polling
-    # ``status`` alone races the worker thread: it sets ``status =
-    # "completed"`` before ``_persist_job`` writes the row and flips
-    # ``_persisted``. Under xdist load ``_persist_job`` can also stall
-    # inside its OperationalError-retry sleep, so give the wait a 30s
-    # budget (matching ``vireo/tests/wait.py``) and fail loudly rather
-    # than silently proceeding with an empty history.
-    deadline = time.monotonic() + 30.0
-    j1 = j2 = None
-    while True:
-        j1 = runner.get(job1_id)
-        j2 = runner.get(job2_id)
-        if (j1 and j1.get("_persisted") and
-                j2 and j2.get("_persisted")):
-            break
-        if time.monotonic() >= deadline:
-            pytest.fail(
-                "job history not persisted within 30s; "
-                f"job1={j1!r} job2={j2!r}"
-            )
-        time.sleep(0.05)
-    assert j1["status"] == "completed", f"Job 1 did not complete: {j1}"
-    assert j2["status"] == "completed", f"Job 2 did not complete: {j2}"
-
-    # Query history scoped to ws_id
-    db.set_active_workspace(ws_id)
-    history = runner.get_history(db, limit=10)
-    job_ids = [h["id"] for h in history]
-    assert job1_id in job_ids
-    assert job2_id not in job_ids
-
-
-# -- Workspace API route tests --
-
-
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     """Flask test client with a fresh DB.
@@ -717,262 +415,99 @@ def client(tmp_path, monkeypatch):
         yield c
 
 
-def test_api_get_workspaces(client):
-    resp = client.get("/api/workspaces")
-    assert resp.status_code == 200
-    data = resp.get_json()
-    # Default workspace exists
-    assert any(w["name"] == "Default" for w in data)
-
-
-def test_api_create_workspace(client):
-    resp = client.post("/api/workspaces",
-        data=json.dumps({"name": "Kenya 2025"}),
-        content_type="application/json")
-    assert resp.status_code == 200
-    data = resp.get_json()
-    assert data["name"] == "Kenya 2025"
-    assert "id" in data
-
-
-def test_api_activate_workspace(client):
-    # Create a workspace
-    resp = client.post("/api/workspaces",
-        data=json.dumps({"name": "Test"}),
-        content_type="application/json")
-    ws_id = resp.get_json()["id"]
-    # Activate it
-    resp = client.post(f"/api/workspaces/{ws_id}/activate")
-    assert resp.status_code == 200
-    # Verify it's active
-    resp = client.get("/api/workspaces/active")
-    assert resp.get_json()["id"] == ws_id
-
-
-def test_api_delete_workspace(client):
-    resp = client.post("/api/workspaces",
-        data=json.dumps({"name": "ToDelete"}),
-        content_type="application/json")
-    ws_id = resp.get_json()["id"]
-    resp = client.delete(f"/api/workspaces/{ws_id}")
-    assert resp.status_code == 200
-
-
-def test_api_rename_workspace(client):
-    resp = client.post("/api/workspaces",
-        data=json.dumps({"name": "Old"}),
-        content_type="application/json")
-    ws_id = resp.get_json()["id"]
-    resp = client.put(f"/api/workspaces/{ws_id}",
-        data=json.dumps({"name": "New"}),
-        content_type="application/json")
-    assert resp.status_code == 200
-    assert resp.get_json()["name"] == "New"
-
-
 def test_api_workspace_folders(client):
     # Get folder tree first (need at least one folder)
-    resp = client.get("/api/workspaces/active")
+    resp = client.get("/api/catalog")
     ws_id = resp.get_json()["id"]
-    resp = client.get(f"/api/workspaces/{ws_id}/folders")
+    resp = client.get("/api/catalog/folders")
     assert resp.status_code == 200
-
-
-# -- Workspace-scoped photo and folder queries --
 
 
 def test_get_photos_scoped_to_workspace(db):
     """Photos from folders not in workspace are not returned."""
-    ws = db.create_workspace("Test")
+    ws = db.catalog_key
     db.commit()
     f1 = workspace_folders.add_folder(db, "/photos/kenya", name="kenya")
-    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa")
+    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, ws, f1)
     # f2 NOT linked to workspace
     photo_ingest.add_photo(db, f1, "lion.jpg", ".jpg", 1000, 1.0)
     photo_ingest.add_photo(db, f2, "eagle.jpg", ".jpg", 1000, 1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     photos = db.photos.list_page(per_page=100)
     assert len(photos) == 1
     assert photos[0]["filename"] == "lion.jpg"
 
 
 def test_count_photos_scoped_to_workspace(db):
-    ws = db.create_workspace("Test")
+    ws = db.catalog_key
     db.commit()
     f1 = workspace_folders.add_folder(db, "/photos/kenya", name="kenya")
-    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa")
+    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, ws, f1)
     photo_ingest.add_photo(db, f1, "lion.jpg", ".jpg", 1000, 1.0)
     photo_ingest.add_photo(db, f2, "eagle.jpg", ".jpg", 1000, 1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     assert db.photos.count() == 1
 
 
 def test_count_folders_scoped_to_workspace(db):
-    ws = db.create_workspace("Test")
+    ws = db.catalog_key
     db.commit()
     f1 = workspace_folders.add_folder(db, "/photos/kenya", name="kenya")
-    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa")
+    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, ws, f1)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     assert db.folders.count() == 1
 
 
 def test_get_folder_tree_scoped_to_workspace(db):
-    ws = db.create_workspace("Test")
+    ws = db.catalog_key
     db.commit()
     f1 = workspace_folders.add_folder(db, "/photos/kenya", name="kenya")
-    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa")
+    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, ws, f1)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folders = db.folders.tree()
     assert len(folders) == 1
     assert folders[0]["path"] == "/photos/kenya"
 
 
-def test_count_keywords_scoped_by_workspace(db):
-    """count_keywords only counts keywords used by photos in the active workspace."""
-    # Workspace A with a folder and photo
-    ws_a = db.create_workspace("A")
-    db.commit()
-    fid_a = workspace_folders.add_folder(db, "/photos/a", name="a")
-    workspace_folders.add_workspace_folder(db, ws_a, fid_a)
-    pid_a = photo_ingest.add_photo(db, folder_id=fid_a, filename="a.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0)
-    k1 = db.keywords.add("Robin")
-    k2 = db.keywords.add("Jay")
-    keyword_tagging.tag_photo(db, pid_a, k1)
-    keyword_tagging.tag_photo(db, pid_a, k2)
-    db.commit()
-
-    # Workspace B with a different folder and photo
-    ws_b = db.create_workspace("B")
-    db.commit()
-    fid_b = workspace_folders.add_folder(db, "/photos/b", name="b")
-    workspace_folders.add_workspace_folder(db, ws_b, fid_b)
-    pid_b = photo_ingest.add_photo(db, folder_id=fid_b, filename="b.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0)
-    k3 = db.keywords.add("Hawk")
-    keyword_tagging.tag_photo(db, pid_b, k3)
-    db.commit()
-
-    db.set_active_workspace(ws_a)
-    assert db.keywords.count() == 2
-
-    db.set_active_workspace(ws_b)
-    assert db.keywords.count() == 1
-
-
 def test_count_keywords_empty_workspace(db):
     """A workspace with no photos returns 0 keywords."""
-    ws = db.create_workspace("Empty")
+    ws = db.catalog_key
     db.commit()
-    db.keywords.add("Robin")  # global keyword, no photos in this workspace
+    db.keywords.add("Robin")  # global keyword, no photos in this library
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     assert db.keywords.count() == 0
-
-
-def test_dashboard_top_keywords_scoped_by_workspace(db):
-    """get_dashboard_stats top_keywords only includes current workspace's keywords."""
-    ws_a = db.create_workspace("A")
-    db.commit()
-    fid_a = workspace_folders.add_folder(db, "/photos/a", name="a")
-    workspace_folders.add_workspace_folder(db, ws_a, fid_a)
-    pid_a = photo_ingest.add_photo(db, folder_id=fid_a, filename="a.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0, timestamp="2024-01-01T00:00:00")
-    k1 = db.keywords.add("Robin")
-    keyword_tagging.tag_photo(db, pid_a, k1)
-    db.commit()
-
-    ws_b = db.create_workspace("B")
-    db.commit()
-    fid_b = workspace_folders.add_folder(db, "/photos/b", name="b")
-    workspace_folders.add_workspace_folder(db, ws_b, fid_b)
-    pid_b = photo_ingest.add_photo(db, folder_id=fid_b, filename="b.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0, timestamp="2024-01-01T00:00:00")
-    k2 = db.keywords.add("Hawk")
-    keyword_tagging.tag_photo(db, pid_b, k2)
-    db.commit()
-
-    db.set_active_workspace(ws_a)
-    stats = dashboard_stats.get_dashboard_stats(db)
-    kw_names = [kw["name"] for kw in stats["top_keywords"]]
-    assert "Robin" in kw_names
-    assert "Hawk" not in kw_names
-
-    db.set_active_workspace(ws_b)
-    stats = dashboard_stats.get_dashboard_stats(db)
-    kw_names = [kw["name"] for kw in stats["top_keywords"]]
-    assert "Hawk" in kw_names
-    assert "Robin" not in kw_names
-
-
-def test_keyword_tree_scoped_by_workspace(db):
-    """get_keyword_tree returns only keywords used by photos in the active workspace."""
-    ws_a = db.create_workspace("A")
-    db.commit()
-    fid_a = workspace_folders.add_folder(db, "/photos/a", name="a")
-    workspace_folders.add_workspace_folder(db, ws_a, fid_a)
-    pid_a = photo_ingest.add_photo(db, folder_id=fid_a, filename="a.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0)
-    k1 = db.keywords.add("Robin")
-    k2 = db.keywords.add("Jay")
-    keyword_tagging.tag_photo(db, pid_a, k1)
-    keyword_tagging.tag_photo(db, pid_a, k2)
-    db.commit()
-
-    ws_b = db.create_workspace("B")
-    db.commit()
-    fid_b = workspace_folders.add_folder(db, "/photos/b", name="b")
-    workspace_folders.add_workspace_folder(db, ws_b, fid_b)
-    pid_b = photo_ingest.add_photo(db, folder_id=fid_b, filename="b.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0)
-    k3 = db.keywords.add("Hawk")
-    keyword_tagging.tag_photo(db, pid_b, k3)
-    db.commit()
-
-    db.set_active_workspace(ws_a)
-    tree = db.keyword_tree.get_tree()
-    names = [kw["name"] for kw in tree]
-    assert "Robin" in names
-    assert "Jay" in names
-    assert "Hawk" not in names
-
-    db.set_active_workspace(ws_b)
-    tree = db.keyword_tree.get_tree()
-    names = [kw["name"] for kw in tree]
-    assert "Hawk" in names
-    assert "Robin" not in names
-    assert "Jay" not in names
 
 
 def test_keyword_tree_empty_workspace(db):
     """Empty workspace returns no keywords even if keywords exist globally."""
-    ws = db.create_workspace("Empty")
+    ws = db.catalog_key
     db.commit()
     db.keywords.add("Robin")
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     tree = db.keyword_tree.get_tree()
     assert len(tree) == 0
 
 
 def test_get_collection_photos_scoped_to_workspace_folders(db):
     """Collection should only return photos from workspace folders."""
-    ws = db.create_workspace("Test")
+    ws = db.catalog_key
     db.commit()
     f1 = workspace_folders.add_folder(db, "/photos/kenya", name="kenya")
-    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa")
+    f2 = workspace_folders.add_folder(db, "/photos/usa", name="usa", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, ws, f1)
     p1 = photo_ingest.add_photo(db, f1, "lion.jpg", ".jpg", 1000, 1.0)
     p2 = photo_ingest.add_photo(db, f2, "eagle.jpg", ".jpg", 1000, 1.0)
     db.photo_review.set_rating(p1, 5)
     db.commit()
-    db.photo_review.set_rating(p2, 5)
+    db.conn.execute("UPDATE photos SET rating=5 WHERE id=?", (p2,))
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     cid = db.collections.add("High Rated", json.dumps([{"field": "rating", "op": ">=", "value": 4}]))
     db.commit()
     photos = db.collections.get_photos(cid, per_page=100)
@@ -980,22 +515,19 @@ def test_get_collection_photos_scoped_to_workspace_folders(db):
     assert photos[0]["filename"] == "lion.jpg"
 
 
-# -- Task 5: Workspace-scoped active labels helpers --
-
-
 def test_get_workspace_active_labels_default_empty(db):
     """Workspace with no active_labels in config_overrides returns None."""
-    ws = db.create_workspace("Fresh")
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     assert workspace_config.get_workspace_active_labels(db) is None
 
 
 def test_set_and_get_workspace_active_labels(db):
     """set/get workspace active labels round-trips through config_overrides."""
-    ws = db.create_workspace("Labeled")
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     paths = ["/home/user/.vireo/labels/ca-birds.txt", "/home/user/.vireo/labels/ca-reptiles.txt"]
     workspace_config.set_workspace_active_labels(db, paths)
     assert workspace_config.get_workspace_active_labels(db) == paths
@@ -1003,64 +535,16 @@ def test_set_and_get_workspace_active_labels(db):
 
 def test_set_workspace_active_labels_preserves_other_overrides(db):
     """Setting active labels doesn't clobber other config_overrides."""
-    ws = db.create_workspace("WithConfig", config_overrides={"threshold": 0.5})
+    ws = db.catalog_key
+    db.catalog_settings.update(ws, config_overrides={"threshold": 0.5})
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     workspace_config.set_workspace_active_labels(db, ["/path/to/labels.txt"])
     result = workspace_config.get_workspace_active_labels(db)
     assert result == ["/path/to/labels.txt"]
     # Check threshold is still there
-    overrides = json.loads(db.workspaces.get(ws)["config_overrides"])
+    overrides = json.loads(db.catalog_settings.get(ws)["config_overrides"])
     assert overrides["threshold"] == 0.5
-
-
-def test_merge_duplicate_keywords_scoped_by_workspace(db):
-    """merge_duplicate_keywords only merges duplicates used in the active workspace."""
-    ws_a = db.create_workspace("A")
-    db.commit()
-    fid_a = workspace_folders.add_folder(db, "/photos/a", name="a")
-    workspace_folders.add_workspace_folder(db, ws_a, fid_a)
-    pid_a = photo_ingest.add_photo(db, folder_id=fid_a, filename="a.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0)
-
-    ws_b = db.create_workspace("B")
-    db.commit()
-    fid_b = workspace_folders.add_folder(db, "/photos/b", name="b")
-    workspace_folders.add_workspace_folder(db, ws_b, fid_b)
-    pid_b = photo_ingest.add_photo(db, folder_id=fid_b, filename="b.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0)
-
-    # Create case-variant duplicates via raw SQL (add_keyword dedupes)
-    db.conn.execute("INSERT INTO keywords (name) VALUES ('Cardinal')")
-    db.conn.execute("INSERT INTO keywords (name) VALUES ('cardinal')")
-    db.conn.execute("INSERT INTO keywords (name) VALUES ('Sparrow')")
-    db.conn.execute("INSERT INTO keywords (name) VALUES ('sparrow')")
-    db.conn.commit()
-
-    k_cardinal = db.conn.execute("SELECT id FROM keywords WHERE name='Cardinal'").fetchone()[0]
-    k_cardinal_lc = db.conn.execute("SELECT id FROM keywords WHERE name='cardinal'").fetchone()[0]
-    k_sparrow = db.conn.execute("SELECT id FROM keywords WHERE name='Sparrow'").fetchone()[0]
-    k_sparrow_lc = db.conn.execute("SELECT id FROM keywords WHERE name='sparrow'").fetchone()[0]
-
-    # Tag Cardinal/cardinal on photos in workspace A
-    keyword_tagging.tag_photo(db, pid_a, k_cardinal)
-    keyword_tagging.tag_photo(db, pid_a, k_cardinal_lc)
-    # Tag Sparrow/sparrow on photos in workspace B
-    keyword_tagging.tag_photo(db, pid_b, k_sparrow)
-    keyword_tagging.tag_photo(db, pid_b, k_sparrow_lc)
-    db.commit()
-
-    # Merge in workspace A — should only merge Cardinal pair
-    db.set_active_workspace(ws_a)
-    merged = keyword_duplicates.merge_duplicate_keywords(db)
-    db.commit()
-    assert merged == 1  # only Cardinal/cardinal
-
-    # Sparrow/sparrow should still exist as two separate keywords
-    sparrows = db.conn.execute(
-        "SELECT COUNT(*) FROM keywords WHERE name IN ('Sparrow', 'sparrow')"
-    ).fetchone()[0]
-    assert sparrows == 2
 
 
 def test_add_keyword_normalizes_stray_edge_quotes(db):
@@ -1212,7 +696,7 @@ def test_merge_keyword_rewrites_pending_changes_to_dst_name(db):
     under the source name must be rewritten to the destination name so the
     next XMP sync writes/removes the canonical text instead of leaking the
     stray-quote spelling back into the sidecar."""
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos/a", name="a")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -1220,7 +704,7 @@ def test_merge_keyword_rewrites_pending_changes_to_dst_name(db):
                          file_size=100, file_mtime=1.0)
     pid_b = photo_ingest.add_photo(db, folder_id=fid, filename="b.jpg", extension=".jpg",
                          file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     db.conn.execute("INSERT INTO keywords (name) VALUES (?)", ("\u2018apapane",))
     db.conn.execute("INSERT INTO keywords (name) VALUES ('apapane')")
@@ -1281,7 +765,7 @@ def test_add_keyword_rejects_name_that_normalizes_to_empty(db):
 
 def test_merge_duplicate_keywords_normalizes_stray_edge_quotes(db):
     """Cleanup should collapse existing edge-quote variants to a clean spelling."""
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos/a", name="a")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -1289,7 +773,7 @@ def test_merge_duplicate_keywords_normalizes_stray_edge_quotes(db):
                          file_size=100, file_mtime=1.0)
     pid_b = photo_ingest.add_photo(db, folder_id=fid, filename="b.jpg", extension=".jpg",
                          file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     db.conn.execute("INSERT INTO keywords (name) VALUES (?)", ("\u2018apapane",))
     db.conn.execute("INSERT INTO keywords (name) VALUES ('apapane')")
@@ -1330,7 +814,7 @@ def test_merge_duplicate_keywords_retargets_species_curation_for_survivor_rename
     compare ``sh.species``/``sr.species`` exact against ``k.name``) even
     though the tag itself was retained.
     """
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos/a", name="a")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -1338,7 +822,7 @@ def test_merge_duplicate_keywords_retargets_species_curation_for_survivor_rename
                          file_size=100, file_mtime=1.0)
     pid_b = photo_ingest.add_photo(db, folder_id=fid, filename="b.jpg", extension=".jpg",
                          file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     # Legacy variant is the only surviving row (no clean sibling), so
     # ``_normalize_keyword_row_name`` rewrites its ``name`` in place.
@@ -1413,7 +897,7 @@ def test_merge_duplicate_keywords_retargets_species_curation_when_source_merges_
     ``keywords.name``, so the user's curated picks drop out of the UI
     even though the tag was retained.
     """
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos/a", name="a")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -1421,7 +905,7 @@ def test_merge_duplicate_keywords_retargets_species_curation_when_source_merges_
                                 file_size=100, file_mtime=1.0)
     pid_legacy = photo_ingest.add_photo(db, folder_id=fid, filename="l.jpg", extension=".jpg",
                               file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     # Survivor is already clean; a separate legacy taxonomy row will be
     # merged into it. The pass sorts (is_dirty, id) so ``apapane`` wins as
@@ -1504,138 +988,6 @@ def test_merge_duplicate_keywords_retargets_species_curation_when_source_merges_
     ]
 
 
-def test_merge_duplicate_keywords_scopes_curation_to_tagged_pairs(db):
-    """When one workspace runs keyword cleanup, curation rows keyed on the
-    legacy spelling in a DIFFERENT workspace whose photos are not tagged with
-    the merged/canonicalized keyword must NOT be rewritten. A separate legacy
-    keyword row can carry the same species string across workspaces, and a
-    global rename by species text would silently retarget the second
-    workspace's highlights/preferences onto a canonical name it has no tag
-    for — the eligible highlight/preference queries JOIN back to
-    ``keywords.name`` exactly, so those rows would then drop out of the UI
-    even though the tag itself is still present.
-    """
-    # Workspace A owns folder A with the duplicate keyword rows to clean up.
-    ws_a = db.create_workspace("A")
-    db.commit()
-    fid_a = workspace_folders.add_folder(db, "/photos/a", name="a")
-    workspace_folders.add_workspace_folder(db, ws_a, fid_a)
-    pid_a = photo_ingest.add_photo(db, folder_id=fid_a, filename="a.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0)
-    # Workspace B owns a separate folder and has its own legacy keyword row
-    # that is NOT part of workspace A's cleanup scope.
-    ws_b = db.create_workspace("B")
-    db.commit()
-    fid_b = workspace_folders.add_folder(db, "/photos/b", name="b")
-    workspace_folders.add_workspace_folder(db, ws_b, fid_b)
-    pid_b = photo_ingest.add_photo(db, folder_id=fid_b, filename="b.jpg", extension=".jpg",
-                         file_size=100, file_mtime=1.0)
-
-    # Two normalized-equal legacy rows in workspace A -- cleanup will merge
-    # them and canonicalize the survivor's spelling.
-    db.set_active_workspace(ws_a)
-    db.conn.execute("INSERT INTO keywords (name) VALUES (?)", ("‘apapane",))
-    db.conn.execute("INSERT INTO keywords (name) VALUES (?)", ("'apapane",))
-    db.conn.commit()
-    a_quoted = db.conn.execute(
-        "SELECT id FROM keywords WHERE name = ?", ("‘apapane",)
-    ).fetchone()[0]
-    a_ascii = db.conn.execute(
-        "SELECT id FROM keywords WHERE name = ?", ("'apapane",)
-    ).fetchone()[0]
-    keyword_tagging.tag_photo(db, pid_a, a_quoted)
-    keyword_tagging.tag_photo(db, pid_a, a_ascii)
-    db.commit()
-
-    # A SEPARATE legacy keyword row that is only tagged in workspace B. Cleanup
-    # in A must not touch it -- keywords are global but B's photo is not
-    # tagged with either of A's duplicate rows, so curation and pending
-    # changes referencing this independent row must survive untouched.
-    db.conn.execute("INSERT INTO keywords (name) VALUES (?)", ("‘apapane",))
-    db.conn.commit()
-    b_quoted = db.conn.execute(
-        "SELECT id FROM keywords WHERE name = ? ORDER BY id DESC LIMIT 1",
-        ("‘apapane",),
-    ).fetchone()[0]
-    assert b_quoted not in (a_quoted, a_ascii)
-    keyword_tagging.tag_photo(db, pid_b, b_quoted)
-    db.commit()
-
-    # Seed curation in BOTH workspaces under the legacy spelling and a
-    # pending keyword_add in each workspace.
-    db.conn.execute(
-        """INSERT INTO species_representatives (species, photo_id, selected_order)
-           VALUES (?, ?, 1)""",
-        ("‘apapane", pid_a),
-    )
-    db.conn.execute(
-        """INSERT INTO species_representatives (species, photo_id, selected_order)
-           VALUES (?, ?, 2)""",
-        ("‘apapane", pid_b),
-    )
-    db.conn.execute(
-        """INSERT INTO photo_preferences
-              (workspace_id, purpose, species, photo_id,
-               created_at, updated_at)
-           VALUES (?, 'life_list', ?, ?, datetime('now'), datetime('now'))""",
-        (ws_b, "‘apapane", pid_b),
-    )
-    # Seed the pending rows with raw INSERTs carrying the legacy quoted
-    # spelling: queue_change normalizes keyword values at write time on
-    # this branch, so it can no longer produce the pre-normalization state
-    # this test scopes the cleanup against.
-    db.conn.execute(
-        "INSERT INTO pending_changes "
-        "(photo_id, change_type, value, change_token, workspace_id) "
-        "VALUES (?, 'keyword_add', ?, 'tok-a', ?)",
-        (pid_a, "‘apapane", ws_a),
-    )
-    db.conn.execute(
-        "INSERT INTO pending_changes "
-        "(photo_id, change_type, value, change_token, workspace_id) "
-        "VALUES (?, 'keyword_add', ?, 'tok-b', ?)",
-        (pid_b, "‘apapane", ws_b),
-    )
-    db.conn.commit()
-
-    keyword_duplicates.merge_duplicate_keywords(db)
-    db.commit()
-
-    # Workspace A's curation and pending change should be canonicalized.
-    a_hl = db.conn.execute(
-        "SELECT species FROM species_representatives WHERE photo_id = ?",
-        (pid_a,),
-    ).fetchone()
-    assert a_hl["species"] == "apapane"
-    a_pending = db.conn.execute(
-        """SELECT value FROM pending_changes
-           WHERE photo_id = ? AND change_type = 'keyword_add'""",
-        (pid_a,),
-    ).fetchone()
-    assert a_pending["value"] == "apapane"
-
-    # Workspace B's curation and pending change must NOT be rewritten -- its
-    # keyword row is a separate row not touched by A's cleanup, and the
-    # eligible-highlight/preferences queries join by species text to that
-    # row's stored name.
-    b_hl = db.conn.execute(
-        "SELECT species FROM species_representatives WHERE photo_id = ?",
-        (pid_b,),
-    ).fetchone()
-    assert b_hl["species"] == "‘apapane"
-    b_pref = db.conn.execute(
-        "SELECT species FROM photo_preferences WHERE workspace_id = ?",
-        (ws_b,),
-    ).fetchone()
-    assert b_pref["species"] == "‘apapane"
-    b_pending = db.conn.execute(
-        """SELECT value FROM pending_changes
-           WHERE photo_id = ? AND change_type = 'keyword_add'""",
-        (pid_b,),
-    ).fetchone()
-    assert b_pending["value"] == "‘apapane"
-
-
 def test_merge_duplicate_keywords_does_not_fold_distinct_non_ascii(db):
     """``keyword_match_key`` must use ``str.lower()``, not ``str.casefold()``.
 
@@ -1647,7 +999,7 @@ def test_merge_duplicate_keywords_does_not_fold_distinct_non_ascii(db):
     leaves ``ß`` alone, matching SQLite's ASCII ``COLLATE NOCASE``) keeps
     them as separate keywords.
     """
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos/a", name="a")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -1655,7 +1007,7 @@ def test_merge_duplicate_keywords_does_not_fold_distinct_non_ascii(db):
                          file_size=100, file_mtime=1.0)
     pid_b = photo_ingest.add_photo(db, folder_id=fid, filename="b.jpg", extension=".jpg",
                          file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     masse_id = db.keywords.add("Masse")
     masze_id = db.keywords.add("Maße")
@@ -1695,7 +1047,7 @@ def test_merge_duplicate_keywords_does_not_fold_non_ascii_case_pairs(db):
     ``str.lower()``, the merge path would silently retag and delete one
     of two distinct keywords that ``add_keyword()`` kept separate.
     """
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos/a", name="a")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -1703,7 +1055,7 @@ def test_merge_duplicate_keywords_does_not_fold_non_ascii_case_pairs(db):
                          file_size=100, file_mtime=1.0)
     pid_b = photo_ingest.add_photo(db, folder_id=fid, filename="b.jpg", extension=".jpg",
                          file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     upper_id = db.keywords.add("Éclair")
     lower_id = db.keywords.add("éclair")
@@ -1738,13 +1090,13 @@ def test_merge_duplicate_keywords_respects_parent_and_type(db):
     """Same-name keywords under different parents (Springfield, IL vs MO) or
     with different types are distinct by design and must NOT merge; only
     case-variants in the same (parent, type) slot are duplicates."""
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
                        file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     db.conn.execute("INSERT INTO keywords (name, type) VALUES ('Illinois', 'location')")
     db.conn.execute("INSERT INTO keywords (name, type) VALUES ('Missouri', 'location')")
@@ -1782,7 +1134,7 @@ def test_merge_duplicate_keywords_preserves_species_bearing_general_homonym(db):
     share name/parent/type but not semantics. Manual cleanup must not merge
     them and spread the species flag to photos carrying the ordinary tag.
     """
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -1794,7 +1146,7 @@ def test_merge_duplicate_keywords_preserves_species_bearing_general_homonym(db):
         db, folder_id=fid, filename="plain.jpg", extension=".jpg",
         file_size=100, file_mtime=1.0,
     )
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     species_id = db.conn.execute(
         "INSERT INTO keywords (name, type, is_species) "
         "VALUES ('Robin', 'general', 1)"
@@ -1830,13 +1182,13 @@ def test_merge_duplicate_keywords_reparents_children(db):
     Only the leaves are photo-tagged — XMP import never tags ancestors —
     so the untagged Birds/birds parents must still be found via the
     descendant walk."""
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
                        file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     # Case-duplicate parents, each with a case-duplicate child chain
     db.conn.execute("INSERT INTO keywords (name) VALUES ('Birds')")
@@ -1878,7 +1230,7 @@ def test_merge_duplicate_keywords_merges_exact_name_children(db):
     the UNIQUE(name, parent_id) clash on reparenting means the child is a
     duplicate of the survivor's sibling — it must merge into it (keeping
     its photo associations), not get renamed to 'Heron (id-N)'."""
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -1886,7 +1238,7 @@ def test_merge_duplicate_keywords_merges_exact_name_children(db):
                         file_size=100, file_mtime=1.0)
     pid2 = photo_ingest.add_photo(db, folder_id=fid, filename="b.jpg", extension=".jpg",
                         file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     # Case-duplicate parents, each with an exact-same-name child
     db.conn.execute("INSERT INTO keywords (name) VALUES ('Birds')")
@@ -1928,13 +1280,13 @@ def test_merge_duplicate_keywords_handles_stale_group_after_parent_merge(db):
     deletes one of the child group's ids. Without checking that each
     group's keep_id still exists, the loop would UPDATE photo_keywords
     toward a non-existent FK target and trip an IntegrityError."""
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws, fid)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
                        file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     # Parents: Birds (keep) and birds (dup). Birds already has a Heron
     # child; birds has both 'Heron' and 'heron' children — these form
@@ -2000,7 +1352,7 @@ def test_merge_duplicate_keywords_preserves_differently_typed_children(db):
     duplicates; the migrating one must be preserved (disambiguated by
     name), not silently merged into a different-type sibling — that would
     retag photos across the type boundary and drop one typed keyword."""
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -2008,7 +1360,7 @@ def test_merge_duplicate_keywords_preserves_differently_typed_children(db):
                                file_size=100, file_mtime=1.0)
     pid_genre = photo_ingest.add_photo(db, folder_id=fid, filename="b.jpg", extension=".jpg",
                              file_size=100, file_mtime=1.0)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     db.conn.execute("INSERT INTO keywords (name) VALUES ('Birds')")
     db.conn.execute("INSERT INTO keywords (name) VALUES ('birds')")
@@ -2074,9 +1426,9 @@ def test_merge_duplicate_keywords_preserves_differently_typed_children(db):
 
 def test_empty_workspace_labels_does_not_fallback_to_global(db):
     """An explicit empty active_labels [] should NOT fall back to global labels."""
-    ws = db.create_workspace("Empty Labels")
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     workspace_config.set_workspace_active_labels(db, [])  # explicitly no labels
 
     result = workspace_config.get_workspace_active_labels(db)
@@ -2089,7 +1441,7 @@ def test_empty_workspace_labels_does_not_fallback_to_global(db):
 
 def test_keyword_tree_includes_ancestors(db):
     """get_keyword_tree includes untagged ancestor keywords so hierarchy is navigable."""
-    ws = db.create_workspace("Hier")
+    ws = db.catalog_key
     db.commit()
     fid = workspace_folders.add_folder(db, "/photos/h", name="h")
     workspace_folders.add_workspace_folder(db, ws, fid)
@@ -2105,7 +1457,7 @@ def test_keyword_tree_includes_ancestors(db):
     keyword_tagging.tag_photo(db, pid, hawk)
     db.commit()
 
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     tree = db.keyword_tree.get_tree()
     names = {kw["name"] for kw in tree}
     assert "Red-tailed Hawk" in names
@@ -2113,162 +1465,24 @@ def test_keyword_tree_includes_ancestors(db):
     assert "Birds" in names    # root ancestor must be included
 
 
-# -- Move folders between workspaces --
-
-
-def test_move_folders_moves_pending_changes(db_with_workspace):
-    """move_folders_to_workspace moves folders and pending_changes.
-
-    Detections are now global (no workspace_id), so predictions follow the
-    folder via workspace_folders membership rather than being reassigned.
-    """
-    db, ws1, folder_id, photo_id = db_with_workspace
-    det_ids = db.detections.save(photo_id, [
-        {"box": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.4}, "confidence": 0.9, "category": "animal"}
-    ], detector_model="MDV6")
-    db.predictions.add(det_ids[0], "Robin", 0.95, "bioclip")
-    db.commit()
-    db.pending_changes.queue(photo_id, "keyword_add", "Robin")
-    db.commit()
-
-    ws2 = db.create_workspace("Target")
-    db.commit()
-
-    result = workspace_folders.move_folders_to_workspace(db, ws1, ws2, [folder_id])
-    assert result["folders_moved"] == 1
-    assert result["pending_changes_moved"] == 1
-
-    # Folder moved: ws2 has it, ws1 does not
-    assert len(workspace_folders.get_workspace_folders(db, ws2)) == 1
-    assert len(workspace_folders.get_workspace_folders(db, ws1)) == 0
-
-    # Predictions follow the folder's workspace membership (detections are global).
-    db.set_active_workspace(ws2)
-    preds = db.predictions.get_rows()
-    assert len(preds) == 1
-    assert preds[0]["species"] == "Robin"
-
-    db.set_active_workspace(ws1)
-    assert len(db.predictions.get_rows()) == 0
-
-    # Pending changes moved to ws2
-    db.set_active_workspace(ws2)
-    assert len(db.pending_changes.list_all()) == 1
-    db.set_active_workspace(ws1)
-    assert len(db.pending_changes.list_all()) == 0
-
-
-def test_move_folders_bumps_source_pending_changes_version(db_with_workspace):
-    """Moving a pending_changes row between workspaces must bump BOTH
-    workspace counters, not just the destination's.
-
-    ``/api/sync/preview`` keys its snapshot cache on
-    ``pending_changes_version:<ws>``. Without a source-side bump, a
-    cached progressive preview for the source workspace keeps its
-    fingerprint and continues serving rows that have already moved
-    away instead of returning 409 (Codex review, PR #1483).
-    """
-    db, ws1, folder_id, photo_id = db_with_workspace
-    db.pending_changes.queue(photo_id, "rating", "5")
-    db.commit()
-    ws2 = db.create_workspace("Target")
-    db.commit()
-
-    def version(ws):
-        row = db.conn.execute(
-            "SELECT value FROM db_meta WHERE key = ?",
-            (f"pending_changes_version:{ws}",),
-        ).fetchone()
-        return int(row[0]) if row else 0
-
-    before_src = version(ws1)
-    before_dst = version(ws2)
-
-    result = workspace_folders.move_folders_to_workspace(db, ws1, ws2, [folder_id])
-    assert result["pending_changes_moved"] == 1
-
-    assert version(ws1) > before_src
-    assert version(ws2) > before_dst
-
-
-def test_move_folders_moves_photo_preferences(db_with_workspace):
-    """Preference rows follow moved photos; a highlight is catalog-wide, so
-    it shows in whichever workspace shows its photo without being moved."""
-    db, ws1, folder_id, photo_id = db_with_workspace
-    db.species_curation.set_photo_preference("life_list", "Robin", photo_id)
-    db.species_curation.set_photo_preference("highlights", "Robin", photo_id)
-    assert db.species_curation.get_highlights() == {"Robin": [photo_id]}
-
-    ws2 = db.create_workspace("Target")
-    db.commit()
-    result = workspace_folders.move_folders_to_workspace(db, ws1, ws2, [folder_id])
-
-    assert result["photo_preferences_moved"] == 2
-    assert "species_highlights_moved" not in result
-    db.set_active_workspace(ws2)
-    assert db.species_curation.get_photo_preferences("life_list") == {"Robin": photo_id}
-    assert db.species_curation.get_photo_preferences("highlights") == {"Robin": photo_id}
-    assert db.species_curation.get_highlights() == {"Robin": [photo_id]}
-
-    db.set_active_workspace(ws1)
-    assert db.species_curation.get_photo_preferences("life_list") == {}
-    assert db.species_curation.get_photo_preferences("highlights") == {}
-    assert db.species_curation.get_highlights() == {}
-
-
-def test_move_folders_collections_stay_behind(db_with_workspace):
-    """Collections in the source workspace are NOT moved."""
-    db, ws1, folder_id, photo_id = db_with_workspace
-    db.collections.add("Flagged", "[]")
-    db.commit()
-
-    ws2 = db.create_workspace("Target")
-    db.commit()
-    workspace_folders.move_folders_to_workspace(db, ws1, ws2, [folder_id])
-
-    db.set_active_workspace(ws1)
-    assert len(db.collections.list_all()) == 1
-    db.set_active_workspace(ws2)
-    assert len(db.collections.list_all()) == 0
-
-
-def test_move_folders_blocks_descendant_when_source_root_remains(db):
-    ws1 = db.create_workspace("Source")
-    ws2 = db.create_workspace("Target")
-    db.commit()
-    root_id = workspace_folders.add_folder(db, "/photos/usa/2026", name="2026")
-    child_id = workspace_folders.add_folder(
-        db, "/photos/usa/2026/day-1",
-        name="day-1",
-        parent_id=root_id,
-    )
-    workspace_folders.add_workspace_folder(db, ws1, root_id)
-
-    with pytest.raises(ValueError, match="covered by another source workspace folder"):
-        workspace_folders.move_folders_to_workspace(db, ws1, ws2, [child_id])
-
-    assert {f["id"] for f in workspace_folders.get_workspace_folders(db, ws1)} == {root_id, child_id}
-    assert workspace_folders.get_workspace_folders(db, ws2) == []
-
-
 def test_archive_merge_preserves_narrower_workspace_root(db):
     """Merging into a broad archive must not widen an already-scoped workspace."""
-    ws_id = db.create_workspace("USA2026")
+    ws_id = db.catalog_key
     db.commit()
 
     # Existing archive rows are globally known from another workspace/history,
     # but this workspace is intentionally rooted only at the 2026 subtree.
-    db.set_active_workspace(None)
-    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA")
-    year_id = workspace_folders.add_folder(db, "/archive/USA/2026", name="2026")
+    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA", link_to_workspace=False)
+    year_id = workspace_folders.add_folder(db, "/archive/USA/2026", name="2026", link_to_workspace=False)
     old_year_id = workspace_folders.add_folder(
         db, "/archive/USA/2020",
         name="2020",
         parent_id=archive_id,
+        link_to_workspace=False,
     )
     photo_ingest.add_photo(db, old_year_id, "old.jpg", ".jpg", 1000, 1.0)
 
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     workspace_folders.add_workspace_folder(db, ws_id, year_id)
     db.conn.executemany(
         """INSERT INTO workspace_folders (workspace_id, folder_id, is_root)
@@ -2381,14 +1595,13 @@ def test_archive_merge_scoped_root_invalidates_new_images_cache(db):
     rsync copy and reconciliation would keep reporting the just-imported
     files as "new" until the TTL expired.
     """
-    ws_id = db.create_workspace("USA2026")
+    ws_id = db.catalog_key
     db.commit()
 
-    db.set_active_workspace(None)
-    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA")
-    year_id = workspace_folders.add_folder(db, "/archive/USA/2026", name="2026")
+    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA", link_to_workspace=False)
+    year_id = workspace_folders.add_folder(db, "/archive/USA/2026", name="2026", link_to_workspace=False)
 
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     workspace_folders.add_workspace_folder(db, ws_id, year_id)
 
     staged_archive_id = workspace_folders.add_folder(
@@ -2421,23 +1634,24 @@ def test_archive_merge_scoped_root_invalidates_new_images_cache(db):
 
 def test_archive_merge_new_path_preserves_narrower_workspace_root(db):
     """Merging to a new archive path must not root a broader known ancestor."""
-    ws_id = db.create_workspace("USA2026")
+    ws_id = db.catalog_key
     db.commit()
 
-    db.set_active_workspace(None)
-    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA")
+    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA", link_to_workspace=False)
     year_id = workspace_folders.add_folder(
         db, "/archive/USA/2026",
         name="2026",
         parent_id=archive_id,
+        link_to_workspace=False,
     )
     workspace_folders.add_folder(
         db, "/archive/USA/2020",
         name="2020",
         parent_id=archive_id,
+        link_to_workspace=False,
     )
 
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     workspace_folders.add_workspace_folder(db, ws_id, year_id)
 
     staged_year_id = workspace_folders.add_folder(
@@ -2491,18 +1705,18 @@ def test_archive_merge_nested_new_path_does_not_link_out_of_scope_intermediate(d
     workspace: only the imported Trip may become a root, and linking the
     intermediate could expose other descendants when folder links refresh.
     """
-    ws_id = db.create_workspace("USA2026")
+    ws_id = db.catalog_key
     db.commit()
 
-    db.set_active_workspace(None)
-    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA")
+    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA", link_to_workspace=False)
     year_id = workspace_folders.add_folder(
         db, "/archive/USA/2026",
         name="2026",
         parent_id=archive_id,
+        link_to_workspace=False,
     )
 
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     workspace_folders.add_workspace_folder(db, ws_id, year_id)
 
     staged_trip_id = workspace_folders.add_folder(
@@ -2569,18 +1783,18 @@ def test_archive_merge_new_path_prunes_stale_broad_nonroot_link(db):
     into the workspace, defeating the scoped merge. The elif branch must
     prune uncovered non-root links matching the existing-row cleanup.
     """
-    ws_id = db.create_workspace("USA2026")
+    ws_id = db.catalog_key
     db.commit()
 
-    db.set_active_workspace(None)
-    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA")
+    archive_id = workspace_folders.add_folder(db, "/archive/USA", name="USA", link_to_workspace=False)
     year_id = workspace_folders.add_folder(
         db, "/archive/USA/2026",
         name="2026",
         parent_id=archive_id,
+        link_to_workspace=False,
     )
 
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     workspace_folders.add_workspace_folder(db, ws_id, year_id)
     # Seed the stale broad non-root link that this fix must clean up.
     workspace_folders.add_workspace_folder(db, ws_id, archive_id, is_root=False)
@@ -2653,29 +1867,31 @@ def test_archive_merge_prunes_stale_nonroot_ancestor_above_scoped_root(db):
     ``/archive/USA/2027``, defeating the scoped merge. The prune must also
     remove uncovered non-root ancestors of the merge target.
     """
-    ws_id = db.create_workspace("USA2026")
+    ws_id = db.catalog_key
     db.commit()
 
-    db.set_active_workspace(None)
-    archive_base_id = workspace_folders.add_folder(db, "/archive", name="archive")
+    archive_base_id = workspace_folders.add_folder(db, "/archive", name="archive", link_to_workspace=False)
     usa_id = workspace_folders.add_folder(
         db, "/archive/USA",
         name="USA",
         parent_id=archive_base_id,
+        link_to_workspace=False,
     )
     year_id = workspace_folders.add_folder(
         db, "/archive/USA/2026",
         name="2026",
         parent_id=usa_id,
+        link_to_workspace=False,
     )
     old_year_id = workspace_folders.add_folder(
         db, "/archive/USA/2020",
         name="2020",
         parent_id=usa_id,
+        link_to_workspace=False,
     )
     photo_ingest.add_photo(db, old_year_id, "old.jpg", ".jpg", 1000, 1.0)
 
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     workspace_folders.add_workspace_folder(db, ws_id, year_id)
     # Seed the stale broad non-root ancestor link. This mirrors what a
     # restricted scan leaves behind on the scan base above the scoped root.
@@ -2762,52 +1978,8 @@ def test_archive_merge_prunes_stale_nonroot_ancestor_above_scoped_root(db):
     assert future_photo["filename"] == "future.jpg"
 
 
-def test_move_folders_validates_source_workspace(db):
-    """Raises ValueError if source workspace doesn't exist."""
-    ws = db.create_workspace("A")
-    db.commit()
-    with pytest.raises(ValueError, match="Source workspace"):
-        workspace_folders.move_folders_to_workspace(db, 9999, ws, [1])
-
-
-def test_move_folders_validates_target_workspace(db):
-    """Raises ValueError if target workspace doesn't exist."""
-    ws = db.create_workspace("A")
-    db.commit()
-    with pytest.raises(ValueError, match="Target workspace"):
-        workspace_folders.move_folders_to_workspace(db, ws, 9999, [1])
-
-
-def test_move_folders_validates_same_workspace(db):
-    """Raises ValueError when source == target."""
-    ws = db.create_workspace("A")
-    db.commit()
-    with pytest.raises(ValueError, match="same"):
-        workspace_folders.move_folders_to_workspace(db, ws, ws, [1])
-
-
-def test_move_folders_validates_folder_belongs_to_source(db):
-    """Raises ValueError if a folder doesn't belong to source workspace."""
-    ws1 = db.create_workspace("Source")
-    ws2 = db.create_workspace("Target")
-    db.commit()
-    db.set_active_workspace(ws1)
-    fid = workspace_folders.add_folder(db, "/photos/a", name="a")
-    with pytest.raises(ValueError, match="does not belong"):
-        workspace_folders.move_folders_to_workspace(db, ws1, ws2, [fid, 9999])
-
-
-def test_move_folders_empty_list(db):
-    """Moving an empty list returns zeros without error."""
-    ws1 = db.create_workspace("A")
-    ws2 = db.create_workspace("B")
-    db.commit()
-    result = workspace_folders.move_folders_to_workspace(db, ws1, ws2, [])
-    assert result["folders_moved"] == 0
-
-
 def test_workspaces_has_tabs_column(db):
-    cols = [r["name"] for r in db.conn.execute("PRAGMA table_info(workspaces)")]
+    cols = [r["name"] for r in db.conn.execute("PRAGMA table_info(catalog_settings)")]
     assert "tabs" in cols
 
 
@@ -2815,80 +1987,80 @@ def test_new_workspace_gets_default_tabs(db):
     import json as _json
 
     from db import DEFAULT_TABS
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    row = db.conn.execute("SELECT tabs FROM workspaces WHERE id = ?", (ws_id,)).fetchone()
+    row = db.conn.execute("SELECT tabs FROM catalog_settings WHERE id = ?", (ws_id,)).fetchone()
     assert row["tabs"] is not None
     assert _json.loads(row["tabs"]) == DEFAULT_TABS
 
 
 def test_get_tabs_returns_default_for_new_workspace(db):
     from db import DEFAULT_TABS
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    assert db.workspaces.get_tabs() == DEFAULT_TABS
+    db.verify_catalog_key(ws_id)
+    assert db.catalog_settings.get_tabs() == DEFAULT_TABS
 
 
 def test_get_tabs_upgrades_legacy_compare_nav_id(db):
     """A tab pinned under the retired "compare" id is upgraded to
     "id_conflicts" on read instead of being dropped as unknown."""
     import json
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     db.conn.execute(
-        "UPDATE workspaces SET tabs=? WHERE id=?",
+        "UPDATE catalog_settings SET tabs=? WHERE id=?",
         (json.dumps(["browse", "compare", "settings"]), ws_id),
     )
     db.conn.commit()
-    assert db.workspaces.get_tabs() == ["browse", "id_conflicts", "settings"]
+    assert db.catalog_settings.get_tabs() == ["browse", "id_conflicts", "settings"]
 
 
 def test_get_tabs_dedupes_when_alias_collides(db):
     """If both the old and new id are saved, aliasing collapses them to a
     single "id_conflicts" entry preserving first-seen order."""
     import json
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     db.conn.execute(
-        "UPDATE workspaces SET tabs=? WHERE id=?",
+        "UPDATE catalog_settings SET tabs=? WHERE id=?",
         (json.dumps(["compare", "browse", "id_conflicts"]), ws_id),
     )
     db.conn.commit()
-    assert db.workspaces.get_tabs() == ["id_conflicts", "browse"]
+    assert db.catalog_settings.get_tabs() == ["id_conflicts", "browse"]
 
 
 def test_pin_tab_appends(db):
     from db import DEFAULT_TABS
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    result = db.workspaces.pin_tab("logs")
+    db.verify_catalog_key(ws_id)
+    result = db.catalog_settings.pin_tab("logs")
     db.commit()
     assert result == DEFAULT_TABS + ["logs"]
-    assert db.workspaces.get_tabs() == DEFAULT_TABS + ["logs"]
+    assert db.catalog_settings.get_tabs() == DEFAULT_TABS + ["logs"]
 
 
 def test_pin_tab_idempotent(db):
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.pin_tab("logs")
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.pin_tab("logs")
     db.commit()
-    db.workspaces.pin_tab("logs")
+    db.catalog_settings.pin_tab("logs")
     db.commit()
-    assert db.workspaces.get_tabs().count("logs") == 1
+    assert db.catalog_settings.get_tabs().count("logs") == 1
 
 
 def test_pin_tab_rejects_unknown_id(db):
     import pytest
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     with pytest.raises(ValueError):
-        db.workspaces.pin_tab("not_a_real_page")
+        db.catalog_settings.pin_tab("not_a_real_page")
         db.commit()
 
 
@@ -2901,68 +2073,54 @@ def test_all_registered_pages_are_valid_tab_ids():
 
 
 def test_unpin_tab_removes(db):
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.unpin_tab("settings")
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.unpin_tab("settings")
     db.commit()
-    assert "settings" not in db.workspaces.get_tabs()
+    assert "settings" not in db.catalog_settings.get_tabs()
 
 
 def test_unpin_tab_idempotent_when_not_pinned(db):
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
-    db.workspaces.unpin_tab("logs")  # not in defaults
+    db.verify_catalog_key(ws_id)
+    db.catalog_settings.unpin_tab("logs")  # not in defaults
     db.commit()
-    db.workspaces.unpin_tab("logs")  # again
+    db.catalog_settings.unpin_tab("logs")  # again
     db.commit()
-    assert "logs" not in db.workspaces.get_tabs()
+    assert "logs" not in db.catalog_settings.get_tabs()
 
 
 def test_set_tabs_replaces_full_list(db):
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     new_order = ["cull", "review", "browse"]
-    result = db.workspaces.set_tabs(new_order)
+    result = db.catalog_settings.set_tabs(new_order)
     db.commit()
     assert result == new_order
-    assert db.workspaces.get_tabs() == new_order
+    assert db.catalog_settings.get_tabs() == new_order
 
 
 def test_set_tabs_rejects_unknown_id(db):
     import pytest
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     with pytest.raises(ValueError):
-        db.workspaces.set_tabs(["browse", "not_a_real_page"])
+        db.catalog_settings.set_tabs(["browse", "not_a_real_page"])
         db.commit()
 
 
 def test_set_tabs_rejects_duplicates(db):
     import pytest
-    ws_id = db.create_workspace("Fresh")
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     with pytest.raises(ValueError):
-        db.workspaces.set_tabs(["browse", "browse", "review"])
+        db.catalog_settings.set_tabs(["browse", "browse", "review"])
         db.commit()
-
-
-def test_tabs_are_per_workspace(db):
-    from db import DEFAULT_TABS
-    ws1 = db.create_workspace("WS1")
-    ws2 = db.create_workspace("WS2")
-    db.commit()
-    db.set_active_workspace(ws1)
-    db.workspaces.pin_tab("logs")
-    db.commit()
-    assert "logs" in db.workspaces.get_tabs()
-    db.set_active_workspace(ws2)
-    assert db.workspaces.get_tabs() == DEFAULT_TABS
-    assert "logs" not in db.workspaces.get_tabs()
 
 
 # ---------------------------------------------------------------------------
@@ -2977,7 +2135,7 @@ def _a_process_id(client, name):
 
 def _put_default_process(client, ws_id, value):
     return client.put(
-        f"/api/workspaces/{ws_id}",
+        "/api/catalog",
         data=json.dumps(
             {"config_overrides": {"pipeline": {"default_process_id": value}}}
         ),
@@ -2986,12 +2144,7 @@ def _put_default_process(client, ws_id, value):
 
 
 def test_workspace_default_process_saved_and_effective(client):
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({"name": "Strat"}),
-        content_type="application/json",
-    )
-    ws_id = resp.get_json()["id"]
+    ws_id = client.get("/api/catalog").get_json()["id"]
     pid = _a_process_id(client, "Cull-ready")
     resp = _put_default_process(client, ws_id, pid)
     assert resp.status_code == 200
@@ -3004,7 +2157,7 @@ def test_workspace_default_process_saved_and_effective(client):
     with client.application.app_context():
         db_path = client.application.config["DB_PATH"]
     db = Database(db_path)
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     effective = db.get_effective_config(cfg.load())
     assert effective["pipeline"]["default_process_id"] == pid
 
@@ -3013,12 +2166,7 @@ def test_workspace_default_process_null_means_import_only(client):
     """None is the "no automatic processing after import" sentinel that the
     chaining hook short-circuits on. Saving it must succeed — if this 400s,
     the "import only" user flow is unreachable."""
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({"name": "StratNull"}),
-        content_type="application/json",
-    )
-    ws_id = resp.get_json()["id"]
+    ws_id = client.get("/api/catalog").get_json()["id"]
     resp = _put_default_process(client, ws_id, None)
     assert resp.status_code == 200
 
@@ -3026,18 +2174,13 @@ def test_workspace_default_process_null_means_import_only(client):
     from db import Database
 
     db = Database(client.application.config["DB_PATH"])
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     effective = db.get_effective_config(cfg.load())
     assert effective["pipeline"]["default_process_id"] is None
 
 
 def test_workspace_default_process_unknown_400(client):
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({"name": "StratBad"}),
-        content_type="application/json",
-    )
-    ws_id = resp.get_json()["id"]
+    ws_id = client.get("/api/catalog").get_json()["id"]
     resp = _put_default_process(client, ws_id, 999999)
     assert resp.status_code == 400
     assert "unknown process id" in resp.get_json()["error"]
@@ -3048,12 +2191,7 @@ def test_workspace_default_process_non_int_400(client, bad):
     """A JSON client sending a bool, string, list, or dict for
     ``pipeline.default_process_id`` must get a 400 validation error, not a
     500. (bool is a subclass of int and must be rejected explicitly.)"""
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({"name": f"StratBadType-{type(bad).__name__}"}),
-        content_type="application/json",
-    )
-    ws_id = resp.get_json()["id"]
+    ws_id = client.get("/api/catalog").get_json()["id"]
     resp = _put_default_process(client, ws_id, bad)
     assert resp.status_code == 400
     assert "integer" in resp.get_json()["error"]
@@ -3066,96 +2204,6 @@ def test_config_default_process_id_default_is_none():
     from config import DEFAULTS
 
     assert DEFAULTS["pipeline"]["default_process_id"] is None
-
-
-# ---------------------------------------------------------------------------
-# Create-workspace config_overrides validation (mirror of PUT validation)
-#
-# Regression tripwires for a validation gap on POST /api/workspaces: the
-# create path used to pass ``body.get("config_overrides")`` straight into
-# db.create_workspace without checking pipeline.default_process_id, so a
-# client could seed a workspace with a dangling process id that PUT and
-# /api/jobs/pipeline would both reject — later feeding the chaining hook an
-# invalid id that only surfaces as a job failure.
-# ---------------------------------------------------------------------------
-
-
-def test_create_workspace_rejects_unknown_default_process(client):
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({
-            "name": "StratBadCreate",
-            "config_overrides": {"pipeline": {"default_process_id": 999999}},
-        }),
-        content_type="application/json",
-    )
-    assert resp.status_code == 400
-    assert "unknown process id" in resp.get_json()["error"]
-
-
-@pytest.mark.parametrize("bad", [True, "identify", ["1"], {"id": 1}])
-def test_create_workspace_rejects_non_int_default_process(client, bad):
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({
-            "name": f"StratBadTypeCreate-{type(bad).__name__}",
-            "config_overrides": {"pipeline": {"default_process_id": bad}},
-        }),
-        content_type="application/json",
-    )
-    assert resp.status_code == 400
-    assert "integer" in resp.get_json()["error"]
-
-
-def test_create_workspace_accepts_valid_default_process(client):
-    pid = _a_process_id(client, "Cull-ready")
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({
-            "name": "StratCreateOK",
-            "config_overrides": {"pipeline": {"default_process_id": pid}},
-        }),
-        content_type="application/json",
-    )
-    assert resp.status_code == 200
-    ws_id = resp.get_json()["id"]
-
-    import config as cfg
-    from db import Database
-
-    db = Database(client.application.config["DB_PATH"])
-    db.set_active_workspace(ws_id)
-    effective = db.get_effective_config(cfg.load())
-    assert effective["pipeline"]["default_process_id"] == pid
-
-
-def test_create_workspace_accepts_null_default_process(client):
-    """Explicit null on create must round-trip — it is the "import only"
-    sentinel and mirrors the PUT path's null acceptance."""
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({
-            "name": "StratCreateNull",
-            "config_overrides": {"pipeline": {"default_process_id": None}},
-        }),
-        content_type="application/json",
-    )
-    assert resp.status_code == 200
-
-
-def test_create_workspace_rejects_non_object_config_overrides(client):
-    """``config_overrides`` must be a JSON object or null; anything else
-    would be persisted as-is and break the labels accessors."""
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({
-            "name": "StratBadOverrides",
-            "config_overrides": "not-a-dict",
-        }),
-        content_type="application/json",
-    )
-    assert resp.status_code == 400
-    assert "config_overrides" in resp.get_json()["error"]
 
 
 # ---------------------------------------------------------------------------
@@ -3174,7 +2222,7 @@ def _effective_pipeline(client, ws_id):
     from db import Database
 
     db = Database(client.application.config["DB_PATH"])
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     return db.get_effective_config(cfg.load())["pipeline"]
 
 
@@ -3182,15 +2230,10 @@ def test_put_workspace_translates_legacy_default_strategy(client):
     """PUT with the legacy ``default_strategy: "identify"`` must land on the
     matching seed's ``default_process_id`` in the effective config, not fall
     through as an inert override."""
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({"name": "LegacyPut"}),
-        content_type="application/json",
-    )
-    ws_id = resp.get_json()["id"]
+    ws_id = client.get("/api/catalog").get_json()["id"]
 
     resp = client.put(
-        f"/api/workspaces/{ws_id}",
+        "/api/catalog",
         data=json.dumps(
             {"config_overrides": {"pipeline": {"default_strategy": "identify"}}}
         ),
@@ -3209,15 +2252,10 @@ def test_put_workspace_unknown_legacy_strategy_maps_to_null(client):
     rather than falling through as an inert override that leaves
     ``default_process_id`` null-by-omission on the workspace but subject to
     the global default via effective-config merging."""
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({"name": "LegacyPutUnknown"}),
-        content_type="application/json",
-    )
-    ws_id = resp.get_json()["id"]
+    ws_id = client.get("/api/catalog").get_json()["id"]
 
     resp = client.put(
-        f"/api/workspaces/{ws_id}",
+        "/api/catalog",
         data=json.dumps(
             {"config_overrides": {"pipeline": {"default_strategy": "not-a-strategy"}}}
         ),
@@ -3230,9 +2268,7 @@ def test_put_workspace_unknown_legacy_strategy_maps_to_null(client):
     # if the workspace had NO override, so we need to see what was actually
     # stored to distinguish "translated to explicit null" from "silently
     # dropped".
-    ws = next(
-        w for w in client.get("/api/workspaces").get_json() if w["id"] == ws_id
-    )
+    ws = client.get("/api/catalog").get_json()
     raw_overrides = ws.get("config_overrides")
     overrides = (
         json.loads(raw_overrides) if isinstance(raw_overrides, str) else (raw_overrides or {})
@@ -3245,16 +2281,11 @@ def test_put_workspace_unknown_legacy_strategy_maps_to_null(client):
 def test_put_workspace_both_keys_new_wins(client):
     """If a caller sends both the legacy and the new key, the new one wins
     and the legacy key is dropped so it can't resurface on a later read."""
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({"name": "LegacyPutBoth"}),
-        content_type="application/json",
-    )
-    ws_id = resp.get_json()["id"]
+    ws_id = client.get("/api/catalog").get_json()["id"]
 
     cull_ready = _a_process_id(client, "Cull-ready")
     resp = client.put(
-        f"/api/workspaces/{ws_id}",
+        "/api/catalog",
         data=json.dumps({
             "config_overrides": {
                 "pipeline": {
@@ -3272,22 +2303,3 @@ def test_put_workspace_both_keys_new_wins(client):
     effective = _effective_pipeline(client, ws_id)
     assert effective["default_process_id"] == cull_ready
     assert "default_strategy" not in effective
-
-
-def test_create_workspace_translates_legacy_default_strategy(client):
-    """The create path shares the validator, so the same translation must
-    apply — otherwise a workspace can be spawned with an inert legacy key."""
-    expected_pid = _a_process_id(client, "Cull-ready")
-    resp = client.post(
-        "/api/workspaces",
-        data=json.dumps({
-            "name": "LegacyCreate",
-            "config_overrides": {"pipeline": {"default_strategy": "cull_ready"}},
-        }),
-        content_type="application/json",
-    )
-    assert resp.status_code == 200
-    ws_id = resp.get_json()["id"]
-
-    effective = _effective_pipeline(client, ws_id)
-    assert effective["default_process_id"] == expected_pid

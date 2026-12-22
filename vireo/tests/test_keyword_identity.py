@@ -19,9 +19,9 @@ from services import dashboard_stats, keyword_tagging, photo_ingest, photo_locat
 @pytest.fixture
 def catalog(tmp_path):
     db = Database(str(tmp_path / 'identity.db'))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder = workspace_folders.add_folder(db, str(tmp_path / 'photos'), name='Photos')
     workspace_folders.add_workspace_folder(db, ws, folder)
     photos = [photo_ingest.add_photo(db, folder_id=folder, filename=f'{i}.jpg', extension='.jpg',
@@ -120,13 +120,13 @@ def test_dashboard_does_not_borrow_species_labels_from_other_workspaces(catalog)
     db.commit()
     other = db.create_workspace('Another vocabulary')
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     folder = workspace_folders.add_folder(db, '/other-vocabulary', name='Other')
     workspace_folders.add_workspace_folder(db, other, folder)
     photo = photo_ingest.add_photo(db, folder_id=folder, filename='other.jpg', extension='.jpg', file_size=10, file_mtime=1)
     keyword_tagging.tag_photo(db, photo, root)
     db.commit()
-    db.set_active_workspace(workspace)
+    db.verify_catalog_key(workspace)
     entry, = dashboard_stats.get_dashboard_stats(db)['top_keywords']
     assert entry['id'] == leaf
     assert entry['name'] == 'Test Bird'
@@ -176,7 +176,7 @@ def test_reconciliation_rejects_changed_or_out_of_workspace_candidates(catalog):
     db.conn.commit()
     other = db.create_workspace('Other')
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     with pytest.raises(ValueError):
         reconcile_location(db, source, target)
 
@@ -640,7 +640,7 @@ def test_manual_merge_rejects_unsafe_selection(catalog, case):
             from keyword_identity import path_key
             db.conn.execute('INSERT INTO keyword_import_aliases VALUES (?, ?, ?)', (path_key(['Lake Hodges']), '["Lake Hodges"]', other))
     elif case == 'workspace':
-        db.set_active_workspace(db.create_workspace('Empty'))
+        db.verify_catalog_key(db.create_workspace('Empty'))
     elif case == 'overlap':
         # The source's subtree contains the row being kept, so absorbing it
         # would write the survivor as its own parent.
@@ -1930,13 +1930,13 @@ def test_manual_merge_count_includes_retained_children_and_other_workspaces(cata
     ws = db._ws_id()
     other = db.create_workspace('Other workspace')
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     folder = workspace_folders.add_folder(db, '/other-merge-photos', name='Other photos')
     workspace_folders.add_workspace_folder(db, other, folder)
     photo = photo_ingest.add_photo(db, folder_id=folder, filename='elsewhere.jpg', extension='.jpg', file_size=1, file_mtime=1)
     keyword_tagging.tag_photo(db, photo, source)
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     preview = preview_keyword_merge(db, [source, target], target)
     assert preview['combined_count'] == 3
     merge_keywords(db, [source, target], target, preview['preview_token'])
@@ -2631,7 +2631,7 @@ def test_location_merge_rename_preserves_sidecar_ownership(
     monkeypatch.setattr(cfg, 'load_strict', lambda: settings)
     enabled = global_enabled if workspace_override is None else workspace_override
     if workspace_override is not None:
-        db.workspaces.update(db._ws_id(), config_overrides={
+        db.catalog_settings.update(db._ws_id(), config_overrides={
             'write_location_keywords_to_xmp': workspace_override,
         })
         db.commit()

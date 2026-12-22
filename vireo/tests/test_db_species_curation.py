@@ -99,7 +99,7 @@ def cur(db):
     American Robin (species 4); Cardinalidae (family 5) > Northern Cardinal
     (species 6); Mammalia (class 7) > Puma concolor (species 8).
     """
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     fid = workspace_folders.add_folder(db, "/cur", name="cur")
     sub = workspace_folders.add_folder(db, "/cur/sub", name="sub", parent_id=fid)
     other_folder = workspace_folders.add_folder(db, "/elsewhere", name="elsewhere",
@@ -268,7 +268,7 @@ def test_highlights_candidates_resolves_workspace_before_subtree(db, cur, monkey
     calls = []
     monkeypatch.setattr(species_curation_module, "folder_subtree_ids",
                         lambda _c, _ws, fid: calls.append(fid) or [fid])
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     with pytest.raises(RuntimeError):
         db.species_curation.get_highlights_candidates(cur["fid"])
     assert calls == []
@@ -425,7 +425,7 @@ def test_best_photo_by_taxon(db, cur):
 
 
 def test_best_photo_by_taxon_empty_input_needs_no_workspace(db):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.species_curation.get_life_list_best_photo_by_taxon([]) == {}
     assert db.species_curation.get_life_list_best_photo_by_taxon([None]) == {}
     with pytest.raises(RuntimeError):
@@ -500,10 +500,10 @@ def test_photo_preferences_scoped_to_workspace(db, cur):
     other = db.create_workspace("Other")
     db.commit()
     db.species_curation.set_photo_preference("life_list", "American Robin", p["robin1"])
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     db.species_curation.set_photo_preference("life_list", "American Robin", p["robin2"])
     assert db.species_curation.get_photo_preferences("life_list") == {"American Robin": p["robin2"]}
-    db.set_active_workspace(cur["ws"])
+    db.verify_catalog_key(cur["ws"])
     assert db.species_curation.get_photo_preferences("life_list") == {"American Robin": p["robin1"]}
     assert db.species_curation.get_photo_preferences("highlights") == {}
 
@@ -557,7 +557,7 @@ def test_set_photo_preference_resolves_name_before_workspace(db, cur, monkeypatc
     names = []
     monkeypatch.setattr(KeywordTaxonRepository, "resolve_species_display",
                         lambda _repo, name: names.append(name) or name)
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     with pytest.raises(RuntimeError):
         db.species_curation.set_photo_preference("life_list", "American Robin", cur["p"]["robin1"])
     assert names == ["American Robin"]
@@ -693,9 +693,9 @@ def test_clear_photo_preference(db, cur):
     db.commit()
     db.species_curation.set_photo_preference("life_list", "American Robin", p["robin1"])
     db.species_curation.set_photo_preference("custom", "American Robin", p["robin1"])
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     db.species_curation.set_photo_preference("life_list", "American Robin", p["robin2"])
-    db.set_active_workspace(cur["ws"])
+    db.verify_catalog_key(cur["ws"])
     with db.transaction():
         db.species_curation.clear_photo_preference("life_list", "American Robin")
     assert not db.conn.in_transaction
@@ -722,7 +722,7 @@ def test_clear_photo_preference_leaves_commit_to_caller(db, cur, monkeypatch):
 
 
 def test_clear_photo_preference_requires_workspace(db):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     with pytest.raises(RuntimeError):
         db.species_curation.clear_photo_preference("custom", "American Robin")
 
@@ -735,9 +735,9 @@ def test_clear_species_representative(db, cur):
     db.species_curation.set_photo_preference("life_list", "American Robin", p["robin2"])
     db.species_curation.set_photo_preference("custom", "American Robin", p["robin2"])
     db.set_species_representative("Northern Cardinal", p["card1"])
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     db.species_curation.set_photo_preference("highlights", "American Robin", p["robin2"])
-    db.set_active_workspace(cur["ws"])
+    db.verify_catalog_key(cur["ws"])
     with db.transaction():
         db.species_curation.clear_representative("American Robin")
     assert not db.conn.in_transaction
@@ -857,9 +857,9 @@ def test_highlights_read_shapes(db, cur):
     }
     assert db.species_curation.get_highlights(species="Nope") == {}
     # A workspace that shows none of the photos reads none of the highlights.
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert db.species_curation.get_highlights() == {}
-    db.set_active_workspace(cur["ws"])
+    db.verify_catalog_key(cur["ws"])
 
 
 def _raw_highlight(db, species, photo_id):
@@ -1183,7 +1183,7 @@ def test_move_highlight_leaves_commit_to_caller(db, cur):
     ("photo_is_life_list_preference_eligible", ("American Robin", 1)),
 ])
 def test_workspace_scoped_methods_require_active_workspace(db, method, args):
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     with pytest.raises(RuntimeError):
         getattr(db.species_curation, method)(*args)
 
@@ -1380,10 +1380,10 @@ def test_relabel_snapshot_reads(db, cur):
     ]
     assert db.species_curation.preference_purposes_for_species("Old Name") == {"life_list"}
     assert db.species_curation.preference_purposes_for_species("New Name") == set()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert db.species_curation.preference_purposes_for_species("Old Name") == {"life_list"}
     assert db.species_curation.preference_purposes_for_species("New Name") == set()  # custom
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     # Representatives are global.
     assert db.species_curation.representative_photo_ids_for_species("Old Name", ids) == {
@@ -1522,7 +1522,7 @@ def test_species_curation_accessor_builds_a_fresh_repository(db):
     assert db.species_curation is not first
     assert first.conn is db.conn
     # The workspace is still resolved lazily, at each read.
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     repo = db.species_curation
     with pytest.raises(RuntimeError):
         repo.workspace_id  # noqa: B018

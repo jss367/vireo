@@ -36,7 +36,7 @@ def _history():
         for kind, name, _table, sql in snapshot["sqlite_master"]:
             if kind == "table" and name in {"workspaces", "folders", "photos", "edit_history", "edit_history_items"}:
                 conn.execute(sql)
-        conn.execute("INSERT INTO workspaces(id,name) VALUES(17,'Invented workspace')")
+        conn.execute("INSERT INTO catalog_settings(id,name) VALUES(17,'Invented workspace')")
         conn.execute("INSERT INTO folders(id,path) VALUES(1,'/invented')")
         conn.execute("INSERT INTO photos(id,folder_id,filename,extension) VALUES(42,1,'invented.jpg','jpg')")
         conn.commit()

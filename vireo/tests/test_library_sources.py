@@ -86,8 +86,8 @@ def test_preview_is_read_only_and_approved_batch_never_grants_hidden_siblings(ap
     status = wait_for_job_via_client(client, job["job"])
     assert status["status"] == "completed", status
     assert not db.library.contains(hidden)
-    assert db.photo_visibility.visible_photo_ids(status["result"]["photo_ids"]) == []
-    assert status["result"]["collection_id"] in [row["id"] for row in db.library.imports(None)]
+    assert db.photo_visibility.visible_photo_ids(status["result"]["photo_ids"]) == status["result"]["photo_ids"]
+    assert status["result"]["collection_id"] in [row["id"] for row in db.library.imports()]
     assert call("preview", id=source, revision=1, **draft).json["existing"] == 1
     result = client.post("/api/library/navigation", json=dict(
         section="folders", view={"version":1, "source":{"kind":"library"}})).json

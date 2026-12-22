@@ -537,7 +537,7 @@ def test_verify_pauses_while_rechecking_manifest(
 
     def work(job):
         thread_db = Database(db._db_path)
-        thread_db.set_active_workspace(db._ws_id())
+        thread_db.verify_catalog_key(db._ws_id())
         try:
             return card_cleanup.verify_manifest_archives(
                 thread_db, manifest, manifest_dir,
@@ -768,7 +768,7 @@ def test_hash_failed_callout_states_audit_workspace_scope(app_and_db):
     # page and tells the user how to reach a failed row in a different
     # workspace's folders. Pinned literally so a reword does not quietly
     # drop the guidance the Codex P2 asked for.
-    assert "Audit page shows flagged rows for the current workspace only" in body
+    assert "Audit page shows flagged rows for the library only" in body
     assert "switch to that workspace to find it there" in body
 
 

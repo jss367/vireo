@@ -323,9 +323,9 @@ def create_local_folder_blueprint(
     def _active_context() -> tuple[Database, int, ErrorResponse | None]:
         """``(db, workspace_id, None)``, or ``(db, 0, error)`` without an active workspace."""
         db = get_db()
-        workspace_id = db.active_workspace_id
+        workspace_id = db.catalog_key
         if workspace_id is None:
-            return db, 0, json_error("No active workspace", 400)
+            return db, 0, json_error("Catalog unavailable", 400)
         return db, int(workspace_id), None
 
     def _preflight_context(body: JsonDict) -> tuple[Database, int, ErrorResponse | None]:
@@ -345,7 +345,7 @@ def create_local_folder_blueprint(
             workspace_id = int(raw_workspace_id)
         except (TypeError, ValueError):
             return db, 0, json_error("workspace_id must be an integer", 400)
-        if db.workspaces.get(workspace_id) is None:
+        if db.catalog_settings.get(workspace_id) is None:
             return db, 0, json_error("Workspace not found", 404)
         return db, workspace_id, None
 
@@ -724,7 +724,7 @@ def create_local_folder_blueprint(
             ),
         }
 
-    @blueprint.get("/api/workspaces/active/local-folders/blocker")
+    @blueprint.get("/api/catalog/local-folders/blocker")
     def local_folder_blocker() -> ResponseReturnValue:
         # The full /local-folders payload recursively walks every managed local
         # tree to compute a change summary, so polling it every few seconds to
@@ -736,7 +736,7 @@ def create_local_folder_blueprint(
             return error
         return jsonify(_blocking_status_payload(db, workspace_id))
 
-    @blueprint.get("/api/workspaces/active/local-folders")
+    @blueprint.get("/api/catalog/local-folders")
     def local_folder_status() -> ResponseReturnValue:
         db, workspace_id, error = _active_context()
         if error:
@@ -774,7 +774,7 @@ def create_local_folder_blueprint(
         payload["jobs"] = jobs
         return jsonify(payload)
 
-    @blueprint.post("/api/workspaces/active/local-folders/preflight")
+    @blueprint.post("/api/catalog/local-folders/preflight")
     def preflight_local_folders() -> ResponseReturnValue:
         body = request.get_json(silent=True) or {}
         db, workspace_id, error = _preflight_context(body)
@@ -875,7 +875,7 @@ def create_local_folder_blueprint(
             )
         return jsonify(result)
 
-    @blueprint.post("/api/workspaces/active/local-folders/preflight/cancel")
+    @blueprint.post("/api/catalog/local-folders/preflight/cancel")
     def cancel_preflight_local_folders() -> ResponseReturnValue:
         _db, workspace_id, error = _active_context()
         if error:
@@ -913,7 +913,7 @@ def create_local_folder_blueprint(
             remaining.append(root_id)
         return remaining
 
-    @blueprint.post("/api/workspaces/active/local-folders/stage")
+    @blueprint.post("/api/catalog/local-folders/stage")
     def stage_local_folders() -> ResponseReturnValue:
         db, workspace_id, error = _active_context()
         if error:
@@ -944,7 +944,7 @@ def create_local_folder_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             thread_db = Database(db_path)
-            thread_db.set_active_workspace(workspace_id)
+            thread_db.verify_catalog_key(workspace_id)
             results = []
             try:
                 runner.set_steps(
@@ -1124,7 +1124,7 @@ def create_local_folder_blueprint(
             runner.update_step(job["id"], active_step["id"], status="failed")
             raise
 
-    @blueprint.post("/api/workspaces/active/local-folders/sync")
+    @blueprint.post("/api/catalog/local-folders/sync")
     def sync_local_folders() -> ResponseReturnValue:
         db, workspace_id, error = _active_context()
         if error:
@@ -1152,7 +1152,7 @@ def create_local_folder_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             thread_db = Database(db_path)
-            thread_db.set_active_workspace(workspace_id)
+            thread_db.verify_catalog_key(workspace_id)
             results = []
             try:
                 runner.set_steps(job["id"], _folder_sync_steps(root_ids, root_names))
@@ -1182,7 +1182,7 @@ def create_local_folder_blueprint(
             )
         return jsonify({"job_id": job_id, "folder_ids": root_ids}), 202
 
-    @blueprint.post("/api/workspaces/active/local-folders/discard")
+    @blueprint.post("/api/catalog/local-folders/discard")
     def discard_local_folders() -> ResponseReturnValue:
         db, workspace_id, error = _active_context()
         if error:
@@ -1204,7 +1204,7 @@ def create_local_folder_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             thread_db = Database(db_path)
-            thread_db.set_active_workspace(workspace_id)
+            thread_db.verify_catalog_key(workspace_id)
             results = []
             try:
                 runner.set_steps(

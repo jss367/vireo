@@ -28,28 +28,23 @@ Choose a tab to switch tools. Open **Pages** to see every tool that works with t
 
 Pages such as Import and Jobs have their own scope. Choose **Library** to return to Browse with your photo view intact. Links to a specific photo or collection open their own selection.
 
-## Where previous workspaces went
+## Upgrading from workspaces
 
-After the first grid loads, Vireo checks the photo sets you already had. Open **Previous organization** to see each result or choose an original photo set. The check resumes if you close the window. You can keep browsing while it runs.
+Vireo combines the photos you could see in any workspace into **All photos**. A photo shared across several workspaces appears once. A photo you added individually stays visible without adding its neighbors. Offline photos keep their place. The upgrade leaves your files where they are and takes a catalog backup before making changes.
 
-| Previous photo set | Where to find it |
-| --- | --- |
-| All photos, a year such as 2026, or a place such as Brazil | Open **All photos**, **Dates** or **Places**. A pinned shortcut stays pinned in Saved views. |
-| A place and year such as Brazil 2026 | Open the live view under **Imported views**. A future import with the same place tag and capture year will join it. |
-| Individually selected photos | Open the snapshot under **Imported views**. New photos stay out. |
-| Other folders, a mix of folders and individual photos, or an uncertain match | Open **Imported views**. Vireo checks an exact folder rule with individual photos included as needed. A set too large to represent this way becomes a snapshot. A previously edited linked rule keeps its source. |
-| An empty workspace | Look in **Previous organization**. Vireo skips creating an empty saved view. |
+- Open **Imported views** to find snapshots of earlier photo sets. Existing saved views keep their names, links and filters. Live views created during the earlier upgrade continue to follow their rules. A snapshot keeps the same photos as you add new ones.
+- In **Website**, select a saved destination to reopen its photo source. Destinations that used an earlier workspace keep that selection. Choose a live view and a new destination if you want future imports to join a site automatically.
+- Vireo uses the settings and tabs from the most recently opened workspace. **Library tools → Imported history** shows the old selections, review counts and any conflicting decisions. Where decisions differ, the most recently opened set takes precedence when it has a decision. A completed prediction review takes precedence over a pending one.
+- If several workspaces were combined, prior edits remain in the history for reference. Undo and Redo start with changes made in the combined library. Your import reviews, pending metadata changes and jobs stay in the catalog.
 
-A name only suggests a rule to check. Vireo compares the actual photo identities, including offline photos, before using a year or place. For example, a folder called “2026” that covers only part of the year keeps its own selection. An existing live view with the same name, rule and compatible pin is reused. If a different saved view already uses the name, the imported one gets a numbered suffix.
-
-In the sidebar, expand **Library tools** and choose **Classic Browse** or the classic version of your current tool to open its original interface and selection. The same section includes folder rescans, video management and access to the previous workspace controls. The upgrade keeps original folders, settings, custom tabs, permissions and review history. Import adds folders to the original photo set shown under **Import settings and history**. Choosing a saved view leaves that setting unchanged.
+If you have multiple whole-library local copies in progress, finish syncing them in the previous version before upgrading. Folder monitoring remains opt-in.
 
 ## Try a trip view
 
 1. Choose **All photos**. In Places, choose Brazil. In Dates, choose 2026. If a parent is hidden because it has only one child, type its name in the section search.
 2. Open **Highlights** or **Map**. Both use this same set of photos. Click a species in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set.
 3. Choose **Save view**, enter **Brazil 2026** and choose **Save new live view**. Reopen it after importing more photos to see new matches. A missing drive leaves its photos in the count.
-4. Under **Previous organization**, use **Compare workspaces** to check a proposed rule against a workspace you already use. Choose its name to see examples of matches, additions, exclusions and photos with unknown dates. Saving a separate view leaves the workspace untouched.
+4. To keep the trip exactly as it is today, save a snapshot instead. Open **Website** and check the selection and count before publishing.
 
 In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates first. Click **↑ Oldest** to switch back. Browse and Highlights remember the same choice on this device. Unknown dates stay last. The photo grid keeps its own sort order.
 
@@ -60,14 +55,14 @@ The saved link opens the named definition. Extra filters stay in the current tab
 | Choice | Membership and behavior |
 | --- | --- |
 | All photos | Cataloged photos, including earlier folder and individual grants and photos added from library folders. Each photo appears once. Individual imports keep unselected siblings out. Videos are outside these views. |
-| Original photo set | That workspace's photo membership. Choosing it as a read source leaves your active workspace unchanged. |
+| Original photo set | The photos in that selection when the catalog was upgraded. |
 | Live view | A source and matching rules. Match by capture date, assigned place, species, folder, equipment, metadata or visual search. An unavailable visual model or index can block a search. |
 | Snapshot | The matching photos at save time. New matches stay out. Photos still have to belong to the source to appear. |
 | Fixed collection | The photo identities in an approved selection. New matches stay out of its review. |
 | Tool filters and selection | A section search finds branches without changing membership. Sort, grouping, stacks and selections do not change a saved rule. Changing the view clears your selection. |
 | Job preview | A fixed list of eligible photos with settings and content checks. Importing more matches cannot expand a queued run. |
 
-Places use tags. Map uses usable coordinates and shows its display limit. A place tag without coordinates can match Brazil and still have no pin. Folders show actual paths and allow direct members or the subtree. Use the regular workspace folder controls for relocation, scanning and local work.
+Places use tags. Map uses usable coordinates and shows its display limit. A place tag without coordinates can match Brazil and still have no pin. Folders show actual paths and allow direct members or the subtree. Use Library tools for relocation, scanning and local work.
 
 Cameras and lenses use recorded names. Imports shows recorded import collections that still contain a fixed list. Trips suggests spans of two or more capture days with at most one intervening day off. Suggestions only use the current view. A selected span keeps its dates. Saving it gives it a name.
 
@@ -75,10 +70,10 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 ## Tool limits and edits
 
-Highlights in All photos groups confirmed tags and picks by rating, then quality. A workspace view uses that workspace's Highlights scoring and decisions. Open Classic Highlights to compare candidates and change rankings. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the regular workspace tools for catalog-wide keyword management.
+Highlights in All photos groups confirmed tags and picks by rating, then quality. Open Classic Highlights to compare candidates and change rankings. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
 
 Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count. Ratings and flags change shared photo metadata. The original settings context still holds undo history. For **By species** or **Identify**, choose **Prepare collection** to open a fixed selection in the full tool. The separate **Review** tab opens encounter review with its own history.
 
 Choose **Actions → Export** to preview the files before exporting. Export and Process identify offline skips. Review the export preset and destination or the saved process and stage plan. To export a named edit, open one photo and choose its version. A change in the targets, settings, version or source content can require a new preview. Follow progress and cancellation in Jobs.
 
-A selection can span previous photo sets. You can rate, flag, export, process or open a fixed collection without switching workspaces. Local work and pending archive transfers must finish before the library viewer can start an action on those files. Import, backup, storage and recovery continue to use their own destinations and scope.
+A selection can span previous photo sets. You can rate, flag, export, process or open a fixed collection from the current view. Local work and pending archive transfers must finish before the library viewer can start an action on those files. Import, backup, storage and recovery continue to use their own destinations and scope.

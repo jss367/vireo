@@ -151,7 +151,7 @@ def test_verdict_refuses_full_image_unknown_and_foreign_regions(db, scene, tmp_p
     # A photo outside the active workspace is not reachable.
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     with pytest.raises(subject_verdicts.SubjectVerdictError) as foreign:
         subject_verdicts.set_subject_verdict(db, bird, "not_animal")
     assert foreign.value.status == 404
@@ -286,7 +286,7 @@ def test_cache_refresh_recomputes_only_the_photos_evidence(db, scene, tmp_path):
     sibling_det = detection_store.write_detection_batch(db, sibling, "megadetector-v6", [STUMP])[0]
     db.predictions.add(sibling_det, "Mule Deer", .9, "bioclip")
     db.commit()
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     cache_dir = str(tmp_path / "cache")
     os.makedirs(cache_dir)
     photos = [dict(p) for p in load_photo_features(db, photo_ids=[photo_id, sibling])]
@@ -429,11 +429,11 @@ def _seed_cache(cache_dir, workspace_id, photos):
 
 def test_cache_refresh_rewrites_every_workspace_that_sees_the_photo(db, scene, tmp_path):
     photo_id, stump, bird, _ = scene
-    first_ws = db.require_workspace_id()
+    first_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
     folder_id = db.photos.get(photo_id)["folder_id"]
-    db.set_active_workspace(first_ws)
+    db.verify_catalog_key(first_ws)
     workspace_folders.add_workspace_folder(db, other_ws, folder_id)
     assert {first_ws, other_ws} <= db.photo_visibility.workspace_ids_for_photo(photo_id)
 
@@ -456,14 +456,14 @@ def test_cache_refresh_rewrites_every_workspace_that_sees_the_photo(db, scene, t
             f"workspace {ws} cache still names the rejected region's species"
         )
     # The active workspace is restored after the multi-workspace refresh.
-    assert db.active_workspace_id == first_ws
+    assert db.catalog_key == first_ws
 
 
 def test_cache_refresh_holds_the_workspace_regroup_lock(db, scene, tmp_path, monkeypatch):
     photo_id, stump, _, _ = scene
     cache_dir = str(tmp_path / "cache")
     os.makedirs(cache_dir)
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     _seed_cache(cache_dir, ws, load_photo_features(db, photo_ids=[photo_id]))
 
     import pipeline

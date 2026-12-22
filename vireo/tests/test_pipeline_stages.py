@@ -47,7 +47,7 @@ def test_concurrent_runs_keep_their_created_collections(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     db_path = str(tmp_path / "catalog.db")
     db = Database(db_path)
-    workspaces = [db._active_workspace_id, db.create_workspace("Second run")]
+    workspaces = [db.catalog_key, db.create_workspace("Second run")]
     db.commit()
     folders = []
     for index in range(2):
@@ -90,7 +90,7 @@ def test_concurrent_runs_keep_their_created_collections(tmp_path, monkeypatch):
             workspace_id = workspaces[index]
             assert observed[workspace_id] == result["collection_id"]
             assert result["errors"] == []
-            db.set_active_workspace(workspace_id)
+            db.verify_catalog_key(workspace_id)
             ids = db.collections.get_photo_ids(result["collection_id"])
             assert [db.photos.get(photo_id)["filename"] for photo_id in ids] == [
                 f"photo-{index}.jpg",

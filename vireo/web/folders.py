@@ -1,7 +1,7 @@
 """Folders: the folder tree, health, detail, relocate/delete, rescan and reveal.
 
 Every ``/api/folders*`` endpoint lives here. Workspace membership of folders
-(``/api/workspaces/<id>/folders``) belongs to ``web.workspaces``; the
+(``/api/catalog/folders``) belongs to ``web.catalog_settings``; the
 ``/api/jobs/scan`` launchers stay with the job routes.
 """
 
@@ -101,14 +101,14 @@ def create_folders_blueprint(
         # workspace ID in two independent requests would let a cross-tab
         # workspace switch pair A's rows with B's id, so opt-in callers
         # get both from a single read snapshot instead of following up
-        # with /api/workspaces/active. Every other caller gets the plain
+        # with /api/catalog. Every other caller gets the plain
         # array response.
         include_workspace = request.args.get("with_workspace") in ("1", "true")
         if include_workspace:
             db.begin()
             try:
                 folders = browse_queries.folder_tree(db, current_app.config["THUMB_CACHE_DIR"])
-                active_workspace_id = db.require_workspace_id()
+                active_workspace_id = db.catalog_key
                 version = archive_changes.version(db)
                 archive_changes.annotate_destinations(
                     db, folders, request.args.get("archive_since", type=int), version)
@@ -142,7 +142,7 @@ def create_folders_blueprint(
 
     @blueprint.get("/api/folders/check-health/<check_id>")
     def api_folder_check_progress(check_id: str) -> ResponseReturnValue:
-        key = (get_db().require_workspace_id(), check_id)
+        key = (get_db().catalog_key, check_id)
         with checks_lock:
             snapshot = checks.get(key)
         if snapshot is None:
@@ -157,7 +157,7 @@ def create_folders_blueprint(
         check_id = request.headers.get("X-Vireo-Check-Id")
         if not check_id:
             return run_folder_check(db)
-        key = (db.require_workspace_id(), check_id)
+        key = (db.catalog_key, check_id)
         with checks_lock:
             if key in checks:
                 return json_error("Folder check already running", 409)
@@ -215,7 +215,7 @@ def create_folders_blueprint(
         folder = db.folders.get(folder_id)
         if not folder:
             return json_error("folder not found", 404)
-        if folder_id not in db.workspace_folders.visible_ids(db.active_workspace_id, [folder_id]):
+        if folder_id not in db.workspace_folders.visible_ids(db.catalog_key, [folder_id]):
             return json_error("folder not found", 404)
         data = {"id": folder["id"], "name": folder["name"], "path": folder["path"]}
         if request.args.get("scan_details") == "1":
@@ -226,7 +226,7 @@ def create_folders_blueprint(
                     data["partial_scan"] = details
                 else:
                     # A matching job is context, not proof it set this flag.
-                    job = db.job_history.last_folder_scan(db.require_workspace_id(), folder["path"])
+                    job = db.job_history.last_folder_scan(db.catalog_key, folder["path"])
                     if job and job["status"] in ("failed", "cancelled"):
                         data["last_scan"] = dict(job)
         return jsonify(data)
@@ -248,7 +248,7 @@ def create_folders_blueprint(
         """
         db = get_db()
         folder = db.folders.get(folder_id)
-        if not folder or folder_id not in db.workspace_folders.visible_ids(db.active_workspace_id, [folder_id]):
+        if not folder or folder_id not in db.workspace_folders.visible_ids(db.catalog_key, [folder_id]):
             return json_error("folder not found", 404)
         try:
             margin = numeric_query_arg(request.args, "margin", DEFAULT_CLOSE_CALL_MARGIN,
@@ -268,49 +268,13 @@ def create_folders_blueprint(
         except ValueError as exc:
             return json_error(str(exc), 400)
         if limit is not None:
-            payload["workspace_id"] = db.active_workspace_id
+            payload["workspace_id"] = db.catalog_key
         payload["folder"] = {
             "id": folder["id"],
             "name": folder["name"],
             "path": folder["path"],
         }
         return jsonify(payload)
-
-    @blueprint.route("/api/folders/<int:folder_id>/workspaces", methods=["GET"])
-    def api_folder_workspaces(folder_id: int) -> ResponseReturnValue:
-        """List workspaces in which a Browse-visible folder appears."""
-        db = get_db()
-        folder = db.folders.get(folder_id)
-        if not folder:
-            return json_error("folder not found", 404)
-
-        # Match the folder-detail endpoint's active-workspace boundary while
-        # also recognizing read-only inheritance from a recursive root. This
-        # prevents callers from using hidden folder IDs to enumerate workspace
-        # names without mutating the membership table during a GET.
-        folder_workspaces = db.workspace_folders.list_workspaces_for_folder(folder_id)
-        if not any(
-            workspace["id"] == db.active_workspace_id
-            for workspace in folder_workspaces
-        ):
-            return json_error("folder not found", 404)
-
-        workspaces = []
-        for workspace in folder_workspaces:
-            workspaces.append({
-                "id": workspace["id"],
-                "name": workspace["name"],
-                "is_active": workspace["id"] == db.active_workspace_id,
-                "is_root": bool(workspace["is_root"]),
-            })
-        return jsonify({
-            "folder": {
-                "id": folder["id"],
-                "name": folder["name"],
-                "path": folder["path"],
-            },
-            "workspaces": workspaces,
-        })
 
     @blueprint.route("/api/folders/<int:folder_id>/relocate", methods=["POST"])
     def api_folder_relocate(folder_id: int) -> ResponseReturnValue:

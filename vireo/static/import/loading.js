@@ -20,7 +20,7 @@ export async function initImportPage() {
   // Install destination-structure invalidation before the first await —
   // the form controls it listens on are all static template markup, so
   // they're already in the DOM. Wiring after the /api/volumes,
-  // /api/config, and /api/workspaces/active fetches would leave a gap
+  // /api/config, and /api/catalog fetches would leave a gap
   // where a user can render a preview and then edit the destination,
   // template, or file-type controls without the rendered structure
   // being invalidated.
@@ -71,11 +71,9 @@ export async function initImportPage() {
     if (resp.ok) { cfg = await resp.json(); cfgOk = true; }
   } catch (e) { /* defaults below */ }
   try {
-    const resp = await fetch('/api/workspaces/active');
+    const resp = await fetch('/api/catalog');
     if (resp.ok) {
       /** @type {{name?: string; config_overrides?: ImportConfig | string}} */ const ws = await resp.json();
-      const activeName = /** @type {HTMLElement} */ (document.getElementById('activeWorkspaceName'));
-      if (activeName && ws.name) activeName.textContent = '(' + ws.name + ')';
       const raw = ws.config_overrides;
       overrides = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
       overridesOk = true;

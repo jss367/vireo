@@ -350,7 +350,7 @@ def create_focus_stack(
     photos = db.photos.get_by_ids(photo_ids)
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
     if any(pid not in photos or photos[pid]["folder_id"] not in folders for pid in photo_ids):
-        raise ValueError("A selected photo is no longer available in this workspace")
+        raise ValueError("A selected photo is no longer available in this library")
     ordered = capture_order([photos[pid] for pid in photo_ids])
     first = ordered[0]
     destination = destination or folders[first["folder_id"]]

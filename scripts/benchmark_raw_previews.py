@@ -179,7 +179,6 @@ def run_worker(spec):
         path = Path(spec['path'])
         stat = path.stat()
         with Database(db_path) as db:
-            db.set_active_workspace(db.ensure_default_workspace())
             folder = workspace_folders.add_folder(db, str(path.parent))
             photo = photo_ingest.add_photo(
                 db, folder_id=folder, filename=path.name, extension=path.suffix.lower(),

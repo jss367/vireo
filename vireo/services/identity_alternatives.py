@@ -307,7 +307,7 @@ def refresh_species_caches(db: Database, cache_dir: str, photo_ids: Sequence[int
     from pipeline import refresh_cache_species_for_photos
     from pipeline_locks import acquire_workspace_regroup
 
-    workspace_ids = {db.require_workspace_id()}
+    workspace_ids = {db.catalog_key}
     workspace_ids.update(row['id'] for row in db.photo_visibility.affected_workspaces(photo_ids))
     failed = []
     for workspace_id in sorted(workspace_ids):

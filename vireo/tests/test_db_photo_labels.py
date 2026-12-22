@@ -77,11 +77,11 @@ def test_labels_are_scoped_to_the_active_workspace(db):
     default_ws = db._ws_id()
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     db.photo_labels.set(pid, "red")
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert db.photo_labels.get(pid) is None
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     assert db.photo_labels.get(pid) == "red"
 
 
@@ -162,11 +162,11 @@ def test_descriptions_are_scoped_to_the_active_workspace(db):
     default_ws = db._ws_id()
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     db.photo_labels.set_description("red", "keeper")
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert db.photo_labels.get_descriptions() == {}
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     assert db.photo_labels.get_descriptions() == {"red": "keeper"}
 
 
@@ -182,7 +182,7 @@ def test_every_method_raises_before_any_sql_without_a_workspace(db):
     """
     pid = _photo(db)
     db.photo_labels.set(pid, "red")
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     repo = db.photo_labels
     statements = []
     db.conn.set_trace_callback(statements.append)
@@ -194,7 +194,7 @@ def test_every_method_raises_before_any_sql_without_a_workspace(db):
             lambda: repo.remove(pid),
             lambda: repo.set_description("cyan", None),
         ):
-            with pytest.raises(RuntimeError, match="No active workspace set"):
+            with pytest.raises(RuntimeError, match="Catalog unavailable"):
                 call()
     finally:
         db.conn.set_trace_callback(None)
@@ -204,14 +204,14 @@ def test_every_method_raises_before_any_sql_without_a_workspace(db):
 def test_each_call_reads_the_workspace_active_when_it_runs(db):
     """A repository built in one workspace still follows a later switch."""
     pid = _photo(db)
-    home = db.require_workspace_id()
+    home = db.catalog_key
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(home)
+    db.verify_catalog_key(home)
     db.photo_labels.set(pid, "red")
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert db.photo_labels.get(pid) is None
-    db.set_active_workspace(home)
+    db.verify_catalog_key(home)
     assert db.photo_labels.get(pid) == "red"
 
 

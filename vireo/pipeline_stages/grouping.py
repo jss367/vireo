@@ -101,7 +101,7 @@ def _run_species_review(run: PipelineRun) -> None:
     )
 
     thread_db = run.database_factory(run.db_path)
-    thread_db.set_active_workspace(run.workspace_id)
+    thread_db.verify_catalog_key(run.workspace_id)
 
     effective_cfg = thread_db.get_effective_config(cfg.load())
     pipeline_cfg = effective_cfg.get("pipeline", {})
@@ -153,7 +153,7 @@ def _run_species_review(run: PipelineRun) -> None:
         # stamp so a subsequent full run is correctly shown
         # as will-run.
         with thread_db.transaction():
-            thread_db.workspaces.set_group_state(
+            thread_db.catalog_settings.set_group_state(
                 workspace_id=run.workspace_id,
                 fingerprint=None,
                 when_ts=None,
@@ -174,7 +174,7 @@ def _run_full_regroup(run: PipelineRun) -> None:
     from pipeline import load_photo_features, run_full_pipeline, save_results
 
     thread_db = run.database_factory(run.db_path)
-    thread_db.set_active_workspace(run.workspace_id)
+    thread_db.verify_catalog_key(run.workspace_id)
 
     effective_cfg = thread_db.get_effective_config(cfg.load())
     pipeline_cfg = dict(effective_cfg.get("pipeline", {}))
@@ -269,7 +269,7 @@ def _stamp_group_state(run: PipelineRun, thread_db: Database, effective_cfg: dic
     )
     if covered_full_workspace:
         with thread_db.transaction():
-            thread_db.workspaces.set_group_state(
+            thread_db.catalog_settings.set_group_state(
                 workspace_id=run.workspace_id,
                 fingerprint=compute_group_fingerprint(effective_cfg),
                 when_ts=int(time.time()),
@@ -282,7 +282,7 @@ def _stamp_group_state(run: PipelineRun, thread_db: Database, effective_cfg: dic
         # the pipeline page surfaces the staleness as will-run
         # instead of falsely reporting done-prior.
         with thread_db.transaction():
-            thread_db.workspaces.set_group_state(
+            thread_db.catalog_settings.set_group_state(
                 workspace_id=run.workspace_id,
                 fingerprint=None,
                 when_ts=None,
@@ -310,7 +310,7 @@ def miss_stage(run: PipelineRun) -> None:
         from pipeline import load_results_raw, save_results_raw
 
         thread_db = run.database_factory(run.db_path)
-        thread_db.set_active_workspace(run.workspace_id)
+        thread_db.verify_catalog_key(run.workspace_id)
 
         effective_cfg = thread_db.get_effective_config(cfg.load())
         pipeline_cfg = effective_cfg.get("pipeline", {})

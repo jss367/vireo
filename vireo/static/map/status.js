@@ -61,7 +61,7 @@ export function mapSelectionStatusHtml(data) {
       'in folders that are offline or missing'));
   }
   if (sel.not_in_workspace) {
-    parts.push(sel.not_in_workspace.toLocaleString() + ' no longer in this workspace');
+    parts.push(sel.not_in_workspace.toLocaleString() + ' no longer in this library');
   }
   if (sel.shown > drawn) {
     parts.push((sel.shown - drawn).toLocaleString() + ' beyond the map\u2019s ' +

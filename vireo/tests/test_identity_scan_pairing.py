@@ -27,7 +27,7 @@ def _catalog(tmp_path, conflict_first, *, conflicting=True):
             save_alternatives(db, [pairs['bad'][1]], ['Heron', 'Egret'], 'JPEG evidence', 'Call')
     sharing = db.create_workspace('Shared pair review')
     db.commit()
-    db.set_active_workspace(1)
+    db.verify_catalog_key(1)
     workspace_folders.add_workspace_folder(db, sharing, folder)
     members = sum(pairs.values(), [])
     collection = db.conn.execute('INSERT INTO collections(name,rules,workspace_id) VALUES (?,?,?)',
@@ -63,7 +63,7 @@ def test_unrelated_scan_completes_keeps_conflicting_pair_and_merges_other_pairs(
         assert db.photos.get(pairs['good'][1]) is None
         assert db.photos.get(pairs['good'][0])['companion_path']
         assert set(_members(db, collection)) == {*pairs['bad'], pairs['good'][0]}
-        db.set_active_workspace(sharing)
+        db.verify_catalog_key(sharing)
         assert set(pairs['bad']) <= set(db.photo_visibility.visible_photo_ids(pairs['bad']))
         assert any(record.levelno >= logging.WARNING and 'separate' in record.getMessage()
                    and all(str(pid) in record.getMessage() for pid in pairs['bad']) for record in caplog.records)

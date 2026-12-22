@@ -848,17 +848,17 @@ def test_catalog_cleanup_cannot_trash_last_surviving_copy(app_and_db, tmp_path):
 
 def test_catalog_cleanup_shows_copies_from_other_workspaces(app_and_db):
     app, db = app_and_db
-    original_ws = db.active_workspace_id
+    original_ws = db.catalog_key
     other_ws = db.create_workspace("Archive")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     fid = workspace_folders.add_folder(db, "/archive/cleanup")
     kept, rejected = _seed_pair(db, "HARCHIVE", fid)
     db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (rejected,))
     db.conn.commit()
     db.set_photo_edit_recipe(rejected, {"rotation": 90})
     db.commit()
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
     assert db.photos.get(rejected, verify_workspace=True) is None
 
     result = app.test_client().get("/api/duplicates/cleanup").get_json()
@@ -922,7 +922,7 @@ def test_scan_and_last_scan_name_each_copys_workspaces(app_and_db):
     zeta = db.create_workspace("Zeta")
     db.commit()
     workspace_folders.add_workspace_folder(db, zeta, fid)
-    workspace_folders.remove_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, fid)
 
     body = client.get("/api/duplicates/last-scan").get_json()
     (proposal,) = [p for p in body["result"]["proposals"] if p["file_hash"] == "HWS"]

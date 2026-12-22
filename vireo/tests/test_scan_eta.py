@@ -107,7 +107,7 @@ def test_history_uses_only_valid_successful_scans_in_this_workspace(app_and_db):
     _, db = app_and_db
     workspace = db.create_workspace("Timing samples")
     other = db.create_workspace("Other scans")
-    db.set_active_workspace(workspace)
+    db.verify_catalog_key(workspace)
     sample = '{"scan_timing":{"index":1,"copies":0.5,"thumbnails":0.25}}'
     db.conn.executemany(
         "INSERT INTO job_history (id, type, status, workspace_id, result) VALUES (?, 'scan', ?, ?, ?)",

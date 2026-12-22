@@ -256,7 +256,7 @@ def test_picker_retry_and_empty_results(live_server, page):
     expect(picker).to_contain_text('Could not load choices')
     page.unroute('**/api/filters/values?field=lens*')
     picker.get_by_role('button', name='Retry', exact=True).click()
-    expect(picker).to_contain_text('No choices in this workspace')
+    expect(picker).to_contain_text('No choices in this library')
 
 
 @pytest.mark.parametrize('kind,label', [

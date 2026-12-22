@@ -20,9 +20,9 @@ from wait import wait_for_job_via_runner
 @pytest.fixture
 def runner_db(tmp_path):
     db = Database(str(tmp_path / "lineage.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     runner = JobRunner(db=db)
     yield runner, db, ws_id
     runner.shutdown()
@@ -502,7 +502,7 @@ def test_history_api_reads_one_origin_and_rejects_others(tmp_path, monkeypatch):
     monkeypatch.setattr(models, "CONFIG_PATH", str(tmp_path / "models.json"))
     db_path = str(tmp_path / "api.db")
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
     _insert(db, "users-scan", ws_id=ws_id, started_at="2026-01-01T00:00:00")
     _insert(db, "vireo-check", ws_id=None, started_at="2026-01-02T00:00:00", origin="system")
@@ -517,7 +517,7 @@ def test_history_api_reads_one_origin_and_rejects_others(tmp_path, monkeypatch):
 
 
 def test_automatic_new_images_walk_that_skipped_local_copies_is_kept():
-    from web.workspaces import _new_images_walk_job_payload
+    from web.catalog_settings import _new_images_walk_job_payload
 
     found_nothing = {"checked": 40, "found": 0}
     assert _new_images_walk_job_payload(found_nothing, {})["noop"] is True

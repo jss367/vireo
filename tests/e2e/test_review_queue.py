@@ -70,7 +70,7 @@ def test_review_queue_resumes_scope_position_subject_manual_center_and_unresolve
     page.wait_for_function('VireoFilter.hasFilters() && !reviewState.predictionsReloading'
                            ' && pageModules.queueState.reviewQueue.current !== null')
     page.wait_for_function("""async () => {
-      const ws = await (await fetch('/api/workspaces/active')).json();
+      const ws = await (await fetch('/api/catalog')).json();
       const saved = typeof ws.ui_state === 'string' ? JSON.parse(ws.ui_state) : ws.ui_state;
       return saved?.universal_filters?.review?.root?.rules?.length > 0;
     }""")

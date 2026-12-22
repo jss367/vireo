@@ -645,15 +645,9 @@ def create_job_launchers_blueprint(
             serially inside a single job, so roots never contend for the
             SQLite writer lock the way one job per root would.
         """
-        # A scan without an active workspace would create catalog entries
-        # invisible to every workspace: the worker calls
-        # ``set_active_workspace(None)`` and ``workspace_folders.add_folder``
-        # then skips the workspace link because no workspace is active.
-        # The mutation-reservation hook deliberately lets no-workspace
-        # requests through so routes that answer that state can respond
-        # cleanly; this route is not one of them, so refuse here.
+        # Check the catalog identity before the worker can copy files.
         if ctx.workspace_id is None:
-            return json_error("no active workspace", 400)
+            return json_error("catalog unavailable", 400)
         body = request.get_json(silent=True) or {}
         incremental = body.get("incremental", False)
 
@@ -724,7 +718,7 @@ def create_job_launchers_blueprint(
                 pausable=True,
             )
 
-    @blueprint.route("/api/jobs/scan-workspace", methods=["POST"])
+    @blueprint.route("/api/jobs/scan-library", methods=["POST"])
     @background_job
     def api_job_scan_workspace(ctx: JobLaunch) -> ResponseReturnValue:
         """Queue an incremental scan across every root folder of the active
@@ -740,7 +734,7 @@ def create_job_launchers_blueprint(
         body = request.get_json(silent=True) or {}
         incremental = bool(body.get("incremental", True))
         db = get_db()
-        roots = [r["path"] for r in workspace_folders.get_workspace_folder_roots(db, db.require_workspace_id())]
+        roots = [r["path"] for r in workspace_folders.get_workspace_folder_roots(db, db.catalog_key)]
         existing = [r for r in roots if volume_reachability.isdir_without_stalling(r)]
         skipped = [r for r in roots if r not in existing]
         if not existing:
@@ -791,7 +785,7 @@ def create_job_launchers_blueprint(
             }), 409
 
         db = get_db()
-        roots = [r["path"] for r in workspace_folders.get_workspace_folder_roots(db, db.require_workspace_id())]
+        roots = [r["path"] for r in workspace_folders.get_workspace_folder_roots(db, db.catalog_key)]
         # See api_import_readiness for why excluded bundles must be filtered
         # before os.path.isdir here (macOS TCC prompt on Photos Library).
         existing = [
@@ -804,7 +798,7 @@ def create_job_launchers_blueprint(
         # Its originals still sit at the source path with ``exif_data IS NULL``,
         # but staging rebased the catalog rows to the local copy: walking the
         # root here would let the scanner recreate the original-path rows the
-        # local copy replaced. Match the ``/api/jobs/scan-workspace`` guard,
+        # local copy replaced. Match the ``/api/jobs/scan-library`` guard,
         # including queued folder-stage jobs whose mapping row does not exist
         # yet. The conflict check must precede the "no photos need metadata
         # repair" fast-path so a repair against a staged root is reported as
@@ -1152,14 +1146,14 @@ def create_job_launchers_blueprint(
                 return [], json_error("folder_id must be an integer")
             visible_folders = {folder["id"] for folder in db.folders.tree()}
             if workspace_id is None or folder_id not in visible_folders:
-                return [], json_error("folder does not belong to the active workspace", 403)
+                return [], json_error("folder does not belong to the library", 403)
             photo_ids = db.caches.offline_original_ids(
                 workspace_id=workspace_id,
                 folder_ids=db.folders.subtree_ids(folder_id),
             )
         else:
             if workspace_id is None:
-                return [], json_error("no active workspace", 403)
+                return [], json_error("catalog unavailable", 403)
             return parse_selection_photo_ids(db, body, json_error=json_error, limit=None)
         return photo_ids, None
 
@@ -1167,7 +1161,7 @@ def create_job_launchers_blueprint(
     def api_release_preview() -> ResponseReturnValue:
         """Estimate from the catalog only. The job must still verify each source."""
         db = get_db()
-        ids, error = release_targets(db, db.active_workspace_id, request.get_json(silent=True))
+        ids, error = release_targets(db, db.catalog_key, request.get_json(silent=True))
         if error is not None:
             return error
         count, size = db.caches.offline_original_estimate(ids)
@@ -1263,7 +1257,7 @@ def create_job_launchers_blueprint(
         )
         photo_ids = [photo_id for photo_id in photo_ids if photo_id in visible_set]
         if not photo_ids:
-            return json_error("no photos in the current workspace can be prepared")
+            return json_error("no photos in the library can be prepared")
 
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         # Preserve the selected source identity even if SQLite recycles its
@@ -1744,7 +1738,7 @@ class _FullResolutionPreparation:
         flask_app = self.flask_app
         with flask_app.test_request_context(path):
             request_db = self.get_db()
-            request_db.set_active_workspace(self.ctx.workspace_id)
+            request_db.verify_catalog_key(self.ctx.workspace_id)
             response = flask_app.make_response(
                 view(photo_id, _prepare_source=photo)
             )

@@ -48,9 +48,9 @@ def _seed_classifier_model(home_dir):
 
 def seed_e2e_data(db, thumb_dir):
     """Seed database with data for E2E tests."""
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     f1 = workspace_folders.add_folder(db, "/photos/park", name="park")
     f2 = workspace_folders.add_folder(db, "/photos/yard", name="yard")
@@ -79,9 +79,6 @@ def seed_e2e_data(db, thumb_dir):
     k2 = db.keywords.add("American Robin", is_species=True)
     keyword_tagging.tag_photo(db, photos[0], k1)
     keyword_tagging.tag_photo(db, photos[3], k2)
-    db.commit()
-
-    db.create_workspace("Field Work")
     db.commit()
 
     # Add detections and predictions so the review page has content. Also
@@ -200,9 +197,9 @@ def live_server(tmp_path, monkeypatch, request):
 
     db = Database(db_path)
     if getattr(request, "param", None) == "empty":
-        ws_id = db.ensure_default_workspace()
+        ws_id = db.catalog_key
         db.commit()
-        db.set_active_workspace(ws_id)
+        db.verify_catalog_key(ws_id)
         seed_data = {"photos": [], "folders": []}
     else:
         seed_data = seed_e2e_data(db, thumb_dir)
@@ -214,7 +211,7 @@ def live_server(tmp_path, monkeypatch, request):
     # shipped app runs waitress with 16 threads precisely so "page loads
     # [don't] queue behind [a slow request] and the app appears frozen"
     # (see main() in app.py). With a pool of one, a navbar poll that takes
-    # a moment (``/api/workspaces/active/new-images`` blocks up to 0.5s on
+    # a moment (``/api/catalog/new-images`` blocks up to 0.5s on
     # a cold cache) holds the server while the page's thumbnails wait, so
     # ``load`` — and therefore ``page.goto`` — can stall on a busy machine.
     # Per-request connections come from ``_get_db()`` via Flask ``g``, the

@@ -73,7 +73,7 @@ def _trace(db):
 @pytest.fixture
 def lib(db):
     """Active workspace with two folders, a sibling workspace, and photos."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     other = db.create_workspace("Other")
     db.commit()
     f1 = workspace_folders.add_folder(db, "/lib/one", name="one")
@@ -117,10 +117,10 @@ def test_count_and_list_all_scoped_and_ordered(lib):
 
 def test_count_and_list_all_require_active_workspace(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.count()
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.list_all()
 
 
@@ -156,14 +156,14 @@ def test_queue_change_explicit_workspace(lib):
     db.commit()
     assert _rows(db) == [(lib["a"], "flag", "flagged", other, 0)]
     # The active workspace is not consulted when one is supplied.
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.pending_changes.queue(lib["b"], "flag", "rejected", workspace_id=other)
 
 
 def test_queue_change_requires_active_workspace_when_none_given(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.queue(lib["a"], "flag", "flagged")
         db.commit()
 
@@ -186,7 +186,7 @@ def test_queue_change_normalizes_keyword_values(lib):
 
 def test_queue_change_blank_keyword_returns_none_before_workspace(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.pending_changes.queue(lib["a"], "keyword_add", '""') is None
     assert db.pending_changes.queue(lib["a"], "keyword_remove", "   ") is None
     assert _rows(db) == []
@@ -290,7 +290,7 @@ def test_queue_change_keyword_latest_by_created_at(lib):
 
 def test_claim_empty_returns_list_without_workspace(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert pending_changes.claim_pending_changes_for_sync(db, []) == []
 
 
@@ -346,8 +346,8 @@ def test_claim_requires_active_workspace(lib):
     db.pending_changes.queue(lib["a"], "flag", "flagged")
     db.commit()
     rows = db.pending_changes.list_all()
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         pending_changes.claim_pending_changes_for_sync(db, rows)
         db.commit()
 
@@ -368,7 +368,7 @@ def test_keyword_removal_keys(lib):
     ) == {"robin"}
     assert db.pending_changes.keyword_removal_keys(lib["c"]) == set()
     # Reads across workspaces, so no active workspace is needed.
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert db.pending_changes.keyword_removal_keys(lib["a"]) == {"robin", "wren"}
 
 
@@ -397,7 +397,7 @@ def test_sidecar_alias_missing_own_photo(lib):
 
 
 def test_sidecar_alias_case_variant_requires_samefile(db, tmp_path):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     upper = tmp_path / "Dir"
     lower = tmp_path / "dir"
     upper.mkdir()
@@ -420,7 +420,7 @@ def test_sidecar_alias_case_variant_requires_samefile(db, tmp_path):
 
 
 def test_sidecar_alias_case_variant_distinct_files(db, tmp_path):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     fu = workspace_folders.add_folder(db, str(tmp_path / "Nope"), name="Nope")
     fl = workspace_folders.add_folder(db, str(tmp_path / "nope"), name="nope")
     fx = workspace_folders.add_folder(db, str(tmp_path / "elsewhere"), name="elsewhere")
@@ -465,8 +465,8 @@ def test_remove_pending_changes_no_commit(lib):
 
 def test_remove_pending_changes_requires_workspace(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.cancel(lib["a"])
         db.commit()
 
@@ -541,10 +541,10 @@ def test_cancel_queues_the_inverse_through_the_repository(lib, monkeypatch):
 
 def test_remove_pending_change_token(lib):
     db, ws, other = lib["db"], lib["ws"], lib["other"]
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert pending_changes.remove_pending_change_token(db, None) == 0
     assert pending_changes.remove_pending_change_token(db, "") == 0
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     _insert(db, lib["a"], "flag", "flagged", ws, token="tok")
     _insert(db, lib["b"], "flag", "flagged", other, token="tok")
     assert pending_changes.remove_pending_change_token(db, "missing") == 0
@@ -553,8 +553,8 @@ def test_remove_pending_change_token(lib):
     assert not db.conn.in_transaction
     db.commit()
     assert _visible_rows(db) == [(lib["b"], "flag", "flagged", other, 0)]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         pending_changes.remove_pending_change_token(db, "tok")
         db.commit()
 
@@ -564,7 +564,7 @@ def test_remove_pending_change_token(lib):
 
 def test_clear_pending_empty_is_noop_without_workspace(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert pending_changes.clear_pending(db, []) is None
     assert pending_changes.clear_pending(db, [], expected_tokens=["x"]) is None
 
@@ -598,12 +598,12 @@ def test_clear_pending_chunks_ids(lib):
 
 def test_clear_pending_requires_workspace(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         pending_changes.clear_pending(db, [1])
         db.commit()
     # The workspace is resolved before the token-length check.
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         pending_changes.clear_pending(db, [1], expected_tokens=[])
         db.commit()
 
@@ -738,9 +738,9 @@ def test_clear_pending_expected_tokens_chunks(lib):
 
 def test_clear_pending_by_token(lib):
     db, ws, other = lib["db"], lib["ws"], lib["other"]
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     assert pending_changes.clear_pending_by_token(db, []) is None
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     _insert(db, lib["a"], "flag", "flagged", ws, token="t1")
     _insert(db, lib["b"], "flag", "flagged", ws, token="t2")
     _insert(db, lib["c"], "flag", "flagged", other, token="t1")
@@ -752,8 +752,8 @@ def test_clear_pending_by_token(lib):
         (lib["b"], "flag", "flagged", ws, 0),
         (lib["c"], "flag", "flagged", other, 0),
     ]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         pending_changes.clear_pending_by_token(db, ["t2"])
         db.commit()
 
@@ -817,7 +817,7 @@ def test_clear_equivalent_flat_removals(lib):
 
 def test_clear_equivalent_flat_removals_no_flat_changes(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     statements = _trace(db)
     db.pending_changes.clear_equivalent_flat_removals([
         {"photo_id": lib["a"], "change_type": "keyword_add", "value": "x"},
@@ -963,8 +963,8 @@ def test_queue_flag_change_routes_through_facade(lib, flag_config, monkeypatch):
 def test_queue_flag_change_requires_workspace(lib, flag_config):
     db = lib["db"]
     flag_config(True)
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.queue_flag_change_if_enabled(lib["a"], "flagged")
         db.commit()
 
@@ -1014,14 +1014,14 @@ def test_staged_scope_by_photos(staged):
 
 def test_staged_scope_resolves_workspace_lazily(staged):
     db, s = staged["db"], staged
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     # No rows matched -> the active workspace is never consulted.
     assert db.pending_changes.staged_scope([999999]) == ([], 0, 0, 0)
     assert db.pending_changes.staged_scope_by_photos([999999]) == ([], 0, 0, 0)
     assert db.pending_changes.staged_scope_by_photos([]) == ([], 0, 0, 0)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.staged_scope([s["f1"]])
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.staged_scope_by_photos([s["a"]])
 
 
@@ -1085,8 +1085,8 @@ def test_status_counts(lib):
     assert {r["change_type"]: r["changes"] for r in rows[1:]} == {
         "flag": 1, "rating": 2,
     }
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.status_counts()
 
 
@@ -1104,8 +1104,8 @@ def test_count_queued_location_photos(lib):
     _insert(db, lib["c"], "location", "x", other)
     _insert(db, lib["c"], "rating", "2", ws)
     assert db.pending_changes.count_queued_location_photos() == 1
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    db.verify_catalog_key(None)
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.count_queued_location_photos()
 
 
@@ -1299,10 +1299,10 @@ def test_pending_changes_reads_the_workspace_active_at_each_call(lib):
     _insert(db, lib["b"], "rating", "1", other)
     _insert(db, lib["c"], "rating", "3", other)
     assert db.pending_changes.count() == 1
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     assert db.pending_changes.count() == 2
     assert {r["workspace_id"] for r in db.pending_changes.list_all()} == {other}
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     assert [r["photo_id"] for r in db.pending_changes.list_all()] == [lib["a"]]
 
 
@@ -1310,13 +1310,13 @@ def test_pending_changes_without_workspace_raises_where_it_always_did(lib):
     """Building the repository never resolves the workspace; each read does."""
     db, ws = lib["db"], lib["ws"]
     _insert(db, lib["a"], "keyword_remove", "Robin", ws)
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     repo = db.pending_changes  # no workspace lookup yet
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         repo.count()
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.status_counts()
-    with pytest.raises(RuntimeError, match="No active workspace"):
+    with pytest.raises(RuntimeError, match="Catalog unavailable"):
         db.pending_changes.get_by_ids([1])
     # Workspace-free reads, explicit-workspace methods and reads that match
     # no row never consult it.

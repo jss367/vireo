@@ -74,7 +74,7 @@ def test_missing_sidecars_use_containing_directory_case_semantics(db, sidecars, 
     db.commit()
     db.pending_changes.queue(photos[1], 'keyword_add', 'Robin')
     db.commit()
-    assert db.pending_changes.keyword_sidecar_alias(photos[0], db._active_workspace_id, 'Robin') is folds
+    assert db.pending_changes.keyword_sidecar_alias(photos[0], db.catalog_key, 'Robin') is folds
     identities = _sidecar_target_identities(dict(zip(paths, paths, strict=True)))
     assert (identities[paths[0]] == identities[paths[1]]) is folds
     db._flip_pending_keyword_change(photos[0], 'Robin', 'keyword_add', 'keyword_remove')
@@ -139,7 +139,7 @@ def test_existing_sidecar_inodes_override_windows_normcase(db, sidecars, differe
     photos, paths = sidecars(False, different_parent, sidecar_inodes=[1, 1 if shared else 2])
     db.pending_changes.queue(photos[1], 'keyword_add', 'Robin')
     db.commit()
-    assert db.pending_changes.keyword_sidecar_alias(photos[0], db._active_workspace_id, 'Robin') is shared
+    assert db.pending_changes.keyword_sidecar_alias(photos[0], db.catalog_key, 'Robin') is shared
     identities = _sidecar_target_identities(dict(zip(paths, paths, strict=True)))
     assert (identities[paths[0]] == identities[paths[1]]) is shared
 
@@ -187,7 +187,7 @@ def test_missing_unicode_names_use_actual_directory_lookups(db, sidecars, differ
     db.commit()
     db.pending_changes.queue(photos[1], 'keyword_add', 'Robin')
     db.commit()
-    assert db.pending_changes.keyword_sidecar_alias(photos[0], db._active_workspace_id, 'Robin') is shared
+    assert db.pending_changes.keyword_sidecar_alias(photos[0], db.catalog_key, 'Robin') is shared
     identities = _sidecar_target_identities(dict(zip(paths, paths, strict=True)))
     assert (identities[paths[0]] == identities[paths[1]]) is shared
     db._flip_pending_keyword_change(photos[0], 'Robin', 'keyword_add', 'keyword_remove')

@@ -36,7 +36,7 @@ export const dialog = /** @type {HTMLDialogElement} */ (el('viewDialog'));
 export const modal = el('dialogBody');
 export const results = el('viewResults');
 export const errorBox = el('viewError');
-export const source = /** @type {HTMLSelectElement} */ (el('viewSource'));
+
 /** @param {unknown} error */
 export function failure(error) {
   if (error instanceof Error && error.name === 'AbortError') return;

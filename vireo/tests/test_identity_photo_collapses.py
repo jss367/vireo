@@ -44,7 +44,7 @@ def rows(db):
 def test_folder_merge_keeps_resolved_tags_provenance_pending_and_history(catalog, tmp_path, synced, active):
     db = catalog
     source, target, losing, survivor, path = folder_twins(db, tmp_path)
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Shared identification')
     db.commit()
     db.photo_visibility.grant(second, [losing])
@@ -61,11 +61,11 @@ def test_folder_merge_keeps_resolved_tags_provenance_pending_and_history(catalog
         db.conn.execute('DELETE FROM pending_changes')
         db.commit()
     if not active:
-        db.set_active_workspace(None)
+        db.verify_catalog_key(None)
     folder_merges.merge_into_existing(db, source, target, path)
     db.commit()
-    assert db.active_workspace_id == (first if active else None)
-    db.set_active_workspace(first)
+    assert db.catalog_key == (first if active else None)
+    db.verify_catalog_key(first)
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
     links = db.photo_keywords.get_for_photos([survivor])[survivor]
     candidate = next(row for row in links if row['name'] == CANDIDATES[0])
@@ -79,7 +79,7 @@ def test_folder_merge_keeps_resolved_tags_provenance_pending_and_history(catalog
     assert redo_last_undo(db)['id'] == edit
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
     assert db.photos.get(survivor)['flag'] == 'rejected'
-    db.set_active_workspace(second)
+    db.verify_catalog_key(second)
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
 
 
@@ -180,7 +180,7 @@ def test_folder_collapse_repairs_alias_intents_in_both_visible_workspaces(catalo
     db = catalog
     source, target, losing, survivor, path = folder_twins(db, tmp_path)
     (tmp_path / 'target' / 'bird.raf').write_bytes(b'bytes')
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Shared alias review')
     db.commit()
     db.photo_visibility.grant(second, [losing])
@@ -204,9 +204,9 @@ def test_folder_collapse_repairs_alias_intents_in_both_visible_workspaces(catalo
     assert not db.conn.execute('SELECT 1 FROM pending_changes WHERE change_token=?', (old_token,)).fetchone()
     assert not db.conn.execute("SELECT 1 FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=?", (survivor, CANDIDATES[0])).fetchone()
     assert {row[0] for row in db.conn.execute("SELECT workspace_id FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=? AND sync_started=1", (survivor, scientific_name))} == {first, second}
-    assert db.active_workspace_id == first
+    assert db.catalog_key == first
     for workspace in (second, first):
-        db.set_active_workspace(workspace)
+        db.verify_catalog_key(workspace)
         assert sync_to_xmp(db)['failed'] == 0
         assert scientific_name in read_keywords(str(tmp_path / 'target' / 'bird.xmp'))
         assert CANDIDATES[0] not in read_keywords(str(tmp_path / 'target' / 'bird.xmp'))

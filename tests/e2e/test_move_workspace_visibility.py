@@ -18,7 +18,7 @@ def page(browser, page):
 
 def test_move_visibility_checkbox_remembers_choice_and_lists_workspaces(live_server, page):
     db = live_server["db"]
-    a = db._active_workspace_id
+    a = db.catalog_key
     b = db.create_workspace("Other birds")
     db.commit()
     photo = db.conn.execute("SELECT id, folder_id FROM photos ORDER BY id LIMIT 1").fetchone()
@@ -36,7 +36,7 @@ def test_move_visibility_checkbox_remembers_choice_and_lists_workspaces(live_ser
     page.reload()
     expect(checkbox).to_be_enabled()
     expect(checkbox).not_to_be_checked()
-    assert db._active_workspace_id == a
+    assert db.catalog_key == a
 
 
 def test_move_visibility_choice_is_not_silently_changed_when_save_fails(live_server, page):

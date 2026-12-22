@@ -66,7 +66,7 @@ def test_empty_video_library_offers_folder_scan(live_server, page):
     expect(page.locator("#noVideos")).to_contain_text("Loading videos")
     expect(scan).to_be_hidden()
     held.pop().fulfill(json={"clips": []})
-    expect(page.locator("#noVideos")).to_contain_text("No videos in this workspace")
+    expect(page.locator("#noVideos")).to_contain_text("No videos in this library")
     page.unroute("**/api/videos")
     scan.click()
     expect(page.locator("#videoSource")).to_be_focused()

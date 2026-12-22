@@ -56,7 +56,7 @@ def test_folder_tree_removes_workspace_root_without_deleting_folder(
     """The destructive root action unlinks membership, not catalog data."""
     db = live_server["db"]
     folder_id = live_server["data"]["folders"][0]
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
 
     page.goto(f"{live_server['url']}/browse")
     item = page.locator(f'.tree-item[data-folder-id="{folder_id}"]')
@@ -95,7 +95,7 @@ def test_folder_tree_remove_strips_folder_id_from_url(live_server, page):
     """
     db = live_server["db"]
     folder_id = live_server["data"]["folders"][0]
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
 
     page.goto(f"{live_server['url']}/browse?folder_id={folder_id}")
     item = page.locator(f'.tree-item[data-folder-id="{folder_id}"]')
@@ -145,7 +145,7 @@ def test_folder_tree_remove_strips_descendant_folder_id_from_url(
         parent_id=root_id,
         workspace_root=False,
     )
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
 
     page.goto(f"{live_server['url']}/browse?folder_id={child_id}")
     root = page.locator(f'.tree-item[data-folder-id="{root_id}"]')
@@ -196,7 +196,7 @@ def test_folder_tree_remove_strips_missing_descendant_folder_id_from_url(
         parent_id=root_id,
         workspace_root=False,
     )
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     # Flip the descendant to ``missing`` so ``/api/folders`` drops it —
     # the exact precondition described in the review comment.
     db.conn.execute(
@@ -291,7 +291,7 @@ def test_folder_tree_work_locally_copies_selected_root(live_server, page, tmp_pa
     (source / "bird.jpg").write_bytes(b"original")
     workspace_id = db.create_workspace("Browse Local Copy")
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     folder_id = workspace_folders.add_folder(db, str(source), name="nas-source")
     assert page.request.post(
         f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
@@ -441,7 +441,7 @@ def test_folder_tree_job_targeting_covering_root_updates_visible_badge(
 
     workspace_status() identifies the visible folder by requested_folder_id,
     but sync/discard jobs report the covering root_folder_id — which is the
-    ancestor and isn't necessarily in this workspace's tree. The badge on the
+    ancestor and isn't necessarily in this library's tree. The badge on the
     visible child still has to swap from LOCAL to the job status.
     """
     page.goto(f"{live_server['url']}/browse")
@@ -894,7 +894,7 @@ def test_local_folder_status_load_ignores_stale_response(live_server, page):
           window.__localStatusResolvers = [];
           window.__localStatusOriginalJson = window.Vireo.api.json;
           window.Vireo.api.json = function(url) {
-            if (url === '/api/workspaces/active/local-folders') {
+            if (url === '/api/catalog/local-folders') {
               return new Promise(function(resolve) {
                 window.__localStatusResolvers.push(resolve);
               });
@@ -963,7 +963,7 @@ def test_partial_scan_badge_shows_cause_and_rescans_without_filtering(live_serve
     root.mkdir()
     fid = workspace_folders.add_folder(db, str(root), name="2026")
     db.scanning.set_folder_status("partial", folder_ids=[fid], partial_scan=json.dumps({
-        "workspace_id": db.active_workspace_id,
+        "workspace_id": db.catalog_key,
         "reason": "Could not read <photo.jpg>",
         "stopped_at": "2026-05-04T12:00:00+00:00",
     }))
@@ -1076,7 +1076,7 @@ def test_folder_tree_copy_path_fetches_folder(live_server, page):
 def test_folder_tree_shows_associated_workspaces(live_server, page):
     """The folder context menu opens a list of every linked workspace."""
     db = live_server["db"]
-    active_workspace = db.workspaces.get(db._active_workspace_id)
+    active_workspace = db.catalog_settings.get(db.catalog_key)
     folder_id = db.folders.tree()[0]["id"]
     shared_workspace_id = db.create_workspace("Shared Bird Library")
     db.commit()

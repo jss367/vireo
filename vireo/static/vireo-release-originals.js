@@ -2,7 +2,7 @@
 window.VireoReleaseOriginals = (function() {
   var running = false;
   var confirming = false;
-  var storageLabel = 'Release cached originals across all workspaces…';
+  var storageLabel = 'Release cached originals across the library…';
 
   /** @param {boolean} value @param {{current: number, total: number}} [progress] */
   function setRunning(value, progress) {
@@ -35,7 +35,7 @@ window.VireoReleaseOriginals = (function() {
         'Vireo will keep copies if the source is unavailable or the source image changed. ' +
         'Other cached originals and their cached sidecars will be removed.\n\n' +
         'Source photos, edits, ratings, thumbnails, processing results and Work Locally folders stay intact. ' +
-        'All workspaces share this cache. Full-resolution access will use source storage again.',
+        'Full-resolution access will use source storage again.',
       confirmLabel: 'Release cached originals',
       danger: true,
     });
@@ -105,7 +105,7 @@ window.VireoReleaseOriginals = (function() {
   function storageButton() {
     return '<button id="releaseLocalOriginalsBtn" class="btn-manage" ' +
       (running ? 'disabled ' : '') +
-      'onclick="VireoReleaseOriginals.release({all_cached: true}, \'all cached photos across every workspace\')">' + storageLabel + '</button>';
+      'onclick="VireoReleaseOriginals.release({all_cached: true}, \'all cached photos in the library\')">' + storageLabel + '</button>';
   }
 
   return {release: release, storageButton: storageButton, isRunning: function() { return running || confirming; }};

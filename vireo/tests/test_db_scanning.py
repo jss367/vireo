@@ -106,7 +106,7 @@ def test_collection_change_counter_counts_this_connections_writes(db):
     before = repo.collection_revision()
     db.conn.execute(
         "INSERT INTO collections (workspace_id, name, rules) VALUES (?, 'c', '[]')",
-        (db.active_workspace_id,),
+        (db.catalog_key,),
     )
     db.rollback()
     # A rolled-back write still advanced the counter: a revision is never reused.

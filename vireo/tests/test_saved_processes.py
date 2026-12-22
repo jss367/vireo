@@ -173,7 +173,7 @@ def test_delete_nulls_referencing_workspace_default(tmp_path):
     )
     db.commit()
     saved_processes.delete_saved_process(db, pid)
-    ws = db.workspaces.get(ws_id)
+    ws = db.catalog_settings.get(ws_id)
     overrides = json.loads(ws["config_overrides"])
     # Explicit None (not a popped key) so a global default_process_id set
     # elsewhere does not silently re-adopt for this workspace via _deep_merge.
@@ -192,7 +192,7 @@ def test_delete_workspace_default_beats_global_default(tmp_path):
         "WS", config_overrides={"pipeline": {"default_process_id": doomed}},
     )
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     saved_processes.delete_saved_process(db, doomed)
     effective = db.get_effective_config(
         {"pipeline": {"default_process_id": keep}}
@@ -211,7 +211,7 @@ def test_delete_leaves_other_workspace_defaults_intact(tmp_path):
     )
     db.commit()
     saved_processes.delete_saved_process(db, doomed)
-    ws = db.workspaces.get(ws_id)
+    ws = db.catalog_settings.get(ws_id)
     overrides = json.loads(ws["config_overrides"])
     assert overrides["pipeline"]["default_process_id"] == keep
 

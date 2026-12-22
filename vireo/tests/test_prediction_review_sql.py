@@ -74,7 +74,7 @@ def test_correlated_workspace_and_custom_aliases(conn):
             SELECT ws.id, (SELECT COUNT(*) FROM predictions guess
                 {prediction_review_join('guess', 'review', workspace='ws.id')}
                 WHERE {prediction_review_status('review')} != 'rejected')
-            FROM workspaces ws ORDER BY ws.id""",
+            FROM catalog_settings ws ORDER BY ws.id""",
     )
     assert [tuple(r) for r in rows] == [(10, 2), (20, 2), (30, 3)]
 

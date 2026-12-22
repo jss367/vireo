@@ -295,7 +295,7 @@ def test_api_folders_with_workspace_returns_paired_snapshot(app_and_db):
     workspace it was scoped to from a single read snapshot. Browse
     binds the destructive Remove action to that id, so pairing the
     two here — instead of following the tree fetch with a separate
-    /api/workspaces/active call — prevents a cross-tab workspace
+    /api/catalog call — prevents a cross-tab workspace
     switch from redirecting the DELETE at the wrong workspace and
     keeps the expensive workspace-folder-roots query off every
     sidebar refresh (Codex reviews r3799038685, r3799038688).
@@ -305,7 +305,7 @@ def test_api_folders_with_workspace_returns_paired_snapshot(app_and_db):
     resp = client.get('/api/folders?with_workspace=1')
     assert resp.status_code == 200
     payload = resp.get_json()
-    assert payload['active_workspace_id'] == db._active_workspace_id
+    assert payload['active_workspace_id'] == db.catalog_key
     assert isinstance(payload['folders'], list)
     paths = {f['path'] for f in payload['folders']}
     assert '/photos/2024' in paths
@@ -332,14 +332,14 @@ def test_api_photos_extensions_returns_distinct_lowercased(app_and_db):
 def test_api_photos_extensions_scoped_to_active_workspace(app_and_db):
     """Extensions from another workspace's folders don't leak into the response."""
     app, db = app_and_db
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     other_fid = workspace_folders.add_folder(db, '/other/photos', name='other')
     photo_ingest.add_photo(db, folder_id=other_fid, filename='only.cr2', extension='.cr2',
                  file_size=1, file_mtime=1.0)
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
 
     client = app.test_client()
     resp = client.get('/api/photos/extensions')
@@ -352,7 +352,7 @@ def test_api_photos_extensions_scoped_to_active_workspace(app_and_db):
 @pytest.mark.parametrize("route, message", [
     ("/api/jobs/offline-cache", "no cacheable photos in current workspace"),
     ("/api/jobs/prepare-full-resolution",
-     "no photos in the current workspace can be prepared"),
+     "no photos in the library can be prepared"),
 ])
 def test_photo_job_launch_without_active_workspace_sees_no_photos(
     client_with_photo, monkeypatch, route, message,
@@ -367,7 +367,7 @@ def test_photo_job_launch_without_active_workspace_sees_no_photos(
 
     app, _db, pid = client_with_photo
     monkeypatch.setattr(
-        Database, "_restore_active_workspace", lambda self: self.set_active_workspace(None),
+        Database, "_restore_active_workspace", lambda self: self.verify_catalog_key(None),
     )
     resp = app.test_client().post(route, json={"photo_ids": [pid]})
     assert resp.status_code == 400
@@ -722,13 +722,13 @@ def test_api_folder_get_rejects_other_workspace(app_and_db):
     the folder-tree Copy Path action.
     """
     app, db = app_and_db
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     # Folder added while other_ws is active; only linked to other_ws.
     other_fid = workspace_folders.add_folder(db, '/secret/ws', name='secret')
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     client = app.test_client()
     resp = client.get(f'/api/folders/{other_fid}')
     assert resp.status_code == 404
@@ -740,7 +740,7 @@ def test_api_folder_workspaces_lists_inherited_and_direct_memberships(app_and_db
     """
     app, db = app_and_db
     client = app.test_client()
-    active_ws = db.workspaces.get(db._active_workspace_id)
+    active_ws = db.catalog_settings.get(db.catalog_key)
     root = db.conn.execute(
         "SELECT id FROM folders WHERE path = '/photos/2024'"
     ).fetchone()
@@ -770,12 +770,12 @@ def test_api_folder_workspaces_rejects_folder_hidden_from_active_workspace(
 ):
     """Workspace names cannot be enumerated through a hidden folder ID."""
     app, db = app_and_db
-    active_ws = db._active_workspace_id
+    active_ws = db.catalog_key
     other_ws = db.create_workspace("Private Workspace")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     hidden_id = workspace_folders.add_folder(db, '/private/folder', name='folder')
-    db.set_active_workspace(active_ws)
+    db.verify_catalog_key(active_ws)
 
     resp = app.test_client().get(f'/api/folders/{hidden_id}/workspaces')
     assert resp.status_code == 404
@@ -2125,7 +2125,7 @@ def test_encounter_species_confirm_ignores_corrupt_pipeline_cache(app_and_db):
 
     photo_id = db.conn.execute("SELECT id FROM photos ORDER BY id LIMIT 1").fetchone()["id"]
     cache_dir = os.path.dirname(db._db_path)
-    cache_path = os.path.join(cache_dir, f"pipeline_results_ws{db._active_workspace_id}.json")
+    cache_path = os.path.join(cache_dir, f"pipeline_results_ws{db.catalog_key}.json")
     with open(cache_path, "w") as f:
         f.write('{"photos": [], "encounters": [{"photo_ids"')
 
@@ -2139,7 +2139,7 @@ def test_encounter_species_confirm_ignores_corrupt_pipeline_cache(app_and_db):
     assert not os.path.exists(cache_path)
     assert len([
         name for name in os.listdir(cache_dir)
-        if name.startswith(f"pipeline_results_ws{db._active_workspace_id}.json.corrupt-")
+        if name.startswith(f"pipeline_results_ws{db.catalog_key}.json.corrupt-")
     ]) == 1
 
 
@@ -2260,7 +2260,7 @@ def test_encounter_species_all_sub_threshold_still_confirms_cache(app_and_db):
     db.commit()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     sentinel_summary = {"total_photos": 999}
     sentinel_encounters = [
         {
@@ -2311,7 +2311,7 @@ def test_encounter_species_updates_pipeline_cache(app_and_db):
 
     # Create pipeline cache with unconfirmed encounter
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -2355,7 +2355,7 @@ def _seed_encounter_cache(app, db, photo_ids, *, confirmed_species=None, bursts=
     """Write a pipeline cache with one encounter for the given photos."""
     import json as _json
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     enc = {
         "species": ["Sparrow", 0.8],
         "confirmed_species": confirmed_species,
@@ -2732,7 +2732,7 @@ def test_prediction_accept_with_equivalent_hierarchy_records_no_tag_edit(app_and
     assert db.conn.execute(
         "SELECT status FROM prediction_review WHERE prediction_id = ? "
         "AND workspace_id = ?",
-        (prediction_id, db._active_workspace_id),
+        (prediction_id, db.catalog_key),
     ).fetchone()["status"] == "accepted"
 
     # Undo reverses the review-status flip without untagging the
@@ -2743,7 +2743,7 @@ def test_prediction_accept_with_equivalent_hierarchy_records_no_tag_edit(app_and
     assert db.conn.execute(
         "SELECT COALESCE(status, 'pending') AS status FROM prediction_review "
         "WHERE prediction_id = ? AND workspace_id = ?",
-        (prediction_id, db._active_workspace_id),
+        (prediction_id, db.catalog_key),
     ).fetchone()["status"] == "pending"
     names_after_undo = [row["name"] for row in db.photo_keywords.get_for_photo(photo_id)]
     # The hierarchy leaf (parent nested Verdin) is still attached; the
@@ -2759,7 +2759,7 @@ def test_prediction_accept_with_equivalent_hierarchy_records_no_tag_edit(app_and
     assert db.conn.execute(
         "SELECT status FROM prediction_review WHERE prediction_id = ? "
         "AND workspace_id = ?",
-        (prediction_id, db._active_workspace_id),
+        (prediction_id, db.catalog_key),
     ).fetchone()["status"] == "accepted"
     assert root not in {row["id"] for row in db.photo_keywords.get_for_photo(photo_id)}
     assert nested in {row["id"] for row in db.photo_keywords.get_for_photo(photo_id)}
@@ -2824,7 +2824,7 @@ def test_subject_accept_with_equivalent_hierarchy_records_no_tag_edit(app_and_db
     assert db.conn.execute(
         "SELECT status FROM prediction_review WHERE prediction_id = ? "
         "AND workspace_id = ?",
-        (prediction_id, db._active_workspace_id),
+        (prediction_id, db.catalog_key),
     ).fetchone()["status"] == "accepted"
 
     # Undo reverses the status flip without untagging the hierarchy leaf
@@ -2835,7 +2835,7 @@ def test_subject_accept_with_equivalent_hierarchy_records_no_tag_edit(app_and_db
     assert db.conn.execute(
         "SELECT COALESCE(status, 'pending') AS status FROM prediction_review "
         "WHERE prediction_id = ? AND workspace_id = ?",
-        (prediction_id, db._active_workspace_id),
+        (prediction_id, db.catalog_key),
     ).fetchone()["status"] == "pending"
     ids_after_undo = {row["id"] for row in db.photo_keywords.get_for_photo(photo_id)}
     assert nested in ids_after_undo
@@ -4683,13 +4683,13 @@ def test_api_pipeline_photo_detail_rejects_other_workspace(app_and_db):
     """GET /api/pipeline/photo/<id> must 404 for photos whose folder is not
     linked to the active workspace, matching /api/photos/<id>/pipeline."""
     app, db = app_and_db
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     other_fid = workspace_folders.add_folder(db, '/secret/ws', name='secret')
     other_pid = photo_ingest.add_photo(db, other_fid, 'hidden.jpg', '.jpg', 1000, 0.0)
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     client = app.test_client()
     resp = client.get(f"/api/pipeline/photo/{other_pid}")
     assert resp.status_code == 404
@@ -4854,7 +4854,7 @@ def test_api_photo_pipeline_diagnoses_full_image_predictions(app_and_db):
     """Synthetic full-image anchors are not below-threshold detector boxes."""
     app, db = app_and_db
     pid = db.conn.execute("SELECT id FROM photos LIMIT 1").fetchone()["id"]
-    db.workspaces.update(db._active_workspace_id, config_overrides={
+    db.catalog_settings.update(db.catalog_key, config_overrides={
         "detector_confidence": 0.0,
     })
     db.commit()
@@ -5167,7 +5167,7 @@ def test_browse_reads_run_while_a_nas_send_holds_the_workspace(app_and_db):
     still answer, or the user cannot even look at a folder until the send
     finishes; a real mutation is still refused."""
     app, db = app_and_db
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     read_endpoints = {
         "photos.api_photos_query": {"rules": None, "per_page": 10},
         "photos.api_photos_by_ids": {"photo_ids": [1]},
@@ -5350,7 +5350,7 @@ def test_config_defaults_js_exposes_platform_globals(app_and_db):
 def test_navbar_js_fallbacks_match_python_constants():
     """The hardcoded fallback lists in navbar-tabs.js must mirror the
     canonical Python lists. The navbar's JS uses these fallbacks when
-    /api/workspace/tabs fails — drift would mean a broken navbar in
+    /api/catalog/tabs fails — drift would mean a broken navbar in
     failure mode (e.g. a removed page still in the JS list).
     """
     import json
@@ -5615,7 +5615,7 @@ def test_pipeline_detach_burst(app_and_db):
 
     # Create fake pipeline results in cache
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -5677,7 +5677,7 @@ def test_pipeline_detach_burst_computes_time_ranges(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -5726,7 +5726,7 @@ def test_pipeline_detach_photo(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -5788,7 +5788,7 @@ def test_pipeline_detach_photo_confidence_weighted_override(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -5850,7 +5850,7 @@ def test_pipeline_detach_photo_partial_confirm_leaves_override_null(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -5916,7 +5916,7 @@ def test_pipeline_detach_burst_predictionless_does_not_inherit_parent_species(ap
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -5990,7 +5990,7 @@ def test_pipeline_detach_burst_clears_stale_trace(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -6044,7 +6044,7 @@ def test_pipeline_detach_photo_preserves_trace(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     trace = [
         {"i": 0, "j": 1, "decision": "keep", "score": 0.7},
         {"i": 1, "j": 2, "decision": "keep", "score": 0.6},
@@ -6092,7 +6092,7 @@ def test_encounter_species_auto_detaches_mixed_burst(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -6157,7 +6157,7 @@ def test_encounter_species_auto_detach_clears_stale_trace(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -6215,7 +6215,7 @@ def test_encounter_species_confirm_single_burst_does_not_detach(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     results = {
         "encounters": [
             {
@@ -6273,7 +6273,7 @@ def test_encounter_species_burst_confirm_does_not_detach_on_variant_spelling(app
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Encounter has 2 bursts; confirmed_species carries the legacy quoted
     # spelling. The clean form is what the user is submitting.
     results = {
@@ -6323,7 +6323,7 @@ def test_encounter_species_detach_merges_into_adjacent_encounter(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     # Original encounter has 3 bursts, all "Bald Eagle" predictions.
     # After first burst confirmed Golden Eagle and auto-detached, confirming another
     # burst to Golden Eagle should merge into the detached encounter (adjacent in time).
@@ -6390,7 +6390,7 @@ def test_encounter_species_detach_merges_into_adjacent_encounter(app_and_db):
 def test_keyword_duplicates_scoped_by_workspace(app_and_db):
     """Keyword duplicates endpoint only reports duplicates within the active workspace."""
     app, db = app_and_db
-    ws = db._active_workspace_id
+    ws = db.catalog_key
 
     # Default workspace already has photos from conftest — add a case-variant keyword
     # Must insert directly to bypass add_keyword's case-insensitive dedup
@@ -6407,7 +6407,7 @@ def test_keyword_duplicates_scoped_by_workspace(app_and_db):
     # Create workspace B with its own folder and photo
     ws_b = db.create_workspace("B")
     db.commit()
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     fid_b = workspace_folders.add_folder(db, "/photos/b", name="b")
     pid_b = photo_ingest.add_photo(db, folder_id=fid_b, filename="b.jpg", extension=".jpg",
                          file_size=100, file_mtime=1.0)
@@ -6421,7 +6421,7 @@ def test_keyword_duplicates_scoped_by_workspace(app_and_db):
     db.commit()
 
     # Switch back to default workspace for the API call
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     with app.test_client() as c:
         # In workspace A, should see Cardinal/cardinal dupe but not Sparrow/sparrow
@@ -6503,7 +6503,7 @@ def test_keyword_duplicates_scoped_by_slot(app_and_db):
 def test_all_keywords_scoped_by_workspace(app_and_db):
     """GET /api/keywords/all only returns keywords used in the active workspace, plus ancestors."""
     app, db = app_and_db
-    ws_a = db._active_workspace_id
+    ws_a = db.catalog_key
 
     # Create parent keyword "Birds" and child "Hawk" under it
     k_birds = db.keywords.add("Birds")
@@ -6517,7 +6517,7 @@ def test_all_keywords_scoped_by_workspace(app_and_db):
     # Create workspace B with its own folder, photo, and keyword "Penguin"
     ws_b = db.create_workspace("B")
     db.commit()
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     fid_b = workspace_folders.add_folder(db, "/photos/b", name="b")
     pid_b = photo_ingest.add_photo(db, folder_id=fid_b, filename="b.jpg", extension=".jpg",
                          file_size=100, file_mtime=1.0)
@@ -6526,7 +6526,7 @@ def test_all_keywords_scoped_by_workspace(app_and_db):
     db.commit()
 
     # Switch back to workspace A
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
 
     with app.test_client() as c:
         resp = c.get("/api/keywords/all")
@@ -6752,14 +6752,14 @@ def test_deleting_a_label_set_clears_it_from_every_workspace(app_and_db, tmp_pat
         labels_mod.LABELS_DIR = orig
 
     assert workspace_config.get_workspace_active_labels(db) == []
-    assert _json.loads(db.workspaces.get(other)["config_overrides"])["active_labels"] == []
+    assert _json.loads(db.catalog_settings.get(other)["config_overrides"])["active_labels"] == []
 
 
 def test_pipeline_page_init_includes_workspace_overrides(app_and_db):
     """page-init response includes workspace config overrides."""
     app, db = app_and_db
     # Set a workspace override first
-    db.workspaces.update(db._active_workspace_id, config_overrides={"review_min_confidence": 25})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"review_min_confidence": 25})
     db.commit()
     with app.test_client() as c:
         resp = c.get("/api/pipeline/page-init")
@@ -6774,7 +6774,7 @@ def test_review_min_confidence_persists_in_workspace(app_and_db):
     app, db = app_and_db
     with app.test_client() as c:
         # Save threshold
-        resp = c.post("/api/workspaces/active/config",
+        resp = c.post("/api/catalog/config",
                        json={"review_min_confidence": 40},
                        content_type="application/json")
         assert resp.status_code == 200
@@ -6782,23 +6782,23 @@ def test_review_min_confidence_persists_in_workspace(app_and_db):
         assert data["overrides"]["review_min_confidence"] == 40
 
         # Read it back
-        resp = c.get("/api/workspaces/active/config")
+        resp = c.get("/api/catalog/config")
         assert resp.status_code == 200
         assert resp.get_json()["review_min_confidence"] == 40
 
 
 def test_workspace_config_post_preserves_non_whitelisted_keys(app_and_db):
-    """POST /api/workspaces/active/config merges into existing overrides,
+    """POST /api/catalog/config merges into existing overrides,
     preserving keys not in the whitelist (e.g. active_labels)."""
     app, db = app_and_db
     # Pre-set overrides with a non-whitelisted key
-    db.workspaces.update(db._active_workspace_id,
+    db.catalog_settings.update(db.catalog_key,
                         config_overrides={"active_labels": ["/path/to/birds.txt"],
                                           "classification_threshold": 0.5})
     db.commit()
     with app.test_client() as c:
         # POST only review_min_confidence
-        resp = c.post("/api/workspaces/active/config",
+        resp = c.post("/api/catalog/config",
                        json={"review_min_confidence": 30},
                        content_type="application/json")
         assert resp.status_code == 200
@@ -8277,7 +8277,7 @@ def test_api_browse_photo_counts_leaves_out_folders_past_request_budget(
 def _read_workspace_overrides(db, ws_id):
     """Helper: read and JSON-decode the config_overrides column for ws_id."""
     import json
-    ws = db.workspaces.get(ws_id)
+    ws = db.catalog_settings.get(ws_id)
     raw = ws["config_overrides"] if ws else None
     if not raw:
         return {}
@@ -8285,7 +8285,7 @@ def _read_workspace_overrides(db, ws_id):
 
 
 def test_put_subject_types_persists_valid_values(app_and_db):
-    """PUT /api/workspaces/<id>/subject-types persists requested types."""
+    """PUT /api/catalog/subject-types persists requested types."""
     app, db = app_and_db
     ws_id = db.create_workspace("ws-subject-1")
     db.commit()
@@ -8357,7 +8357,7 @@ def test_put_subject_types_preserves_other_overrides(app_and_db):
     app, db = app_and_db
     ws_id = db.create_workspace("ws-subject-5")
     db.commit()
-    db.workspaces.update(ws_id, config_overrides={"classification_threshold": 0.42})
+    db.catalog_settings.update(ws_id, config_overrides={"classification_threshold": 0.42})
     db.commit()
     client = app.test_client()
     resp = client.put(
@@ -8372,7 +8372,7 @@ def test_put_subject_types_preserves_other_overrides(app_and_db):
 
 
 def test_get_active_subject_types_returns_effective_config(app_and_db, tmp_path, monkeypatch):
-    """Regression: GET /api/workspaces/active/subject-types returns the
+    """Regression: GET /api/catalog/subject-types returns the
     EFFECTIVE config (global merged with workspace overrides), not just
     the override JSON. The settings UI needs this so checkboxes match
     actual behavior even when only the global config has been customized."""
@@ -8384,11 +8384,11 @@ def test_get_active_subject_types_returns_effective_config(app_and_db, tmp_path,
     cfg.set("subject_types", ["taxonomy"])
     app, db = app_and_db
     client = app.test_client()
-    resp = client.get("/api/workspaces/active/subject-types")
+    resp = client.get("/api/catalog/subject-types")
     assert resp.status_code == 200
     body = resp.get_json()
     assert body["types"] == ["taxonomy"], (
-        "Endpoint must merge global config — workspace settings UI would "
+        "Endpoint must merge global config — library settings UI would "
         "otherwise render wrong checkbox state when only global is set."
     )
 
@@ -8414,7 +8414,7 @@ def test_put_subject_types_drops_non_string_entries(app_and_db):
 
 
 def test_put_subject_types_normalizes_non_dict_config_overrides(app_and_db):
-    """Regression: PUT /api/workspaces/<id>/subject-types must not 500 when
+    """Regression: PUT /api/catalog/subject-types must not 500 when
     `config_overrides` was previously persisted as a non-dict JSON value.
     The column is arbitrary JSON (api_update_workspace stores whatever the
     client sends), so a list/string/number can sit there from a prior PUT.
@@ -8424,7 +8424,7 @@ def test_put_subject_types_normalizes_non_dict_config_overrides(app_and_db):
     db.commit()
     # Plant a list-shaped config_overrides directly via workspaces.update,
     # which json.dumps()es whatever it receives.
-    db.workspaces.update(ws_id, config_overrides=["unexpected", "list"])
+    db.catalog_settings.update(ws_id, config_overrides=["unexpected", "list"])
     db.commit()
     client = app.test_client()
     resp = client.put(
@@ -8447,7 +8447,7 @@ def test_add_keyword_route_handles_non_string_type(app_and_db):
     keyword still created with its default type."""
     app, db = app_and_db
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "p.jpg", extension=".jpg", file_size=1, file_mtime=1.0,
     )
@@ -8474,7 +8474,7 @@ def test_wildlife_excluded_route_does_not_add_landscape_keyword(app_and_db):
     """Not Wildlife is workflow state, not a hidden Landscape keyword."""
     app, db = app_and_db
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "p.jpg", extension=".jpg", file_size=1, file_mtime=1.0,
     )
@@ -8535,7 +8535,7 @@ def test_batch_keyword_route_handles_non_string_type(app_and_db):
     """Same regression for the batch endpoint."""
     app, db = app_and_db
     folder_id = workspace_folders.add_folder(db, "/tmp/q")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "q.jpg", extension=".jpg", file_size=1, file_mtime=1.0,
     )
@@ -8558,7 +8558,7 @@ def test_add_keyword_route_rejects_name_that_normalizes_to_empty(app_and_db):
     insert an empty keyword row."""
     app, db = app_and_db
     folder_id = workspace_folders.add_folder(db, "/tmp/pe")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "pe.jpg", extension=".jpg", file_size=1, file_mtime=1.0,
     )
@@ -8586,7 +8586,7 @@ def test_batch_keyword_route_rejects_name_that_normalizes_to_empty(app_and_db):
     """Same normalized-empty guard on the batch endpoint."""
     app, db = app_and_db
     folder_id = workspace_folders.add_folder(db, "/tmp/qe")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "qe.jpg", extension=".jpg", file_size=1, file_mtime=1.0,
     )
@@ -8614,7 +8614,7 @@ def test_add_keyword_route_queues_stored_name_after_normalization(app_and_db):
     XMP."""
     app, db = app_and_db
     folder_id = workspace_folders.add_folder(db, "/tmp/qn")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "qn.jpg", extension=".jpg", file_size=1, file_mtime=1.0,
     )
@@ -8661,7 +8661,7 @@ def test_batch_keyword_route_queues_stored_name_after_normalization(app_and_db):
     per-photo add/remove pair cancels the same way the single endpoint does."""
     app, db = app_and_db
     folder_id = workspace_folders.add_folder(db, "/tmp/qb")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "qb.jpg", extension=".jpg", file_size=1, file_mtime=1.0,
     )
@@ -8828,14 +8828,14 @@ def test_selection_wildlife_state_ignores_photos_outside_active_workspace(app_an
     ]
     other_ws = db.create_workspace("other")
     db.commit()
-    original_ws = db._active_workspace_id
-    db.set_active_workspace(other_ws)
+    original_ws = db.catalog_key
+    db.verify_catalog_key(other_ws)
     stray_folder = workspace_folders.add_folder(db, "/other-only", name="other-only")
     stray = photo_ingest.add_photo(
         db, folder_id=stray_folder, filename="stray.jpg", extension=".jpg",
         file_size=100, file_mtime=1.0,
     )
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
     client = app.test_client()
 
     resp = client.post(
@@ -8901,14 +8901,14 @@ def test_batch_wildlife_excluded_skips_missing_and_out_of_workspace(app_and_db):
     ]
     other_ws = db.create_workspace("other-batch")
     db.commit()
-    original_ws = db._active_workspace_id
-    db.set_active_workspace(other_ws)
+    original_ws = db.catalog_key
+    db.verify_catalog_key(other_ws)
     stray_folder = workspace_folders.add_folder(db, "/batch-stray", name="batch-stray")
     stray = photo_ingest.add_photo(
         db, folder_id=stray_folder, filename="batch-stray.jpg", extension=".jpg",
         file_size=100, file_mtime=1.0,
     )
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
     unknown = max(ids + [stray]) + 999
 
     client = app.test_client()
@@ -8949,7 +8949,7 @@ def test_batch_wildlife_excluded_uses_chunked_workspace_lookup(app_and_db):
     """
     app, db = app_and_db
     folder_id = workspace_folders.add_folder(db, "/bulk", name="bulk")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_ids = [
         photo_ingest.add_photo(
             db, folder_id=folder_id,
@@ -9254,7 +9254,7 @@ def test_add_keyword_route_does_not_clobber_existing_individual_type(app_and_db)
     upgrades 'general') must run instead of a force-UPDATE."""
     app, db = app_and_db
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "p.jpg", extension=".jpg", file_size=1, file_mtime=1.0,
     )
@@ -9286,11 +9286,11 @@ def test_get_active_subject_types_workspace_override_wins(app_and_db, tmp_path, 
     cfg.set("subject_types", ["taxonomy"])  # global = wildlife only
     app, db = app_and_db
     # Override the active workspace to include genre too
-    ws_id = db._active_workspace_id
-    db.workspaces.update(ws_id, config_overrides={"subject_types": ["taxonomy", "genre"]})
+    ws_id = db.catalog_key
+    db.catalog_settings.update(ws_id, config_overrides={"subject_types": ["taxonomy", "genre"]})
     db.commit()
     client = app.test_client()
-    resp = client.get("/api/workspaces/active/subject-types")
+    resp = client.get("/api/catalog/subject-types")
     assert resp.status_code == 200
     body = resp.get_json()
     assert set(body["types"]) == {"taxonomy", "genre"}
@@ -9525,7 +9525,7 @@ def test_api_photos_missing_automatic_gate_uses_scan_start_time(
     # only completed recently. The old (buggy) gate would compare ``now``
     # against ``set_at`` and treat this as fresh; the fix compares against
     # ``started_at`` so the next automatic tick rescans as intended.
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     now = time.monotonic()
     stale_seconds = getattr(
         Database, "_MISSING_ORIGINALS_STALE_SECONDS", 30 * 60
@@ -9684,7 +9684,7 @@ def test_api_photos_missing_automatic_skips_during_heavy_job(app_and_db):
     scan_job = app._job_runner.start(
         "scan",
         _hold_running,
-        workspace_id=db._active_workspace_id,
+        workspace_id=db.catalog_key,
         ephemeral=True,
     )
     try:
@@ -9739,7 +9739,7 @@ def test_api_photos_missing_automatic_skips_during_missing_originals_scan(app_an
     scan_job = app._job_runner.start(
         "missing_originals_scan",
         _hold_running,
-        workspace_id=db._active_workspace_id,
+        workspace_id=db.catalog_key,
         ephemeral=True,
     )
     try:
@@ -10004,7 +10004,7 @@ def test_api_photos_missing_worker_db_open_failure_clears_inflight(
 
     app, db = app_and_db
     client = app.test_client()
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     captured = {}
 
     real_database = missing_originals_module.Database
@@ -10156,7 +10156,7 @@ def test_api_photos_missing_cancel_does_not_write_ready_cache(
     job = wait_for_job_via_client(client, job_id)
     assert job["status"] == "cancelled"
 
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     with app._missing_originals_lock:
         assert key not in app._missing_originals_cache
         assert key not in app._missing_originals_errors
@@ -10180,7 +10180,7 @@ def test_api_photos_missing_prefers_fresher_error_over_ready_cache(app_and_db):
     app, db = app_and_db
     client = app.test_client()
 
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     # Fresher error must supersede the cached ready payload.
     with app._missing_originals_lock:
         app._missing_originals_cache[key] = {
@@ -10251,7 +10251,7 @@ def test_scan_job_invalidates_missing_originals_cache(app_and_db, tmp_path):
     # Seed a stale ready cache directly (the folder is healthy, so
     # the scan's own pre-flight would not invalidate it via the
     # existing health-flip path).
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     with app._missing_originals_lock:
         app._missing_originals_cache[key] = {
             "photos": [{"id": 99, "filename": "stale.jpg"}],
@@ -10291,7 +10291,7 @@ def test_import_full_scan_in_place_invalidates_missing_originals_cache(
     source.mkdir()
     Image.new("RGB", (10, 10)).save(str(source / "keep.jpg"))
 
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     with app._missing_originals_lock:
         app._missing_originals_cache[key] = {
             "photos": [{"id": 4242, "filename": "stale.jpg"}],
@@ -10333,7 +10333,7 @@ def test_import_in_place_invalidates_missing_originals_cache(
     source.mkdir()
     Image.new("RGB", (10, 10)).save(str(source / "keep.jpg"))
 
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     with app._missing_originals_lock:
         app._missing_originals_cache[key] = {
             "photos": [{"id": 4343, "filename": "stale.jpg"}],
@@ -10376,7 +10376,7 @@ def test_import_photos_invalidates_missing_originals_cache(
     destination = tmp_path / "archive"
     destination.mkdir()
 
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
 
     def _seed_cache():
         with app._missing_originals_lock:
@@ -10494,7 +10494,7 @@ def test_api_audit_import_untracked_invalidates_missing_cache(
     # import-untracked only accepts files under the workspace's roots.
     workspace_folders.add_folder(db, str(img_path.parent), name="shoot")
 
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     with app._missing_originals_lock:
         app._missing_originals_cache[key] = {
             "photos": [{"id": 5555, "filename": "stale.jpg"}],
@@ -10619,7 +10619,7 @@ def test_batch_delete_invalidates_missing_cache_across_workspaces(
     app, db = app_and_db
     client = app.test_client()
 
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
 
@@ -10643,11 +10643,11 @@ def test_batch_delete_invalidates_missing_cache_across_workspaces(
 
     # Populate the cache for both workspaces so there's actually
     # something for the delete path to invalidate in each.
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     other_cache = _run_missing_originals_check(client)
     assert [row["id"] for row in other_cache["photos"]] == [pid_ghost]
 
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
     default_cache = _run_missing_originals_check(client)
     assert [row["id"] for row in default_cache["photos"]] == [pid_ghost]
 
@@ -10665,7 +10665,7 @@ def test_batch_delete_invalidates_missing_cache_across_workspaces(
     assert payload["photos"] == []
 
     # … and so is workspace B's, even though it wasn't the caller.
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     payload = client.get("/api/photos/missing").get_json()
     assert payload["status"] == "not_ready", payload
     assert payload["photos"] == []
@@ -11123,7 +11123,7 @@ def test_api_folder_relocate_conflict_after_revalidation_invalidates_missing_cac
     )
     db.conn.commit()
 
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     with app._missing_originals_lock:
         app._missing_originals_cache[key] = {
             "photos": [{"id": 8888, "filename": "hidden.jpg"}],
@@ -12802,7 +12802,7 @@ def test_highlights_relabel_migrates_cross_workspace_representative(app_and_db):
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES ('/xwsrep', 'xwsrep', 'ok')"
     ).lastrowid
-    ws_a = db._active_workspace_id
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("XWSRep Other")
     db.commit()
     for ws in (ws_a, ws_b):
@@ -12824,10 +12824,10 @@ def test_highlights_relabel_migrates_cross_workspace_representative(app_and_db):
     # photo_preferences row lives under ws_b — not under ws_a where we
     # relabel from. The global species_representatives row is workspace-
     # independent and stays.
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     db.set_species_representative("Bald Eagle", pid)
     db.commit()
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
 
     # Sanity: no local photo_preferences row for this photo in ws_a.
     local_pref = db.conn.execute(
@@ -12876,7 +12876,7 @@ def test_highlights_relabel_ignores_stale_representative_rows(app_and_db):
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES ('/stalerep', 'stalerep', 'ok')"
     ).lastrowid
-    ws_a = db._active_workspace_id
+    ws_a = db.catalog_key
     ws_b = db.create_workspace("StaleRep Other")
     db.commit()
     for ws in (ws_a, ws_b):
@@ -12900,10 +12900,10 @@ def test_highlights_relabel_ignores_stale_representative_rows(app_and_db):
     # under ws_b, so the active workspace ws_a's preference-rename pass
     # won't sweep this rep during a ws_a relabel. Only the direct rep-
     # only pass could pick it up, which is the code path under test.
-    db.set_active_workspace(ws_b)
+    db.verify_catalog_key(ws_b)
     db.set_species_representative("Bald Eagle", pid)
     db.commit()
-    db.set_active_workspace(ws_a)
+    db.verify_catalog_key(ws_a)
     # The current-species rep is set from the active workspace and has
     # a local pref row, so its migration goes through the preference
     # pass and is unrelated to the rep-only filter.
@@ -12957,7 +12957,7 @@ def test_highlights_relabel_ignores_stale_representative_with_local_pref(app_and
     fid = db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES ('/stalepref', 'stalepref', 'ok')"
     ).lastrowid
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     db.conn.execute(
         "INSERT INTO workspace_folders (workspace_id, folder_id) VALUES (?, ?)",
         (ws_id, fid),
@@ -15018,7 +15018,7 @@ def test_storage_masks_uses_global_threshold_not_active_workspace(
     # Activate the strict workspace. Pre-fix this would push stale_count
     # to 1 (and delete-stale would delete the mask) because the endpoint
     # used the active workspace's 0.5 floor.
-    db.set_active_workspace(strict)
+    db.verify_catalog_key(strict)
     client = app.test_client()
     r = client.get("/api/storage/masks")
     assert r.status_code == 200
@@ -15038,7 +15038,7 @@ def test_storage_masks_uses_global_threshold_not_active_workspace(
     ).fetchone()[0]
     assert n == 1
     # Symmetry: switching to permissive doesn't change the answer either.
-    db.set_active_workspace(permissive)
+    db.verify_catalog_key(permissive)
     r = client.get("/api/storage/masks")
     assert r.get_json()["stale_count"] == 0
 
@@ -15068,9 +15068,9 @@ def test_regroup_live_returns_per_encounter_trace(tmp_path, monkeypatch):
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
 
@@ -15172,9 +15172,9 @@ def test_regroup_live_scopes_to_collection(tmp_path, monkeypatch):
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
 
@@ -15562,7 +15562,7 @@ def test_browse_init_returns_active_workspace_id(app_and_db):
     resp = client.get("/api/browse/init")
     assert resp.status_code == 200
     payload = resp.get_json()
-    assert payload["active_workspace_id"] == db._active_workspace_id
+    assert payload["active_workspace_id"] == db.catalog_key
 
 
 def test_collections_list_surfaces_non_rule_failures(app_and_db, monkeypatch):
@@ -16031,7 +16031,7 @@ def test_update_workspace_rejects_non_dict_config_overrides(app_and_db):
     persisting e.g. a list would crash the labels accessors later."""
     app, db = app_and_db
     client = app.test_client()
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     for bad in ([], "x", 5, True):
         resp = client.put(f'/api/workspaces/{ws_id}',
@@ -16051,7 +16051,7 @@ def test_add_workspace_folder_unknown_ids_return_404(app_and_db):
     folder ids instead of hitting the workspace_folders FK and 500ing."""
     app, db = app_and_db
     client = app.test_client()
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = db.folders.tree()[0]["id"]
 
     resp = client.post(f'/api/workspaces/{ws_id}/folders',
@@ -16164,7 +16164,7 @@ def test_sync_discard_clears_sibling_workspace_flat_removals(app_and_db):
     """Selective and discard-all choices coordinate a shared sidecar."""
     app, db = app_and_db
     client = app.test_client()
-    ws1 = db._active_workspace_id
+    ws1 = db.catalog_key
     ws2 = db.create_workspace("discard-sibling")
     db.commit()
     pid = db.conn.execute("SELECT id FROM photos LIMIT 1").fetchone()["id"]
@@ -16818,7 +16818,7 @@ def test_import_page_resolves_default_process_client_side(app_and_db):
     app, _ = app_and_db
     client = app.test_client()
     html = _page_with_scripts(client, '/import')
-    assert "/api/workspaces/active" in html
+    assert "/api/catalog" in html
     assert "default_process_id" in html
     assert "/api/processes" in html
     assert "config_overrides" in html
@@ -16946,12 +16946,12 @@ def test_pipeline_plan_accepts_folder_scope(app_and_db):
 
 def test_pipeline_plan_folder_scope_unlinked_404(app_and_db):
     app, db = app_and_db
-    original_ws = db._active_workspace_id
+    original_ws = db.catalog_key
     other = db.create_workspace("PlanOther")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     foreign = workspace_folders.add_folder(db, "/photos/plan-foreign", name="plan-foreign")
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
     client = app.test_client()
     resp = client.post("/api/pipeline/plan", json={"folder_ids": [foreign]})
     assert resp.status_code == 404
@@ -16994,9 +16994,9 @@ def _seed_bird_taxonomy(db):
 def test_build_explorer_payload_rollup(db):
     from web.life_list import _build_explorer_payload
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                      file_size=1, file_mtime=1.0)
@@ -17025,9 +17025,9 @@ def test_build_explorer_payload_rollup(db):
 
 def test_build_explorer_payload_not_ready(db):
     from web.life_list import _build_explorer_payload
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     payload = _build_explorer_payload(db)
     assert payload['taxonomy_ready'] is False
     assert payload['nodes'] == []
@@ -17036,9 +17036,9 @@ def test_build_explorer_payload_not_ready(db):
 def test_build_explorer_payload_rejects_non_class_root(db):
     from web.life_list import _build_explorer_payload
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     # An order-rank taxon is NOT a valid explorer root: reject it.
     payload = _build_explorer_payload(db, root_id=ids['Passeriformes'])
     assert payload['taxonomy_ready'] is True
@@ -17056,9 +17056,9 @@ def test_build_explorer_payload_rejects_non_class_root(db):
 def test_build_explorer_payload_multi_found_species_rollup(db):
     from web.life_list import _build_explorer_payload
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                       file_size=1, file_mtime=1.0)
@@ -17100,9 +17100,9 @@ def test_build_explorer_payload_multi_found_species_rollup(db):
 def test_build_explorer_species_leaf(db):
     from web.life_list import _build_explorer_species
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                      file_size=1, file_mtime=1.0)
@@ -17153,9 +17153,9 @@ def test_api_explorer_not_ready(app_and_db):
 def test_build_explorer_rank_families(db):
     from web.life_list import _build_explorer_rank
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                      file_size=1, file_mtime=1.0)
@@ -17186,9 +17186,9 @@ def test_build_explorer_rank_families(db):
 def test_build_explorer_rank_species_has_photo(db):
     from web.life_list import _build_explorer_rank
     ids = _seed_bird_taxonomy(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
     p = photo_ingest.add_photo(db, folder_id=fid, filename='a.jpg', extension='.jpg',
                      file_size=1, file_mtime=1.0)
@@ -17257,9 +17257,9 @@ def test_explorer_uncounted_identifications_are_class_aware_and_reasoned(db):
         "INSERT INTO taxa (name, common_name, rank, kingdom) "
         "VALUES ('Tracheophyta', 'tracheophytes', 'phylum', 'Plantae')"
     ).lastrowid
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, '/p', name='p')
 
     tags = [
@@ -17322,9 +17322,9 @@ def test_build_explorer_payload_always_includes_default_aves_class(db):
     from web.life_list import _build_explorer_payload
     ids = _seed_bird_taxonomy(db)
     mammalia_id = _seed_mammal_taxon(db)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     # User has tagged species — but NONE of them are birds.
     fid = workspace_folders.add_folder(db, '/p', name='p')
     # No mammal species seeded; leave the mammal tag unmatched so `found` is
@@ -17431,7 +17431,7 @@ def test_workspace_prediction_pages_match_full_queue(app_and_db):
     while cursor is not None:
         page = client.get("/api/predictions", query_string={
             "after_photo": cursor, "page_size": 1, "evidence": 1,
-            "workspace_id": db.require_workspace_id(),
+            "workspace_id": db.catalog_key,
         }).get_json()
         rows.extend((row["id"], row["status"]) for row in page["predictions"])
         after = page["next_photo"]
@@ -17772,7 +17772,7 @@ def test_batch_accept_on_all_undo_restores_flat_removals(app_and_db, delete_othe
     assert flat_removals() == {(active_ws, "Osprey")}
     expected = {(active_ws, "Bald Eagle"), (active_ws, "Osprey")}
     if delete_other_workspace:
-        db.conn.execute("DELETE FROM workspaces WHERE id = ?", (other_ws,))
+        db.conn.execute("DELETE FROM catalog_settings WHERE id = ?", (other_ws,))
         db.conn.commit()
     else:
         expected.add((other_ws, "bald eagle"))
@@ -17975,8 +17975,8 @@ def test_selection_prediction_suggestions_applies_confidence_threshold(app_and_d
     photo_a, _ = _seed_prediction_photo(db, "thr-a.jpg", "Bald Eagle", 0.91)
     photo_b, _ = _seed_prediction_photo(db, "thr-b.jpg", "Black Saddlebags", 0.02)
 
-    ws_id = db.workspaces.list_all()[0]["id"]
-    db.workspaces.update(ws_id, config_overrides={"classifier_confidence": 0.5})
+    ws_id = db.catalog_settings.list_all()[0]["id"]
+    db.catalog_settings.update(ws_id, config_overrides={"classifier_confidence": 0.5})
     db.commit()
 
     resp = client.post(
@@ -18680,8 +18680,8 @@ def test_selection_prediction_suggestions_keeps_bucket_when_matching_row_above_t
     import json as _json
 
     app, db = app_and_db
-    ws_id = db.workspaces.list_all()[0]["id"]
-    db.workspaces.update(ws_id, config_overrides={"classifier_confidence": 0.80})
+    ws_id = db.catalog_settings.list_all()[0]["id"]
+    db.catalog_settings.update(ws_id, config_overrides={"classifier_confidence": 0.80})
     db.commit()
 
     client = app.test_client()
@@ -21407,7 +21407,7 @@ var predictions = [
     # not silently dropped behind a counter reading "1 / 1".
     assert result["opened"][2]["ids"] == [11]
     assert result["toasts"] == [{
-        "message": "Showing 1 of 2 photos — the rest are no longer in this workspace.",
+        "message": "Showing 1 of 2 photos — the rest are no longer in this library.",
         "kind": "warning",
     }]
 
@@ -22911,7 +22911,7 @@ def test_browse_reject_toast_names_workspace_detach_skips(app_and_db):
     assert len(detached_only) == 1, (
         "a reject that skipped a detached photo must not be silent"
     )
-    assert "no longer in this workspace" in detached_only[0]
+    assert "no longer in this library" in detached_only[0]
     assert detached_only[0].startswith("Nothing rejected")
 
     # And it is named alongside the other reasons, not instead of them.
@@ -22922,7 +22922,7 @@ def test_browse_reject_toast_names_workspace_detach_skips(app_and_db):
     assert len(mixed) == 1
     assert "Rejected 2" in mixed[0]
     assert "1 already decided elsewhere" in mixed[0]
-    assert "3 no longer in this workspace" in mixed[0]
+    assert "3 no longer in this library" in mixed[0]
 
     # Nothing skipped stays quiet: a toast on every clean reject would be
     # noise, and the accept side behaves the same way.
@@ -24448,7 +24448,7 @@ def test_pipeline_detach_photo_copies_explicit_empty_override(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     empty = {"species": None, "confirmed": False, "species_list": []}
     results = {
         "encounters": [
@@ -24503,7 +24503,7 @@ def test_pipeline_detach_photo_copies_mixed_authoritative_override(app_and_db):
     client = app.test_client()
 
     cache_dir = os.path.dirname(app.config["DB_PATH"])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     mixed = {"species": "Robin", "confirmed": False, "species_list": ["Robin"]}
     results = {
         "encounters": [

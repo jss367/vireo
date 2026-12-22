@@ -14,9 +14,9 @@ from services import photo_ingest, workspace_folders
 @pytest.fixture
 def db(tmp_path):
     d = Database(str(tmp_path / "test.db"))
-    ws_id = d.ensure_default_workspace()
+    ws_id = d.catalog_key
     d.commit()
-    d.set_active_workspace(ws_id)
+    d.verify_catalog_key(ws_id)
     return d
 
 
@@ -279,9 +279,9 @@ def app_and_db(tmp_path):
     os.makedirs(thumb_dir)
 
     d = Database(db_path)
-    ws_id = d.ensure_default_workspace()
+    ws_id = d.catalog_key
     d.commit()
-    d.set_active_workspace(ws_id)
+    d.verify_catalog_key(ws_id)
 
     # Create a real photo file on disk so submit can read it
     photo_dir = str(tmp_path / "photos")
@@ -872,7 +872,7 @@ def test_api_inat_export_rejects_out_of_range_coordinate_snapshots(
 
 
 def _add_out_of_workspace_photo(db):
-    active_ws = db._active_workspace_id
+    active_ws = db.catalog_key
     base_dir = db.conn.execute("SELECT path FROM folders LIMIT 1").fetchone()["path"]
     other_dir = os.path.join(os.path.dirname(base_dir), "other-photos")
     os.makedirs(other_dir, exist_ok=True)
@@ -880,7 +880,7 @@ def _add_out_of_workspace_photo(db):
 
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     fid = workspace_folders.add_folder(db, other_dir, name="other-photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid,
@@ -890,7 +890,7 @@ def _add_out_of_workspace_photo(db):
         file_mtime=1.0,
         timestamp='2024-06-02T10:00:00',
     )
-    db.set_active_workspace(active_ws)
+    db.verify_catalog_key(active_ws)
     return pid
 
 
@@ -1405,7 +1405,7 @@ def test_api_inat_submit_batch_rejects_out_of_workspace_photo(app_and_db):
     data = resp.get_json()
     assert data['results'] == [{
         'photo_id': pid,
-        'error': f"Photo {pid} does not belong to the active workspace",
+        'error': f"Photo {pid} does not belong to the library",
     }]
     mock_submit.assert_not_called()
 

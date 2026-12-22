@@ -80,7 +80,7 @@ def _start_staged_move(staged, runner):
         merge=True, developed_dir="", keep_visible=True, allow_tracked_merge=True,
     )
     staging = StagedTransfer(managed_staging_root=str(staged["root"]), archive_target=staged["target"])
-    return moves.start_job(runner, db.require_workspace_id(), request, staging=staging)
+    return moves.start_job(runner, db.catalog_key, request, staging=staging)
 
 
 def test_a_failed_chained_move_offers_its_photos_in_send_to_nas(staged, monkeypatch):
@@ -137,10 +137,10 @@ def test_a_skipped_chained_move_offers_its_photos_in_send_to_nas(staged):
                           enqueue_move_folder_job=lambda *a, **k: pytest.fail("no move expected"))
     try:
         job_id = runner.start("pipeline", lambda job: {"ok": True},
-                              workspace_id=staged["db"].require_workspace_id())
+                              workspace_id=staged["db"].catalog_key)
         job = wait_for_job_via_runner(runner, job_id, timeout=synchronization_timeout(10))
         chain.chain_after_move(job, {}, {"target": staged["target"], "folders": []},
-                               staged["db"].require_workspace_id())
+                               staged["db"].catalog_key)
     finally:
         runner.shutdown()
     row = staged["db"].pending_archives.get("import-abc")
@@ -154,7 +154,7 @@ def test_a_process_run_cancelled_while_queued_offers_its_photos_in_send_to_nas(s
     from services.pipeline_launch import PipelineChain
 
     runner = JobRunner()
-    workspace_id = staged["db"].require_workspace_id()
+    workspace_id = staged["db"].catalog_key
     chain = PipelineChain(get_runner=lambda: runner, db_path=staged["db_path"], config={},
                           invalidate_missing_originals=lambda: None,
                           enqueue_move_folder_job=lambda *a, **k: pytest.fail("no move expected"))

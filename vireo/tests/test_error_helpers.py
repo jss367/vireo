@@ -21,7 +21,7 @@ def test_json_error_custom_status(app_and_db):
     data = resp.get_json()
     assert data['error'] == 'not found'
     assert data['code'] == 'not_found'
-    assert 'no longer available in the active workspace' in data['message']
+    assert 'no longer available in the library' in data['message']
 
 
 def test_unhandled_api_error_has_recovery_message_and_request_id(app_and_db):

@@ -178,7 +178,7 @@ async fn restore(window: &WebviewWindow, name: String) -> Result<Value, String> 
         return Err("Choose a listed backup.".into());
     }
     let dialog = window.app_handle().dialog()
-        .message(format!("Restore the catalog from “{name}” on the next launch?\n\nThis replaces the current catalog, including ratings, edits and workspaces. Changes made since this backup will be in a separate Before restore copy. Original photos are unchanged."))
+        .message(format!("Restore the catalog from “{name}” on the next launch?\n\nThis replaces the current catalog, including ratings, edits and saved views. Changes made since this backup will be in a separate Before restore copy. Original photos are unchanged."))
         .title("Restore Vireo Catalog").parent(window)
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("Prepare Restore".into(), "Cancel".into()));

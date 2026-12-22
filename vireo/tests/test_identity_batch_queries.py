@@ -100,10 +100,10 @@ def test_higher_rank_candidate_name_uses_species_alias_and_preserves_metadata(tm
     db = Database(str(tmp_path / 'rank.db'))
     try:
         photo, sidecar = _setup_photo_with_xmp(tmp_path, db, keywords={'Puma', 'Puma concolor', 'Unrelated note'})
-        first = db.require_workspace_id()
+        first = db.catalog_key
         second = db.create_workspace('Shared homonym lookup')
         db.commit()
-        db.set_active_workspace(first)
+        db.verify_catalog_key(first)
         workspace_folders.add_workspace_folder(db, second, db.photos.get(photo)['folder_id'])
         db.conn.execute('INSERT INTO taxa(id,inat_id,name,rank) VALUES (99001,101,?,?)', ('Puma', rank))
         db.conn.execute("INSERT INTO taxa(id,inat_id,name,common_name,rank) VALUES (99002,102,'Puma concolor','Cougar','species')")
@@ -123,11 +123,11 @@ def test_higher_rank_candidate_name_uses_species_alias_and_preserves_metadata(tm
             saved = save_alternatives(db, [photo], ['Puma', 'Bobcat'], 'Ambiguous silhouette', 'Bill')
         assert not db.conn.execute('SELECT 1 FROM photo_keywords WHERE photo_id=? AND keyword_id=?', (photo, scientific)).fetchone()
         for action in (None, 'undo', 'redo'):
-            db.set_active_workspace(first)
+            db.verify_catalog_key(first)
             if action:
                 result = undo_last_edit(db) if action == 'undo' else redo_last_undo(db)
                 assert result['id'] == saved
-            db.set_active_workspace(second)
+            db.verify_catalog_key(second)
             assert sync_to_xmp(db)['failed'] == 0
             assert {'Puma', 'Unrelated note'} <= read_keywords(sidecar)
             assert ('Puma concolor' in read_keywords(sidecar)) == (action == 'undo')

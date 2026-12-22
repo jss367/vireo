@@ -109,7 +109,7 @@ def test_all_photo_scope_respects_active_workspace(app_and_db):
     app, db = app_and_db
     db.create_workspace("Empty workspace")
     db.commit()
-    workspace = db.conn.execute("SELECT id FROM workspaces WHERE name = 'Empty workspace'").fetchone()[0]
+    workspace = db.conn.execute("SELECT id FROM catalog_settings WHERE name = 'Empty workspace'").fetchone()[0]
     client = app.test_client()
     assert client.post(f"/api/workspaces/{workspace}/activate").status_code == 200
     response = client.post("/api/location-review/preview", json={"scope": "all", "mode": "time"})

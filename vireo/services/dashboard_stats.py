@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 
 def _scoped_stats(db: Database) -> StatsRepository:
     """The stats repository, once a workspace is known to be active."""
-    db.require_workspace_id()
     return db.stats
 
 
@@ -150,7 +149,7 @@ def get_dashboard_headline(
     date_from: str | None = None, date_to: str | None = None,
 ) -> JsonDict:
     """Return the overview cards without computing charts or processing gaps."""
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     scope_sql, scope_params = dashboard_scope_clause(
         db, folder_id, collection_id, date_from, date_to,
     )

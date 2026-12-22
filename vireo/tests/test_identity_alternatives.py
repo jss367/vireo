@@ -15,7 +15,7 @@ CANDIDATES = ['Tropical Kingbird', "Couch's Kingbird"]
 def test_permanently_stale_identity_retires_without_replay_and_unblocks_history(app_and_db, direction, conflict):
     app, db = app_and_db
     client = app.test_client()
-    first = db.require_workspace_id()
+    first = db.catalog_key
     old_rating = db.photos.get(2)['rating'] or 0
 
     def rating_edit():
@@ -105,7 +105,7 @@ def test_shared_keyword_intents_follow_identity_history_and_real_sidecar_sync(
 
     app, db = app_and_db
     client = app.test_client()
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Shared sync')
     db.commit()
     initial = {CANDIDATES[0], 'Unrelated note'} if operation == 'save' else {'Unrelated note'}
@@ -209,7 +209,7 @@ def test_identity_decision_repairs_sibling_sync_already_publishing(
 
     app, db = app_and_db
     client = app.test_client()
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Captured sibling writer')
     db.commit()
     initial = {CANDIDATES[0], 'Unrelated note'} if operation == 'resolve' else {'Unrelated note'}
@@ -226,7 +226,7 @@ def test_identity_decision_repairs_sibling_sync_already_publishing(
     old_token = db.pending_changes.queue(pid, opposite, CANDIDATES[0], workspace_id=second)
     db.commit()
     # The sync connection uses B, while new HTTP requests still open A.
-    db.set_active_workspace(second)
+    db.verify_catalog_key(second)
     publish = xmp.document._write_tree_atomic
     decisions = []
 
@@ -246,7 +246,7 @@ def test_identity_decision_repairs_sibling_sync_already_publishing(
     assert decisions == [True]
     desired = 'keyword_remove' if operation == 'save' else 'keyword_add'
     repair_workspace = first if detach_before_decision else second
-    db.set_active_workspace(repair_workspace)
+    db.verify_catalog_key(repair_workspace)
     repair = db.conn.execute(
         'SELECT change_token, sync_started FROM pending_changes WHERE photo_id=? AND workspace_id=? AND change_type=? AND value=?',
         (pid, repair_workspace, desired, CANDIDATES[0]),
@@ -258,7 +258,7 @@ def test_identity_decision_repairs_sibling_sync_already_publishing(
     assert 'Unrelated note' in xmp.read_keywords(path)
     sync_from_xmp(db, [pid])
     assert (CANDIDATES[0] in db.photo_species.get_species_for_photos([pid]).get(pid, [])) is (operation == 'resolve')
-    db.set_active_workspace(first)
+    db.verify_catalog_key(first)
 
 
 @pytest.mark.parametrize('detached', [False, True])
@@ -268,7 +268,7 @@ def test_zero_link_save_and_alias_intents_converge_through_resolution_history(ap
     from xmp import read_keywords
     app, db = app_and_db
     client = app.test_client()
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Alias sync')
     db.commit()
     scientific = 'Tyrannus melancholicus'
@@ -305,21 +305,21 @@ def test_zero_link_save_and_alias_intents_converge_through_resolution_history(ap
     assert sync_to_xmp(db)['failed'] == 0
     assert not ({scientific, CANDIDATES[0]} & read_keywords(path))
     workspace_folders.add_workspace_folder(db, second, folder)
-    db.set_active_workspace(second)
+    db.verify_catalog_key(second)
     assert sync_to_xmp(db)['failed'] == 0
     sync_from_xmp(db, [pid])
     assert not db.photo_species.get_species_for_photos([pid])
     assert {'Unrelated note', 'Another note'} <= read_keywords(path)
-    db.set_active_workspace(first)
+    db.verify_catalog_key(first)
     for name in (scientific, CANDIDATES[0]):
         db.pending_changes.queue(pid, 'keyword_remove', name, workspace_id=second)
         db.commit()
     assert resolve(client, current_group(client), photo_ids=[pid]).status_code == 200
     for action, expected in ((None, True), ('undo', False), ('redo', True)):
-        db.set_active_workspace(first)
+        db.verify_catalog_key(first)
         if action:
             assert client.post('/api/' + action).status_code == 200
-        db.set_active_workspace(second)
+        db.verify_catalog_key(second)
         assert sync_to_xmp(db)['failed'] == 0
         assert (CANDIDATES[0] in read_keywords(path)) is expected
         assert scientific not in read_keywords(path)
@@ -602,10 +602,10 @@ def test_taxonomy_candidate_without_keyword_removes_confirmed_scientific_alias(a
         'photos': [{'id': 1, 'confirmed_species': source_name,
                     'confirmed_species_list': [source_name, other_name]}],
         'encounters': [],
-    }, str(tmp_path), db.active_workspace_id)
+    }, str(tmp_path), db.catalog_key)
     assert save(client, [1], candidates=[candidate, CANDIDATES[1]]).status_code == 200
     assert db.photo_species.get_species_for_photos([1]) == {1: [other_name]}
-    assert load_results_raw(str(tmp_path), db.active_workspace_id)['photos'][0]['confirmed_species_list'] == [other_name]
+    assert load_results_raw(str(tmp_path), db.catalog_key)['photos'][0]['confirmed_species_list'] == [other_name]
     assert client.post('/api/undo').status_code == 200
     assert set(db.photo_species.get_species_for_photos([1])[1]) == {source_name, other_name}
     assert db.conn.execute(
@@ -758,16 +758,16 @@ def _workspace_switcher(db):
     def switch(workspace):
         nonlocal sequence
         sequence += 1
-        db.workspaces.update(workspace, last_opened_at=f'2099-01-01T00:00:{sequence:02}')
+        db.catalog_settings.update(workspace, last_opened_at=f'2099-01-01T00:00:{sequence:02}')
         db.commit()
-        db.set_active_workspace(workspace)
+        db.verify_catalog_key(workspace)
     return switch
 
 
 def test_global_identity_resolution_and_history_are_shared_but_visibility_filtered(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Shared review')
     db.commit()
     db.photo_visibility.grant(second, [2])
@@ -818,7 +818,7 @@ def test_global_identity_resolution_and_history_are_shared_but_visibility_filter
 def test_newer_same_species_resolution_blocks_older_undo_across_workspaces(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Shared review')
     db.commit()
     db.photo_visibility.grant(second, [1])
@@ -842,7 +842,7 @@ def test_newer_same_species_resolution_blocks_older_undo_across_workspaces(app_a
 def test_newer_global_resolution_blocks_older_redo_from_another_workspace(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Shared review')
     db.commit()
     db.photo_visibility.grant(second, [1])
@@ -876,7 +876,7 @@ def test_history_rejects_superseded_candidate_associations_without_changing_iden
 def test_redo_rejects_invisible_photo_and_rolls_back_visible_batch_items(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Retains both photos')
     db.commit()
     db.photo_visibility.grant(second, [1, 2])
@@ -902,7 +902,7 @@ def test_redo_rejects_invisible_photo_and_rolls_back_visible_batch_items(app_and
 def test_superseded_identity_retires_audit_and_exposes_next_action_without_replaying_it(app_and_db, direction):
     app, db = app_and_db
     client = app.test_client()
-    first = db.require_workspace_id()
+    first = db.catalog_key
     second = db.create_workspace('Superseding review')
     db.commit()
     db.photo_visibility.grant(second, [1])
@@ -963,7 +963,7 @@ def test_identity_retirement_keeps_writer_lock_against_concurrent_rowid_reuse(ap
     original = EditHistoryRepository.retire_superseded_identity_entry
     attempts = []
     with Database(db._db_path) as other:
-        other.set_active_workspace(db.require_workspace_id())
+        other.verify_catalog_key(db.catalog_key)
         other.conn.execute('PRAGMA busy_timeout=0')
 
         def competing_retirement(repository, entry_id):
@@ -1162,7 +1162,7 @@ def test_groups_are_durable_and_filtered_by_workspace_visibility(app_and_db, tmp
         assert reopened.identity_alternatives.photo_ids() == {1, 2}
         other_ws = reopened.create_workspace('Other')
         reopened.commit()
-        reopened.set_active_workspace(other_ws)
+        reopened.verify_catalog_key(other_ws)
         assert reopened.identity_alternatives.photo_ids() == set()
         reopened.photo_visibility.grant(other_ws, [1])
         assert reopened.identity_alternatives.photo_ids() == {1}
@@ -1202,7 +1202,7 @@ def test_detached_frames_are_hidden_and_cannot_be_resolved(app_and_db):
     client = app.test_client()
     save(client, [1, 2])
     group = current_group(client)
-    workspace_folders.remove_workspace_folder(db, db.require_workspace_id(), db.photos.get(1)['folder_id'])
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, db.photos.get(1)['folder_id'])
     assert db.identity_alternatives.photo_ids() == {2}
     assert current_group(client)['photo_ids'] == [2]
     assert resolve(client, group).status_code == 404
@@ -1275,10 +1275,10 @@ def test_taxonomy_only_common_candidate_removes_alias_from_catalog_cache_and_exp
         'photos': [{'id': pid, 'confirmed_species_list': before, 'confirmed_species': before[0]}],
         'encounters': [{'photo_ids': [pid], 'confirmed_species_list': before, 'confirmed_species': before[0],
                         'species_confirmed': True, 'bursts': [{'photo_ids': [pid]}]}],
-    }, str(tmp_path), db.require_workspace_id())
+    }, str(tmp_path), db.catalog_key)
     assert save(client, [pid]).status_code == 200
     assert db.photo_species.get_species_for_photos([pid]).get(pid, []) == expected
-    cache = load_results_raw(str(tmp_path), db.require_workspace_id())
+    cache = load_results_raw(str(tmp_path), db.catalog_key)
     assert cache['photos'][0]['confirmed_species_list'] == expected
     assert cache['encounters'][0]['confirmed_species_list'] == expected
     assert cache['summary']['confirmed_count'] == int(mixed_species)
@@ -1302,7 +1302,7 @@ def test_taxonomy_only_common_candidate_removes_alias_from_catalog_cache_and_exp
     assert db.conn.execute(
         'SELECT source FROM photo_keywords WHERE photo_id=? AND keyword_id=?', (pid, alias),
     ).fetchone()[0] == 'accept'
-    assert load_results_raw(str(tmp_path), db.require_workspace_id())['photos'][0]['confirmed_species_list'] == before
+    assert load_results_raw(str(tmp_path), db.catalog_key)['photos'][0]['confirmed_species_list'] == before
     assert client.post('/api/redo').status_code == 200
     assert db.photo_species.get_species_for_photos([pid]).get(pid, []) == expected
     assert db.photos.get(pid)['flag'] == 'rejected'
@@ -1337,14 +1337,14 @@ def test_process_cache_and_summary_do_not_claim_unresolved_candidates(app_and_db
                         'confirmed_species_list': [CANDIDATES[0]], 'species_confirmed': True,
                         'bursts': [{'photo_ids': [1], 'species_override': {'species': CANDIDATES[0], 'confirmed': True}}]}],
     }
-    save_results_raw(cache, str(tmp_path), db.active_workspace_id)
+    save_results_raw(cache, str(tmp_path), db.catalog_key)
     assert save(client, [1]).status_code == 200
-    updated = load_results_raw(str(tmp_path), db.active_workspace_id)
+    updated = load_results_raw(str(tmp_path), db.catalog_key)
     assert updated['photos'][0]['confirmed_species_list'] == []
     assert not updated['encounters'][0]['species_confirmed']
     assert not updated['encounters'][0]['confirmed_species_list']
     assert client.post('/api/undo').status_code == 200
-    restored = load_results_raw(str(tmp_path), db.active_workspace_id)
+    restored = load_results_raw(str(tmp_path), db.catalog_key)
     assert restored['photos'][0]['confirmed_species_list'] == [CANDIDATES[0]]
 
 
@@ -1352,7 +1352,7 @@ def test_species_decisions_and_history_refresh_all_shared_workspace_caches(app_a
     from pipeline import load_results_raw, save_results_raw
     app, db = app_and_db
     client = app.test_client()
-    active_ws = db.require_workspace_id()
+    active_ws = db.catalog_key
     folder_shared = db.create_workspace('Shared folder')
     photo_shared = db.create_workspace('Shared photo only')
     db.commit()
@@ -1418,7 +1418,7 @@ def test_shared_cache_failure_still_attempts_other_workspaces_after_commit(app_a
     response = save(client, [1])
     assert response.status_code == 200
     assert response.get_json()['pipeline_cache_stale']
-    assert calls == [db.require_workspace_id(), second, third]
+    assert calls == [db.catalog_key, second, third]
     assert db.identity_alternatives.photo_ids() == {1}
 
 
@@ -1451,7 +1451,7 @@ def test_workspace_switch_before_writer_lock_rejects_shared_photo_edits(app_and_
     from services import prediction_decisions
     app, db = app_and_db
     client = app.test_client()
-    original_ws = db.require_workspace_id()
+    original_ws = db.catalog_key
     kid = db.keywords.add(CANDIDATES[0], is_species=True)
     keyword_tagging.tag_photo(db, 1, kid)
     db.commit()
@@ -1468,13 +1468,13 @@ def test_workspace_switch_before_writer_lock_rejects_shared_photo_edits(app_and_
     original_begin = prediction_decisions.begin_prediction_decision
 
     def switch_before_lock(request_db, *, json_error):
-        assert request_db.require_workspace_id() == original_ws
+        assert request_db.catalog_key == original_ws
         with Database(str(tmp_path / 'test.db')) as other:
             other.workspaces.update(other_ws, last_opened_at='2099-01-01T00:00:00')
             other.commit()
         # The request connection still caches the old id here. The writer
         # must read persisted activation after BEGIN IMMEDIATE, too.
-        assert request_db.require_workspace_id() == original_ws
+        assert request_db.catalog_key == original_ws
         return original_begin(request_db, json_error=json_error)
 
     monkeypatch.setattr(prediction_decisions, 'begin_prediction_decision', switch_before_lock)

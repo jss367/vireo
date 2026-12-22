@@ -181,7 +181,7 @@ def test_workspace_dropdown_does_not_wait_for_active_workspace(live_server, page
     def hold_active_request(route):
         held_active_requests.append(route)
 
-    page.route("**/api/workspaces/active?include_folders=0", hold_active_request)
+    page.route("**/api/catalog?include_folders=0", hold_active_request)
     page.goto(f"{url}/browse")
     expect(page.locator("#wsCurrentName")).to_have_text("Workspace")
     page.click("[data-testid='workspace-dropdown']")
@@ -200,7 +200,7 @@ def test_workspace_dropdown_does_not_wait_for_active_workspace(live_server, page
 def test_classic_tabs_stay_in_place_when_workspace_name_arrives(live_server, page):
     # A moving strip can put the tab's close button under the pointer.
     pending = []
-    page.route("**/api/workspaces/active?include_folders=0", lambda route: pending.append(route))
+    page.route("**/api/catalog?include_folders=0", lambda route: pending.append(route))
     page.goto(live_server["url"] + "/browse")
     browse = page.get_by_test_id("nav-browse")
     expect(browse).to_be_visible()
@@ -217,10 +217,10 @@ def test_workspace_name_and_switch_skip_slow_folder_counts(live_server, page):
     """Slow full-workspace requests cannot leave navigation saying Default."""
     url = live_server["url"]
     db = live_server["db"]
-    field_id = next(ws["id"] for ws in db.workspaces.list_all() if ws["name"] == "Field Work")
+    field_id = next(ws["id"] for ws in db.catalog_settings.list_all() if ws["name"] == "Field Work")
     assert page.request.post(f"{url}/api/workspaces/{field_id}/activate").ok
     held_requests = []
-    page.route("**/api/workspaces/active", lambda route: held_requests.append(route))
+    page.route("**/api/catalog", lambda route: held_requests.append(route))
 
     try:
         page.goto(f"{url}/browse")
@@ -293,7 +293,7 @@ def test_pinning_a_tab_via_api_makes_it_appear_in_strip(live_server, page):
     # Initially no `logs` tab
     assert page.query_selector(".nav-tab[data-nav-id='logs']") is None
     page.evaluate("""async () => {
-        await fetch('/api/workspace/tabs/pin',
+        await fetch('/api/catalog/tabs/pin',
                     {method:'POST', headers:{'Content-Type':'application/json'},
                      body: JSON.stringify({nav_id:'logs'})});
     }""")
@@ -333,7 +333,7 @@ def test_tab_close_button_does_not_change_tab_width_on_hover(live_server, page):
     page.goto(f"{url}/browse")
     # Pin a known tab so it's in the strip
     page.evaluate("""async () => {
-        await fetch('/api/workspace/tabs/pin',
+        await fetch('/api/catalog/tabs/pin',
                     {method:'POST', headers:{'Content-Type':'application/json'},
                      body: JSON.stringify({nav_id:'logs'})});
     }""")
@@ -758,12 +758,12 @@ def test_pages_menu_enter_opens_first_search_result(live_server, page):
 
 
 def test_palette_seeded_from_fallback_when_tabs_api_fails(live_server, page):
-    """If /api/workspace/tabs fails on initial load, the command palette must
+    """If /api/catalog/tabs fails on initial load, the command palette must
     still open with navigable rows seeded from NAV_ALL_PAGES/NAV_DEFAULT_TABS."""
     url = live_server["url"]
     # Block the tabs endpoint before navigation so the palette IIFE's seed-time
     # fetch is rejected.
-    page.route("**/api/workspace/tabs", lambda route: route.abort())
+    page.route("**/api/catalog/tabs", lambda route: route.abort())
     page.goto(f"{url}/browse")
     page.keyboard.press("ControlOrMeta+K")
     page.wait_for_selector("#commandPalette:not([hidden])", timeout=2000)

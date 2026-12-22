@@ -14,7 +14,6 @@ from services import (
     result_files,
     retained_cache,
     workspace_folders,
-    workspace_lifecycle,
 )
 from services.grouping_history import record_grouping_edit
 from wait import wait_for_job_via_client
@@ -112,7 +111,7 @@ def test_photo_delete_updates_every_workspace_and_invalidates_culling(db, tmp_pa
     other = db.create_workspace("Other")
     db.commit()
     workspace_folders.add_workspace_folder(db, other, folder)
-    for ws in (db.active_workspace_id, other):
+    for ws in (db.catalog_key, other):
         _pipeline(tmp_path / f"pipeline_results_ws{ws}.json", [photo, keep])
         (tmp_path / f"culling_results_ws{ws}.json").write_text(json.dumps({
             "species_groups": [{"scene_groups": [{"photos": [{"photo_id": photo}]}]}],
@@ -120,7 +119,7 @@ def test_photo_delete_updates_every_workspace_and_invalidates_culling(db, tmp_pa
     unrelated = tmp_path / "culling_results_ws999.json"
     unrelated.write_text(json.dumps({"photos": [{"photo_id": keep}]}))
     catalog_deletion.delete_photos(db, [photo])
-    for ws in (db.active_workspace_id, other):
+    for ws in (db.catalog_key, other):
         results = json.loads((tmp_path / f"pipeline_results_ws{ws}.json").read_text())
         assert [p["id"] for p in results["photos"]] == [keep]
         assert results["encounters"][0]["bursts"][0]["photo_ids"] == [keep]
@@ -131,7 +130,7 @@ def test_photo_delete_updates_every_workspace_and_invalidates_culling(db, tmp_pa
 def test_rollback_does_not_prune_shared_results(db, tmp_path):
     folder = workspace_folders.add_folder(db, str(tmp_path / "photos"))
     photo = photo_ingest.add_photo(db, folder, "bird.jpg", ".jpg", 12, 1)
-    path = tmp_path / f"pipeline_results_ws{db.active_workspace_id}.json"
+    path = tmp_path / f"pipeline_results_ws{db.catalog_key}.json"
     _pipeline(path, [photo])
     original = path.read_bytes()
     with pytest.raises(RuntimeError, match="caller rolls back"), db.transaction():
@@ -165,28 +164,6 @@ def test_result_pruning_waits_for_workspace_writer_and_keeps_its_new_results(tmp
     assert [photo["id"] for photo in json.loads(path.read_text())["photos"]] == [2, 3]
 
 
-def test_workspace_delete_removes_snapshots_history_and_never_reuses_id(app_and_db, tmp_path):
-    _app, db = app_and_db
-    ws = db.create_workspace("Delete me")
-    db.commit()
-    pipeline = tmp_path / f"pipeline_results_ws{ws}.json"
-    culling = tmp_path / f"culling_results_ws{ws}.json"
-    pipeline.write_text("{}")
-    culling.write_text("{}")
-    db.conn.execute("INSERT INTO job_history (id, workspace_id) VALUES ('old-job', ?)", (ws,))
-    db.conn.commit()
-    workspace_lifecycle.delete_workspace(db, ws)
-    assert not pipeline.exists() and not culling.exists()
-    assert db.job_history.get('old-job') is None
-    replacement = db.create_workspace("Replacement")
-    db.commit()
-    assert replacement > ws
-    # A model download may persist its final state after the owner was deleted.
-    db.conn.execute("INSERT OR REPLACE INTO job_history (id, workspace_id) VALUES ('late-job', ?)", (ws,))
-    db.conn.commit()
-    assert db.job_history.get('late-job') is None
-
-
 @pytest.mark.parametrize("job_type", ["cull", "regroup", "pipeline"])
 def test_workspace_delete_rejects_inactive_workspace_with_result_publisher(app_and_db, tmp_path, job_type):
     from testing.waits import synchronization_timeout
@@ -194,7 +171,7 @@ def test_workspace_delete_rejects_inactive_workspace_with_result_publisher(app_a
     app, db = app_and_db
     workspace = db.create_workspace("Publishing results")
     db.commit()
-    assert workspace != db.active_workspace_id
+    assert workspace != db.catalog_key
     started, resume = threading.Event(), threading.Event()
     path = tmp_path / f"culling_results_ws{workspace}.json"
     def publish(_job):
@@ -207,32 +184,13 @@ def test_workspace_delete_rejects_inactive_workspace_with_result_publisher(app_a
         assert started.wait(synchronization_timeout(5))
         response = client.delete(f'/api/workspaces/{workspace}')
         assert response.status_code == 409
-        assert db.workspaces.get(workspace)
+        assert db.catalog_settings.get(workspace)
     finally:
         resume.set()
     wait_for_job_via_client(client, job_id, wait_for_history=True)
     assert path.exists()
     assert client.delete(f'/api/workspaces/{workspace}').status_code == 200
     assert not path.exists()
-
-
-def test_locked_workspace_snapshot_does_not_belong_to_new_workspace(db, tmp_path, monkeypatch):
-    ws = db.create_workspace("Delete me")
-    db.commit()
-    path = tmp_path / f"pipeline_results_ws{ws}.json"
-    path.write_text("{}")
-    real_unlink = os.unlink
-
-    def unlink(target, *args, **kwargs):
-        if str(target) == str(path):
-            raise PermissionError("locked")
-        return real_unlink(target, *args, **kwargs)
-
-    monkeypatch.setattr(result_files.os, "unlink", unlink)
-    errors = workspace_lifecycle.delete_workspace(db, ws)
-    assert len(errors) == 1 and "locked" in errors[0]
-    assert path.exists()
-    assert db.create_workspace("Replacement") > ws
 
 
 def test_legacy_orphan_result_id_is_reserved(db, tmp_path):
@@ -955,7 +913,7 @@ def test_global_maintenance_job_history_has_bounded_retention(app_and_db):
         "VALUES (?, 'retained-cache-maintenance', 'completed', '2024-01-01', NULL)",
         [(f"old-global-{n}",) for n in range(105)],
     )
-    db.conn.execute("INSERT INTO job_history (id, workspace_id) VALUES ('workspace-owned', ?)", (db.active_workspace_id,))
+    db.conn.execute("INSERT INTO job_history (id, workspace_id) VALUES ('workspace-owned', ?)", (db.catalog_key,))
     db.commit()
     job_id = app._job_runner.start("retained-cache-maintenance", lambda _job: {"ok": True}, workspace_id=None)
     wait_for_job_via_client(app.test_client(), job_id, wait_for_history=True)

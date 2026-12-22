@@ -46,12 +46,12 @@ def _shared_environment(tmp_path):
 def test_pending_import_originals_cannot_be_staged_again(tmp_path, operation, relation):
     db, vireo_dir, source, first, second, folder_id = _shared_environment(tmp_path)
     try:
-        db.set_active_workspace(first)
+        db.verify_catalog_key(first)
         db.pending_archives.register("retained-import", "/nas/archive", str(source), {})
         db.commit()
         # The catalog and files are shared even when the transfer belongs to
         # another workspace. Staging here would break that transfer's paths.
-        db.set_active_workspace(second)
+        db.verify_catalog_key(second)
         selected = source
         if relation == "child":
             selected = source / "day"
@@ -80,7 +80,7 @@ def test_pending_import_originals_cannot_be_staged_again(tmp_path, operation, re
         assert db.folders.get(folder_id)["path"] == str(source)
         assert (source / "bird.jpg").read_bytes() == b"original"
         assert db.pending_archives.get("retained-import") is None
-        db.set_active_workspace(first)
+        db.verify_catalog_key(first)
         assert db.pending_archives.get("retained-import")["staging_destination"] == str(source)
     finally:
         db.close()
@@ -96,11 +96,11 @@ def test_local_destination_cannot_enter_a_pending_import(tmp_path, operation, re
     pending_day.mkdir(parents=True)
     (pending_day / "imported.jpg").write_bytes(b"retained original")
     try:
-        db.set_active_workspace(first)
+        db.verify_catalog_key(first)
         workspace_folders.add_folder(db, str(pending_day))
         db.pending_archives.register("retained-import", "/nas/archive", str(pending_root), {})
         db.commit()
-        db.set_active_workspace(second)
+        db.verify_catalog_key(second)
         local_base = pending_root / "working-copies"
         if relation == "symlink":
             alias = tmp_path / "pending-alias"
@@ -163,10 +163,10 @@ def test_pending_destination_overlap_respects_volume_names(
         "sibling": tmp_path / "PENDING" / "Cafe\u0301-other" / "working-copies",
     }[spelling]
     try:
-        db.set_active_workspace(first)
+        db.verify_catalog_key(first)
         db.pending_archives.register("retained-import", "/nas/archive", str(pending_root), {})
         db.commit()
-        db.set_active_workspace(second)
+        db.verify_catalog_key(second)
 
         def copy_locally():
             if operation is local_copy_preflight:
@@ -221,11 +221,11 @@ def test_pending_destination_uses_mount_point_identity(tmp_path, monkeypatch, op
     monkeypatch.setattr(local_folder, "destination_case_insensitive", lambda *_args, **_kwargs: False)
     monkeypatch.setattr(local_folder, "destination_unicode_normalization_insensitive", lambda *_args, **_kwargs: False)
     try:
-        db.set_active_workspace(first)
+        db.verify_catalog_key(first)
         workspace_folders.add_folder(db, str(day))
         db.pending_archives.register("retained-import", "/nas/archive", str(pending_root), {})
         db.commit()
-        db.set_active_workspace(second)
+        db.verify_catalog_key(second)
         local_base = alias / "staging" / "working-copies"
         with pytest.raises(LocalWorkspaceError, match="destination.*awaiting NAS transfer"):
             if operation is local_copy_preflight:
@@ -244,7 +244,7 @@ def test_pending_destination_uses_mount_point_identity(tmp_path, monkeypatch, op
 def test_completed_import_does_not_block_working_locally(tmp_path):
     db, vireo_dir, source, first, _second, folder_id = _shared_environment(tmp_path)
     try:
-        db.set_active_workspace(first)
+        db.verify_catalog_key(first)
         db.pending_archives.register("completed-import", "/nas/archive", str(source), {})
         db.commit()
         db.pending_archives.set_state("completed-import", "complete")
@@ -671,28 +671,28 @@ def test_folder_scoped_http_cycle_and_shared_status(tmp_path, monkeypatch):
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, first, folder_id)
     workspace_folders.add_workspace_folder(db, second, folder_id)
-    db.set_active_workspace(first)
+    db.verify_catalog_key(first)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
         assert client.post(f"/api/workspaces/{first}/activate", json={}).status_code == 200
-        before = client.get("/api/workspaces/active/local-folders").get_json()
+        before = client.get("/api/catalog/local-folders").get_json()
         assert before["state"] == "remote"
 
         response = client.post(
-            "/api/workspaces/active/local-folders/stage", json={"folder_ids": [folder_id]}
+            "/api/catalog/local-folders/stage", json={"folder_ids": [folder_id]}
         )
         assert response.status_code == 202
         duplicate = client.post(
-            "/api/workspaces/active/local-folders/stage", json={"folder_ids": [folder_id]}
+            "/api/catalog/local-folders/stage", json={"folder_ids": [folder_id]}
         )
         assert duplicate.status_code == 409
         assert wait_for_job_via_client(client, response.get_json()["job_id"])["status"] == "completed"
 
         assert client.post(f"/api/workspaces/{second}/activate", json={}).status_code == 200
-        shared = client.get("/api/workspaces/active/local-folders").get_json()
+        shared = client.get("/api/catalog/local-folders").get_json()
         assert shared["state"] == "active"
         assert shared["folders"][0]["workspace_ids"] == [first, second]
         assert client.delete(f"/api/workspaces/{first}/folders/{folder_id}").status_code == 200
@@ -704,7 +704,7 @@ def test_folder_scoped_http_cycle_and_shared_status(tmp_path, monkeypatch):
         Path(check_db.folders.get(folder_id)["path"], "bird.jpg").write_bytes(b"edited")
         check_db.close()
         response = client.post(
-            "/api/workspaces/active/local-folders/sync",
+            "/api/catalog/local-folders/sync",
             json={"folder_ids": [folder_id], "confirmed_deletion_counts": {str(folder_id): 0}},
         )
         assert response.status_code == 202
@@ -728,7 +728,7 @@ def test_folder_stage_endpoint_accepts_destination_and_uses_folder_name_in_job(t
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="104NCZ_8", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -736,7 +736,7 @@ def test_folder_stage_endpoint_accepts_destination_and_uses_folder_name_in_job(t
     destination = tmp_path / "chosen-local-storage"
     with app.test_client() as client:
         assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
-        before = client.get("/api/workspaces/active/local-folders").get_json()
+        before = client.get("/api/catalog/local-folders").get_json()
         item = before["folders"][0]
         assert item["default_local_base"] == str(
             vireo_dir / "local-folders" / str(folder_id) / "files"
@@ -745,7 +745,7 @@ def test_folder_stage_endpoint_accepts_destination_and_uses_folder_name_in_job(t
         assert Path(item["default_local_path"]).name == "104NCZ_8"
 
         preflight = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "destination_bases": {str(folder_id): str(destination)},
@@ -763,7 +763,7 @@ def test_folder_stage_endpoint_accepts_destination_and_uses_folder_name_in_job(t
         assert capacity["volumes"][0]["reserve_bytes"] >= 1024**3
 
         response = client.post(
-            "/api/workspaces/active/local-folders/stage",
+            "/api/catalog/local-folders/stage",
             json={
                 "folder_ids": [folder_id],
                 "destination_bases": {str(folder_id): str(destination)},
@@ -806,7 +806,7 @@ def test_stage_endpoint_rejects_case_folded_destination_collisions(
     second_id = workspace_folders.add_folder(db, str(second), name="PHOTOS", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, first_id)
     workspace_folders.add_workspace_folder(db, workspace_id, second_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     monkeypatch.setattr(
@@ -822,7 +822,7 @@ def test_stage_endpoint_rejects_case_folded_destination_collisions(
             f"/api/workspaces/{workspace_id}/activate", json={}
         ).status_code == 200
         response = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [first_id, second_id],
                 "destination_bases": {
@@ -852,7 +852,7 @@ def test_preflight_endpoint_returns_destination_probe_error(tmp_path, monkeypatc
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="Photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     def fail_probe(_path, **_kwargs):
@@ -868,7 +868,7 @@ def test_preflight_endpoint_returns_destination_probe_error(tmp_path, monkeypatc
             f"/api/workspaces/{workspace_id}/activate", json={}
         ).status_code == 200
         response = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "destination_bases": {str(folder_id): str(tmp_path / "local")},
@@ -896,7 +896,7 @@ def _cancellable_preflight_app(tmp_path, monkeypatch, fake_preflight):
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="Photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     monkeypatch.setattr(local_folder_web, "local_copy_preflight", fake_preflight)
@@ -931,7 +931,7 @@ def test_preflight_cancel_endpoint_stops_matching_scan(tmp_path, monkeypatch):
     result = {}
     with app.test_client() as client:
         origin_workspace_id = client.get(
-            "/api/workspaces/active/local-folders"
+            "/api/catalog/local-folders"
         ).get_json()["workspace_id"]
         other_workspace_id = client.post(
             "/api/workspaces", json={"name": "Other workspace"}
@@ -940,7 +940,7 @@ def test_preflight_cancel_endpoint_stops_matching_scan(tmp_path, monkeypatch):
     def request_preflight():
         with app.test_client() as client:
             result["response"] = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={"folder_ids": [folder_id], "preflight_id": "dialog-one"},
             )
 
@@ -952,7 +952,7 @@ def test_preflight_cancel_endpoint_stops_matching_scan(tmp_path, monkeypatch):
             f"/api/workspaces/{other_workspace_id}/activate", json={}
         ).status_code == 200
         cancelled = client.post(
-            "/api/workspaces/active/local-folders/preflight/cancel",
+            "/api/catalog/local-folders/preflight/cancel",
             json={
                 "preflight_id": "dialog-one",
                 "workspace_id": origin_workspace_id,
@@ -986,11 +986,11 @@ def test_preflight_cancel_can_arrive_before_scan_starts(tmp_path, monkeypatch):
     )
     with app.test_client() as client:
         cancel = client.post(
-            "/api/workspaces/active/local-folders/preflight/cancel",
+            "/api/catalog/local-folders/preflight/cancel",
             json={"preflight_id": "late-request"},
         )
         preflight = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "late-request",
@@ -999,7 +999,7 @@ def test_preflight_cancel_can_arrive_before_scan_starts(tmp_path, monkeypatch):
             },
         )
         older = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "older-request",
@@ -1033,7 +1033,7 @@ def test_queued_preflight_stays_bound_to_origin_workspace(tmp_path, monkeypatch)
     )
     with app.test_client() as client:
         origin_workspace_id = client.get(
-            "/api/workspaces/active/local-folders"
+            "/api/catalog/local-folders"
         ).get_json()["workspace_id"]
         other_workspace_id = client.post(
             "/api/workspaces",
@@ -1044,14 +1044,14 @@ def test_queued_preflight_stays_bound_to_origin_workspace(tmp_path, monkeypatch)
         ).status_code == 200
 
         cancel = client.post(
-            "/api/workspaces/active/local-folders/preflight/cancel",
+            "/api/catalog/local-folders/preflight/cancel",
             json={
                 "preflight_id": "queued-origin-request",
                 "workspace_id": origin_workspace_id,
             },
         )
         preflight = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "queued-origin-request",
@@ -1100,7 +1100,7 @@ def test_preflight_precancelled_newer_request_stops_intervening_older_scan(
     def request_older():
         with app.test_client() as client:
             older_result["response"] = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={
                     "folder_ids": [folder_id],
                     "preflight_id": "older",
@@ -1114,11 +1114,11 @@ def test_preflight_precancelled_newer_request_stops_intervening_older_scan(
     assert older_started.wait(synchronization_timeout(5)), "older preflight did not start"
     with app.test_client() as client:
         cancel = client.post(
-            "/api/workspaces/active/local-folders/preflight/cancel",
+            "/api/catalog/local-folders/preflight/cancel",
             json={"preflight_id": "newer"},
         )
         newer = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "newer",
@@ -1162,7 +1162,7 @@ def test_preflight_cancel_stops_destination_probing(tmp_path, monkeypatch):
     folder_b = workspace_folders.add_folder(db, str(source_b), name="PhotosB", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_a)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_b)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     first_probe_started = threading.Event()
@@ -1212,7 +1212,7 @@ def test_preflight_cancel_stops_destination_probing(tmp_path, monkeypatch):
     def request_preflight():
         with app.test_client() as client:
             result["response"] = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={
                     "folder_ids": [folder_a, folder_b],
                     "preflight_id": "probe-cancel",
@@ -1228,7 +1228,7 @@ def test_preflight_cancel_stops_destination_probing(tmp_path, monkeypatch):
     assert first_probe_started.wait(synchronization_timeout(5)), "first destination probe did not start"
     with app.test_client() as client:
         cancelled = client.post(
-            "/api/workspaces/active/local-folders/preflight/cancel",
+            "/api/catalog/local-folders/preflight/cancel",
             json={"preflight_id": "probe-cancel"},
         )
     release_probe.set()
@@ -1302,7 +1302,7 @@ def test_preflight_cancel_after_workspace_switch_stops_scan(tmp_path, monkeypatc
     def request_preflight():
         with app.test_client() as client:
             result["response"] = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={"folder_ids": [folder_id], "preflight_id": "scan-in-first"},
             )
 
@@ -1315,7 +1315,7 @@ def test_preflight_cancel_after_workspace_switch_stops_scan(tmp_path, monkeypatc
             f"/api/workspaces/{second_workspace}/activate", json={}
         ).status_code == 200
         cancelled = client.post(
-            "/api/workspaces/active/local-folders/preflight/cancel",
+            "/api/catalog/local-folders/preflight/cancel",
             json={"preflight_id": "scan-in-first"},
         )
     release.set()
@@ -1375,7 +1375,7 @@ def test_older_seq_arrival_cannot_supersede_newer_registered_scan(tmp_path, monk
     def request_newer():
         with app.test_client() as client:
             newer_result["response"] = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={
                     "folder_ids": [folder_id],
                     "preflight_id": "newer",
@@ -1389,7 +1389,7 @@ def test_older_seq_arrival_cannot_supersede_newer_registered_scan(tmp_path, monk
     assert newer_started.wait(synchronization_timeout(5)), "newer preflight did not start"
     with app.test_client() as client:
         older = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "older",
@@ -1444,7 +1444,7 @@ def test_sequence_cache_does_not_evict_active_client(tmp_path, monkeypatch):
     def request_active():
         with app.test_client() as client:
             active_result["response"] = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={
                     "folder_ids": [folder_id],
                     "preflight_id": "active-newer",
@@ -1459,7 +1459,7 @@ def test_sequence_cache_does_not_evict_active_client(tmp_path, monkeypatch):
     with app.test_client() as client:
         for index in range(64):
             response = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={
                     "folder_ids": [folder_id],
                     "preflight_id": f"cache-pressure-{index}",
@@ -1469,7 +1469,7 @@ def test_sequence_cache_does_not_evict_active_client(tmp_path, monkeypatch):
             )
             assert response.status_code == 200
         older = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "active-older",
@@ -1498,7 +1498,7 @@ def test_new_browser_client_can_restart_preflight_sequence(tmp_path, monkeypatch
     )
     with app.test_client() as client:
         old_page = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "old-page",
@@ -1507,7 +1507,7 @@ def test_new_browser_client_can_restart_preflight_sequence(tmp_path, monkeypatch
             },
         )
         refreshed_page = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "refreshed-page",
@@ -1550,7 +1550,7 @@ def test_preflights_from_different_browser_clients_do_not_cancel_each_other(
     def request_first_page():
         with app.test_client() as client:
             first_result["response"] = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={
                     "folder_ids": [folder_id],
                     "preflight_id": "first-page",
@@ -1564,7 +1564,7 @@ def test_preflights_from_different_browser_clients_do_not_cancel_each_other(
     assert first_started.wait(synchronization_timeout(5)), "first page preflight did not start"
     with app.test_client() as client:
         second = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "second-page",
@@ -1593,7 +1593,7 @@ def test_preflight_sequence_cache_is_bounded(tmp_path, monkeypatch):
     with app.test_client() as client:
         for index in range(65):
             response = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={
                     "folder_ids": [folder_id],
                     "preflight_id": f"request-{index}",
@@ -1606,7 +1606,7 @@ def test_preflight_sequence_cache_is_bounded(tmp_path, monkeypatch):
         # The oldest of 65 page entries was evicted from the 64-entry cache,
         # so its restarted sequence is accepted rather than rejected as stale.
         evicted_client = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "evicted-client",
@@ -1649,7 +1649,7 @@ def test_new_preflight_supersedes_old_scan(tmp_path, monkeypatch):
     def request_first():
         with app.test_client() as client:
             first_result["response"] = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={"folder_ids": [folder_id], "preflight_id": "first"},
             )
 
@@ -1658,7 +1658,7 @@ def test_new_preflight_supersedes_old_scan(tmp_path, monkeypatch):
     assert first_started.wait(synchronization_timeout(5)), "first preflight did not start"
     with app.test_client() as client:
         second = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={"folder_ids": [folder_id], "preflight_id": "second"},
         )
     release_first.set()
@@ -1711,7 +1711,7 @@ def test_reloaded_page_supersedes_obsolete_scan_under_same_client_id(
     def request_original():
         with app.test_client() as client:
             original_result["response"] = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={
                     "folder_ids": [folder_id],
                     "preflight_id": "original-page",
@@ -1725,7 +1725,7 @@ def test_reloaded_page_supersedes_obsolete_scan_under_same_client_id(
     assert first_started.wait(synchronization_timeout(5)), "original preflight did not start"
     with app.test_client() as client:
         reloaded = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={
                 "folder_ids": [folder_id],
                 "preflight_id": "reloaded-page",
@@ -1788,7 +1788,7 @@ def test_delete_ancestor_of_local_folder_refuses_with_409(tmp_path, monkeypatch)
     child_id = workspace_folders.add_folder(db, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, parent_id)
     workspace_folders.add_workspace_folder(db, workspace_id, child_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -1796,7 +1796,7 @@ def test_delete_ancestor_of_local_folder_refuses_with_409(tmp_path, monkeypatch)
     with app.test_client() as client:
         assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
         response = client.post(
-            "/api/workspaces/active/local-folders/stage", json={"folder_ids": [child_id]}
+            "/api/catalog/local-folders/stage", json={"folder_ids": [child_id]}
         )
         assert response.status_code == 202
         assert wait_for_job_via_client(client, response.get_json()["job_id"])["status"] == "completed"
@@ -1832,7 +1832,7 @@ def _stage_child_under_parent(tmp_path):
     )
     workspace_folders.add_workspace_folder(db, workspace_id, parent_id)
     workspace_folders.add_workspace_folder(db, workspace_id, child_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -1842,7 +1842,7 @@ def _stage_child_under_parent(tmp_path):
         client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
     )
     response = client.post(
-        "/api/workspaces/active/local-folders/stage", json={"folder_ids": [child_id]},
+        "/api/catalog/local-folders/stage", json={"folder_ids": [child_id]},
     )
     assert response.status_code == 202
     assert wait_for_job_via_client(client, response.get_json()["job_id"])["status"] == "completed"
@@ -1910,7 +1910,7 @@ def test_local_roots_under_folder_enumerates_every_descendant_session(tmp_path):
 
 def test_workspace_status_surfaces_descendant_local_session(tmp_path):
     """A workspace linking an ancestor sees the descendant session as its own
-    status item. Without this, /api/workspaces/active/local-folders reports
+    status item. Without this, /api/catalog/local-folders reports
     the workspace as fully remote and would offer Work Locally instead of
     sync/discard controls while another workspace's session is active."""
     db = Database(str(tmp_path / "vireo.db"))
@@ -2016,10 +2016,10 @@ def test_staging_in_another_workspace_preserves_removed_folders(tmp_path, remove
         workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
         workspace_folders.add_workspace_folder(db, child_ws, child_id)
         workspace_folders.add_workspace_folder(db, observer_ws, parent_id)
-        db.set_active_workspace(parent_ws)
+        db.verify_catalog_key(parent_ws)
         catalog_deletion.delete_folder(db, child_id if remove_root else descendant_id)
         expected = {parent_id} if remove_root else {parent_id, child_id}
-        db.set_active_workspace(child_ws)
+        db.verify_catalog_key(child_ws)
         late = descendant / "late"
         late.mkdir()
         (late / "new.jpg").write_bytes(b"new original")
@@ -2077,7 +2077,7 @@ def test_workspace_status_exposes_visible_ancestor_for_missing_local_root(tmp_pa
         )
         db.conn.commit()
 
-        db.set_active_workspace(ws)
+        db.verify_catalog_key(ws)
         visible_ids = {row["id"] for row in db.folders.tree()}
         assert child_id not in visible_ids, "test premise: missing row is dropped"
         assert parent_id in visible_ids, "test premise: ancestor still visible"
@@ -2251,7 +2251,7 @@ def test_ancestor_workspace_can_sync_descendant_local_session(tmp_path, monkeypa
     child_id = workspace_folders.add_folder(db, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
     workspace_folders.add_workspace_folder(db, child_ws, child_id)
-    db.set_active_workspace(child_ws)
+    db.verify_catalog_key(child_ws)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -2259,14 +2259,14 @@ def test_ancestor_workspace_can_sync_descendant_local_session(tmp_path, monkeypa
     with app.test_client() as client:
         assert client.post(f"/api/workspaces/{child_ws}/activate", json={}).status_code == 200
         stage = client.post(
-            "/api/workspaces/active/local-folders/stage",
+            "/api/catalog/local-folders/stage",
             json={"folder_ids": [child_id]},
         )
         assert stage.status_code == 202
         assert wait_for_job_via_client(client, stage.get_json()["job_id"])["status"] == "completed"
 
         assert client.post(f"/api/workspaces/{parent_ws}/activate", json={}).status_code == 200
-        status = client.get("/api/workspaces/active/local-folders").get_json()
+        status = client.get("/api/catalog/local-folders").get_json()
         assert status["state"] == "mixed"
         descendant_items = [item for item in status["folders"] if item["state"] != "remote"]
         assert descendant_items and descendant_items[0]["root_folder_id"] == child_id
@@ -2278,7 +2278,7 @@ def test_ancestor_workspace_can_sync_descendant_local_session(tmp_path, monkeypa
         Path(local_path, "bird.jpg").write_bytes(b"edited from parent workspace")
 
         response = client.post(
-            "/api/workspaces/active/local-folders/sync",
+            "/api/catalog/local-folders/sync",
             json={"folder_ids": [child_id], "confirmed_deletion_counts": {str(child_id): 0}},
         )
         assert response.status_code == 202
@@ -2392,13 +2392,13 @@ def test_unlink_ancestor_of_shared_local_session_cleans_phantom_rows(tmp_path):
 
     check_db = Database(db_path)
     try:
-        check_db.set_active_workspace(parent_ws)
+        check_db.verify_catalog_key(parent_ws)
         assert check_db.photo_visibility.visible_photo_ids([photo]) == []
         assert not check_db.conn.execute(
             "SELECT 1 FROM workspace_photos WHERE workspace_id=? AND photo_id=?",
             (parent_ws, photo),
         ).fetchone()
-        check_db.set_active_workspace(child_ws)
+        check_db.verify_catalog_key(child_ws)
         assert check_db.photo_visibility.visible_photo_ids([photo]) == [photo]
         row = check_db.conn.execute(
             "SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?",
@@ -2475,7 +2475,7 @@ def test_move_folder_job_rejects_ancestor_of_local_folder(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize("folder_linked", [True, False])
 def test_move_folders_ancestor_sweeps_descendant_local_rows(tmp_path, folder_linked):
-    """POST /api/workspaces/<id>/move-folders on an ancestor with a shared
+    """POST /api/catalog/move-folders on an ancestor with a shared
     descendant local root must sweep the rebased descendant's workspace_folders
     rows from source to target. db.move_folders_to_workspace uses a folders.path
     subtree walk that misses the rebased descendant, so without the sweep the
@@ -2527,15 +2527,15 @@ def test_move_folders_ancestor_sweeps_descendant_local_rows(tmp_path, folder_lin
 
     check_db = Database(db_path)
     try:
-        check_db.set_active_workspace(parent_ws)
+        check_db.verify_catalog_key(parent_ws)
         assert check_db.photo_visibility.visible_photo_ids([photo]) == []
         assert not check_db.conn.execute(
             "SELECT 1 FROM workspace_photos WHERE workspace_id=? AND photo_id=?",
             (parent_ws, photo),
         ).fetchone()
-        check_db.set_active_workspace(child_ws)
+        check_db.verify_catalog_key(child_ws)
         assert check_db.photo_visibility.visible_photo_ids([photo]) == [photo]
-        check_db.set_active_workspace(target_ws)
+        check_db.verify_catalog_key(target_ws)
         assert check_db.photo_visibility.visible_photo_ids([photo]) == [photo]
         source_row = check_db.conn.execute(
             "SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?",
@@ -2705,7 +2705,7 @@ def test_bulk_stage_skips_ancestor_of_descendant_local_session(tmp_path):
 
         # Explicit stage of the ancestor root alone: must 409 synchronously.
         blocked = client.post(
-            "/api/workspaces/active/local-folders/stage",
+            "/api/catalog/local-folders/stage",
             json={"folder_ids": [parent_id]},
         )
         assert blocked.status_code == 409, blocked.get_json()
@@ -2714,7 +2714,7 @@ def test_bulk_stage_skips_ancestor_of_descendant_local_session(tmp_path):
         # Implicit bulk stage (no folder_ids): must skip the ancestor and
         # stage only the sibling remote root, not enqueue a job that fails.
         response = client.post(
-            "/api/workspaces/active/local-folders/stage", json={},
+            "/api/catalog/local-folders/stage", json={},
         )
         assert response.status_code == 202, response.get_json()
         body = response.get_json()
@@ -2762,7 +2762,7 @@ def test_folder_stage_endpoint_refuses_while_scan_is_paused(tmp_path, monkeypatc
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -2789,7 +2789,7 @@ def test_folder_stage_endpoint_refuses_while_scan_is_paused(tmp_path, monkeypatc
             assert runner.get(job_id)["status"] == "paused"
 
             blocked = client.post(
-                "/api/workspaces/active/local-folders/stage",
+                "/api/catalog/local-folders/stage",
                 json={"folder_ids": [folder_id]},
             )
             assert blocked.status_code == 409
@@ -2828,7 +2828,7 @@ def test_local_folder_status_exposes_blocking_job_and_preflight_stops_early(
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -2856,7 +2856,7 @@ def test_local_folder_status_exposes_blocking_job_and_preflight_stops_early(
         try:
             assert started.wait(timeout=synchronization_timeout(5))
             status = client.get(
-                "/api/workspaces/active/local-folders"
+                "/api/catalog/local-folders"
             ).get_json()
             assert status["blocking_job"] == {
                 "id": job_id,
@@ -2865,7 +2865,7 @@ def test_local_folder_status_exposes_blocking_job_and_preflight_stops_early(
             }
 
             preflight = client.post(
-                "/api/workspaces/active/local-folders/preflight",
+                "/api/catalog/local-folders/preflight",
                 json={"folder_ids": [folder_id]},
             )
             assert preflight.status_code == 409
@@ -2901,7 +2901,7 @@ def test_local_folder_blocker_endpoint_avoids_source_walk(tmp_path, monkeypatch)
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -2921,7 +2921,7 @@ def test_local_folder_blocker_endpoint_avoids_source_walk(tmp_path, monkeypatch)
         # No blocker → empty payload, without walking storage.
         with monkeypatch.context() as patch:
             patch.setattr(local_folder_web, "affected_workspace_ids", unexpected_status)
-            response = client.get("/api/workspaces/active/local-folders/blocker")
+            response = client.get("/api/catalog/local-folders/blocker")
         assert response.status_code == 200
         assert response.get_json() == {
             "blocking_job": None,
@@ -2948,7 +2948,7 @@ def test_local_folder_blocker_endpoint_avoids_source_walk(tmp_path, monkeypatch)
         )
         try:
             assert started.wait(timeout=synchronization_timeout(5))
-            response = client.get("/api/workspaces/active/local-folders/blocker")
+            response = client.get("/api/catalog/local-folders/blocker")
             assert response.status_code == 200
             assert response.get_json() == {
                 "blocking_job": {
@@ -2975,7 +2975,7 @@ def test_local_folder_blocker_endpoint_avoids_source_walk(tmp_path, monkeypatch)
         assert client.post(
             f"/api/workspaces/{workspace_id}/activate", json={}
         ).status_code == 200
-        response = client.get("/api/workspaces/active/local-folders/blocker")
+        response = client.get("/api/catalog/local-folders/blocker")
         assert response.status_code == 200
         assert response.get_json() == {
             "blocking_job": None,
@@ -3039,7 +3039,7 @@ def test_local_folder_blockers_are_scoped_to_affected_roots(tmp_path, monkeypatc
         try:
             assert started.wait(timeout=synchronization_timeout(5))
             blocker = client.get(
-                "/api/workspaces/active/local-folders/blocker"
+                "/api/catalog/local-folders/blocker"
             ).get_json()
             assert blocker["blocking_job"]["id"] == job_id
             assert blocker["folder_blocking_jobs"] == {
@@ -3047,7 +3047,7 @@ def test_local_folder_blockers_are_scoped_to_affected_roots(tmp_path, monkeypatc
             }
 
             stage = client.post(
-                "/api/workspaces/active/local-folders/stage",
+                "/api/catalog/local-folders/stage",
                 json={"folder_ids": [unrelated_id]},
             )
             assert stage.status_code == 202, stage.get_json()
@@ -3113,7 +3113,7 @@ def test_local_folder_blockers_include_descendant_sessions(tmp_path, monkeypatch
         try:
             assert started.wait(timeout=synchronization_timeout(5))
             blocker = client.get(
-                "/api/workspaces/active/local-folders/blocker"
+                "/api/catalog/local-folders/blocker"
             ).get_json()
             assert blocker["blocking_job"]["id"] == job_id
             assert blocker["folder_blocking_jobs"] == {
@@ -3152,7 +3152,7 @@ def test_folder_sync_proceeds_while_observational_job_runs(tmp_path, monkeypatch
         db, str(source), name="photos", link_to_workspace=False,
     )
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     stage_folder(db, folder_id, str(vireo_dir))
     local_path = Path(db.folders.get(folder_id)["path"])
     (local_path / "bird.jpg").write_bytes(b"edited")
@@ -3182,7 +3182,7 @@ def test_folder_sync_proceeds_while_observational_job_runs(tmp_path, monkeypatch
             assert started.wait(timeout=synchronization_timeout(5))
             assert app._job_runner.get(probe_id)["status"] == "running"
             response = client.post(
-                "/api/workspaces/active/local-folders/sync",
+                "/api/catalog/local-folders/sync",
                 json={"folder_ids": [folder_id]},
             )
             assert response.status_code == 202, response.get_json()
@@ -3235,13 +3235,13 @@ def test_local_folder_blocker_fingerprint_tracks_residency_transitions(tmp_path,
         ).status_code == 200
 
         remote = client.get(
-            "/api/workspaces/active/local-folders/blocker"
+            "/api/catalog/local-folders/blocker"
         ).get_json()
         assert remote["blocking_job"] is None
         assert remote["residency_fingerprint"] == ""
 
         stage = client.post(
-            "/api/workspaces/active/local-folders/stage",
+            "/api/catalog/local-folders/stage",
             json={"folder_ids": [folder_id]},
         )
         assert stage.status_code == 202, stage.get_json()
@@ -3250,7 +3250,7 @@ def test_local_folder_blocker_fingerprint_tracks_residency_transitions(tmp_path,
         )["status"] == "completed"
 
         active = client.get(
-            "/api/workspaces/active/local-folders/blocker"
+            "/api/catalog/local-folders/blocker"
         ).get_json()
         assert active["blocking_job"] is None
         # A new local_folders row makes the fingerprint non-empty, so a
@@ -3261,7 +3261,7 @@ def test_local_folder_blocker_fingerprint_tracks_residency_transitions(tmp_path,
         assert active["residency_fingerprint"] != ""
 
         discard = client.post(
-            "/api/workspaces/active/local-folders/discard",
+            "/api/catalog/local-folders/discard",
             json={"folder_ids": [folder_id], "confirm": True},
         )
         assert discard.status_code == 202, discard.get_json()
@@ -3270,7 +3270,7 @@ def test_local_folder_blocker_fingerprint_tracks_residency_transitions(tmp_path,
         )["status"] == "completed"
 
         cleared = client.get(
-            "/api/workspaces/active/local-folders/blocker"
+            "/api/catalog/local-folders/blocker"
         ).get_json()
         assert cleared["blocking_job"] is None
         # Discard removed the row; fingerprint returns to empty, which
@@ -3326,13 +3326,13 @@ def test_catalog_independent_job_does_not_block_work_locally(tmp_path, monkeypat
         try:
             assert started.wait(timeout=synchronization_timeout(5))
             blocker = client.get(
-                "/api/workspaces/active/local-folders/blocker"
+                "/api/catalog/local-folders/blocker"
             ).get_json()
             assert blocker["blocking_job"] is None
             assert blocker["folder_blocking_jobs"] == {}
 
             stage = client.post(
-                "/api/workspaces/active/local-folders/stage",
+                "/api/catalog/local-folders/stage",
                 json={"folder_ids": [folder_id]},
             )
             assert stage.status_code == 202, stage.get_json()
@@ -3428,7 +3428,7 @@ def test_sync_job_shows_the_source_check_as_its_own_step(tmp_path, monkeypatch):
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="09", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -3436,7 +3436,7 @@ def test_sync_job_shows_the_source_check_as_its_own_step(tmp_path, monkeypatch):
     with app.test_client() as client:
         assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
         staged = client.post(
-            "/api/workspaces/active/local-folders/stage", json={"folder_ids": [folder_id]}
+            "/api/catalog/local-folders/stage", json={"folder_ids": [folder_id]}
         )
         assert staged.status_code == 202, staged.get_json()
         assert wait_for_job_via_client(
@@ -3450,7 +3450,7 @@ def test_sync_job_shows_the_source_check_as_its_own_step(tmp_path, monkeypatch):
         (local_root / "culled.jpg").unlink()
 
         response = client.post(
-            "/api/workspaces/active/local-folders/sync",
+            "/api/catalog/local-folders/sync",
             json={"folder_ids": [folder_id], "confirmed_deletion_counts": {str(folder_id): 1}},
         )
         assert response.status_code == 202, response.get_json()
@@ -3490,7 +3490,7 @@ def test_sync_conflict_marks_the_check_step_not_the_publish_step(tmp_path, monke
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="09", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -3498,7 +3498,7 @@ def test_sync_conflict_marks_the_check_step_not_the_publish_step(tmp_path, monke
     with app.test_client() as client:
         assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
         staged = client.post(
-            "/api/workspaces/active/local-folders/stage", json={"folder_ids": [folder_id]}
+            "/api/catalog/local-folders/stage", json={"folder_ids": [folder_id]}
         )
         assert staged.status_code == 202, staged.get_json()
         assert wait_for_job_via_client(
@@ -3512,7 +3512,7 @@ def test_sync_conflict_marks_the_check_step_not_the_publish_step(tmp_path, monke
         (source / "bird.jpg").write_bytes(b"changed on the source since staging")
 
         response = client.post(
-            "/api/workspaces/active/local-folders/sync",
+            "/api/catalog/local-folders/sync",
             json={"folder_ids": [folder_id], "confirmed_deletion_counts": {str(folder_id): 0}},
         )
         assert response.status_code == 202, response.get_json()
@@ -3590,9 +3590,9 @@ def test_discard_invalidates_new_images_for_ancestor_workspace_without_link(tmp_
         child_id = workspace_folders.add_folder(db, str(child), parent_id=parent_id, link_to_workspace=False)
         workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
         workspace_folders.add_workspace_folder(db, child_ws, child_id)
-        db.set_active_workspace(parent_ws)
+        db.verify_catalog_key(parent_ws)
         catalog_deletion.delete_folder(db, child_id)
-        db.set_active_workspace(child_ws)
+        db.verify_catalog_key(child_ws)
         vireo_dir = str(tmp_path / "vireo")
         cache = db._new_images_cache
 
@@ -3625,7 +3625,7 @@ def _destination_blocker_app(tmp_path, monkeypatch, scan_root_for):
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -3658,7 +3658,7 @@ def test_destination_only_blocker_allows_choosing_a_safe_base(
             f"/api/workspaces/{workspace_id}/activate", json={}
         ).status_code == 200
         blocker = client.get(
-            "/api/workspaces/active/local-folders/blocker"
+            "/api/catalog/local-folders/blocker"
         ).get_json()
         assert blocker["folder_blocking_jobs"] == {}
         assert blocker["blocking_job"] is None
@@ -3666,7 +3666,7 @@ def test_destination_only_blocker_allows_choosing_a_safe_base(
         monkeypatch.setattr(local_folder_web, "local_copy_preflight", lambda *a, **k: {
             "can_copy": True, "folders": [], "volumes": [],
         })
-        safe = client.post("/api/workspaces/active/local-folders/preflight", json={
+        safe = client.post("/api/catalog/local-folders/preflight", json={
             "folder_ids": [folder_id],
             "destination_bases": {str(folder_id): str(tmp_path / "safe")},
         })
@@ -3679,7 +3679,7 @@ def test_destination_only_blocker_allows_choosing_a_safe_base(
              "destination_bases": {str(folder_id): default_base}},
         ):
             stage = client.post(
-                "/api/workspaces/active/local-folders/stage", json=body,
+                "/api/catalog/local-folders/stage", json=body,
             )
             assert stage.status_code == 409, stage.get_json()
             assert "scan" in stage.get_json()["error"]
@@ -3717,20 +3717,20 @@ def test_preflight_refuses_scan_overlapping_chosen_local_destination(
         # The scan overlaps only the chosen destination, not the default the
         # blocker status checks, so the folder is not reported blocked...
         blocker = client.get(
-            "/api/workspaces/active/local-folders/blocker"
+            "/api/catalog/local-folders/blocker"
         ).get_json()
         assert blocker["folder_blocking_jobs"] == {}
 
         # ...but the preflight for that destination answers like admission.
         refused = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={"folder_ids": [folder_id],
                   "destination_bases": {str(folder_id): str(chosen)}},
         )
         assert refused.status_code == 409
         assert "scan" in refused.get_json()["error"]
         stage = client.post(
-            "/api/workspaces/active/local-folders/stage",
+            "/api/catalog/local-folders/stage",
             json={"folder_ids": [folder_id],
                   "destination_bases": {str(folder_id): str(chosen)}},
         )
@@ -3738,7 +3738,7 @@ def test_preflight_refuses_scan_overlapping_chosen_local_destination(
         assert preflights == []
 
         allowed = client.post(
-            "/api/workspaces/active/local-folders/preflight",
+            "/api/catalog/local-folders/preflight",
             json={"folder_ids": [folder_id],
                   "destination_bases": {str(folder_id): str(clear)}},
         )
@@ -3750,9 +3750,9 @@ def test_cache_invalidation_does_not_probe_offline_originals(tmp_path, monkeypat
     from services import local_folder
 
     with Database(str(tmp_path / "vireo.db")) as db:
-        ws = db.ensure_default_workspace()
+        ws = db.catalog_key
         db.commit()
-        db.set_active_workspace(ws)
+        db.verify_catalog_key(ws)
         workspace_folders.add_folder(db, "/Volumes/offline/photos")
         db._new_images_cache.set(db._db_path, ws, {"new_count": 0})
         def forbidden_probe(path):
@@ -3863,7 +3863,7 @@ def _folder_sync_app(tmp_path, monkeypatch, trash):
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="09", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs), trash=trash)
@@ -3871,7 +3871,7 @@ def _folder_sync_app(tmp_path, monkeypatch, trash):
     client = app.test_client()
     assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
     staged = client.post(
-        "/api/workspaces/active/local-folders/stage", json={"folder_ids": [folder_id]}
+        "/api/catalog/local-folders/stage", json={"folder_ids": [folder_id]}
     )
     assert staged.status_code == 202, staged.get_json()
     assert wait_for_job_via_client(client, staged.get_json()["job_id"])["status"] == "completed"
@@ -3886,7 +3886,7 @@ def _folder_sync_app(tmp_path, monkeypatch, trash):
 def test_folder_sync_job_reports_kept_files_and_stays_resumable(tmp_path, monkeypatch):
     trash = _refusing_trash("culled.jpg", reason="Network volume Trash operation failed")
     client, source, folder_id = _folder_sync_app(tmp_path, monkeypatch, trash)
-    sync_url = "/api/workspaces/active/local-folders/sync"
+    sync_url = "/api/catalog/local-folders/sync"
     confirmed = {"folder_ids": [folder_id], "confirmed_deletion_counts": {str(folder_id): 1}}
 
     response = client.post(sync_url, json=confirmed)
@@ -3912,7 +3912,7 @@ def test_folder_sync_job_reports_kept_files_and_stays_resumable(tmp_path, monkey
     # Nothing was deleted or published, and the folder still offers the sync.
     assert (source / "culled.jpg").read_bytes() == b"culled"
     assert (source / "bird.jpg").read_bytes() == b"original"
-    status = client.get("/api/workspaces/active/local-folders").get_json()["folders"][0]
+    status = client.get("/api/catalog/local-folders").get_json()["folders"][0]
     assert (status["state"], status["recovery_kind"]) == ("recovery", "sync")
     assert status["changes"]["deleted"] == 1
 
@@ -3920,7 +3920,7 @@ def test_folder_sync_job_reports_kept_files_and_stays_resumable(tmp_path, monkey
 def test_folder_sync_deletes_kept_files_permanently_only_when_confirmed(tmp_path, monkeypatch):
     trash = _refusing_trash("culled.jpg")
     client, source, folder_id = _folder_sync_app(tmp_path, monkeypatch, trash)
-    sync_url = "/api/workspaces/active/local-folders/sync"
+    sync_url = "/api/catalog/local-folders/sync"
     confirmed = {"folder_ids": [folder_id], "confirmed_deletion_counts": {str(folder_id): 1}}
     counted = {**confirmed, "permanent_deletion_counts": {str(folder_id): 1}}
 

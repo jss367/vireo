@@ -8,7 +8,7 @@ from services import photo_ingest, workspace_folders
 
 
 def _seed_missing_originals_cache(app, db):
-    key = (db._db_path, db._active_workspace_id, None)
+    key = (db._db_path, db.catalog_key, None)
     with app._missing_originals_lock:
         app._missing_originals_cache[key] = {
             "photos": [{"id": 7777, "filename": "stale.jpg"}],

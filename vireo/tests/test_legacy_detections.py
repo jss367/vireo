@@ -40,16 +40,16 @@ def test_legacy_folders_count_photos_once_without_visibility_filters(app_and_db)
 
 def test_legacy_folders_follow_active_workspace(app_and_db):
     app, db = app_and_db
-    original_ws = db.active_workspace_id
+    original_ws = db.catalog_key
     first = db.conn.execute("SELECT id, folder_id FROM photos ORDER BY id LIMIT 1").fetchone()
     _predict(db, first["id"])
     other_ws = db.create_workspace("Separate library")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     folder = workspace_folders.add_folder(db, "/other/legacy")
     photo = photo_ingest.add_photo(db, folder, "other.jpg", ".jpg", 10, 1.0)
     _predict(db, photo)
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
 
     client = app.test_client()
     assert client.post(f"/api/workspaces/{other_ws}/activate").status_code == 200
@@ -66,11 +66,11 @@ def test_fresh_library_has_no_legacy_folders(app_and_db):
 
 
 def test_legacy_scan_keeps_moved_photo_only_grants_without_exposing_siblings(db):
-    owner = db.active_workspace_id
+    owner = db.catalog_key
     sharing = db.create_workspace("Sharing")
     empty = db.create_workspace("Empty")
     db.commit()
-    db.set_active_workspace(owner)
+    db.verify_catalog_key(owner)
     archive = workspace_folders.add_folder(db, "/archive")
     sibling = photo_ingest.add_photo(db, archive, "sibling.jpg", ".jpg", 10, 1.0)
     stage = workspace_folders.add_folder(db, "/stage")
@@ -90,7 +90,7 @@ def test_legacy_scan_keeps_moved_photo_only_grants_without_exposing_siblings(db)
         (sharing, archive),
     ).fetchone() is None
 
-    db.set_active_workspace(sharing)
+    db.verify_catalog_key(sharing)
     assert db.predictions.legacy_detection_folders() == [{
         "id": archive, "path": "/archive", "photo_count": 1,
     }]
@@ -99,7 +99,7 @@ def test_legacy_scan_keeps_moved_photo_only_grants_without_exposing_siblings(db)
     assert db.predictions.legacy_detection_folders() == [{
         "id": archive, "path": "/archive", "photo_count": 2,
     }]
-    db.set_active_workspace(empty)
+    db.verify_catalog_key(empty)
     assert db.predictions.legacy_detection_folders() == []
 
 
@@ -203,7 +203,7 @@ def test_legacy_sentinel_discovery_is_independent_of_workspace_reviews(db, statu
     db.predictions.add(anchor, "Robin", 0.01, "old-model")
     db.commit()
     prediction = db.predictions.id_for_key(anchor, "old-model", "legacy", "Robin")
-    db.predictions.set_review_status(prediction, db.active_workspace_id, status)
+    db.predictions.set_review_status(prediction, db.catalog_key, status)
     other = db.create_workspace("Other reviews")
     db.commit()
     db.predictions.set_review_status(prediction, other, "rejected" if status != "rejected" else "accepted")

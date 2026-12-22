@@ -17,20 +17,20 @@ def test_region_removal_undo_restores_reviewed_predictions(original_photo, remov
         "box": {"x": .7, "y": .1, "w": .2, "h": .3}, "frame_token": token,
     }).json["primary_detection_id"]
     region = second if remove_primary else first
-    original_ws = db.require_workspace_id()
-    other_ws = db.workspaces.create("Synthetic other workspace")
-    db.set_active_workspace(other_ws)
+    original_ws = db.catalog_key
+    other_ws = db.catalog_settings.create("Synthetic other workspace")
+    db.verify_catalog_key(other_ws)
     workspace_folders.add_folder(db, str(path.parent), name="Shared synthetic frame")
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
     for species, status in (("Fictional bird A", "accepted"), ("Fictional bird B", "rejected")):
         db.predictions.add(region, species, .9, "synthetic-classifier", status=status)
     predictions = [row[0] for row in db.conn.execute("SELECT id FROM predictions WHERE detection_id=? ORDER BY id", (region,))]
     for pred, status in zip(predictions, ("rejected", "accepted"), strict=True):
         db.predictions.set_review_status(pred, other_ws, status, individual="fictional individual", group_id="synthetic group")
     db.predictions.set_evidence_review(region, "subject_valid")
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     db.predictions.set_evidence_review(region, "invalid_subject")
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
     db.edit_history.ensure_prediction_instances(predictions)
     db.conn.execute("UPDATE prediction_review SET vote_count=3,total_votes=4,reviewed_at='2020-01-02 03:04:05'")
     db.commit()
@@ -61,7 +61,7 @@ def test_redo_refuses_to_delete_newer_species_decisions(original_photo):
     db.commit()
     assert client.put(f"/api/photos/{pid}/subjects/reviewer-box", json={**_edit(client, pid, region), "operation": "remove"}).status_code == 200
     assert client.post("/api/undo").status_code == 200
-    db.predictions.set_review_status(pred, db.require_workspace_id(), "rejected")
+    db.predictions.set_review_status(pred, db.catalog_key, "rejected")
     db.commit()
     before = dict(db.conn.execute("SELECT * FROM prediction_review WHERE prediction_id=?", (pred,)).fetchone())
     assert client.post("/api/redo").status_code == 409
@@ -84,7 +84,7 @@ def test_undo_refuses_reused_prediction_identity_without_partial_restoration(ori
     db.commit()
     assert client.put(f"/api/photos/{pid}/subjects/reviewer-box", json={**_edit(client, pid, region), "operation": "remove"}).status_code == 200
     db.conn.execute("INSERT INTO predictions(id,detection_id,classifier_model,species,confidence) VALUES (?,?,'synthetic','Fictional new bird',.8)", (pred, other))
-    db.predictions.set_review_status(pred, db.require_workspace_id(), "rejected")
+    db.predictions.set_review_status(pred, db.catalog_key, "rejected")
     db.commit()
     assert db.conn.execute("SELECT detection_id FROM predictions WHERE id=?", (pred,)).fetchone()[0] == other
     assert client.post("/api/undo").status_code == 409

@@ -121,12 +121,12 @@ def test_folders_reveal_allows_cross_workspace_paths_known_to_library(app_and_db
     to keep arbitrary filesystem-path probes off this endpoint. This
     endpoint validates library membership rather than workspace membership."""
     app, db = app_and_db
-    default_ws = db._active_workspace_id
+    default_ws = db.catalog_key
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
     workspace_folders.add_folder(db, "/tmp/cross-ws-bucket")
-    db.set_active_workspace(default_ws)
+    db.verify_catalog_key(default_ws)
 
     with app.test_client() as c, \
          patch("web.folders.sys.platform", "darwin"), \

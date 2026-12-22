@@ -31,7 +31,7 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
         db = get_db()
         groups = identities.groups_for_review(db)
         return jsonify(groups=groups, photo_count=sum(len(group['photo_ids']) for group in groups),
-                       workspace_id=db.require_workspace_id())
+                       workspace_id=db.catalog_key)
 
     def _write(resolve: bool) -> ErrorResponse | JsonDict:
         db = get_db()
@@ -41,10 +41,10 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
         observed_workspace = body.get('observed_workspace_id')
         if type(observed_workspace) is not int:
             return json_error('observed_workspace_id is required from the reviewed workspace')
-        if observed_workspace != db.require_workspace_id() or (
-            observed_workspace != db.workspaces.most_recently_opened_id()
+        if observed_workspace != db.catalog_key or (
+            observed_workspace != db.catalog_key
         ):
-            return json_error('The active workspace changed; reload this page before editing identification', 409)
+            return json_error('The library changed; reload this page before editing identification', 409)
         ids = body.get('photo_ids')
         if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_SELECTION_PHOTOS:
             return json_error(f'photo_ids must contain 1 to {MAX_SELECTION_PHOTOS} ids')
@@ -53,7 +53,7 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
         ids = list(dict.fromkeys(ids))
         # Recheck visibility and observed group inside the shared writer lock.
         if set(db.photo_visibility.visible_photo_ids(ids)) != set(ids):
-            return json_error('One or more photos are not in the active workspace', 404)
+            return json_error('One or more photos are not in the library', 404)
         states = db.identity_alternatives.for_photos(ids)
         observed = body.get('group_id')
         if resolve and not observed:
@@ -83,7 +83,7 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
             failed = identities.refresh_species_caches(db, os.path.dirname(db_path), ids)
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
             log.exception('Failed to refresh Process Review after an identification edit')
-            failed = [db.require_workspace_id()]
+            failed = [db.catalog_key]
         if failed:
             response.update(pipeline_cache_stale=True, warning='Species edit saved, but Review could not refresh. Recompute Process results before reviewing species.')
 
@@ -120,7 +120,7 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
                     rows = subject_identifications.subjects(db, photo_id)
                 except subject_identifications.PhotoUnavailable as exc:
                     return json_error(str(exc), 404)
-                return jsonify(workspace_id=db.require_workspace_id(), photo_id=photo_id, subjects=rows)
+                return jsonify(workspace_id=db.catalog_key, photo_id=photo_id, subjects=rows)
 
         body = request.get_json(silent=True)
         if not isinstance(body, dict):

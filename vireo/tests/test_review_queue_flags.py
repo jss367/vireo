@@ -67,7 +67,7 @@ def test_flag_compare_occurs_after_writer_lock(client_with_photo, monkeypatch):
 def test_stale_workspace_does_not_write_even_when_photo_is_shared(client_with_photo):
     app, db, photo_id = client_with_photo
     client = app.test_client()
-    observed_workspace = db.active_workspace_id
+    observed_workspace = db.catalog_key
     other_workspace = db.create_workspace("Other review")
     db.commit()
     workspace_folders.add_workspace_folder(db, other_workspace, db.photos.get(photo_id)['folder_id'])
@@ -84,7 +84,7 @@ def test_workspace_activation_after_request_db_opens_cannot_write(client_with_ph
     from db import Database
 
     app, db, photo_id = client_with_photo
-    observed_workspace = db.active_workspace_id
+    observed_workspace = db.catalog_key
     other_workspace = db.create_workspace('Concurrent review')
     db.commit()
     workspace_folders.add_workspace_folder(db, other_workspace, db.photos.get(photo_id)['folder_id'])
@@ -93,7 +93,7 @@ def test_workspace_activation_after_request_db_opens_cannot_write(client_with_ph
 
     def activate_then_write(service, *args, **kwargs):
         # The request already holds a Database with the old cached workspace.
-        assert service.db.active_workspace_id == observed_workspace
+        assert service.db.catalog_key == observed_workspace
         with Database(db._db_path) as concurrent:
             concurrent.workspaces.update(other_workspace, last_opened_at='2999-01-01T00:00:00')
             concurrent.commit()
@@ -109,14 +109,14 @@ def test_workspace_activation_after_request_db_opens_cannot_write(client_with_ph
     assert db.photos.get(photo_id)['flag'] == 'none'
     assert not db.edit_history.list_recent()
     assert db.photo_review.current_flag_note(photo_id) is None
-    workspace_read = next(i for i, sql in enumerate(statements) if 'SELECT id FROM workspaces ORDER BY' in sql)
+    workspace_read = next(i for i, sql in enumerate(statements) if 'SELECT id FROM catalog_settings ORDER BY' in sql)
     assert statements.index('BEGIN IMMEDIATE') < workspace_read
 
 
 def test_matching_workspace_and_flag_guard_allows_write(client_with_photo):
     app, db, photo_id = client_with_photo
     response = app.test_client().post(f'/api/photos/{photo_id}/flag', json={
-        'flag': 'flagged', 'observed_flag': 'none', 'observed_workspace_id': db.active_workspace_id,
+        'flag': 'flagged', 'observed_flag': 'none', 'observed_workspace_id': db.catalog_key,
     })
     assert response.status_code == 200
     assert db.photos.get(photo_id)['flag'] == 'flagged'

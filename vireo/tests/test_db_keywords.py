@@ -79,7 +79,7 @@ def case(tmp_path, monkeypatch):
 
 @pytest.fixture
 def lib(db, case):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     fid = workspace_folders.add_folder(db, "/kw", name="kw")
     photos = [photo_ingest.add_photo(db, fid, f"p{i}.jpg", ".jpg", 10 + i, float(i)) for i in range(4)]
     _taxon(db, 1, "Aves", "class")
@@ -118,7 +118,7 @@ def _race_add(db, monkeypatch, insert):
     from repositories.keywords import KeywordRepository
 
     other = Database(db._db_path)
-    other.set_active_workspace(db._active_workspace_id)
+    other.verify_catalog_key(db.catalog_key)
     real = KeywordRepository._find_add_candidate
     state = {"fired": False, "winner": None}
 
@@ -947,7 +947,7 @@ def test_keyword_tree_and_counts(db, lib):
     assert db.keywords.count_in_workspace() == 2
     rows = {r["name"]: r for r in db.keyword_tree.list_all()}
     assert set(rows) == {"Birds", "Heron"}
-    db.set_active_workspace(None)
+    db.verify_catalog_key(None)
     for method in (db.keyword_tree.get_tree, db.keywords.count, db.keywords.count_in_workspace,
                    db.keyword_tree.list_all, db.photo_species.get_accepted_species):
         with pytest.raises(RuntimeError):

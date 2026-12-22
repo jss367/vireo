@@ -710,9 +710,9 @@ def _make_app_with_real_photo(tmp_path, monkeypatch, filename="bird.jpg"):
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename=filename,
@@ -1569,9 +1569,9 @@ def test_serve_thumbnail_does_not_unlink_cross_workspace_cache(
     # Switch to a workspace that doesn't have the photo's folder linked.
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.workspaces.update(other_ws, last_opened_at="2030-01-01T00:00:00Z")
+    db.catalog_settings.update(other_ws, last_opened_at="2030-01-01T00:00:00Z")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
 
     client = app.test_client()
     resp = client.get(f"/thumbnails/{pid}.jpg")
@@ -1580,16 +1580,16 @@ def test_serve_thumbnail_does_not_unlink_cross_workspace_cache(
     assert os.path.exists(thumb_file), (
         "cross-workspace request unlinked another workspace's cached "
         "thumbnail; the staleness guard must not mutate cache files "
-        "for photos the active workspace cannot see"
+        "for photos the library cannot see"
     )
 
 
 def _switch_to_workspace_without_photo(db):
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.workspaces.update(other_ws, last_opened_at="2030-01-01T00:00:00Z")
+    db.catalog_settings.update(other_ws, last_opened_at="2030-01-01T00:00:00Z")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
 
 
 def test_duplicate_thumbnail_serves_group_member_outside_active_workspace(
@@ -1703,7 +1703,7 @@ def test_serve_thumbnail_does_not_pin_stale_when_unlink_fails(
 
 def test_serve_thumbnail_404s_for_photo_outside_active_workspace(tmp_path, monkeypatch):
     """The route must 404 when the photo exists in the DB but its folder
-    isn't linked to the active workspace. Without workspace scoping,
+    isn't linked to the library. Without workspace scoping,
     ``get_canonical_image_path`` would receive an empty folders dict
     (``folders.tree`` is workspace-scoped) and fall back to a CWD-
     relative path — which could read or persist a thumbnail derived from
@@ -1720,9 +1720,9 @@ def test_serve_thumbnail_404s_for_photo_outside_active_workspace(tmp_path, monke
     # the switch.
     other_ws = db.create_workspace("Other")
     db.commit()
-    db.workspaces.update(other_ws, last_opened_at="2030-01-01T00:00:00Z")
+    db.catalog_settings.update(other_ws, last_opened_at="2030-01-01T00:00:00Z")
     db.commit()
-    db.set_active_workspace(other_ws)
+    db.verify_catalog_key(other_ws)
 
     client = app.test_client()
     resp = client.get(f"/thumbnails/{pid}.jpg")

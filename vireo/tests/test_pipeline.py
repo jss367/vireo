@@ -417,8 +417,8 @@ def test_load_photo_features_subject_absent_ignores_non_mdv6_detections(tmp_path
 
     # Lower the workspace's detector_confidence to 0.0 so a confidence=0
     # synthetic full-image row WOULD pass the threshold if not filtered.
-    ws_id = db._active_workspace_id
-    db.workspaces.update(ws_id, config_overrides={"detector_confidence": 0.0})
+    ws_id = db.catalog_key
+    db.catalog_settings.update(ws_id, config_overrides={"detector_confidence": 0.0})
     db.commit()
 
     pid = photo_ingest.add_photo(db, fid, "x.jpg", ".jpg", 100, 1.0)
@@ -1577,7 +1577,7 @@ def test_compute_review_readiness_eye_target_honors_workspace_pipeline_override(
         config_overrides={"pipeline": {"eye_classifier_conf_gate": 0.2}},
     )
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     # Species confidence 0.3 sits between the global gate (0.5) and the
     # workspace override (0.2): excluded if the workspace override is
@@ -2042,9 +2042,9 @@ def test_load_photo_features_filters_to_latest_fingerprint(tmp_path):
     from pipeline import load_photo_features
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     pid = photo_ingest.add_photo(
@@ -2120,7 +2120,7 @@ def test_load_photo_features_scoped_read_allows_later_concurrent_writes(tmp_path
     fid = workspace_folders.add_folder(reader, str(tmp_path), name="photos")
     photo_id = photo_ingest.add_photo(reader, fid, "a.jpg", ".jpg", 1000, 1.0)
     writer = Database(db_path)
-    writer.set_active_workspace(reader._active_workspace_id)
+    writer.verify_catalog_key(reader._active_workspace_id)
     reader.conn.execute("PRAGMA busy_timeout=50")
     writer.conn.execute("PRAGMA busy_timeout=50")
 
@@ -2501,7 +2501,7 @@ def _setup_eligible_mammal_photo(tmp_path, taxonomy_class="Mammalia"):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id  # auto-created Default workspace
+    ws_id = db.catalog_key  # auto-created Default workspace
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
 
@@ -2651,7 +2651,7 @@ def test_eye_keypoint_stage_scopes_to_collection(tmp_path, monkeypatch):
 
     # Add a second eligible photo not in the collection.
     fid = workspace_folders.add_folder(db, str(tmp_path / "other"), name="other")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     other_pid = photo_ingest.add_photo(
         db, fid, "mammal2.jpg", ".jpg", 1000, 2.0,
         timestamp="2026-04-16T11:00:00", width=800, height=600,
@@ -2775,7 +2775,7 @@ def test_eye_keypoint_stage_resource_cancel_does_not_count_photo_as_processed(
     # miss the "next iteration's ``abort_check()`` observes the cancel"
     # timing bug this test guards.
     fid = workspace_folders.add_folder(db, str(tmp_path / "other"), name="other")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     other_pid = photo_ingest.add_photo(
         db, fid, "mammal2.jpg", ".jpg", 1000, 2.0,
         timestamp="2026-04-16T11:00:00", width=800, height=600,
@@ -2873,7 +2873,7 @@ def test_eye_keypoint_stage_honors_exclude_photo_ids(tmp_path, monkeypatch):
     db, pid = _setup_eligible_mammal_photo(tmp_path)
 
     fid = workspace_folders.add_folder(db, str(tmp_path / "other"), name="other")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     other_pid = photo_ingest.add_photo(
         db, fid, "mammal2.jpg", ".jpg", 1000, 2.0,
         timestamp="2026-04-16T11:00:00", width=800, height=600,
@@ -2954,7 +2954,7 @@ def _setup_eligible_mammal_with_files(tmp_path, *, classifier_conf=0.92,
     from PIL import Image
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
 
@@ -3598,7 +3598,7 @@ def test_load_photo_features_honors_workspace_detector_threshold(tmp_path):
     from pipeline import load_photo_features
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
 
@@ -3632,7 +3632,7 @@ def test_load_photo_features_honors_workspace_detector_threshold(tmp_path):
     # (helper sorts by confidence DESC), but if we drop the high-conf box
     # the low-conf one now surfaces — proving the read-time filter actually
     # changed behavior without any detection-row writes.
-    db.workspaces.update(ws_id,
+    db.catalog_settings.update(ws_id,
                         config_overrides={"detector_confidence": 0.01})
     db.commit()
 
@@ -3655,7 +3655,7 @@ def test_load_photo_features_honors_workspace_detector_threshold(tmp_path):
 
     # Raise the threshold back above 0.05 — the low-conf box disappears
     # again, purely through read-time filtering.
-    db.workspaces.update(ws_id,
+    db.catalog_settings.update(ws_id,
                         config_overrides={"detector_confidence": 0.5})
     db.commit()
     photos = load_photo_features(db)

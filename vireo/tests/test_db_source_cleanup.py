@@ -21,14 +21,14 @@ def test_folder_has_photos_sees_photos_in_any_workspace(db):
     photo_ingest.add_photo(db, full, "a.jpg", ".jpg", 10, 1.0)
     other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
 
     assert db.source_cleanup.folder_has_photos(full) is True
     assert db.source_cleanup.folder_has_photos(empty) is False
 
 
 def test_local_copy_paths_unions_workspace_and_folder_copies(db):
-    ws = db.active_workspace_id
+    ws = db.catalog_key
     a = workspace_folders.add_folder(db, "/library/a")
     b = workspace_folders.add_folder(db, "/library/b")
     db.conn.execute(
@@ -49,7 +49,7 @@ def test_local_copy_paths_unions_workspace_and_folder_copies(db):
 
 
 def test_other_workspace_roots_excludes_the_given_workspace(db):
-    mine = db.active_workspace_id
+    mine = db.catalog_key
     other = db.create_workspace("Other")
     db.commit()
     root = workspace_folders.add_folder(db, "/library/root")

@@ -142,7 +142,7 @@ def test_native_sync_honors_checked_changes_and_empty_set(live_server, page, tmp
     _command(page, "tools_sync_metadata")
     assert [json.loads(body) for body in requests] == [{"change_ids": ids}]
     page.evaluate("() => { window.handleNativeMenuCommand('tools_sync_metadata'); }")
-    expect(page.locator(DIALOG)).to_contain_text("all pending metadata in this workspace")
+    expect(page.locator(DIALOG)).to_contain_text("all pending metadata in this library")
     page.locator(CANCEL).click()
     assert len(requests) == 1
 
