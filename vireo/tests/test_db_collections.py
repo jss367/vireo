@@ -889,7 +889,13 @@ def test_collection_queries_sql_shape(db, folder):
         db.conn.set_trace_callback(None)
     ws = db._active_workspace_id
     assert [" ".join(s.split()) for s in statements] == [
-        f"SELECT rules FROM collections WHERE id = {cid} AND workspace_id = {ws}",
+        f"SELECT rules FROM collections WHERE id = {cid} AND workspace_id = {ws} AND NOT EXISTS ( "
+        "SELECT 1 FROM library_review_members m JOIN photos p ON p.id=m.photo_id "
+        "WHERE m.collection_id=collections.id "
+        "AND NOT EXISTS (SELECT 1 FROM workspace_photos wp WHERE wp.workspace_id=collections.workspace_id "
+        "AND wp.photo_id=m.photo_id) "
+        "AND NOT EXISTS (SELECT 1 FROM workspace_folders wf WHERE wf.workspace_id=collections.workspace_id "
+        "AND wf.folder_id=p.folder_id) )",
         "SELECT COUNT(DISTINCT p.id) FROM photos p JOIN folders f ON f.id = p.folder_id "
         "AND f.status IN ('ok', 'partial') JOIN photo_workspace_visibility wf ON "
         f"wf.photo_id = p.id AND wf.workspace_id = {ws}",

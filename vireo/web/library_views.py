@@ -47,6 +47,9 @@ def create_library_blueprint(
     @bp.get("/api/library/views")
     def library_catalog() -> ResponseReturnValue:
         db = get_db()
+        if request.args.get("reviews") == "1":
+            owner = db.require_workspace_id()
+            return jsonify(catalog=db.library.catalog(), active=owner, reviews=db.library.reviews(owner))
         return jsonify(
             catalog=db.library.catalog(),
             active=db.require_workspace_id(),

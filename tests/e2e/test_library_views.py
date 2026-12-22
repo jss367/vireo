@@ -278,6 +278,13 @@ def test_open_fixed_selection_in_native_tool(live_server, page, tool, label, pic
     page.locator("#dialogBody").get_by_text("Open collection in " + label).click()
     expect(page.locator(picker + " option:checked")).to_have_text("Frames to check")
     assert "?collection_id=" in page.url
+    link = page.url
+    page.goto(live_server["url"] + "/library")
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#reopenReview").click()
+    page.locator("#dialogBody").get_by_role("button", name=label, exact=True).click()
+    expect(page).to_have_url(link)
+    expect(page.locator(picker + " option:checked")).to_have_text("Frames to check")
 
 
 def test_library_home_imports_old_sets_and_restores_classic_tools(live_server, page):
@@ -527,3 +534,81 @@ def test_library_folders_preview_before_enabling_checks(live_server, page, tmp_p
     panel.get_by_role("button", name="Review folder").click()
     expect(panel.locator(".lv-source")).to_contain_text("Paused")
     assert live_server["db"].library.sources()[0]["mode"] == "paused"
+
+
+def test_library_undo(live_server, page):
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(cards).to_have_count(1)
+    page.locator("#actionMenu").click()
+    modal = page.locator("#dialogBody")
+    modal.get_by_text("Set rating").click()
+    modal.get_by_label("rating").select_option("1")
+    modal.get_by_text("Apply rating").click()
+    expect(page.locator("#coverage")).to_contain_text("0 photos")
+    assert live_server["db"].photos.get(1)["rating"] == 1
+    page.keyboard.press("Escape")
+    expect(page.locator("#historyUndoBtn")).to_be_enabled()
+    with page.expect_response("**/api/undo") as undone:
+        page.locator("#historyUndoBtn").click()
+    assert undone.value.ok
+    assert live_server["db"].photos.get(1)["rating"] == 4
+    expect(cards).to_have_count(1)
+    page.locator("#historyRedoBtn").click()
+    expect(cards).to_have_count(0)
+    expect(page.locator("#coverage")).to_contain_text("0 photos")
+
+
+def test_library_last_page(live_server, page):
+    from services import photo_ingest
+
+    db = live_server["db"]
+    with db.transaction():
+        for i in range(76):
+            photo_ingest.add_photo(
+                db,
+                folder_id=1,
+                filename=f"item{i}.jpg",
+                extension=".jpg",
+                file_size=1,
+                file_mtime=1,
+                timestamp="2024-01-01T00:00:00",
+            )
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    page.locator("#viewFilter").select_option(label="Exclude rejected")
+    page.get_by_text("Next page", exact=True).click()
+    expect(cards).to_have_count(1)
+    cards.first.locator("input").check()
+    page.locator("#actionMenu").click()
+    modal = page.locator("#dialogBody")
+    modal.get_by_text("Set flag").click()
+    modal.get_by_label("flag", exact=True).select_option("rejected")
+    modal.get_by_text("Apply flag").click()
+    expect(page.locator("#coverage")).to_contain_text("80 photos")
+    page.keyboard.press("Escape")
+    expect(cards).to_have_count(80)
+    expect(page.locator("#viewPager")).to_be_empty()
+    assert page.evaluate("history.state.page") == 1
+
+
+def test_reopen_library_folder_import_in_both_queues(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        cid = db.collections.add_import("Evening walk", [1])
+        db.library.save_review(cid, "import-review", [1])
+    page.set_default_timeout(6000)
+    for task in ("quality", "species"):
+        page.goto(live_server["url"] + "/library")
+        page.locator("#libraryMaintenance summary").click()
+        page.locator("#reopenReview").click()
+        modal = page.locator("#dialogBody")
+        expect(modal).to_contain_text("Evening walk")
+        modal.get_by_role("button", name="Review " + task).click()
+        expect(page.locator("#queue-title")).to_contain_text(task.capitalize() + " review")
+        expect(page.locator("#queue-results .group")).to_have_count(1)

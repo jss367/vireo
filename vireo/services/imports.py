@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import threading
 from dataclasses import dataclass
 from datetime import datetime
@@ -2195,7 +2196,7 @@ class ImportService:
             details={"code": "exiftool_required", "exiftool": status},
         )
 
-    def _create_import_collection(self, thread_db: Database, photo_ids: list[int]) -> tuple[int, str]:
+    def _create_import_collection(self, thread_db: Database, photo_ids: list[int], *, library: bool = False) -> tuple[int, str]:
         """Create the static collection that records one completed import.
 
         Collection creation belongs to the import itself, not to optional
@@ -2207,10 +2208,14 @@ class ImportService:
         with thread_db.transaction():
             collection_id = thread_db.collections.add_import(collection_name, photo_ids)
             thread_db.library.retain_photos(photo_ids)
+            if library:
+                thread_db.library.save_review(collection_id, secrets.token_urlsafe(24), set(photo_ids))
+                thread_db.library.allow_edit_sync(thread_db.require_workspace_id(), photo_ids)
         return collection_id, collection_name
 
     def _record_import_collection(
         self, result: JsonDict, workspace_id: int, chain_photo_ids: Iterable[int] | None = None,
+        *, library: bool = False,
     ) -> tuple[Database | None, int | None]:
         """Attach a collection to a complete, successful import result.
 
@@ -2245,7 +2250,7 @@ class ImportService:
             thread_db = Database(self.db_path)
             thread_db.set_active_workspace(workspace_id)
             collection_id, collection_name = self._create_import_collection(
-                thread_db, collection_ids,
+                thread_db, collection_ids, library=library,
             )
             result["collection_id"] = collection_id
             result["collection_name"] = collection_name

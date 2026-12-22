@@ -47,11 +47,15 @@ class RetryContext(Protocol):
     def check_cancelled(self, job: JobDict) -> None: ...
 
 
-def selected_ids(db: Database, values: object) -> list[int]:
+def requested_ids(values: object) -> list[int]:
     if (not isinstance(values, list) or not values
             or any(type(pid) is not int or not 0 < pid <= 2**63 - 1 for pid in values)):
         raise ValueError("Choose one or more positive integer photo IDs")
-    ids = list(dict.fromkeys(values))
+    return list(dict.fromkeys(values))
+
+
+def selected_ids(db: Database, values: object) -> list[int]:
+    ids = requested_ids(values)
     if db.active_workspace_id is None:
         raise ValueError("Choose an active workspace before retrying analysis")
     visible = db.pipeline_features.present_workspace_photo_ids(db.require_workspace_id(), ids)
@@ -426,6 +430,9 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
     def check_cancelled() -> None:
         ctx.check_cancelled(job)
     try:
+        review = (job.get("config") or {}).get("library_review_id")
+        if review is not None and not db.library.bind_import_review(db.require_workspace_id(), review):
+            raise ValueError("Import review unavailable. Refresh the queue.")
         selected_ids(db, photo_ids)
         for index, pid in enumerate(photo_ids):
             ctx.checkpoint(job)

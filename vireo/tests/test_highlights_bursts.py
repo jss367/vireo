@@ -226,3 +226,26 @@ def test_rejecting_the_photo_that_stands_for_a_burst_puts_the_next_one_there(app
     ]
     assert cards[0]["burst_more"] == 1
     assert bucket["burst_mate_count"] == 1
+
+
+def test_highlights_honors_rejection(app_and_db):
+    app, db = app_and_db
+    c = app.test_client()
+    _, ids = _pond(db)
+    reject = ids["burst_best"]
+    db.conn.execute("UPDATE photos SET flag='rejected', rating=5 WHERE id=?", (reject,))
+    db.commit()
+    _, classic = _cards(c)
+    assert classic[0]["id"] == ids["burst_second"]
+    data = c.post(
+        "/api/library/resolve", json={"tool": "highlights", "view": {"version": 1, "source": {"kind": "library"}}}
+    ).json
+    winner = next(g["id"] for g in data["groups"] if g["label"] == "Mandarin Duck")
+    assert winner != reject
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET flag='rejected'")
+    for extra in ({}, {"rules": [{"field": "photo_ids", "value": list(ids.values())}]}):
+        view = {"version": 1, "source": {"kind": "library"}, **extra}
+        groups = c.post("/api/library/resolve", json={"tool": "highlights", "view": view}).json
+        assert groups["groups"] == [] and groups["card_total"] == 0
+        assert c.post("/api/library/resolve", json={"view": view}).json["total"] > 0

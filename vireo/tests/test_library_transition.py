@@ -1,5 +1,6 @@
 """The library upgrade changes navigation without changing photo ownership."""
 
+import json
 import sqlite3
 
 import pytest
@@ -320,3 +321,44 @@ def test_complete_imported_branches_follow_new_subfolders_but_keep_holes(tmp_pat
             db.library.retain_photos([third])
         assert _selection(db, {"saved_id": entries[trip]["view_id"]}) == {first, second, third}
         assert _selection(db, {"saved_id": entries[partial]["view_id"]}) == {first}
+
+
+def test_version_79_reconstructs_only_verified_library_imports_and_export_children(tmp_path):
+    path = str(tmp_path / "catalog.db")
+    parent = str(tmp_path / "drive")
+    protected = str(tmp_path / "exports")
+    child = str(tmp_path / "drive" / "site-export-today")
+    with Database(path) as db, db.transaction():
+        owner = db.ensure_default_workspace()
+        db.set_active_workspace(owner)
+        pid = _folder(db, "new", [], "2026-12-21")
+        sibling = _folder(db, "other", [], "2026-12-21")
+        db.library.retain_photos([pid, sibling])
+        recorded = db.collections.add_import("Original", [pid])
+        changed = db.collections.add_import("Changed", [sibling])
+        db.library.register_output(parent)
+        db.library.register_output(protected)
+
+        def job(key, kind, config, result):
+            db.conn.execute(
+                "INSERT INTO job_history(id,type,status,config,result,workspace_id) VALUES(?,?,'completed',?,?,?)",
+                (key, kind, json.dumps(config), json.dumps(result), owner),
+            )
+
+        for cid in (recorded, changed):
+            job(str(cid), "import-in-place", {"library_source_id": 1}, {"collection_id": cid, "photo_ids": [pid]})
+        job("site", "export-site", {"destination": parent}, {"destination": child})
+        job("plain", "export", {"destination": protected}, {})
+        job("second", "export-site", {"destination": protected}, {"destination": protected + "/site-export-old"})
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE import_review_members DROP COLUMN library")
+        conn.execute("PRAGMA user_version=79")
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        db.set_active_workspace(owner)
+        assert db.import_reviews.library_import(recorded) == {pid}
+        assert not db.import_reviews.library_import(changed)
+        assert db.photo_visibility.visible_photo_ids([pid, sibling]) == []
+        assert {protected, child} <= set(db.library.outputs())
+        assert parent not in db.library.outputs()
+        assert "library" in {r[1] for r in db.conn.execute("PRAGMA table_info(import_review_members)")}

@@ -174,7 +174,10 @@ def focus_candidate_ids(focus_photo_id: int | None, focus_photo_ids: Iterable[in
 
 
 def reject_visual_collection(db: Database, collection_id: object, *, json_error: JsonError) -> ErrorResponse | None:
-    """Return a 400 response if the collection is visual, else None.
+    """Reject a visual collection or a fixed review outside its window.
+
+    A partial review must be reopened with the original membership before a
+    rules-only consumer can display or operate on it.
 
     The consumers that call ``db.collections.get_photos`` /
     ``collection_photo_ids`` (pipeline stages, sharpness/cull/classify/
@@ -197,6 +200,8 @@ def reject_visual_collection(db: Database, collection_id: object, *, json_error:
     if coerced is False:
         return json_error("collection_id must be an integer", 400)
     row = collection_row(db, coerced)
+    if row is not None and db.collections.needs_review_window(coerced):
+        return json_error("Open this selection from Library tools → Reopen review to see all its photos.", 409)
     if row is not None and row["visual_json"] is not None:
         return json_error(VISUAL_COLLECTION_MSG, 400)
     return None

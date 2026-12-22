@@ -159,6 +159,8 @@ def queue(
     tasks, revision = import_reviews.replay(db, run)
     if task not in tasks:
         raise ValueError("Choose a task in this review")
+    # Queue evidence and proposal readers share this request's connection.
+    library = db.library.bind_import_review(db.require_workspace_id(), run["id"])
     catalog = import_reviews.catalog(db, run["id"])
     ids = list(catalog)
     saved = review_groups.saved_groups(db, ids, exact=True)
@@ -177,6 +179,8 @@ def queue(
         "counts": _counts(groups), "grouping_error": saved.get("reason"), "grouping_jobs": regrouping,
         "recovery": recovery(db, json.loads(run["scope"])["collection_ids"], jobs, set(ids)),
     }
+    if library:
+        data["library_review_id"] = run["id"]
     if group_key is None:
         return {**data, **_page(groups, version, show, limit, cursor)}
     selected = next((g for g in groups if g["key"] == group_key), None)

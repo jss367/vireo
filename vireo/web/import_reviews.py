@@ -29,6 +29,28 @@ def _history(db: Database) -> JsonDict:
     }
 
 
+def _scope_media(data: JsonDict) -> None:
+    """Evidence URLs are fetched separately from the queue's database connection."""
+    review = data.get("library_review_id")
+    if not review:
+        return
+
+    def scoped(url: str) -> str:
+        return url + ("&" if "?" in url else "?") + f"import_review={review}"
+
+    for group in data.get("groups", []):
+        group["thumbnail_url"] = scoped(f"/thumbnails/{group['photo_ids'][0]}.jpg")
+    for frame in data.get("evidence", {}).get("frames", []):
+        for key, url in frame.items():
+            if key.endswith("_url") and isinstance(url, str) and url.startswith("/"):
+                frame[key] = scoped(url)
+        for region in frame["regions"]:
+            region["crop_url"] = scoped(region["crop_url"])
+    for candidate in data.get("proposals", {}).get("quality", {}).get("alternatives", []):
+        if eye := candidate.get("eye"):
+            eye["focus_url"] = scoped(eye["focus_url"])
+
+
 def _queue(db: Database, get_runner: GetRunner) -> JsonDict:
     from models import DEFAULT_MODELS_DIR
     from services.system_health import disk_health
@@ -53,11 +75,12 @@ def _queue(db: Database, get_runner: GetRunner) -> JsonDict:
         )
         if "proposals" in data:
             import_proposals.guard_blind(db, run, args["task"], data["group"]["photo_ids"])
+    _scope_media(data)
     data["recovery"]["storage"] = disk_health(db._db_path, current_app.config["THUMB_CACHE_DIR"], DEFAULT_MODELS_DIR)
     return data
 
 
-def validate_retry(db: Database, get_runner: GetRunner, body: JsonDict, ids: list[int]) -> None:
+def validate_retry(db: Database, get_runner: GetRunner, body: JsonDict, ids: list[int]) -> int | None:
     """Only submit a bounded, explicitly selected subset of a current evidence packet."""
     from services.analysis_retry import MAX_READINESS_IDS
 
@@ -76,6 +99,7 @@ def validate_retry(db: Database, get_runner: GetRunner, body: JsonDict, ids: lis
     if (evidence["version"] != guard["evidence_version"] or not set(ids) <= set(evidence["retryable_ids"])
             or data["grouping_jobs"] or any(j["type"] == "analysis-retry" for j in data["recovery"]["active_jobs"])):
         raise import_reviews.Conflict("Analysis changed or is already running. Refresh the comparison.")
+    return data.get("library_review_id")
 
 
 def _proposals(db: Database, get_runner: GetRunner, body: JsonDict) -> JsonDict:

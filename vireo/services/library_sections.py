@@ -52,6 +52,8 @@ def extra_rules(db: Database, view: LibraryView, skip: str) -> list[JsonDict]:
                 raise ValueError("Invalid lens")
             if make:
                 rules.append({"field": "camera_make", "op": "is", "value": make})
+            elif axis == "cameras":
+                rules.append({"field": "camera_make", "op": "missing"})
             if model:
                 rules.append({"field": "lens" if axis == "lenses" else "camera_model", "op": "is", "value": model})
     return rules

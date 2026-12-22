@@ -43,8 +43,8 @@ def from_workspace(db: Database, body: JsonDict) -> JsonDict:
     if raw.get("source") != {"kind": "workspace", "id": ws}:
         raise ValueError("Wrong workspace")
     row = db.collections.get(positive(body.get("collection_id")))
-    if not row:
-        raise ValueError("This collection is unavailable")
+    if not row or db.collections.needs_review_window(body["collection_id"]):
+        raise ValueError("This collection is unavailable here. Check Library tools → Reopen review.")
     base = json.loads(row["rules"])
     if raw.get("rules"):
         existing = raw["rules"]

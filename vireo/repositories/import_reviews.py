@@ -11,6 +11,14 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
 
+def _visible() -> str:
+    """Only members admitted by a recorded library import get library visibility."""
+    return f"""({photo_visible_in_workspace_sql("m.photo_id")} OR (m.library=1 AND
+        (m.photo_id IN (SELECT photo_id FROM library_photos) OR EXISTS (
+            SELECT 1 FROM photos lp JOIN library_folders lf ON lf.folder_id=lp.folder_id
+            WHERE lp.id=m.photo_id))))"""
+
+
 class ImportReviewRepository:
     def __init__(self, conn: sqlite3.Connection, workspace_id: int) -> None:
         self.conn = conn
@@ -29,20 +37,29 @@ class ImportReviewRepository:
         ).fetchall()
 
     def start(
-        self, key: str, scope: str, ids: set[int], version: str, build_commit: str | None,
+        self, key: str, scope: str, ids: set[int], version: str, build_commit: str | None, library: set[int],
     ) -> None:
         review_id = self.conn.execute(
             "INSERT INTO import_reviews(workspace_id,run_key,scope,photo_count,app_version,build_commit) "
             "VALUES(?,?,?,?,?,?)", (self.workspace_id, key, scope, len(ids), version, build_commit),
         ).lastrowid
         self.conn.executemany(
-            "INSERT INTO import_review_members(review_id,photo_id) VALUES(?,?)",
-            ((review_id, pid) for pid in ids),
+            "INSERT INTO import_review_members(review_id,photo_id,library) VALUES(?,?,?)",
+            ((review_id, pid, pid in library) for pid in ids),
         )
+
+    def library_import(self, collection: int) -> set[int]:
+        return {row[0] for row in self.conn.execute("""
+            SELECT m.photo_id FROM library_review_members m JOIN collections c ON c.id=m.collection_id
+            JOIN photos p ON p.id=m.photo_id
+            WHERE c.workspace_id=? AND c.id=? AND c.import_recorded_at IS NOT NULL
+              AND (p.id IN (SELECT photo_id FROM library_photos)
+                   OR p.folder_id IN (SELECT folder_id FROM library_folders))
+        """, (self.workspace_id, collection))}
 
     def visible(self, review_id: int, ids: Sequence[int]) -> set[int]:
         """Deleted members cannot be reported against a new photo reusing the ID."""
-        visible = photo_visible_in_workspace_sql("m.photo_id")
+        visible = _visible()
         slots = ",".join("?" for _ in ids)
         return {r[0] for r in self.conn.execute(
             f"SELECT m.photo_id FROM import_review_members m JOIN import_reviews r ON m.review_id=r.id "
@@ -100,7 +117,7 @@ class ImportReviewRepository:
     def catalog(self, review_id: int, ids: Sequence[int] | None = None) -> Iterator[sqlite3.Row]:
         """One row per linked label, or a single row for an unlabeled photo."""
         selected = f" AND m.photo_id IN ({','.join('?' for _ in ids)})" if ids else ""
-        visible = photo_visible_in_workspace_sql("m.photo_id")
+        visible = _visible()
         yield from self.conn.execute(
             "SELECT p.id,p.flag,p.rating,p.latitude,p.longitude,g.latitude AS lat,g.longitude AS lon,"
             "l.fingerprint,k.id AS keyword_id,k.type,k.is_species,k.name,k.source_taxon_id,k.taxon_id,k.parent_id,"

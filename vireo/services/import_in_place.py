@@ -764,7 +764,7 @@ class _InPlaceImportJob:
             (job.get("config") or {}).get("carry_photo_ids") or []
         )
         thread_db, col_id = service._record_import_collection(
-            result, self.active_ws, chain_photo_ids=carry_photo_ids,
+            result, self.active_ws, chain_photo_ids=carry_photo_ids, library=self.library_batch is not None,
         )
         chain_scope = photo_ids + list(
             result.get("carried_photo_ids") or []

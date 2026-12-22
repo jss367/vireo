@@ -179,7 +179,7 @@ def _capture_metadata(db, build_life_list, resolve_visual, include_locations,
 
 def export_site(db, vireo_dir, destination, *, build_life_list, resolve_visual,
                 options=None, progress_cb=None, checkpoint=None, begin_commit=None,
-                cancel_check=None):
+                cancel_check=None, reserve_output=None):
     """Export one metadata snapshot, releasing its transaction before rendering.
 
     Photo metadata is staged in a temporary file in bounded batches. The
@@ -214,12 +214,12 @@ def export_site(db, vireo_dir, destination, *, build_life_list, resolve_visual,
             db.rollback()
         return _render_snapshot(
             snapshot, captured, workspace_id, vireo_dir, destination, options,
-            progress, begin_commit,
+            progress, begin_commit, reserve_output,
         )
 
 
 def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
-                     options, progress, begin_commit):
+                     options, progress, begin_commit, reserve_output):
     total, albums, errors, life_list, folders = captured
     include_locations = options.get("include_locations", False)
     progress(0, total, "", "Preparing exported photos")
@@ -231,6 +231,8 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
     images = {}
     exported = 0
     try:
+        if reserve_output:
+            reserve_output(str(output))
         (output / "photos").mkdir()
         with (output / "photos.json").open("w", encoding="utf-8") as stream:
             stream.write('[\n')

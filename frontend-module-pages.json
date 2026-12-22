@@ -134,6 +134,7 @@
     "route": "/library",
     "template": "library.html",
     "pageHooks": [
+      "afterHistoryChange",
       "openExportModal",
       "openLibraryTool"
     ],

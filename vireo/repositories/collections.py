@@ -386,6 +386,18 @@ SUGGEST_VALUE_EXPRS = {
 }
 
 
+# Fixed reviews can span workspaces. A regular picker must not offer a
+# truncated subset. The review window projects its members onto these views.
+_COMPLETE_REVIEW = """NOT EXISTS (
+    SELECT 1 FROM library_review_members m JOIN photos p ON p.id=m.photo_id
+    WHERE m.collection_id=collections.id
+      AND NOT EXISTS (SELECT 1 FROM workspace_photos wp WHERE wp.workspace_id=collections.workspace_id
+                      AND wp.photo_id=m.photo_id)
+      AND NOT EXISTS (SELECT 1 FROM workspace_folders wf WHERE wf.workspace_id=collections.workspace_id
+                      AND wf.folder_id=p.folder_id)
+)"""
+
+
 class CollectionRepository:
     def __init__(self, conn, resolve_workspace_id):
         self.conn = conn
@@ -443,7 +455,7 @@ class CollectionRepository:
         import_time = ", import_recorded_at" if include_import_time else ""
         return self.conn.execute(
             f"SELECT id, name, rules, visual_json{import_time} FROM collections "
-            "WHERE workspace_id = ? ORDER BY name",
+            f"WHERE workspace_id = ? AND {_COMPLETE_REVIEW} ORDER BY name",
             (self.workspace_id,),
         ).fetchall()
 
@@ -455,7 +467,7 @@ class CollectionRepository:
         """
         return self.conn.execute(
             "SELECT id, name, rules, visual_json FROM collections "
-            "WHERE workspace_id = ? ORDER BY name COLLATE NOCASE, id",
+            f"WHERE workspace_id = ? AND {_COMPLETE_REVIEW} ORDER BY name COLLATE NOCASE, id",
             (self.workspace_id,),
         ).fetchall()
 
@@ -469,6 +481,12 @@ class CollectionRepository:
             "WHERE id = ? AND workspace_id = ?",
             (collection_id, self.workspace_id),
         ).fetchone()
+
+    def needs_review_window(self, collection_id):
+        return self.conn.execute(
+            f"SELECT 1 FROM collections WHERE id=? AND workspace_id=? AND NOT ({_COMPLETE_REVIEW})",
+            (collection_id, self.workspace_id),
+        ).fetchone() is not None
 
     def import_provenance(self, collection_id):
         """Original import snapshot, never inferred from current membership."""
@@ -575,7 +593,7 @@ class CollectionRepository:
         callers (Dashboard scope) that keep offline photos in their totals.
         """
         row = self.conn.execute(
-            "SELECT rules FROM collections WHERE id = ? AND workspace_id = ?",
+            f"SELECT rules FROM collections WHERE id = ? AND workspace_id = ? AND {_COMPLETE_REVIEW}",
             (collection_id, self.workspace_id),
         ).fetchone()
         if not row:
@@ -2281,7 +2299,30 @@ def remap_collection_photo_ids(conn, mapping):
                 "UPDATE library_views SET definition=?, revision=revision+1 WHERE id=?",
                 (json.dumps(data, sort_keys=True, separators=(",", ":")), row["id"]),
             )
+    _retire_affected_sites(conn, targets, rewrite)
     return rewritten
+
+
+def _retire_affected_sites(conn, targets, rewrite):
+    # Published links still exist after removal. Keep the destination and
+    # its prior membership protected, but retire the stale source and cover
+    # before SQLite can assign the same row number to a different original.
+    for row in conn.execute("SELECT destination, source, settings FROM library_sites").fetchall():
+        source = json.loads(row["source"])
+        settings = json.loads(row["settings"])
+        if source.get("invalidated"):
+            continue
+        view = source.get("view") or {}
+        included = view.get("choices", {}).get("folders", {}).get("include")
+        if (settings.get("cover_id") in targets
+                or any(pid in targets for pid in settings.get("published_photos", []))
+                or rewrite(view) or rewrite(included)):
+            settings["cover_id"] = None
+            conn.execute(
+                "UPDATE library_sites SET source=?, settings=? WHERE destination=?",
+                (json.dumps({"catalog": source["catalog"], "invalidated": True}),
+                 json.dumps(settings), row["destination"]),
+            )
 
 
 def photo_ids_named_by_collections(conn):
@@ -3525,6 +3566,8 @@ class _RuleQueryBuilder:
         return _boolean_predicate(has, op, value)
 
     def _text_column_rule(self, field, op, value, rule):
+        if field == "camera_make" and op == "missing":
+            return "coalesce(p.camera_make, '') = ''", []
         return self._text_condition(
             f"p.{field}", op, value,
             case_sensitive=bool(rule.get("case")),
