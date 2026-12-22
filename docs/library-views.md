@@ -2,6 +2,8 @@
 
 Vireo opens in **All photos** after setup. Use **Browse by** to explore Dates, Places, Species or Folders. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**.
 
+Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
+
 ## Open a photo
 
 Click a thumbnail to open the photo. Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. Choose **Full resolution** to request the full-size image immediately. If the drive is offline, Vireo uses a cached preview when available.
