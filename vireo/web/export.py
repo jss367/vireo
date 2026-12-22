@@ -16,7 +16,7 @@ import config as cfg
 from app_paths import media_root
 from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from highlights_payload import HighlightsQuery, build_highlights_payload, build_life_list_payload
 from services import library_actions, library_sources, site_source
 from services.photo_versions import export_version_options
@@ -544,7 +544,9 @@ def create_export_blueprint(
         work = _photo_export_work(
             ctx, photo_ids, destination, vireo_dir=vireo_dir,
             reveal_after_export=reveal_after_export, list_files=body.get("list_files") is True,
-            library="library_manifest" in body,
+            # A review request sees photos only through its private projection.
+            # Carry the already-filtered targets into the worker's connection.
+            library="library_manifest" in body or g.get("library_review") is not None,
             options={
                 "naming_template": naming_template,
                 "max_size": max_size,

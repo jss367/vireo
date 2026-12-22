@@ -176,6 +176,8 @@ def get_request_db(db_path: str) -> Database:
             if owner is None:
                 abort(409, "Review unavailable. Reopen the view in Browse.")
             g.db.set_active_workspace(owner)
+            # Jobs open their own connection; they must re-project the targets.
+            g.library_review = owner
     return g.db
 
 
