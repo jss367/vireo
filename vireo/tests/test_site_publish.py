@@ -1369,6 +1369,13 @@ def test_auto_prepare_honors_a_saved_edit_and_explicit_cover_across_sections(tmp
     assert highlights["buckets"][0]["photos"][0]["image"] == best["image"]
     assert best["image"] in (dest / "index.html").read_text()
     assert db.get_photo_edit_recipe(pid)["crop"]["w"] == .5
+    again = _automatic_publish(client, dest, include_highlights=True, limit_per_bucket=2, cover_id=pid)
+    assert again["result"]["preparation"]["reused"] == 2
+    assert again["result"]["exported_images"] == 1
+    # Changing the Highlights limit leaves the Life List selection intact.
+    changed = _automatic_publish(client, dest, include_highlights=True, limit_per_bucket=1, cover_id=pid)
+    assert changed["result"]["preparation"]["reused"] == 1
+    assert changed["result"]["exported_images"] == 1
     db.close()
 
 
@@ -1437,4 +1444,187 @@ def test_publication_comparison_gets_an_eta_before_export_and_resets_it(tmp_path
     again = [e["data"] for e in client.application._job_runner.get_events(second) if e["type"] == "progress"]
     estimate = again[1]["job_eta"]
     assert estimate["overall"][1] > estimate["range"][1]
+    db.close()
+
+
+def _automatic_publish(client, dest, **options):
+    response = client.post("/api/jobs/publish-site", json={
+        "destination": str(dest), "auto_prepare": True, "max_size": 3600, **options,
+    })
+    assert response.status_code == 200, response.get_json()
+    return wait_for_job_via_client(client, response.get_json()["job_id"])
+
+
+def test_republish_reuses_the_winner_and_crop_but_builds_a_fresh_site(tmp_path, monkeypatch):
+    import publication
+    from app import create_app
+
+    client, db, pid, _, _ = _competing_frames(tmp_path, monkeypatch)
+    dest = tmp_path / "first"
+    first = _automatic_publish(client, dest, include_locations=True)
+    assert first["status"] == "completed", first
+    prep = first["result"]["preparation"]
+    assert prep["automatic_crops"] == 1 and prep["reused"] == 0
+    photo = json.loads((dest / "data/life-list.json").read_text())["species"][0]["best"]
+    assert photo["id"] == pid
+    expected = (dest / photo["image"]).read_bytes()
+
+    # A new job runner and an empty output directory cannot reuse a previous JPEG.
+    config = client.application.config
+    app = create_app(db_path=config["DB_PATH"], thumb_cache_dir=config["THUMB_CACHE_DIR"])
+    second_dest = tmp_path / "second"
+    original_rank = publication.Publication._rank
+    compared = []
+
+    def rank(self, photos, *args):
+        compared.extend(p["filename"] for p in photos)
+        return original_rank(self, photos, *args)
+
+    monkeypatch.setattr(publication.Publication, "_rank", rank)
+    second = _automatic_publish(app.test_client(), second_dest, site_title="A new title", include_locations=False)
+    assert second["status"] == "completed", second
+    again = second["result"]["preparation"]
+    assert again["reused"] == 1 and again["compared"] == 1 and again["inspected"] == 0
+    assert compared == ["sparrow.jpg"]  # No usable winner, so it is checked again.
+    assert again["edits"] == prep["edits"] and again["changed"] == prep["changed"]
+    assert again["review"] == prep["review"]
+    assert (second_dest / photo["image"]).read_bytes() == expected
+    assert "A new title" in (second_dest / "index.html").read_text()
+    life = json.loads((second_dest / "data/life-list.json").read_text())
+    assert life["species"][0]["locations"] == []
+    assert not any("checksum" in f.read_text() for f in second_dest.rglob("*.json"))
+    assert db.get_photo_edit_recipe(pid) is None and db.photos.get(pid)["quality_score"] is None
+    assert not db.species_curation.get_highlights()
+    progress = [e["data"] for e in app._job_runner.get_events(second["id"])
+                if e["type"] == "progress" and e["data"].get("phase_total")]
+    assert (progress[-1]["checked"], progress[-1]["skipped"], progress[-1]["reused"]) == (1, 2, 1)
+    db.close()
+
+
+def test_republish_reconsiders_only_the_changed_species(tmp_path, monkeypatch):
+    import publication
+
+    client, db, pid, _, source = _competing_frames(tmp_path, monkeypatch)
+    with Image.open(source) as img:
+        img.resize((900, 900)).save(source.with_name("sparrow.jpg"))
+    dest = tmp_path / "site"
+    compared = []
+    original_rank = publication.Publication._rank
+
+    def rank(self, photos, *args):
+        compared.extend(p["filename"] for p in photos)
+        return original_rank(self, photos, *args)
+
+    monkeypatch.setattr(publication.Publication, "_rank", rank)
+
+    def publish(**options):
+        compared.clear()
+        job = _automatic_publish(client, dest, **options)
+        assert job["status"] == "completed", job
+        return job["result"]["preparation"]
+
+    assert publish()["reused"] == 0
+    assert publish()["reused"] == 2 and not compared
+    loser = db.conn.execute("SELECT id FROM photos WHERE filename='cardinal.jpg'").fetchone()[0]
+    db.conn.execute("UPDATE photos SET quality_score=.1 WHERE id=?", (loser,))
+    db.commit()
+    assert publish()["reused"] == 1 and set(compared) == {"cardinal.jpg", "alternate.jpg"}
+    db.set_photo_edit_recipe(pid, {"crop": {"x": .25, "y": .25, "w": .5, "h": .5}})
+    db.commit()
+    assert publish()["reused"] == 1 and "sparrow.jpg" not in compared
+    assert json.loads((dest / "data/life-list.json").read_text())["species"][0]["best"]["image_width"] == 1800
+    db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=?", (pid,))
+    db.commit()
+    assert publish()["reused"] == 1 and compared == ["alternate.jpg"]
+    db.species_curation.set_global_representative("Northern Cardinal", pid)
+    db.commit()
+    assert publish()["reused"] == 1 and compared == ["alternate.jpg"]
+    assert publish()["reused"] == 2 and not compared
+    assert publish(cover_id=pid)["reused"] == 1 and compared == ["alternate.jpg"]
+    db.close()
+
+
+def test_republish_ignores_corrupt_cache_and_survives_cache_write_failure(tmp_path, monkeypatch):
+    import site_selections
+
+    client, db, _, _, _ = _competing_frames(tmp_path, monkeypatch)
+    dest = tmp_path / "site"
+    assert _automatic_publish(client, dest)["status"] == "completed"
+    cache, = (tmp_path / "vireo/thumbs/site-selections").glob("*.json")
+    assert str(tmp_path) not in cache.read_text()
+    cache.write_text("{incomplete")
+
+    def refuse(*args):
+        raise OSError("Read-only cache")
+
+    monkeypatch.setattr(site_selections, "atomic_write_bytes", refuse)
+    job = _automatic_publish(client, dest)
+    assert job["status"] == "completed", job
+    assert job["result"]["preparation"]["reused"] == 0
+    assert job["result"]["exported_images"] == 1
+    db.close()
+
+
+def test_cached_selection_checks_challengers_and_revalidates_winner_at_commit(tmp_path, monkeypatch):
+    import site_publish
+
+    client, db, _, _, source = _competing_frames(tmp_path, monkeypatch)
+    dest = tmp_path / "site"
+    first = _automatic_publish(client, dest)
+    assert first["status"] == "completed"
+    loser = source.with_name("cardinal.jpg")
+    # A replacement on disk can precede the next catalog scan.
+    Image.new("RGB", (800, 600), "black").save(loser)
+    updated = _automatic_publish(client, dest)
+    assert updated["result"]["preparation"]["reused"] == 0
+    assert updated["result"]["preparation"]["compared"] == 3
+    cache, = (tmp_path / "vireo/thumbs/site-selections").glob("*.json")
+    old_cache = cache.read_bytes()
+    old_site = (dest / "index.html").read_bytes()
+    original = site_publish._write_site_data
+
+    def replace_winner(*args, **kwargs):
+        result = original(*args, **kwargs)
+        Image.new("RGB", (640, 480)).save(source)
+        return result
+
+    monkeypatch.setattr(site_publish, "_write_site_data", replace_winner)
+    failed = _automatic_publish(client, dest, site_title="Do not publish")
+    assert failed["status"] == "failed" and "changed" in failed["error"]
+    assert failed["progress"]["reused"] == 1
+    assert cache.read_bytes() == old_cache
+    assert (dest / "index.html").read_bytes() == old_site
+    db.close()
+
+
+def test_new_candidate_and_failed_probe_are_reconsidered(tmp_path, monkeypatch):
+    import publication
+
+    client, db, pid, _, source = _competing_frames(tmp_path, monkeypatch)
+    dest = tmp_path / "site"
+    assert _automatic_publish(client, dest)["status"] == "completed"
+    challenger = source.with_name("new.jpg")
+    with Image.open(source) as img:
+        img.resize((900, 600)).save(challenger)
+    photo_id = photo_ingest.add_photo(
+        db, folder_id=db.photos.get(pid)["folder_id"], filename=challenger.name, extension=".jpg",
+        file_size=challenger.stat().st_size, file_mtime=2., timestamp="2024-01-17T10:00:00", width=900, height=600,
+    )
+    keyword = db.conn.execute("SELECT id FROM keywords WHERE name='Northern Cardinal'").fetchone()[0]
+    keyword_tagging.tag_photo(db, photo_id, keyword)
+    db.commit()
+    probe = publication._probe
+
+    def unreadable(row, *args, **kwargs):
+        if row["id"] == photo_id:
+            raise OSError("temporarily unavailable")
+        return probe(row, *args, **kwargs)
+
+    monkeypatch.setattr(publication, "_probe", unreadable)
+    partial = _automatic_publish(client, dest)["result"]["preparation"]
+    assert partial["reused"] == 0 and partial["unmeasured"] == 1
+    monkeypatch.setattr(publication, "_probe", probe)
+    recovered = _automatic_publish(client, dest)["result"]["preparation"]
+    assert recovered["reused"] == 0 and recovered["inspected"] == 2
+    assert recovered["unmeasured"] == 0
     db.close()
