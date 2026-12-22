@@ -3,14 +3,9 @@
 Sync-only grants remain separate: this table intentionally grants browse,
 edit and library visibility to a selected photo without exposing its siblings.
 
-Callers reach it as ``db.photo_visibility`` (a fresh repository per access,
-see ``Database.photo_visibility``); there are no forwarding wrappers on
-``Database``. The grant, revoke and folder-status writes take the workspace
-id as an argument and never resolve the active one; they run in the caller's
-transaction and do not commit. ``visible_photo_ids``, ``affected_workspaces``
-and ``preserve_for_move`` act on the active workspace, which they resolve
-through ``workspace_id_fn`` (``Database._ws_id``) before running any SQL, so
-with no workspace active they raise ``RuntimeError`` having touched nothing.
+Use ``db.photo_visibility`` to check the open catalog. Grants, revocations
+and folder status updates use the supplied catalog key and participate in
+the caller's transaction.
 """
 
 import re
@@ -187,40 +182,6 @@ class PhotoVisibilityRepository:
         return {row['workspace_id'] for row in self.conn.execute(
             'SELECT workspace_id FROM photo_workspace_visibility WHERE photo_id=?', (photo_id,),
         )}
-
-    def affected_workspaces(self, photo_ids: Iterable[int]) -> list[dict[str, Any]]:
-        """Other workspaces that can see any of these photos, with how many each sees."""
-        active_workspace = self.workspace_id_fn()
-        counts = {}
-        ids = list(dict.fromkeys(photo_ids))
-        for start in range(0, len(ids), 800):
-            chunk = ids[start:start + 800]
-            marks = ",".join("?" for _ in chunk)
-            for row in self.conn.execute(
-                "SELECT w.id, w.name, COUNT(DISTINCT pv.photo_id) AS photo_count "
-                "FROM photo_workspace_visibility pv JOIN catalog_settings w ON w.id = pv.workspace_id "
-                f"WHERE pv.photo_id IN ({marks}) AND w.id != ? GROUP BY w.id, w.name",
-                [*chunk, active_workspace],
-            ):
-                key = (row["id"], row["name"])
-                counts[key] = counts.get(key, 0) + row["photo_count"]
-        return [{"id": key[0], "name": key[1], "photo_count": count}
-                for key, count in sorted(counts.items(), key=lambda item: (item[0][1], item[0][0]))]
-
-    def preserve_for_move(self, photo_id: int, keep_visible: bool) -> None:
-        """Keep (or drop) other workspaces' access to a photo moving out of the active one."""
-        active_workspace = self.workspace_id_fn()
-        if keep_visible:
-            self.conn.execute(
-                "INSERT OR IGNORE INTO workspace_photos (workspace_id, photo_id) "
-                "SELECT workspace_id, photo_id FROM photo_workspace_visibility "
-                "WHERE photo_id = ? AND workspace_id != ?", (photo_id, active_workspace),
-            )
-        else:
-            self.conn.execute(
-                "DELETE FROM workspace_photos WHERE photo_id = ? AND workspace_id != ?",
-                (photo_id, active_workspace),
-            )
 
     def active_path_rows(self, workspace_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(

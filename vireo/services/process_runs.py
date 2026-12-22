@@ -33,7 +33,7 @@ _SETTINGS = ("sam2_variant", "dinov2_variant", "proxy_longest_edge")
 #: cache limits, culling and what pages show. Every other setting is part of a
 #: run, so one added later is until it is listed here.
 NOT_STAGE_SETTINGS = frozenset({
-    "move_keep_visible_in_other_workspaces", "keyword_case", "sync_flags_to_xmp",
+    "keyword_case", "sync_flags_to_xmp",
     "write_assigned_location_to_xmp", "write_location_keywords_to_xmp", "max_edit_history",
     "grouping_history_max_mb", "retained_cache_max_mb", "retained_cache_max_age_days",
     "inat_token", "hf_token", "google_maps_api_key", "google_maps_prefer_english",
@@ -65,7 +65,7 @@ _OPTIONS = {
 #: What each part of a description is called in a refusal.
 _PART_NAMES = {
     "repair": "the frame repair scope, subjects or reviews",
-    "workspace_id": "the active workspace",
+    "workspace_id": "the library",
     "photo_count": "the photos in scope",
     "photo_digest": "the photos in scope",
     "models": "the models",

@@ -94,15 +94,12 @@ def test_cleanup_refuses_changed_review(cleanup_case, monkeypatch, tmp_path, cha
     assert source.exists()
 
 
-def test_cleanup_refuses_cataloged_photos_in_another_workspace(cleanup_case):
+def test_cleanup_refuses_cataloged_photos_in_an_unlinked_descendant(cleanup_case):
     app, db, source, _ = cleanup_case
     review = review_source(db, str(source))
-    ws = db.create_workspace("Another workspace")
-    db.commit()
-    db.verify_catalog_key(ws)
     child = source / "child"
     child.mkdir()
-    fid = workspace_folders.add_folder(db, str(child), name="child")
+    fid = workspace_folders.add_folder(db, str(child), name="child", link_to_workspace=False)
     photo_ingest.add_photo(db, folder_id=fid, filename="keep.NEF", extension=".NEF", file_size=1, file_mtime=1)
     with pytest.raises(ValueError, match="cataloged photos"):
         cleanup_source(db, str(source), review["review_token"], lambda paths: pytest.fail("Trash called"))
@@ -155,20 +152,6 @@ def test_cleanup_retires_empty_child_catalog_rows(cleanup_case):
 
     assert cleanup_source(db, str(source), review["review_token"], trash)["state"] == "removed"
     assert db.conn.execute("SELECT 1 FROM folders WHERE id IN (?, ?)", (folder_id, child_id)).fetchone() is None
-
-
-def test_shared_empty_folder_and_membership_are_retained(cleanup_case):
-    _, db, source, folder_id = cleanup_case
-    (source / "orphan.xmp").unlink()
-    other_workspace = db.create_workspace("Shared folder workspace")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, other_workspace, folder_id)
-    result = finish_source(db, str(source))
-    assert result["state"] == "unavailable"
-    assert "another workspace" in result["error"]
-    assert source.is_dir()
-    assert db.conn.execute("SELECT 1 FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?",
-                           (other_workspace, folder_id)).fetchone()
 
 
 def test_failed_directory_removal_preserves_catalog(cleanup_case, monkeypatch):
@@ -290,17 +273,15 @@ def test_device_change_between_inventory_and_removal_keeps_catalog(cleanup_case,
     assert db.conn.execute("SELECT 1 FROM folders WHERE id = ?", (folder_id,)).fetchone()
 
 
-def test_cleanup_refuses_job_running_in_another_workspace(cleanup_case, monkeypatch, fake_trash):
+def test_cleanup_refuses_running_scan(cleanup_case, monkeypatch, fake_trash):
     import threading
 
     app, db, source, _ = cleanup_case
     client = app.test_client()
     review = client.get(URL).json
-    other = db.create_workspace("Import workspace")
-    db.commit()
     release = threading.Event()
-    app._job_runner.start("scan", lambda job: release.wait(synchronization_timeout(5)), workspace_id=other)
-    fake_trash.handle_trash(lambda paths: pytest.fail("Trash called during another workspace's scan"))
+    app._job_runner.start("scan", lambda job: release.wait(synchronization_timeout(5)), workspace_id=db.catalog_key)
+    fake_trash.handle_trash(lambda paths: pytest.fail("Trash called during a scan"))
     try:
         response = client.post(URL, json={"confirm_trash": True, "review_token": review["review_token"]})
         assert response.status_code == 409
@@ -309,18 +290,16 @@ def test_cleanup_refuses_job_running_in_another_workspace(cleanup_case, monkeypa
         release.set()
 
 
-def test_cleanup_blocks_new_cross_workspace_import_until_trash_finishes(cleanup_case, monkeypatch, fake_trash):
+def test_cleanup_blocks_new_import_until_trash_finishes(cleanup_case, monkeypatch, fake_trash):
     from jobs import WorkspaceBusyError
 
     app, db, source, _ = cleanup_case
     client = app.test_client()
     review = client.get(URL).json
-    other = db.create_workspace("Import workspace")
-    db.commit()
 
     def trash(paths):
         with pytest.raises(WorkspaceBusyError):
-            app._job_runner.start("import", lambda job: {}, workspace_id=other)
+            app._job_runner.start("import", lambda job: {}, workspace_id=db.catalog_key)
         for path in paths:
             os.unlink(path)
         return len(paths), set(paths), []
@@ -332,18 +311,12 @@ def test_cleanup_blocks_new_cross_workspace_import_until_trash_finishes(cleanup_
     assert not source.exists()
 
 
-@pytest.mark.parametrize("tracked", [True, False])
-def test_case_alias_catalog_rows_are_protected(cleanup_case, monkeypatch, tracked):
+def test_case_alias_catalog_rows_are_protected(cleanup_case, monkeypatch):
     _, db, source, folder_id = cleanup_case
     alias = str(source.parent / source.name.upper())
     db.conn.execute("UPDATE folders SET path = ? WHERE id = ?", (alias, folder_id))
     db.conn.commit()
-    if tracked:
-        photo_ingest.add_photo(db, folder_id=folder_id, filename="orphan.NEF", extension=".NEF", file_size=1, file_mtime=1)
-    else:
-        other = db.create_workspace("Alias workspace")
-        db.commit()
-        workspace_folders.add_workspace_folder(db, other, folder_id)
+    photo_ingest.add_photo(db, folder_id=folder_id, filename="orphan.NEF", extension=".NEF", file_size=1, file_mtime=1)
     original_exists, original_samefile = os.path.exists, os.path.samefile
 
     def exists(path):
@@ -356,7 +329,7 @@ def test_case_alias_catalog_rows_are_protected(cleanup_case, monkeypatch, tracke
 
     monkeypatch.setattr(os.path, "exists", exists)
     monkeypatch.setattr(os.path, "samefile", samefile)
-    with pytest.raises(ValueError, match="cataloged photos" if tracked else "another workspace"):
+    with pytest.raises(ValueError, match="cataloged photos"):
         review_source(db, str(source))
 
 
@@ -411,31 +384,6 @@ def test_staged_source_mappings_block_cleanup_after_catalog_rebase(cleanup_case,
         assert "Work Locally" in response.json["error"]
     assert (source / "orphan.xmp").exists()
     assert finish_source(db, str(source))["state"] == "unavailable"
-
-
-@pytest.mark.parametrize("removed", [False, True])
-def test_recursive_workspace_ownership_respects_explicit_removal(cleanup_case, removed):
-    app, db, source, folder_id = cleanup_case
-    parent_id = workspace_folders.add_folder(db, str(source.parent), name="Library root")
-    other = db.create_workspace("Recursive library")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, other, parent_id)
-    # Model a descendant whose inherited membership has not materialized yet.
-    db.conn.execute("DELETE FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?", (other, folder_id))
-    db.conn.commit()
-    if removed:
-        workspace_folders.remove_workspace_folder_tree(db, other, folder_id)
-    response = app.test_client().get(URL)
-    if removed:
-        assert response.status_code == 200, response.json
-        (source / "orphan.xmp").unlink()
-        assert finish_source(db, str(source))["state"] == "removed"
-        assert db.conn.execute("SELECT 1 FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?",
-                               (other, parent_id)).fetchone()
-    else:
-        assert response.status_code == 409
-        assert "another workspace" in response.json["error"]
-        assert (source / "orphan.xmp").exists()
 
 
 def test_review_rejects_replacement_using_saved_source_inode(cleanup_case):

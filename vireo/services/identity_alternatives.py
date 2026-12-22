@@ -297,28 +297,23 @@ def groups_for_review(db: Database) -> list[dict[str, Any]]:
 
 
 def refresh_species_caches(db: Database, cache_dir: str, photo_ids: Sequence[int]) -> list[int]:
-    """Refresh every workspace affected by catalog-wide species associations.
+    """Read the committed identities under the catalog regroup lock.
 
-    Call after committing the photo edit, without holding a workspace regroup
-    lock. Each cache has its own lock; no operation holds two workspace locks
-    or waits on regroup while retaining SQLite's writer lock. Read species
-    inside each lock so a queued refresh cannot publish an older tag snapshot.
+    Acquire the lock before taking the SQLite snapshot so a queued refresh
+    cannot publish an older tag set or block a writer while it waits.
     """
     from pipeline import refresh_cache_species_for_photos
     from pipeline_locks import acquire_workspace_regroup
 
-    workspace_ids = {db.catalog_key}
-    workspace_ids.update(row['id'] for row in db.photo_visibility.affected_workspaces(photo_ids))
-    failed = []
-    for workspace_id in sorted(workspace_ids):
-        try:
-            with acquire_workspace_regroup(workspace_id):
-                with db.transaction(join=True):
-                    db.hold_read_snapshot()
-                    identities = db.photo_species.get_species_for_photos(photo_ids, include_identities=True)
-                species = {pid: [entry['name'] for entry in identities.get(pid, [])] for pid in photo_ids}
-                refresh_cache_species_for_photos(cache_dir, workspace_id, species, identities_by_photo=identities)
-        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
-            log.exception('Failed to refresh species in Process Review for workspace %s', workspace_id)
-            failed.append(workspace_id)
-    return failed
+    key = db.catalog_key
+    try:
+        with acquire_workspace_regroup(key):
+            with db.transaction(join=True):
+                db.hold_read_snapshot()
+                identities = db.photo_species.get_species_for_photos(photo_ids, include_identities=True)
+            species = {pid: [entry['name'] for entry in identities.get(pid, [])] for pid in photo_ids}
+            refresh_cache_species_for_photos(cache_dir, key, species, identities_by_photo=identities)
+    except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
+        log.exception('Failed to refresh species in Process Review for catalog %s', key)
+        return [key]
+    return []

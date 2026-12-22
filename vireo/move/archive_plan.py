@@ -183,7 +183,7 @@ class Planner:
             return "unchanged", "Already in place"
         self.check_folder(row["folder_id"])
         if self.linked[directory] and self.linked[directory] - self.db.archive.memberships(row["id"]):
-            raise ValueError("This folder would share the photo with another workspace. Choose another destination.")
+            raise ValueError("Moving this photo here would add it to the library. Choose another destination.")
         desired = os.path.splitext(target)[0] if target != name else None
         status, detail = self.inventory.place(
             row, record, directory, not prior and self.options.get("rename") is True, desired)
@@ -221,21 +221,18 @@ def check_saved(record, prior, reverse):
         raise ValueError("Source, destination or companions changed since the saved plan.")
 
 
-def summarize(db, records, root):
+def summarize(records, root):
     counts = Counter()
     folders = defaultdict(Counter)
-    ready = []
     size = 0
     for r in records:
         counts[r["status"]] += 1
         if r["target"]:
             folders[os.path.dirname(r["target"])][r["status"]] += 1
         if r["status"] == "ready":
-            ready.append(r["id"])
             size += sum(item["signature"][2] for item in r["files"])
     return {"total": len(records), "counts": counts, "folders": dict(folders),
-            "bytes": size, "free": shutil.disk_usage(root[0]).free,
-            "affected": db.archive.affected(ready, db.catalog_key)}
+            "bytes": size, "free": shutil.disk_usage(root[0]).free}
 
 
 def build(db, store, options, guard, progress, *, parent=None, reverse=False, exclude=None):
@@ -272,7 +269,7 @@ def build(db, store, options, guard, progress, *, parent=None, reverse=False, ex
     if len(records) != len(selected):
         raise ValueError("The catalog selection changed. Review a new plan.")
     progress(len(records), len(records), "Saving review")
-    summary = summarize(db, records, options["root"])
+    summary = summarize(records, options["root"])
     action = "reverse" if reverse else "resume" if parent else "organize"
     if exclude or (parent and not reverse and options["action"] == "reverse"):
         action = options["action"]

@@ -138,18 +138,18 @@ export async function startPhotoMove() {
     'Move Photos',
     'Move ' + ids.length + ' photo' + (ids.length !== 1 ? 's' : '') + ' to "' + dest + '"? Companion files will be included automatically.',
     function() {
-      executePhotoMove(ids, dest, true);
+      executePhotoMove(ids, dest);
     }
   );
 }
 
-/** @param {number[]} photoIds @param {string} destination @param {boolean} keepVisible */
-export async function executePhotoMove(photoIds, destination, keepVisible) {
+/** @param {number[]} photoIds @param {string} destination */
+export async function executePhotoMove(photoIds, destination) {
   try {
     var resp = await safeFetch('/api/jobs/move-photos', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({photo_ids: photoIds, destination: destination, keep_visible: keepVisible}),
+      body: JSON.stringify({photo_ids: photoIds, destination: destination}),
     });
     showToast('Move started (job ' + resp.job_id + ') — track progress in the bottom panel', 'info');
     // Clear selection after starting

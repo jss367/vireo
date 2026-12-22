@@ -110,7 +110,7 @@ export async function runRule(ruleId) {
           var resp = await safeFetch('/api/jobs/move-photos', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({photo_ids: photoIds, destination: rule.destination, rule_id: ruleId, keep_visible: true}),
+            body: JSON.stringify({photo_ids: photoIds, destination: rule.destination, rule_id: ruleId}),
           });
           showToast('Rule running (job ' + resp.job_id + ') — track progress in the bottom panel', 'info');
         } catch (e) {

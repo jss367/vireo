@@ -130,7 +130,6 @@
       "POST /api/location-review/resolve-discrepancies",
       "POST /api/models/active",
       "POST /api/models/custom",
-      "POST /api/move-photos/visibility",
       "POST /api/move-rules",
       "POST /api/photos/missing/remove",
       "POST /api/pipeline/active-mask-variant",

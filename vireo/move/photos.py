@@ -151,7 +151,7 @@ def _is_same_directory(folder_id, folder_path, dest_folder_id, destination):
 
 def move_photos(db, photo_ids, destination, progress_cb=None,
                 developed_dir="", developed_listing_cache=None, cancel_check=None,
-                pause_requested=None, pause_callback=None, keep_visible=True):
+                pause_requested=None, pause_callback=None):
     """Move individual photos to a destination directory.
 
     Args:
@@ -206,8 +206,7 @@ def move_photos(db, photo_ids, destination, progress_cb=None,
             f"{blocked_developed}",
             progress_cb,
         )
-    move = _PhotoMove(db, destination, developed_dir, developed_listing_cache,
-                      keep_visible)
+    move = _PhotoMove(db, destination, developed_dir, developed_listing_cache)
     move.prepare(photo_ids)
     return move.run(photo_ids, progress_cb, cancel_check, pause_requested,
                     pause_callback)
@@ -255,16 +254,14 @@ class _PhotoMove:
     skip.
     """
 
-    def __init__(self, db, destination, developed_dir, developed_listing_cache,
-                 keep_visible):
+    def __init__(self, db, destination, developed_dir, developed_listing_cache):
         self.db = db
         self.destination = destination
         self.developed_dir = developed_dir
         self.moved = 0
         self.errors = []
         self.stems = _StemLedger(db, destination, developed_dir)
-        self.catalog = _PhotoCatalogRewrite(db, destination, self.stems,
-                                            keep_visible)
+        self.catalog = _PhotoCatalogRewrite(db, destination, self.stems)
         self.files = _PhotoFileTransfer(destination, self.errors)
         self.renders = _DevelopedRenders(
             db, destination, developed_dir, developed_listing_cache, self.stems,
@@ -473,18 +470,15 @@ class _StemLedger:
 class _PhotoCatalogRewrite:
     """The destination's folder row and repointing each moved photo at it.
 
-    Owns ``dest_folder_id``, whether this call has linked the destination
-    into the active workspace yet, and ``keep_visible``. ``update_catalog``
-    is each photo's commit point.
+    Each catalog update commits the new location and the folder link together.
     """
 
-    def __init__(self, db, destination, stems, keep_visible):
+    def __init__(self, db, destination, stems):
         self.db = db
         self.destination = destination
         self.stems = stems
-        self.keep_visible = keep_visible
         self.dest_folder_id = None
-        self.workspace_linked = False
+        self.destination_linked = False
 
     def ensure_destination_folder(self):
         """Ensure destination folder record exists (workspace link deferred until first successful move)."""
@@ -512,9 +506,9 @@ class _PhotoCatalogRewrite:
     def update_catalog(self, item):
         """Repoint the verified photo's row at the destination folder."""
         db = self.db
-        link_destination = not self.workspace_linked and db.catalog_key is not None
+        link_destination = not self.destination_linked
         # Link destination and repoint the photo together, before deleting
-        # originals. A failed visibility write must not leave a folder-wide
+        # originals. A failed catalog write must not leave a folder-wide
         # link exposing unrelated destination siblings after a failed move.
         # One unit of work: it commits on success and rolls back on any
         # exception (including one from the commit itself).
@@ -526,10 +520,9 @@ class _PhotoCatalogRewrite:
                 workspace_folders.add_workspace_folder(
                     db, db.catalog_key, self.dest_folder_id, restore_removed=True,
                 )
-            db.photo_visibility.preserve_for_move(item.pid, self.keep_visible)
             moves.repoint_moved_photo(item.pid, self.dest_folder_id, item.src_dir)
         if link_destination:
-            self.workspace_linked = True
+            self.destination_linked = True
         self.stems.pin_destination_stem(item)
 
 

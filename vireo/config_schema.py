@@ -133,11 +133,6 @@ SCHEMA = {
         "desc": "Cmd/Ctrl+1–9 follows the current pinned tab order or always opens "
                 "Import, Browse, Process, Review, Identify, By species, Jobs, Highlights, and Possible misses.",
     },
-    "move_keep_visible_in_other_workspaces": {
-        "type": "bool", "category": "Behavior", "scope": "global",
-        "label": "Keep moved photos visible in other workspaces",
-        "desc": "Remembers the checkbox on the Move page. Only the moved photos retain visibility.",
-    },
     # --- Detection / classification --------------------------------------
     "classification_threshold": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,

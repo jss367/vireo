@@ -1,6 +1,6 @@
 // Move page state: folders, the photo grid and its selection, the folder
 // browser, recent destinations, the confirm callback, the rule editor, remote
-// targets, the Quick Move preflight and the keep-visible check. ES module: the
+// targets and the Quick Move preflight. ES module: the
 // page's other modules import `state` and read and write its fields; nothing
 // here is a global.
 

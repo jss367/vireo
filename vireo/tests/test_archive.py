@@ -137,11 +137,11 @@ def test_quick_move_counts_only_changes(archive):
     body = {"folder_id": fid, "destination": str(src.parent), "folder_template": "source", "mode": "preview"}
     response = client.post("/api/move-folder/preflight", json=body).get_json()
     assert response["already_in_place"] == 1
-    assert not response.get("workspaces")
+    assert "workspaces" not in response
     body["folder_template"] = "%Y"
     response = client.post("/api/move-folder/preflight", json=body).get_json()
     assert response["already_in_place"] == 0
-    assert not response.get("workspaces")
+    assert "workspaces" not in response
 
 
 def test_folder_scope_geo_and_visibility(archive):
@@ -157,7 +157,7 @@ def test_folder_scope_geo_and_visibility(archive):
     review = plan(client, dest, scope="folders", folders=[fid, fid],
                   template="{continent}/{country}/%Y/{place}", country_level=2)
     assert review["total"] == 1
-    assert not review["plan"]["summary"].get("affected")
+    assert "affected" not in review["plan"]["summary"]
     target = dest / "South America/Brazil/2026/Pantanal/bird.NEF"
     assert review["rows"][0]["target"] == str(target)
     assert apply(client, review)["moved"] == 1
@@ -256,6 +256,24 @@ def test_archive_does_not_expand_access_through_an_existing_destination(archive)
     assert review["total"] == 1
     assert not db.library.contains(hidden)
     assert (src / "bird.NEF").exists()
+    assert apply(client, review)["moved"] == 1
+    assert (target / "bird.NEF").read_bytes() == b"raw"
+    assert db.library.contains(pid)
+    assert not db.library.contains(hidden)
+
+
+def test_archive_rechecks_pre_upgrade_plans_with_separate_permissions(archive):
+    import json
+
+    client, db, src, dest, _ = archive
+    review = plan(client, dest)
+    saved = review["plan"]
+    saved["summary"]["affected"] = [{"id": 2, "name": "Old selection", "photo_count": 1}]
+    with db.transaction():
+        db.conn.execute("UPDATE archive_plans SET summary=? WHERE id=?", (json.dumps(saved["summary"]), saved["id"]))
+    apply(client, review, success=False)
+    assert (src / "bird.NEF").read_bytes() == b"raw"
+    assert not (dest / "2026/2026-03-01/bird.NEF").exists()
 
 
 def _local_copy_at(db, dest, monkeypatch):

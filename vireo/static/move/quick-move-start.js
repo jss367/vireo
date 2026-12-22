@@ -158,7 +158,6 @@ async function reviewDates(folder, pf, fid, destBody) {
     showToast('All photos already have the requested folder paths.', 'info');
     return;
   }
-  destBody.keep_visible = true;
   var dateSummary = 'Move up to ' + changing.toLocaleString() + ' photo' +
     (changing !== 1 ? 's' : '') + ' into date folders inside ' + finalPath +
     '? Files are copied and verified before originals are removed. ' +

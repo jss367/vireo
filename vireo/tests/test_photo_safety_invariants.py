@@ -70,6 +70,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 import pytest
+from library_setup import unlink_library_folders
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -267,11 +268,7 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
         from db import Database
 
         self.db = Database(self.db_path)
-        self.default_ws = self.db.catalog_key
-        self.other_ws = self.db.create_workspace("Other")
-        self.db.commit()
-        self.db.verify_catalog_key(self.default_ws)
-        self.ws_id = self.default_ws
+        self.ws_id = self.db.catalog_key
         self.next_seed = 0
         self.next_job = 0
         self.capture_offset = 0
@@ -634,18 +631,6 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
             self.db.conn.rollback()
         else:
             event("import finished before the crash point")
-
-    @rule()
-    def switch_workspace(self):
-        self.ws_id = self.other_ws if self.ws_id == self.default_ws else self.default_ws
-        self.db.verify_catalog_key(self.ws_id)
-
-    @precondition(lambda self: self._has_visible_photos())
-    @rule(data=st.data())
-    def share_folder_with_other_workspace(self, data):
-        folder = data.draw(st.sampled_from(self._photo_folders()))
-        other = self.other_ws if self.ws_id == self.default_ws else self.default_ws
-        workspace_folders.add_workspace_folder(self.db, other, folder["id"])
 
     @precondition(lambda self: self._loaded_cards())
     @rule(data=st.data(), cancel_after=st.integers(1, 6))
@@ -1323,7 +1308,7 @@ PhotoSafetyMachine.TestCase.settings = settings.get_profile(PROFILE)
 TestPhotoSafetyInvariants = PhotoSafetyMachine.TestCase
 
 
-def test_move_photos_keeps_photo_visible_in_sharing_workspaces(tmp_path):
+def test_move_photos_keeps_photo_visible_in_library(tmp_path):
     import move
     from db import Database
 
@@ -1333,12 +1318,8 @@ def test_move_photos_keeps_photo_visible_in_sharing_workspaces(tmp_path):
     _write_photo(str(shared / "DSC_0001.jpg"), 1, datetime(2026, 5, 1, 9, 0, 1))
     db = Database(str(tmp_path / "catalog.db"))
     try:
-        mine = db.catalog_key
-        theirs = db.create_workspace("Other")
-        db.commit()
-        db.verify_catalog_key(mine)
+        key = db.catalog_key
         folder_id = workspace_folders.add_folder(db, str(shared), name="shared")
-        workspace_folders.add_workspace_folder(db, theirs, folder_id)
         photo_id = photo_ingest.add_photo(
             db, folder_id=folder_id, filename="DSC_0001.jpg", extension=".jpg",
             file_size=os.path.getsize(shared / "DSC_0001.jpg"), file_mtime=1.0,
@@ -1356,7 +1337,7 @@ def test_move_photos_keeps_photo_visible_in_sharing_workspaces(tmp_path):
         }
     finally:
         db.close()
-    assert visible_to == {mine, theirs}
+    assert visible_to == {key}
 
 
 @pytest.mark.parametrize(
@@ -1742,7 +1723,7 @@ def test_verified_consolidation_preserves_unique_bytes_and_unrelated_copies(tmp_
         assert set(before.values()) <= set(after.values())
 
 
-def test_reimport_moved_duplicate_is_visible_in_receiving_workspace():
+def test_reimport_moved_duplicate_is_visible_after_folder_unlink():
     import move
 
     machine = PhotoSafetyMachine()
@@ -1753,7 +1734,7 @@ def test_reimport_moved_duplicate_is_visible_in_receiving_workspace():
         folder = machine._photo_folders()[0]
         moved = move.move_folder(machine.db, folder["id"], machine.moved)
         assert moved["moved"] == 1 and not moved["errors"]
-        machine.switch_workspace()
+        unlink_library_folders(machine.db)
         result = machine._run_import(CARDS[0], _Runner())
         assert result["ok"] and not result["failed"]
         # Read production visibility directly, independently of the model.
@@ -1770,11 +1751,7 @@ def test_reimport_moved_duplicate_is_visible_in_receiving_workspace():
 
 
 
-def test_archive_merge_keeps_photo_in_workspace_that_shared_its_folder():
-    """The nightly failure "photos lost workspace visibility: {2: [2]}", as
-    Hypothesis shrank it on main: a folder shared with the other workspace
-    merges into a tracked folder that only the active workspace links, and
-    its photo dropped out of the other workspace."""
+def test_archive_merge_keeps_both_photos_in_library():
     import move
 
     machine = PhotoSafetyMachine()
@@ -1817,7 +1794,6 @@ def test_archive_merge_keeps_photo_in_workspace_that_shared_its_folder():
         # The card still holds the deleted photo, so it comes back in a new
         # library folder.
         import_card()
-        workspace_folders.add_workspace_folder(machine.db, machine.other_ws, imported["id"])
         check()
         reimported = next(f for f in machine._photo_folders() if f["id"] != imported["id"])
         nested = os.path.join(machine.moved, "nested")
@@ -1828,9 +1804,7 @@ def test_archive_merge_keeps_photo_in_workspace_that_shared_its_folder():
             merge=True, allow_tracked_merge=True,
         )
         assert merged["merge"]["merged_folders"] == 1
-        # The other workspace sees the photo it shared, not the folder's others.
-        machine.switch_workspace()
-        assert len(machine._visible_photo_ids()) == 1
+        assert len(machine._visible_photo_ids()) == 2
     finally:
         machine.teardown()
 

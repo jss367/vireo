@@ -15,7 +15,7 @@ and the browser loads every other file through `boot.js`'s imports. See [Organiz
 | --- | --- |
 | `archive.js` | Archive source and layout selection, saved plans, exclusions, confirmations, job progress and recovery |
 | `archive-review.js` | Archive comparisons, folder tree and paginated file changes |
-| `state.js` | Page state: the `state` object (`allFolders`, the photo grid list and selection, the folder browser's target input and path, recent destinations, `confirmCallback`, `editingRuleId`, `quickMoveBusy`, the remote targets, the preflight sequence and timer, the keep-visible request and readiness, and `rulesList`) |
+| `state.js` | Page state: the `state` object (`allFolders`, the photo grid list and selection, the folder browser's target input and path, recent destinations, `confirmCallback`, `editingRuleId`, `quickMoveBusy`, the remote targets, the preflight sequence and timer, and `rulesList`) |
 | `shared.js` | The boundary with shared code: `safeFetch` (typed per endpoint in `types/pages/move.d.ts`), `showToast`, `escapeHtml` / `escapeAttr`, `rsyncInstallHint` (`vireo-rsync-help.js`), and the thumbnail URL |
 | `remote-targets.js` | Remote (SSH) move targets: `loadRemoteTargets()`, `quickRemoteTargetId()`, and the destination-mode select |
 | `folders.js` | `switchTab()`, `loadFolders()` (`/api/folders`), and the Quick Move / Photo Move folder selects (with the `?folder_id=` preselect) |
@@ -48,8 +48,7 @@ photo grid's cards (`data-id` / `data-idx`), the rule list's buttons
 (`data-rule-action="run|edit|delete"` in a `.rule-item[data-id]`), and the
 rule form's buttons (`data-rule-form="browse|save|preview|cancel"`). Boot
 keeps the old order: the initial fetches (`loadFolders()`,
-`loadRemoteTargets()`, `loadRules()`, `loadRecentDestinations()`,
-`loadMoveVisibilityPreference()`), then the `input` listeners on the
+`loadRemoteTargets()`, `loadRules()`, `loadRecentDestinations()`), then the `input` listeners on the
 destination fields and the delegated `dblclick` handler on the browser list.
 
 Browser tests reach the modules through `tests/e2e/module_pages.py`
@@ -72,10 +71,6 @@ changing this code:
   verbatim.
 - `state.quickMoveBusy` disables Review move while the preview preflight runs, and
   `startQuickMove()` returns early if it is set.
-- `state.moveVisibilityReady` gates Photo Move, rule runs and capture-date Quick
-  Moves until the remembered keep-visible choice has loaded; a settings write
-  clears it until the write settles. `refreshMoveVisibility()` drops stale
-  responses through `state.moveVisibilityRequest`.
 - `state.photoLoadSeq` drops a superseded folder's photo pages; `state.browseSeq` drops a
   superseded browser listing (so a slow initial fetch can't clobber a
   Pictures/Volumes shortcut click); `state.recentDestinationsSeq` drops a stale

@@ -114,11 +114,6 @@ class FolderMoveRequest:
     """The configured darktable output directory ("" when unset); each
     moved photo's developed file follows it."""
 
-    keep_visible: bool
-    """Keep a date-organized move's photos visible in the other workspaces
-    that showed the source folder. Callers default it from the
-    ``move_keep_visible_in_other_workspaces`` setting."""
-
     destination_name: str = ""
     """Rename the landing folder; "" keeps the source folder's name."""
 
@@ -262,7 +257,7 @@ class FolderMoves:
             if local_root_id is not None:
                 return (
                     "Cannot move this folder while it has a shared local copy. "
-                    "Sync or discard the local copy from any linked workspace first."
+                    "Sync or discard the local copy first."
                 )
             # A descendant local copy has already had its folders.path rebased
             # under local-folders/, so a folders.path subtree walk from this
@@ -274,16 +269,15 @@ class FolderMoves:
             if descendant_root_id is not None:
                 return (
                     "Cannot move this folder while a subfolder has a shared local copy. "
-                    "Sync or discard the local copy from any linked workspace first."
+                    "Sync or discard the local copy first."
                 )
-            staged_here, staged_owner_ws = folder_has_local_workspace(
+            staged_here, _ = folder_has_local_workspace(
                 guard_db, folder_id,
             )
             if staged_here:
                 return (
-                    f"Cannot move this folder — workspace {staged_owner_ws} has it "
-                    "staged locally. Switch to that workspace and sync or discard the "
-                    "local copy first."
+                    "Cannot move this folder while it is staged locally. "
+                    "Sync or discard the local copy first."
                 )
             # ``folder_has_local_workspace`` only sees a completed stage
             # claim. A stage/sync/discard queued or running against a
@@ -300,10 +294,7 @@ class FolderMoves:
                     int(ws_row["workspace_id"]), db=guard_db)
                 if pending:
                     return (
-                        f"Wait for the {pending['type']} job on workspace "
-                        f"{int(ws_row['workspace_id'])} to finish before moving this "
-                        "folder; otherwise the move would run on paths that workspace "
-                        "is about to claim."
+                        f"Wait for the {pending['type']} job to finish before moving this folder."
                     )
         return None
 
@@ -441,7 +432,6 @@ class FolderMoves:
                     folder_id=request.folder_id,
                     destination=request.destination,
                     folder_template=request.folder_template,
-                    keep_visible=request.keep_visible,
                     progress_cb=progress_cb,
                     developed_dir=request.developed_dir,
                     control=control,
@@ -555,7 +545,6 @@ class FolderMoves:
             raise RuntimeError(guard)
         effective_cfg = thread_db.get_effective_config(cfg.load())
         developed_dir = effective_cfg.get("darktable_output_dir", "") or ""
-        keep_visible = cfg.load().get("move_keep_visible_in_other_workspaces", True)
         chain = MoveChain(chained_from=chained_from, serialize_lock=serialize_lock)
         if target.get("transport") == "mounted":
             folder = thread_db.folders.get(folder_id)
@@ -570,7 +559,7 @@ class FolderMoves:
                     destination=destination, display_dest=destination,
                     resolved_destination=os.path.join(destination, os.path.basename(folder["path"])),
                     merge=True, developed_dir=developed_dir,
-                    keep_visible=keep_visible, allow_tracked_merge=True,
+                    allow_tracked_merge=True,
                 ),
                 chain=chain,
                 staging=StagedTransfer(
@@ -584,7 +573,7 @@ class FolderMoves:
             runner, workspace_id,
             _ssh_move_request(
                 thread_db, target, folder_id=folder_id, subpath=subpath,
-                effective_cfg=effective_cfg, keep_visible=keep_visible,
+                effective_cfg=effective_cfg,
             ),
             chain=chain,
             staging=StagedTransfer(
@@ -596,7 +585,7 @@ class FolderMoves:
 
 def _ssh_move_request(
     thread_db: Database, target: Mapping[str, Any], *, folder_id: int,
-    subpath: str, effective_cfg: Mapping[str, Any], keep_visible: bool,
+    subpath: str, effective_cfg: Mapping[str, Any],
 ) -> FolderMoveRequest:
     """The chained move of one imported folder to an SSH remote target."""
     import move as move_mod
@@ -637,7 +626,6 @@ def _ssh_move_request(
         resolved_destination=resolved_destination,
         merge=True,
         developed_dir=effective_cfg.get("darktable_output_dir", "") or "",
-        keep_visible=keep_visible,
         remote=remote,
         # Re-importing more photos into an existing shoot folder is the
         # NORMAL flow, and its chained move lands exactly on the tracked
