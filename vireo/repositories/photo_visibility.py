@@ -334,6 +334,12 @@ def keep_photo_visible_across_folder_change(conn, photo_id, target_folder_id):
     already link the target need no grant, including the one running the move.
     Caller's transaction; no commit.
     """
+    conn.execute("""
+        INSERT INTO library_photos(photo_id,independent)
+        SELECT p.id,1 FROM photos p JOIN library_folders f ON f.folder_id=p.folder_id
+        WHERE p.id=? AND f.independent=1
+        ON CONFLICT(photo_id) DO UPDATE SET independent=1
+    """, (photo_id,))
     conn.execute(
         "INSERT OR IGNORE INTO workspace_photos (workspace_id, photo_id) "
         "SELECT v.workspace_id, v.photo_id FROM photo_workspace_visibility v "
@@ -355,7 +361,9 @@ def remap_photo_visibility(conn, mapping):
         """, (surviving, losing))
         conn.execute("""
             INSERT INTO library_photos(photo_id,independent)
-            SELECT ?,1 FROM library_photos WHERE photo_id=? AND independent=1
+            SELECT ?,1 FROM photos p WHERE p.id=? AND (
+                p.id IN (SELECT photo_id FROM library_photos WHERE independent=1) OR
+                p.folder_id IN (SELECT folder_id FROM library_folders WHERE independent=1))
             ON CONFLICT(photo_id) DO UPDATE SET independent=1
         """, (surviving, losing))
         conn.execute(

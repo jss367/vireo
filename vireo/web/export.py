@@ -575,14 +575,10 @@ def create_export_blueprint(
     def _start_photo_export(
         ctx: JobLaunch, work: Callable[..., JsonDict], body: JsonDict, config_snapshot: JsonDict,
     ) -> ResponseReturnValue:
-        destination = config_snapshot["destination"]
-        subfolder_name = config_snapshot["subfolder_name"]
-        if destination:
-            folder = os.path.join(destination, subfolder_name) if config_snapshot["export_to_subfolder"] and subfolder_name else destination
-            try:
-                library_sources.reserve_output(get_db(), folder)
-            except ValueError as exc:
-                return json_error(str(exc))
+        try:
+            library_sources.reserve_photo_outputs(get_db(), config_snapshot)
+        except ValueError as exc:
+            return json_error(str(exc))
         with ExitStack() as cleanup:
             if "library_manifest" in body:
                 token = body["library_manifest"]

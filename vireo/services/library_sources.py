@@ -2,30 +2,20 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
-import sqlite3
 import stat
-import threading
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import dir_listing_cache
 import volume_reachability
 from app_paths import media_root
 from db import Database
-from image_loader import is_excluded_scan_path, load_image
+from image_loader import is_excluded_scan_path
 from library_view import canonical, digest, positive
-from new_images import count_new_images_for_workspace
-from services.imports import ImportFailure
 
 if TYPE_CHECKING:
-    from services.imports import ImportService
     from services.service_types import JsonDict
 
-log = logging.getLogger(__name__)
-BATCH = 500
 
 
 def identity(path: str) -> str:
@@ -127,6 +117,25 @@ def reserve_output(db: Database, destination: str) -> None:
         db.library.register_output(path)
 
 
+def reserve_photo_outputs(db: Database, options: JsonDict) -> None:
+    destination = options["destination"]
+    subfolder = options["subfolder_name"] if options["export_to_subfolder"] else None
+    if destination:
+        reserve_output(db, os.path.join(destination, subfolder) if subfolder else destination)
+        return
+    sources = db.library.sources()
+    if not sources:
+        return
+    ids = options["photo_ids"]
+    originals = {row["path"] for start in range(0, len(ids), 500)
+                 for row in db.photo_visibility.folder_rows_for_photos(ids[start:start + 500])}
+    for path in originals:
+        if any(inside(path, source["path"]) for source in sources):
+            if not subfolder:
+                raise ValueError("Export to a separate subfolder to avoid automatically importing the copies.")
+            reserve_output(db, os.path.join(path, subfolder))
+
+
 def validate_batch(db: Database, batch: JsonDict, cache: str) -> None:
     source = db.library.source_by_id(batch["id"])
     root = source["path"]
@@ -140,153 +149,3 @@ def validate_batch(db: Database, batch: JsonDict, cache: str) -> None:
         if (not inside(path, root) or any(inside(path, parent) for parent in skip)
                 or stamp(path) != before or is_excluded_scan_path(path)):
             raise ValueError("Files changed while waiting. Check this folder again.")
-
-
-class LibrarySources:
-    """One scanner per app. A review is bound to the observed paths and file identities."""
-
-    def __init__(self, service: ImportService) -> None:
-        self.service = service
-        self.lock = threading.Lock()
-        self.stopped = threading.Event()
-        self.wake = threading.Event()
-        self.unreadable: dict[str, tuple[int, ...]] = {}
-        self.previous: dict[int, tuple[int, float, JsonDict]] = {}
-
-    def start(self) -> None:
-        threading.Thread(target=self._run, daemon=True, name="Library folders").start()
-
-    def _run(self) -> None:
-        delay = 15
-        while not self.stopped.is_set():
-            self.wake.wait(delay)
-            self.wake.clear()
-            if self.stopped.is_set():
-                return
-            delay = 120
-            try:
-                with Database(self.service.db_path, initialize_schema=False) as db:
-                    for source in db.library.sources():
-                        if self.stopped.is_set():
-                            return
-                        if source["mode"] == "paused" or not source["import_context"]:
-                            continue
-                        db.set_active_workspace(source["import_context"])
-                        try:
-                            result = self.check(db, source["id"], automatic=True)
-                            if result.get("waiting"):
-                                delay = 20
-                        except (ValueError, OSError) as exc:
-                            log.info("Library folder %s deferred: %s", source["id"], exc)
-            except (sqlite3.Error, OSError, RuntimeError):
-                log.exception("Library folder check failed")
-
-    def check(self, db: Database, key: int, *, automatic: bool = False, token: str | None = None) -> JsonDict:
-        if not self.lock.acquire(blocking=False):
-            raise ValueError("Another folder check is running")
-        try:
-            source = db.library.source_by_id(key)
-            if source["mode"] == "paused" or not source["import_context"]:
-                raise ValueError("Resume this folder before checking it")
-            if source["job"]:
-                job = self.service.get_runner().get(source["job"])
-                if job and job["status"] not in ("completed", "cancelled", "failed"):
-                    return {"message": "Import in progress", "job": source["job"]}
-            try:
-                result = self._check(db, source, automatic, token)
-            except (OSError, ValueError) as exc:
-                with db.transaction():
-                    db.library.source_result(source, time.time(), str(exc), None)
-                raise
-            with db.transaction():
-                db.library.source_result(source, time.time(), result["message"], result.get("job"))
-            return result
-        finally:
-            self.lock.release()
-
-    def preview(self, db: Database, body: JsonDict) -> JsonDict:
-        source = configure(db, body, preview=True)
-        if not self.lock.acquire(blocking=False):
-            raise ValueError("Another folder check is running")
-        try:
-            report = self._check(db, source, False, None, preview=True)
-            report["coverage"] = digest({k: v for k, v in source.items() if k not in ("id", "revision")})
-            return report
-        finally:
-            self.lock.release()
-
-    def _check(self, db: Database, source: JsonDict, automatic: bool, token: str | None,
-               *, preview: bool = False) -> JsonDict:
-        from services.import_in_place import enqueue_library_batch
-
-        key = source["id"]
-        path = source["path"]
-        if source["identity"] != identity(path):
-            raise ValueError("A different folder is mounted here. Relink the original folder.")
-        skip = exclusions(db, source, self.service.config["THUMB_CACHE_DIR"])
-        scan = count_new_images_for_workspace(
-            db, source["import_context"], sample_limit=None,
-            library_root={**source, "exclusions": skip}, manual=not automatic,
-            listing_cache=dir_listing_cache.get_shared() if automatic else None,
-        )
-        if scan["unreachable_roots"] or scan["incomplete_roots"]:
-            raise ValueError("Folder unavailable or partially checked. No files added.")
-        now = time.monotonic()
-        revision, last, previous = self.previous.get(key, (0, 0., {}))
-        files: JsonDict = {}
-        skipped = 0
-        for filename in sorted(scan["sample"]):
-            if len(files) == BATCH:
-                break
-            try:
-                current = stamp(filename)
-                if self.unreadable.get(filename) == current:
-                    skipped += 1
-                    continue
-                files[filename] = current
-            except (OSError, ValueError):
-                skipped += 1
-        occupied = db.library.existing_files(files)
-        for filename in occupied:
-            del files[filename]
-        batch = dict(id=key, revision=source["revision"], files=files)
-        receipt = digest(batch)
-        if not preview:
-            self.previous[key] = source["revision"], now, files
-        message = f"{scan['new_count']} new photos"
-        if occupied:
-            message += f" · {len(occupied)} existing records need review"
-        if skipped:
-            message += f" · {skipped} unreadable or incomplete"
-        if scan["local_copy_excluded"]:
-            message += f" · {len(scan['local_copy_excluded'])} excluded folders"
-        result: JsonDict = dict(message=message, count=len(files), token=receipt, sample=list(files)[:5])
-        if preview:
-            known = sum(1 for r in db.library.catalog_paths(path)
-                     if (source["recursive"] or r["folder_path"] == path)
-                     and not any(inside(r["folder_path"], s) for s in skip))
-            return dict(result, existing=known, excluded=skip)
-        if token is not None and token != receipt:
-            raise ValueError("The files or settings changed. Check again before adding.")
-        if not files or (token is None and not (automatic and source["mode"] == "auto")):
-            return result
-        if automatic:
-            batch["files"] = {p: s for p, s in files.items()
-                              if revision == source["revision"] and now - last >= 10 and previous.get(p) == s}
-            if not batch["files"]:
-                return dict(result, waiting=True, message=message + " · waiting for copies to finish")
-            for filename, current in list(batch["files"].items()):
-                if self.stopped.is_set():
-                    raise ValueError("Library is closing")
-                if load_image(filename, max_size=64) is None:
-                    self.unreadable[filename] = current
-                    del batch["files"][filename]
-            if not batch["files"]:
-                return dict(result, message=message + " · could not decode images. Check the originals.")
-        if self.stopped.is_set():
-            raise ValueError("Library is closing")
-        job = enqueue_library_batch(self.service, db, source, batch)
-        if isinstance(job, ImportFailure):
-            raise ValueError(job.message)
-        self.previous.pop(key, None)
-        return dict(job=job, message=f"Queued {len(batch['files'])} photos. Follow progress in Jobs.")

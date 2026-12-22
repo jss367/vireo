@@ -512,3 +512,33 @@ def test_photo_links_follow_the_photo_across_species_and_republishing(page, tmp_
     page.goto(link)
     page.reload()  # Changing only the fragment keeps the existing script running.
     expect(page.locator(".lightbox:visible img")).to_have_attribute("src", "../33.jpg")
+
+
+def test_reopen_site_from_a_different_browse_view(live_server, page, tmp_path):
+    _write_publish_sources(live_server, tmp_path)
+    db = live_server["db"]
+    db.conn.execute("UPDATE photos SET timestamp='2021-02-01' WHERE id=1")
+    db.commit()
+    site = str(tmp_path / "published")
+    page.goto(live_server["url"] + "/website")
+    expect(page.locator("#siteScope")).to_contain_text("5 source photos")
+    page.locator("#publishTitle").fill("My field guide")
+    page.locator("#publishLocations").check()
+    page.locator("#publishDest").fill(site)
+    page.locator("#publishSubmitBtn").click()
+    expect(page.locator("#publishStatus")).to_contain_text("Published", timeout=60000)
+    page.goto(live_server["url"] + "/library?source=library")
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.locator('#viewAxes button[data-row="2021-02-01"]').click(timeout=5000)
+    page.get_by_test_id("nav-website").press("Enter")
+    expect(page.locator("#siteScope")).to_contain_text("1 source photo")
+    expect(page.locator("#publishDest")).to_have_value("")
+    page.locator("#siteProfiles").select_option(label=site)
+    expect(page.locator("#siteScope")).to_contain_text("5 source photos")
+    expect(page.locator("#publishDest")).to_have_value(site)
+    expect(page.locator("#publishTitle")).to_have_value("My field guide")
+    expect(page.locator("#publishLocations")).to_be_checked()
+    page.locator("#siteProfiles").select_option(value="")
+    expect(page.locator("#publishDest")).to_have_value("")
+    expect(page.locator("#publishLocations")).not_to_be_checked()
+    expect(page.locator("#siteScope")).to_contain_text("1 source photo")

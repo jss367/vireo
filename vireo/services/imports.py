@@ -2206,6 +2206,7 @@ class ImportService:
         collection_name = "Import " + datetime.now().strftime("%Y-%m-%d %H:%M")
         with thread_db.transaction():
             collection_id = thread_db.collections.add_import(collection_name, photo_ids)
+            thread_db.library.retain_photos(photo_ids)
         return collection_id, collection_name
 
     def _record_import_collection(

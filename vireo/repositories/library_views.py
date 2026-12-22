@@ -360,15 +360,29 @@ class LibraryRepository:
         return "empty"
 
     def folder_choice(self, workspace):
-        # Exact links preserve holes in the tree. A parent grant alone
-        # must not include a sibling that was never part of this source.
-        folders = [r[0] for r in self.conn.execute(
-            "SELECT folder_id FROM workspace_folders WHERE workspace_id=? ORDER BY folder_id", (workspace,))]
+        links = self.conn.execute("""
+            SELECT f.id,f.parent_id,w.is_root FROM workspace_folders w JOIN folders f ON f.id=w.folder_id
+            WHERE w.workspace_id=? ORDER BY f.id
+        """, (workspace,)).fetchall()
+        folders = {r[0] for r in links}
         photos = [r[0] for r in self.conn.execute(
             "SELECT photo_id FROM workspace_photos WHERE workspace_id=? ORDER BY photo_id LIMIT 50001", (workspace,))]
         if not folders or len(photos) > 50000:
             return None
-        choice = {"id": folders, "op": "exact"}
+        # Promote complete branches to live subtree filters. Keep exact
+        # links when the hierarchy has a hole or a detached leaf. Otherwise
+        # new files in a previously excluded branch could become visible.
+        roots = [r[0] for r in links if r[1] not in folders and r[2]]
+        complete = roots and not any(r[1] not in folders and not r[2] for r in links)
+        if complete:
+            hole = self.conn.execute("""
+                SELECT 1 FROM workspace_folders w JOIN folders child ON w.folder_id=child.parent_id
+                WHERE w.workspace_id=? AND NOT EXISTS (
+                    SELECT 1 FROM workspace_folders c WHERE c.workspace_id=w.workspace_id AND c.folder_id=child.id
+                ) LIMIT 1
+            """, (workspace,)).fetchone()
+            complete = not hole
+        choice = {"id": roots, "op": "under"} if complete else {"id": sorted(folders), "op": "exact"}
         if photos:
             choice["include"] = {"field": "photo_ids", "value": photos}
         return choice
@@ -844,8 +858,12 @@ class LibraryRepository:
             SELECT destination FROM library_sites
             UNION SELECT destination FROM library_previous_sites
             UNION SELECT path FROM library_outputs
-            UNION SELECT json_extract(config,'$.destination') FROM job_history
-            WHERE type IN ('export','export-site','publish-site') AND json_valid(config)
+            UNION SELECT staging_destination FROM pending_archives
+            UNION SELECT CASE WHEN json_extract(config,'$.export_to_subfolder')
+                       THEN rtrim(json_extract(config,'$.destination'),'/') || '/' || json_extract(config,'$.subfolder_name')
+                       ELSE json_extract(config,'$.destination') END
+                FROM job_history WHERE type IN ('export','export-site','publish-site') AND json_valid(config)
+                AND json_extract(config,'$.destination') != ''
         """) if row[0]]
 
     def retain_photos(self, ids):

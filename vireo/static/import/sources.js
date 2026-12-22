@@ -8,6 +8,19 @@ import { clearImportPreviewGrid, retireHideDuplicatesOptIn } from './preview-gri
 import { scheduleImportPreview } from './preview.js';
 import { state } from './state.js';
 
+/** @param {string} path */
+function folderSettings(path) {
+  const link = document.createElement('a');
+  link.className = 'library-folder-setup';
+  link.textContent = 'Keep checking this folder…';
+  link.href = '/library?folders=add';
+  link.addEventListener('click', () => {
+    const recursive = /** @type {HTMLInputElement} */ (document.getElementById('chkRecursive')).checked;
+    sessionStorage.setItem('vireo.folder.draft',JSON.stringify({path,recursive}));
+  });
+  return link;
+}
+
 export function renderSources() {
   const list = /** @type {HTMLElement} */ (document.getElementById('sourceList'));
   list.innerHTML = '';
@@ -47,6 +60,7 @@ export function renderSources() {
     else btn.addEventListener('click', removeSource);
     div.appendChild(span);
     div.appendChild(meta);
+    if (state.newImagesSnapshotId === null) div.appendChild(folderSettings(s));
     div.appendChild(btn);
     list.appendChild(div);
   });

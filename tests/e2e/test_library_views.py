@@ -429,5 +429,5 @@ def test_library_folders_preview_before_enabling_checks(live_server, page, tmp_p
     panel.get_by_role("button", name="Settings").click()
     panel.get_by_label("New photos").select_option("paused")
     panel.get_by_role("button", name="Review folder").click()
-    expect(panel).to_contain_text("Paused")
+    expect(panel.locator(".lv-source")).to_contain_text("Paused")
     assert live_server["db"].library.sources()[0]["mode"] == "paused"

@@ -109,6 +109,16 @@ function review(data,draft,report) {
   modal.append(confirm,button('Edit',()=>edit(data,draft)),button('Cancel',libraryFolders));
 }
 
+export async function openFolderDraft() {
+  const raw = sessionStorage.getItem('vireo.folder.draft');
+  sessionStorage.removeItem('vireo.folder.draft');
+  if (!raw) return libraryFolders();
+  const draft = JSON.parse(raw);
+  const data = await request('library/folders');
+  const existing = data.sources.find(/** @param {Data} row */row=>row.path === draft.path);
+  await edit(data,existing || {path:draft.path,recursive:draft.recursive});
+}
+
 export async function libraryFolders() {
   const seq = panel('Library folders');
   const data = await request('library/folders');

@@ -1,4 +1,4 @@
-import {libraryFolders} from './sources.js';
+import {libraryFolders,openFolderDraft} from './sources.js';
 import {bindPicker,populatePicker,showView} from './view-picker.js';
 import {bringAcross,previousViews} from './transition.js';
 import {mapView} from './map.js';
@@ -921,7 +921,8 @@ async function start() {
   } else scope = {view:fresh()};
   remember();
   await load();
-  if (query.has('folders')) await libraryFolders();
+  if (query.get('folders') === 'add') await openFolderDraft();
+  else if (query.has('folders')) await libraryFolders();
 }
 // Follow imports only when the visible grid is idle. Do not close an
 // inspector, move a selection, or interrupt a review to show new photos.

@@ -980,6 +980,23 @@ def _queue_library_transition(conn):
 
 def _upgrade_library_sources(conn):
     create_library_sources(conn)
+    # Compare grants in both directions, before readers switch. Equality of
+    # these inputs implies equality of the photo union, including offline
+    # originals, without enumerating the contents of each folder.
+    for kind, key in (("folders", "folder_id"), ("photos", "photo_id")):
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name=?", (f"workspace_{kind}",)).fetchone():
+            continue
+        mismatch = conn.execute(f"""
+            WITH previous AS (SELECT {key} FROM workspace_{kind} WHERE {key} IS NOT NULL),
+                 current AS (SELECT {key} FROM library_{kind} WHERE independent=0)
+            SELECT EXISTS(SELECT * FROM previous EXCEPT SELECT * FROM current)
+                OR EXISTS(SELECT * FROM current EXCEPT SELECT * FROM previous)
+        """).fetchone()[0]
+        if mismatch:
+            raise sqlite3.IntegrityError(f"Could not verify imported library {kind}")
+        # Once verified, earlier imports belong to the library in their own
+        # right. Retiring an old settings record must not lose those photos.
+        conn.execute(f"UPDATE library_{kind} SET independent=1")
     _queue_library_transition(conn)
     conn.execute("""UPDATE library_transition SET outcome='pending'
                     WHERE outcome='linked' AND view_id IN (SELECT id FROM library_views)""")

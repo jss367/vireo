@@ -70,13 +70,6 @@
 
 /* The library is the browsing home. Active project controls live in classic tools. */
 html[data-library-mode] .navbar #navLibrary { display:none; }
-#navPhotoView {
-  width:clamp(120px,14vw,220px); color:var(--text-primary); background:var(--bg-tertiary);
-  padding:5px 8px; border:1px solid var(--border-secondary); border-radius:6px;
-  font:inherit; font-size:13px; font-weight:500; text-overflow:ellipsis; cursor:pointer;
-}
-#navPhotoView:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-#navPhotoView:hover { border-color:var(--accent); }
 @media(max-width:900px) {
   .navbar { padding-inline:10px; }
   .navbar .nav-cmd-hint { display:none; }

@@ -61,18 +61,23 @@ def test_auto_import_needs_stable_files_and_respects_pause(app_and_db, tmp_path)
     assert call("stop", id=key, revision=1).status_code == 400
 
 
-def test_preview_is_read_only_and_approved_batch_never_grants_hidden_siblings(app_and_db, tmp_path):
-    from services import photo_ingest, workspace_folders
+def test_preview_is_read_only_and_approved_batch_never_grants_hidden_siblings(app_and_db, tmp_path, monkeypatch):
+    from services import library_watcher, photo_ingest, workspace_folders
 
     root, client, call = _setup(app_and_db, tmp_path)
     app, db = app_and_db
     folder = workspace_folders.add_folder(db, str(root / "USA"), name="USA", link_to_workspace=False)
+    # An entire batch of older, unlinked files must not starve the next new photo.
+    monkeypatch.setattr(library_watcher, "BATCH", 1)
+    Image.new("RGB", (128, 96)).save(root / "USA" / "absent.jpg")
     hidden = photo_ingest.add_photo(db, folder_id=folder, filename="absent.jpg", extension=".jpg",
                                     file_size=12, file_mtime=1)
     db.commit()
     draft = dict(path=str(root), mode="auto", exclusions=["Exports"])
     preview = call("preview", **draft).json
     assert preview["count"] == 1 and preview["existing"] == 0
+    assert preview["sample"] == [str(root / "USA" / "bird.jpg")]
+    assert "existing records need review" in preview["message"]
     assert db.library.sources() == []
     assert call("save", **draft, coverage="wrong").status_code == 400
     source = call("save", **draft, coverage=preview["coverage"]).json["id"]
@@ -100,3 +105,35 @@ def test_output_is_excluded_before_the_first_write(app_and_db, tmp_path):
         reserve_output(db, str(root))
     reserve_output(db, str(root / "Exports"))
     assert call("check", id=source).json["count"] == 1
+
+
+def test_automatic_import_defers_bad_images_and_detects_replaced_root(app_and_db, tmp_path):
+    app, db = app_and_db
+    root, client, call = _setup(app_and_db, tmp_path)
+    (root / "broken.jpg").write_bytes(b"partial transfer")
+    key = call("save", path=str(root), recursive=False, mode="auto").json["id"]
+    manager = app.extensions["library_sources"]
+    assert manager.check(db, key, automatic=True)["waiting"]
+    rev, when, files = manager.previous[key]
+    manager.previous[key] = (rev, when - 15, files)
+    report = manager.check(db, key, automatic=True)
+    assert "could not decode" in report["message"] and "job" not in report
+    root.rename(tmp_path / "disconnected")
+    root.mkdir()
+    assert call("check", id=key).status_code == 400
+    assert call("save", id=key, revision=1, path=str(root)).status_code == 400
+    assert call("stop", id=key, revision=1).status_code == 200
+
+
+def test_review_batch_fails_if_the_folder_was_paused_before_admission(app_and_db, tmp_path):
+    import pytest
+    from services.library_sources import stamp, validate_batch
+
+    app, db = app_and_db
+    root, client, call = _setup(app_and_db, tmp_path)
+    key = call("save", path=str(root)).json["id"]
+    selected = str(root / "USA" / "bird.jpg")
+    batch = dict(id=key, revision=1, files={selected: stamp(selected)})
+    assert call("save", id=key, revision=1, path=str(root), mode="paused").status_code == 200
+    with pytest.raises(ValueError, match="paused"):
+        validate_batch(db, batch, app.config["THUMB_CACHE_DIR"])

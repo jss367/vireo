@@ -1636,6 +1636,11 @@ def test_website_follows_library_source_across_workspaces(tmp_path, monkeypatch)
     source = {"catalog": db.library.catalog(), "view": {"version": 1, "source": {"kind": "library"},
               "rules": [{"field": "photo_ids", "value": [meta["p1"]]}]}}
     with db.transaction():
+        # A stronger representative of the same species outside the view
+        # must not win, leak into the cover list or appear in exported data.
+        db.conn.execute("UPDATE photos SET quality_score=1.0 WHERE id=2")
+        db.conn.execute("""INSERT INTO photo_keywords(photo_id,keyword_id)
+                           SELECT 2,id FROM keywords WHERE name='Northern Cardinal'""")
         other = db.create_workspace("Just the sparrow")
         db.photo_visibility.grant(other, [2])
     assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
@@ -1690,5 +1695,14 @@ def test_library_publish_rejects_changed_metadata_and_a_different_site_source(tm
     source["view"]["rules"] = [{"field": "photo_ids", "value": [meta["p1"]]}]
     changed = client.post(url, json=preview(payload))
     assert changed.status_code == 400 and "different source" in changed.json["error"]
+    assert (tmp_path / "site" / "index.html").read_bytes() == original
+    del source["view"]["rules"]
+    with db.transaction():
+        db.conn.execute("DELETE FROM photo_keywords WHERE photo_id=2")
+    narrower = client.post(url, json=preview(payload))
+    assert narrower.status_code == 200, narrower.json
+    rejected = wait_for_job_via_client(client, narrower.json["job_id"])
+    assert rejected["status"] == "failed", rejected
+    assert "fresh folder" in str(rejected)
     assert (tmp_path / "site" / "index.html").read_bytes() == original
     db.close()

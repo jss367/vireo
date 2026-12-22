@@ -297,3 +297,26 @@ def test_version_78_upgrade_preserves_visibility_and_old_destinations(tmp_path):
         assert converted[first]["view_id"] == linked["id"]
         assert _selection(db, {"saved_id": linked["id"]}) == {photo}
         assert _run(db) == converted
+        with db.transaction():
+            db.conn.execute("DELETE FROM workspace_photos")
+            db.conn.execute("DELETE FROM workspace_folders")
+        assert set(db.library.identities(db.library.relation(None, []))) == expected
+        assert _selection(db, {"saved_id": linked["id"]}) == {photo}
+
+
+def test_complete_imported_branches_follow_new_subfolders_but_keep_holes(tmp_path):
+    with Database(str(tmp_path / "tree.db")) as db:
+        with db.transaction():
+            trip = db.create_workspace("Travel")
+            partial = db.create_workspace("Selected")
+            first = _folder(db, "travel", [trip, partial], "2026-01-01")
+            second = _folder(db, "travel/autumn", [trip], "2026-09-01")
+            db.conn.execute("UPDATE folders SET parent_id=1 WHERE path='/travel/autumn'")
+            schema._queue_library_transition(db.conn)
+        entries = _run(db)
+        with db.transaction():
+            third = _folder(db, "travel/winter", [], "2026-12-05")
+            db.conn.execute("UPDATE folders SET parent_id=1 WHERE path='/travel/winter'")
+            db.library.retain_photos([third])
+        assert _selection(db, {"saved_id": entries[trip]["view_id"]}) == {first, second, third}
+        assert _selection(db, {"saved_id": entries[partial]["view_id"]}) == {first}

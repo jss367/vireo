@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 
 from flask import jsonify, request
 from library_view import positive
-from services.library_sources import LibrarySources, configure
+from services.library_sources import configure
+from services.library_watcher import LibrarySources
 
 if TYPE_CHECKING:
     from flask import Blueprint

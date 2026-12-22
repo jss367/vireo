@@ -34,7 +34,7 @@ import {
 export function previewCover() {
   var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
   var preview = /** @type {HTMLImageElement} */ (document.getElementById('publishCoverPreview'));
-  preview.hidden = !cover.value || cover.disabled;
+  preview.hidden = !cover.value || cover.disabled || !!cover.selectedOptions[0]?.disabled;
   if (!preview.hidden) {
     const catalog = sourceRequest().library_source.catalog;
     preview.src = '/api/library/media/' + encodeURIComponent(catalog) + '/' + Number(cover.value) + '/thumbnail';
@@ -53,7 +53,9 @@ function updateCovers(photos) {
   });
   cover.replaceChildren(choices);
   if (current && !photos.some(p => String(p.id) === current)) {
-    cover.add(new Option('Previous cover unavailable · choose another',current));
+    const missing = new Option('Previous cover unavailable · choose another',current);
+    missing.disabled = true;
+    cover.add(missing);
   }
   cover.value = current;
   previewCover();
@@ -137,7 +139,10 @@ export async function refreshPublishPreflight() {
     state.publishPreflightReady = true;
     availableGps = data.gps_count ?? 0;
     renderPublishPrivacy();
-    btn.disabled = !data.image_count;
+    const cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
+    const missing = !cover.disabled && !!cover.selectedOptions[0]?.disabled;
+    if (missing) preview.append(' The previous cover is unavailable. Choose a new cover or Automatic.');
+    btn.disabled = !data.image_count || missing;
   } catch (error) {
     if (sequence !== state.publishPreflightSequence) return;
     const scope = document.getElementById('siteScope');

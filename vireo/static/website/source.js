@@ -51,7 +51,12 @@ function currentView(catalog) {
   const key = sessionStorage.getItem('vireo.library.active');
   if (!key) return null;
   if (key !== catalog.catalog) return {scope:{},name:'Unavailable view'};
-  const stored = JSON.parse(sessionStorage.getItem('vireo.library.' + catalog.catalog) || 'null');
+  let stored;
+  try {
+    stored = JSON.parse(sessionStorage.getItem('vireo.library.' + catalog.catalog) || 'null');
+  } catch {
+    return {scope:{},name:'Unavailable view'};
+  }
   if (!stored?.scope?.view || stored.catalog !== catalog.catalog) return {scope:{}, name:'Unavailable view'};
   const {view, saved_id:id} = stored.scope;
   const name = catalog.saved.find(/** @param {Data} v */ v => v.id === id)?.name ||

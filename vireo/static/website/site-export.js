@@ -1,5 +1,5 @@
 import {sourceRequest} from './source.js';
-// The workspace export dialog, its folder picker, and the job.
+// The view export dialog, its folder picker, and the job.
 
 import { publishFolderBrowser, state } from './state.js';
 import { jobLink, hasPickDirectory, isTauriApp, pickDirectory, safeFetch, showToast } from './shared.js';
@@ -17,7 +17,7 @@ export function renderWorkspaceSummary() {
   const size = mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : Math.ceil(mb) + ' MB';
   const summary = /** @type {HTMLElement} */ (document.getElementById('siteExportSummary'));
   summary.textContent = data.photo_count + (data.photo_count === 1 ? ' photo' : ' photos') + ' · ' +
-    data.album_count + (data.album_count === 1 ? ' album' : ' albums') + ' · About ' + size + ' of JPEGs' +
+    'About ' + size + ' of JPEGs' +
     (data.unknown_dimensions ? ' (assuming 24 MP for ' + data.unknown_dimensions + ' with unknown dimensions)' : '') +
     '. Destination: ' + (destination || 'Choose a folder') + '. ' +
     data.gps_count + ' of ' + data.photo_count + ' with GPS. ' +

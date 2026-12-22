@@ -338,7 +338,8 @@ def create_library_sources(conn):
         destination TEXT PRIMARY KEY, source TEXT NOT NULL, settings TEXT NOT NULL,
         updated REAL NOT NULL
     )""")
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_views'").fetchone():
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if {"folders", "library_views"} <= tables:
         conn.execute("""CREATE TRIGGER IF NOT EXISTS invalidate_library_branches BEFORE DELETE ON folders
             BEGIN
                 UPDATE library_views SET definition=json_set(definition, '$.choices.folders.id', NULL),
