@@ -1,6 +1,9 @@
 """Saved views follow one browser tab and never change workspace membership."""
 
+import re
+
 import pytest
+from PIL import Image
 from playwright.sync_api import expect
 
 
@@ -15,6 +18,99 @@ def _enter_classic_tool(page):
     if page.locator("#libraryMaintenance").get_attribute("open") is None:
         page.locator("#libraryMaintenance summary").click()
     page.locator("#leaveLibrary").click()
+
+
+def test_photo_sharpens_from_cached_preview_and_keeps_it_on_original_error(live_server, page, tmp_path):
+    pid = live_server["data"]["photos"][-1]
+    previews = tmp_path / "previews"
+    previews.mkdir(exist_ok=True)
+    Image.new("RGB", (1920, 1280)).save(previews / f"{pid}_1920.jpg")
+    page.goto(live_server["url"] + "/library")
+    photo = page.locator("#dialogBody img.lv-large")
+    held = []
+    preview = f"**/api/library/media/*/{pid}/preview?size=1920"
+    page.route(preview, lambda route: held.append(route), times=1)
+    with page.expect_request(preview):
+        page.locator(f'.lv-card[data-photo="{pid}"] button').first.click()
+    expect(photo).to_have_js_property("naturalWidth", 100)
+    held[0].continue_()
+    expect(photo).to_have_js_property("naturalWidth", 1920)
+    page.route("**/api/library/media/*/*/original", lambda route: route.abort())
+    page.get_by_role("button", name="Full resolution").click()
+    expect(page.locator("#dialogBody")).to_contain_text("Original unavailable")
+    expect(photo).to_have_js_property("naturalWidth", 1920)
+
+
+def test_library_picks_fitted_pixels_and_upgrades_on_resize_and_zoom(live_server, page, tmp_path):
+    # At 2x the photo needs 1,377 pixels. Counting the black bars would
+    # incorrectly request 2,560 on the first open.
+    page.set_viewport_size({"width": 1400, "height": 820})
+    page.add_init_script("Object.defineProperty(window, 'devicePixelRatio', {value: 2, configurable: true})")
+    for pid in live_server["data"]["photos"]:
+        Image.new("RGB", (300, 200)).save(tmp_path / "thumbs" / f"{pid}.jpg")
+    image = tmp_path / "preview.jpg"
+    Image.new("RGB", (900, 600)).save(image)
+    page.route("**/api/library/media/*/*/preview?*", lambda route: route.fulfill(path=image))
+    page.route("**/api/library/media/*/*/original", lambda route: route.fulfill(path=image))
+    page.goto(live_server["url"] + "/library")
+    photo = page.locator("#dialogBody img.lv-large")
+    page.locator(".lv-card button").first.click()
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=1920$"))
+    page.set_viewport_size({"width": 1400, "height": 1500})
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560$"))
+    page.evaluate("Object.defineProperty(window, 'devicePixelRatio', {value: 3})")
+    page.set_viewport_size({"width": 1400, "height": 1501})
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=3840$"))
+    page.evaluate("Object.defineProperty(window, 'devicePixelRatio', {value: 4})")
+    page.set_viewport_size({"width": 1400, "height": 1502})
+    expect(photo).to_have_attribute("src", re.compile(r"/original$"))
+    page.evaluate("Object.defineProperty(window, 'devicePixelRatio', {value: 1})")
+    page.get_by_role("button", name="Next", exact=True).click()
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=1920$"))
+
+
+def test_library_late_preview_cannot_replace_full_resolution(live_server, page, tmp_path):
+    image = tmp_path / "original.jpg"
+    Image.new("RGB", (2400, 1600)).save(image)
+    held = []
+    preview = "**/api/library/media/*/*/preview?*"
+    page.route(preview, lambda route: held.append(route), times=1)
+    page.route("**/api/library/media/*/*/original", lambda route: route.fulfill(path=image))
+    page.goto(live_server["url"] + "/library")
+    photo = page.locator("#dialogBody img.lv-large")
+    with page.expect_request(preview):
+        page.locator(".lv-card button").first.click()
+    page.get_by_role("button", name="Full resolution").click()
+    expect(photo).to_have_js_property("naturalWidth", 2400)
+    with page.expect_response(preview):
+        held[0].fulfill(path=tmp_path / "thumbs" / "1.jpg")
+    expect(photo).to_have_attribute("src", re.compile(r"/original$"))
+    page.get_by_role("button", name="Next", exact=True).click()
+    expect(page.locator("#dialogBody")).to_contain_text("Higher resolution unavailable")
+    expect(photo).to_have_js_property("naturalWidth", 100)
+
+
+def test_library_full_resolution_setting_and_cached_offline_photo(live_server, page, tmp_path):
+    db = live_server["db"]
+    online, offline = live_server["data"]["photos"][::3]
+    previews = tmp_path / "previews"
+    previews.mkdir(exist_ok=True)
+    cached = previews / f"{offline}_2560.jpg"
+    Image.new("RGB", (2560, 1600)).save(cached)
+    with db.transaction():
+        db.workspaces.update(db.require_workspace_id(), config_overrides={"preview_max_size": 0})
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
+        db.caches.preview_insert(offline, 2560, cached.stat().st_size)
+
+    page.route(f"**/api/library/media/*/{online}/original", lambda route: route.fulfill(path=cached))
+    page.goto(live_server["url"] + "/library")
+    photo = page.locator("#dialogBody img.lv-large")
+    page.locator(f'.lv-card[data-photo="{online}"] button').first.click()
+    expect(photo).to_have_attribute("src", re.compile(r"/original$"))
+    page.keyboard.press("Escape")
+    page.locator(f'.lv-card[data-photo="{offline}"] button').first.click()
+    expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560$"))
+    expect(page.get_by_role("button", name="Full resolution")).to_have_count(0)
 
 
 def test_library_view_across_tools(live_server, page):
