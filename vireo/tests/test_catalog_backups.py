@@ -1,5 +1,6 @@
 """Daily catalog backups and restoring the catalog from one."""
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -35,6 +36,16 @@ def _add_photos(db_path, count):
             photo_ingest.add_photo(db, folder_id=folder_id, filename=f"new{i}.jpg", extension=".jpg",
                                    file_size=1, file_mtime=1.0)
         db.commit()
+
+
+@pytest.mark.parametrize("table, count", [("catalog_settings", 1), ("workspaces", 2)])
+def test_backup_manifest_counts_current_and_earlier_catalogs(tmp_path, table, count):
+    path = tmp_path / "catalog.db"
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        conn.execute(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY)")
+        conn.executemany(f"INSERT INTO {table} VALUES (?)", [(i,) for i in range(count)])
+        conn.commit()
+    assert cb._describe_db(str(path))["workspaces"] == count
 
 
 def _photo_count(db_path):

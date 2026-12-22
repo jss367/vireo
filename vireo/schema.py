@@ -45,6 +45,7 @@ from canonical_schema import (
     create_library_views,
     create_location_checklists,
     create_location_picks,
+    create_origin_tables,
     create_photo_versions,
     create_reviewed_gps,
     create_same_shot_reviews,
@@ -60,7 +61,7 @@ from canonical_schema import (
     job_history_columns,
 )
 from db import Database, IncompatibleDatabaseError
-from repositories.catalog_upgrade import ARCHIVED, local_copy_blocker, unify
+from repositories.catalog_upgrade import ARCHIVED, local_copy_blocker, merge_library_records, remember_previous_sites
 from repositories.species_choices import SpeciesChoiceRepository
 from species_preference import Comparison, Preferences, split_contradictions
 
@@ -1015,6 +1016,23 @@ def _save_process_models(conn):
             "UPDATE saved_processes SET model_ids='[]' "
             "WHERE is_seed=1 AND sort_order=1 AND name='Full' AND skip_classify=0"
         )
+
+
+def unify(conn: sqlite3.Connection) -> None:
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
+        conn.execute("ALTER TABLE workspaces RENAME TO catalog_settings")
+    create_origin_tables(conn)
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='catalog_settings'").fetchone():
+        return
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='one_catalog'").fetchone():
+        return
+
+    if conn.execute("SELECT 1 FROM catalog_settings").fetchone():
+        remember_previous_sites(conn)
+        if "import_context" in {c[1] for c in conn.execute("PRAGMA table_info(library_sources)")}:
+            conn.execute("ALTER TABLE library_sources DROP COLUMN import_context")
+        merge_library_records(conn)
+    conn.execute("CREATE UNIQUE INDEX one_catalog ON catalog_settings((1))")
 
 
 MIGRATIONS = (

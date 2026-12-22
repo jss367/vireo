@@ -275,6 +275,24 @@ def create_import_review_checks(conn):
     )""")
 
 
+def create_origin_tables(conn) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_origins (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, settings TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_origin_members (
+        origin INTEGER REFERENCES library_origins(id), photo_id INTEGER REFERENCES photos(id) ON DELETE CASCADE,
+        PRIMARY KEY(origin,photo_id)
+    ) WITHOUT ROWID""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_history (
+        kind TEXT NOT NULL, original_id INTEGER NOT NULL, origin INTEGER NOT NULL, record TEXT NOT NULL,
+        PRIMARY KEY(kind,original_id,origin)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_conflicts (
+        kind TEXT NOT NULL, item TEXT NOT NULL, alternatives TEXT NOT NULL, resolved INTEGER,
+        PRIMARY KEY(kind,item)
+    )""")
+
+
 def create_library_sources(conn):
     """Keep discovery policy separate from visibility. No disk access on upgrade."""
     conn.execute("""CREATE TABLE IF NOT EXISTS library_sources (
@@ -2263,7 +2281,6 @@ class CanonicalSchema:
         create_import_review_checks(self.conn)
         create_import_review_journal(self.conn)
         create_library_transition(self.conn)
-        from repositories.catalog_upgrade import create_origin_tables
         create_origin_tables(self.conn)
         create_library_sources(self.conn)
         # After the tables its triggers watch, and before the stored ranking,

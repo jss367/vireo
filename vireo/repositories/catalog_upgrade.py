@@ -79,24 +79,6 @@ def remember_previous_sites(conn: sqlite3.Connection) -> None:
                          (owner, destination, json.dumps(options)))
 
 
-def create_origin_tables(conn: sqlite3.Connection) -> None:
-    conn.execute("""CREATE TABLE IF NOT EXISTS library_origins (
-        id INTEGER PRIMARY KEY, name TEXT NOT NULL, settings TEXT NOT NULL
-    )""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS library_origin_members (
-        origin INTEGER REFERENCES library_origins(id), photo_id INTEGER REFERENCES photos(id) ON DELETE CASCADE,
-        PRIMARY KEY(origin,photo_id)
-    ) WITHOUT ROWID""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS library_history (
-        kind TEXT NOT NULL, original_id INTEGER NOT NULL, origin INTEGER NOT NULL, record TEXT NOT NULL,
-        PRIMARY KEY(kind,original_id,origin)
-    )""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS library_conflicts (
-        kind TEXT NOT NULL, item TEXT NOT NULL, alternatives TEXT NOT NULL, resolved INTEGER,
-        PRIMARY KEY(kind,item)
-    )""")
-
-
 def _rewrite(value: Any) -> Any:
     if isinstance(value, list):
         return [_rewrite(v) for v in value]
@@ -361,25 +343,11 @@ def local_copy_blocker(conn: sqlite3.Connection, table: str = "catalog_settings"
     return None
 
 
-def unify(conn: sqlite3.Connection) -> None:
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
-        conn.execute("ALTER TABLE workspaces RENAME TO catalog_settings")
-    create_origin_tables(conn)
-    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='catalog_settings'").fetchone():
-        return
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='one_catalog'").fetchone():
-        return
+def merge_library_records(conn: sqlite3.Connection) -> None:
+    """Merge the selections, jobs and history of a populated pre-upgrade catalog."""
     rows = conn.execute("""SELECT * FROM catalog_settings ORDER BY last_opened_at DESC,id""")
     names = [item[0] for item in rows.description]
     records = [dict(zip(names, row, strict=True)) for row in rows]
-    if not records:
-        conn.execute("CREATE UNIQUE INDEX one_catalog ON catalog_settings((1))")
-        return
-    # A destination can have been edited between the folder rollout and
-    # this upgrade. Capture the latest settings before moving job history.
-    remember_previous_sites(conn)
-    if "import_context" in {c[1] for c in conn.execute("PRAGMA table_info(library_sources)")}:
-        conn.execute("ALTER TABLE library_sources DROP COLUMN import_context")
     catalog = records[0]["id"]
     if len(records) > 1 or records[0]["name"] not in ("Library", "Default") or conn.execute(
             "SELECT 1 FROM library_views UNION ALL SELECT 1 FROM library_previous_sites UNION ALL SELECT 1 FROM library_sites"
@@ -415,4 +383,3 @@ def unify(conn: sqlite3.Connection) -> None:
         if conn.execute(f"{left} EXCEPT {right}").fetchone():
             raise sqlite3.IntegrityError("The library upgrade would change photo membership")
     conn.execute("DROP TABLE temp.previous_library_ids")
-    conn.execute("CREATE UNIQUE INDEX one_catalog ON catalog_settings((1))")
