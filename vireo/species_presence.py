@@ -192,6 +192,18 @@ def _area(subject):
     return (subject.get("box_w") or 0.0) * (subject.get("box_h") or 0.0)
 
 
+def co_subject_sized(subject, main):
+    """True when ``subject`` is the ``main`` subject or nearly as large.
+
+    A main subject without a measurable box cannot vouch for any other
+    region's size.
+    """
+    if subject is main:
+        return True
+    floor = CO_SUBJECT_AREA_RATIO * _area(main)
+    return floor > 0 and _area(subject) >= floor
+
+
 def _cut_off_by_frame(subject):
     """True when the subject's box touches the border of the uncropped
     frame, so part of the bird is probably outside the photo. A subject

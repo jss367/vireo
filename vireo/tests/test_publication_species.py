@@ -135,6 +135,22 @@ def test_one_vote_per_live_model_on_the_same_animal(db, frame):
     assert not check.conflict and not check.match
 
 
+def test_a_small_background_animal_does_not_exempt_the_main_subject(db, frame):
+    photo, (bird, small) = frame("pond.jpg", "Canada Goose", boxes=((.2, .2, .5, .5), (.8, .8, .05, .05)))
+    db.predictions.add(bird, "Mallard", .96, "one")
+    db.predictions.add(bird, "Mallard", .94, "two")
+    db.predictions.add(small, "Canada Goose", .9, "one")
+    assert "multiple models" in _check(db, photo, "Canada Goose").conflict
+
+
+def test_a_matching_co_subject_keeps_a_shared_frame_publishable(db, frame):
+    photo, (bird, other) = frame("pond.jpg", "Canada Goose", boxes=((.2, .2, .4, .4), (.65, .6, .3, .3)))
+    db.predictions.add(bird, "Mallard", .96, "one")
+    db.predictions.add(bird, "Mallard", .94, "two")
+    db.predictions.add(other, "Canada Goose", .9, "one")
+    assert not _check(db, photo, "Canada Goose").conflict
+
+
 def test_background_or_whole_frame_guesses_cannot_overrule_a_tag(db, frame):
     photo, [det] = frame("pond.jpg", "Canada Goose", detector="full-image")
     db.predictions.add(det, "Dunlin", .99, "one")

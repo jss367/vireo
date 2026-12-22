@@ -20,6 +20,7 @@ from species_memberships import (
 from species_presence import (
     IN_FRAME,
     OUTSIDE_CROP,
+    co_subject_sized,
     crop_geometry,
     species_presence,
     subjects_in_view,
@@ -108,7 +109,10 @@ class WebsiteSubjects:
         matches = {p["id"] for p in leaders if self._matches(entry, p)}
         if matches:
             return SubjectCheck(match=primary["prediction_id"] in matches)
-        if not named and len(leaders) >= 2:
+        # Only a visible animal about as large as the main one exempts the
+        # tag; a small background animal cannot outvote the main subject.
+        named_subjects = [s for s in named if s in visible and co_subject_sized(s, primary)]
+        if not named_subjects and len(leaders) >= 2:
             return SubjectCheck(conflict="multiple models disagree with the label on the main subject")
         return SubjectCheck()
 
