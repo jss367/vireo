@@ -187,7 +187,12 @@ def queue(
         from services.import_tracks import propose
         if regrouping or selected["partial"] or not selected["grouped"]:
             raise Conflict("Wait for a complete, saved burst before requesting proposals.")
-        data["proposals"] = propose(db, evidence, selected)
+        result = propose(db, evidence, selected)
+        if task == "species":
+            from services.import_species import propose_species
+            result["species"] = propose_species(evidence["frames"], result["tracking"])
+            result["version"] = fingerprint([result["version"], result["species"]["version"]])
+        data["proposals"] = result
     return {**data, "group": selected, "evidence": evidence}
 
 

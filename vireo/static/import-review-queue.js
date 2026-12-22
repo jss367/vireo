@@ -13,9 +13,11 @@
    *   species:{review_reasons:string[],subjects:{detection_id:number,predictions:{candidate:boolean,species:string}[]}[]}|null}} Frame
    * @typedef {{frames:Frame[], retryable_ids:number[], incomplete_ids:number[], version:string,
    *   comparison:{ranking_status:string, ranked_candidate_id:number|null, reason:string|null}|null}} Evidence
+   * @typedef {{photo_id:number, all_subjects_supported:boolean, existing_assignment:boolean,
+   *   subjects:{identity:{name:string}|null, reason:string, basis:string}[]}} SpeciesSet
    * @typedef {{workspace_id:number, run_key:string, task:string, revision:number, unavailable:number,
    *   show:string, grouping_error:string|null, grouping_jobs:{id:string}[], groups:Group[], next_cursor:string|null,
-   *   group?:Group, evidence?:Evidence, proposals?:{tracking:{links:number,tracks:{members:{photo_id:number,detection_id:number}[]}[]}}, matching_groups:number,
+   *   group?:Group, evidence?:Evidence, proposals?:{species?:{photos:SpeciesSet[],unresolved:number,conflicts:{reason:string}[]},tracking:{links:number,tracks:{members:{photo_id:number,detection_id:number}[]}[]}}, matching_groups:number,
    *   counts:{groups:number, open_groups:number, pending:number, unchecked:number, sidecar_pending:number,
    *     missing_subjects:number, affected_frames:number, deferred_missing_subjects:number, deferred_affected_frames:number,
    *     by_status:{completed:number, deferred:number, changed:number, unstarted:number}},
@@ -108,8 +110,8 @@
     link.append(label);
   }
 
-  /** @param {HTMLElement} parent @param {Frame} frame @param {Group} group */
-  function card(parent, frame, group) {
+  /** @param {HTMLElement} parent @param {Frame} frame @param {Group} group @param {SpeciesSet} [proposed] */
+  function card(parent, frame, group, proposed) {
     const box = add(parent, 'section');
     box.className = 'section';
     add(box, 'h3', frame.filename + (frame.pending ? '' : ' · completed context'));
@@ -130,6 +132,14 @@
     add(box, 'small', frame.analysis?.explanation || 'Analysis unavailable');
     if (frame.location_path.length) add(box, 'small', frame.location_path.join(' › '));
     if (frame.species_assignments.length) add(box, 'p', 'Saved · ' + frame.species_assignments.map(s => s.species).join(', '));
+    if (proposed) {
+      add(box, 'h3', proposed.all_subjects_supported ? 'Proposed identification' : 'Identification incomplete');
+      proposed.subjects.forEach((s, i) => {
+        add(box, 'p', 'Subject ' + (i + 1) + ' · ' + (s.identity?.name || 'Unknown') + ' · ' + s.basis.replace('_', ' '));
+        add(box, 'small', s.reason);
+      });
+      if (proposed.existing_assignment) add(box, 'small', 'Saved labels will be preserved.');
+    }
     if (frame.species) {
       frame.species.subjects.forEach(s => {
         const i = frame.regions.findIndex(region => region.id === s.detection_id);
@@ -165,7 +175,10 @@
     if (evidence.retryable_ids.length) add(parent, 'p', evidence.retryable_ids.length + ' open frames can retry analysis.');
     const grid = add(parent, 'div');
     grid.className = 'frames';
-    for (const frame of evidence.frames) card(grid, frame, group);
+    const sets = queue.proposals?.species;
+    if (sets) add(parent, 'p', sets.unresolved + ' unresolved photos · ' + sets.conflicts.length + ' track conflicts');
+    const proposed = new Map(sets?.photos.map(p => [p.photo_id, p]));
+    for (const frame of evidence.frames) card(grid, frame, group, proposed.get(frame.id));
   }
 
   /** @param {HTMLElement} title @param {HTMLElement} status @param {HTMLElement} parent */

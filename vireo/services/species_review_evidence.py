@@ -82,7 +82,8 @@ def _prediction_rows(db: Database, ids: list[int], selection: JsonDict) -> dict[
     for row in rows:
         identity = resolver.prediction(row)
         row["species_identity"] = {"key": identity.key, "name": identity.display_name,
-                                   "scientific_name": identity.scientific_name, "taxon_id": identity.taxon_id}
+                                   "scientific_name": identity.scientific_name, "taxon_id": identity.taxon_id,
+                                   "rank": identity.rank}
         row["matches_current_label_selection"] = _label_match(row["labels_fingerprint"], selection)
     return {row["id"]: row for row in rows}
 
