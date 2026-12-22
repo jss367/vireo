@@ -1209,6 +1209,9 @@ def test_delete_photos_sql_order(db, lib, monkeypatch, tmp_path):
         f"DELETE FROM photos WHERE id IN ({a})",
         "SELECT id, rules FROM collections",
         "SELECT id, definition FROM library_views",
+        # Published sites that named the deleted photo are retired before
+        # SQLite can reuse its id.
+        "SELECT destination, source, settings FROM library_sites",
         f"SELECT filename FROM photos WHERE folder_id = {root}",
         "SELECT id, filename, last_move_source_folder_path FROM photos "
         f"WHERE last_move_source_folder_path IN ('{tmp_path / 'lib'}')",
