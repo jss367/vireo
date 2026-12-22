@@ -49,11 +49,11 @@ def _measure(db: Database, photo: JsonDict, region: JsonDict, image: Image.Image
     require_aligned_detector_prompt(image, runtime, detector_model=selected["detector_model"])
     generation, data, status = comparison_analysis(db, photo, selected, cfg)
     features = data["features"] if data else {}
-    fields = ("subject_tenengrad", "bg_tenengrad", "eye_tenengrad", "eye_x", "eye_y", "eye_conf",
-              "eye_status", "crop_complete", "subject_size", "subject_clip_low", "subject_clip_high")
+    fields = ("subject_detail", "subject_y_median", "subject_tenengrad", "bg_tenengrad", "eye_tenengrad", "eye_x", "eye_y", "eye_conf",
+              "eye_status", "eye_measurement_box", "crop_complete", "subject_size", "subject_clip_low", "subject_clip_high")
     return {"generation": generation, "analysis": status["status"], "runtime": fingerprint(runtime),
             "mask_shape": _silhouette(data["mask_png"], region) if data else None,
-            "values": {k: features.get(k) for k in fields}, "scale": features.get("analysis")}
+            "values": {k: features.get(k) for k in fields}, "scale": {k: (features.get("analysis") or {}).get(k) for k in ("width", "height", "source")}}
 
 
 def _read(db: Database, frame: JsonDict, photo: JsonDict, cfg: JsonDict) -> np.ndarray | None:
