@@ -204,7 +204,7 @@ def publish_site(db, vireo_dir, destination, life_list, highlights=None, options
         highlights: payload matching ``/api/highlights``.
         options: max_size, quality, working_copy_max_size, developed_dir,
             include_locations, include_map, cover_id, include_pages (default true: write the HTML
-            pages and stylesheet as well as the data) and site_title.
+            pages, scripts and stylesheet as well as the data) and site_title.
         progress_cb: optional callback(current, total, current_file).
         cancel_check: optional callable; stop before the next photo when true.
         begin_commit: optional callable that honors a pending pause, rejects
@@ -324,7 +324,7 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
 
 def _write_pages(staging_path, published_life_list, published_highlights,
                  site_title, generated_at, points, cover_id):
-    """Render the HTML pages and stylesheet into staging; their site paths."""
+    """Stage the HTML, scripts and stylesheet and return their site paths."""
     pages = build_pages(
         published_life_list, published_highlights,
         title=site_title, generated_at=generated_at, points=points, cover_id=cover_id,

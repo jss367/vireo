@@ -796,9 +796,9 @@ def test_republish_stages_files_until_commit(tmp_path, monkeypatch, phase, outco
     assert current.keys() == previous.keys()
     if outcome == "complete":
         for path, contents in previous.items():
-            # Pages and the stylesheet name the same files and species, so
+            # Pages and assets name the same files and species, so
             # only the photos and manifests change.
-            if path.suffix not in {".html", ".css"}:
+            if path.suffix not in {".html", ".css", ".js"}:
                 assert current[path] != contents
         for path in destination.rglob("*.jpg"):
             with Image.open(path) as image:
@@ -840,7 +840,7 @@ def test_republish_checks_access_before_commit(tmp_path, monkeypatch, protection
         if protection == "directories":
             assert job["status"] == "completed"
             for path, contents in previous.items():
-                if path.suffix not in {".html", ".css"}:
+                if path.suffix not in {".html", ".css", ".js"}:
                     assert (destination / path).read_bytes() != contents
         else:
             assert job["status"] == "failed"
@@ -1026,7 +1026,7 @@ def test_publish_site_writes_a_browsable_website(tmp_path, monkeypatch):
     assert set(result["pages"]) == {
         "index.html", "life-list.html", "highlights.html",
         "species/northern-cardinal.html", "species/house-sparrow.html",
-        "assets/site.css",
+        "assets/site.css", "assets/viewer.js",
     }
 
     index = (dest / "index.html").read_text(encoding="utf-8")
@@ -1186,7 +1186,7 @@ def test_website_lineage_cover_and_map_privacy(tmp_path, monkeypatch):
     preview = client.post("/api/jobs/publish-site/preflight", json={**options, "cover_choices": True}).get_json()
     assert preview["mapped_photos"] == preview["gps_count"] == 1
     assert len(preview["covers"]) == 3
-    assert preview["page_count"] == 8
+    assert preview["page_count"] == 11  # Includes the class, order and genus.
 
     def publish(**overrides):
         response = client.post("/api/jobs/publish-site", json={**options, **overrides})

@@ -285,13 +285,18 @@ def test_published_field_guide_from_disk(live_server, page, tmp_path):
     expect(page.locator("#publishStatus")).to_contain_text("Published", timeout=60_000)
     page.goto((destination / "index.html").as_uri())
     expect(page.locator(".hero img")).to_have_attribute("alt", "Red-tailed Hawk")
+    page.locator(".section-card").filter(has_text="Birds").click()
+    expect(page.locator("h1")).to_have_text("Birds")
     page.locator(".site-nav").get_by_text("Families").click()
     page.locator("#find").fill("Accipitridae")
     page.locator(".card").filter(has_text="Hawks").click()
     page.locator(".card").filter(has_text="Red-tailed Hawk").click()
     expect(page.locator(".portfolio img").first).to_be_visible()
     page.locator(".crumbs").get_by_text("Birds").click()
-    expect(page.locator("#group option:checked")).to_have_text("Birds")
+    expect(page.locator("h1")).to_have_text("Birds")
+    for label in ("Hawks and Allies", "Hawks", "Buteo", "Red-tailed Hawk"):
+        page.locator(".card:visible").filter(has_text=label).click()
+        expect(page.locator("h1")).to_have_text(label)
     page.locator(".site-nav").get_by_text("Life List").click()
     page.locator("#find").fill("Buteo")
     expect(page.locator(".card:visible")).to_have_count(1)
@@ -342,3 +347,73 @@ def test_preparation_explains_failed_measurements_before_replacing_a_site(live_s
     expect(status).to_contain_text("Measured 0 of 2 on a second look")
     expect(status).to_contain_text("Could not locate the animal reliably (2)")
     assert not (destination / "index.html").exists()
+
+
+def test_published_family_viewer_from_disk(page, tmp_path):
+    from site_render import build_pages
+
+    family = {"id": 3, "name": "Hirundinidae", "common_name": "Swallows and Martins"}
+    entries = []
+    for name, genus, ids in [
+        ("Barn Swallow", "Hirundo", [1]),
+        ("Gray-breasted Martin", "Progne", [2, 3]),
+        ("Tree Swallow", "Tachycineta", [4]),
+    ]:
+        photos = []
+        for pid in ids:
+            path = tmp_path / f"{pid}.jpg"
+            Image.new("RGB", (800, 600), color="green").save(path)
+            photos.append({"id": pid, "image": path.name})
+        entries.append({
+            "species": name, "photos": photos,
+            "lineage": {"family": family, "genus": {"id": ids[0] + 10, "name": genus}},
+        })
+    for file in build_pages({"species": entries}, {}):
+        target = tmp_path / file.path
+        target.parent.mkdir(exist_ok=True)
+        target.write_text(file.content, encoding="utf-8")
+
+    page.goto((tmp_path / "families.html").as_uri())
+    page.get_by_text("Swallows and Martins").click()
+    page.get_by_text("Barn Swallow").click()
+    expect(page.locator(".site-footer a")).to_have_attribute("href", "https://vireo.photo/")
+    viewer = page.get_by_role("dialog")
+    page.keyboard.press("ArrowRight")
+    expect(viewer.locator("img")).to_have_attribute("alt", "Gray-breasted Martin")
+    expect(viewer.locator("img")).to_have_attribute("src", "../2.jpg")
+    page.keyboard.press("f")
+    page.wait_for_function("!!document.fullscreenElement")
+    page.keyboard.press("ArrowRight")
+    expect(viewer.locator("img")).to_have_attribute("src", "../3.jpg")
+    viewer.get_by_role("button", name="Next photo").click()
+    expect(viewer.locator("img")).to_have_attribute("alt", "Tree Swallow")
+    expect(viewer.locator(".next")).to_be_disabled()
+    assert viewer.evaluate("dialog => dialog.contains(document.fullscreenElement)")
+    assert viewer.locator("img").evaluate("img => img.clientHeight === innerHeight")
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("f")
+    page.wait_for_function("!document.fullscreenElement")
+    page.keyboard.press("Escape")
+    expect(viewer).not_to_be_visible()
+    page.keyboard.press("f")
+    page.wait_for_function("!!document.fullscreenElement")
+    expect(viewer.locator("img")).to_have_attribute("alt", "Barn Swallow")
+    viewer.get_by_role("button", name="Close").click()
+    page.wait_for_function("!document.fullscreenElement")
+    page.locator(".tile").click()
+    page.wait_for_function("!!document.fullscreenElement")
+    expect(viewer.locator("img")).to_be_visible()
+
+    # A host can block native fullscreen. The viewer still fills the available
+    # space, and Escape returns to the caption, then the original page.
+    page.goto((tmp_path / "species/gray-breasted-martin.html").as_uri())
+    page.evaluate("() => { Element.prototype.requestFullscreen = async () => { throw new Error('blocked'); }; }")
+    page.locator(".tile").last.focus()
+    page.keyboard.press("f")
+    expect(viewer.locator("img")).to_have_attribute("src", "../3.jpg")
+    expect(viewer.get_by_role("button", name="Exit full screen")).to_be_visible()
+    assert viewer.locator("img").evaluate("img => img.clientHeight === innerHeight")
+    page.keyboard.press("Escape")
+    expect(viewer.get_by_role("button", name="Full screen", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(viewer).not_to_be_visible()
