@@ -915,6 +915,9 @@ def _start_catalog_backups(app, db_path, startup):
         app._highlight_rankings.close()
         app._browse_summary_cache.close()
         app._catalog_backups.stop()
+        if "library_sources" in app.extensions:
+            app.extensions["library_sources"].stopped.set()
+            app.extensions["library_sources"].wake.set()
         return startup.cleanup_app_resources(job_timeout=job_timeout)
 
     return cleanup_app_resources

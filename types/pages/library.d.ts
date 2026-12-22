@@ -1,4 +1,5 @@
 interface Window {
+  pickDirectory?(title:string,options:{defaultPath?:string}):Promise<string|string[]|null>;
   Vireo: VireoPageHookRegistry;
   VireoViewPreferences: {
     read(key: string): string | null;

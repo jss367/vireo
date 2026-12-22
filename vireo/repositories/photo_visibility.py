@@ -349,6 +349,15 @@ def remap_photo_visibility(conn, mapping):
     for losing, surviving in mapping.items():
         if surviving is None or losing == surviving:
             continue
+        conn.execute("""
+            INSERT OR IGNORE INTO library_review_members(collection_id,photo_id)
+            SELECT collection_id,? FROM library_review_members WHERE photo_id=?
+        """, (surviving, losing))
+        conn.execute("""
+            INSERT INTO library_photos(photo_id,independent)
+            SELECT ?,1 FROM library_photos WHERE photo_id=? AND independent=1
+            ON CONFLICT(photo_id) DO UPDATE SET independent=1
+        """, (surviving, losing))
         conn.execute(
             "INSERT OR IGNORE INTO workspace_photos (workspace_id, photo_id) "
             "SELECT workspace_id, ? FROM photo_workspace_visibility WHERE photo_id = ?",

@@ -70,6 +70,7 @@ class _InPlaceSources:
     snapshot_paths_by_root: dict[str, list[str]] | None = None
     """``snapshot_paths`` grouped by the registered root they live under."""
 
+    library_batch: JsonDict | None = None
     snapshot_exclusion: _SnapshotExclusion | None = None
     """The folders the request excluded from the snapshot."""
 
@@ -127,6 +128,8 @@ def restart_import_in_place(service: ImportService, db: Database, job_id: str) -
             config = None
         if not isinstance(config, dict):
             return ImportFailure("The original import settings are no longer available", 409)
+        if config.get("library_source_id"):
+            return ImportFailure("Check the library folder again to retry only files still missing", 409)
         body = {key: config[key] for key in (
             "recursive", "after_import", "tags", "location_choices", "location_from_gps", "allow_missing_exiftool",
         ) if key in config}
@@ -342,6 +345,33 @@ def _explicit_after_import(
     return explicit_after_import, after_import, None
 
 
+def enqueue_library_batch(service: ImportService, db: Database, source: JsonDict, batch: JsonDict) -> str | ImportFailure:
+    """Only the folder scheduler supplies a batch. Never accept file paths from a request."""
+    from services.library_sources import validate_batch
+
+    validate_batch(db, batch, service.config["THUMB_CACHE_DIR"])
+    original = db.active_workspace_id
+    try:
+        db.set_active_workspace(source["import_context"])
+        process = source["process_id"]
+        error = service._validate_import_metadata_dependency({}) or service._validate_after_import(process, db)
+        if error:
+            return error
+        root = source["path"]
+        paths = list(batch["files"])
+        return _admit_in_place_job(
+            service, db, {}, active_ws=db.require_workspace_id(), created_workspace=None,
+            in_place_sources=_InPlaceSources(
+                sources=[root], recursive=bool(source["recursive"]), conflict_paths=paths,
+                snapshot_paths=paths, snapshot_paths_by_root={root: paths}, library_batch=batch,
+            ),
+            options=_InPlaceOptions(import_tags=[], location_choices=[], explicit_after_import=True,
+                                    after_import=process),
+        )
+    finally:
+        db.set_active_workspace(original)
+
+
 def _admit_in_place_job(
     service: ImportService, db: Database, body: JsonDict, *, active_ws: int,
     created_workspace: JsonDict | None, in_place_sources: _InPlaceSources,
@@ -399,8 +429,11 @@ def _admit_in_place_job(
         thumb_cache_dir=thumb_cache_dir,
         vireo_dir=vireo_dir,
         snapshot_import_lock=snapshot_import_lock,
+        library_batch=in_place_sources.library_batch,
     )
     job_config = import_job.job_config(body, created_workspace)
+    if in_place_sources.library_batch:
+        job_config["library_source_id"] = in_place_sources.library_batch["id"]
     if restart_config:
         job_config.update(restart_config)
     # The folders it catalogs bound every file it reads and the photos it
@@ -668,6 +701,7 @@ class _InPlaceImportJob:
     thumb_cache_dir: str
     vireo_dir: str
     snapshot_import_lock: threading.Lock | None
+    library_batch: JsonDict | None = None
 
     def job_config(self, body: JsonDict, created_workspace: JsonDict | None) -> JsonDict:
         exclusion = self.snapshot_exclusion
@@ -717,7 +751,7 @@ class _InPlaceImportJob:
         # nothing new.
         if (
             import_photos_ok(result)
-            and result.get("source_snapshot_id") is not None
+            and (result.get("source_snapshot_id") is not None or self.library_batch is not None)
             and result.get("imported") == 0
             and not job_config.get("restarted_from")
         ):
@@ -758,6 +792,7 @@ class _InPlaceImportJob:
             return
         # ``_record_import_collection`` returns its database with the id.
         thread_db = cast("Database", thread_db)
+        scope_options: JsonDict = {"library_targets": tuple(chain_scope)} if self.library_batch else {}
         try:
             process_job_id, model_warning, process_blocker = service.enqueue_process_job(
                 thread_db, self.runner, self.active_ws,
@@ -765,6 +800,7 @@ class _InPlaceImportJob:
                 process_id=after_import,
                 chained_from=job["id"],
                 expanded=self.after_import_snapshot,
+                **scope_options,
             )
             if process_blocker:
                 result["after_import_skipped"] = process_blocker
@@ -905,7 +941,11 @@ class _InPlaceImportRun:
     def _start(self, cfg: ModuleType) -> None:
         thread_db = self.thread_db
         thread_db.set_active_workspace(self.plan.active_ws)
-        if workspace_folders.check_folder_health(thread_db):
+        if self.plan.library_batch:
+            from services.library_sources import validate_batch
+
+            validate_batch(thread_db, self.plan.library_batch, self.plan.thumb_cache_dir)
+        elif workspace_folders.check_folder_health(thread_db):
             self.plan.service.invalidate_missing_originals()
         effective_cfg = thread_db.get_effective_config(cfg.load())
         self.pipeline_cfg = effective_cfg.get("pipeline", {})
@@ -934,7 +974,10 @@ class _InPlaceImportRun:
 
     def _active_photo_ids_by_path(self) -> dict[str, int]:
         """Map primary and companion paths to active photo records."""
-        rows = self.thread_db.photo_visibility.active_path_rows(self.plan.active_ws)
+        if self.plan.library_batch:
+            rows = self.thread_db.library.catalog_paths(self.plan.sources[0])
+        else:
+            rows = self.thread_db.photo_visibility.active_path_rows(self.plan.active_ws)
         result = {}
         for row in rows:
             result[
@@ -987,6 +1030,11 @@ class _InPlaceImportRun:
     # -- scanner callbacks -------------------------------------------
 
     def _photo_cb(self, photo_id: int, path: str) -> None:
+        if self.plan.library_batch:
+            # The scanner may already own the write unit for this photo.
+            # A restricted import never grants access to unselected siblings.
+            with self.thread_db.transaction(join=True):
+                self.thread_db.library.retain_photos([photo_id])
         if photo_id not in self.seen_photo_ids:
             self.seen_photo_ids.add(photo_id)
             self.photo_ids.append(photo_id)
@@ -1407,6 +1455,7 @@ class _InPlaceImportRun:
                 # cataloged. One combined pass gives the UI a truthful
                 # total instead of restarting a 0..N phase per source.
                 skip_working_copies=True,
+                photo_grants_only=plan.library_batch is not None,
                 register_restrict_dirs_as_roots=(
                     self.snapshot_paths_by_root is None
                 ),
@@ -1647,6 +1696,9 @@ class _InPlaceImportRun:
                 for path in self.snapshot_paths
                 if path in self.indexed_paths and path in catalog_ids_after
             ))
+        if self.plan.library_batch and self.photo_ids:
+            with self.thread_db.transaction():
+                self.thread_db.library.retain_photos(self.photo_ids)
         indexed = len(self.photo_ids)
         snapshot_unindexed = sorted(
             self.snapshot_eligible - self.indexed_paths

@@ -40,6 +40,7 @@ from canonical_schema import (
     create_import_review_checks,
     create_import_review_journal,
     create_import_reviews,
+    create_library_sources,
     create_library_transition,
     create_library_views,
     create_location_checklists,
@@ -977,6 +978,13 @@ def _queue_library_transition(conn):
         conn.execute("INSERT OR IGNORE INTO library_transition(workspace_id) SELECT id FROM workspaces")
 
 
+def _upgrade_library_sources(conn):
+    create_library_sources(conn)
+    _queue_library_transition(conn)
+    conn.execute("""UPDATE library_transition SET outcome='pending'
+                    WHERE outcome='linked' AND view_id IN (SELECT id FROM library_views)""")
+
+
 def _save_process_models(conn):
     """NULL follows the active model, [] selects the installed pair, a list pins IDs."""
     photos = {row[1] for row in conn.execute("PRAGMA table_info(photos)")}
@@ -1115,6 +1123,7 @@ MIGRATIONS = (
     Migration(76, "import_reviews", create_import_reviews),
     Migration(77, "import_review_checks", create_import_review_checks),
     Migration(78, "import_review_journal", create_import_review_journal),
+    Migration(79, "library_sources", _upgrade_library_sources),
 )
 
 

@@ -31,8 +31,10 @@ class _ScanFolders:
         self, db: Database, root_path: Path, *, restrict_dirs: Iterable[StrPath] | None,
         effective_restrict_dirs: Iterable[StrPath], register_restrict_dirs_as_roots: bool,
         catalog_folder_path: CatalogFolderPath, folder_aliases: FolderAliases,
+        photo_grants_only: bool = False,
     ) -> None:
         self.db = db
+        self.photo_grants_only = photo_grants_only
         self.root_path = root_path
         self.restrict_dirs = restrict_dirs
         self.register_restrict_dirs_as_roots = register_restrict_dirs_as_roots
@@ -117,10 +119,11 @@ class _ScanFolders:
             name=folder_path.name,
             parent_id=parent_id,
             workspace_root=is_ws_root,
-            link_to_workspace=link_to_ws,
+            link_to_workspace=link_to_ws and not self.photo_grants_only,
         )
         if (
             is_restrict_target
+            and not self.photo_grants_only
             and not self.register_restrict_dirs_as_roots
             and db.active_workspace_id is not None
         ):

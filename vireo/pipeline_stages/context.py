@@ -101,6 +101,7 @@ class PipelineParams:
     exclude_paths: set | None = None
     exclude_photo_ids: set | None = None
     recursive: bool = True
+    library_targets: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)

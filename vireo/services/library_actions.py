@@ -56,12 +56,14 @@ def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
     eligible = repo.relation(None, [{"field": "photo_ids", "value": ids}])
     owners = repo.owners(eligible) if ids else []
     active = db.require_workspace_id()
-    owner = active if any(w["id"] == active for w in owners) else None
+    # A compatibility context records history. The photo set stays explicit.
+    projection = not any(w["id"] == active for w in owners)
+    owner = active if action != "working-set" or not projection else None
     blocked = any(r["local_state"] or r["staged"] for r in rows)
     summary = dict(owners=owners, owner=owner, count=len(ids), offline=offline, blocked=blocked)
     if not ids or blocked or (action != "working-set" and owner is None):
         return summary
-    definition: JsonDict = {"view": view.view.data}
+    definition: JsonDict = {"view": view.view.data, "project": projection}
     if view.saved:
         definition.update(saved_id=view.saved["id"], revision=view.saved["revision"])
     if action == "working-set":
@@ -120,7 +122,7 @@ def verify(db: Database, token: Any, action: str, *, worker: bool = False) -> tu
         if not version or version["revision"] != definition["version_revision"]:
             raise ValueError("Selected version changed. Preview again.")
     source = definition["view"]["source"].get("id")
-    for workspace in {source, owner}:
+    for workspace in {source, None if definition.get("project") else owner}:
         rel = repo.relation(workspace, [{"field": "photo_ids", "value": ids}])
         if len(repo.identities(rel)) != len(ids):
             raise ValueError("Photo membership changed. Preview again.")
@@ -144,7 +146,11 @@ def materialize(db: Database, body: JsonDict) -> JsonDict:
             result = {"workspace": ws}
         else:
             key = db.collections.add(name.strip(), canonical([{"field": "photo_ids", "value": ids}]))
-            result = {"collection": key}
+            review = secrets.token_urlsafe(24)
+            db.library.save_review(key, review, ids)
+            if json.loads(head["definition"]).get("project"):
+                db.library.allow_edit_sync(db.require_workspace_id(), ids)
+            result = {"collection": key, "review": review}
         db.library.finish_manifest(head["token"])
     return result
 
@@ -157,6 +163,9 @@ def apply_batch(db: Database, body: JsonDict, action: str) -> list[int]:
         raise ValueError("The preview already defines the targets")
     with db.transaction(immediate=True):
         head, ids = verify(db, body["library_manifest"], action)
+        if json.loads(head["definition"]).get("project"):
+            db.library.allow_edit_sync(db.require_workspace_id(), ids)
+            db.library.bind_targets(db.require_workspace_id(), ids)
         review = PhotoReviewService(db)
         if action == "rating":
             updated = review.set_ratings(ids, body["rating"])
@@ -205,6 +214,9 @@ def bind(db: Database, body: JsonDict, action: str, *, start: bool = False) -> N
             if approved.get("options") != digest(body):
                 raise ValueError("Run the export preflight again")
             body["expected_content"] = approved["files"]
+    if definition.get("project"):
+        with db.transaction():
+            db.library.bind_targets(db.require_workspace_id(), ids)
     body["photo_ids"] = ids
 
 

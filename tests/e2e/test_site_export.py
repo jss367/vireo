@@ -14,10 +14,10 @@ def test_site_export_dialog_starts_complete_export(live_server, page, tmp_path):
 
     page.route('**/api/jobs/export-site', start)
     page.goto(f"{live_server['url']}/website")
-    page.get_by_role('button', name='Export all workspace photos and metadata', exact=True).click()
+    page.get_by_role('button', name='Export view photos and metadata', exact=True).click()
     modal = page.locator('#siteExportModal')
     expect(modal).to_be_visible()
-    expect(modal).to_contain_text('Photos in multiple albums are saved once')
+    expect(modal).to_contain_text('Keep a separate backup of your originals')
     expect(page.locator('#siteExportLocations')).not_to_be_checked()
     page.locator('#siteExportSubmit').click()
     expect(page.locator('#siteExportStatus')).to_have_text('Destination folder is required.')
@@ -26,13 +26,17 @@ def test_site_export_dialog_starts_complete_export(live_server, page, tmp_path):
     summary = page.locator('#siteExportSummary')
     expect(summary).to_contain_text('of JPEGs')
     expect(summary).to_contain_text(destination)
-    expect(summary).to_contain_text('GPS and album rules omitted')
+    expect(summary).to_contain_text('Place keywords and GPS omitted')
     page.locator('#siteExportLocations').check()
     expect(summary).to_contain_text('full GPS coordinates')
     page.locator('#siteExportSubmit').click()
     expect(modal).not_to_be_visible()
     expect(page.locator("#siteExportJobLink")).to_have_attribute("href", "/jobs?job=site-export-test")
-    assert requests == [{'destination': destination, 'include_locations': True}]
+    assert len(requests) == 1
+    assert requests[0]['destination'] == destination
+    assert requests[0]['include_locations'] is True
+    assert requests[0]['library_source']['view']['source'] == {'kind': 'library'}
+    assert requests[0]['source_token']
 
 
 def test_site_export_start_failure_can_be_retried(live_server, page, tmp_path):
@@ -40,7 +44,7 @@ def test_site_export_start_failure_can_be_retried(live_server, page, tmp_path):
         status=400, content_type='application/json', body='{"error":"Destination unavailable"}',
     ))
     page.goto(f"{live_server['url']}/website")
-    page.get_by_role('button', name='Export all workspace photos and metadata', exact=True).click()
+    page.get_by_role('button', name='Export view photos and metadata', exact=True).click()
     page.locator('#siteExportDest').fill(str(tmp_path / 'export'))
     page.locator('#siteExportSubmit').click()
     expect(page.locator('#siteExportStatus')).to_contain_text('Could not start site export')

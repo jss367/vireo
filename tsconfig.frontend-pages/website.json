@@ -7,6 +7,7 @@
     "../vireo/static/website/publish.js",
     "../vireo/static/website/shared.js",
     "../vireo/static/website/site-export.js",
+    "../vireo/static/website/source.js",
     "../vireo/static/website/state.js"
   ]
 }

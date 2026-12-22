@@ -56,6 +56,9 @@ class ScanOptions:
     this manifest. Import-in-place uses this to establish a stable
     all-source progress denominator before work."""
 
+    photo_grants_only: bool = False
+    """Let the receiver admit individual photos without linking their folders."""
+
     register_restrict_dirs_as_roots: bool = True
     """Restricted scans traditionally treat each explicit directory as a
     newly adopted workspace root. Set False when the restricted files

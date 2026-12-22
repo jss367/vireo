@@ -62,6 +62,7 @@ class EnqueueProcessJob(Protocol):
         self, thread_db: Database, runner: JobRunner, workspace_id: int, *,
         collection_id: int, process_id: int, chained_from: str | None = None,
         expanded: JsonDict | None = None, after_move: JsonDict | None = None,
+        library_targets: tuple[int, ...] | None = None,
     ) -> tuple[str | None, str | None, str | None]: ...
 
 

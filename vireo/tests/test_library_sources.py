@@ -1,0 +1,102 @@
+"""Folder policies use a disposable catalog and real image files."""
+
+from PIL import Image
+from wait import wait_for_job_via_client
+
+
+def _setup(app_and_db, tmp_path):
+    app, db = app_and_db
+    app.config["REQUIRE_EXIFTOOL_FOR_IMPORT"] = False
+    root = tmp_path / "Photography"
+    for name in ("USA", "Exports"):
+        (root / name).mkdir(parents=True)
+        Image.new("RGB", (128, 96)).save(root / name / "bird.jpg")
+    client = app.test_client()
+
+    def call(action, **options):
+        return client.post("/api/library/folders", json=dict(catalog=db.library.catalog(), action=action, **options))
+
+    return root, client, call
+
+
+def test_folder_review_and_stop_keep_originals(app_and_db, tmp_path):
+    root, client, call = _setup(app_and_db, tmp_path)
+    key = call("save", path=str(root), exclusions=["Exports"]).json["id"]
+    assert call("save", path=str(root / "USA")).status_code == 400
+    assert call("save", path=str(root), exclusions=["../escape"]).status_code == 400
+    preview = call("check", id=key).json
+    assert preview["count"] == 1, preview
+    assert call("add", id=key, token="stale").status_code == 400
+    receipt = call("add", id=key, token=preview["token"]).json
+    job = wait_for_job_via_client(client, receipt["job"])
+    assert job["status"] == "completed", job
+    assert job["result"]["imported"] == 1
+    assert call("check", id=key).json["count"] == 0
+    assert call("stop", id=key, revision=1).status_code == 200
+    assert client.get("/api/library/folders").json["sources"] == []
+    assert (root / "USA" / "bird.jpg").exists()
+    assert client.post("/api/library/resolve", json={"view":{"version":1,"source":{"kind":"library"}}}).json["total"] == 4
+
+
+def test_auto_import_needs_stable_files_and_respects_pause(app_and_db, tmp_path):
+    app, db = app_and_db
+    root, client, call = _setup(app_and_db, tmp_path)
+    Image.new("RGB", (64, 64)).save(root / "new.jpg")
+    key = call("save", path=str(root), recursive=False, mode="auto").json["id"]
+    manager = app.extensions["library_sources"]
+    first = manager.check(db, key, automatic=True)
+    assert first["waiting"] and first["count"] == 1, first
+    rev, when, files = manager.previous[key]
+    manager.previous[key] = (rev, when - 15, files)
+    Image.new("RGB", (100, 100)).save(root / "new.jpg")
+    assert manager.check(db, key, automatic=True)["waiting"]
+    rev, when, files = manager.previous[key]
+    manager.previous[key] = (rev, when - 15, files)
+    job = manager.check(db, key, automatic=True)["job"]
+    result = wait_for_job_via_client(client, job)
+    assert result["status"] == "completed", result
+    assert result["result"]["imported"] == 1
+    assert call("save", id=key, revision=1, path=str(root), mode="paused").status_code == 200
+    assert call("check", id=key).status_code == 400
+    assert call("stop", id=key, revision=1).status_code == 400
+
+
+def test_preview_is_read_only_and_approved_batch_never_grants_hidden_siblings(app_and_db, tmp_path):
+    from services import photo_ingest, workspace_folders
+
+    root, client, call = _setup(app_and_db, tmp_path)
+    app, db = app_and_db
+    folder = workspace_folders.add_folder(db, str(root / "USA"), name="USA", link_to_workspace=False)
+    hidden = photo_ingest.add_photo(db, folder_id=folder, filename="absent.jpg", extension=".jpg",
+                                    file_size=12, file_mtime=1)
+    db.commit()
+    draft = dict(path=str(root), mode="auto", exclusions=["Exports"])
+    preview = call("preview", **draft).json
+    assert preview["count"] == 1 and preview["existing"] == 0
+    assert db.library.sources() == []
+    assert call("save", **draft, coverage="wrong").status_code == 400
+    source = call("save", **draft, coverage=preview["coverage"]).json["id"]
+    before = call("check", id=source).json
+    job = call("add", id=source, token=before["token"]).json
+    status = wait_for_job_via_client(client, job["job"])
+    assert status["status"] == "completed", status
+    assert not db.library.contains(hidden)
+    assert db.photo_visibility.visible_photo_ids(status["result"]["photo_ids"]) == []
+    assert status["result"]["collection_id"] in [row["id"] for row in db.library.imports(None)]
+    assert call("preview", id=source, revision=1, **draft).json["existing"] == 1
+    result = client.post("/api/library/navigation", json=dict(
+        section="folders", view={"version":1, "source":{"kind":"library"}})).json
+    assert any(row["path"] == str(root) for row in result["folders"]), result
+
+
+def test_output_is_excluded_before_the_first_write(app_and_db, tmp_path):
+    import pytest
+    from services.library_sources import reserve_output
+
+    _, db = app_and_db
+    root, client, call = _setup(app_and_db, tmp_path)
+    source = call("save", path=str(root)).json["id"]
+    with pytest.raises(ValueError, match="separate"):
+        reserve_output(db, str(root))
+    reserve_output(db, str(root / "Exports"))
+    assert call("check", id=source).json["count"] == 1

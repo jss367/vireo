@@ -4,6 +4,20 @@ from PIL import Image
 from playwright.sync_api import expect
 
 
+def test_website_starts_with_the_browse_refinements(live_server, page):
+    db = live_server["db"]
+    db.conn.execute("UPDATE photos SET timestamp='2021-02-01' WHERE id=1")
+    db.commit()
+    page.goto(live_server["url"] + "/library?source=library")
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.locator('#viewAxes button[data-row="2021-02-01"]').click(timeout=5000)
+    page.get_by_test_id("nav-website").press("Enter")
+    expect(page.locator("#navPhotoView")).to_be_visible()
+    expect(page.locator("#siteScope")).to_contain_text("1 source photo")
+    page.locator("#navPhotoView").select_option("all")
+    expect(page.locator("#siteScope")).to_contain_text("5 source photos")
+
+
 def test_publish_site_defaults_and_preflight_summary(live_server, page):
     requests = []
 

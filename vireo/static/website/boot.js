@@ -1,3 +1,4 @@
+import {initializeSource} from './source.js';
 import { state } from './state.js';
 import {
   bindPublishFields, browsePublishDest, createPublishFolderBrowser, openPublishedSite, previewCover,
@@ -26,4 +27,4 @@ document.querySelectorAll('[data-site-on]').forEach(function(node) {
   if (!event || !handler) throw new Error('Unknown website control: ' + name);
   node.addEventListener(event, handler);
 });
-publishSettingsChanged();
+void initializeSource(publishSettingsChanged);

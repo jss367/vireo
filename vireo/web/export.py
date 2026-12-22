@@ -18,7 +18,7 @@ from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from flask import Blueprint, jsonify, request
 from highlights_payload import HighlightsQuery, build_highlights_payload, build_life_list_payload
-from services import library_actions
+from services import library_actions, library_sources, site_source
 from services.photo_versions import export_version_options
 from web.background_jobs import make_background_job
 
@@ -94,7 +94,7 @@ def _composite_progress(kind: str, count: int, current: int, total: int, phase: 
 
 def _photo_export_work(
     ctx: JobLaunch, photo_ids: list[int], destination: str, *, vireo_dir: str,
-    options: JsonDict, reveal_after_export: bool, list_files: bool,
+    options: JsonDict, reveal_after_export: bool, list_files: bool, library: bool = False,
 ) -> Callable[..., JsonDict]:
     """The ``export`` job's work function for an already-validated request."""
     options = {**options, "collect_files": reveal_after_export or list_files}
@@ -103,6 +103,8 @@ def _photo_export_work(
         from export import export_photos, reveal_exported_files
 
         thread_db = ctx.thread_db()
+        if library:
+            site_source.bind(thread_db, photo_ids)
 
         job["_start_time"] = time.time()
         job["progress"]["total"] = len(photo_ids)
@@ -542,6 +544,7 @@ def create_export_blueprint(
         work = _photo_export_work(
             ctx, photo_ids, destination, vireo_dir=vireo_dir,
             reveal_after_export=reveal_after_export, list_files=body.get("list_files") is True,
+            library="library_manifest" in body,
             options={
                 "naming_template": naming_template,
                 "max_size": max_size,
@@ -572,6 +575,14 @@ def create_export_blueprint(
     def _start_photo_export(
         ctx: JobLaunch, work: Callable[..., JsonDict], body: JsonDict, config_snapshot: JsonDict,
     ) -> ResponseReturnValue:
+        destination = config_snapshot["destination"]
+        subfolder_name = config_snapshot["subfolder_name"]
+        if destination:
+            folder = os.path.join(destination, subfolder_name) if config_snapshot["export_to_subfolder"] and subfolder_name else destination
+            try:
+                library_sources.reserve_output(get_db(), folder)
+            except ValueError as exc:
+                return json_error(str(exc))
         with ExitStack() as cleanup:
             if "library_manifest" in body:
                 token = body["library_manifest"]
@@ -763,6 +774,10 @@ def create_export_blueprint(
             1 for path in plan_page_paths(life_list, highlights, points=points) if path.endswith(".html")
         )
 
+    @blueprint.get("/api/website/sites")
+    def saved_sites() -> ResponseReturnValue:
+        return jsonify(sites=site_source.sites(get_db()))
+
     @blueprint.get("/api/website/destination")
     def api_website_destination() -> ResponseReturnValue:
         db = get_db()
@@ -802,6 +817,11 @@ def create_export_blueprint(
         from site_publish import cover_choices, map_points
 
         db = get_db()
+        try:
+            summary, members = site_source.resolve(db, request.get_json())
+            site_source.bind(db, members)
+        except ValueError as exc:
+            return json_error(str(exc))
         life_list, highlights = _build_publish_site_payloads(db, options)
         photo_ids = _publish_site_photo_ids(life_list, highlights)
         available = map_points(db, photo_ids)
@@ -819,7 +839,7 @@ def create_export_blueprint(
         if options["include_pages"] and request.get_json().get("cover_choices") is True:
             extra["covers"] = cover_choices(life_list, highlights)
         return jsonify({
-            **extra,
+            **summary, **extra,
             "life_list_species": life_list.get("meta", {}).get(
                 "species_count", 0,
             ),
@@ -846,15 +866,27 @@ def create_export_blueprint(
 
         destination = options["destination"]
         db = get_db()
+        body = request.get_json()
+        try:
+            _, members = site_source.resolve(db, body, launch=True)
+            if members is not None:
+                site_source.protect_destination(db, destination, body["library_source"])
+            library_sources.reserve_output(db, destination)
+        except ValueError as exc:
+            return json_error(str(exc))
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         effective_cfg = db.get_effective_config(cfg.load())
         wc_max_size = config_value(effective_cfg, "working_copy_max_size")
         developed_dir = effective_cfg.get("darktable_output_dir", "") or ""
 
         def work(job: JobDict) -> JsonDict:
+            with ctx.thread_db() as thread_db:
+                site_source.bind(thread_db, members, launch=body)
+                return publish(job, thread_db)
+
+        def publish(job: JobDict, thread_db: Database) -> JsonDict:
             from site_publish import publish_site
 
-            thread_db = ctx.thread_db()
             life_list, highlights = _build_publish_site_payloads(
                 thread_db, options, full=options["auto_prepare"],
             )
@@ -863,6 +895,9 @@ def create_export_blueprint(
                 run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,
                                            config["THUMB_CACHE_DIR"])
             photo_ids = _publish_site_photo_ids(life_list, highlights)
+            if members is not None:
+                site_source.validate_publication(thread_db, body["library_source"], options,
+                                                 members, photo_ids, bool(run))
             if run and (not photo_ids or (options["cover_id"] and options["cover_id"] not in photo_ids)):
                 reason = ("The selected cover is unavailable." if photo_ids else
                           "No photos ready. Review the selection in Highlights.")
@@ -910,16 +945,13 @@ def create_export_blueprint(
                 result["preparation"] = run.summary(photo_ids)
                 result["preparation"]["output_timing"] = {"placements": run.placements, "seconds": active_seconds()}
             result["ok"] = bool(result["data_files"])
+            if result["ok"]:
+                site_source.remember(thread_db, body.get("library_source"), options, photo_ids)
             # The runner deduplicates identical messages from same-named files.
             result["errors_total"] = len(result["errors"])
             return result
 
-        return ctx.start(
-            "publish-site",
-            work,
-            pausable=True,
-            config=options,
-        )
+        return ctx.start("publish-site", work, pausable=True, config=options)
 
     @blueprint.route("/api/jobs/<job_id>/published-site", methods=["POST"])
     def api_published_site_action(job_id: str) -> ResponseReturnValue:
@@ -955,7 +987,13 @@ def create_export_blueprint(
     def api_job_export_site_preflight() -> ResponseReturnValue:
         from site_export import preview_workspace_export
 
-        return jsonify(preview_workspace_export(get_db()))
+        db = get_db()
+        try:
+            summary, members = site_source.resolve(db, request.get_json(silent=True) or {})
+            site_source.bind(db, members)
+        except ValueError as exc:
+            return json_error(str(exc))
+        return jsonify({**preview_workspace_export(db, scoped=members is not None), **summary})
 
     @blueprint.route("/api/jobs/export-site", methods=["POST"])
     @background_job
@@ -973,6 +1011,11 @@ def create_export_blueprint(
         include_locations = body.get("include_locations", False)
         if not isinstance(include_locations, bool):
             return json_error("include_locations must be a boolean")
+        try:
+            _, members = site_source.resolve(get_db(), body, launch=True)
+            library_sources.reserve_output(get_db(), destination)
+        except ValueError as exc:
+            return json_error(str(exc))
         effective = get_db().get_effective_config(cfg.load())
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
 
@@ -992,12 +1035,13 @@ def create_export_blueprint(
                 ctx.runner.push_event(job["id"], "progress", payload)
 
             try:
+                site_source.bind(thread_db, members, launch=body)
                 return export_site(
                     thread_db, vireo_dir, destination,
                     build_life_list=build_life_list_payload,
                     resolve_visual=resolve_visual,
                     options={
-                        "include_locations": include_locations,
+                        "include_locations": include_locations, "scoped": members is not None,
                         "working_copy_max_size": config_value(effective, "working_copy_max_size"),
                         "developed_dir": effective.get("darktable_output_dir", "") or "",
                     },

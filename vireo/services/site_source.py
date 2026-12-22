@@ -1,0 +1,98 @@
+"""The page, preview and background worker share one explicit photo source."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+from typing import TYPE_CHECKING
+
+from library_view import canonical
+from services.library_views import ResolvedView
+from services.visual_scope import VisualScope
+
+if TYPE_CHECKING:
+    from db import Database
+    from repositories.library_views import Relation
+    from services.service_types import JsonDict
+
+
+def sites(db: Database) -> list[JsonDict]:
+    profiles = []
+    for site in db.library.sites():
+        settings = json.loads(site["settings"])
+        settings.pop("published_photos", None)
+        profiles.append(dict(destination=site["destination"], source=json.loads(site["source"]), settings=settings))
+    for row in db.library.previous_sites():
+        view = {"version": 1, "source": {"kind": "workspace", "id": row["origin"]}}
+        profiles.append(dict(destination=row["destination"], previous=row["name"] or "Unavailable source",
+                             source={"catalog": db.library.catalog(), "view": view},
+                             settings=json.loads(row["settings"])))
+    return profiles
+
+
+def protect_destination(db: Database, destination: str, source: JsonDict) -> None:
+    path = os.path.realpath(destination)
+    matches = [site for site in sites(db) if os.path.realpath(site["destination"]) == path]
+    if matches and (len(matches) > 1 or source != matches[0]["source"]):
+        raise ValueError("This destination belongs to a different source. Choose its saved site or a new folder.")
+
+
+def validate_publication(db: Database, source: JsonDict, options: JsonDict,
+                         members: list[int], selected: set[int], prepared: bool) -> None:
+    protect_destination(db, options["destination"], source)
+    if not selected.issubset(members) or (not prepared and (
+            not selected or (options["cover_id"] and options["cover_id"] not in selected))):
+        raise ValueError("No eligible photos or the cover left this view. Refresh the preview.")
+    if not selected:
+        return
+    for site in db.library.sites():
+        if os.path.realpath(site["destination"]) == os.path.realpath(options["destination"]):
+            previous = json.loads(site["settings"]).get("published_photos", [])
+            if not selected.issuperset(previous):
+                raise ValueError("Earlier photos could remain accessible by link. Publish to a fresh folder.")
+
+
+def remember(db: Database, source: JsonDict | None, options: JsonDict, selected: set[int]) -> None:
+    if source is not None:
+        with db.transaction():
+            settings = {**options, "published_photos": sorted(selected)}
+            db.library.save_site(options["destination"], canonical(source), canonical(settings), time.time())
+
+
+def _members(db: Database, source: JsonDict, relation: Relation | None) -> tuple[list[int], str]:
+    stamp = hashlib.sha256(canonical([source, db.effective_config(), db.require_workspace_id()]).encode())
+    ids = []
+    for row in db.library.publication_members(relation):
+        ids.append(row[0])
+        stamp.update(canonical(list(row)).encode())
+    return ids, stamp.hexdigest()
+
+
+def resolve(db: Database, body: JsonDict, *, launch: bool = False) -> tuple[JsonDict, list[int] | None]:
+    # Older clients without a source keep their restricted access. A broken
+    # explicit source can never be interpreted as a request for everything.
+    if "library_source" not in body:
+        return {}, None
+    source = body["library_source"]
+    if not isinstance(source, dict) or source.get("catalog") != db.library.catalog():
+        raise ValueError("Reopen this view in the current library.")
+    with db.transaction():
+        db.hold_read_snapshot()
+        view = ResolvedView(db, source, VisualScope())
+        ids, token = _members(db, source, view.rel)
+        label = view.saved["name"] if view.saved else view.name
+        if launch and (not ids or body.get("source_token") != token):
+            raise ValueError("Source photos or settings changed. Refresh the preview.")
+    return {"source_count": len(ids), "source_name": label, "source_token": token}, ids
+
+
+def bind(db: Database, ids: list[int] | None, *, launch: JsonDict | None = None) -> None:
+    if ids is not None:
+        with db.transaction():
+            db.library.bind_targets(db.require_workspace_id(), ids)
+            if launch is not None:
+                # Recheck only the frozen members. Later imports belong to the next run.
+                _, token = _members(db, launch["library_source"], None)
+                if token != launch["source_token"]:
+                    raise ValueError("Source photos changed while queued. Refresh the preview.")

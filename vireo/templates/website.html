@@ -49,10 +49,14 @@
 <main class="website">
   <header>
     <h1>Website</h1>
-    <button class="modal-btn modal-btn-cancel" data-site-on="click:openSiteExportModal">Export all workspace photos and metadata</button>
+    <button id="exportView" disabled class="modal-btn modal-btn-cancel" data-site-on="click:openSiteExportModal">Export view photos and metadata</button>
   </header>
   <a id="siteExportJobLink" hidden></a>
   <section aria-label="Publish website">
+    <select hidden class="modal-input" id="siteProfiles" aria-label="Published sites">
+      <option value="">New site from this view</option>
+    </select>
+    <p id="siteScope" class="modal-hint" role="status">Loading photo view…</p>
     <label class="modal-label" for="publishTitle">Site title</label>
     <div class="publish-title">
       <input id="publishTitle" class="modal-input" type="text" maxlength="120" placeholder="Wildlife Photos" aria-describedby="publishTitleHint">
@@ -64,7 +68,7 @@
       <button class="modal-btn modal-btn-cancel" data-site-on="click:browsePublishDest">Browse</button>
     </div>
     <div class="modal-hint" id="publishHint">
-      For a new site, choose an empty folder. Vireo remembers your choice for this workspace.
+      For a new site, choose an empty folder. Vireo saves the photo source with each published site.
       Open index.html locally or upload the folder to a static host.
       Visitors can browse linked Life List species by family or explore the full taxonomy.
     </div>
@@ -155,9 +159,9 @@
 
 <div class="modal-overlay" id="siteExportModal" data-site-on="click:siteExportBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="siteExportTitle">
-    <h3 id="siteExportTitle">Export all workspace photos and metadata</h3>
-    <p class="modal-hint">Export every photo in the active workspace, including unclassified and unpublished photos, with saved edits as full-resolution JPEGs.</p>
-    <p class="modal-hint">A new folder contains shared photos, album manifests for saved collections, photo metadata, the complete life list, and a README explaining the layout. Photos in multiple albums are saved once. Original RAW files are excluded. Album rules are included only with location data. This export cannot restore a workspace. Use a catalog backup for that.</p>
+    <h3 id="siteExportTitle">Export view photos and metadata</h3>
+    <p class="modal-hint">Export every photo in the selected view, including unclassified and unpublished photos, with saved edits as full-resolution JPEGs.</p>
+    <p class="modal-hint">A new folder contains shared photos, photo metadata, the view’s life list, and a README explaining the layout. Keep a separate backup of your originals.</p>
     <label class="modal-label" for="siteExportDest">Destination folder</label>
     <div class="publish-path-row">
       <input id="siteExportDest" class="modal-input" type="text" placeholder="/path/to/exports">
@@ -172,7 +176,7 @@
     <div id="siteExportStatus" class="publish-status" role="status"></div>
     <a id="siteExportCheckJob" hidden></a>
     <div class="modal-actions">
-      <button id="siteExportSubmit" disabled class="modal-btn modal-btn-primary" data-site-on="click:startSiteExport">Export all workspace photos and metadata</button>
+      <button id="siteExportSubmit" disabled class="modal-btn modal-btn-primary" data-site-on="click:startSiteExport">Export view photos and metadata</button>
       <button class="modal-btn modal-btn-cancel" data-site-on="click:closeSiteExportModal">Cancel</button>
     </div>
   </div>

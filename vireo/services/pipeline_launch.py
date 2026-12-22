@@ -451,6 +451,7 @@ class PipelineChain:
         collection_id: int, process_id: int,
         chained_from: str | None = None, expanded: JsonDict | None = None,
         after_move: JsonDict | None = None,
+        library_targets: tuple[int, ...] | None = None,
     ) -> tuple[str | None, str | None, str | None]:
         """Enqueue a collection-scoped process run for a saved-process id.
 
@@ -480,6 +481,10 @@ class PipelineChain:
         if expanded is None:
             expanded = saved_processes.resolve_process(thread_db, process_id)
         params = _process_pipeline_params(collection_id, expanded)
+        if library_targets is not None:
+            params.library_targets = library_targets
+            with thread_db.transaction():
+                thread_db.library.bind_targets(workspace_id, library_targets)
         blocker = _chained_classification_blocker(thread_db, params, process_id)
         if blocker is not None:
             return None, None, blocker

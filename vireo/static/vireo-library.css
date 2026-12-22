@@ -86,3 +86,8 @@ html[data-library-mode] .navbar #navLibrary { display:none; }
 #library #previousTools .lv-tools { margin:10px 0; }
 #library #libraryMaintenance a, #library #previousTools a, #library .lv-empty a { color:var(--accent); }
 #library .lv-empty { grid-column:1/-1; padding:40px; text-align:center; }
+#libraryFolders { margin:12px 0; width:100%; }
+#library .lv-source { border-top:1px solid var(--border-secondary); margin:16px 0; padding-top:12px; overflow-wrap:anywhere; }
+#library .lv-path { display:block; text-align:left; overflow-wrap:anywhere; margin:6px 0; }
+#library dialog textarea { width:100%; resize:vertical; padding:8px; border:1px solid var(--border-secondary);
+  color:inherit; background:var(--bg-tertiary); border-radius:6px; font:inherit; }

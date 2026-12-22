@@ -49,6 +49,16 @@ Cancellation or a fatal failure removes the new, incomplete folder.
 """
 
 
+VIEW_README = """# Photo view export
+
+This folder contains the selected Vireo view. Each available photo appears once
+as a full-resolution JPEG with saved edits. The photos.json file lists metadata,
+relative image paths and errors. The life-list.json file covers species in this
+view. The site.json file records counts and completion status. This export
+excludes album definitions, original files and catalog history.
+"""
+
+
 def _caption_fields(exif_data):
     try:
         data = json.loads(exif_data) if isinstance(exif_data, str) else exif_data
@@ -71,7 +81,7 @@ def _caption_fields(exif_data):
     return fields
 
 
-def preview_workspace_export(db):
+def preview_workspace_export(db, *, scoped=False):
     """Estimate JPEG space from catalog dimensions without opening originals."""
     photo_ids = sorted(db.collections.query_photo_ids([], include_offline_folders=True))
     gps_count = estimated_bytes = unknown_dimensions = 0
@@ -88,7 +98,7 @@ def preview_workspace_export(db):
             estimated_bytes += pixels // 2
     return {
         "photo_count": len(photo_ids),
-        "album_count": len(db.collections.list_all()),
+        "album_count": 0 if scoped else len(db.collections.list_all()),
         "gps_count": gps_count,
         "estimated_jpeg_bytes": estimated_bytes,
         "unknown_dimensions": unknown_dimensions,
@@ -96,7 +106,7 @@ def preview_workspace_export(db):
 
 
 def _capture_metadata(db, build_life_list, resolve_visual, include_locations,
-                      snapshot, progress):
+                      snapshot, progress, *, scoped=False):
     """Materialize all database reads while the caller holds one read snapshot."""
     photo_ids = sorted(db.collections.query_photo_ids([], include_offline_folders=True))
     eligible = set(photo_ids)
@@ -104,7 +114,7 @@ def _capture_metadata(db, build_life_list, resolve_visual, include_locations,
     albums = []
     memberships = {}
     errors = []
-    for row in db.collections.list_all():
+    for row in ([] if scoped else db.collections.list_all()):
         progress(0, total, row["name"], "Reading albums")
         album = {"id": row["id"], "name": row["name"], "status": "complete"}
         album["manifest"] = f"albums/{row['id']}-{slugify(row['name'])[:80]}/album.json"
@@ -198,7 +208,7 @@ def export_site(db, vireo_dir, destination, *, build_life_list, resolve_visual,
         try:
             captured = _capture_metadata(
                 db, build_life_list, resolve_visual, include_locations, snapshot,
-                lambda *args: progress(*args, reading_snapshot=True),
+                lambda *args: progress(*args, reading_snapshot=True), scoped=options.get("scoped", False),
             )
         finally:
             db.rollback()
@@ -279,7 +289,7 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
         _write_json(output / "site.json", {
             "schema_version": 1,
             "generated_at": datetime.now(UTC).isoformat(),
-            "workspace_id": workspace_id,
+            **({"scope": "view"} if options.get("scoped") else {"workspace_id": workspace_id}),
             "status": "incomplete" if errors else "complete",
             "include_locations": include_locations,
             "photo_count": total,
@@ -288,7 +298,7 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
             "albums": [{k: a[k] for k in ("id", "name", "manifest", "status")} for a in albums],
             "errors": errors,
         })
-        (output / "README.md").write_text(README, encoding="utf-8")
+        (output / "README.md").write_text(VIEW_README if options.get("scoped") else README, encoding="utf-8")
         progress(total, total, "", "Finishing site export")
         if begin_commit and not begin_commit():
             from job_runner.work_control import JobCancelled

@@ -1,9 +1,10 @@
+import {sourceRequest,describeSource} from './source.js';
 // Website publishing: options, the preflight summary, the folder browser, and the job.
 
 import { renderWorkspaceSummary } from './site-export.js';
 import { publishFolderBrowser, state } from './state.js';
 import {
-  createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, photoThumbnailUrl, pickDirectory, safeEventSource,
+  createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, pickDirectory, safeEventSource,
   estimateSuffix, jobLink, safeFetch, showToast,
 } from './shared.js';
 
@@ -34,20 +35,27 @@ export function previewCover() {
   var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
   var preview = /** @type {HTMLImageElement} */ (document.getElementById('publishCoverPreview'));
   preview.hidden = !cover.value || cover.disabled;
-  if (!preview.hidden) preview.src = photoThumbnailUrl({id:Number(cover.value), filename:''});
+  if (!preview.hidden) {
+    const catalog = sourceRequest().library_source.catalog;
+    preview.src = '/api/library/media/' + encodeURIComponent(catalog) + '/' + Number(cover.value) + '/thumbnail';
+  }
 }
 
 /** @param {NonNullable<WebsitePublishPreflight['covers']>} photos */
 function updateCovers(photos) {
   var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
-  var current = cover.value;
+  var current = cover.dataset.saved || cover.value;
+  delete cover.dataset.saved;
   var choices = document.createDocumentFragment();
   choices.append(new Option('Automatic', ''));
   photos.forEach(function(photo) {
     choices.append(new Option(photo.species + ' · ' + photo.filename, String(photo.id)));
   });
   cover.replaceChildren(choices);
-  cover.value = photos.some(p => String(p.id) === current) ? current : '';
+  if (current && !photos.some(p => String(p.id) === current)) {
+    cover.add(new Option('Previous cover unavailable · choose another',current));
+  }
+  cover.value = current;
   previewCover();
 }
 
@@ -69,6 +77,7 @@ function renderPublishPrivacy() {
 
 /** @param {WebsitePublishPreflight} data */ export function renderPublishPreflight(data) {
   var options = publishRequestOptions();
+  describeSource(data);
   if (data.covers) updateCovers(data.covers);
   var parts = [];
   if (options.include_life_list) {
@@ -121,16 +130,18 @@ export async function refreshPublishPreflight() {
     /** @type {WebsitePublishPreflight} */ var data = await safeFetch('/api/jobs/publish-site/preflight', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({...options, cover_choices: options.include_pages}),
+      body: JSON.stringify({...options, ...sourceRequest(), cover_choices: options.include_pages}),
     }, { toast: false });
     if (sequence !== state.publishPreflightSequence) return;
     renderPublishPreflight(data);
     state.publishPreflightReady = true;
     availableGps = data.gps_count ?? 0;
     renderPublishPrivacy();
-    btn.disabled = false;
+    btn.disabled = !data.image_count;
   } catch (error) {
     if (sequence !== state.publishPreflightSequence) return;
+    const scope = document.getElementById('siteScope');
+    if (scope) scope.textContent = 'Source unavailable. Choose a view or reopen it in Browse.';
     preview.textContent = 'Could not calculate the publish size: ' + (error instanceof Error ? error.message : String(error));
   }
 }
@@ -175,8 +186,9 @@ export function bindPublishFields() {
   /** @type {Promise<{workspace_id:number, destination:string}>} */
   const saved = safeFetch(url, undefined, {toast: false});
   let pending = saved.then(data => {
-    if (!edited && !folder.value) {
+    if (!edited && !folder.value && !sessionStorage.getItem('vireo.library.active')) {
       folder.value = data.destination;
+      folder.dispatchEvent(new Event('vireo:restore-site'));
       renderPublishPrivacy();
     }
     return data.workspace_id;
@@ -287,7 +299,7 @@ export async function startPublishSite() {
     /** @type {{job_id:string}} */ var data = await safeFetch('/api/jobs/publish-site', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(publishOptions),
+      body: JSON.stringify({...publishOptions,...sourceRequest()}),
     });
     if (!data?.job_id) throw new Error('Missing job id.');
     jobLink('publishCheckJob', 'publish-site', data.job_id);

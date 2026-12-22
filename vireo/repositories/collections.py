@@ -2275,7 +2275,8 @@ def remap_collection_photo_ids(conn, mapping):
     # Reuse the same rewrite before SQLite can reuse a deleted photo id.
     for row in conn.execute("SELECT id, definition FROM library_views").fetchall():
         data = json.loads(row["definition"])
-        if rewrite(data):
+        included = data.get("choices", {}).get("folders", {}).get("include")
+        if rewrite(data) | rewrite(included):
             conn.execute(
                 "UPDATE library_views SET definition=?, revision=revision+1 WHERE id=?",
                 (json.dumps(data, sort_keys=True, separators=(",", ":")), row["id"]),
@@ -2447,7 +2448,7 @@ def _validate_node(node):
             raise ValueError("recent unit must be days, weeks, months, or years")
         return
     list_allowed = (
-        field == "photo_ids"
+        field in ("photo_ids", "direct_folder")
         or op in ("in", "not_in", "between")
     )
     if isinstance(value, list):
