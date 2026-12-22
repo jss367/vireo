@@ -303,8 +303,8 @@ def test_highlights_card_undo_restores_previous_pick(live_server, page):
     db.photo_review.set_flag(pid, "flagged")
     db.commit()
     page.goto(f"{live_server['url']}/highlights")
-    card = page.locator(f'.highlights-card[data-photo-id="{pid}"]')
-    _menu(page, card).get_by_role("menuitem", name="Reject photo immediately", exact=True).click()
+    photo = page.locator(f'.highlights-card[data-photo-id="{pid}"] img')
+    _photo_menu(page, photo).get_by_role("menuitem", name="Reject photo immediately", exact=True).click()
     expect(page.locator("#highlightUndoBtn")).to_be_visible()
     assert db.photos.get(pid)["flag"] == "rejected"
     with page.expect_response(f"**/api/photos/{pid}/flag"):
