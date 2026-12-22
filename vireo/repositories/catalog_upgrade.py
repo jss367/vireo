@@ -182,15 +182,12 @@ def _collections(conn: sqlite3.Connection, catalog: int) -> None:
     for key, origin, name, raw, visual in conn.execute(
             "SELECT id,workspace_id,name,rules,visual_json FROM collections WHERE workspace_id IS NOT NULL").fetchall():
         rules = _rekey_rules(json.loads(raw or "[]"), catalog)
-        if name in defaults and rules == defaults[name]:
-            # An unmodified default is catalog-wide and live, not a history
-            # of one set. Keep the surviving copy unrestricted so it includes
-            # later imports, and drop the duplicates the other sets carried.
-            # A visual filter is a customization, so such a copy keeps its
-            # history like any other collection.
+        if visual is None and name in defaults and rules == defaults[name]:
+            # Only unmodified defaults stay live across the whole library.
+            # A visual filter alone makes either copy a custom collection.
             if origin == catalog:
                 continue
-            if key not in referenced and visual is None:
+            if key not in referenced:
                 conn.execute("DELETE FROM collections WHERE id=?", (key,))
                 continue
         if isinstance(rules, list) and len(rules) == 1 and rules[0].get("field") == "photo_ids":

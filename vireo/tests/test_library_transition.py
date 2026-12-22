@@ -181,6 +181,32 @@ def test_default_named_collection_with_a_visual_filter_keeps_its_history(earlier
         assert later in db.collections.get_photo_ids(live["id"])
 
 
+def test_surviving_visual_default_only_searches_its_original_photos(earlier_catalog):
+    from repositories.collections import DEFAULT_COLLECTIONS
+
+    path, (_, survivor), (shared, inherited, picked) = earlier_catalog
+    rules = dict(DEFAULT_COLLECTIONS)["All Photos"]
+    visual = json.dumps({"prompt": "owl", "strength": "balanced"})
+    with sqlite3.connect(path) as conn:
+        collection_id = conn.execute(
+            "INSERT INTO collections(name,rules,workspace_id,visual_json) VALUES ('All Photos',?,?,?)",
+            (json.dumps(rules), survivor, visual),
+        ).lastrowid
+
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert db.catalog_key == survivor
+        with db.transaction():
+            db.collections.create_defaults()
+            later = _folder(db, "later", [survivor], "2026-05-09")
+        assert db.collections.get(collection_id)["visual_json"] == visual
+        assert set(db.collections.query_photo_ids([], include_offline_folders=True)) == {
+            shared, inherited, picked, later,
+        }
+        candidates = db.collections.query_photo_ids([], collection_id=collection_id, include_offline_folders=True)
+        assert set(candidates) == {shared, picked}
+
+
 def test_conversion_failure_leaves_the_old_catalog_usable(earlier_catalog, monkeypatch):
     path, _, _ = earlier_catalog
     def fail(*args):
