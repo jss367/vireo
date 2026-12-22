@@ -48,7 +48,7 @@
       }
     },
     "v0.86.0": {
-      "alpha": null,
+      "alpha": 1797935255,
       "manifest": {
         "notes": "https://github.com/jss367/vireo/releases/tag/v0.86.0",
         "platforms": {
