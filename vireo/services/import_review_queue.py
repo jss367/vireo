@@ -154,7 +154,7 @@ def _page(groups: list[JsonDict], version: str, show: str, limit: int, cursor: s
 
 def queue(
     db: Database, run: Row, task: str, jobs: list[JobDict], *, show: str = "open", limit: int = 10,
-    cursor: str | None = None, group_key: str | None = None,
+    cursor: str | None = None, group_key: str | None = None, proposals: bool = False,
 ) -> JsonDict:
     tasks, revision = import_reviews.replay(db, run)
     if task not in tasks:
@@ -183,6 +183,11 @@ def queue(
     if selected is None:
         raise Conflict("The comparison changed. Refresh the queue before inspecting the group.")
     evidence = _evidence(db, selected, subjects, task, bool(regrouping or selected["partial"]))
+    if proposals:
+        from services.import_tracks import propose
+        if regrouping or selected["partial"] or not selected["grouped"]:
+            raise Conflict("Wait for a complete, saved burst before requesting proposals.")
+        data["proposals"] = propose(db, evidence, selected)
     return {**data, "group": selected, "evidence": evidence}
 
 

@@ -1204,3 +1204,18 @@ curl -sf -H "X-Vireo-Token: $TOKEN" "http://127.0.0.1:$PORT/api/v1/photos"
 curl -sf -X POST -H "X-Vireo-Token: $TOKEN" \
      "http://127.0.0.1:$PORT/api/v1/shutdown"
 ```
+
+### Inspect animal tracks in an import
+
+Open a complete saved group with `proposals=1` or pass `proposals=true` to
+`get_import_review_queue`. This explicitly decodes available originals and can
+take longer than a catalog read. The desktop offers the same comparison.
+`proposals.tracking` gives the reference and ordered photo and detection IDs for
+each provisional track, counts of links and reasons for interruptions.
+Missing or incompatible originals stay unverified.
+
+Matching uses capture order, reversible image registration, motion, overlap
+and compatible masks when available. Every extension must also match the
+original reference. A gap, ambiguous match or competing animal can end a
+track. The limit is 12 frames. Recompute after a correction and compare track
+keys to identify affected evidence. No box or label is changed.

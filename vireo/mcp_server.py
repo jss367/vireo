@@ -1232,7 +1232,7 @@ def _register_import_review_tools(server, client):
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
     def get_import_review_queue(expected_workspace_id: int, run_key: str, task: str,
                                 show: str = "open", limit: int = 10, cursor: str | None = None,
-                                group_key: str | None = None) -> dict:
+                                group_key: str | None = None, proposals: bool = False) -> dict:
         """Resume quality or species review without reimporting or reporting inspections.
 
         Choose open, ready, blocked or all. Pages contain 1–50 whole groups.
@@ -1240,11 +1240,13 @@ def _register_import_review_tools(server, client):
         Pass one group's key as group_key for every frame, comparison evidence,
         uncertainty, retryable IDs and the saved catalog state. Completed frames
         are context only. Check changed fields before reporting a new decision.
+        Set proposals=true with a whole group to match animals in original frames.
+        Track members are provisional. Never transfer labels solely from a track.
         Suggestions always require review. Never infer absence from a missing subject.
         """
         params = dict(expected_workspace_id=expected_workspace_id, run_key=run_key, task=task)
         if group_key is not None:
-            params.update(group_key=group_key)
+            params.update(group_key=group_key, proposals=int(proposals))
         else:
             params.update(show=show, limit=limit, cursor=cursor)
         return client.get_json(path + "/queue", params)

@@ -5,7 +5,7 @@
   /**
    * @typedef {{number:number, key:string, status:string, photo_ids:number[], pending_ids:number[],
    *   changed:Record<string,string[]>, missing_subject_ids:number[], offline_ids:number[],
-   *   next_action:string, sidecar_pending_ids:number[], multiple_subject_ids:number[], grouped:boolean}} Group
+   *   next_action:string, sidecar_pending_ids:number[], multiple_subject_ids:number[], grouped:boolean, partial:boolean}} Group
    * @typedef {{id:number, filename:string, pending:boolean, preview_url:string, original_focus_url:string,
    *   focus_crop_url:string, focus_crop_mask_url:string|null, mask_url:string|null, flag:string, rating:number,
    *   sidecar_pending:boolean, location_path:string[], quality_pct?:number, reasons?:string[], analysis:{explanation:string}|null,
@@ -15,7 +15,7 @@
    *   comparison:{ranking_status:string, ranked_candidate_id:number|null, reason:string|null}|null}} Evidence
    * @typedef {{workspace_id:number, run_key:string, task:string, revision:number, unavailable:number,
    *   show:string, grouping_error:string|null, grouping_jobs:{id:string}[], groups:Group[], next_cursor:string|null,
-   *   group?:Group, evidence?:Evidence, matching_groups:number,
+   *   group?:Group, evidence?:Evidence, proposals?:{tracking:{links:number,tracks:{members:{photo_id:number,detection_id:number}[]}[]}}, matching_groups:number,
    *   counts:{groups:number, open_groups:number, pending:number, unchecked:number, sidecar_pending:number,
    *     missing_subjects:number, affected_frames:number, deferred_missing_subjects:number, deferred_affected_frames:number,
    *     by_status:{completed:number, deferred:number, changed:number, unstarted:number}},
@@ -145,6 +145,16 @@
     add(parent, 'a', '← Open groups').href = url(queue);
     add(parent, 'h2', 'Group ' + group.number + ' · ' + group.photo_ids.length + ' frames');
     add(parent, 'p', group.next_action);
+    if (queue.proposals) {
+      const tracks = queue.proposals.tracking;
+      add(parent, 'h3', tracks.links + ' provisional links between subjects');
+      const names = new Map(evidence.frames.map(f => [f.id, f.filename]));
+      tracks.tracks.filter(t => t.members.length > 1).forEach(t => {
+        add(parent, 'small', t.members.map(m => names.get(m.photo_id) + ' · region ' + m.detection_id).join(' → '));
+      });
+    } else if (group.grouped && !group.partial && !queue.grouping_jobs.length) {
+      add(parent, 'a', 'Compare animals in original frames').href = url(queue, {group_key:group.key, proposals:'1'});
+    }
     const result = evidence.comparison;
     if (result?.reason) add(parent, 'p', result.reason);
     if (result?.ranked_candidate_id) {
