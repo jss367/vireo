@@ -10,17 +10,66 @@ VIEWER = r"""
   const image = viewer.querySelector('img');
   const name = viewer.querySelector('.viewer-caption a');
   const details = viewer.querySelector('.viewer-caption span');
+  const missing = document.querySelector('.missing-photo');
+  const copy = viewer.querySelector('.copy-link');
+  const result = viewer.querySelector('.link-result');
+  const field = result.querySelector('input');
+  const local = location.protocol === 'file:';
+  if (local) copy.textContent = 'Photo link';
   const tools = document.querySelector('.photo-tools');
   const tiles = Array.from(document.querySelectorAll('.tile'));
   let photos = [];
   let index = 0;
   let timer;
+  let feedbackTimer;
+  let returnHash = '';
+
+  function clearFeedback() {
+    clearTimeout(feedbackTimer);
+    result.hidden = field.hidden = true;
+  }
+
+  copy.addEventListener('click', async () => {
+    if (!field.hidden) {
+      clearFeedback();
+      reveal();
+      return;
+    }
+    const photo = photos[index];
+    // Link to the photo's own gallery even when browsing from a different
+    // species, a map location, or the home page. Drop any private query string.
+    const path = (photo.href || 'highlights.html') + '#photo-' + photo.id;
+    const link = local ? path.replace(/^\.\.\//, '') : new URL(path, location.href).href;
+    let copied = false;
+    if (!local) {
+      try {
+        await navigator.clipboard.writeText(link);
+        copied = true;
+      } catch {
+        // Clipboard access requires a secure context and browser permission.
+      }
+    }
+    if (!viewer.open || photos[index] !== photo) return;
+    clearFeedback();
+    result.hidden = false;
+    result.querySelector('span').textContent = copied ? 'Link copied' : local
+      ? 'Local preview. Open the hosted site to copy a public link.' : 'Copy this photo link';
+    if (copied) {
+      feedbackTimer = setTimeout(clearFeedback, 1800);
+    } else {
+      field.value = link;
+      field.hidden = false;
+      field.select();
+    }
+    reveal();
+  });
+  field.addEventListener('click', () => field.select());
 
   function photoFor(tile) {
     const box = document.getElementById(tile.hash.slice(1));
     const img = box.querySelector('img');
     return {
-      image: img.getAttribute('src'), name: img.alt, date: box.dataset.date,
+      id: tile.dataset.photoId, image: img.getAttribute('src'), name: img.alt, date: box.dataset.date,
       href: box.querySelector('figcaption a')?.getAttribute('href')
     };
   }
@@ -44,7 +93,7 @@ VIEWER = r"""
   function reveal() {
     viewer.classList.remove('quiet');
     clearTimeout(timer);
-    if (viewer.classList.contains('immersive')) {
+    if (field.hidden && viewer.classList.contains('immersive')) {
       timer = setTimeout(() => viewer.classList.add('quiet'), 1800);
     }
   }
@@ -83,6 +132,10 @@ VIEWER = r"""
     if (!photos[position]) return;
     index = position;
     const photo = photos[index];
+    clearFeedback();
+    copy.hidden = !photo.id;
+    missing.hidden = true;
+    if (photo.id) replaceHash('#photo-' + photo.id);
     image.src = photo.image;
     image.alt = name.textContent = photo.name;
     if (photo.href) name.href = photo.href;
@@ -91,6 +144,43 @@ VIEWER = r"""
     updateControls(viewer);
     if (!viewer.open) viewer.showModal();
     reveal();
+  }
+
+  // A single history entry follows the viewer. Closing restores the original
+  // fragment (for example a map pin), even after stepping across species.
+  function replaceHash(hash) {
+    if (location.hash === hash) return;
+    try {
+      history.replaceState(history.state, '', location.href.split('#')[0] + hash);
+    } catch {
+      // Browsers may throttle history updates during rapid arrow-key repeats.
+    }
+  }
+
+  function readLink() {
+    missing.hidden = true;
+    const match = /^#photo-([0-9]+)$/.exec(location.hash);
+    if (!match) {
+      returnHash = location.hash;
+      if (viewer.open) viewer.close();
+      return;
+    }
+    const tile = tiles.find(item => item.dataset.photoId === match[1]);
+    if (tile) {
+      select(tile);
+      show(index);
+      return;
+    }
+    if (typeof familyPhotos !== 'undefined') {
+      const sibling = familyPhotos.findIndex(photo => String(photo.id) === match[1]);
+      if (sibling >= 0) {
+        photos = familyPhotos;
+        show(sibling);
+        return;
+      }
+    }
+    if (viewer.open) viewer.close();
+    missing.hidden = false;
   }
 
   function selectedTile() {
@@ -146,12 +236,19 @@ VIEWER = r"""
     if (!document.fullscreenElement) setImmersive(false);
   });
   viewer.addEventListener('cancel', event => {
-    if (viewer.classList.contains('immersive')) {
+    if (!field.hidden) {
+      event.preventDefault();
+      clearFeedback();
+      copy.focus();
+    } else if (viewer.classList.contains('immersive')) {
       event.preventDefault();
       toggleFullscreen();
     }
   });
   viewer.addEventListener('close', () => {
+    if (viewer.open) return;
+    clearFeedback();
+    replaceHash(returnHash);
     if (document.fullscreenElement === stage) document.exitFullscreen();
     setImmersive(false);
   });
@@ -172,5 +269,8 @@ VIEWER = r"""
       step(dx < 0 ? 1 : -1);
     }
   });
+  document.documentElement.classList.add('viewer-ready');
+  window.addEventListener('hashchange', readLink);
+  readLink();
 })();
 """

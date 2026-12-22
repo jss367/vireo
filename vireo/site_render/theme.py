@@ -32,6 +32,7 @@ _BASE = """<!DOCTYPE html>
   </nav>
 </header>
 <main>
+{% if viewer %}<p class="missing-photo" role="status" hidden>This photo is no longer available here.</p>{% endif %}
 {% block main %}{% endblock %}
 </main>
 <footer class="site-footer">{% if updated %}Updated {{ updated }} · {% endif %}Made with <a href="https://vireo.photo/">Vireo</a></footer>
@@ -40,6 +41,11 @@ _BASE = """<!DOCTYPE html>
   <div class="stage">
     <img alt="">
     <div class="viewer-caption" aria-live="polite"><a></a><span></span></div>
+    <button class="copy-link">Copy link</button>
+    <div class="link-result" hidden>
+      <span role="status"></span>
+      <input hidden readonly aria-label="Photo link">
+    </div>
     <button class="lightbox-close" aria-label="Close" title="Close (Esc)" autofocus>×</button>
     <button class="expand" aria-label="Full screen" title="Full screen (F)">⛶</button>
     <button class="lightbox-nav prev" aria-label="Previous photo" title="Previous photo (←)">‹</button>
@@ -56,12 +62,13 @@ _BASE = """<!DOCTYPE html>
 _MACROS = """{% macro gallery(items, prefix, portfolio=false) %}
 <div class="gallery">
 {% for item in items %}
-  <a class="tile" id="{{ prefix }}t{{ loop.index }}" href="#{{ prefix }}p{{ loop.index }}">
+  <a class="tile" id="{{ prefix }}t{{ loop.index }}" data-photo-id="{{ item.photo_id or '' }}" href="#{{ prefix }}p{{ loop.index }}">
     <img src="{{ item.thumb }}" alt="{{ item.alt }}"{% if portfolio and loop.first %} srcset="{{ item.image }}" fetchpriority="high"{% else %} loading="lazy"{% endif %}{% if item.thumb_width %} width="{{ item.thumb_width }}" height="{{ item.thumb_height }}"{% endif %}>
   </a>
 {% endfor %}
 </div>
 {% for item in items %}
+{% if item.photo_id and (portfolio or not item.species_href) %}<span id="photo-{{ item.photo_id }}" class="photo-anchor"></span>{% endif %}
 <div class="lightbox" id="{{ prefix }}p{{ loop.index }}" data-date="{{ item.date }}">
   <a class="lightbox-backdrop" href="#{{ prefix }}t{{ loop.index }}" aria-label="Close"></a>
   <figure>
@@ -539,7 +546,8 @@ h2 { font-size: 1.65rem; margin: 32px 0 16px; }
   display: none; position: fixed; inset: 0; z-index: 10;
   background: rgba(0, 0, 0, .94); align-items: center; justify-content: center;
 }
-.lightbox:target { display: flex; }
+.photo-anchor { display: none; }
+.lightbox:target, html:not(.viewer-ready) .photo-anchor:target + .lightbox { display: flex; }
 .lightbox-backdrop { position: absolute; inset: 0; }
 .lightbox figure {
   position: relative; margin: 0; display: flex; flex-direction: column; align-items: center;
@@ -581,6 +589,17 @@ html:has(.viewer[open]) { overflow: hidden; }
 .viewer button {
   position: absolute; background: #101412b8; color: white; border: 0; font-size: 2rem;
   padding: 0; line-height: 1; opacity: .9;
+}
+.viewer .copy-link, .viewer .link-result {
+  top: 4px; left: 4px; padding: 0 14px; font-size: .95rem; line-height: 1.4;
+}
+.viewer .link-result {
+  position: absolute; top: 52px; background: #101412ed; border-radius: 6px;
+  padding: 10px 14px; max-width: min(26rem, 100% - 8px);
+}
+.link-result input {
+  display: block; width: 100%; margin-top: 8px; padding: 8px;
+  font: inherit; border: 1px solid var(--muted); border-radius: 4px;
 }
 .viewer .expand { top: 4px; right: 54px; }
 .viewer.immersive { background: black; }

@@ -250,6 +250,7 @@ class _SiteModel:
 def _gallery_item(photo: dict[str, Any], species: _Species | None, root: str) -> dict[str, Any]:
     name = species.name if species else (photo.get("species") or "Unidentified")
     return {
+        "photo_id": photo.get("id"),
         "image": root + photo["image"],
         "thumb": root + (photo.get("thumb") or photo["image"]),
         "width": photo.get("image_width"),
@@ -393,7 +394,8 @@ class _Renderer:
 
     def album(self, family: _Taxon, path: str) -> SitePage:
         photos = [
-            {"image": "../" + p["image"], "name": s.name, "href": f"../species/{s.slug}.html",
+            {"id": p.get("id"), "image": "../" + p["image"], "name": s.name,
+             "href": f"../species/{s.slug}.html",
              "date": _format_date(p.get("timestamp"))}
             for s in self.model.families[family] for p in s.photos
         ]
