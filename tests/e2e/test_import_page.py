@@ -2344,7 +2344,6 @@ def test_import_copy_start_sends_restored_options(live_server, page):
             content_type="application/json",
             body=json.dumps({
                 "job_id": "import-test",
-                "workspace": {"id": 22, "name": "Kenya 2026"},
             }),
         )
 
@@ -2356,8 +2355,6 @@ def test_import_copy_start_sends_restored_options(live_server, page):
     page.locator("#modeCopy").check()
     page.locator("#sourceInput").fill("/tmp/card-a")
     page.locator("#btnAddSource").click()
-    page.locator("#workspaceNew").check()
-    page.locator("#newWorkspaceName").fill("Kenya 2026")
     page.locator("#destMode").select_option("remote:nas1")
     page.locator("#remoteSubpath").fill("2026/kenya")
     page.locator("#fileTypePreset").select_option("custom")
@@ -2382,18 +2379,13 @@ def test_import_copy_start_sends_restored_options(live_server, page):
 
     body = captured["body"]
     assert body["sources"] == ["/tmp/card-a"]
-    assert body["new_workspace_name"] == "Kenya 2026"
+    assert "new_workspace_name" not in body
     assert body["remote_target_id"] == "nas1"
     assert body["remote_subpath"] == "2026/kenya"
     assert "destination" not in body
     assert body["file_types"] == [".jpg", ".nef"]
     assert body["skip_duplicates"] is False
     assert body["verify_by_hash"] is True
-    # The After Import dropdown was untouched, and this is a new-workspace
-    # import — the client must omit after_import so the server resolves the
-    # default against the newly-created workspace instead of leaking the
-    # previously-active workspace's pipeline.default_process_id.
-    assert "after_import" not in body
 
 
 def _location_suggestion_stream(card):
@@ -2597,11 +2589,8 @@ def test_import_location_suggestions_work_without_an_api_key(live_server, page):
     )
 
 
-def test_import_new_workspace_forwards_explicit_after_import(live_server, page):
-    """When the user actively picks a saved process for a new-workspace
-    import, the client must forward that pick as a process id — only the
-    untouched-dropdown case is omitted so the server can apply the new
-    workspace's default."""
+@pytest.mark.parametrize("choice", ["library", "explicit", "none", "unresolved"])
+def test_import_after_import_process(live_server, page, choice):
     url = live_server["url"]
     db = live_server["db"]
     identify_id = next(
@@ -2616,10 +2605,16 @@ def test_import_new_workspace_forwards_explicit_after_import(live_server, page):
             content_type="application/json",
             body=json.dumps({
                 "job_id": "import-test",
-                "workspace": {"id": 23, "name": "Serengeti"},
             }),
         )
 
+    if choice == "unresolved":
+        page.route("**/api/catalog", lambda route: route.fulfill(status=503))
+    else:
+        db.catalog_settings.update(db.catalog_key, config_overrides={
+            "pipeline": {"default_process_id": None if choice == "explicit" else identify_id},
+        })
+        db.commit()
     page.route("**/api/jobs/import-photos", start_import)
     page.goto(f"{url}/import")
     _suppress_auto_preview(page)
@@ -2627,10 +2622,15 @@ def test_import_new_workspace_forwards_explicit_after_import(live_server, page):
     page.locator("#modeCopy").check()
     page.locator("#sourceInput").fill("/tmp/card-a")
     page.locator("#btnAddSource").click()
-    page.locator("#workspaceNew").check()
-    page.locator("#newWorkspaceName").fill("Serengeti")
     page.locator("#destInput").fill("/tmp/archive")
-    page.locator("#afterImportSelect").select_option(str(identify_id))
+    select = page.locator("#afterImportSelect")
+    if choice in {"library", "none"}:
+        expect(select).to_have_value(str(identify_id))
+    if choice == "explicit":
+        select.select_option(str(identify_id))
+    elif choice == "none":
+        select.select_option("__none__")
+    page.evaluate("window.dispatchEvent(new Event('advancedmodechange'))")
 
     # Guards _suppress_auto_preview(): if the debounce ever escapes it, a
     # landed zero-file preview disables Start, and this reports that
@@ -2640,8 +2640,11 @@ def test_import_new_workspace_forwards_explicit_after_import(live_server, page):
     expect(page.locator("#progressCard")).to_be_visible()
 
     body = captured["body"]
-    assert body["new_workspace_name"] == "Serengeti"
-    assert body["after_import"] == identify_id
+    assert "new_workspace_name" not in body
+    if choice == "unresolved":
+        assert "after_import" not in body
+    else:
+        assert body["after_import"] == (None if choice == "none" else identify_id)
 
 
 def test_mounted_nas_offers_managed_local_processing(live_server, page):
@@ -3538,81 +3541,6 @@ def test_import_after_move_destination_change_unchecks_instead_of_retargeting(
     assert page.evaluate("pageModules.afterImport.afterMoveRequest()") is None
 
 
-def test_import_new_workspace_shows_target_default_in_after_import_display(
-    live_server, page
-):
-    """When 'New workspace' is picked and the After Import dropdown is
-    untouched, the visible label must describe what the server will
-    actually do — the global default that the freshly-created workspace
-    inherits — rather than leaking the currently-active workspace's
-    (possibly-overridden) prefilled selection."""
-    url = live_server["url"]
-    db = live_server["db"]
-    procs_by_name = {p["name"]: p["id"] for p in db.processes.list_all()}
-    identify_id = procs_by_name["Identify birds"]
-    quick_look_id = procs_by_name["Quick look"]
-
-    def config_route(route):
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "pipeline": {"default_process_id": identify_id},
-            }),
-        )
-
-    def active_workspace_route(route):
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "id": 1,
-                "name": "Existing",
-                "config_overrides": {
-                    "pipeline": {"default_process_id": quick_look_id},
-                },
-            }),
-        )
-
-    page.route("**/api/config", config_route)
-    page.route("**/api/catalog", active_workspace_route)
-    models = {"active_id": None}
-    page.route("**/api/models", lambda route: route.fulfill(json=models))
-    page.goto(f"{url}/import")
-
-    # Before touching workspaceNew, the dropdown reflects the CURRENT
-    # workspace's default (Quick look) — the source of the misleading
-    # signal that this fix addresses.
-    expect(page.locator("#afterImportSelect")).to_have_value(str(quick_look_id))
-
-    warning = page.locator("#importClassifierWarning")
-    expect(warning).to_be_hidden()
-    page.locator("#workspaceNew").check()
-    expect(warning).to_be_visible()
-
-    # After switching to new-workspace mode, the visible selection swaps
-    # to a placeholder that names the GLOBAL default (Identify birds) —
-    # matching what the server will actually apply to the freshly-created
-    # workspace.
-    expect(page.locator("#afterImportSelect")).to_have_value("__hidden_default__")
-    placeholder = page.locator("#afterImportHiddenDefault")
-    expect(placeholder).to_contain_text("New workspace default")
-    expect(placeholder).to_contain_text("Identify birds")
-
-    # Switching back to current-workspace mode without touching the
-    # dropdown restores the current workspace's default rather than
-    # sticking on the placeholder.
-    page.locator("#workspaceCurrent").check()
-    expect(warning).to_be_hidden()
-    expect(page.locator("#afterImportSelect")).to_have_value(str(quick_look_id))
-
-    page.locator("#afterImportSelect").select_option(str(identify_id))
-    expect(warning).to_be_visible()
-    models["active_id"] = "bioclip-2"
-    page.evaluate("window.dispatchEvent(new Event('focus'))")
-    expect(warning).to_be_hidden()
-
-
 def test_import_browse_button_opens_folder_browser_fallback(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/import")
@@ -4265,22 +4193,6 @@ def test_import_action_summary_counts_selected_transfers(live_server, page, skip
     _stub_preview(page, files, duplicates=duplicates)
     page.locator('#btnPreview').click()
     expect(summary).to_have_text(f'{selected} files selected · {selected} to copy')
-
-
-def test_import_action_summary_explains_form_problems_after_preview(live_server, page):
-    page.goto(f"{live_server['url']}/import")
-    _stub_preview(page, _files(3))
-    _set_destination(page)
-    _preview(page)
-    summary = page.locator('#importActionSummary')
-    expect(summary).to_have_text('3 files selected · 3 to copy')
-    page.locator('#workspaceNew').check()
-    page.locator('#newWorkspaceName').fill('')
-    expect(page.locator('#btnStart')).to_be_disabled()
-    expect(summary).to_have_text('Enter a name for the new workspace.')
-    page.locator('#newWorkspaceName').fill('Autumn photos')
-    expect(page.locator('#btnStart')).to_be_enabled()
-    expect(summary).to_have_text('3 files selected · 3 to copy')
 
 
 @pytest.mark.parametrize("width,height", [(667, 375), (390, 844)])

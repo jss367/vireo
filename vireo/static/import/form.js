@@ -1,7 +1,7 @@
 // Import mode, file types, tags, validation, and the Start button gate.
 // ES module.
 
-import { updateAdvancedImportOptions, updateAfterMoveUI } from './after-import.js';
+import { updateAfterMoveUI } from './after-import.js';
 import {
   hideDestStructure, importIsAbsolutePath, importRemoteTarget, importRemoteTargetId, normalizeRemoteSubpath,
   onImportDestModeChange,
@@ -76,8 +76,8 @@ export function selectedImportMode() {
 // them to disagree.
 //
 // Copy mode only. The in-place path runs through do_scan(restrict_files=…),
-// which vireo/scanner/ honours only alongside restrict_dirs, and filling
-// restrict_dirs would change which directories get registered as workspace
+// which vireo/scanner/ honors only alongside restrict_dirs, and filling
+// restrict_dirs would change which directories get registered as library
 // roots — a core scanner change, deliberately deferred. The snapshot
 // (new-images) flow is a third state: it imports exactly one frozen list.
 export function importSelectionEnabled() {
@@ -139,7 +139,6 @@ export function updateImportMode() {
   updateImportSelectionUI();
   showError('');
   updateFileTypeControls();
-  updateAdvancedImportOptions();
   onImportDestModeChange();
   scheduleImportPreview();
   updateAfterMoveUI();

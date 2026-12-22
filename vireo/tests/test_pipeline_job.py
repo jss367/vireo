@@ -2208,67 +2208,6 @@ def test_pipeline_all_duplicates_restricts_scan_to_existing_folders(tmp_path):
 
 
 @pytest.mark.skip(reason="retired pipeline import/archive destination path")
-def test_pipeline_all_duplicates_links_existing_folders_to_workspace(tmp_path):
-    """When every source file is a duplicate, the folders holding those
-    existing duplicates should end up linked to the active workspace after
-    the pipeline runs — even if the workspace had no folders linked before.
-    """
-    import shutil
-
-    from db import Database
-    from PIL import Image
-
-    dest = tmp_path / "dest"
-    dup_folder = dest / "2024" / "2024-06-15"
-    dup_folder.mkdir(parents=True)
-    for i in range(2):
-        Image.new("RGB", (100, 100), (i * 80, 40, 40)).save(
-            str(dup_folder / f"dup_{i}.jpg")
-        )
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    default_ws = db.catalog_key
-
-    from scanner import scan as do_scan
-    do_scan(str(dest), db)
-
-    # Switch to a fresh workspace that has no folders.
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other_ws)
-    assert db.folders.tree() == []
-
-    src = tmp_path / "source"
-    src.mkdir()
-    for i in range(2):
-        shutil.copy2(
-            str(dup_folder / f"dup_{i}.jpg"),
-            str(src / f"dup_{i}.jpg"),
-        )
-
-    params = PipelineParams(
-        source=str(src),
-        destination=str(dest),
-        skip_classify=True,
-        skip_extract_masks=True,
-        skip_regroup=True,
-    )
-    runner = FakeRunner()
-    job = _make_job()
-    run_pipeline_job(job, runner, db_path, other_ws, params)
-
-    # Re-open DB to pick up writes made on the worker thread's own connection.
-    db2 = Database(db_path)
-    db2.verify_catalog_key(other_ws)
-    other_folders = {f["path"] for f in db2.folders.tree()}
-    assert str(dup_folder) in other_folders, (
-        f"Expected {dup_folder!r} to be linked to Other workspace after "
-        f"pipeline dedupped all source files; got {other_folders!r}"
-    )
-
-
-@pytest.mark.skip(reason="retired pipeline import/archive destination path")
 def test_pipeline_copy_mode_scans_subfolders(tmp_path):
     """After ingest, scan should use restrict_dirs to target only subfolders
     that received files, while keeping the destination as root for folder hierarchy."""

@@ -136,10 +136,7 @@ export async function startImport() {
 
 /** @param {ImportRequest} body @param {boolean} copyMode */
 async function launchImport(body, copyMode) {
-  if (
-    state.afterImportConfigLoaded
-    && !state.afterImportHidingDefault
-  ) {
+  if (state.afterImportResolved) {
     body.after_import = selectedAfterImport();
   }
   // The chained NAS move is only offered while its row is visible (local
@@ -161,7 +158,7 @@ async function launchImport(body, copyMode) {
       body: JSON.stringify(body),
     });
     refused = !resp.ok && resp.status < 500 && resp.status !== 408;
-    /** @type {{job_id: string; error?: string; workspace?: {id: number; name: string}}} */ const data = await resp.json();
+    /** @type {{job_id: string; error?: string}} */ const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'import failed to start');
     if (!data?.job_id) throw new Error('Missing job id.');
     state.activeJobId = data.job_id;
@@ -447,7 +444,7 @@ export async function retryFailedImport(directToNas) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    /** @type {{job_id: string; error?: string; workspace?: {id: number; name: string}}} */ const data = await resp.json().catch(() => ({}));
+    /** @type {{job_id: string; error?: string}} */ const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       uncertain = resp.status >= 500 || resp.status === 408;
       throw new Error(data.error || 'retry failed to start');

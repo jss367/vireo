@@ -1902,12 +1902,12 @@ def _scan_all_known_summary(total, hash_dup_count, unlinked_folder_count):
             f"({hash_dup_count} hash-duplicate"
             f"{_plural(hash_dup_count)}) — scan will walk the "
             f"import destination to link any duplicate folders to "
-            f"this workspace"
+            "the library"
         )
     return (
         f"All {total} file{_plural(total)} already imported "
         f"elsewhere — scan will link {unlinked_folder_count} "
-        f"folder{_plural(unlinked_folder_count)} to this workspace"
+        f"folder{_plural(unlinked_folder_count)} to the library"
     )
 
 
