@@ -1367,7 +1367,7 @@ def test_auto_prepare_honors_a_saved_edit_and_explicit_cover_across_sections(tmp
     best = life["species"][0]["best"]
     assert best["id"] == pid and best["image_width"] == 1800
     assert highlights["buckets"][0]["photos"][0]["image"] == best["image"]
-    assert best["image"] in (dest / "index.html").read_text()
+    assert best["image"] in (dest / "index.html").read_text(encoding="utf-8")
     assert db.get_photo_edit_recipe(pid)["crop"]["w"] == .5
     again = _automatic_publish(client, dest, include_highlights=True, limit_per_bucket=2, cover_id=pid)
     assert again["result"]["preparation"]["reused"] == 2
@@ -1489,7 +1489,7 @@ def test_republish_reuses_the_winner_and_crop_but_builds_a_fresh_site(tmp_path, 
     assert again["edits"] == prep["edits"] and again["changed"] == prep["changed"]
     assert again["review"] == prep["review"]
     assert (second_dest / photo["image"]).read_bytes() == expected
-    assert "A new title" in (second_dest / "index.html").read_text()
+    assert "A new title" in (second_dest / "index.html").read_text(encoding="utf-8")
     life = json.loads((second_dest / "data/life-list.json").read_text())
     assert life["species"][0]["locations"] == []
     assert not any("checksum" in f.read_text() for f in second_dest.rglob("*.json"))
