@@ -81,6 +81,30 @@ test('policy choices use the displayed version and keep unvalidated automatic mo
     action:'species', mode:'assist', release:'current', choice_id:null}]);
 });
 
+test('review history reveals a saved blind prediction only after individual review', async () => {
+  const policy = {mode:'observe', choices:['observe'], release:'current', choice_id:null, validated:false};
+  const proposals = [
+    {token:'done', action:'species', blind:true, ready:true, photo_count:2, sample:null},
+    {token:'open', action:'species', blind:true, ready:false, photo_count:3, sample:null},
+  ];
+  const review = {policies:{species:policy}, proposals, changed:{}, processing_ms:25,
+    verified_writes:0, audit_count:0, audit_failures:0, outstanding_audits:0, comparable:false};
+  const run = {workspace_id:9, run_key:'test', tasks:['species'], photo_count:5, collection_ids:[1],
+    started_at:'today', by_task:{}, overall:{inspected:{agent:1}}, review};
+  const revealed = {token:'done', prediction:{photos:[
+    {photo_id:17, subjects:[{identity:'Mallard', basis:'single_candidate'}]}]}};
+  const page = await render('import-reviews.js', ['review-status', 'review-history'], '', [
+    {id:9, name:'Birds'}, {runs:[run]}, revealed,
+  ]);
+  const buttons = page.nodes.filter(n => n.tag === 'button' && n.textContent.startsWith('Reveal'));
+  assert.equal(buttons.length, 1);
+  assert.ok(page.nodes.find(n => n.textContent === 'Saved blind species prediction · 3 photos · finish individual review to reveal'));
+  await buttons[0].click();
+  assert.deepEqual(page.posts, [{expected_workspace_id:9, run_key:'test', operation:'reveal', token:'done'}]);
+  const after = page.nodes.flatMap(n => n.tree());
+  assert.ok(after.find(n => n.tag === 'li' && n.textContent === 'Photo 17 · Mallard (single candidate)'));
+});
+
 test('the exact species preview requires a separate click to apply, without client-supplied changes', async () => {
   const group = {key:'burst', number:2, photo_ids:[17], grouped:true, status:'unstarted'};
   const queue = {workspace_id:9, run_key:'test', task:'species', group, grouping_jobs:[],

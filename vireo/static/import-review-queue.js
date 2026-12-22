@@ -173,7 +173,8 @@
           body:JSON.stringify({...scope, operation:blind ? 'observe' : 'preview', action, group_key:group.key}),
         });
         if (result.blind) {
-          status.textContent = 'Saved for comparison after review. No catalog decisions changed.';
+          status.textContent = 'Saved for comparison after review. No catalog decisions changed. ' +
+            'Reveal it from this import’s review history once every photo in the group has an individual judgment.';
           return;
         }
         status.textContent = result.changes.length + ' additions · ' + result.review_ids.length + ' photos require individual review';

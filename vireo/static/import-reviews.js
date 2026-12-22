@@ -8,7 +8,11 @@
    * @typedef {Rates & {report_counts:{agent:number, photographer:number}, batch_approvals:number,
    *   audit_inspections:number, outcomes:Record<string,number>}} Task
    * @typedef {{mode:string, choices:string[], validated:boolean, paused:boolean, release:string, choice_id:number|null}} Policy
-   * @typedef {{policies:Record<string,Policy>, proposals:{ready:boolean,sample:Record<string,number[]>|null}[],
+   * @typedef {{token:string, action:string, blind:boolean, photo_count:number, ready:boolean,
+   *   sample:Record<string,number[]>|null}} Proposal
+   * @typedef {{photos?:{photo_id:number, subjects:{identity:string|null, basis:string}[]}[],
+   *   alternatives?:{photo_id:number, basis:string}[], control_id?:number|null, unranked_ids?:number[]}} Prediction
+   * @typedef {{policies:Record<string,Policy>, proposals:Proposal[],
    *   verified_writes:number, audit_count:number, outstanding_audits:number, audit_failures:number, processing_ms:number,
    *   changed:Record<string,number[]>, sidecar_pending:number, unavailable:number, comparable:boolean}} Review
    * @typedef {{run_key:string, review?:Review, started_at:string, photo_count:number, tasks:string[],
@@ -52,6 +56,52 @@
     }
   }
 
+  /** @param {Prediction} prediction @returns {string[]} */
+  function summarize(prediction) {
+    if (prediction.photos) {
+      return prediction.photos.map(p => 'Photo ' + p.photo_id + ' · ' + (p.subjects.length
+        ? p.subjects.map(s => (s.identity || 'Unknown') + ' (' + s.basis.replace(/_/g, ' ') + ')').join(', ')
+        : 'no subjects'));
+    }
+    const lines = (prediction.alternatives ?? []).map(a => 'Photo ' + a.photo_id + ' · ' + a.basis.replace(/_/g, ' ') +
+      (a.photo_id === prediction.control_id ? ' · control' : ''));
+    if (prediction.unranked_ids?.length) lines.push('Unranked · photos ' + prediction.unranked_ids.join(', '));
+    return lines;
+  }
+
+  /** @param {HTMLElement} parent @param {Run} run @param {Proposal} proposal */
+  function reveal(parent, run, proposal) {
+    const row = add(parent, 'div');
+    const label = 'blind ' + proposal.action + ' prediction · ' + proposal.photo_count + ' photos';
+    if (!proposal.ready) {
+      add(row, 'small', 'Saved ' + label + ' · finish individual review to reveal');
+      return;
+    }
+    const button = add(row, 'button', 'Reveal saved ' + label);
+    button.type = 'button';
+    const status = add(row, 'small');
+    status.setAttribute('role', 'status');
+    button.addEventListener('click', async () => {
+      const api = window.Vireo?.api;
+      if (!api) return;
+      button.disabled = true;
+      try {
+        /** @type {{prediction:Prediction}} */
+        const result = await api.json('/api/review/imports/proposals', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({expected_workspace_id:run.workspace_id, run_key:run.run_key,
+            operation:'reveal', token:proposal.token}),
+        });
+        const lines = add(row, 'ul');
+        for (const line of summarize(result.prediction)) add(lines, 'li', line);
+        status.textContent = 'Saved prediction revealed. Compare it with your individual judgments.';
+      } catch (error) {
+        button.disabled = false;
+        status.textContent = error instanceof Error ? error.message : 'Refresh to check this proposal.';
+      }
+    });
+  }
+
   /** @param {HTMLElement} parent @param {Run} run @param {Review} review */
   function controls(parent, run, review) {
     add(parent, 'h3', 'Review settings for this import');
@@ -90,6 +140,7 @@
     add(parent, 'p', review.audit_count + ' audit inspections · ' + review.outstanding_audits + ' still due · ' + review.audit_failures + ' flagged for review · ' +
       changed.size + ' photos changed since review · ' + review.sidecar_pending + ' pending sidecars · ' + review.unavailable + ' unavailable');
     if (!review.comparable) add(parent, 'strong', 'Exclude this run from savings estimates until review, verification and follow-up are complete.');
+    for (const proposal of review.proposals.filter(p => p.blind)) reveal(parent, run, proposal);
     const ids = new Set(review.proposals.flatMap(p => p.ready && p.sample ? Object.values(p.sample).flat() : []));
     if (ids.size) {
       const samples = add(parent, 'details');
