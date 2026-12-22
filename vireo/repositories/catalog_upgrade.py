@@ -149,9 +149,25 @@ def _sources(conn: sqlite3.Connection, records: list[dict[str, Any]]) -> None:
     conn.execute("UPDATE library_manifests SET consumed=1")
 
 
+def _rekey_rules(value: Any, catalog: int) -> Any:
+    """Point navigation rules (dates, species, places, folders) at the catalog.
+
+    They carry the key of the set they were built in, and collections only
+    evaluate them when it matches the current catalog.
+    """
+    if isinstance(value, list):
+        return [_rekey_rules(v, catalog) for v in value]
+    if not isinstance(value, dict):
+        return value
+    obj = {key: _rekey_rules(v, catalog) for key, v in value.items()}
+    if "workspace_id" in obj and "field" in obj:
+        obj["workspace_id"] = catalog
+    return obj
+
+
 def _collections(conn: sqlite3.Connection, catalog: int) -> None:
     for key, origin, raw in conn.execute("SELECT id,workspace_id,rules FROM collections WHERE workspace_id IS NOT NULL").fetchall():
-        rules = json.loads(raw or "[]")
+        rules = _rekey_rules(json.loads(raw or "[]"), catalog)
         if isinstance(rules, list) and len(rules) == 1 and rules[0].get("field") == "photo_ids":
             ids = rules[0]["value"]
             # Keep the order and the import provenance of explicit lists.

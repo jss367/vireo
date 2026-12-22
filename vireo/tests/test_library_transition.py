@@ -115,6 +115,19 @@ def test_upgrade_preserves_selections_imports_history_and_sites(earlier_catalog)
         assert _selection(db, {"saved_id": 1}) == {photo, picked}
 
 
+def test_navigation_rules_in_earlier_collections_follow_the_catalog(earlier_catalog):
+    path, (first, other), (_, second, _) = earlier_catalog
+    rule = {"field": "capture_period", "op": "under", "value": "2020", "workspace_id": first}
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT workspace_id FROM collections WHERE id=1").fetchone()[0] == first
+        conn.execute("UPDATE collections SET rules=? WHERE id=1", (json.dumps([rule]),))
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert db.collections.get_photo_ids(1) == [second]
+        stored = json.loads(db.conn.execute("SELECT rules FROM collections WHERE id=1").fetchone()[0])
+        assert stored[0]["rules"][0]["workspace_id"] == other == db.catalog_key
+
+
 def test_conversion_failure_leaves_the_old_catalog_usable(earlier_catalog, monkeypatch):
     path, _, _ = earlier_catalog
     def fail(*args):
