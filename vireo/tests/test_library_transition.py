@@ -152,6 +152,35 @@ def test_default_collections_stay_live_and_custom_ones_keep_their_history(earlie
         assert db.collections.get_photo_ids(ids["Earlier photos"]) == [second]
 
 
+def test_default_named_collection_with_a_visual_filter_keeps_its_history(earlier_catalog):
+    from datetime import datetime
+
+    from repositories.collections import DEFAULT_COLLECTIONS
+
+    path, (first, other), (_, second, picked) = earlier_catalog
+    defaults = dict(DEFAULT_COLLECTIONS)
+    visual = json.dumps({"prompt": "owl", "strength": "balanced"})
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO collections(name,rules,workspace_id) VALUES ('All Photos',?,?)",
+                     (json.dumps(defaults["All Photos"]), other))
+        customized = conn.execute(
+            "INSERT INTO collections(name,rules,workspace_id,visual_json) VALUES ('All Photos',?,?,?)",
+            (json.dumps(defaults["All Photos"]), first, visual)).lastrowid
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        rows = db.conn.execute("SELECT id,rules,visual_json FROM collections WHERE name='All Photos'").fetchall()
+        assert len(rows) == 2
+        kept = next(r for r in rows if r["id"] == customized)
+        assert kept["visual_json"] == visual
+        assert {"field": "imported_set", "value": first} in json.loads(kept["rules"])
+        live, = [r for r in rows if r["id"] != customized]
+        assert live["visual_json"] is None
+        assert json.loads(live["rules"]) == defaults["All Photos"]
+        with db.transaction():
+            later = _folder(db, "later", [other], datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+        assert later in db.collections.get_photo_ids(live["id"])
+
+
 def test_conversion_failure_leaves_the_old_catalog_usable(earlier_catalog, monkeypatch):
     path, _, _ = earlier_catalog
     def fail(*args):
