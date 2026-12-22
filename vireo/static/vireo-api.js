@@ -28,13 +28,16 @@
   function withBrowserHeader(input, init) {
     var requestMethod = input instanceof Request ? input.method : 'GET';
     var method = String((init && init.method) || requestMethod || 'GET').toUpperCase();
-    if (SAFE_METHODS[method] || !isSameOrigin(input)) return init;
+    const review = ['/review','/cull','/browse'].includes(global.location.pathname)
+      ? new URLSearchParams(global.location.search).get('library_review') : null;
+    if ((!review && SAFE_METHODS[method]) || !isSameOrigin(input)) return init;
 
     var next = Object.assign({}, init || {});
     next.headers = new Headers(
       (init && init.headers) || (input instanceof Request ? input.headers : undefined)
     );
     next.headers.set('X-Vireo-Client', 'browser');
+    if (review) next.headers.set('X-Vireo-Review',review);
     return next;
   }
 

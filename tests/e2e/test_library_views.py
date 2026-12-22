@@ -406,3 +406,28 @@ def test_pin_a_library_tool_and_return_from_jobs_in_a_narrow_window(live_server,
     page.set_viewport_size({"width": 760, "height": 720})
     expect(pinned).to_be_in_viewport(ratio=0.99)
     expect(pinned).to_have_css("opacity", "1")
+
+
+def test_library_folders_preview_before_enabling_checks(live_server, page, tmp_path):
+    from PIL import Image
+
+    page.set_default_timeout(6000)
+    root = tmp_path / "Photography"
+    root.mkdir()
+    Image.new("RGB", (32, 24)).save(root / "frame.jpg")
+    page.goto(live_server["url"] + "/library?folders=1")
+    panel = page.locator("#dialogBody")
+    panel.get_by_role("button", name="Add folder", exact=True).click()
+    panel.get_by_label("Folder path").fill(str(root))
+    expect(panel.get_by_label("New photos")).to_have_value("review")
+    panel.get_by_label("New photos").select_option("auto")
+    panel.get_by_role("button", name="Review folder").click()
+    expect(panel).to_contain_text("frame.jpg")
+    assert live_server["db"].library.sources() == []
+    panel.get_by_role("button", name="Enable automatic import").click()
+    expect(panel).to_contain_text("Automatically add new photos")
+    panel.get_by_role("button", name="Settings").click()
+    panel.get_by_label("New photos").select_option("paused")
+    panel.get_by_role("button", name="Review folder").click()
+    expect(panel.locator(".lv-source")).to_contain_text("Paused")
+    assert live_server["db"].library.sources()[0]["mode"] == "paused"

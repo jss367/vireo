@@ -1,4 +1,5 @@
-// The workspace export dialog, its folder picker, and the job.
+import {sourceRequest} from './source.js';
+// The view export dialog, its folder picker, and the job.
 
 import { publishFolderBrowser, state } from './state.js';
 import { jobLink, hasPickDirectory, isTauriApp, pickDirectory, safeFetch, showToast } from './shared.js';
@@ -16,12 +17,12 @@ export function renderWorkspaceSummary() {
   const size = mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : Math.ceil(mb) + ' MB';
   const summary = /** @type {HTMLElement} */ (document.getElementById('siteExportSummary'));
   summary.textContent = data.photo_count + (data.photo_count === 1 ? ' photo' : ' photos') + ' · ' +
-    data.album_count + (data.album_count === 1 ? ' album' : ' albums') + ' · About ' + size + ' of JPEGs' +
+    'About ' + size + ' of JPEGs' +
     (data.unknown_dimensions ? ' (assuming 24 MP for ' + data.unknown_dimensions + ' with unknown dimensions)' : '') +
     '. Destination: ' + (destination || 'Choose a folder') + '. ' +
     data.gps_count + ' of ' + data.photo_count + ' with GPS. ' +
-    (include ? 'Anyone with the folder can read place keywords, full GPS coordinates and album rules.'
-      : 'Place keywords, GPS and album rules omitted.');
+    (include ? 'Anyone with the folder can read place keywords and full GPS coordinates.'
+      : 'Place keywords and GPS omitted.');
 }
 
 async function previewWorkspace() {
@@ -30,16 +31,16 @@ async function previewWorkspace() {
   const summary = /** @type {HTMLElement} */ (document.getElementById('siteExportSummary'));
   workspacePreview = null;
   submit.disabled = true;
-  summary.textContent = 'Counting workspace photos…';
+  summary.textContent = 'Counting photos in this view…';
   try {
     /** @type {WorkspaceExportPreview} */
-    const result = await safeFetch('/api/jobs/export-site/preflight', {method: 'POST'});
+    const result = await safeFetch('/api/jobs/export-site/preflight', {method: 'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(sourceRequest())});
     if (sequence !== previewSequence) return;
     workspacePreview = result;
     renderWorkspaceSummary();
-    submit.disabled = false;
+    submit.disabled = !result.photo_count;
   } catch {
-    if (sequence === previewSequence) summary.textContent = 'Could not count workspace photos. Reopen this dialog to try again.';
+    if (sequence === previewSequence) summary.textContent = 'Could not count photos in this view. Reopen this dialog to try again.';
   }
 }
 
@@ -97,7 +98,7 @@ export async function startSiteExport() {
   try {
     /** @type {{job_id: string}} */ const receipt = await safeFetch('/api/jobs/export-site', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({destination: destination, include_locations: includeLocations}),
+      body: JSON.stringify({...sourceRequest(),source_token:workspacePreview.source_token,destination: destination, include_locations: includeLocations}),
     });
     if (!receipt?.job_id) throw new Error('Missing job id.');
     jobLink('siteExportJobLink', 'export-site', receipt.job_id);

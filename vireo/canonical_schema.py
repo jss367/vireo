@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 78
+SCHEMA_VERSION = 79
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -273,6 +273,109 @@ def create_import_review_checks(conn):
         FOREIGN KEY(review_id, revision, photo_id)
             REFERENCES import_review_events(review_id, revision, photo_id) ON DELETE CASCADE
     )""")
+
+
+def _remember_previous_sites(conn):
+    """Capture old destinations once, including overlapping site roots and explicit clears."""
+    import json
+
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"workspaces", "db_meta", "job_history"} <= tables:
+        return
+    if "ui_state" not in {r[1] for r in conn.execute("PRAGMA table_info(workspaces)")}:
+        return
+    for owner, raw in conn.execute("SELECT id,ui_state FROM workspaces"):
+        try:
+            state = json.loads(raw or "{}")
+            if isinstance(state, str):
+                state = json.loads(state)
+        except (TypeError, ValueError):
+            state = {}
+        destination = state.get("website_destination") if isinstance(state, dict) else None
+        if destination == "":
+            continue
+        last = conn.execute("""
+            SELECT config FROM job_history WHERE workspace_id=? AND type='publish-site'
+                AND CASE WHEN json_valid(config) THEN json_type(config,'$.destination') END='text'
+                AND (? IS NULL OR json_extract(config,'$.destination')=?)
+            ORDER BY started_at DESC, rowid DESC LIMIT 1
+        """, (owner, destination, destination)).fetchone()
+        options = json.loads(last[0]) if last else {}
+        destination = destination or options.get("destination")
+        if isinstance(destination, str) and destination:
+            conn.execute("INSERT INTO library_previous_sites VALUES (?,?,?)",
+                         (owner, destination, json.dumps(options)))
+
+
+def create_library_sources(conn):
+    """Keep discovery policy separate from visibility. No disk access on upgrade."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_sources (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        path TEXT NOT NULL UNIQUE, identity TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('auto','review','paused')),
+        recursive INTEGER NOT NULL, exclusions TEXT NOT NULL, process_id INTEGER,
+        revision INTEGER NOT NULL DEFAULT 1,
+        import_context INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
+        checked REAL, status TEXT, job TEXT
+    )""")
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='library_previous_sites'").fetchone():
+        conn.execute("""CREATE TABLE library_previous_sites (
+            origin INTEGER PRIMARY KEY, destination TEXT NOT NULL, settings TEXT NOT NULL
+        )""")
+        _remember_previous_sites(conn)
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_reviews (
+        collection_id INTEGER PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+        token TEXT NOT NULL UNIQUE
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_review_members (
+        collection_id INTEGER REFERENCES library_reviews(collection_id) ON DELETE CASCADE,
+        photo_id INTEGER REFERENCES photos(id) ON DELETE CASCADE,
+        PRIMARY KEY(collection_id, photo_id)
+    )""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS library_review_photo ON library_review_members(photo_id)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_outputs (path TEXT PRIMARY KEY)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_sites (
+        destination TEXT PRIMARY KEY, source TEXT NOT NULL, settings TEXT NOT NULL,
+        updated REAL NOT NULL
+    )""")
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if {"folders", "library_views"} <= tables:
+        conn.execute("""CREATE TRIGGER IF NOT EXISTS invalidate_library_branches BEFORE DELETE ON folders
+            BEGIN
+                UPDATE library_views SET definition=json_set(definition, '$.choices.folders.id', NULL),
+                    revision=revision+1 WHERE
+                    OLD.id IN (SELECT value FROM json_each(definition, '$.choices.folders.exclude')) OR
+                    (json_type(definition, '$.choices.folders.id')='array' AND
+                     OLD.id IN (SELECT value FROM json_each(definition, '$.choices.folders.id')));
+            END""")
+    # A folder grants its current contents. An individual import never grants siblings.
+    # Until the classic tools retire, mirror their writes in the same transaction.
+    for kind, column, target in (("folders", "folder_id", "folders"), ("photos", "photo_id", "photos")):
+        legacy = f"workspace_{kind}"
+        table = f"library_{kind}"
+        conn.execute(f"""CREATE TABLE IF NOT EXISTS {table} (
+            {column} INTEGER PRIMARY KEY REFERENCES {target}(id) ON DELETE CASCADE,
+            independent INTEGER NOT NULL DEFAULT 0
+        )""")
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (legacy,)).fetchone():
+            continue
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
+                        (f"{table}_added",)).fetchone():
+            continue
+        conn.execute(f"INSERT OR IGNORE INTO {table}({column}) SELECT {column} FROM {legacy} WHERE {column} IS NOT NULL")
+        add = f"""INSERT INTO {table}({column}) SELECT NEW.{column} WHERE NEW.{column} IS NOT NULL
+                  ON CONFLICT({column}) DO NOTHING;"""
+        remove = f"""DELETE FROM {table} WHERE {column}=OLD.{column} AND independent=0
+                    AND NOT EXISTS (SELECT 1 FROM {legacy} WHERE {column}=OLD.{column});"""
+        for event, name, sql in (("INSERT", "added", add), ("DELETE", "removed", remove),
+                                 (f"UPDATE OF {column}", "changed", remove + add)):
+            conn.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_{name} AFTER {event} ON {legacy} BEGIN {sql} END")
+    conn.execute("""CREATE VIEW IF NOT EXISTS library_visible_folders AS
+        WITH RECURSIVE tree(folder_id) AS (
+            SELECT folder_id FROM library_folders UNION
+            SELECT p.folder_id FROM library_photos l JOIN photos p ON p.id=l.photo_id UNION
+            SELECT f.parent_id FROM folders f JOIN tree t ON t.folder_id=f.id WHERE f.parent_id IS NOT NULL
+        ) SELECT folder_id FROM tree""")
 
 
 def create_library_transition(conn):
@@ -2188,6 +2291,7 @@ class CanonicalSchema:
         create_import_review_checks(self.conn)
         create_import_review_journal(self.conn)
         create_library_transition(self.conn)
+        create_library_sources(self.conn)
         # After the tables its triggers watch, and before the stored ranking,
         # which watches it.
         create_location_picks(self.conn)

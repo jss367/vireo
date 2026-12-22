@@ -535,6 +535,8 @@ def create_pipeline_blueprint(
             return err
         params = launch.build_params(PipelineParams)
         launch.materialize_collection(params)
+        if "library_manifest" in body:
+            params.library_targets = tuple(body["photo_ids"])
 
         # Auto-skip classify stages if no model is available. Shared with
         # the after-import chaining hook so a chained run and a manually

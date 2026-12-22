@@ -61,9 +61,12 @@ NON_LOOPBACK_URL_MESSAGE = (
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
 
 INSTRUCTIONS = """\
-Vireo is the user's wildlife photo catalog. Tools act on the active
-workspace, the same one the Vireo window shows. Photo ids are stable; folder,
-collection and keyword ids come from the list_* and search_* tools.
+Vireo is the user's wildlife photo catalog. Use list_photo_views and
+browse_photo_view to read the library or a saved view. The user's temporary
+Browse filters belong to their window. list_library_folders shows discovery
+settings. Older search, editing and processing tools use the active workspace
+and can see a different set. Never switch it to approximate a view. Photo IDs
+are stable. Folder, collection and keyword IDs come from the list and search tools.
 
 Judging photos: never judge focus or sharpness from a thumbnail or a preview.
 Use view_photo(view="preview") for composition and pose,
@@ -719,6 +722,7 @@ def build_server(client: VireoClient):
     """Build the MCP server whose tools call Vireo through ``client``."""
     server = MCPServer(SERVER_NAME, instructions=INSTRUCTIONS)
     _register_catalog_tools(server, client)
+    _register_library_tools(server, client)
     _register_search_tools(server, client)
     _register_photo_tools(server, client)
     _register_burst_tools(server, client)
@@ -734,6 +738,43 @@ def build_server(client: VireoClient):
     _register_process_tools(server, client)
     _register_write_tools(server, client)
     return server
+
+
+def _register_library_tools(server, client):
+    """Library queries require the caller to name a catalog and photo source."""
+    read_only = mcp_types.ToolAnnotations(read_only_hint=True)
+
+    @server.tool(annotations=read_only)
+    def list_photo_views() -> dict:
+        """List saved photo views with catalog, IDs, revisions and snapshot status."""
+        data = client.get_json("/api/library/views")
+        return {"catalog": data["catalog"], "views": [v for v in data["saved"] if not v["deleted"]]}
+
+    @server.tool(annotations=read_only)
+    def browse_photo_view(catalog: str, view_id: int, revision: int | None = None,
+                          page: int = 1, per_page: int = 30) -> dict:
+        """Read one page of a saved view. Supply its ID and revision from list_photo_views.
+        Use view_id=0 without a revision to explicitly request All photos.
+        No workspace changes. Offline photos are included.
+        """
+        if view_id < 0 or (view_id == 0) != (revision is None):
+            raise VireoError("Choose All photos or provide a saved view ID and revision.")
+        source = ({"saved_id": view_id, "revision": revision} if view_id else
+                  {"view": {"version": 1, "source": {"kind": "library"}}})
+        data = client.post_json("/api/library/resolve", {
+            **source, "catalog": catalog, "page": page, "size": per_page, "stacks": False,
+        })
+        return {**_pick(data, ("saved", "page", "total", "available", "offline")),
+                "photos": [_pick(row, ("id", "folder_id", "filename", "rating", "flag", "timestamp"))
+                           for row in data["photos"]]}
+
+    @server.tool(annotations=read_only)
+    def list_library_folders() -> dict:
+        """List configured library folders, their import policies, exclusions and last check.
+        This does not walk the filesystem or run an import.
+        """
+        data = client.get_json("/api/library/folders")
+        return {"catalog": data["catalog"], "folders": data["sources"]}
 
 
 def _register_catalog_tools(server, client):
@@ -757,8 +798,7 @@ def _register_catalog_tools(server, client):
 
     @server.tool()
     def list_workspaces() -> dict:
-        """Every workspace with its id and which one is active. All other
-        tools act on the active workspace."""
+        """Earlier workspaces and the one used by classic tools."""
         active = client.get_json("/api/workspaces/active", {"include_folders": "0"})
         rows = client.get_json("/api/v1/workspaces")
         return {

@@ -399,6 +399,7 @@ class _ScanRun:
             restrict_dirs=self.restrict_dirs,
             effective_restrict_dirs=self.discovery.effective_restrict_dirs,
             register_restrict_dirs_as_roots=options.register_restrict_dirs_as_roots,
+            photo_grants_only=options.photo_grants_only,
             catalog_folder_path=self.catalog_folder_path,
             folder_aliases=self.catalog_folder_aliases(db),
         )

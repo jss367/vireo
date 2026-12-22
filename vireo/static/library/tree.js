@@ -1,6 +1,6 @@
 import {node,button} from './controls.js';
 /** @typedef {Record<string, any>} Data */
-/** @typedef {{id:string|number,op:string}} Choice */
+/** @typedef {{id:string|number|number[],exclude?:number[],op:string}} Choice */
 
 /** @param {string} axis @param {Data[]} rows @param {Set<string>} opened @param {string} keyName
  * @param {HTMLInputElement} find @param {HTMLSelectElement} mode @param {HTMLElement} list @param {HTMLInputElement} direct
@@ -52,7 +52,8 @@ export function drawRows(axis,rows,opened,keyName,find,mode,list,direct,selected
       r.op === 'only' ? r.context + ' · ' + r.label : r.label), 'lv-grow');
     pick.dataset.row = key;
     if (r.context || r.scientific) pick.append(node('small', r.context || r.scientific));
-    pick.setAttribute('aria-pressed', String(selected?.id === value && (axis === 'folders' || selected?.op === r.op)));
+    pick.setAttribute('aria-pressed', String(Array.isArray(selected?.id) ? selected.id.includes(value) : selected?.id === value && (axis === 'folders' || selected?.op === r.op)));
+    if (axis === 'folders' && selected?.exclude?.includes(value)) pick.prepend('Excluded · ');
     const count = axis === 'folders' && direct.checked ? r.direct : r.count;
     pick.setAttribute('aria-label',[r.label,r.context,count + ' photos'].filter(Boolean).join(' · '));
     row.append(pick, node('small', String(count)));

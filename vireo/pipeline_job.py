@@ -2515,6 +2515,21 @@ def _finish_pipeline_result(job, result, stages, errors, run, control):
     return result
 
 
+def _pipeline_database_factory(workspace_id, params):
+    targets = getattr(params, "library_targets", None)
+    if targets is None:
+        return Database
+
+    def scoped(path):
+        db = Database(path, initialize_schema=False)
+        db.set_active_workspace(workspace_id)
+        with db.transaction():
+            db.library.bind_targets(workspace_id, targets)
+        return db
+
+    return scoped
+
+
 def run_pipeline_job(job, runner, db_path, workspace_id, params,
                      thumb_cache_dir=None,
                      missing_originals_invalidator=None,
@@ -2581,7 +2596,7 @@ def run_pipeline_job(job, runner, db_path, workspace_id, params,
             job=job, runner=runner, db_path=db_path,
             workspace_id=workspace_id, params=params, abort=control.abort,
             stages=stages, result=result, errors=errors, notes=job["notes"],
-            collection_id=collection_id, database_factory=Database,
+            collection_id=collection_id, database_factory=_pipeline_database_factory(workspace_id, params),
             emit_progress=_emit_progress, update_stages=_update_stages,
             control=control.pipeline_control(), effective_vireo_dir=effective_vireo_dir,
         )

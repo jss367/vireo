@@ -1,3 +1,4 @@
+import {libraryFolders,openFolderDraft} from './sources.js';
 import {bindPicker,populatePicker,showView} from './view-picker.js';
 import {bringAcross,previousViews} from './transition.js';
 import {mapView} from './map.js';
@@ -7,7 +8,7 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,source,f
 import {createDateOrder,request} from './shared.js';
 import {initFilters,describe} from './filters.js';
 /** @typedef {Record<string, any>} Data */
-/** @typedef {{id: string|number, op: string}} Choice */
+/** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
 /** @typedef {{view:View, saved_id?:number,revision?:number,collection_id?:number,workspace?:number}} Scope */
 const tools = new Map(Object.entries({browse:'Browse', highlights:'Highlights', map:'Map',
@@ -263,6 +264,55 @@ function displayMode(axis, title) {
   return mode;
 }
 
+/** @param {Choice} choice @param {Data[]} rows */
+function folderNames(choice,rows) {
+  const byId = new Map(rows.map(r=>[r.id,r.label]));
+  const ids = Array.isArray(choice.id) ? choice.id : [choice.id];
+  return ids.map(id=>byId.get(id) || id).join(', ') +
+    (choice.include?.value?.length ? ' plus ' + choice.include.value.length + ' individual photos' : '') +
+    (choice.exclude?.length ? ' except ' + choice.exclude.map(id=>byId.get(id) || id).join(', ') : '');
+}
+/** @param {string} key @param {Choice} next @param {string} label @param {string} mode @param {Data[]} rows */
+function pickBranch(key,next,label,mode,rows) {
+  const prior = scope.view.choices.folders;
+  if (key !== 'folders' || mode === 'one') return choose(key,next,label);
+  if (!prior && mode === 'exclude') return failure(new Error('Choose a folder to include first.'));
+  const ids = new Set(prior ? Array.isArray(prior.id) ? prior.id : [Number(prior.id)] : []);
+  const exclude = new Set(prior?.exclude || []);
+  const set = mode === 'exclude' ? exclude : ids;
+  const id = Number(next.id);
+  if (set.has(id)) set.delete(id);
+  else set.add(id);
+  if (!ids.size) return choose(key,null);
+  const choice = {...prior,id:[...ids],op:next.op,exclude:[...exclude]};
+  choose(key,choice,folderNames(choice,rows));
+}
+
+/** @param {HTMLElement} tools @param {HTMLInputElement} direct */
+function folderTools(tools,direct) {
+  const folderLabel = node('label');
+  folderLabel.append(direct, ' In this folder only');
+  const combine = select('Choose folders', [['one','One folder'],['many','Combine folders'],['exclude','Exclude subfolders']]);
+  tools.append(folderLabel,combine,button('Library folders…',libraryFolders));
+  return combine;
+}
+
+/** @param {string} axis @param {Choice|undefined} choice @param {Map<any,Data>} byId @param {Set<string>} opened */
+function nameCurrentBranch(axis,choice,byId,opened) {
+  const current = choice && byId.get(choice.op === 'only' ? choice.id + ':only' : choice.id);
+  if (current) {
+    const path = [current.label];
+    let parent = byId.get(current.parent || current.tree_parent);
+    for (let i=0; parent && i<32; i++) {
+      path.unshift(parent.label);
+      opened.add(String(parent.id));
+      parent = byId.get(parent.parent || parent.tree_parent);
+    }
+    labels.set(axis, path.join(' › '));
+    chips();
+  }
+}
+
 /** @param {string} axis */
 function section(axis) {
   const title = axis.charAt(0).toUpperCase() + axis.slice(1);
@@ -274,10 +324,8 @@ function section(axis) {
   const list = node('div', '', 'lv-list');
   const direct = node('input');
   direct.type = 'checkbox';
-  const folderLabel = node('label');
-  folderLabel.append(direct, ' In this folder only');
   tools.append(find, mode);
-  if (axis === 'folders') tools.append(folderLabel);
+  const combine = axis === 'folders' ? folderTools(tools,direct) : null;
   details.append(node('summary', title), tools, list);
   el('viewAxes').append(details);
   /** @type {Data[]} */ let rows = [];
@@ -288,7 +336,8 @@ function section(axis) {
   list.addEventListener('keydown',moveFocus);
   const render = () => {
     if (!ready || !details.open) return;
-    drawRows(axis,rows,opened,expandKey(),find,mode,list,direct,scope.view.choices[axis],choose);
+    drawRows(axis,rows,opened,expandKey(),find,mode,list,direct,scope.view.choices[axis],
+      (key,next,label)=>pickBranch(key,next,label,combine?.value || 'one',rows));
   };
   const order = axis === 'dates' ? createDateOrder(() => {
     list.scrollTop = 0;
@@ -313,6 +362,11 @@ function section(axis) {
       if (axis === 'folders') {
         direct.checked = choice?.op === 'exact';
         rows = folders(data.folders);
+        if (choice && Array.isArray(choice.id)) {
+          if (combine && combine.value === 'one') combine.value = 'many';
+          labels.set(axis,folderNames(choice,rows));
+          chips();
+        }
       } else rows = data.nodes;
       const byId = new Map(rows.map(r => [r.id, r]));
       for (const row of rows) {
@@ -324,18 +378,7 @@ function section(axis) {
         last = expandKey();
         opened = new Set(JSON.parse(localStorage.getItem(last) || '[]'));
       }
-      const current = choice && byId.get(choice.op === 'only' ? choice.id + ':only' : choice.id);
-      if (current) {
-        const path = [current.label];
-        let parent = byId.get(current.parent || current.tree_parent);
-        for (let i=0; parent && i<32; i++) {
-          path.unshift(parent.label);
-          opened.add(String(parent.id));
-          parent = byId.get(parent.parent || parent.tree_parent);
-        }
-        labels.set(axis, path.join(' › '));
-        chips();
-      }
+      nameCurrentBranch(axis,choice,byId,opened);
       render();
     } catch (error) {
       if (gen === generation && mine === seq) list.replaceChildren(node('p',String(error)),button('Retry',refresh));
@@ -356,7 +399,7 @@ function section(axis) {
   find.addEventListener('input', render);
   direct.addEventListener('change', () => {
     const choice = scope.view.choices.folders;
-    if (choice) choose(axis,{id:choice.id,op:direct.checked ? 'exact' : 'under'},labels.get(axis));
+    if (choice) choose(axis,{...choice,op:direct.checked ? 'exact' : 'under'},labels.get(axis));
     else render();
   });
   mode.addEventListener('change', () => { localStorage.setItem('vireo.' + axis + '.mode', mode.value); render(); });
@@ -631,7 +674,7 @@ function render() {
   if (tool === 'keywords') status.textContent = total + ' tags used in this view';
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
   if (tool === 'cull' || tool === 'review') {
-    status.append(node('p','Select frames here, then open a fixed collection in your workspace for decisions. Existing review runs stay unchanged.'),
+    status.append(node('p','Choose photos for a fixed review. Existing review runs stay unchanged.'),
       button('Prepare collection…',()=>previewAction('collection')));
   }
   if (tool === 'process' || tool === 'export') status.append(button(
@@ -752,25 +795,6 @@ async function previewAction(action,ids=[...selected],version='') {
     modal.append(node('p','Finish local work or pending archive changes before using this selection.'));
     return;
   }
-  if (action === 'working-set') return createSet(data,action);
-  for (const owner of data.owners) {
-    if (owner.id === data.owner) {
-      modal.append(node('p','Settings and history · ' + owner.name));
-    } else {
-      modal.append(button('Switch to ' + owner.name + ' and preview again',async () => {
-        await request('workspaces/' + owner.id + '/activate',{});
-        el('wsCurrentName').textContent = owner.name;
-        await catalogInfo();
-        if (seq === dialogGeneration) await previewAction(action,ids,version);
-      }));
-    }
-  }
-  if (!data.owner) {
-    modal.append(node('p',data.owners.length ? 'Choose a workspace that covers every target.' :
-      'No workspace covers every target. You can create one with individual photo grants.'),
-      button('Preview new working set…',()=>previewAction('working-set',ids)));
-    return;
-  }
   if (action === 'rating' || action === 'flag') {
     const options = action === 'flag' ? [['flagged','Pick'],['rejected','Reject'],['none','Clear flag']] :
       Array.from({length:6},(_,n)=>[String(n),n ? n + ' ★' : 'Clear rating']);
@@ -783,7 +807,7 @@ async function previewAction(action,ids=[...selected],version='') {
     modal.append(node('p','Shared photo metadata changes everywhere. Undo is recorded with these settings.'),field,submit);
     return;
   }
-  if (!job) return createSet(data,action);
+  if (!job) return createSet(data);
   if (action === 'process') {
     const processes = await request('processes');
     if (seq !== dialogGeneration) return;
@@ -805,33 +829,23 @@ async function previewAction(action,ids=[...selected],version='') {
     return reviewJob(action,{...options(),library_manifest:data.token,destination:destination.value.trim()});
   }));
 }
-/** @param {Data} data @param {string} action */
-function createSet(data,action) {
-  const set = action === 'working-set';
-  const name = entry(set ? 'Workspace name' : 'Collection name',result.saved?.name || '');
-  const submit = button(set ? 'Create workspace' : 'Create collection',async () => {
+/** @param {Data} data */
+function createSet(data) {
+  const name = entry('Collection name',result.saved?.name || '');
+  const submit = button('Create collection',async () => {
     submit.disabled = true;
     try {
-      const created = await request('library/working-set',{action,token:data.token,name:name.value});
-      await catalogInfo();
-      source.value = String(scope.view.source.id || 0);
+      const created = await request('library/working-set',{action:'collection',token:data.token,name:name.value});
       if (!submit.isConnected || !dialog.open) return;
       panel('Created ' + name.value);
-      if (!set && (tool === 'review' || tool === 'cull')) {
-        modal.append(button('Open collection in ' + tools.get(tool),()=>{
-          sessionStorage.removeItem('vireo.library.active');
-          location.assign('/' + tool + '?collection_id=' + created.collection);
-        },'lv-primary'));
+      const query = '?collection_id=' + created.collection + '&library_review=' + encodeURIComponent(created.review);
+      if (tool === 'review' || tool === 'cull') {
+        modal.append(button('Open collection in ' + tools.get(tool),()=>location.assign('/' + tool + query),'lv-primary'));
       }
-      modal.append(button(set ? 'Switch workspace and open Browse' : 'Open collection in Browse',async () => {
-        if (set) await request('workspaces/' + created.workspace + '/activate',{});
-        sessionStorage.removeItem('vireo.library.active');
-        location.assign(set ? '/browse' : '/browse?collection_id=' + created.collection);
-      }));
+      modal.append(button('Open collection in Browse',()=>location.assign('/browse' + query)));
     } finally { submit.disabled = false; }
   },'lv-primary');
-  modal.append(node('p',set ? 'Grant a new workspace access to these photos only. No folders are added. Your current workspace stays active.' :
-    'Save just these photos as a fixed collection for workspace tools.'),name,submit);
+  modal.append(node('p','Save these photos as a fixed collection. New matches stay out.'),name,submit);
 }
 /** @param {string} action @param {Data} body */
 async function reviewJob(action,body) {
@@ -876,7 +890,7 @@ el('actionMenu').addEventListener('click', () => {
   if (!ready) return;
   panel(selected.size ? selected.size + ' selected' : 'All ' + photoCount(result.total) + ' in view');
   const box = node('div','','lv-tools');
-  for (const [key,title] of Object.entries({export:'Export',process:'Process',rating:'Set rating',flag:'Set flag',collection:'Fixed collection','working-set':'New working set'})) {
+  for (const [key,title] of Object.entries({export:'Export',process:'Process',rating:'Set rating',flag:'Set flag',collection:'Fixed collection'})) {
     box.append(button(title + '…',()=>previewAction(key)));
   }
   if (selected.size) box.append(button('Clear selection',()=>{selected.clear(); dialog.close(); render();}));
@@ -907,7 +921,21 @@ async function start() {
   } else scope = {view:fresh()};
   remember();
   await load();
+  if (query.get('folders') === 'add') await openFolderDraft();
+  else if (query.has('folders')) await libraryFolders();
 }
+// Follow imports only when the visible grid is idle. Do not close an
+// inspector, move a selection, or interrupt a review to show new photos.
+async function followImports() {
+  if (!ready || document.hidden || dialog.open || selected.size || tool !== 'browse' || result.saved?.snapshot) return;
+  const gen = generation;
+  const state = await request('library/folders?activity=1');
+  if (gen !== generation || state.catalog !== catalog.catalog || state.latest === result.latest_import ||
+      !ready || dialog.open || selected.size) return;
+  const anchor = document.activeElement?.closest('[data-photo]');
+  await load(anchor instanceof HTMLElement ? Number(anchor.dataset.photo) : 0);
+}
+window.setInterval(()=>followImports().catch(()=>{}),20000);
 window.addEventListener('popstate',event=>{
   if (!event.state?.scope) return location.reload();
   try {

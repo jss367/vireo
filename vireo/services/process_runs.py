@@ -285,6 +285,9 @@ def refuse_changed_run(db_path: str, collection_id: int | None, params: Pipeline
     db = Database(db_path)
     try:
         db.set_active_workspace(expected["workspace_id"])
+        if "library_manifest" in body:
+            with db.transaction():
+                db.library.bind_targets(db.require_workspace_id(), body["photo_ids"])
         rows = db.collections.get_photos(collection_id, per_page=1_000_000, include_offline_folders=True)
         mismatch = expected_run_error(expected, describe_run(db, params, [row["id"] for row in rows], body))
     finally:

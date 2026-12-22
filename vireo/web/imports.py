@@ -1492,6 +1492,10 @@ def create_imports_blueprint(
         chain_after_move=chain_after_move,
     )
 
+    from web.library_sources import register_sources
+
+    register_sources(blueprint, get_db, imports)
+
     def import_response(result: JsonDict | ImportFailure) -> tuple[Response, int] | Response:
         if isinstance(result, ImportFailure):
             if result.details is not None:

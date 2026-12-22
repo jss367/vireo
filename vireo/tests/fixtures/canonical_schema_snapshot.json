@@ -1586,6 +1586,138 @@
   ],
   [
    "table",
+   "library_sources",
+   "library_sources",
+   "CREATE TABLE library_sources (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        path TEXT NOT NULL UNIQUE, identity TEXT NOT NULL,\n        mode TEXT NOT NULL CHECK (mode IN ('auto','review','paused')),\n        recursive INTEGER NOT NULL, exclusions TEXT NOT NULL, process_id INTEGER,\n        revision INTEGER NOT NULL DEFAULT 1,\n        import_context INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,\n        checked REAL, status TEXT, job TEXT\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_sources_1",
+   "library_sources",
+   null
+  ],
+  [
+   "table",
+   "library_previous_sites",
+   "library_previous_sites",
+   "CREATE TABLE library_previous_sites (\n            origin INTEGER PRIMARY KEY, destination TEXT NOT NULL, settings TEXT NOT NULL\n        )"
+  ],
+  [
+   "table",
+   "library_reviews",
+   "library_reviews",
+   "CREATE TABLE library_reviews (\n        collection_id INTEGER PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,\n        token TEXT NOT NULL UNIQUE\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_reviews_1",
+   "library_reviews",
+   null
+  ],
+  [
+   "table",
+   "library_review_members",
+   "library_review_members",
+   "CREATE TABLE library_review_members (\n        collection_id INTEGER REFERENCES library_reviews(collection_id) ON DELETE CASCADE,\n        photo_id INTEGER REFERENCES photos(id) ON DELETE CASCADE,\n        PRIMARY KEY(collection_id, photo_id)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_review_members_1",
+   "library_review_members",
+   null
+  ],
+  [
+   "index",
+   "library_review_photo",
+   "library_review_members",
+   "CREATE INDEX library_review_photo ON library_review_members(photo_id)"
+  ],
+  [
+   "table",
+   "library_outputs",
+   "library_outputs",
+   "CREATE TABLE library_outputs (path TEXT PRIMARY KEY)"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_outputs_1",
+   "library_outputs",
+   null
+  ],
+  [
+   "table",
+   "library_sites",
+   "library_sites",
+   "CREATE TABLE library_sites (\n        destination TEXT PRIMARY KEY, source TEXT NOT NULL, settings TEXT NOT NULL,\n        updated REAL NOT NULL\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_sites_1",
+   "library_sites",
+   null
+  ],
+  [
+   "trigger",
+   "invalidate_library_branches",
+   "folders",
+   "CREATE TRIGGER invalidate_library_branches BEFORE DELETE ON folders\n            BEGIN\n                UPDATE library_views SET definition=json_set(definition, '$.choices.folders.id', NULL),\n                    revision=revision+1 WHERE\n                    OLD.id IN (SELECT value FROM json_each(definition, '$.choices.folders.exclude')) OR\n                    (json_type(definition, '$.choices.folders.id')='array' AND\n                     OLD.id IN (SELECT value FROM json_each(definition, '$.choices.folders.id')));\n            END"
+  ],
+  [
+   "table",
+   "library_folders",
+   "library_folders",
+   "CREATE TABLE library_folders (\n            folder_id INTEGER PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,\n            independent INTEGER NOT NULL DEFAULT 0\n        )"
+  ],
+  [
+   "trigger",
+   "library_folders_added",
+   "workspace_folders",
+   "CREATE TRIGGER library_folders_added AFTER INSERT ON workspace_folders BEGIN INSERT INTO library_folders(folder_id) SELECT NEW.folder_id WHERE NEW.folder_id IS NOT NULL\n                  ON CONFLICT(folder_id) DO NOTHING; END"
+  ],
+  [
+   "trigger",
+   "library_folders_removed",
+   "workspace_folders",
+   "CREATE TRIGGER library_folders_removed AFTER DELETE ON workspace_folders BEGIN DELETE FROM library_folders WHERE folder_id=OLD.folder_id AND independent=0\n                    AND NOT EXISTS (SELECT 1 FROM workspace_folders WHERE folder_id=OLD.folder_id); END"
+  ],
+  [
+   "trigger",
+   "library_folders_changed",
+   "workspace_folders",
+   "CREATE TRIGGER library_folders_changed AFTER UPDATE OF folder_id ON workspace_folders BEGIN DELETE FROM library_folders WHERE folder_id=OLD.folder_id AND independent=0\n                    AND NOT EXISTS (SELECT 1 FROM workspace_folders WHERE folder_id=OLD.folder_id);INSERT INTO library_folders(folder_id) SELECT NEW.folder_id WHERE NEW.folder_id IS NOT NULL\n                  ON CONFLICT(folder_id) DO NOTHING; END"
+  ],
+  [
+   "table",
+   "library_photos",
+   "library_photos",
+   "CREATE TABLE library_photos (\n            photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,\n            independent INTEGER NOT NULL DEFAULT 0\n        )"
+  ],
+  [
+   "trigger",
+   "library_photos_added",
+   "workspace_photos",
+   "CREATE TRIGGER library_photos_added AFTER INSERT ON workspace_photos BEGIN INSERT INTO library_photos(photo_id) SELECT NEW.photo_id WHERE NEW.photo_id IS NOT NULL\n                  ON CONFLICT(photo_id) DO NOTHING; END"
+  ],
+  [
+   "trigger",
+   "library_photos_removed",
+   "workspace_photos",
+   "CREATE TRIGGER library_photos_removed AFTER DELETE ON workspace_photos BEGIN DELETE FROM library_photos WHERE photo_id=OLD.photo_id AND independent=0\n                    AND NOT EXISTS (SELECT 1 FROM workspace_photos WHERE photo_id=OLD.photo_id); END"
+  ],
+  [
+   "trigger",
+   "library_photos_changed",
+   "workspace_photos",
+   "CREATE TRIGGER library_photos_changed AFTER UPDATE OF photo_id ON workspace_photos BEGIN DELETE FROM library_photos WHERE photo_id=OLD.photo_id AND independent=0\n                    AND NOT EXISTS (SELECT 1 FROM workspace_photos WHERE photo_id=OLD.photo_id);INSERT INTO library_photos(photo_id) SELECT NEW.photo_id WHERE NEW.photo_id IS NOT NULL\n                  ON CONFLICT(photo_id) DO NOTHING; END"
+  ],
+  [
+   "view",
+   "library_visible_folders",
+   "library_visible_folders",
+   "CREATE VIEW library_visible_folders AS\n        WITH RECURSIVE tree(folder_id) AS (\n            SELECT folder_id FROM library_folders UNION\n            SELECT p.folder_id FROM library_photos l JOIN photos p ON p.id=l.photo_id UNION\n            SELECT f.parent_id FROM folders f JOIN tree t ON t.folder_id=f.id WHERE f.parent_id IS NOT NULL\n        ) SELECT folder_id FROM tree"
+  ],
+  [
+   "table",
    "location_picks",
    "location_picks",
    "CREATE TABLE location_picks (\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        displaced_prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        cell TEXT NOT NULL,\n        taxon_group TEXT NOT NULL,\n        min_score REAL NOT NULL,\n        decided_at TEXT NOT NULL,\n        PRIMARY KEY (workspace_id, detection_id)\n    ) WITHOUT ROWID"

@@ -1,15 +1,16 @@
 """Read scopes for library views. A membership is a semi-join, never a count of grants."""
 
+import json
+import os
 from typing import NamedTuple
 
 from repositories.collections import CollectionRepository
 from repositories.keyword_identity_sql import identity_sql
 from repositories.photo_sql import PHOTO_DATE_DESC_ORDER
 
-# These are exactly the two arms of photo_workspace_visibility. Using indexed
-# IN sets avoids building that view's large (photo, folder, workspace) union.
-_VISIBLE = """(p.folder_id IN (SELECT folder_id FROM workspace_folders)
-              OR p.id IN (SELECT photo_id FROM workspace_photos))"""
+# Separate indexed membership for whole folders and individual photos.
+_VISIBLE = """(p.folder_id IN (SELECT folder_id FROM library_folders)
+              OR p.id IN (SELECT photo_id FROM library_photos))"""
 _ONLINE = "f.status IN ('ok','partial')"
 _TAG_LABEL = "coalesce(t.common_name, t.name, k.name)"
 _TAG_TAXON = """LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
@@ -43,7 +44,7 @@ class _EntireLibrary(CollectionRepository):
             for row in self.conn.execute(
                 """
             WITH RECURSIVE tree(id) AS (
-              SELECT folder_id FROM workspace_visible_folders WHERE folder_id = ?
+              SELECT folder_id FROM library_visible_folders WHERE folder_id = ?
               UNION SELECT f.id FROM folders f JOIN tree ON f.parent_id = tree.id
             ) SELECT id FROM tree""",
                 (folder_id,),
@@ -85,13 +86,13 @@ class LibraryRepository:
             self.conn.execute(
                 f"""
                 WITH linked AS (
-                    SELECT DISTINCT folder_id FROM workspace_folders WHERE folder_id IS NOT NULL
+                    SELECT folder_id FROM library_folders
                 ), granted AS (
                     SELECT f.status, (SELECT count(*) FROM photos p WHERE p.folder_id=f.id) AS n
                     FROM folders f JOIN linked l ON f.id=l.folder_id
                     UNION ALL
                     SELECT f.status, 1 FROM photos p JOIN folders f ON f.id=p.folder_id
-                    WHERE p.id IN (SELECT photo_id FROM workspace_photos)
+                    WHERE p.id IN (SELECT photo_id FROM library_photos)
                     AND f.id NOT IN (SELECT folder_id FROM linked)
                 )
                 SELECT coalesce(sum(n), 0) AS total,
@@ -133,7 +134,7 @@ class LibraryRepository:
         )
 
     def folders(self, rel, workspace):
-        visible = "WHERE workspace_id = ?" if workspace is not None else ""
+        visible = "workspace_visible_folders WHERE workspace_id = ?" if workspace is not None else "library_visible_folders"
         rows = [
             dict(r)
             for r in self.conn.execute(
@@ -147,7 +148,7 @@ class LibraryRepository:
             )
             SELECT f.id, f.name, f.path, f.parent_id, f.status, coalesce(d.total, 0) AS total, d.latest
             FROM ancestors a JOIN folders f ON a.id=f.id LEFT JOIN direct d ON d.id=a.id
-            WHERE f.id IN (SELECT folder_id FROM workspace_visible_folders {visible})
+            WHERE f.id IN (SELECT folder_id FROM {visible})
             ORDER BY f.path COLLATE NOCASE
         """,
                 [*rel.params, *([workspace] if workspace is not None else [])],
@@ -273,12 +274,14 @@ class LibraryRepository:
         args = list(rel.params) if rel is not None else []
         if workspace is not None:
             args.append(workspace)
+        visible = ("JOIN photo_workspace_visibility v ON v.workspace_id=w.id AND v.photo_id=member.value"
+                   if workspace is not None else f"JOIN photos p ON p.id=member.value AND {_VISIBLE}")
         sql = f"""
             WITH members AS (
                 SELECT c.id, c.name, c.import_recorded_at AS stamp, w.name AS workspace, member.value AS photo
                 FROM collections c JOIN workspaces w ON w.id=c.workspace_id
                 JOIN json_each(CASE WHEN json_valid(c.rules) THEN c.rules END,'$[0].value') member
-                JOIN photo_workspace_visibility v ON v.workspace_id=w.id AND v.photo_id=member.value
+                {visible}
                 {join}
                 WHERE c.import_recorded_at IS NOT NULL AND c.visual_json IS NULL
                   AND CASE WHEN json_valid(c.rules) THEN json_array_length(c.rules)=1
@@ -355,6 +358,51 @@ class LibraryRepository:
         ).fetchone():
             return "folders"
         return "empty"
+
+    def folder_choice(self, workspace):
+        links = self.conn.execute("""
+            SELECT f.id,f.parent_id,w.is_root FROM workspace_folders w JOIN folders f ON f.id=w.folder_id
+            WHERE w.workspace_id=? ORDER BY f.id
+        """, (workspace,)).fetchall()
+        folders = {r[0] for r in links}
+        photos = [r[0] for r in self.conn.execute(
+            "SELECT photo_id FROM workspace_photos WHERE workspace_id=? ORDER BY photo_id LIMIT 50001", (workspace,))]
+        if not folders or len(photos) > 50000:
+            return None
+        # Promote complete branches to live subtree filters. Keep exact
+        # links when the hierarchy has a hole or a detached leaf. Otherwise
+        # new files in a previously excluded branch could become visible.
+        roots = [r[0] for r in links if r[1] not in folders and r[2]]
+        complete = roots and not any(r[1] not in folders and not r[2] for r in links)
+        if complete:
+            hole = self.conn.execute("""
+                SELECT 1 FROM workspace_folders w JOIN folders child ON w.folder_id=child.parent_id
+                WHERE w.workspace_id=? AND NOT EXISTS (
+                    SELECT 1 FROM workspace_folders c WHERE c.workspace_id=w.workspace_id AND c.folder_id=child.id
+                ) LIMIT 1
+            """, (workspace,)).fetchone()
+            complete = not hole
+        choice = {"id": roots, "op": "under"} if complete else {"id": sorted(folders), "op": "exact"}
+        if photos:
+            choice["include"] = {"field": "photo_ids", "value": photos}
+        return choice
+
+    def original_members(self, workspace):
+        return Relation("SELECT photo_id AS id FROM photo_workspace_visibility WHERE workspace_id=?", [workspace])
+
+    def matches_original(self, workspace, candidate):
+        original = self.original_members(workspace)
+        return not self.conn.execute(f"""
+            WITH original AS ({original.sql}), proposed AS ({candidate.sql})
+            SELECT EXISTS(SELECT id FROM original EXCEPT SELECT id FROM proposed)
+                OR EXISTS(SELECT id FROM proposed EXCEPT SELECT id FROM original)
+        """, [*original.params, *candidate.params]).fetchone()[0]
+
+    def freeze_original(self, workspace, view_id):
+        original = self.original_members(workspace)
+        self.conn.execute(f"INSERT INTO library_snapshot_members SELECT ?,id FROM ({original.sql})",
+                          [view_id, *original.params])
+        self.conn.execute("UPDATE library_views SET snapshot=1 WHERE id=?", (view_id,))
 
     def individual_grants(self, workspace):
         return Relation("SELECT photo_id AS id FROM workspace_photos WHERE workspace_id=?", [workspace])
@@ -672,3 +720,160 @@ class LibraryRepository:
         self.conn.execute(
             "UPDATE library_manifests SET preflight=? WHERE token=? AND consumed IS NULL", (payload, token)
         )
+
+    def publication_members(self, rel=None):
+        if rel is None:
+            rel = Relation("SELECT photo_id AS id FROM temp.photo_workspace_visibility", [])
+        return self.conn.execute(f"""
+            SELECT p.id, p.folder_id, p.filename, p.file_size, p.file_mtime, p.file_hash,
+                   p.rating, p.flag, p.quality_score, f.path, f.status, e.recipe_json,
+                   p.timestamp, p.latitude, p.longitude, g.latitude, g.longitude,
+                   (SELECT json_group_array(json_array(k.id,k.name,k.parent_id,k.is_species,k.type,
+                          k.latitude,k.longitude,k.taxon_id,k.source_taxon_id) ORDER BY k.id)
+                    FROM photo_keywords pk JOIN keywords k ON k.id=pk.keyword_id WHERE pk.photo_id=p.id)
+            FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id
+            LEFT JOIN reviewed_gps g ON g.photo_id=p.id
+            LEFT JOIN photo_edit_recipes e ON e.photo_id=p.id ORDER BY p.id
+        """, rel.params)
+
+    def bind_targets(self, context, ids):
+        """Project only the frozen selection onto legacy readers on this private connection.
+
+        A request or job owns its connection. Main database tables, triggers and
+        grants are untouched. Include the fast path for single-photo lookups.
+        """
+        self.conn.execute("CREATE TEMP TABLE library_input(photo_id INTEGER PRIMARY KEY, workspace_id INTEGER)")
+        self.conn.executemany("INSERT INTO library_input VALUES (?,?)", ((pid, context) for pid in ids))
+        self._project_input()
+
+    def save_review(self, collection, token, ids):
+        self.conn.execute("INSERT INTO library_reviews VALUES (?,?)", (collection, token))
+        self.conn.executemany("INSERT INTO library_review_members VALUES (?,?)",
+                              ((collection, pid) for pid in ids))
+
+    def bind_review(self, token):
+        row = self.conn.execute("""
+            SELECT c.workspace_id, r.collection_id FROM library_reviews r
+            JOIN collections c ON c.id=r.collection_id WHERE r.token=?
+        """, (token,)).fetchone()
+        if not row:
+            return None
+        # Never interpolate the URL token. The two numeric keys come from the
+        # catalog, and SQLite cannot parameterize a view definition.
+        owner, collection = map(int, row)
+        self.conn.execute(f"""CREATE TEMP VIEW library_input AS
+            SELECT photo_id, {owner} AS workspace_id FROM main.library_review_members
+            WHERE collection_id={collection}""")
+        self._project_input()
+        return owner
+
+    def _project_input(self):
+        self.conn.execute("""CREATE TEMP VIEW photo_workspace_visibility AS
+            SELECT i.photo_id, p.folder_id, i.workspace_id FROM library_input i
+            JOIN photos p ON p.id=i.photo_id
+            WHERE p.folder_id IN (SELECT folder_id FROM main.library_folders)
+               OR p.id IN (SELECT photo_id FROM main.library_photos)""")
+        self.conn.execute("""CREATE TEMP VIEW workspace_visible_folders AS
+            SELECT DISTINCT folder_id, workspace_id, 1 AS is_root FROM photo_workspace_visibility""")
+        self.conn.execute("""CREATE TEMP VIEW workspace_photos AS
+            SELECT workspace_id, photo_id FROM photo_workspace_visibility""")
+        self.conn.execute("""CREATE TEMP VIEW workspace_folders AS
+            SELECT workspace_id, folder_id, is_root FROM workspace_visible_folders WHERE 0""")
+
+    def previous_sites(self):
+        return self.conn.execute("""
+            SELECT p.*,w.name FROM library_previous_sites p LEFT JOIN workspaces w ON w.id=p.origin
+            WHERE NOT EXISTS (SELECT 1 FROM library_sites s WHERE s.destination=p.destination)
+            ORDER BY p.destination,p.origin
+        """)
+
+    def register_output(self, path):
+        self.conn.execute("INSERT OR IGNORE INTO library_outputs VALUES (?)", (path,))
+
+    def sites(self):
+        return self.conn.execute("SELECT * FROM library_sites ORDER BY updated DESC").fetchall()
+
+    def save_site(self, destination, source, settings, now):
+        self.conn.execute("""INSERT INTO library_sites VALUES (?,?,?,?)
+            ON CONFLICT(destination) DO UPDATE SET source=excluded.source,
+                settings=excluded.settings, updated=excluded.updated""", (destination, source, settings, now))
+
+    def sources(self):
+        return [dict(row) for row in self.conn.execute("SELECT * FROM library_sources ORDER BY path")]
+
+    def source_by_id(self, key):
+        row = self.conn.execute("SELECT * FROM library_sources WHERE id=?", (key,)).fetchone()
+        if not row:
+            raise ValueError("Folder is no longer watched")
+        return dict(row)
+
+    def previous_roots(self):
+        return [r[0] for r in self.conn.execute("""
+            SELECT DISTINCT f.path FROM folders f JOIN workspace_folders w ON w.folder_id=f.id
+            WHERE w.is_root=1 AND NOT EXISTS (SELECT 1 FROM library_sources s WHERE s.path=f.path)
+            ORDER BY f.path
+        """)]
+
+    def latest_import(self):
+        return self.conn.execute("SELECT coalesce(max(id),0) FROM photos").fetchone()[0]
+
+    def existing_files(self, paths):
+        # A previously unlinked record at the same path can still own edits.
+        # A watcher must never silently reactivate it as a new photograph.
+        return {r[0] for r in self.conn.execute("""
+            SELECT json_extract(batch.value,'$[2]') FROM json_each(?) batch
+            JOIN folders f ON f.path=json_extract(batch.value,'$[0]')
+            JOIN photos p ON p.folder_id=f.id AND p.filename=json_extract(batch.value,'$[1]')
+        """,
+            (json.dumps([(*os.path.split(path), path) for path in paths]),))}
+
+    def catalog_paths(self, root):
+        prefix = os.path.join(root, "")
+        return self.conn.execute(f"""
+            SELECT p.id, p.filename, p.companion_path, f.path AS folder_path
+            FROM folders f JOIN photos p ON p.folder_id=f.id
+            WHERE (f.path=? OR substr(f.path,1,length(?))=?) AND {_VISIBLE}
+        """, (root, prefix, prefix))
+
+    def configure_source(self, key, source):
+        args = [source[k] for k in ('path','identity','mode','recursive','exclusions','process_id','import_context')]
+        if key is None:
+            return self.conn.execute("""
+                INSERT INTO library_sources(path,identity,mode,recursive,exclusions,process_id,import_context)
+                VALUES (?,?,?,?,?,?,?)
+            """, args).lastrowid
+        self.conn.execute("""UPDATE library_sources SET path=?,identity=?,mode=?,recursive=?,exclusions=?,
+            process_id=?,import_context=?,revision=revision+1,checked=NULL,status=NULL WHERE id=?""", [*args, key])
+        return key
+
+    def stop_source(self, key):
+        self.conn.execute("DELETE FROM library_sources WHERE id=?", (key,))
+
+    def source_result(self, source, now, status, job):
+        self.conn.execute("""UPDATE library_sources SET checked=?,status=?,job=coalesce(?,job)
+            WHERE id=? AND revision=?""", (now, status, job, source['id'], source['revision']))
+
+    def outputs(self):
+        return [row[0] for row in self.conn.execute("""
+            SELECT destination FROM library_sites
+            UNION SELECT destination FROM library_previous_sites
+            UNION SELECT path FROM library_outputs
+            UNION SELECT staging_destination FROM pending_archives
+            UNION SELECT CASE WHEN json_extract(config,'$.export_to_subfolder')
+                       THEN rtrim(json_extract(config,'$.destination'),'/') || '/' || json_extract(config,'$.subfolder_name')
+                       ELSE json_extract(config,'$.destination') END
+                FROM job_history WHERE type IN ('export','export-site','publish-site') AND json_valid(config)
+                AND json_extract(config,'$.destination') != ''
+        """) if row[0]]
+
+    def retain_photos(self, ids):
+        self.conn.executemany("""INSERT INTO library_photos(photo_id,independent) VALUES (?,1)
+            ON CONFLICT(photo_id) DO UPDATE SET independent=1""", ((pid,) for pid in ids))
+
+    def allow_edit_sync(self, context, ids):
+        # The existing sync queue records a per-photo destination. Do not
+        # grant a folder, or change any imported view, for a library edit.
+        self.conn.execute("""INSERT OR IGNORE INTO workspace_sync_only_photos (workspace_id,photo_id)
+            SELECT ?,value FROM json_each(?) WHERE value NOT IN
+            (SELECT photo_id FROM main.photo_workspace_visibility WHERE workspace_id=?)""",
+            (context, json.dumps(ids), context))

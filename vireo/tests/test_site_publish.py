@@ -1628,3 +1628,120 @@ def test_new_candidate_and_failed_probe_are_reconsidered(tmp_path, monkeypatch):
     assert recovered["reused"] == 0 and recovered["inspected"] == 2
     assert recovered["unmeasured"] == 0
     db.close()
+
+
+def test_website_follows_library_source_across_workspaces(tmp_path, monkeypatch):
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    source = {"catalog": db.library.catalog(), "view": {"version": 1, "source": {"kind": "library"},
+              "rules": [{"field": "photo_ids", "value": [meta["p1"]]}]}}
+    with db.transaction():
+        # A stronger representative of the same species outside the view
+        # must not win, leak into the cover list or appear in exported data.
+        db.conn.execute("UPDATE photos SET quality_score=1.0 WHERE id=2")
+        db.conn.execute("""INSERT INTO photo_keywords(photo_id,keyword_id)
+                           SELECT 2,id FROM keywords WHERE name='Northern Cardinal'""")
+        other = db.create_workspace("Just the sparrow")
+        db.photo_visibility.grant(other, [2])
+    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
+    payload = dict(library_source=source, include_highlights=True, cover_choices=True)
+    for action in ("publish-site", "export-site"):
+        path = "/api/jobs/" + action
+        pre = client.post(path + "/preflight", json=payload).get_json()
+        assert pre["source_count"] == 1, pre
+        if action == "publish-site":
+            assert pre["image_count"] == pre["life_list_species"] == 1
+            assert [cover["id"] for cover in pre["covers"]] == [meta["p1"]]
+        else:
+            assert pre["photo_count"] == 1
+        dest = tmp_path / action
+        start = dict(payload, destination=str(dest))
+        assert client.post(path, json=start).status_code == 400
+        res = client.post(path, json={**start, "source_token": pre["source_token"]})
+        assert res.status_code == 200, res.get_json()
+        job = wait_for_job_via_client(client, res.get_json()["job_id"])
+        assert job["status"] == "completed", job
+        assert job["result"]["exported_images"] == 1, job
+        for data in dest.rglob("*.json"):
+            assert "sparrow.jpg" not in data.read_text()
+    assert client.get("/api/website/sites").get_json()["sites"][0]["source"] == source
+    assert client.post("/api/jobs/publish-site/preflight", json={"library_source": {}}).status_code == 400
+    assert client.post("/api/jobs/publish-site/preflight", json={}).get_json()["image_count"] == 1
+    db.close()
+
+
+def test_library_publish_rejects_changed_metadata_and_a_different_site_source(tmp_path, monkeypatch):
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    site = str(tmp_path / "site")
+    source = {"catalog": db.library.catalog(), "view": {"version": 1, "source": {"kind": "library"}}}
+    payload = dict(library_source=source, destination=site, include_map=True)
+    url = "/api/jobs/publish-site"
+
+    def preview(body):
+        response = client.post(url + "/preflight", json=body)
+        assert response.status_code == 200, response.json
+        return {**body, "source_token": response.json["source_token"]}
+
+    first = preview(payload)
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET latitude=10, longitude=20 WHERE id=?", (meta["p1"],))
+    assert client.post(url, json=first).status_code == 400
+    job = client.post(url, json=preview(payload))
+    assert job.status_code == 200, job.json
+    done = wait_for_job_via_client(client, job.json["job_id"])
+    assert done["status"] == "completed", done
+    original = (tmp_path / "site" / "index.html").read_bytes()
+    source["view"]["rules"] = [{"field": "photo_ids", "value": [meta["p1"]]}]
+    changed = client.post(url, json=preview(payload))
+    assert changed.status_code == 400 and "different source" in changed.json["error"]
+    assert (tmp_path / "site" / "index.html").read_bytes() == original
+    del source["view"]["rules"]
+    with db.transaction():
+        db.conn.execute("DELETE FROM photo_keywords WHERE photo_id=2")
+    narrower = client.post(url, json=preview(payload))
+    assert narrower.status_code == 200, narrower.json
+    rejected = wait_for_job_via_client(client, narrower.json["job_id"])
+    assert rejected["status"] == "failed", rejected
+    assert "fresh folder" in str(rejected)
+    assert (tmp_path / "site" / "index.html").read_bytes() == original
+    db.close()
+
+
+def test_saved_site_survives_renaming_its_saved_view(tmp_path, monkeypatch):
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    site = str(tmp_path / "site")
+    definition = json.dumps({"version": 1, "source": {"kind": "library"},
+                             "rules": [{"field": "photo_ids", "value": [meta["p1"]]}]})
+    with db.transaction():
+        view = db.library.create("Cardinals", definition, 1)
+        other = db.library.create("Other", definition, 1)
+    catalog = db.library.catalog()
+    url = "/api/jobs/publish-site"
+
+    def publish(source):
+        body = dict(library_source=source, destination=site)
+        pre = client.post(url + "/preflight", json=body)
+        assert pre.status_code == 200, pre.json
+        return client.post(url, json={**body, "source_token": pre.json["source_token"]})
+
+    def completes(source):
+        res = publish(source)
+        assert res.status_code == 200, res.json
+        done = wait_for_job_via_client(client, res.json["job_id"])
+        assert done["status"] == "completed", done
+
+    completes({"catalog": catalog, "saved_id": view["id"], "revision": view["revision"]})
+    with db.transaction():
+        renamed = db.library.update({**view, "name": "Red birds"}, view["revision"], 2)
+    assert renamed["revision"] == view["revision"] + 1
+    current = {"catalog": catalog, "saved_id": view["id"], "revision": renamed["revision"]}
+    sites = client.get("/api/website/sites").get_json()["sites"]
+    saved = [s["source"] for s in sites if os.path.realpath(s["destination"]) == os.path.realpath(site)]
+    assert saved == [current]
+    completes(saved[0])
+    completes(current)
+    different = publish({"catalog": catalog, "saved_id": other["id"], "revision": other["revision"]})
+    assert different.status_code == 400 and "different source" in different.json["error"]
+    db.close()

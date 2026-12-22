@@ -451,22 +451,18 @@ class PipelineChain:
         collection_id: int, process_id: int,
         chained_from: str | None = None, expanded: JsonDict | None = None,
         after_move: JsonDict | None = None,
+        library_targets: tuple[int, ...] | None = None,
     ) -> tuple[str | None, str | None, str | None]:
         """Enqueue a collection-scoped process run for a saved-process id.
 
-        The after-import chaining hook's path into the pipeline. Runs on a
-        job thread — no request context: takes an explicit thread-local
-        ``Database`` and never touches ``request``/``_get_db``. Checks classification
-        prerequisites before enqueuing the requested stages. Returns
-        ``(job_id, model_warning, process_blocker)``. A non-null blocker
-        means prerequisites are missing and no doomed job was enqueued.
+        Uses the job thread's database without a request context. Returns
+        ``(job_id, model_warning, process_blocker)``. A blocker indicates
+        missing classification prerequisites and prevents enqueueing.
 
-        ``expanded`` is the pre-resolved flag snapshot the import endpoint
-        captured at enqueue-request time. Pass it through so a saved-process
-        edit or delete while the import copies photos (a card copy can take
-        many minutes) can't silently swap in different toggles — or fail
-        the chain outright — after the user has already accepted the choice.
-        Falls back to a live resolve for callers that don't pre-capture.
+        Pass the saved process snapshot in ``expanded`` to honor the user's
+        selection even if the process changes during a long import. Callers
+        without a snapshot resolve the process here. ``library_targets``
+        fixes the photos available to a run launched from a library view.
 
         ``after_move`` — ``{"target": dict, "folders": [{"folder_id",
         "subpath"}], "skip_note": str (optional)}`` — chains NAS moves off
@@ -480,6 +476,10 @@ class PipelineChain:
         if expanded is None:
             expanded = saved_processes.resolve_process(thread_db, process_id)
         params = _process_pipeline_params(collection_id, expanded)
+        if library_targets is not None:
+            params.library_targets = library_targets
+            with thread_db.transaction():
+                thread_db.library.bind_targets(workspace_id, library_targets)
         blocker = _chained_classification_blocker(thread_db, params, process_id)
         if blocker is not None:
             return None, None, blocker

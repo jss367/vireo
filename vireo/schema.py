@@ -40,6 +40,7 @@ from canonical_schema import (
     create_import_review_checks,
     create_import_review_journal,
     create_import_reviews,
+    create_library_sources,
     create_library_transition,
     create_library_views,
     create_location_checklists,
@@ -977,6 +978,30 @@ def _queue_library_transition(conn):
         conn.execute("INSERT OR IGNORE INTO library_transition(workspace_id) SELECT id FROM workspaces")
 
 
+def _upgrade_library_sources(conn):
+    create_library_sources(conn)
+    # Compare grants in both directions, before readers switch. Equality of
+    # these inputs implies equality of the photo union, including offline
+    # originals, without enumerating the contents of each folder.
+    for kind, key in (("folders", "folder_id"), ("photos", "photo_id")):
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name=?", (f"workspace_{kind}",)).fetchone():
+            continue
+        mismatch = conn.execute(f"""
+            WITH previous AS (SELECT {key} FROM workspace_{kind} WHERE {key} IS NOT NULL),
+                 current AS (SELECT {key} FROM library_{kind} WHERE independent=0)
+            SELECT EXISTS(SELECT * FROM previous EXCEPT SELECT * FROM current)
+                OR EXISTS(SELECT * FROM current EXCEPT SELECT * FROM previous)
+        """).fetchone()[0]
+        if mismatch:
+            raise sqlite3.IntegrityError(f"Could not verify imported library {kind}")
+        # Once verified, earlier imports belong to the library in their own
+        # right. Retiring an old settings record must not lose those photos.
+        conn.execute(f"UPDATE library_{kind} SET independent=1")
+    _queue_library_transition(conn)
+    conn.execute("""UPDATE library_transition SET outcome='pending'
+                    WHERE outcome='linked' AND view_id IN (SELECT id FROM library_views)""")
+
+
 def _save_process_models(conn):
     """NULL follows the active model, [] selects the installed pair, a list pins IDs."""
     photos = {row[1] for row in conn.execute("PRAGMA table_info(photos)")}
@@ -1115,6 +1140,7 @@ MIGRATIONS = (
     Migration(76, "import_reviews", create_import_reviews),
     Migration(77, "import_review_checks", create_import_review_checks),
     Migration(78, "import_review_journal", create_import_review_journal),
+    Migration(79, "library_sources", _upgrade_library_sources),
 )
 
 

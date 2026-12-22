@@ -66,9 +66,45 @@ def _save(db: Database, row: JsonDict, view: LibraryView, *, fixed: bool = False
     return repo.create(name, view.definition, time.time(), snapshot, group="Imported views", pin=pin)["id"]
 
 
+def _convert_links(db: Database, row: JsonDict) -> None:
+    """Keep a saved view's ID, pin and group when replacing its original source."""
+    repo = db.library
+    ws = row["id"]
+    linked = LibraryView.parse({"version": 1, "source": {"kind": "workspace", "id": ws}})
+    view_id = row["view_id"] or _save(db, row, linked)
+    saved = repo.saved(view_id)
+    raw = json.loads(saved["definition"])
+    if raw["source"] != linked.data["source"] or saved["snapshot"] or any(
+            raw.get(k) for k in ("choices", "visual", "rules")):
+        # A user may have edited the imported rule since the earlier upgrade.
+        repo.record_transition(ws, "linked", None, view_id)
+        return
+    base: JsonDict = {"version": 1, "source": {"kind": "library"}}
+    choice = repo.folder_choice(ws)
+    candidate = None
+    if choice:
+        try:
+            candidate = LibraryView.parse({**base, "choices": {"folders": choice}})
+        except ValueError:
+            # Larger selections use SQL snapshot membership instead of inline IDs.
+            candidate = None
+    if candidate and repo.matches_original(ws, repo.relation(None, candidate.rules())):
+        saved["definition"] = candidate.definition
+        outcome = "live"
+    else:
+        saved["definition"] = LibraryView.parse(base).definition
+        repo.freeze_original(ws, view_id)
+        outcome = "snapshot"
+    repo.update(saved, saved["revision"], time.time())
+    repo.record_transition(ws, outcome, None, view_id)
+
+
 def _convert(db: Database, row: JsonDict) -> None:
     repo = db.library
     ws = row["id"]
+    if row["view_id"]:
+        _convert_links(db, row)
+        return
     membership = repo.membership_kind(ws)
     if membership == "empty":
         repo.record_transition(ws, "empty", None, None)
@@ -85,11 +121,8 @@ def _convert(db: Database, row: JsonDict) -> None:
         outcome = "snapshot"
         view_id = _save(db, row, LibraryView.parse({"version": 1, "source": {"kind": "library"}}), fixed=True)
     else:
-        # Keep changing folder memberships and mixed photo grants intact.
-        # Never copy a million folder members into a static list.
-        outcome = "linked"
-        source = {"kind": "workspace", "id": ws}
-        view_id = _save(db, row, LibraryView.parse({"version": 1, "source": source}))
+        _convert_links(db, row)
+        return
     repo.record_transition(ws, outcome, None, view_id)
 
 

@@ -1,5 +1,6 @@
 """Workspace facets and their matching predicates for Browse and Highlights."""
 
+import json
 import re
 from datetime import date
 
@@ -60,6 +61,16 @@ def date_condition(op, value):
 
 
 def folder_condition(op, value):
+    if isinstance(value, list) and value and all(type(i) is int and 0 < i < 2**63 for i in value):
+        if op == "exact":
+            return "p.folder_id IN (SELECT value FROM json_each(?))", [json.dumps(value)]
+        if op == "under":
+            return """p.folder_id IN (
+                WITH RECURSIVE branches(id) AS (
+                    SELECT value FROM json_each(?) UNION
+                    SELECT f.id FROM folders f JOIN branches b ON f.parent_id=b.id
+                ) SELECT id FROM branches
+            )""", [json.dumps(value)]
     if op != "exact" or type(value) is not int or not 0 < value < 2**63:
         raise ValueError("Invalid folder selection")
     return "p.folder_id = ?", [value]

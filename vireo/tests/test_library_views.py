@@ -281,8 +281,8 @@ def test_library_query_uses_membership_indexes(shared):
     rel = db.library.relation(None, [])
     details = [r["detail"] for r in db.conn.execute("EXPLAIN QUERY PLAN " + rel.sql, rel.params)]
     assert not any("photo_workspace_visibility" in text for text in details)
-    assert any("workspace_photos" in text for text in details)
-    assert any("workspace_folders" in text for text in details)
+    assert any("library_photos" in text for text in details)
+    assert any("library_folders" in text for text in details)
 
 
 def test_upgrade_and_reopen_keeps_workspace_and_catalog(tmp_path):
@@ -557,3 +557,120 @@ def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared
         db.photo_visibility.grant(owner, [remote])
     rows = db.masks_features.iter_embeddings("demo", photo_ids=ids, include_offline_folders=True)
     assert {pid for pid, _ in rows} == {1, remote}
+
+
+def test_catalog_batch_does_not_need_a_covering_workspace(shared):
+    client, db, owner, remote, sibling = shared
+    ids = [2, remote]
+    data = client.post("/api/library/preview", json=dict(action="rating", view=view(), selection=ids)).json
+    assert data["owners"] == []
+    result = client.post("/api/batch/rating", json={"rating": 4, "library_manifest": data["token"]})
+    assert result.status_code == 200, result.json
+    assert db.photo_visibility.visible_photo_ids([remote, sibling]) == []
+    assert [db.photos.get(i)["rating"] for i in ids] == [4, 4]
+    assert client.post("/api/undo").status_code == 200
+    assert [db.photos.get(i)["rating"] for i in ids] == [0, 0]
+    assert db.workspaces.most_recently_opened_id() == owner
+
+
+def test_multiple_folder_branches_are_live_and_respect_exclusions(shared):
+    client, db, owner, photo, sibling = shared
+    extra = post(client, view=view(), photo_id=photo)["folder_id"]
+    choice = {"id": [1, extra], "op": "under"}
+    single = view(choices={"folders": choice})
+    assert post(client, view=single)["total"] == 4
+    choice["exclude"] = [extra]
+    assert {row["id"] for row in post(client, view=single)["photos"]} == {1, 2, 3}
+    choice["id"] = []
+    assert client.post("/api/library/resolve", json=dict(view=single)).status_code == 400
+
+
+def test_fixed_review_is_scoped_to_one_window(shared):
+    client, db, owner, remote, sibling = shared
+    preview = client.post("/api/library/preview", json=dict(action="collection", view=view(), selection=[2, remote]))
+    result = client.post("/api/library/working-set", json=dict(
+        token=preview.json["token"], name="Review", action="collection"))
+    assert result.status_code == 200, result.json
+    headers = {"X-Vireo-Review": result.json["review"]}
+    for photo_id in [2, remote]:
+        assert client.get(f"/api/photos/{photo_id}", headers=headers).status_code == 200
+    for photo_id in [1, sibling]:
+        assert client.get(f"/api/photos/{photo_id}", headers=headers).status_code == 404
+    assert client.get(f"/api/photos/{remote}").status_code == 404
+    assert client.get("/api/photos/1", headers={"X-Vireo-Review": "missing"}).status_code == 409
+    assert db.workspaces.most_recently_opened_id() == owner
+
+
+def test_mixed_export_and_process_use_private_connections(shared, tmp_path, monkeypatch):
+    import pipeline_job
+    from PIL import Image
+    from wait import wait_for_job_via_client
+
+    client, db, owner, remote, sibling = shared
+    extra = tmp_path / "other"
+    extra.mkdir()
+    for path in (tmp_path / "bird1.jpg", extra / "remote.jpg", extra / "hidden.jpg"):
+        Image.new("RGB", (128, 96), "blue").save(path)
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET path=? WHERE id=1", (str(tmp_path),))
+        db.conn.execute("UPDATE folders SET status='ok',path=? WHERE id=(SELECT folder_id FROM photos WHERE id=?)",
+                        (str(extra), remote))
+    selection = [1, 2, remote]
+    started = []
+
+    def fake(job, runner, path, owner, params, **kwargs):
+        with pipeline_job._pipeline_database_factory(owner, params)(path) as worker:
+            started.append(sorted(worker.collections.get_photo_ids(params.collection_id)))
+        return {"ok": True}
+
+    monkeypatch.setattr(pipeline_job, "run_pipeline_job", fake)
+    preview = client.post("/api/library/preview", json=dict(action="process", view=view(), selection=selection))
+    body = dict(library_manifest=preview.json["token"])
+    processes = client.get("/api/processes").json
+    if processes:
+        body["process_id"] = processes[0]["id"]
+    plan = client.post("/api/pipeline/plan", json={**body, "describe_run": True})
+    assert plan.status_code == 200, plan.json
+    job = client.post("/api/jobs/pipeline", json={**body, "expected_run": plan.json["run"]})
+    assert job.status_code == 200, job.json
+    finished = wait_for_job_via_client(client, job.json["job_id"])
+    assert finished["status"] == "completed", finished["errors"]
+    assert started == [selection]
+    preview = client.post("/api/library/preview", json=dict(action="export", view=view(), selection=[1, remote]))
+    body = dict(library_manifest=preview.json["token"], destination=str(tmp_path / "out"))
+    check = client.post("/api/jobs/export/preflight", json=body)
+    assert check.status_code == 200, check.json
+    job = client.post("/api/jobs/export", json=body)
+    assert job.status_code == 200, job.json
+    finished = wait_for_job_via_client(client, job.json["job_id"])
+    assert finished["status"] == "completed", finished["errors"]
+    assert {p.name for p in (tmp_path / "out").glob("*.jpg")} == {"bird1.jpg", "remote.jpg"}
+    assert db.photo_visibility.visible_photo_ids([remote, sibling]) == []
+
+
+def test_review_export_projects_targets_into_worker(shared, tmp_path):
+    from PIL import Image
+    from wait import wait_for_job_via_client
+
+    client, db, owner, remote, sibling = shared
+    extra = tmp_path / "other"
+    extra.mkdir()
+    for path in (tmp_path / "bird1.jpg", extra / "remote.jpg"):
+        Image.new("RGB", (128, 96), "blue").save(path)
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET path=? WHERE id=1", (str(tmp_path),))
+        db.conn.execute("UPDATE folders SET status='ok',path=? WHERE id=(SELECT folder_id FROM photos WHERE id=?)",
+                        (str(extra), remote))
+    preview = client.post("/api/library/preview", json=dict(action="collection", view=view(), selection=[1, remote]))
+    result = client.post("/api/library/working-set", json=dict(
+        token=preview.json["token"], name="Review", action="collection"))
+    assert result.status_code == 200, result.json
+    headers = {"X-Vireo-Review": result.json["review"]}
+    body = dict(photo_ids=[1, remote], destination=str(tmp_path / "out"))
+    job = client.post("/api/jobs/export", json=body, headers=headers)
+    assert job.status_code == 200, job.json
+    finished = wait_for_job_via_client(client, job.json["job_id"])
+    assert finished["status"] == "completed", finished["errors"]
+    assert not finished["errors"]
+    assert {p.name for p in (tmp_path / "out").glob("*.jpg")} == {"bird1.jpg", "remote.jpg"}
+    assert db.photo_visibility.visible_photo_ids([remote]) == []

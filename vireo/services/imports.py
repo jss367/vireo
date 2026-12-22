@@ -91,6 +91,7 @@ class _EnqueueProcessJob(Protocol):
         self, thread_db: Database, runner: JobRunner, workspace_id: int, *,
         collection_id: int, process_id: int, chained_from: str | None = None,
         expanded: JsonDict | None = None, after_move: JsonDict | None = None,
+        library_targets: tuple[int, ...] | None = None,
     ) -> tuple[str | None, str | None, str | None]: ...
 
 
@@ -2205,6 +2206,7 @@ class ImportService:
         collection_name = "Import " + datetime.now().strftime("%Y-%m-%d %H:%M")
         with thread_db.transaction():
             collection_id = thread_db.collections.add_import(collection_name, photo_ids)
+            thread_db.library.retain_photos(photo_ids)
         return collection_id, collection_name
 
     def _record_import_collection(

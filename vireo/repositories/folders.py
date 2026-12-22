@@ -782,6 +782,15 @@ class FolderRepository:
             WHERE json_extract(definition, '$.choices.folders.id')=?
         """, (target_folder_id, source_folder_id))
 
+        for field in ("id", "exclude"):
+            path = "$.choices.folders." + field
+            self.conn.execute("""
+                UPDATE library_views SET definition=json_set(definition, ?, (
+                    SELECT json_group_array(DISTINCT CASE WHEN value=? THEN ? ELSE value END)
+                    FROM json_each(definition, ?)
+                )), revision=revision+1
+                WHERE json_type(definition, ?)='array' AND ? IN (SELECT value FROM json_each(definition, ?))
+            """, (path, source_folder_id, target_folder_id, path, path, source_folder_id, path))
         # Remove source folder
         self.conn.execute(
             "DELETE FROM workspace_folders WHERE folder_id = ?",

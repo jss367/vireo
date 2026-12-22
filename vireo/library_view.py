@@ -118,12 +118,23 @@ class LibraryView:
         if not isinstance(choices, dict) or choices.keys() - {*AXES, *EXTRA_AXES, "folders"}:
             raise ValueError("Unknown navigation section")
         for axis, choice in choices.items():
-            if not isinstance(choice, dict) or set(choice) != {"id", "op"}:
+            allowed = {"id", "op", "exclude", "include"} if axis == "folders" else {"id", "op"}
+            if not isinstance(choice, dict) or not {"id", "op"} <= set(choice) <= allowed:
                 raise ValueError("Invalid navigation choice")
             if axis == "folders":
                 if choice["id"] is None:
                     raise ValueError("The saved folder was removed. Choose a new folder.")
-                positive(choice["id"])
+                ids = choice["id"] if isinstance(choice["id"], list) else [choice["id"]]
+                excluded = choice.get("exclude", [])
+                if not ids or not isinstance(excluded, list):
+                    raise ValueError("Choose at least one folder")
+                for folder_id in [*ids, *excluded]:
+                    positive(folder_id)
+                manual = choice.get("include")
+                if "include" in choice:
+                    if not isinstance(manual, dict) or set(manual) != {"field", "value"} or manual["field"] != "photo_ids":
+                        raise ValueError("Invalid included photos")
+                    _validate(manual, workspace)
                 if choice["op"] not in ("exact", "under"):
                     raise ValueError("Unknown folder operation")
             elif not isinstance(choice["id"], str) or not isinstance(choice["op"], str):
@@ -137,8 +148,18 @@ class LibraryView:
         for axis, item in data.get("choices", {}).items():
             if axis == skip or axis in EXTRA_AXES:
                 continue
-            if axis == "folders" and item["op"] == "under":
-                continue
+            if axis == "folders":
+                if item.get("exclude"):
+                    rules.append({"mode": "none", "rules": [
+                        dict(field="direct_folder", op="under", value=item["exclude"], workspace_id=self.workspace)
+                    ]})
+                if "include" in item:
+                    ids = item["id"] if isinstance(item["id"], list) else [item["id"]]
+                    branches = dict(field="direct_folder", op=item["op"], value=ids, workspace_id=self.workspace)
+                    rules.append({"mode": "any", "rules": [branches, item["include"]]})
+                    continue
+                if item["op"] == "under" and isinstance(item["id"], int):
+                    continue
             rules.append(
                 dict(
                     field=AXES.get(axis, "direct_folder"),
@@ -151,4 +172,6 @@ class LibraryView:
 
     def folder(self, skip: str = "") -> int | None:
         folder = self.data.get("choices", {}).get("folders")
-        return folder["id"] if folder and folder["op"] == "under" and skip != "folders" else None
+        if folder and "include" not in folder and isinstance(folder["id"], int) and folder["op"] == "under":
+            return folder["id"] if skip != "folders" else None
+        return None

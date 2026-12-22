@@ -119,6 +119,7 @@
       "POST /api/keywords/merge",
       "POST /api/keywords/reconcile-location",
       "POST /api/labels/active",
+      "POST /api/library/folders",
       "POST /api/library/transition",
       "POST /api/library/views",
       "POST /api/library/working-set",

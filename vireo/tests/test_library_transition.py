@@ -79,7 +79,7 @@ def test_upgrade_preserves_sets_and_resumes_after_restart(tmp_path):
         assert entries[country]["outcome"] == "places"
         assert entries[trip]["outcome"] == "live"
         assert entries[picked]["outcome"] == "snapshot"
-        assert entries[custom]["outcome"] == "linked"
+        assert entries[custom]["outcome"] == "live"
         assert _selection(db, entries[year]) == {brazil, usa}
         assert _selection(db, entries[country]) == {old, brazil}
         assert [r["name"] for r in db.library.list_saved()] == ["Brazil trip 2026", "Keepers", "Weekend"]
@@ -110,7 +110,7 @@ def test_mismatched_ids_and_colliding_names_are_never_replaced(app_and_db):
     assert response.status_code == 400
     assert all(r["outcome"] == "pending" for r in db.library.transitions())
     entries = _run(db)
-    assert entries[year]["outcome"] == "linked"
+    assert entries[year]["outcome"] == "live"
     key = entries[year]["view_id"]
     assert db.library.saved(key)["name"] == "2026 (2)"
     assert _selection(db, {"saved_id": key}) == {wrong}
@@ -163,7 +163,7 @@ def test_two_windows_advancing_same_selection_only_create_one_view(tmp_path, mon
         assert not library_transition.advance(first, catalog)
         assert raced
         assert [r["name"] for r in first.library.list_saved()] == ["Winter visitors"]
-        assert _run(second)[ws]["outcome"] == "linked"
+        assert _run(second)[ws]["outcome"] == "live"
 
 
 def test_thumbnail_writes_can_invalidate_multiple_startup_snapshots(tmp_path, monkeypatch):
@@ -188,7 +188,7 @@ def test_thumbnail_writes_can_invalidate_multiple_startup_snapshots(tmp_path, mo
             convert(db, row)
 
         monkeypatch.setattr(library_transition, "_convert", race)
-        assert _run(first)[ws]["outcome"] == "linked"
+        assert _run(first)[ws]["outcome"] == "live"
         assert attempts == [ws, ws, ws]
         assert [r["name"] for r in first.library.list_saved()] == ["Winter visitors"]
         assert first.conn.execute("SELECT thumb_path FROM photos WHERE id=?", (photo,)).fetchone()[0] == "preview-2.jpg"
@@ -223,7 +223,7 @@ def test_snapshot_queries_stay_in_sql_and_keep_current_visibility(app_and_db):
     assert _selection(db, {"saved_id": saved_id}) == {1}
 
 
-def test_exact_saved_match_is_reused_but_individual_grants_stay_linked(tmp_path):
+def test_exact_saved_match_is_reused_and_mixed_grants_become_library_rules(tmp_path):
     with Database(str(tmp_path / "views.db")) as db:
         with db.transaction():
             pinned = db.create_workspace("2026")
@@ -242,12 +242,81 @@ def test_exact_saved_match_is_reused_but_individual_grants_stay_linked(tmp_path)
             schema._queue_library_transition(db.conn)
         entries = _run(db)
         assert entries[duplicate]["view_id"] == existing["id"]
-        assert db.library.saved(existing["id"]) == existing
+        updated = db.library.saved(existing["id"])
+        assert updated["group_name"] == "Favorites"
+        assert updated["revision"] == existing["revision"] + 1
+        assert '"kind":"library"' in updated["definition"]
         assert entries[pinned]["outcome"] == "live"
         assert db.library.saved(entries[pinned]["view_id"])["pin_order"]
-        assert entries[mixed]["outcome"] == "linked"
+        assert entries[mixed]["outcome"] == "live"
         assert len(db.library.list_saved()) == 3
         with db.transaction():
             third = _folder(db, "fall", [mixed], "2026-10-08")
-        assert _selection(db, {"saved_id": entries[mixed]["view_id"]}) == {first, second, third}
+        assert _selection(db, {"saved_id": entries[mixed]["view_id"]}) == {first, second}
         assert _selection(db, {"saved_id": entries[pinned]["view_id"]}) == {first, second, third}
+
+
+def test_version_78_upgrade_preserves_visibility_and_old_destinations(tmp_path):
+    from services.site_source import sites
+
+    path = str(tmp_path / "upgrade.db")
+    folder = str(tmp_path / "published")
+    with Database(path) as db:
+        with db.transaction():
+            first = db.ensure_default_workspace()
+            other = db.create_workspace("Hand picked")
+            last = db.create_workspace("Cleared")
+            photo = _folder(db, "disconnected", [first], "2020-05-09", missing=True)
+            picked = _folder(db, "individual", [], "2026-04-17")
+            hidden = _folder(db, "unlinked", [], "2024-02-24")
+            db.photo_visibility.grant(other, [picked, photo])
+            db.workspaces.update(other, ui_state={"website_destination": folder})
+            db.workspaces.update(last, ui_state={"website_destination": ""})
+            linked = db.library.create("Archive", '{"version":1,"source":{"kind":"workspace","id":%d}}' % first, 1)
+            db.conn.execute("INSERT INTO library_transition(workspace_id,outcome,view_id) VALUES (?, 'linked', ?)",
+                            (first, linked["id"]))
+            expected = {r[0] for r in db.conn.execute("SELECT photo_id FROM photo_workspace_visibility")}
+    with sqlite3.connect(path) as conn:
+        for table in ("library_folders", "library_photos"):
+            for event in ("added", "removed", "changed"):
+                conn.execute(f"DROP TRIGGER {table}_{event}")
+            conn.execute(f"DROP TABLE {table}")
+        conn.execute("DROP TABLE library_previous_sites")
+        conn.execute("PRAGMA user_version=78")
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert db.library.sources() == []
+        assert expected == {photo, picked}
+        assert set(db.library.identities(db.library.relation(None, []))) == expected
+        assert not db.library.contains(hidden)
+        assert len(sites(db)) == 1
+        site = sites(db)[0]
+        assert site["destination"] == folder and site["previous"] == "Hand picked"
+        assert _selection(db, site["source"]) == {photo, picked}
+        converted = _run(db)
+        assert converted[first]["view_id"] == linked["id"]
+        assert _selection(db, {"saved_id": linked["id"]}) == {photo}
+        assert _run(db) == converted
+        with db.transaction():
+            db.conn.execute("DELETE FROM workspace_photos")
+            db.conn.execute("DELETE FROM workspace_folders")
+        assert set(db.library.identities(db.library.relation(None, []))) == expected
+        assert _selection(db, {"saved_id": linked["id"]}) == {photo}
+
+
+def test_complete_imported_branches_follow_new_subfolders_but_keep_holes(tmp_path):
+    with Database(str(tmp_path / "tree.db")) as db:
+        with db.transaction():
+            trip = db.create_workspace("Travel")
+            partial = db.create_workspace("Selected")
+            first = _folder(db, "travel", [trip, partial], "2026-01-01")
+            second = _folder(db, "travel/autumn", [trip], "2026-09-01")
+            db.conn.execute("UPDATE folders SET parent_id=1 WHERE path='/travel/autumn'")
+            schema._queue_library_transition(db.conn)
+        entries = _run(db)
+        with db.transaction():
+            third = _folder(db, "travel/winter", [], "2026-12-05")
+            db.conn.execute("UPDATE folders SET parent_id=1 WHERE path='/travel/winter'")
+            db.library.retain_photos([third])
+        assert _selection(db, {"saved_id": entries[trip]["view_id"]}) == {first, second, third}
+        assert _selection(db, {"saved_id": entries[partial]["view_id"]}) == {first}

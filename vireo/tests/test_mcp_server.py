@@ -99,6 +99,7 @@ def test_tools_are_the_documented_set(mcp):
     server, _, _ = mcp
     names = {tool.name for tool in anyio.run(server.list_tools)}
     assert names == {
+        "list_photo_views", "browse_photo_view", "list_library_folders",
         "vireo_status", "list_workspaces", "activate_workspace", "list_folders",
         "list_collections", "search_keywords", "search_photos",
         "find_photos_by_text", "get_photo", "view_photo", "burst", "list_bursts", "focus_crop",
@@ -2265,3 +2266,20 @@ def test_import_review_tools_count_agent_work_without_edits(mcp):
     assert page["counts"]["pending"] == len(ids)
     detail = call(server, "get_import_review_queue", **scope, task="quality", group_key=page["groups"][0]["key"])
     assert detail["evidence"]["frames"][0]["id"] in ids
+
+
+def test_library_tools_require_an_explicit_source_and_revision(mcp):
+    server, db, _ = mcp
+    with db.transaction():
+        saved = db.library.create("One", json.dumps({
+            "version": 1, "source": {"kind": "library"}, "rules": [{"field": "photo_ids", "value": [2]}],
+        }), 1)
+    listing = call(server, "list_photo_views")
+    assert listing["views"][0]["id"] == saved["id"]
+    catalog = listing["catalog"]
+    assert call(server, "list_library_folders") == {"catalog": catalog, "folders": []}
+    assert call(server, "browse_photo_view", catalog=catalog, view_id=0)["total"] == 3
+    ref = dict(catalog=catalog, view_id=saved["id"], revision=saved["revision"])
+    result = call(server, "browse_photo_view", **ref)
+    assert [p["id"] for p in result["photos"]] == [2]
+    assert "changed" in call_error(server, "browse_photo_view", **{**ref, "revision": 3})

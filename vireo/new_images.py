@@ -23,7 +23,7 @@ from image_loader import (
 
 log = logging.getLogger(__name__)
 
-def _known_paths_for_workspace(db, workspace_id):
+def _known_paths_for_workspace(db, workspace_id, root=None):
     """Return absolute primary and companion paths already ingested.
 
     A newly-created same-stem JPEG is intentionally *not* known until a scan
@@ -32,7 +32,7 @@ def _known_paths_for_workspace(db, workspace_id):
     ``companion_path`` makes the same walk converge to zero instead of leaving
     a stuck banner.
     """
-    rows = db.photo_visibility.active_path_rows(workspace_id)
+    rows = db.library.catalog_paths(root) if root else db.photo_visibility.active_path_rows(workspace_id)
     known = set()
     for row in rows:
         known.add(os.path.join(row["folder_path"], row["filename"]))
@@ -430,10 +430,11 @@ def _count_root_new_images(tally, root, known, reachability, staged_sources,
         })
         return
 
+    excluded_dirs.update({_path_key(p): p for p in root.get("exclusions", [])})
     listing_pass = dir_listing_cache.ListingPass(listing_cache)
     excluded_hits = []
     outcome = _walk_root_bounded(
-        _RootWalk(root_path, mount_root, reachability, reachability_generation),
+        _RootWalk(root_path, mount_root, reachability, reachability_generation, root.get("recursive", True)),
         known, tally.seen_new_paths,
         progress,
         stall_timeout,
@@ -531,7 +532,7 @@ def count_new_images_for_workspace(db, workspace_id, sample_limit: int | None = 
                                    reachability=None,
                                    stall_timeout=None,
                                    listing_cache=None,
-                                   checkpoint=None, should_yield=None, manual=False):
+                                   checkpoint=None, should_yield=None, manual=False, library_root=None):
     """Return {'new_count': int, 'per_root': [...], 'sample': [abs_path, ...],
     'unreachable_roots': [abs_path, ...], 'folders_read': int,
     'folders_unchanged': int}.
@@ -586,9 +587,9 @@ def count_new_images_for_workspace(db, workspace_id, sample_limit: int | None = 
         reachability = volume_reachability.get_shared()
     if stall_timeout is None:
         stall_timeout = WALK_STALL_TIMEOUT_SECONDS
-    known = _known_paths_for_workspace(db, workspace_id)
+    known = _known_paths_for_workspace(db, workspace_id, library_root["path"] if library_root else None)
     inventory = nas_inventory.Inventory()
-    roots = mapped_roots(db, workspace_id, inventory=inventory if inventory.targets else None)
+    roots = [library_root] if library_root else mapped_roots(db, workspace_id, inventory=inventory if inventory.targets else None)
     staged_sources, source_resolutions = _staged_source_resolutions(db)
     # Snapshot now, before any root is touched: an outage this walk observes
     # later belongs to the world as it is here. If a manual recheck clears
@@ -604,7 +605,7 @@ def count_new_images_for_workspace(db, workspace_id, sample_limit: int | None = 
         return _WalkProgress(progress_callback, progress_every, tally.files_checked,
                              tally.total, tally.last_emitted, checkpoint, should_yield)
 
-    remote, excluded = _remote_roots(inventory, roots, staged_sources, source_resolutions,
+    remote, excluded = _remote_roots(inventory, [] if library_root else roots, staged_sources, source_resolutions,
                                      manual, lambda: _root_checkpoint(progress()), tally)
     for root in roots:
         if root["path"] in remote:
@@ -745,6 +746,8 @@ class _RootWalk:
     reachability_generation: int | None = None
     """The gate generation the walk began under, quoted when it reports an
     outage; None for a gate that does not track one."""
+
+    recursive: bool = True
 
     def mark_offline(self):
         _mark_offline(self.reachability, self.mount_root, self.reachability_generation)
@@ -907,7 +910,7 @@ def _root_walk_worker(state, walk, known, local_seen, progress, listing_pass,
                 _walk_root_for_new_images(
                     entries, known, local_seen, state["paths"],
                     on_file=_on_file, on_error=_on_walk_error,
-                    excluded_dirs=excluded_dirs, excluded_hits=state["excluded"],
+                    excluded_dirs=excluded_dirs, excluded_hits=state["excluded"], recursive=walk.recursive,
                 )
         except _RootOffline as exc:
             state["offline"] = exc
@@ -1016,7 +1019,7 @@ def _is_regular_file(path, on_error):
 
 def _walk_root_for_new_images(walk, known, seen_new_paths, root_new_paths,
                               on_file, on_error, excluded_dirs=None,
-                              excluded_hits=None):
+                              excluded_hits=None, recursive=True):
     """Consume one root's ``safe_scan_walk`` and collect its new image paths.
 
     Appends each newly discovered path to ``root_new_paths`` (and to the
@@ -1032,6 +1035,8 @@ def _walk_root_for_new_images(walk, known, seen_new_paths, root_new_paths,
     """
     root_new = 0
     for dirpath, dirnames, filenames in walk:
+        if not recursive:
+            dirnames.clear()
         if excluded_dirs:
             kept = []
             for name in dirnames:

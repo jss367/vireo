@@ -37,11 +37,11 @@ import time
 import uuid
 from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from config import config_recovery_notice
 from db import Database
-from flask import g, jsonify, request
+from flask import abort, g, has_request_context, jsonify, request
 from jobs import WorkspaceBusyError
 from repositories.predictions import DeferredIdentificationError
 from services import search_lanes
@@ -149,6 +149,19 @@ def start_after_first_request(app: Flask, kickoff: Callable[[], object]) -> None
         return response
 
 
+def _review_token() -> str | None:
+    if not has_request_context() or not request.path.startswith("/api/"):
+        return None
+    token = request.headers.get("X-Vireo-Review")
+    # Browser image elements cannot add custom headers. Only inherit a run
+    # from an explicit review page on this same origin for media requests.
+    if not token and request.headers.get("Sec-Fetch-Dest") == "image" and request.referrer:
+        ref = urlsplit(request.referrer)
+        if ref.netloc == request.host and ref.path in ("/cull", "/review", "/browse"):
+            token = parse_qs(ref.query).get("library_review", [None])[0]
+    return token
+
+
 def get_request_db(db_path: str) -> Database:
     """Get a Database instance. One connection per request via Flask g."""
     if "db" not in g:
@@ -156,6 +169,15 @@ def get_request_db(db_path: str) -> Database:
             db_path,
             initialize_schema=(db_path == ":memory:"),
         )
+        token = _review_token()
+        if token:
+            with g.db.transaction():
+                owner = g.db.library.bind_review(token)
+            if owner is None:
+                abort(409, "Review unavailable. Reopen the view in Browse.")
+            g.db.set_active_workspace(owner)
+            # Jobs open their own connection; they must re-project the targets.
+            g.library_review = owner
     return g.db
 
 

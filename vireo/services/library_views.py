@@ -115,6 +115,7 @@ class ResolvedView:
             **totals,
             "offline": totals["total"] - totals["available"],
             "source": self.name,
+            "latest_import": self.db.library.latest_import(),
             "coverage": self.coverage,
             "model": self.model["name"] if self.model else None,
             "view": self.view.data,
