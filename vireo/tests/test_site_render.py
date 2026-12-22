@@ -184,7 +184,7 @@ def test_field_guide_groups_by_identity_and_handles_unknown_species():
     family = pages["families/picidae-3.html"]
     assert "Northern Flicker" in family and "Acorn Woodpecker" in family
     assert "Unknown" not in family and "Unknown" in pages["life-list.html"]
-    assert 'href="../families/picidae-3.html#genus-4"' in pages["species/northern-flicker.html"]
+    assert 'href="../taxonomy/genus-4.html"' in pages["species/northern-flicker.html"]
     assert 'id="genus-4"' in family
     assert pages["map.html"].count('class="pin"') == 1
     assert "12.3°N" in pages["map.html"] and "45.6°W" in pages["map.html"]
@@ -201,3 +201,26 @@ def test_class_object_without_lineage_and_missing_photos():
     assert "Birds" in pages["life-list.html"] and "Mammalia" in pages["life-list.html"]
     assert "families.html" not in pages
     assert "map.html" not in pages
+
+
+def test_taxonomy_skips_missing_ranks_and_keeps_species_without_a_genus():
+    birds = {"id": 1, "name": "Aves", "common_name": "Birds"}
+    lineage = {"class": birds, "family": {"id": 2, "name": "Hirundinidae"}}
+    life = _life_list(
+        _entry("Martin", 1, [_photo(1, "Martin")],
+               lineage={**lineage, "genus": {"id": 3, "name": "Progne"}}),
+        _entry("Swallow", 2, [], lineage=lineage),
+        _entry("Other bird", 3, [], lineage={"class": birds}),
+    )
+    pages = _pages(life)
+    assert list(pages) == site_render.plan_page_paths(life, {})
+    assert 'href="taxonomy/class-1.html"' in pages["index.html"]
+    birds_page = pages["taxonomy/class-1.html"]
+    assert 'href="../families/hirundinidae-2.html#genera"' in birds_page
+    assert 'href="../species/other-bird.html"' in birds_page
+    family = pages["families/hirundinidae-2.html"]
+    genera, species = family.split('<div class="all-species">')
+    assert 'href="../taxonomy/genus-3.html"' in genera
+    assert 'href="../species/swallow.html"' in genera and 'href="../species/swallow.html"' in species
+    assert 'href="../species/martin.html"' in pages["taxonomy/genus-3.html"]
+    assert "assets/family-2.js" not in pages

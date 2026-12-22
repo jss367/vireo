@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -11,7 +12,10 @@ from typing import Any
 from jinja2 import DictLoader, Environment, select_autoescape
 
 from .theme import GENERATOR_MARKER, STYLESHEET, TEMPLATES
+from .viewer import VIEWER
 
+RANKS = ("class", "order", "family", "genus")
+VIEWER_PATH = "assets/viewer.js"
 STYLESHEET_PATH = "assets/site.css"
 DEFAULT_TITLE = "Wildlife Photos"
 # The front page shows at most this many featured photos; the rest are one
@@ -37,6 +41,7 @@ class SitePage:
 
 @dataclass(frozen=True)
 class _Taxon:
+    rank: str
     id: int
     name: str
     common_name: str | None
@@ -47,6 +52,8 @@ class _Taxon:
 
     @property
     def path(self) -> str:
+        if self.rank != "family":
+            return f"taxonomy/{self.rank}-{self.id}.html"
         return f"families/{_slugify(self.name, 'family')}-{self.id}.html"
 
 
@@ -66,9 +73,13 @@ class _Species:
     photo_ids: set[Any] = field(default_factory=set)
 
     @property
+    def ancestors(self) -> list[_Taxon]:
+        return [self.lineage[r] for r in RANKS if r in self.lineage]
+
+    @property
     def taxonomy(self) -> tuple[str, ...]:
         return tuple(self.lineage[r].name if r in self.lineage else "\uffff"
-                     for r in ("class", "order", "family", "genus")) + (self.scientific_name or self.name,)
+                     for r in RANKS) + (self.scientific_name or self.name,)
 
     def include_photo(self, photo: dict[str, Any] | None) -> None:
         if not photo or not photo.get("image"):
@@ -121,11 +132,26 @@ class _SiteModel:
         self.has_life_list = bool(life_list.get("species"))
         self.has_highlights = bool(self.buckets or self.unidentified)
 
-        self.families: dict[_Taxon, list[_Species]] = {}
+        # Attach each rank to the nearest known ancestor. Incomplete lineages
+        # can lead straight to species even alongside a more detailed branch.
+        self.groups: dict[_Taxon, list[_Species]] = {}
+        self.children: dict[_Taxon | None, dict[_Taxon, None]] = {}
+        self.leaves: dict[_Taxon, list[_Species]] = {}
         for member in sorted(self.life_list, key=lambda s: s.taxonomy):
-            family = member.lineage.get("family")
-            if family:
-                self.families.setdefault(family, []).append(member)
+            parent = None
+            for node in member.ancestors:
+                self.children.setdefault(parent, {})[node] = None
+                self.groups.setdefault(node, []).append(member)
+                parent = node
+            if parent:
+                self.leaves.setdefault(parent, []).append(member)
+        self.families = {n: members for n, members in self.groups.items() if n.rank == "family"}
+        # A shared classic script keeps family navigation local to file://
+        # sites without repeating every sibling photo on every species page.
+        self.albums = {
+            n: f"assets/family-{n.id}.js" for n, members in self.families.items()
+            if sum(bool(s.photos) for s in members) > 1
+        }
 
         self.photos: dict[int | str, tuple[_Species | None, dict[str, Any]]] = {}
         for species in self.species_pages:
@@ -171,7 +197,7 @@ class _SiteModel:
             lineage.setdefault("class", raw_class)
         for rank, node in lineage.items():
             if isinstance(node.get("id"), int) and node.get("name"):
-                species.lineage[rank] = _Taxon(node["id"], node["name"], node.get("common_name"))
+                species.lineage[rank] = _Taxon(rank, node["id"], node["name"], node.get("common_name"))
         if "class" in species.lineage:
             species.taxonomic_class = species.lineage["class"].label
         elif isinstance(raw_class, str):
@@ -224,6 +250,7 @@ class _SiteModel:
 def _gallery_item(photo: dict[str, Any], species: _Species | None, root: str) -> dict[str, Any]:
     name = species.name if species else (photo.get("species") or "Unidentified")
     return {
+        "photo_id": photo.get("id"),
         "image": root + photo["image"],
         "thumb": root + (photo.get("thumb") or photo["image"]),
         "width": photo.get("image_width"),
@@ -269,10 +296,12 @@ class _Renderer:
             site_title=self.title,
             page_title=page_title,
             updated=self.updated,
+            has_taxonomy=bool(self.model.groups),
             has_families=bool(self.model.families),
             has_map=bool(self.model.places),
             has_life_list=self.model.has_life_list,
             has_highlights=self.model.has_highlights,
+            viewer=template in {"index.html", "map.html", "highlights.html", "species.html"},
             marker=GENERATOR_MARKER,
             **context,
         )
@@ -298,11 +327,15 @@ class _Renderer:
                 return _gallery_item(photo, None, "")
             return None
 
+        roots = self.branches(None)
+        for branch in roots:
+            branch["cover"] = choose([s.cover for s in model.groups[branch["node"]] if s.cover])
         life_cover = choose([s.cover for s in model.life_list if s.cover])
         highlights_cover = choose([p for _, photos in model.buckets for p in photos] + model.unidentified)
         family_cover = choose([s.cover for group in model.families.values() for s in group if s.cover])
         return self._page(
             "index.html", "index.html", None,
+            roots=roots,
             featured=featured[:FEATURED_LIMIT],
             species_count=len(model.species_pages),
             photo_count=len(model.photos), hero=hero,
@@ -336,10 +369,37 @@ class _Renderer:
         return self._page("families.html", "families.html", "Families",
                           groups=groups, count=len(self.model.families))
 
-    def family(self, family: _Taxon, members: list[_Species]) -> SitePage:
-        return self._page(family.path, "family.html", family.label, family=family,
-                          lineage=members[0].lineage,
-                          cards=[_species_card(s, "../") for s in members])
+    def branches(self, parent: _Taxon | None) -> list[dict[str, Any]]:
+        cards = []
+        for node in self.model.children.get(parent, {}):
+            members = self.model.groups[node]
+            cards.append({
+                "node": node, "count": len(members),
+                "cover": next((s.cover for s in members if s.cover), None),
+                "genera": node.rank == "family" and node in self.model.children,
+            })
+        return cards
+
+    def taxon(self, node: _Taxon, members: list[_Species]) -> SitePage:
+        lineage = members[0].ancestors
+        branches = self.branches(node)
+        return self._page(
+            node.path, "taxon.html", node.label, node=node, count=len(members),
+            ancestors=lineage[:lineage.index(node)], branches=branches,
+            leaves=[_species_card(s, "../") for s in self.model.leaves.get(node, [])],
+            # Direct family links always open the complete species grid.
+            all_species=[_species_card(s, "../") for s in members]
+            if node.rank == "family" and branches else [],
+        )
+
+    def album(self, family: _Taxon, path: str) -> SitePage:
+        photos = [
+            {"id": p.get("id"), "image": "../" + p["image"], "name": s.name,
+             "href": f"../species/{s.slug}.html",
+             "date": _format_date(p.get("timestamp"))}
+            for s in self.model.families[family] for p in s.photos
+        ]
+        return SitePage(path, f"/* {GENERATOR_MARKER} */\nconst familyPhotos = {json.dumps(photos)};\n")
 
     def map_page(self) -> SitePage:
         from .land import LAND
@@ -379,6 +439,7 @@ class _Renderer:
         return self._page(
             f"species/{species.slug}.html", "species.html", species.name,
             species=species,
+            album=self.model.albums.get(species.lineage.get("family")),
             first_seen=_format_date(species.first_seen),
             last_seen=_format_date(species.last_seen),
             photos=[_gallery_item(p, species, root) for p in species.photos],
@@ -394,7 +455,7 @@ def build_pages(
     points: dict[int, tuple[float, float]] | None = None,
     cover_id: int | None = None,
 ) -> list[SitePage]:
-    """Every page and the stylesheet, in a stable order."""
+    """Every page, stylesheet and script, in a stable order."""
     model = _SiteModel(life_list, highlights, points)
     renderer = _Renderer(model, title, generated_at, cover_id)
     pages = [renderer.index()]
@@ -404,11 +465,13 @@ def build_pages(
         pages.append(renderer.highlights())
     if model.families:
         pages.append(renderer.families())
-        pages.extend(renderer.family(f, members) for f, members in model.families.items())
+    pages.extend(renderer.taxon(n, members) for n, members in model.groups.items())
+    pages.extend(renderer.album(n, path) for n, path in model.albums.items())
     if model.places:
         pages.append(renderer.map_page())
     pages.extend(renderer.species(s) for s in model.species_pages)
     pages.append(SitePage(STYLESHEET_PATH, STYLESHEET))
+    pages.append(SitePage(VIEWER_PATH, f"/* {GENERATOR_MARKER} */\n" + VIEWER))
     return pages
 
 
@@ -428,11 +491,12 @@ def plan_page_paths(life_list: dict[str, Any], highlights: dict[str, Any], *,
         paths.append("highlights.html")
     if model.families:
         paths.append("families.html")
-        paths.extend(f.path for f in model.families)
+    paths.extend(n.path for n in model.groups)
+    paths.extend(model.albums.values())
     if model.places:
         paths.append("map.html")
     paths.extend(f"species/{s.slug}.html" for s in model.species_pages)
-    paths.append(STYLESHEET_PATH)
+    paths.extend([STYLESHEET_PATH, VIEWER_PATH])
     return paths
 
 

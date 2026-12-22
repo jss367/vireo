@@ -796,9 +796,9 @@ def test_republish_stages_files_until_commit(tmp_path, monkeypatch, phase, outco
     assert current.keys() == previous.keys()
     if outcome == "complete":
         for path, contents in previous.items():
-            # Pages and the stylesheet name the same files and species, so
+            # Pages and assets name the same files and species, so
             # only the photos and manifests change.
-            if path.suffix not in {".html", ".css"}:
+            if path.suffix not in {".html", ".css", ".js"}:
                 assert current[path] != contents
         for path in destination.rglob("*.jpg"):
             with Image.open(path) as image:
@@ -840,7 +840,7 @@ def test_republish_checks_access_before_commit(tmp_path, monkeypatch, protection
         if protection == "directories":
             assert job["status"] == "completed"
             for path, contents in previous.items():
-                if path.suffix not in {".html", ".css"}:
+                if path.suffix not in {".html", ".css", ".js"}:
                     assert (destination / path).read_bytes() != contents
         else:
             assert job["status"] == "failed"
@@ -1026,7 +1026,7 @@ def test_publish_site_writes_a_browsable_website(tmp_path, monkeypatch):
     assert set(result["pages"]) == {
         "index.html", "life-list.html", "highlights.html",
         "species/northern-cardinal.html", "species/house-sparrow.html",
-        "assets/site.css",
+        "assets/site.css", "assets/viewer.js",
     }
 
     index = (dest / "index.html").read_text(encoding="utf-8")
@@ -1186,7 +1186,7 @@ def test_website_lineage_cover_and_map_privacy(tmp_path, monkeypatch):
     preview = client.post("/api/jobs/publish-site/preflight", json={**options, "cover_choices": True}).get_json()
     assert preview["mapped_photos"] == preview["gps_count"] == 1
     assert len(preview["covers"]) == 3
-    assert preview["page_count"] == 8
+    assert preview["page_count"] == 11  # Includes the class, order and genus.
 
     def publish(**overrides):
         response = client.post("/api/jobs/publish-site", json={**options, **overrides})
@@ -1367,7 +1367,7 @@ def test_auto_prepare_honors_a_saved_edit_and_explicit_cover_across_sections(tmp
     best = life["species"][0]["best"]
     assert best["id"] == pid and best["image_width"] == 1800
     assert highlights["buckets"][0]["photos"][0]["image"] == best["image"]
-    assert best["image"] in (dest / "index.html").read_text()
+    assert best["image"] in (dest / "index.html").read_text(encoding="utf-8")
     assert db.get_photo_edit_recipe(pid)["crop"]["w"] == .5
     again = _automatic_publish(client, dest, include_highlights=True, limit_per_bucket=2, cover_id=pid)
     assert again["result"]["preparation"]["reused"] == 2
@@ -1489,7 +1489,7 @@ def test_republish_reuses_the_winner_and_crop_but_builds_a_fresh_site(tmp_path, 
     assert again["edits"] == prep["edits"] and again["changed"] == prep["changed"]
     assert again["review"] == prep["review"]
     assert (second_dest / photo["image"]).read_bytes() == expected
-    assert "A new title" in (second_dest / "index.html").read_text()
+    assert "A new title" in (second_dest / "index.html").read_text(encoding="utf-8")
     life = json.loads((second_dest / "data/life-list.json").read_text())
     assert life["species"][0]["locations"] == []
     assert not any("checksum" in f.read_text() for f in second_dest.rglob("*.json"))
