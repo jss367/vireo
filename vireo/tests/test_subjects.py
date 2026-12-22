@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from library_setup import unlink_library_folders
 from PIL import Image
 from reviewer_helpers import confirmed_reviewer_box, original_frame_detections
 from services import detection_store, photo_ingest, stage_counts, subject_masks, workspace_folders
@@ -181,14 +182,11 @@ def test_purging_old_detection_projects_remaining_primary(db, subject_photo):
     assert score == result['subjects'][0]['analysis']['quality_score']
 
 
-def test_subject_routes_do_not_expose_other_workspaces(app_and_db):
+def test_subject_routes_reject_unlinked_photos(app_and_db):
     app, db = app_and_db
     photo_id = db.photos.list_page()[0]['id']
     client = app.test_client()
-    other = db.create_workspace('Empty workspace')
-    db.commit()
-    response = client.post(f'/api/workspaces/{other}/activate')
-    assert response.status_code == 200
+    unlink_library_folders(db)
     assert client.get(f'/api/photos/{photo_id}/subjects').status_code == 404
     assert client.put(f'/api/photos/{photo_id}/primary-subject', json={'detection_id': None}).status_code == 404
     assert client.post(f'/api/photos/{photo_id}/subjects/analyze').status_code == 404
@@ -545,9 +543,7 @@ def test_reviewer_box_api_validates_scope_and_subject(app_and_db):
     assert result.status_code == 200
     assert result.get_json()['subjects'][0]['evidence_basis'] == 'reviewer_box'
     assert client.post(f'/api/photos/{pid}/subjects/analyze', json={'detection_id': True}).status_code == 400
-    other = db.create_workspace('Hidden photo')
-    db.commit()
-    client.post(f'/api/workspaces/{other}/activate')
+    unlink_library_folders(db)
     assert client.put(url, json={'box': dict(x=.1, y=.1, w=.1, h=.1)}).status_code == 404
 
 
@@ -867,7 +863,7 @@ def test_source_replacement_and_visibility_lookup_share_inspection_snapshot(db, 
     assert ids[0] in {row["id"] for row in after["inspection"]["additional"]}
 
 
-def test_inspection_neighbor_respects_photo_only_workspace_grants(db, subject_photo):
+def test_inspection_neighbor_respects_individual_photo_grants(db, subject_photo):
     previous, ids, _ = subject_photo
     folder = db.photos.get(previous)["folder_id"]
     db.conn.execute("UPDATE photos SET timestamp='2026-01-01 10:00:00.100' WHERE id=?", (previous,))
@@ -877,7 +873,8 @@ def test_inspection_neighbor_respects_photo_only_workspace_grants(db, subject_ph
     detection_store.write_detection_batch(db, current, "megadetector-v6", [
         {"box": {"x": .02, "y": .1, "w": .1, "h": .2}, "confidence": .95, "category": "animal"},
     ])
-    workspace = db.create_workspace("Selected frames")
+    unlink_library_folders(db)
+    workspace = db.catalog_key
     db.conn.execute("INSERT INTO workspace_photos(workspace_id, photo_id) VALUES (?, ?)", (workspace, current))
     db.commit()
     db.verify_catalog_key(workspace)

@@ -331,7 +331,7 @@ def create_predictions_blueprint(
             for pid in explicit_photo_ids:
                 if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
                     return json_error(
-                        f"Photo {pid} does not belong to the active workspace",
+                        f"Photo {pid} does not belong to the library",
                         403,
                     )
         err = reject_visual_collection(db, collection_id, json_error=json_error)

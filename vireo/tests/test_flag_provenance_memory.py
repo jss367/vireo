@@ -95,7 +95,7 @@ def test_scalar_json_rejected_on_both_flag_aliases():
 def durable_fixture():
     conn, ws, history_repo = history()
     conn.execute("PRAGMA foreign_keys=ON")
-    conn.executescript("""CREATE TABLE workspaces(id INTEGER PRIMARY KEY);
+    conn.executescript("""CREATE TABLE catalog_settings(id INTEGER PRIMARY KEY);
         CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT);
         CREATE TABLE photo_workspace_visibility(photo_id INTEGER, workspace_id INTEGER);
         CREATE TABLE invented_queue(photo_id INTEGER, flag TEXT);

@@ -104,11 +104,11 @@ def _pipeline(path, ids):
     }))
 
 
-def test_photo_delete_updates_every_workspace_and_invalidates_culling(db, tmp_path):
+def test_photo_delete_updates_library_and_invalidates_culling(db, tmp_path):
     folder = workspace_folders.add_folder(db, str(tmp_path / "photos"))
     photo = photo_ingest.add_photo(db, folder, "bird.jpg", ".jpg", 12, 1)
     keep = photo_ingest.add_photo(db, folder, "keep.jpg", ".jpg", 13, 1)
-    other = db.create_workspace("Other")
+    other = db.catalog_key
     db.commit()
     workspace_folders.add_workspace_folder(db, other, folder)
     for ws in (db.catalog_key, other):
@@ -164,38 +164,11 @@ def test_result_pruning_waits_for_workspace_writer_and_keeps_its_new_results(tmp
     assert [photo["id"] for photo in json.loads(path.read_text())["photos"]] == [2, 3]
 
 
-@pytest.mark.parametrize("job_type", ["cull", "regroup", "pipeline"])
-def test_workspace_delete_rejects_inactive_workspace_with_result_publisher(app_and_db, tmp_path, job_type):
-    from testing.waits import synchronization_timeout
-
-    app, db = app_and_db
-    workspace = db.create_workspace("Publishing results")
-    db.commit()
-    assert workspace != db.catalog_key
-    started, resume = threading.Event(), threading.Event()
-    path = tmp_path / f"culling_results_ws{workspace}.json"
-    def publish(_job):
-        started.set()
-        assert resume.wait(synchronization_timeout(5))
-        path.write_text("{}")
-    job_id = app._job_runner.start(job_type, publish, workspace_id=workspace)
-    client = app.test_client()
-    try:
-        assert started.wait(synchronization_timeout(5))
-        response = client.delete(f'/api/workspaces/{workspace}')
-        assert response.status_code == 409
-        assert db.catalog_settings.get(workspace)
-    finally:
-        resume.set()
-    wait_for_job_via_client(client, job_id, wait_for_history=True)
-    assert path.exists()
-    assert client.delete(f'/api/workspaces/{workspace}').status_code == 200
-    assert not path.exists()
-
-
-def test_legacy_orphan_result_id_is_reserved(db, tmp_path):
+def test_legacy_orphan_result_id_is_reserved(tmp_path):
+    from db import Database
     (tmp_path / "pipeline_results_ws500.json").write_text("{}")
-    assert db.create_workspace("New workspace") > 500
+    with Database(str(tmp_path / "fresh.db")) as catalog:
+        assert catalog.catalog_key > 500
 
 
 def test_delete_cleans_catalog_masks_with_separate_thumbnail_root(app_and_db, tmp_path):
@@ -728,37 +701,6 @@ def test_grouping_retention_preserves_caller_transaction_and_contiguous_undo(db)
     db.rollback()
     assert db.edit_history.grouping_payload(oversized)
     assert db.edit_history.grouping_payload(smaller)
-
-
-def test_maintenance_keeps_workspace_created_during_the_pass(app_and_db, tmp_path, monkeypatch):
-    from db import Database
-    from services.startup_tasks import StartupTasks
-
-    app, db = app_and_db
-    prune = Database.prune_edit_history
-    created = []
-
-    def create_workspace():
-        workspace = db.create_workspace("Created during maintenance")
-        db.commit()
-        path = tmp_path / f"pipeline_results_ws{workspace}.json"
-        path.write_text("{}")
-        created.append(path)
-
-    def create_during_prune(connection):
-        result = prune(connection)
-        if not created:
-            # Once the prune's unit has released the writer lock.
-            connection.after_commit(create_workspace, once=True)
-        return result
-
-    monkeypatch.setattr(Database, "prune_edit_history", create_during_prune)
-    monkeypatch.setattr(app._job_runner, "is_cancelled", lambda _id: False)
-    orphan = tmp_path / "culling_results_ws999.json"
-    orphan.write_text("{}")
-    StartupTasks(app, db._db_path, db)._maintain_retained_caches({"id": "test"})
-    assert created[0].exists()
-    assert not orphan.exists()
 
 
 def test_scheduled_maintenance_launches_and_joins_real_singleton_job(app_and_db, monkeypatch):

@@ -46,7 +46,7 @@ def photo_not_found_error(*, legacy_error: str = "photo_not_found") -> ErrorResp
         legacy_error,
         404,
         message=(
-            "This photo is no longer available in the active workspace. "
+            "This photo is no longer available in the library. "
             "Refresh the page and try again."
         ),
     )

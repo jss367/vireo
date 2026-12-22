@@ -583,19 +583,12 @@ def test_dashboard_options_flags_visual_collections(app_and_db):
     assert client.get(f"/api/coverage?collection_id={plain}").status_code == 200
 
 
-def test_dashboard_scope_rejects_foreign_collection(app_and_db):
-    """Scope ids cannot cross workspace boundaries."""
-    app, db = app_and_db
-    other_workspace = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other_workspace)
-    foreign_collection = db.collections.add("Foreign", "[]")
-    db.commit()
-    db.verify_catalog_key(db.catalog_settings.list_all()[0]["id"])
-
+def test_dashboard_scope_rejects_unknown_collection(app_and_db):
+    app, _ = app_and_db
+    unknown_collection = 9999999
     client = app.test_client()
     for path in ("/api/stats", "/api/coverage", "/api/photos", "/api/photos/ids"):
-        response = client.get(f"{path}?collection_id={foreign_collection}")
+        response = client.get(f"{path}?collection_id={unknown_collection}")
         assert response.status_code == 400
 
 
@@ -1405,8 +1398,8 @@ def test_api_photos_companion_count_sees_photos_browse_never_loaded(app_and_db):
     ).status_code == 400
 
 
-def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
-    """Photos in folders another workspace owns do not count here.
+def test_api_photos_companion_count_scoped_to_library(app_and_db):
+    """Photos in unlinked folders do not count here.
 
     This endpoint sits next to ``/api/photos/by-ids``, which explicitly
     scopes its ids to the caller's workspace. Counting companions across
@@ -1414,11 +1407,8 @@ def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
     through an endpoint that never scoped the request. Codex P2 on PR #1672.
     """
     app, db = app_and_db
-    default_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
-    other_fid = workspace_folders.add_folder(db, '/other/photos', name='other')
+    other_fid = workspace_folders.add_folder(db, '/other/photos', name='other', link_to_workspace=False)
     other_pid = photo_ingest.add_photo(
         db, folder_id=other_fid, filename='foreign.jpg', extension='.jpg',
         file_size=10, file_mtime=1.0,
@@ -1428,7 +1418,6 @@ def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
             "UPDATE photos SET companion_path = ? WHERE id = ?",
             ("foreign.nef", other_pid),
         )
-    db.verify_catalog_key(default_ws)
 
     photos = db.photos.list_page(sort="name")
     by_name = {p["filename"]: p["id"] for p in photos}
@@ -1439,8 +1428,6 @@ def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
         )
     client = app.test_client()
 
-    # The other workspace's photo is not counted even though it carries a
-    # companion — the active workspace cannot see that folder.
     resp = client.post(
         "/api/photos/companion-count",
         json={"photo_ids": [by_name["bird1.jpg"], other_pid]},
@@ -1448,7 +1435,6 @@ def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
     assert resp.status_code == 200
     assert resp.get_json() == {"count": 1}
 
-    # Requesting only the foreign id from this workspace returns 0.
     resp = client.post(
         "/api/photos/companion-count",
         json={"photo_ids": [other_pid]},
@@ -9707,11 +9693,8 @@ def test_post_photo_location_returns_404_on_missing_photo(app_and_db, monkeypatc
 
 
 def _add_out_of_workspace_photo(db):
-    active_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
-    fid = workspace_folders.add_folder(db, "/photos/other", name="other")
+    fid = workspace_folders.add_folder(db, "/photos/other", name="other", link_to_workspace=False)
     pid = photo_ingest.add_photo(
         db, folder_id=fid,
         filename="outside.jpg",
@@ -9719,11 +9702,10 @@ def _add_out_of_workspace_photo(db):
         file_size=100,
         file_mtime=1.0,
     )
-    db.verify_catalog_key(active_ws)
     return pid
 
 
-def test_post_photo_location_rejects_out_of_workspace_photo(app_and_db):
+def test_post_photo_location_rejects_unlinked_photo(app_and_db):
     """Location edits must not queue sync changes for hidden workspace photos."""
     app, db = app_and_db
     pid = _add_out_of_workspace_photo(db)
@@ -9737,7 +9719,7 @@ def test_post_photo_location_rejects_out_of_workspace_photo(app_and_db):
         },
     )
     assert resp.status_code == 403
-    assert "active workspace" in resp.get_json()["error"]
+    assert "the library" in resp.get_json()["error"]
 
     assert db.conn.execute(
         "SELECT 1 FROM photo_keywords WHERE photo_id = ?", (pid,),
@@ -9759,7 +9741,7 @@ def test_post_photo_location_text_returns_404_on_missing_photo(app_and_db):
     assert resp.get_json()["error"] == "photo_not_found"
 
 
-def test_post_photo_location_text_rejects_out_of_workspace_photo(app_and_db):
+def test_post_photo_location_text_rejects_unlinked_photo(app_and_db):
     app, db = app_and_db
     pid = _add_out_of_workspace_photo(db)
 
@@ -9769,7 +9751,7 @@ def test_post_photo_location_text_rejects_out_of_workspace_photo(app_and_db):
         json={"name": "the meadow"},
     )
     assert resp.status_code == 403
-    assert "active workspace" in resp.get_json()["error"]
+    assert "the library" in resp.get_json()["error"]
 
     assert db.conn.execute(
         "SELECT 1 FROM photo_keywords WHERE photo_id = ?", (pid,),
@@ -9872,13 +9854,10 @@ def test_delete_photo_location_returns_404_on_missing_photo(app_and_db):
     assert resp.get_json()["error"] == "photo_not_found"
 
 
-def test_delete_photo_location_rejects_out_of_workspace_photo(app_and_db):
+def test_delete_photo_location_rejects_unlinked_photo(app_and_db):
     app, db = app_and_db
-    active_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
-    fid = workspace_folders.add_folder(db, "/photos/other", name="other")
+    fid = workspace_folders.add_folder(db, "/photos/other", name="other", link_to_workspace=False)
     pid = photo_ingest.add_photo(
         db, folder_id=fid,
         filename="outside.jpg",
@@ -9889,12 +9868,11 @@ def test_delete_photo_location_rejects_out_of_workspace_photo(app_and_db):
     leaf_id = db.upsert_place_chain(_central_park_details())
     db.set_photo_location(pid, leaf_id)
     db.commit()
-    db.verify_catalog_key(active_ws)
 
     client = app.test_client()
     resp = client.delete(f"/api/photos/{pid}/location")
     assert resp.status_code == 403
-    assert "active workspace" in resp.get_json()["error"]
+    assert "the library" in resp.get_json()["error"]
 
     assert db.conn.execute(
         "SELECT 1 FROM photo_keywords WHERE photo_id = ?", (pid,),
@@ -11794,15 +11772,11 @@ def test_api_serve_mask_rejects_path_outside_masks_dir(app_and_db, tmp_path):
 
 
 def _add_other_workspace_photo(db):
-    """Create a photo whose folder is linked only to another workspace."""
-    default_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
+    """Create a retained photo in an unlinked folder."""
     db.commit()
-    db.verify_catalog_key(other_ws)
-    fid = workspace_folders.add_folder(db, '/secret/other', name='secret-other')
+    fid = workspace_folders.add_folder(db, '/secret/other', name='secret-other', link_to_workspace=False)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='hidden.jpg', extension='.jpg',
                        file_size=10, file_mtime=1.0)
-    db.verify_catalog_key(default_ws)
     return pid
 
 

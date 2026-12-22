@@ -35,19 +35,19 @@ def _photo(db, tmp_path, name):
 
 
 @pytest.mark.parametrize("exit_path", ["success", "cancelled", "exception", "disabled"])
-def test_service_binds_workspace_and_closes_database(db, tmp_path, monkeypatch, exit_path):
+def test_service_binds_catalog_key_and_closes_database(db, tmp_path, monkeypatch, exit_path):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
-    workspace = db.create_workspace("Preview workspace", config_overrides={
+    workspace = db.catalog_key
+    db.catalog_settings.update(workspace, config_overrides={
         "preview_max_size": 0 if exit_path == "disabled" else 1024,
         "preview_quality": 73,
     })
     db.commit()
-    db.verify_catalog_key(workspace)
     selected = _photo(db, tmp_path, "selected")
-    other_workspace = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_workspace)
     other = _photo(db, tmp_path, "other")
+    db.commit()
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, db.photos.get(other)["folder_id"])
     opened = []
     runner = Runner(cancelled=exit_path == "cancelled")
 

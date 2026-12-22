@@ -238,25 +238,20 @@ def test_invalid_anchors_and_wrong_photo_refused(scene):
     assert not tags(db)
 
 
-def test_cross_workspace_stale_edit_and_history_conflict(scene):
+def test_superseded_edit_and_history_conflict(scene):
     client, db = scene
     first = db.catalog_key
-    other = db.create_workspace("Other")
-    db.photo_visibility.grant(other, [3])
-    db.commit()
-    def switch(ws, second):
-        db.catalog_settings.update(ws, last_opened_at=f"2099-01-01T00:00:{second:02}")
-        db.commit()
-        db.verify_catalog_key(ws)
-    switch(first, 1)
     decide(scene, 0)
-    assert pending(db) == {("keyword_add", SPECIES, first), ("keyword_add", SPECIES, other)}
+    assert pending(db) == {("keyword_add", SPECIES, first)}
     stale = form(scene, 0, "unknown")
-    switch(other, 2)
+    stale["observed_workspace_id"] = first + 1
     assert read(client)[0]["status"] == "confirmed"
     assert client.put(URL, json=stale).status_code == 409
+    stale = form(scene, 0, "unknown")
     decide(scene, 0, species=OTHER)
-    switch(first, 3)
+    newer = db.edit_history.latest_undoable()["id"]
+    db.conn.execute("UPDATE edit_history SET workspace_id=NULL WHERE id=?", (newer,))
+    db.commit()
     assert client.put(URL, json=stale).status_code == 409
     assert client.post("/api/undo").status_code == 409
     assert client.post("/api/undo").status_code == 400

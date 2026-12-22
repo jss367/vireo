@@ -1,12 +1,4 @@
-"""Routes that act on global photos/folders refuse ids the active workspace
-cannot see, and scans refuse trees that a folder-level local copy has
-rebased.
-
-Photos and folders are global, but every write below either queues work
-under the active workspace or rewrites state every workspace shares, so an
-id from another workspace (or an unvalidated path) must be refused rather
-than silently acted on.
-"""
+"""Routes reject unlinked photos and folders, and guard staged file trees."""
 
 import os
 import time
@@ -17,27 +9,20 @@ from services import photo_ingest, workspace_folders
 
 @pytest.fixture
 def scoped(app_and_db, tmp_path):
-    """The fixture app plus a photo and folder visible only to "Other"."""
+    """The fixture app plus a photo and folder outside the library."""
     app, db = app_and_db
-    default_ws = db.catalog_key
     visible_pid = db.conn.execute(
         "SELECT id FROM photos ORDER BY id LIMIT 1"
     ).fetchone()[0]
 
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
     other_dir = tmp_path / "other"
     other_dir.mkdir()
-    other_fid = workspace_folders.add_folder(db, str(other_dir), name="other")
+    other_fid = workspace_folders.add_folder(db, str(other_dir), name="other", link_to_workspace=False)
     foreign_pid = photo_ingest.add_photo(
         db, folder_id=other_fid, filename="foreign.jpg", extension=".jpg",
         file_size=10, file_mtime=1.0,
     )
-    # Hand the "last opened" workspace back to Default so the per-request
-    # Database restores it.
-    time.sleep(0.01)
-    db.verify_catalog_key(default_ws)
     assert db.photo_visibility.visible_photo_ids([foreign_pid]) == []
 
     return {
@@ -254,20 +239,12 @@ def test_collection_add_photos_refuses_foreign_and_unknown_ids(scoped):
     assert "999999" not in rules
 
 
-def test_collection_photos_404_for_unknown_or_foreign_collection(scoped):
+def test_collection_photos_404_for_unknown_collection(scoped):
     db, client = scoped["db"], scoped["client"]
-    default_ws = db.catalog_key
-    other_ws = db.conn.execute(
-        "SELECT id FROM catalog_settings WHERE name = 'Other'"
-    ).fetchone()[0]
-    db.verify_catalog_key(other_ws)
-    foreign_cid = _static_collection(db)
-    time.sleep(0.01)
-    db.verify_catalog_key(default_ws)
     own_cid = _static_collection(db)
 
     assert client.get(f"/api/collections/{own_cid}/photos").status_code == 200
-    for cid in (foreign_cid, 999999):
+    for cid in (0, 999999):
         assert client.get(f"/api/collections/{cid}/photos").status_code == 404
         v1 = client.get(
             f"/api/v1/collections/{cid}/photos",
@@ -663,20 +640,10 @@ def _stub_final_check_conflict(monkeypatch, workflow, marker):
     return calls
 
 
-def test_import_in_place_conflict_rolls_back_new_workspace(
+def test_import_in_place_rechecks_conflict_before_start(
     staged, monkeypatch, tmp_path,
 ):
-    """``import-in-place`` with ``new_workspace_name`` creates the workspace
-    and switches active to it BEFORE the final atomic conflict check inside
-    ``stage_boundary_lock``. If that check rejects the request (a race with
-    a folder-stage published after the pre-flight released the lock), the
-    workspace and the active-workspace change must be undone — otherwise the
-    409 leaves an orphan workspace and silently changes the user's active
-    workspace even though no import was queued.
-    """
     db = staged["db"]
-    active_before = db.catalog_key
-    workspaces_before = {int(ws["id"]) for ws in db.catalog_settings.list_all()}
     # A source outside the staged tree so the pre-flight passes; the
     # simulated race makes the atomic final check reject it anyway.
     fresh_source = tmp_path / "unrelated"
@@ -691,7 +658,6 @@ def test_import_in_place_conflict_rolls_back_new_workspace(
         "/api/jobs/import-in-place",
         json={
             "sources": [str(fresh_source)],
-            "new_workspace_name": "Orphan In-Place",
             "after_import": None,
         },
     )
@@ -702,28 +668,12 @@ def test_import_in_place_conflict_rolls_back_new_workspace(
     )
     assert resp.status_code == 409
     assert "simulated race" in resp.get_json()["error"]
-    workspaces_after = {int(ws["id"]) for ws in db.catalog_settings.list_all()}
-    assert workspaces_after == workspaces_before
-    assert not any(
-        ws["name"] == "Orphan In-Place" for ws in db.catalog_settings.list_all()
-    )
-    # A per-request Database is instantiated by the app, so re-check active
-    # workspace through the API rather than the fixture db.
-    active = staged["client"].get("/api/catalog").get_json()
-    assert int(active["id"]) == int(active_before)
 
 
-def test_import_photos_conflict_rolls_back_new_workspace(
+def test_import_photos_rechecks_conflict_before_start(
     staged, monkeypatch, tmp_path,
 ):
-    """Same guarantee for ``import-photos``. A ``new_workspace_name`` request
-    whose destination is claimed by a folder-stage after the pre-flight
-    releases the boundary lock must not leave an orphan workspace or a
-    silent active-workspace change behind.
-    """
     db = staged["db"]
-    active_before = db.catalog_key
-    workspaces_before = {int(ws["id"]) for ws in db.catalog_settings.list_all()}
     card = tmp_path / "card"
     card.mkdir()
     (card / "DSC_0001.jpg").write_bytes(b"jpg")
@@ -739,19 +689,11 @@ def test_import_photos_conflict_rolls_back_new_workspace(
             "sources": [str(card)],
             "destination": str(dest),
             "after_import": None,
-            "new_workspace_name": "Orphan Photos",
         },
     )
 
     assert resp.status_code == 409
     assert "simulated race" in resp.get_json()["error"]
-    workspaces_after = {int(ws["id"]) for ws in db.catalog_settings.list_all()}
-    assert workspaces_after == workspaces_before
-    assert not any(
-        ws["name"] == "Orphan Photos" for ws in db.catalog_settings.list_all()
-    )
-    active = staged["client"].get("/api/catalog").get_json()
-    assert int(active["id"]) == int(active_before)
 
 
 def test_audit_import_untracked_refuses_paths_in_staged_source(staged):

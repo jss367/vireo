@@ -2,8 +2,8 @@ def test_json_error_default_status(app_and_db):
     """json_error returns 400 by default."""
     app, _ = app_and_db
     client = app.test_client()
-    # Hit an endpoint that returns json_error — workspace name required
-    resp = client.post('/api/workspaces',
+    # Hit an endpoint that returns json_error — folder id required
+    resp = client.post('/api/catalog/folders',
                        json={},
                        content_type='application/json')
     assert resp.status_code == 400

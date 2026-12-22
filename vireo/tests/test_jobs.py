@@ -234,7 +234,7 @@ def test_move_declares_the_tree_it_writes(tmp_path, folder_template, expected_le
     request = FolderMoveRequest(
         folder_id=1, source_path=str(source), destination=str(destination),
         display_dest=str(destination), resolved_destination=str(destination / "day"),
-        merge=False, developed_dir="", keep_visible=False, folder_template=folder_template,
+        merge=False, developed_dir="", folder_template=folder_template,
     )
     moves = FolderMoves(get_runner=lambda: None, get_db=lambda: None, db_path="",
                         config={}, invalidate_missing_originals=lambda *a, **k: None)

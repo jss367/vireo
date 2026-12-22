@@ -5,6 +5,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from library_setup import unlink_library_folders
 from offline_cache import cache_photo_original, release_photo_original, resolve_original_path
 from services import keyword_tagging, photo_ingest, workspace_folders
 from testing.waits import synchronization_timeout
@@ -255,13 +256,11 @@ def test_release_rejects_invalid_scope(client_with_photo, body):
     assert response.status_code == 400
 
 
-def test_release_selection_rejects_other_workspace_photos(client_with_photo):
+def test_release_selection_rejects_unlinked_photos(client_with_photo):
     app, db, pid = client_with_photo
     base, source, row = cache_fixture(client_with_photo)
-    other = db.create_workspace("Unrelated")
-    db.commit()
+    unlink_library_folders(db)
     client = app.test_client()
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
     response = client.post("/api/jobs/release-local-originals", json={"photo_ids": [pid]})
     assert response.status_code == 403
     response = client.post("/api/jobs/release-local-originals", json={"folder_id": db.photos.get(pid)["folder_id"]})

@@ -66,7 +66,7 @@ EXPECTED_HOOKS = {
     "/keywords": set(),
     "/move": set(),
     "/import": set(),
-    "/workspace": {"loadWsFolders"},
+    "/library-tools": {"loadWsFolders"},
     "/dashboard": set(),
     "/storage": {"loadStoragePanel"},
     "/logs": set(),

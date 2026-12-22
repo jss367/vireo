@@ -47,7 +47,7 @@ class Catalog:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript("""
-            CREATE TABLE workspaces(id INTEGER PRIMARY KEY);
+            CREATE TABLE catalog_settings(id INTEGER PRIMARY KEY);
             CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT, folder_id INTEGER);
             CREATE TABLE workspace_folders(folder_id INTEGER, workspace_id INTEGER, is_root INTEGER);
             CREATE TABLE edit_history(id INTEGER PRIMARY KEY, workspace_id INTEGER,
@@ -65,18 +65,18 @@ class Catalog:
         create_photo_visibility_schema(self.conn)
         self.conn.execute("INSERT INTO workspace_photos VALUES(2,7)")
         create_current_flag_attribution(self.conn)
-        self.active_workspace_id = 1
+        self.catalog_key = 1
         self.fail_history = False
         self._unit = UnitOfWork()
         self.history = EditHistoryRepository(
-            self.conn, lambda: self.active_workspace_id, non_undoable=[],
+            self.conn, lambda: self.catalog_key, non_undoable=[],
             restore_species_representative=lambda *args: None,
         )
         self.conn.commit()
 
     @property
     def photo_review(self):
-        return PhotoReviewRepository(self.conn, self.active_workspace_id)
+        return PhotoReviewRepository(self.conn, self.catalog_key)
 
     @property
     def in_transaction(self):
@@ -94,7 +94,7 @@ class Catalog:
         def get_by_ids(ids):
             return {row["id"]: dict(row) for row in self.conn.execute(
                 "SELECT p.id,p.flag FROM photos p JOIN photo_workspace_visibility v "
-                "ON v.photo_id=p.id WHERE v.workspace_id=?", (self.active_workspace_id,),
+                "ON v.photo_id=p.id WHERE v.workspace_id=?", (self.catalog_key,),
             ) if row["id"] in ids}
         return SimpleNamespace(get_by_ids=get_by_ids)
 
@@ -238,7 +238,7 @@ class CullingFlagConfirmationTests(unittest.TestCase):
     def test_visibility_scope_and_global_manual_decisions(self):
         self.service.set_flag(7, "flagged")
         self.service.set_flag(8, "flagged")
-        self.db.active_workspace_id = 2
+        self.db.catalog_key = 2
         states = self.db.photo_review.culling_flag_states([7, 8])
         self.assertEqual(set(states), {7})
         self.assertEqual(self.cull()[1]["label"], "KEEP")
@@ -508,8 +508,8 @@ class CullingCatalogIntegrationTests(unittest.TestCase):
         self.db.conn.execute("DROP TRIGGER invalidate_current_flag_attribution")
         self.db.conn.execute("ALTER TABLE current_flag_attribution RENAME TO new_attribution")
         self.db.conn.execute(CURRENT_FLAG_ATTRIBUTION_OBJECTS[0].replace(
-            "workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL",
-            "workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE",
+            "workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE SET NULL",
+            "workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE",
         ))
         self.db.conn.execute("INSERT INTO current_flag_attribution SELECT * FROM new_attribution")
         self.db.conn.execute("DROP TABLE new_attribution")

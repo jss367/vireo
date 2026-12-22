@@ -5,7 +5,7 @@ from services import workspace_folders
 
 
 def test_get_catalog(app_and_db):
-    """GET /api/catalog returns active workspace with folders list."""
+    """GET /api/catalog returns the library and its folders."""
     app, db = app_and_db
     client = app.test_client()
     resp = client.get("/api/catalog")
@@ -18,14 +18,14 @@ def test_get_catalog(app_and_db):
 
 
 def test_catalog_identity_skips_folder_counts(app_and_db, monkeypatch):
-    """Navigation can identify the selected workspace without counting photos."""
+    """Navigation can identify the catalog without counting photos."""
 
     app, db = app_and_db
     client = app.test_client()
     ws_id = db.catalog_key
 
     def fail_folder_lookup(*args, **kwargs):
-        raise AssertionError("Workspace identity must not load folder photo counts")
+        raise AssertionError("Catalog identity must not load folder photo counts")
 
     monkeypatch.setattr(workspace_folders, "get_workspace_folder_roots", fail_folder_lookup)
     resp = client.get("/api/catalog?include_folders=0")
@@ -37,7 +37,7 @@ def test_catalog_identity_skips_folder_counts(app_and_db, monkeypatch):
 
 
 def test_catalog_folder_management(app_and_db):
-    """Add folder to workspace, verify listed, remove it, verify gone."""
+    """Link a folder to the library, then remove it."""
     app, db = app_and_db
     client = app.test_client()
 
@@ -70,11 +70,38 @@ def test_add_folder_missing_id(app_and_db):
     app, db = app_and_db
     client = app.test_client()
 
-    ws_id = db.catalog_key
-
     resp = client.post("/api/catalog/folders", json={})
     assert resp.status_code == 400
     assert "error" in resp.get_json()
+
+
+def test_add_unknown_folder_returns_not_found(app_and_db):
+    app, _ = app_and_db
+    response = app.test_client().post("/api/catalog/folders", json={"folder_id": 999999})
+    assert response.status_code == 404
+    assert "Folder" in response.get_json()["error"]
+
+
+@pytest.mark.parametrize("invalid", [[], ["x"], "x", 5, True])
+def test_catalog_config_rejects_non_object_updates(app_and_db, invalid):
+    app, _ = app_and_db
+    client = app.test_client()
+    original = {"classification_threshold": 0.75}
+    assert client.post("/api/catalog/config", json=original).status_code == 200
+    assert client.post("/api/catalog/config", json=invalid).status_code == 400
+    assert client.get("/api/catalog/config").get_json() == original
+
+
+def test_catalog_update_validates_replacement_overrides(app_and_db):
+    app, _ = app_and_db
+    client = app.test_client()
+    for bad in ([], "x", 5, True):
+        response = client.put("/api/catalog", json={"config_overrides": bad})
+        assert response.status_code == 400
+    for overrides in ({"classification_threshold": 0.5}, None):
+        response = client.put("/api/catalog", json={"config_overrides": overrides})
+        assert response.status_code == 200
+        assert client.get("/api/catalog/config").get_json() == (overrides or {})
 
 
 def test_catalog_config_get_and_set(app_and_db):
@@ -87,7 +114,7 @@ def test_catalog_config_get_and_set(app_and_db):
     assert resp.status_code == 200
     initial = resp.get_json()
     assert isinstance(initial, dict)
-    # Default workspace has no overrides set
+    # A new catalog has no overrides set
     assert len(initial) == 0
 
     # Set some overrides
@@ -229,6 +256,7 @@ def test_folder_relocate_rejected_when_folder_is_locally_staged(app_and_db, tmp_
     resp = client.post(f"/api/folders/{fid}/relocate", json={"path": new_path})
     assert resp.status_code == 409
     assert "staged locally" in resp.get_json()["error"]
+    assert "workspace" not in resp.get_json()["error"].lower()
 
 
 def test_folder_delete_rejected_when_folder_is_locally_staged(app_and_db):
@@ -244,6 +272,7 @@ def test_folder_delete_rejected_when_folder_is_locally_staged(app_and_db):
     resp = client.delete(f"/api/folders/{fid}")
     assert resp.status_code == 409
     assert "staged locally" in resp.get_json()["error"]
+    assert "workspace" not in resp.get_json()["error"].lower()
 
 
 def test_move_folder_job_rejected_when_folder_is_locally_staged(
@@ -274,6 +303,7 @@ def test_move_folder_job_rejected_when_folder_is_locally_staged(
     })
     assert resp.status_code == 409, resp.get_json()
     assert "staged locally" in resp.get_json()["error"]
+    assert "workspace" not in resp.get_json()["error"].lower()
 
 
 @pytest.mark.parametrize(("method", "path"), [

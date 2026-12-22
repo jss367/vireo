@@ -14,6 +14,7 @@ import textwrap
 
 import pytest
 from db import Database
+from library_setup import unlink_library_folders
 from repositories.photo_review import PhotoReviewRepository
 from services import photo_ingest, workspace_folders
 
@@ -48,21 +49,17 @@ def test_update_rating_writes_the_value(db):
     assert _rating(db, pid) == 4
 
 
-def test_update_rating_rejects_photo_outside_workspace(db):
+def test_update_rating_rejects_photo_outside_library(db):
     pid = _photo(db)
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
+    unlink_library_folders(db)
     with pytest.raises(ValueError, match="does not belong"):
         db.photo_review.set_rating(pid, 2)
         db.commit()
 
 
-def test_update_rating_skips_workspace_check_when_disabled(db):
+def test_update_rating_skips_visibility_check_when_disabled(db):
     pid = _photo(db)
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
+    unlink_library_folders(db)
     db.photo_review.set_rating(pid, 2, verify_workspace=False)
     db.commit()
     assert _rating(db, pid) == 2
@@ -78,11 +75,9 @@ def test_update_flag_writes_the_value(db):
     assert _flag(db, pid) == "flagged"
 
 
-def test_update_flag_rejects_photo_outside_workspace(db):
+def test_update_flag_rejects_photo_outside_library(db):
     pid = _photo(db)
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
+    unlink_library_folders(db)
     with pytest.raises(ValueError, match="does not belong"):
         db.photo_review.set_flag(pid, "flagged")
         db.commit()
@@ -114,11 +109,9 @@ def test_batch_update_empty_input_is_a_no_op(db):
     db.commit()
 
 
-def test_batch_update_rating_rejects_photo_outside_workspace(db):
+def test_batch_update_rating_rejects_photo_outside_library(db):
     a = _photo(db, "a.jpg")
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
+    unlink_library_folders(db)
     with pytest.raises(ValueError, match="does not belong"):
         db.photo_review.set_ratings([a], 2)
         db.commit()
@@ -164,11 +157,10 @@ def test_photo_review_signatures_unchanged():
     ]
 
 
-def test_photo_review_repository_builds_without_an_active_workspace(db):
-    db.verify_catalog_key(None)
+def test_photo_review_repository_uses_catalog_key(db):
     repo = db.photo_review
     assert repo.conn is db.conn
-    assert repo.workspace_id is None
+    assert repo.workspace_id == db.catalog_key
 
 
 def test_photo_review_is_a_fresh_repository_on_the_connection_per_access(db):
@@ -178,23 +170,6 @@ def test_photo_review_is_a_fresh_repository_on_the_connection_per_access(db):
     assert first is not second
     assert first.conn is db.conn
     assert first.workspace_id == db.catalog_key
-
-
-def test_photo_review_follows_a_workspace_switch_between_accesses(db):
-    """Each access carries the workspace active at that moment."""
-    a = _photo(db, "a.jpg")
-    home = db.catalog_key
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
-    assert db.photo_review.workspace_id == other
-    with pytest.raises(ValueError, match="does not belong"):
-        db.photo_review.set_rating(a, 2)
-        db.commit()
-    db.verify_catalog_key(home)
-    db.photo_review.set_rating(a, 2)
-    db.commit()
-    assert db.photos.get(a)["rating"] == 2
 
 
 def test_photo_review_has_no_forwarding_wrappers_on_database():

@@ -323,13 +323,13 @@ def test_pruning_never_touches_an_operation_with_live_work(runner_db, monkeypatc
     assert {"old-import", "queued-process"} <= ids
 
 
-def test_pruning_does_not_follow_parent_links_outside_the_workspace(runner_db, monkeypatch):
+def test_pruning_does_not_follow_parent_links_into_archived_history(runner_db, monkeypatch):
     from job_runner import history
 
     runner, db, ws_id = runner_db
     monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_CATEGORY", 1)
     _insert(db, "old-import", ws_id=ws_id, started_at="2026-01-01")
-    _insert(db, "other", ws_id=db.create_workspace("Other"), started_at="2026-01-02",
+    _insert(db, "other", ws_id=None, started_at="2026-01-02",
             parent="old-import")
     db.commit()
     _run(runner, "import", {}, ws_id=ws_id)

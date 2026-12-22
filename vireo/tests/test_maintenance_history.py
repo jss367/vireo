@@ -52,10 +52,6 @@ def test_remove_orphans_history_survives_deletion_and_reopen(app_and_db, tmp_pat
     assert not (Path(app.config['THUMB_CACHE_DIR']) / f'{pid}.jpg').exists()
     with Database(db._db_path) as reopened:
         assert reopened.edit_history.list_recent()[0]['id'] == entry['id']
-    other = db.create_workspace('Other')
-    db.commit()
-    db.verify_catalog_key(other)
-    assert db.edit_history.list_recent() == []
 
 
 @pytest.mark.parametrize('direction', ['use_db', 'use_xmp'])

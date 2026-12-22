@@ -20,6 +20,7 @@ import db as db_module
 import pytest
 from db import Database
 from detection_id import detection_id
+from library_setup import unlink_library_folders
 from repositories.detections import DetectionsRepository
 from repositories.model_runs import ModelRunsRepository
 from services import detection_store, miss_flags, photo_ingest, review_decisions, workspace_folders
@@ -943,21 +944,13 @@ def test_list_misses_large_photo_scope_is_staged(db):
     assert {m["id"] for m in got} == set(pids[1:])
 
 
-def test_list_misses_is_scoped_to_the_active_workspace(db):
+def test_list_misses_is_scoped_to_the_library(db):
     fid = _folder(db)
     mine = _photo(db, "mine.jpg", fid)
     _miss(db, mine, miss_clipped=1)
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other_ws)
+    unlink_library_folders(db)
     assert miss_flags.list_misses(db) == []
     assert miss_flags.bulk_reject_miss_category(db, "clipped") == []
-
-
-def test_list_misses_requires_an_active_workspace_before_category(db):
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        miss_flags.list_misses(db, "blurry")
 
 
 def test_list_misses_empty_skips_config(db, monkeypatch):
@@ -1028,10 +1021,10 @@ def test_clear_miss_flag_zeroes_one_column_and_commits(db):
         miss_flags.clear_miss_flag(db, pid, "blurry")
 
 
-def test_clear_miss_flag_rejects_other_workspace_photos_first(db):
+def test_clear_miss_flag_rejects_unlinked_photos_first(db):
     pid = _photo(db)
     _miss(db, pid, miss_clipped=1)
-    db.verify_catalog_key(db.create_workspace("Other"))
+    unlink_library_folders(db)
     with pytest.raises(ValueError, match="does not belong to the library"):
         miss_flags.clear_miss_flag(db, pid, "blurry")
     assert db.conn.execute(
@@ -1075,12 +1068,9 @@ def test_bulk_reject_since_and_scope(db):
     ]
 
 
-def test_bulk_reject_validates_category_before_workspace(db):
-    db.verify_catalog_key(None)
+def test_bulk_reject_validates_category_before_lookup(db):
     with pytest.raises(KeyError):
         miss_flags.bulk_reject_miss_category(db, "blurry")
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        miss_flags.bulk_reject_miss_category(db, "oof")
 
 
 def test_bulk_reject_uses_shared_flag_writer_chunks(db):
@@ -1258,7 +1248,7 @@ def test_floors_read_config_through_the_facade(fn):
 @pytest.mark.parametrize("fn", [miss_flags.list_misses, miss_flags.bulk_reject_miss_category])
 def test_misses_scope_through_the_facade(fn):
     attrs = _db_attrs(fn)
-    assert "require_workspace_id" in attrs
+    assert "catalog_key" in attrs
     # The scope is staged from ``db.stats`` through the joined-unit helper.
     assert "staged_scope_clause" in inspect.getsource(fn)
 
@@ -1278,7 +1268,7 @@ def test_repository_imports_no_db_code():
     assert "db" not in imported
 
 
-def test_workspace_miss_rows_read_visible_photos_with_their_best_scores(db):
+def test_library_miss_rows_read_visible_photos_with_their_best_scores(db):
     pid = _photo(db)
     bare = _photo(db, "b.jpg")
     _raw_det(db, pid, conf=0.3)
@@ -1292,7 +1282,7 @@ def test_workspace_miss_rows_read_visible_photos_with_their_best_scores(db):
     assert rows[bare]["detection_conf"] is None
     high = {r["id"]: r for r in db.detections.workspace_miss_rows(db.catalog_key, 0.8)}
     assert high[pid]["detection_conf"] is None
-    other = db.create_workspace("Other")
+    other = db.catalog_key + 1
     db.commit()
     assert db.detections.workspace_miss_rows(other, 0.5) == []
 

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from import_job_patching import patch_import_job
+from library_setup import unlink_library_folders
 from page_scripts import page_with_scripts
 from PIL import Image
 from repositories.masks_features import MaskQuality
@@ -87,32 +88,6 @@ def test_job_scan_invalid_root(app_and_db):
 
     resp = client.post('/api/jobs/scan', json={'root': '/nonexistent/path'})
     assert resp.status_code == 400
-
-
-def test_job_scan_rejects_no_active_workspace(app_and_db, tmp_path, monkeypatch):
-    """POST /api/jobs/scan must refuse when no workspace is active.
-
-    Without this guard the request rides through the mutation-reservation
-    ``before_request`` hook (which deliberately allows no-workspace
-    requests so routes that answer that state can respond cleanly), the
-    scan worker calls ``set_active_workspace(None)``, and
-    ``Database.add_folder`` silently skips the workspace link — creating
-    catalog entries invisible to every workspace.
-    """
-    from db import Database
-    monkeypatch.setattr(Database, "set_active_workspace",
-                        lambda self, ws_id: None)
-
-    app, _ = app_and_db
-    client = app.test_client()
-
-    scan_dir = str(tmp_path / "scanme")
-    os.makedirs(scan_dir)
-    Image.new('RGB', (100, 100)).save(os.path.join(scan_dir, 'test.jpg'))
-
-    resp = client.post('/api/jobs/scan', json={'root': scan_dir})
-    assert resp.status_code == 400
-    assert "workspace" in resp.get_json()["error"].lower()
 
 
 def test_job_scan_rejects_macos_other_app_bundle(app_and_db, tmp_path):
@@ -601,101 +576,6 @@ def test_import_full_rejects_macos_other_app_bundle(app_and_db, tmp_path):
         assert "macos" in resp.get_json()["error"].lower()
 
 
-def test_job_import_full_rejects_no_active_workspace(
-    app_and_db, tmp_path, monkeypatch,
-):
-    """POST /api/jobs/import-full must refuse when no workspace is active.
-
-    Without this guard the request rides through the mutation-reservation
-    ``before_request`` hook (which lets no-workspace requests through so
-    routes that answer that state can respond cleanly), the worker's scan
-    calls ``set_active_workspace(None)`` and ``Database.add_folder``
-    silently skips the workspace link, and the later ``add_collection()``
-    raises — after the scanner has already committed catalog rows
-    invisible to every workspace.
-    """
-    from db import Database
-    monkeypatch.setattr(Database, "set_active_workspace",
-                        lambda self, ws_id: None)
-
-    app, _ = app_and_db
-    client = app.test_client()
-
-    src = tmp_path / "src"
-    src.mkdir()
-    Image.new('RGB', (100, 100)).save(os.path.join(str(src), 'test.jpg'))
-    dst = tmp_path / "dst"
-    dst.mkdir()
-
-    resp = client.post('/api/jobs/import-full', json={
-        'source': str(src),
-        'destination': str(dst),
-    })
-    assert resp.status_code == 400
-    assert "workspace" in resp.get_json()["error"].lower()
-
-
-def test_job_import_photos_rejects_no_active_workspace(
-    app_and_db, tmp_path, monkeypatch,
-):
-    """POST /api/jobs/import-photos must refuse when no workspace is
-    active and no ``new_workspace_name`` was provided.
-
-    Without this guard ``_prepare_import_workspace`` returns ``None`` for
-    ``active_ws`` and ``run_import_job`` binds that value; its batch
-    scans then insert folders/photos while ``Database.add_folder`` skips
-    the workspace link, leaving catalog rows invisible to every
-    workspace.
-    """
-    from db import Database
-    monkeypatch.setattr(Database, "set_active_workspace",
-                        lambda self, ws_id: None)
-
-    app, _ = app_and_db
-    client = app.test_client()
-
-    src = tmp_path / "src"
-    src.mkdir()
-    Image.new('RGB', (100, 100)).save(os.path.join(str(src), 'test.jpg'))
-    dst = tmp_path / "dst"
-    dst.mkdir()
-
-    resp = client.post('/api/jobs/import-photos', json={
-        'sources': [str(src)],
-        'destination': str(dst),
-    })
-    assert resp.status_code == 400
-    assert "workspace" in resp.get_json()["error"].lower()
-
-
-def test_job_import_in_place_rejects_no_active_workspace(
-    app_and_db, tmp_path, monkeypatch,
-):
-    """POST /api/jobs/import-in-place must refuse when no workspace is
-    active and no ``new_workspace_name`` was provided.
-
-    In-place imports skip the file copy but still commit catalog rows via
-    the same ``run_import_job`` batch-scan path; a ``None`` workspace
-    would leave those rows invisible to every workspace.
-    """
-    from db import Database
-    monkeypatch.setattr(Database, "set_active_workspace",
-                        lambda self, ws_id: None)
-
-    app, _ = app_and_db
-    client = app.test_client()
-
-    src = tmp_path / "src"
-    src.mkdir()
-    Image.new('RGB', (100, 100)).save(os.path.join(str(src), 'test.jpg'))
-
-    resp = client.post('/api/jobs/import-in-place', json={
-        'sources': [str(src)],
-    })
-    assert resp.status_code == 400
-    assert "workspace" in resp.get_json()["error"].lower()
-
-
 def test_scan_and_ingest_reject_non_string_path_with_400(app_and_db, tmp_path):
     """JSON primitives (``{"root": 123}``, ``{"source": true}``) reach the
     excluded-bundle helper before the directory check. The helper must not
@@ -1178,7 +1058,6 @@ def test_pipeline_job_with_collection_returns_job_id(app_and_db):
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.verify_catalog_key(db.catalog_key)
     col_id = db.collections.add("Test", json.dumps([]))
     db.commit()
 
@@ -1203,7 +1082,6 @@ def test_pipeline_job_config_includes_collection_name(app_and_db, monkeypatch):
 
     app, _ = app_and_db
     db = Database(app.config["DB_PATH"])
-    db.verify_catalog_key(db.catalog_key)
     col_id = db.collections.add("Costa Rica selects", json.dumps([]))
     db.commit()
 
@@ -1235,7 +1113,6 @@ def test_pipeline_auto_skips_classify_when_no_model(app_and_db):
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.verify_catalog_key(db.catalog_key)
     col_id = db.collections.add("Test", json.dumps([]))
     db.commit()
 
@@ -2406,7 +2283,6 @@ def test_pipeline_with_healthy_collection_skips_scan(app_and_db):
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.verify_catalog_key(db.catalog_key)
 
     photo_ids = [p["id"] for p in db.conn.execute(
         "SELECT id FROM photos"
@@ -2443,7 +2319,6 @@ def test_pipeline_with_broken_collection_repairs_metadata(app_and_db, tmp_path, 
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.verify_catalog_key(db.catalog_key)
 
     # Create a real image file on disk and register a new folder+photo
     # pointing at it. The fixture's /photos/... folders don't exist on
@@ -2520,7 +2395,6 @@ def test_pipeline_repair_does_not_ingest_untracked_files(app_and_db, tmp_path, m
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.verify_catalog_key(db.catalog_key)
 
     # Create a real folder with two files — one in the DB (broken), one
     # untracked. The repair run should touch the broken one and leave
@@ -2596,7 +2470,6 @@ def test_pipeline_with_broken_collection_handles_unreachable_folder(app_and_db):
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.verify_catalog_key(db.catalog_key)
 
     bird1 = db.conn.execute(
         "SELECT id FROM photos WHERE filename='bird1.jpg'"
@@ -2650,7 +2523,6 @@ def test_pipeline_repair_does_not_double_process_thumbnails(
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.verify_catalog_key(db.catalog_key)
 
     photos_root = tmp_path / "real_photos"
     photos_root.mkdir()
@@ -2733,7 +2605,6 @@ def test_pipeline_repair_respects_excluded_photo_ids(
     app, _ = app_and_db
     db_path = app.config["DB_PATH"]
     db = Database(db_path)
-    db.verify_catalog_key(db.catalog_key)
 
     # The fixture's bird1.jpg doesn't exist on disk, but that's fine —
     # we only need to verify the scan stage takes the fast-path skip
@@ -3391,48 +3262,38 @@ def test_cancel_queued_endpoint_rejects_invalid_workspace_id(app_and_db):
         assert resp.status_code == 400
 
 
-def test_cancel_queued_endpoint_leaves_other_workspaces_alone(app_and_db):
-    """When ``workspace_id`` is given in the body, only queued
-    pipelines in that workspace are cancelled. Queued pipelines in
-    other workspaces stay queued.
-    """
+def test_cancel_queued_endpoint_respects_recorded_job_key(app_and_db):
+    """A scoped cancellation must leave jobs tagged with a prior catalog key queued."""
     app, db = app_and_db
     runner = app._job_runner
     client = app.test_client()
-    ws_a = db.catalog_key
-    # Create a second workspace so we have a meaningful "other" id.
-    ws_b = db.create_workspace("scoped-other")
-    db.commit()
+    current = db.catalog_key
+    previous = db.catalog_key + 1000
 
-    # Fill every slot in ws_a so subsequent enqueues (in either
-    # workspace) stay queued. Slot capacity is global, not per-workspace.
-    occupant_ids, release = _fill_pipeline_slots(runner, ws_a)
+    # Occupy all slots to keep both jobs queued.
+    occupant_ids, release = _fill_pipeline_slots(runner, current)
     queued_a = runner.enqueue_pipeline(
-        work_fn=lambda job: None, config={}, workspace_id=ws_a,
+        work_fn=lambda job: None, config={}, workspace_id=current,
     )
     queued_b = runner.enqueue_pipeline(
-        work_fn=lambda job: None, config={}, workspace_id=ws_b,
+        work_fn=lambda job: None, config={}, workspace_id=previous,
     )
     assert runner.get(queued_a)["status"] == "queued"
     assert runner.get(queued_b)["status"] == "queued"
 
     try:
-        # Scope explicitly to workspace A.
         resp = client.post(
-            "/api/jobs/cancel-queued", json={"workspace_id": ws_a},
+            "/api/jobs/cancel-queued", json={"workspace_id": current},
         )
         assert resp.status_code == 200, resp.get_data(as_text=True)
         data = resp.get_json()
         assert data["cancelled"] == [queued_a], data
 
-        # Workspace A's queued row is cancelled.
         row_a = db.conn.execute(
             "SELECT status FROM job_history WHERE id = ?", (queued_a,),
         ).fetchone()
         assert row_a["status"] == "cancelled"
 
-        # Workspace B's queued row is still queued — the bulk cancel
-        # must not cross workspace boundaries when a workspace is named.
         assert runner.get(queued_b) is not None
         assert runner.get(queued_b)["status"] == "queued"
     finally:
@@ -3695,7 +3556,6 @@ def _make_collection(app):
     from db import Database
 
     db = Database(app.config["DB_PATH"])
-    db.verify_catalog_key(db.catalog_key)
     with db.transaction():
         return db.collections.add("Strategy test", json_mod.dumps([]))
 
@@ -3993,16 +3853,12 @@ def test_pipeline_folder_ids_includes_descendants(app_and_db):
 
 
 def test_pipeline_folder_ids_unlinked_folder_404(app_and_db):
-    """A folder not linked to the active workspace must 404, mirroring the
+    """A folder not linked to the library must 404, mirroring the
     rescan guard — otherwise a stale UI could pollute this workspace with
     another workspace's scan output."""
     app, db = app_and_db
-    original_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
-    foreign_id = workspace_folders.add_folder(db, "/photos/elsewhere", name="elsewhere")
-    db.verify_catalog_key(original_ws)
+    foreign_id = workspace_folders.add_folder(db, "/photos/elsewhere", name="elsewhere", link_to_workspace=False)
     with app.test_client() as client:
         resp = client.post("/api/jobs/pipeline", json={
             "folder_ids": [foreign_id], "skip_classify": True, "skip_extract_masks": True, "skip_eye_keypoints": True, "skip_regroup": True,
@@ -5528,7 +5384,7 @@ def test_deferred_import_without_collection_preserves_result(app_and_db, tmp_pat
     assert len(client.get("/api/import/pending-archives").get_json()["items"]) == 1
 
 
-def test_automatic_staged_transfer_reserves_workspace_after_processing(app_and_db, tmp_path, monkeypatch):
+def test_automatic_staged_transfer_reserves_library_after_processing(app_and_db, tmp_path, monkeypatch):
     import shutil
 
     import move
@@ -5536,7 +5392,6 @@ def test_automatic_staged_transfer_reserves_workspace_after_processing(app_and_d
 
     app, db = app_and_db
     original_workspace = db._ws_id()
-    other_workspace = db.create_workspace("Other photos")
     db.commit()
     entered, release = threading.Event(), threading.Event()
     existing_release = threading.Event()
@@ -5565,11 +5420,7 @@ def test_automatic_staged_transfer_reserves_workspace_after_processing(app_and_d
         existing_release.set()
         wait_for_job_via_client(client, existing)
         assert entered.wait(synchronization_timeout(10))
-        assert client.post(f"/api/workspaces/{other_workspace}/activate").status_code == 200
-        delete_workspace = client.delete(f"/api/workspaces/{original_workspace}")
-        assert delete_workspace.status_code == 409, delete_workspace.get_json()
         assert db.catalog_settings.get(original_workspace) is not None
-        assert client.post(f"/api/workspaces/{original_workspace}/activate").status_code == 200
         deleted = client.post("/api/batch/delete", json={
             "photo_ids": imported["result"]["photo_ids"], "mode": "disk_permanent",
             "confirm_permanent": True,
@@ -5585,8 +5436,6 @@ def test_automatic_staged_transfer_reserves_workspace_after_processing(app_and_d
         assert moved["status"] == "completed", moved
     assert len(list((tmp_path / "NAS").rglob("*.jpg"))) == 1
     assert not list((tmp_path / "staging").rglob("*.jpg"))
-    assert client.post(f"/api/workspaces/{other_workspace}/activate").status_code == 200
-    assert client.delete(f"/api/workspaces/{original_workspace}").status_code == 200
     assert len(list((tmp_path / "NAS").rglob("*.jpg"))) == 1
 
 
@@ -6179,8 +6028,6 @@ def test_import_runs_while_another_import_is_sent_to_nas(app_and_db, tmp_path, m
 @pytest.mark.parametrize("mode", ["wait_for_commit", "write_during_pause"])
 def test_pending_archive_sync_first_guards_final_verification(app_and_db, tmp_path, monkeypatch, mode):
     import move
-    from db import Database
-    from wait import wait_for_job
 
     app, db = app_and_db
     imported = _import_for_review(app, db, tmp_path, monkeypatch)
@@ -6189,11 +6036,6 @@ def test_pending_archive_sync_first_guards_final_verification(app_and_db, tmp_pa
     staging = Path(imported["config"]["managed_staging"]["destination"])
     photo_id = imported["result"]["photo_ids"][0]
     db.pending_changes.queue(photo_id, "keyword_add", "Osprey")
-    db.commit()
-    sibling = db.create_workspace("Sibling metadata edits")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, sibling, workspace_folders.add_folder(db, str(staging)), is_root=True)
-    db.pending_changes.queue(photo_id, "keyword_add", "Kestrel", workspace_id=sibling)
     db.commit()
     entered, release = threading.Event(), threading.Event()
     verify = move.folder_transfer._first_missing_source_file
@@ -6213,7 +6055,6 @@ def test_pending_archive_sync_first_guards_final_verification(app_and_db, tmp_pa
     response = client.post(f"/api/import/pending-archives/{archive_id}/send", json={"sync_first": True})
     assert response.status_code == 200, response.get_json()
     job_id = response.get_json()["job_id"]
-    sync_id = None
     try:
         assert entered.wait(synchronization_timeout(10))
         acquired = app._sync_job_lock.acquire(blocking=False)
@@ -6226,45 +6067,28 @@ def test_pending_archive_sync_first_guards_final_verification(app_and_db, tmp_pa
             _wait_for_runner_status(app._job_runner, job_id, "paused")
             assert app._sync_job_lock.acquire(blocking=False), "paused verification retained the sync lock"
             app._sync_job_lock.release()
-        assert client.post(f"/api/workspaces/{sibling}/activate").status_code == 200
+        # A second writer cannot run inside the library's transfer reservation.
         response = client.post("/api/jobs/sync")
-        assert response.status_code == 200, response.get_json()
-        sync_id = response.get_json()["job_id"]
+        assert response.status_code == 409, response.get_json()
+        assert response.get_json()["code"] == "workspace_busy"
         if mode == "wait_for_commit":
-            def sync_waiting():
-                job = app._job_runner.get(sync_id)
-                ready = job["progress"].get("phase") == "Waiting for current XMP sync"
-                return {"status": "ready", "job": job} if ready or job["status"] != "running" else None
-
-            waiting = wait_for_job(sync_waiting, terminal=("ready",), timeout=5)
-            assert waiting["job"]["status"] == "running", waiting
-            with Database(app.config["DB_PATH"]) as sibling_db:
-                sibling_db.verify_catalog_key(sibling)
-                assert sibling_db.pending_changes.count() == 1, "the sibling edit was cleared before commit"
             release.set()
             sent = wait_for_job_via_client(client, job_id)
             assert sent["status"] == "completed", sent
-            synced = wait_for_job_via_client(client, sync_id)
-            assert synced["status"] == "completed", synced
             assert not staging.exists()
-            sidecars = list((tmp_path / "NAS" / "trip").rglob("*.xmp"))
-            assert len(sidecars) == 1
-            assert "Kestrel" in sidecars[0].read_text()
+            sidecar, = (tmp_path / "NAS" / "trip").rglob("*.xmp")
+            assert "Osprey" in sidecar.read_text()
         else:
-            synced = wait_for_job_via_client(client, sync_id)
-            assert synced["status"] == "completed", synced
+            # An external edit while paused must invalidate the prior verification.
+            sidecar, = staging.rglob("*.xmp")
+            sidecar.write_text(sidecar.read_text().replace("Osprey", "Kestrel"))
             assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
             sent = wait_for_job_via_client(client, job_id)
             assert sent["status"] == "failed", sent
-            assert staging.exists(), "stale verification deleted the newly synced edit"
-            sidecars = list(staging.rglob("*.xmp"))
-            assert len(sidecars) == 1
-            assert "Kestrel" in sidecars[0].read_text()
+            assert "Kestrel" in sidecar.read_text()
     finally:
         release.set()
         app._job_runner.cancel_job(job_id)
-        if sync_id is not None:
-            app._job_runner.cancel_job(sync_id)
 
 
 def test_pending_archive_cleanup_warning_does_not_reopen_verified_transfer(app_and_db, tmp_path, monkeypatch):
@@ -6273,7 +6097,6 @@ def test_pending_archive_cleanup_warning_does_not_reopen_verified_transfer(app_a
     app, db = app_and_db
     imported = _import_for_review(app, db, tmp_path, monkeypatch)
     workspace_id = db._ws_id()
-    other = db.create_workspace("Other photos")
     db.commit()
     staging = imported["config"]["managed_staging"]["destination"]
     archive_id = imported["config"]["pending_archive_id"]
@@ -6303,12 +6126,10 @@ def test_pending_archive_cleanup_warning_does_not_reopen_verified_transfer(app_a
     assert len(list((tmp_path / "staging").rglob("*.jpg"))) == 2
     assert client.get("/api/import/pending-archives").get_json()["items"] == []
     assert client.post(f"/api/import/pending-archives/{archive_id}/send").get_json()["already_sent"]
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
-    assert client.delete(f"/api/workspaces/{workspace_id}").status_code == 200
     assert len(list((tmp_path / "NAS").rglob("*.jpg"))) == 2
 
 
-def test_pending_archive_persists_without_job_history_and_scopes_workspace(app_and_db, tmp_path, monkeypatch):
+def test_pending_archive_persists_without_job_history(app_and_db, tmp_path, monkeypatch):
     from db import Database
 
     app, db = app_and_db
@@ -6321,10 +6142,6 @@ def test_pending_archive_persists_without_job_history_and_scopes_workspace(app_a
         reopened.verify_catalog_key(workspace_id)
         from pending_archives import get_pending_archive
         assert get_pending_archive(reopened, archive_id)["state"] == "pending"
-        other = reopened.create_workspace("Another workspace")
-        reopened.commit()
-        reopened.verify_catalog_key(other)
-        assert get_pending_archive(reopened, archive_id) is None
 
 
 def test_pending_archive_deleted_collection_does_not_relink(app_and_db, tmp_path, monkeypatch):
@@ -6373,58 +6190,6 @@ def test_pending_archive_reports_its_staging_folders(app_and_db, tmp_path, monke
     near_miss = workspace_folders.add_folder(db, staging + "-backup", name="staging-backup")
     refreshed = app.test_client().get("/api/import/pending-archives").get_json()
     assert near_miss not in refreshed["items"][0]["folder_ids"]
-
-
-def test_pending_archive_separates_this_workspace_from_the_others(app_and_db, tmp_path, monkeypatch):
-    """Two numbers, because only one of them is what the button will write."""
-    app, db = app_and_db
-    imported = _import_for_review(app, db, tmp_path, monkeypatch)
-    client = app.test_client()
-    staging = imported["config"]["managed_staging"]["destination"]
-    first, second = imported["result"]["photo_ids"]
-
-    def item():
-        return client.get("/api/import/pending-archives").get_json()["items"][0]
-
-    assert item()["unsynced_photos"] == 0
-    assert item()["unsynced_photos_other_workspaces"] == 0
-    assert item()["unsynced_photos_here_with_sibling_edits"] == 0
-
-    # Queued on a photo already on the NAS: not this transfer's problem.
-    elsewhere = tmp_path / "already-on-nas"
-    elsewhere.mkdir()
-    outside = photo_ingest.add_photo(db, workspace_folders.add_folder(db, str(elsewhere), name="already-on-nas"),
-                           "elsewhere.jpg", ".jpg", 10, 0)
-    db.pending_changes.queue(outside, "keyword_add", "Elsewhere")
-    db.commit()
-    assert item()["unsynced_photos"] == 0
-
-    # Two changes on one photo are one photo's worth of stale sidecar.
-    db.pending_changes.queue(first, "keyword_add", "Osprey")
-    db.commit()
-    db.pending_changes.queue(first, "rating", "3")
-    db.commit()
-    assert item()["unsynced_photos"] == 1
-
-    sibling = db.create_workspace("Sibling")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, sibling, workspace_folders.add_folder(db, staging), is_root=True)
-    db.pending_changes.queue(second, "keyword_add", "Kestrel", workspace_id=sibling)
-    db.commit()
-    assert item()["unsynced_photos"] == 1, "a sibling's edit is not ours to write"
-    assert item()["unsynced_photos_other_workspaces"] == 1
-    assert item()["unsynced_photos_here_with_sibling_edits"] == 0
-
-    # A photo counted here is not double-counted there, but the sibling's
-    # half of its edits will still miss the transfer -- the sidecar is
-    # shared and only this workspace's half will be written. Surfaced as
-    # a separate overlap count so the "other workspaces" number does not
-    # read as extra photos.
-    db.pending_changes.queue(first, "keyword_add", "Kestrel", workspace_id=sibling)
-    db.commit()
-    assert item()["unsynced_photos"] == 1
-    assert item()["unsynced_photos_other_workspaces"] == 1
-    assert item()["unsynced_photos_here_with_sibling_edits"] == 1
 
 
 def test_pending_archive_finds_staging_unlinked_from_its_own_workspace(app_and_db, tmp_path, monkeypatch):
@@ -6994,17 +6759,11 @@ def test_pending_archive_missing_transfer_can_be_forgotten(app_and_db, tmp_path,
         release.set()
         wait_for_job_via_client(client, job_id)
 
-    other = db.create_workspace("Another workspace")
     db.commit()
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
-    assert client.post(url, json={"confirmed": True}).status_code == 404
-    assert client.post(f"/api/workspaces/{workspace_id}/activate").status_code == 200
     assert client.post(url, json={"confirmed": True}).status_code == 200
     assert client.get("/api/import/pending-archives").get_json()["items"] == []
     assert len(list(relocated.glob("*.jpg"))) == 2
     assert [r[0] for r in db.conn.execute("SELECT id FROM photos ORDER BY id")] == photo_ids
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
-    assert client.delete(f"/api/workspaces/{workspace_id}").status_code == 200
     assert len(list(relocated.glob("*.jpg"))) == 2
 
 
@@ -7932,37 +7691,6 @@ def test_after_process_move_allows_root_destination_with_dated_template(
         wait_for_job_via_client(client, mid)
 
 
-def test_after_process_move_failure_does_not_create_workspace(
-        app_and_db, tmp_path):
-    """new_workspace_name + an invalid after_process_move must leave no
-    orphan workspace behind: preflight the move before creating it."""
-    app, db = app_and_db
-    client = app.test_client()
-    _save_nas_target(tmp_path, local_root=tmp_path / "archive")
-    card = _import_card(tmp_path)
-    cull_ready_id = _process_id(db, "Cull-ready")
-    before = {w["id"] for w in db.catalog_settings.list_all()}
-    old_ws = db.catalog_key
-
-    # Destination outside the target's local_archive_root — validated by
-    # _validate_after_process_move; must fail before workspace creation.
-    resp = client.post("/api/jobs/import-photos", json={
-        "sources": [card],
-        "destination": str(tmp_path / "elsewhere"),
-        "after_import": cull_ready_id,
-        "after_process_move": {"remote_target_id": "nas1"},
-        "new_workspace_name": "Should Not Exist",
-    })
-    assert resp.status_code == 400, resp.get_json()
-
-    after = {w["id"] for w in db.catalog_settings.list_all()}
-    assert after == before, (
-        "workspace was created before after_process_move validation ran")
-    assert db.catalog_key == old_ws
-    names = {w["name"] for w in db.catalog_settings.list_all()}
-    assert "Should Not Exist" not in names
-
-
 @pytest.fixture
 def stub_move(monkeypatch):
     """Stub the move machinery so chain tests exercise the chain, not rsync.
@@ -8198,45 +7926,6 @@ def test_chain_root_level_import_reports_honest_skip(app_and_db, tmp_path, stub_
     assert step["status"] == "completed"
     assert step["error_count"] == 1
     assert "archive root" in step["error"]
-
-
-def test_after_process_move_bad_target_does_not_strand_new_workspace(
-        app_and_db, tmp_path):
-    """An invalid after_process_move must be rejected BEFORE
-    _prepare_import_workspace creates the requested workspace — otherwise
-    the 400 leaves an empty stray workspace behind."""
-    app, db = app_and_db
-    client = app.test_client()
-    before = client.get("/api/workspaces").get_json()
-    active_before = client.get("/api/catalog").get_json()
-    cull_ready_id = _process_id(db, "Cull-ready")
-
-    resp = client.post("/api/jobs/import-photos", json={
-        "sources": [_import_card(tmp_path)],
-        "destination": str(tmp_path / "archive"),
-        "after_import": cull_ready_id,
-        "after_process_move": {"remote_target_id": "nope"},
-        "new_workspace_name": "Stranded",
-    })
-    assert resp.status_code == 400, resp.get_json()
-    assert "nope" in resp.get_json()["error"]
-    assert client.get("/api/workspaces").get_json() == before
-    assert client.get("/api/catalog").get_json() == active_before
-
-    # Same guarantee for the explicit after_import-null pairing error.
-    local_root = tmp_path / "archive"
-    _save_nas_target(tmp_path, local_root=local_root)
-    resp = client.post("/api/jobs/import-photos", json={
-        "sources": [_import_card(tmp_path)],
-        "destination": str(local_root / "sub"),
-        "after_import": None,
-        "after_process_move": {"remote_target_id": "nas1"},
-        "new_workspace_name": "Stranded",
-    })
-    assert resp.status_code == 400, resp.get_json()
-    assert "after_import" in resp.get_json()["error"]
-    assert client.get("/api/workspaces").get_json() == before
-    assert client.get("/api/catalog").get_json() == active_before
 
 
 def test_chain_accepts_case_alias_destination(app_and_db, tmp_path, stub_move):
@@ -9028,7 +8717,7 @@ def test_import_in_place_no_destination_required(app_and_db, tmp_path):
     None, "content", "content_preserving_mtime", "missing_metadata",
     "partial_metadata", "missing_hash", "trailing_separator",
 ])
-def test_import_in_place_reuses_catalog_across_workspaces(
+def test_import_in_place_reuses_catalog_after_folder_removal(
     app_and_db, tmp_path, monkeypatch, change,
 ):
     """Link known photos without rereading them; still process new/changed files."""
@@ -9110,10 +8799,10 @@ def test_import_in_place_reuses_catalog_across_workspaces(
 
     monkeypatch.setattr(scanner.features, "_compute_file_features", compute_features)
     monkeypatch.setattr(scanner.scan_run, "extract_metadata", extract_metadata)
+    unlink_library_folders(db)
     resp = client.post("/api/jobs/import-in-place", json={
         "sources": [str(source)],
         "after_import": None,
-        "new_workspace_name": "April photos",
     })
     assert resp.status_code == 200, resp.get_json()
     job = wait_for_job_via_client(client, resp.get_json()["job_id"])
@@ -9146,9 +8835,7 @@ def test_import_in_place_reuses_catalog_across_workspaces(
     elif change == "missing_hash":
         assert rows[other.name]["file_hash"] == original[other.name]["file_hash"]
     assert set(result["photo_ids"]) == {row["id"] for row in rows.values()}
-    new_ws = job["workspace_id"]
-    assert new_ws != old_ws
-    db.verify_catalog_key(new_ws)
+    assert job["workspace_id"] == old_ws
     assert {p["id"] for p in db.collections.get_photos(
         result["collection_id"], per_page=999999,
     )} == set(result["photo_ids"])
@@ -9158,7 +8845,7 @@ def test_import_in_place_reuses_catalog_across_workspaces(
             "(SELECT folder_id FROM photos WHERE id=?)", (original[unchanged.name]["id"],),
         )
     }
-    assert {old_ws, new_ws} <= linked_workspaces
+    assert linked_workspaces == {old_ws}
 
 
 def test_import_in_place_overall_total_is_stable_across_sources(
@@ -10528,7 +10215,7 @@ def test_import_in_place_snapshot_validation(app_and_db, body):
     assert resp.status_code in (400, 404)
 
 
-def test_import_in_place_can_target_new_workspace(app_and_db, tmp_path):
+def test_import_in_place_rejects_retired_workspace_option(app_and_db, tmp_path):
     app, db = app_and_db
     client = app.test_client()
     old_ws = db.catalog_key
@@ -10538,15 +10225,9 @@ def test_import_in_place_can_target_new_workspace(app_and_db, tmp_path):
         "after_import": None,
         "new_workspace_name": "Card Import",
     })
-    assert resp.status_code == 200, resp.get_json()
-    data = resp.get_json()
-    assert data["workspace"]["name"] == "Card Import"
-
-    config = _job_config(client, data["job_id"])
-    assert config["workspace_id"] != old_ws
-    assert config["created_workspace"]["name"] == "Card Import"
-    active = client.get("/api/catalog").get_json()
-    assert active["id"] == config["workspace_id"]
+    assert resp.status_code == 400
+    assert "view" in resp.get_json()["error"]
+    assert db.catalog_key == old_ws
 
 
 def test_import_photos_null_after_import_is_import_only(app_and_db, tmp_path):
@@ -10564,7 +10245,7 @@ def test_import_photos_null_after_import_is_import_only(app_and_db, tmp_path):
     assert config["after_import"] is None
 
 
-def test_import_photos_can_target_new_workspace(app_and_db, tmp_path):
+def test_import_photos_rejects_retired_workspace_option(app_and_db, tmp_path):
     app, db = app_and_db
     client = app.test_client()
     old_ws = db.catalog_key
@@ -10575,15 +10256,9 @@ def test_import_photos_can_target_new_workspace(app_and_db, tmp_path):
         "after_import": None,
         "new_workspace_name": "Archive Import",
     })
-    assert resp.status_code == 200, resp.get_json()
-    data = resp.get_json()
-    assert data["workspace"]["name"] == "Archive Import"
-
-    config = _job_config(client, data["job_id"])
-    assert config["workspace_id"] != old_ws
-    assert config["created_workspace"]["name"] == "Archive Import"
-    active = client.get("/api/catalog").get_json()
-    assert active["id"] == config["workspace_id"]
+    assert resp.status_code == 400
+    assert "view" in resp.get_json()["error"]
+    assert db.catalog_key == old_ws
 
 
 def test_import_photos_invalid_after_import_type_400(app_and_db, tmp_path):
@@ -10632,43 +10307,18 @@ def test_import_photos_after_import_defaults_from_workspace(
     assert config["after_import"] == pid
 
 
-def test_import_photos_new_workspace_ignores_old_default_process(
-        app_and_db, tmp_path):
-    """Regression: an omitted after_import must resolve against the TARGET
-    workspace's effective config, not the caller's previously-active one.
-    Otherwise a stale pipeline.default_process_id override on the old
-    workspace silently chains onto a fresh-workspace import."""
-    app, db = app_and_db
-    client = app.test_client()
-    old_ws = db.catalog_key
-    pid = db.processes.list_all()[0]["id"]
-    db.catalog_settings.update(old_ws, config_overrides={
-        "pipeline": {"default_process_id": pid},
-    })
-    db.commit()
-    resp = client.post("/api/jobs/import-photos", json={
-        "sources": [_import_card(tmp_path)],
-        "destination": str(tmp_path / "archive"),
-        "new_workspace_name": "Fresh Archive",
-    })
-    assert resp.status_code == 200, resp.get_json()
-    config = _job_config(client, resp.get_json()["job_id"])
-    assert config["workspace_id"] != old_ws
-    assert config["after_import"] is None
-
-
-def test_full_import_resolves_classifiers_against_new_workspace(app_and_db, tmp_path, monkeypatch):
+def test_full_import_resolves_classifiers_from_catalog(app_and_db, tmp_path, monkeypatch):
     app, db = app_and_db
     client = app.test_client()
     full = next(p for p in db.processes.list_all() if p["name"] == "Full")
 
     def selected(proc, catalog):
-        return ["target-model"] if catalog.workspaces.get(catalog.catalog_key)["name"] == "New" else []
+        return ["target-model"] if catalog.catalog_key == db.catalog_key else []
 
     monkeypatch.setattr(saved_processes, "selected_models", selected)
     response = client.post("/api/jobs/import-photos", json={
         "sources": [_import_card(tmp_path)], "destination": str(tmp_path / "archive"),
-        "new_workspace_name": "New", "after_import": full["id"],
+        "after_import": full["id"],
     })
     assert response.status_code == 200, response.get_json()
     config = _job_config(client, response.get_json()["job_id"])
@@ -11308,36 +10958,20 @@ def test_import_photos_carry_photo_ids_rejects_unlisted_ids(
 
 def test_import_photos_parent_job_wrong_workspace_rejected(
         app_and_db, tmp_path):
-    """A parent import from another workspace is refused — photos and
-    folders are global, so accepting a cross-workspace parent would let a
-    caller smuggle another workspace's photos into this workspace's
-    after-import chain and (with after_process_move) into its NAS
-    transfer's folder lookup."""
-    from datetime import datetime, timedelta
-
+    """A retired parent import cannot supply photos to a new import."""
     from wait import wait_for_job_via_client
 
     app, db = app_and_db
-    original_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
-    db.commit()
-
-    # Flask-per-request Database picks the workspace with the newest
-    # last_opened_at; nudge each in turn to switch what /api/jobs/*
-    # sees as active.
-    now = datetime.now()
-    db.catalog_settings.update(
-        other_ws, last_opened_at=(now + timedelta(seconds=10)).isoformat())
-    db.commit()
     with app.test_client() as client:
         parent_id = _post_import(client, _import_card(tmp_path),
                                  tmp_path / "archive-other", None)
         parent_result = wait_for_job_via_client(client, parent_id)["result"]
         parent_photo_ids = list(parent_result["photo_ids"])
         assert parent_photo_ids
-    db.catalog_settings.update(
-        original_ws, last_opened_at=(now + timedelta(seconds=20)).isoformat())
-    db.commit()
+    with db.transaction():
+        db.conn.execute("UPDATE job_history SET workspace_id=NULL WHERE id=?", (parent_id,))
+    with app._job_runner._lock:
+        app._job_runner._jobs.pop(parent_id, None)
     with app.test_client() as client:
         resp = client.post("/api/jobs/import-photos", json={
             "sources": [_import_card(tmp_path)],
@@ -11408,7 +11042,7 @@ def test_import_photos_retry_cannot_create_new_workspace(
         })
 
     assert resp.status_code == 400, resp.get_json()
-    assert "cannot create a new workspace" in resp.get_json()["error"]
+    assert "Retry the original import in this library" in resp.get_json()["error"]
     assert db.catalog_key == original_workspace
 
 
@@ -11453,28 +11087,6 @@ def test_import_photos_parent_job_wrong_type_rejected(app_and_db, tmp_path):
         })
     assert resp.status_code == 400
     assert "must reference an import job" in resp.get_json()["error"]
-
-
-def test_import_in_place_new_workspace_ignores_old_default_process(
-        app_and_db, tmp_path):
-    """Same regression as above, exercised through the in-place endpoint —
-    both routes call _prepare_import_workspace so both had the bug."""
-    app, db = app_and_db
-    client = app.test_client()
-    old_ws = db.catalog_key
-    pid = db.processes.list_all()[0]["id"]
-    db.catalog_settings.update(old_ws, config_overrides={
-        "pipeline": {"default_process_id": pid},
-    })
-    db.commit()
-    resp = client.post("/api/jobs/import-in-place", json={
-        "sources": [_import_card(tmp_path)],
-        "new_workspace_name": "Fresh In-Place",
-    })
-    assert resp.status_code == 200, resp.get_json()
-    config = _job_config(client, resp.get_json()["job_id"])
-    assert config["workspace_id"] != old_ws
-    assert config["after_import"] is None
 
 
 def test_import_photos_validation_400s(app_and_db, tmp_path):
@@ -14619,7 +14231,7 @@ def test_resume_rechecks_takeover_after_request_validation(app_and_db, tmp_path,
             raise AssertionError("a retry request read the carried photos; only its job may")
 
         monkeypatch.setattr(ImportService, "_capture_photo_fingerprints_for_ids", capture_in_request)
-        original = _ImportPhotosRequest.prepare_workspace
+        original = _ImportPhotosRequest.check_pending_archive
 
         def finish_descendant(request):
             failure = original(request)
@@ -14633,7 +14245,7 @@ def test_resume_rechecks_takeover_after_request_validation(app_and_db, tmp_path,
             request.db.conn.commit()
             return failure
 
-        monkeypatch.setattr(_ImportPhotosRequest, "prepare_workspace", finish_descendant)
+        monkeypatch.setattr(_ImportPhotosRequest, "check_pending_archive", finish_descendant)
         jobs_before = len(app._job_runner.list_jobs())
         start_job = Mock(return_value="fresh-resume")
         if not chained:

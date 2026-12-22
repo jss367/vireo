@@ -342,13 +342,6 @@ def test_reinference_replaces_candidates_preserving_surviving_reviews(tmp_path, 
                       taxonomy={"genus": "old"}, labels_fingerprint="labels")
     db.commit()
     original_id = db.conn.execute("SELECT id FROM predictions").fetchone()[0]
-    other_workspace = db.create_workspace("Other")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, other_workspace, folder)
-    db.verify_catalog_key(other_workspace)
-    db.predictions.add(detection, "Robin", 0.2, "model", status="rejected", labels_fingerprint="labels")
-    db.commit()
-    db.verify_catalog_key(workspace)
     db.predictions.add(detection, "Stale species", 0.99, "model", labels_fingerprint="labels")
     db.predictions.add(detection, "Other labels", 0.7, "model", labels_fingerprint="other-labels")
     db.predictions.add(detection, "Other model", 0.7, "other-model", labels_fingerprint="labels")
@@ -381,7 +374,7 @@ def test_reinference_replaces_candidates_preserving_surviving_reviews(tmp_path, 
         "SELECT workspace_id, status FROM prediction_review WHERE prediction_id=?", (original_id,),
     ).fetchall()
     assert {r["workspace_id"]: r["status"] for r in reviews} == {
-        workspace: "accepted", other_workspace: "rejected",
+        workspace: "accepted",
     }
     assert db.conn.execute("SELECT count(*) FROM predictions").fetchone()[0] == 4
     assert db.conn.execute("SELECT count(*) FROM classifier_runs").fetchone()[0] == 1

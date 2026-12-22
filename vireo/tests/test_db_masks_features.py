@@ -23,6 +23,7 @@ import db as db_module
 import pytest
 from canonical_schema import highlight_ranking_triggers
 from db import Database
+from library_setup import unlink_library_folders
 from repositories.masks_features import MaskQuality, MasksFeaturesRepository, PipelineFeatures, safe_remove_mask_file
 from services import detection_store, photo_ingest, subject_masks, workspace_folders
 
@@ -109,11 +110,9 @@ def _mask_file(db, name):
 
 def _other_workspace_photo(db, name="foreign.jpg"):
     home = db._ws_id()
-    other = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other)
     pid = _photo(db, name, folder_id=_folder(db, "/elsewhere"))
-    db.verify_catalog_key(home)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, db.photos.get(pid)["folder_id"])
     return pid
 
 
@@ -660,7 +659,7 @@ def test_delete_stale_masks_skips_active_and_forwards_confidence(db, monkeypatch
 # -- coverage and summaries ---------------------------------------------------
 
 
-def test_mask_variant_coverage_is_workspace_scoped(db):
+def test_mask_variant_coverage_is_library_scoped(db):
     fid = _folder(db)
     a, b = _photo(db, "a.jpg", fid), _photo(db, "b.jpg", fid)
     foreign = _other_workspace_photo(db)
@@ -675,12 +674,9 @@ def test_mask_variant_coverage_is_workspace_scoped(db):
         {"variant": "large", "count": 1, "active_count": 0},
         {"variant": "small", "count": 2, "active_count": 1},
     ]
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        db.masks_features.variant_coverage()
 
 
-def test_get_workspace_photo_ids_with_mask_variant_is_workspace_scoped(db):
+def test_get_workspace_photo_ids_with_mask_variant_is_library_scoped(db):
     fid = _folder(db)
     a, b, c = (_photo(db, n, fid) for n in ("a.jpg", "b.jpg", "c.jpg"))
     foreign = _other_workspace_photo(db)
@@ -691,9 +687,6 @@ def test_get_workspace_photo_ids_with_mask_variant_is_workspace_scoped(db):
     _mask(db, foreign, "large")
     assert sorted(db.masks_features.workspace_photo_ids_with_variant("large")) == [a, b]
     assert db.masks_features.workspace_photo_ids_with_variant("tiny") == []
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        db.masks_features.workspace_photo_ids_with_variant("large")
 
 
 def test_get_photo_pipeline_features_reads_the_feature_columns(db):
@@ -716,7 +709,6 @@ def test_get_photo_pipeline_features_reads_the_feature_columns(db):
     ]
     assert (row["id"], row["filename"]) == (foreign, "foreign.jpg")
     assert (row["subject_tenengrad"], row["bg_tenengrad"], row["subject_y_median"]) == (4.5, 1.5, 0.2)
-    db.verify_catalog_key(None)  # catalog-wide
     assert db.masks_features.pipeline_feature_row(foreign)["id"] == foreign
     assert db.masks_features.pipeline_feature_row(999999) is None
 
@@ -767,8 +759,7 @@ def _sam_fixture(db, n_photos=4, selected=0, alternate=4, conf=0.9):
 
 
 @pytest.mark.parametrize("variant", [None, "", "unknown"])
-def test_sam_variant_rerun_warning_skips_without_variant_before_workspace(db, variant):
-    db.verify_catalog_key(None)
+def test_sam_variant_rerun_warning_skips_without_variant(db, variant):
     assert subject_masks.sam_variant_rerun_warning(db, variant) is None
 
 
@@ -1028,12 +1019,6 @@ def test_workspace_mask_candidate_detections_rows_and_order(db):
     assert [r["id"] for r in db.masks_features.workspace_mask_candidate_detections(0.6)] == [a]
 
 
-def test_workspace_mask_candidate_detections_needs_a_workspace(db):
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError):
-        db.masks_features.workspace_mask_candidate_detections(0.2)
-
-
 # -- photo_mask_state -----------------------------------------------------------
 
 
@@ -1154,12 +1139,10 @@ def test_list_photos_for_eye_keypoint_stage_uses_latest_label_set(db):
     assert [r["species"] for r in rows] == ["New"]
 
 
-def test_list_photos_for_eye_keypoint_stage_is_workspace_scoped(db):
+def test_list_photos_for_eye_keypoint_stage_is_library_scoped(db):
     fid = _folder(db)
     _eye_ready(db, "a.jpg", fid)
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
+    unlink_library_folders(db)
     assert subject_masks.list_photos_for_eye_keypoint_stage(db) == []
 
 
@@ -1294,9 +1277,6 @@ def test_get_photos_with_embedding_scope_and_offline_folders(db):
     assert db.masks_features.photos_with_embedding("m", photo_ids=[c, foreign]) == [
         (c, bytes([c]))]
     assert db.masks_features.photos_with_embedding("m", photo_ids=[]) == []
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError):
-        db.masks_features.photos_with_embedding("m", photo_ids=[])
 
 
 def test_get_photos_with_embedding_chunks_photo_ids(db):
@@ -1321,40 +1301,8 @@ def _trace(db):
     return statements
 
 
-def test_scoped_selectors_raise_before_any_sql_without_a_workspace(db):
-    """The workspace-scoped selectors need a workspace, exactly where the wrappers did.
-
-    The workspace is resolved lazily, so reaching ``db.masks_features`` with
-    none active is fine; each scoped call raises ``RuntimeError`` before
-    touching a table, as the wrapper's eagerly scoped repository did.
-    """
-    db.verify_catalog_key(None)
-    repo = db.masks_features
-    statements = _trace(db)
-    try:
-        for call in (
-            repo.variant_coverage,
-            lambda: repo.workspace_photo_ids_with_variant("large"),
-            lambda: repo.workspace_mask_candidate_detections(0.2),
-            lambda: repo.photos_with_embedding("m"),
-            # The empty-ids early return still comes after the resolve.
-            lambda: repo.photos_with_embedding("m", photo_ids=[]),
-            lambda: repo.photos_missing_masks(None, 0.2),
-            lambda: repo.list_photos_for_eye_keypoint_stage(
-                0.2, "", [], eye_kp_fingerprint_version="v1",
-            ),
-            lambda: repo.sam_variant_rerun_warning("large", 0.2, "", []),
-        ):
-            with pytest.raises(RuntimeError, match="Catalog unavailable"):
-                call()
-    finally:
-        db.conn.set_trace_callback(None)
-    assert statements == []
-
-
-def test_photo_keyed_operations_need_no_workspace(db):
+def test_masks_and_pipeline_features_share_photo_identity(db):
     pid = _photo(db, "a.jpg", _folder(db))
-    db.verify_catalog_key(None)
     repo = db.masks_features
     repo.upsert_mask(pid, "sam2-small", "/m/a.png", "megadetector-v6", BOX)
     assert repo.get_mask(pid, "sam2-small")["path"] == "/m/a.png"
@@ -1366,53 +1314,6 @@ def test_photo_keyed_operations_need_no_workspace(db):
     assert repo.get_embedding(pid, "m") is None
     assert [s["variant"] for s in repo.variants_summary()] == ["sam2-small"]
     assert len(repo.find_stale()) == 1  # no detection backs the mask
-
-
-@pytest.mark.parametrize("call", [
-    # ``min_conf`` given: this one reads the config before resolving, as it
-    # always did, but still raises before staging its large photo scope.
-    lambda db: subject_masks.sam_variant_rerun_warning(db, "large", photo_ids=list(range(1, 2000)), min_conf=0.2),
-    lambda db: subject_masks.get_photos_missing_masks(db),
-    lambda db: subject_masks.list_photos_for_eye_keypoint_stage(db, photo_ids=[]),
-], ids=["sam_variant_rerun_warning", "get_photos_missing_masks", "list_photos_for_eye_keypoint_stage"])
-def test_coordinated_selectors_raise_before_reading_config_or_scope(db, monkeypatch, call):
-    """The mask workflows still resolve the workspace first.
-
-    Before the lazy resolver they built an eagerly scoped repository before
-    staging the photo scope (and, except for the rerun warning, before
-    reading the detector floor), so with no workspace they raised first;
-    they still do. An empty eye-stage scope still raises instead of
-    returning ``[]``.
-    """
-    def no_config_read():
-        raise AssertionError("read the config before resolving the workspace")
-
-    db.verify_catalog_key(None)
-    monkeypatch.setattr(cfg, "load", no_config_read)
-    statements = _trace(db)
-    try:
-        with pytest.raises(RuntimeError, match="Catalog unavailable"):
-            call(db)
-    finally:
-        db.conn.set_trace_callback(None)
-    assert statements == []
-
-
-def test_scoped_selectors_read_the_workspace_active_at_the_call(db):
-    """A fresh repository per access, and each scoped call reads the current workspace."""
-    home = db._ws_id()
-    mine = _photo(db, "a.jpg", _folder(db))
-    foreign = _other_workspace_photo(db)
-    _mask(db, mine, "large")
-    _mask(db, foreign, "large")
-    assert db.masks_features.workspace_photo_ids_with_variant("large") == [mine]
-    other = next(w["id"] for w in db.catalog_settings.list_all() if w["id"] != home)
-    db.verify_catalog_key(other)
-    assert db.masks_features.workspace_photo_ids_with_variant("large") == [foreign]
-    # Even a repository held across the switch reads the workspace per call.
-    repo = db.masks_features
-    db.verify_catalog_key(home)
-    assert repo.workspace_photo_ids_with_variant("large") == [mine]
 
 
 # -- structure ----------------------------------------------------------------

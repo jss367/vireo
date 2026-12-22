@@ -94,7 +94,7 @@
   "services/hf_cache_tree.py": 3,
   "services/import_in_place.py": 7,
   "services/import_photos.py": 4,
-  "services/imports.py": 7,
+  "services/imports.py": 3,
   "services/local_folder.py": 4,
   "services/local_workspace.py": 7,
   "services/mask_extraction.py": 1,
@@ -119,6 +119,7 @@
   "unit_of_work.py": 1,
   "volume_reachability.py": 3,
   "web/audit.py": 1,
+  "web/catalog_settings.py": 1,
   "web/duplicates.py": 1,
   "web/history.py": 1,
   "web/imports.py": 5,
@@ -136,6 +137,5 @@
   "web/settings.py": 1,
   "web/species.py": 1,
   "web/system.py": 8,
-  "web/workspaces.py": 3,
   "working_copy_cache.py": 2
 }

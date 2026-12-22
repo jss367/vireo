@@ -298,7 +298,7 @@ class LocationErrors:
             return self._photo_not_found_error()
         if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
             return self._json_error(
-                f"Photo {photo_id} does not belong to the active workspace", 403,
+                f"Photo {photo_id} does not belong to the library", 403,
             )
         return None
 

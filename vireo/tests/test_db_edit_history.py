@@ -66,9 +66,9 @@ def _history_rows(db, where="1=1", params=()):
         ]
 
 
-def _raw_edit(db, action_type, new_value=None, *, workspace_id=None,
+def _raw_edit(db, action_type, new_value=None, *, archived=False,
               undone=0, created_at=None, description="raw", items=()):
-    ws = workspace_id if workspace_id is not None else db.catalog_key
+    ws = None if archived else db.catalog_key
     cur = db.conn.execute(
         "INSERT INTO edit_history (workspace_id, action_type, description, "
         "new_value, undone, created_at) VALUES (?, ?, ?, ?, ?, "
@@ -124,13 +124,12 @@ def test_record_edit_is_batch_defaults_to_zero(db, pids):
     assert _history_rows(db, "id = ?", (edit_id,))[0]["is_batch"] == 0
 
 
-def test_record_edit_clears_only_this_workspaces_redo_stack(db, pids):
+def test_record_edit_clears_redo_but_preserves_imported_history(db, pids):
     ws = db.catalog_key
-    other = db.create_workspace("Other")
     db.commit()
     first = _rating_edit(db, pids[0], 0, 1)
     second = _rating_edit(db, pids[0], 1, 2)
-    foreign_undone = _raw_edit(db, "rating", "3", workspace_id=other, undone=1)
+    foreign_undone = _raw_edit(db, "rating", "3", archived=True, undone=1)
     db.photo_review.set_rating(pids[0], 2)
     db.commit()
     undo_last_edit(db)
@@ -186,17 +185,10 @@ def test_record_edit_outside_a_unit_neither_commits_nor_prunes(db, pids, monkeyp
     assert calls == []
 
 
-def test_record_edit_requires_active_workspace(db, pids):
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError):
-        _rating_edit(db, pids[0], 0, 1)
-
-
 # -- list_recent ----------------------------------------------------------
 
 
 def test_get_edit_history_filters_orders_counts_and_pages(db, pids):
-    other = db.create_workspace("Other")
     db.commit()
     same_ts = "2024-01-01 00:00:00"
     a = _raw_edit(db, "rating", "1", created_at=same_ts,
@@ -205,7 +197,7 @@ def test_get_edit_history_filters_orders_counts_and_pages(db, pids):
     c = _raw_edit(db, "rating", "2", created_at="2024-01-02 00:00:00",
                   items=[(pids[0], "1", "2")])
     _raw_edit(db, "rating", "3", undone=1, created_at="2024-01-03 00:00:00")
-    _raw_edit(db, "rating", "4", workspace_id=other)
+    _raw_edit(db, "rating", "4", archived=True)
 
     history = db.edit_history.list_recent()
     assert isinstance(history, list)
@@ -226,17 +218,10 @@ def test_get_edit_history_hides_grouping_payload(db, pids):
     assert by_type == {"pipeline_grouping": None, "species_confirm_cache": '{"x": 1}'}
 
 
-def test_get_edit_history_requires_active_workspace(db):
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError):
-        db.edit_history.list_recent()
-
-
 # -- recipe_history_for_photo ---------------------------------------------
 
 
 def test_photo_edit_recipe_history_filters_orders_and_limits(db, pids):
-    other = db.create_workspace("Other")
     db.commit()
     same_ts = "2024-01-01 00:00:00"
     a = _raw_edit(db, "edit_recipe", created_at=same_ts, description="a",
@@ -245,10 +230,10 @@ def test_photo_edit_recipe_history_filters_orders_and_limits(db, pids):
                   items=[(pids[0], '{"exposure": 1}', '{"exposure": 2}')])
     c = _raw_edit(db, "edit_recipe", created_at="2024-01-02 00:00:00", description="c",
                   items=[(pids[0], '{"exposure": 2}', None)])
-    # Another action type, another photo, another workspace: none listed.
+    # Another action type, another photo, imported history: none listed.
     _raw_edit(db, "rating", created_at="2024-01-03 00:00:00", items=[(pids[0], "0", "1")])
     _raw_edit(db, "edit_recipe", created_at="2024-01-03 00:00:00", items=[(pids[1], "", "y")])
-    _raw_edit(db, "edit_recipe", workspace_id=other, items=[(pids[0], "", "z")])
+    _raw_edit(db, "edit_recipe", archived=True, items=[(pids[0], "", "z")])
 
     rows = db.edit_history.recipe_history_for_photo(pids[0], 50)
     assert [tuple(r.keys()) for r in rows] == [
@@ -265,20 +250,12 @@ def test_photo_edit_recipe_history_filters_orders_and_limits(db, pids):
     assert [r["id"] for r in db.edit_history.recipe_history_for_photo(pids[0], 2)] == [c, b]
 
 
-def test_photo_edit_recipe_history_requires_active_workspace(db, pids):
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError):
-        db.edit_history.recipe_history_for_photo(pids[0], 50)
-
-
-def test_item_values_with_local_adjustments_spans_workspaces_old_then_new(db, pids):
-    other = db.create_workspace("Other")
+def test_item_values_with_local_adjustments_includes_imported_history_old_then_new(db, pids):
     db.commit()
     _raw_edit(db, "edit_recipe", items=[(pids[0], '{"local": [1]}', '{"exposure": 1}')])
-    _raw_edit(db, "edit_recipe", workspace_id=other,
+    _raw_edit(db, "edit_recipe", archived=True,
               items=[(pids[1], None, '{"local": [2]}'), (pids[2], '{"local": [3]}', None)])
     _raw_edit(db, "rating", items=[(pids[2], "0", "1")])
-    db.verify_catalog_key(None)
     assert db.edit_history.item_values_with_local_adjustments() == [
         '{"local": [1]}', '{"local": [3]}', '{"local": [2]}',
     ]
@@ -343,16 +320,6 @@ def test_undo_picks_latest_and_redo_replays_oldest_first(db, pids):
     assert redo_last_undo(db) is None
 
 
-def test_undo_redo_ignore_other_workspaces(db, pids):
-    other = db.create_workspace("Other")
-    db.commit()
-    _raw_edit(db, "rating", "1", workspace_id=other, items=[(pids[0], "0", "1")])
-    _raw_edit(db, "rating", "1", workspace_id=other, undone=1,
-              items=[(pids[0], "0", "1")])
-    assert undo_last_edit(db) is None
-    assert redo_last_undo(db) is None
-
-
 @pytest.mark.parametrize("direction", ["undo", "redo"])
 def test_history_without_handler_does_not_advance_cursor(db, pids, direction):
     undone = int(direction == "redo")
@@ -362,14 +329,6 @@ def test_history_without_handler_does_not_advance_cursor(db, pids, direction):
     with pytest.raises(ValueError, match="Unsupported history action"):
         method()
     assert _history_rows(db, "id = ?", (edit_id,))[0]["undone"] == undone
-
-
-def test_undo_redo_require_active_workspace(db):
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError):
-        undo_last_edit(db)
-    with pytest.raises(RuntimeError):
-        redo_last_undo(db)
 
 
 def test_undo_and_redo_route_through_apply_hooks(db, pids, monkeypatch):
@@ -784,7 +743,6 @@ def _set_status(db, pred_id, status, ws=None):
 
 def test_undo_prediction_accept_resets_only_matching_fingerprint(db, pids):
     ws = db.catalog_key
-    other = db.create_workspace("Other")
     db.commit()
     db.verify_catalog_key(ws)
     p = _predictions(db, pids[0])
@@ -792,7 +750,6 @@ def test_undo_prediction_accept_resets_only_matching_fingerprint(db, pids):
     _set_status(db, p["a_low"], "rejected")
     _set_status(db, p["a_top"], "rejected")
     _set_status(db, p["b_top"], "accepted")
-    _set_status(db, p["a_mid"], "accepted", ws=other)
 
     with db.transaction():
         db._undo_prediction_accept_statuses({}, str(p["a_mid"]))
@@ -803,7 +760,6 @@ def test_undo_prediction_accept_resets_only_matching_fingerprint(db, pids):
     assert _status(db, p["a_low"]) == "alternative"
     assert _status(db, p["b_top"]) == "accepted"
     assert _status(db, p["m2_top"]) is None
-    assert _status(db, p["a_mid"], ws=other) == "accepted"
 
 
 def test_undo_prediction_accept_dedupes_scopes(db, pids):
@@ -830,17 +786,13 @@ def test_undo_prediction_accept_never_commits(db, pids):
     db.conn.rollback()
 
 
-def test_undo_prediction_accept_empty_ids_return_before_workspace(db):
-    db.verify_catalog_key(None)
+def test_undo_prediction_accept_empty_ids_return_immediately(db):
     assert db._undo_prediction_accept_statuses({}, None) is None
     assert db._undo_prediction_accept_statuses({"prediction_ids": ["x"]}, "") is None
-    with pytest.raises(RuntimeError):
-        db._undo_prediction_accept_statuses({}, "5")
 
 
 def test_redo_prediction_accept_reaccepts_and_rejects_open_siblings(db, pids):
     ws = db.catalog_key
-    other = db.create_workspace("Other")
     db.commit()
     db.verify_catalog_key(ws)
     p = _predictions(db, pids[0])
@@ -858,7 +810,6 @@ def test_redo_prediction_accept_reaccepts_and_rejects_open_siblings(db, pids):
     assert _status(db, p["a_low"]) == "accepted"
     assert _status(db, p["b_top"]) == "pending"
     assert _status(db, p["m2_top"]) is None
-    assert _status(db, p["a_top"], ws=other) is None
 
 
 def test_redo_prediction_accept_excludes_every_batch_id(db, pids):
@@ -895,23 +846,6 @@ def test_redo_prediction_accept_never_commits(db, pids):
     db._redo_prediction_accept_statuses({"prediction_id": 999999}, None)
     assert db.conn.in_transaction
     db.conn.rollback()
-
-
-def test_redo_prediction_accept_resolves_workspace_before_status_writes(
-    db, pids, monkeypatch,
-):
-    p = _predictions(db, pids[0])
-    from repositories.predictions import PredictionRepository
-
-    calls = []
-    monkeypatch.setattr(
-        PredictionRepository, "update_status", lambda _self, *a, **k: calls.append(a),
-    )
-    db.verify_catalog_key(None)
-    assert db._redo_prediction_accept_statuses({}, None) is None
-    with pytest.raises(RuntimeError):
-        db._redo_prediction_accept_statuses({}, str(p["a_low"]))
-    assert calls == []
 
 
 def test_prediction_accept_undo_redo_round_trip(db, pids):
@@ -1132,17 +1066,13 @@ def max_history(monkeypatch):
     return box
 
 
-def test_prune_keeps_newest_and_undone_and_other_workspaces(db, pids, max_history):
-    ws = db.catalog_key
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(ws)
+def test_prune_keeps_newest_and_undone_and_imported_history(db, pids, max_history):
     old1 = _raw_edit(db, "rating", "1", created_at="2024-01-01 00:00:00")
     old2 = _raw_edit(db, "rating", "2", created_at="2024-01-02 00:00:00")
     undone = _raw_edit(db, "rating", "3", undone=1, created_at="2024-01-01 00:00:00")
     new1 = _raw_edit(db, "rating", "4", created_at="2024-01-03 00:00:00")
     new2 = _raw_edit(db, "rating", "5", created_at="2024-01-03 00:00:00")
-    foreign = _raw_edit(db, "rating", "6", workspace_id=other,
+    foreign = _raw_edit(db, "rating", "6", archived=True,
                         created_at="2020-01-01 00:00:00")
 
     with db.transaction():
@@ -1160,12 +1090,6 @@ def test_prune_defaults_to_1000_when_unset(db, max_history):
     with db.transaction():
         db.prune_edit_history()
     assert [r["id"] for r in _history_rows(db)] == ids
-
-
-def test_prune_requires_active_workspace(db, max_history):
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError):
-        db.prune_edit_history()
 
 
 def test_record_edit_prunes_after_commit(db, pids, max_history):
@@ -1229,16 +1153,15 @@ def test_edit_prediction_ids(db, meta, fallback, ids):
 # -- undo/redo status and item reads -------------------------------------
 
 
-def test_undo_and_redo_summaries_skip_non_undoable_and_other_workspaces(db, pids):
+def test_undo_and_redo_summaries_skip_non_undoable_and_imported_history(db, pids):
     assert db.edit_history.latest_undoable() is None
     assert db.edit_history.count_undoable() == 0
     assert db.edit_history.oldest_redoable() is None
-    other = db.create_workspace("Other")
     db.commit()
     old = _raw_edit(db, "rating", description="old", created_at="2020-01-01 00:00:00")
     new = _raw_edit(db, "flag", description="new", created_at="2020-01-02 00:00:00")
     _raw_edit(db, "discard", description="skip", created_at="2020-01-03 00:00:00")
-    _raw_edit(db, "rating", description="theirs", workspace_id=other,
+    _raw_edit(db, "rating", description="theirs", archived=True,
               created_at="2020-01-04 00:00:00")
     _raw_edit(db, "rating", description="undone-late", undone=1,
               created_at="2020-01-06 00:00:00")
@@ -1261,57 +1184,15 @@ def test_undo_summary_breaks_created_at_ties_by_id(db, pids):
     assert db.edit_history.oldest_redoable()["id"] == first
 
 
-def test_workspace_reads_raise_before_any_sql_without_a_workspace(db, pids):
-    """The history listings and cursor reads need a workspace, where the wrappers did.
-
-    The workspace is resolved lazily, so reaching ``db.edit_history`` with
-    none active is fine; each workspace read raises ``RuntimeError`` before
-    touching a table, as the wrapper's eagerly scoped repository did.
-    """
-    db.verify_catalog_key(None)
-    history = db.edit_history
-    statements = []
-    db.conn.set_trace_callback(statements.append)
-    try:
-        for read in (
-            history.latest_undoable, history.count_undoable, history.oldest_redoable,
-            history.list_recent, lambda: history.recipe_history_for_photo(pids[0], 5),
-            history.next_undo, history.next_redo,
-        ):
-            with pytest.raises(RuntimeError, match="Catalog unavailable"):
-                read()
-    finally:
-        db.conn.set_trace_callback(None)
-    assert statements == []
-
-
-def test_id_keyed_reads_need_no_workspace(db, pids):
+def test_history_reads_action_items_and_keyword_by_id(db, pids):
     edit = _raw_edit(db, "keyword_add", items=[(pids[0], "", "1")])
     kid = db.keywords.add("Heron")
     db.commit()
-    db.verify_catalog_key(None)
     history = db.edit_history
     assert history.action_and_new_value(edit)["action_type"] == "keyword_add"
     assert history.item_photo_ids(edit) == [pids[0]]
     assert history.has_changed_items(edit) is True
     assert history.keyword_name(kid) == "Heron"
-
-
-def test_workspace_reads_follow_the_workspace_active_at_the_call(db, pids):
-    """A fresh repository per access, and each read uses the current workspace."""
-    home = db._ws_id()
-    mine = _raw_edit(db, "rating", "mine")
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
-    theirs = _raw_edit(db, "rating", "theirs")
-    assert db.edit_history.latest_undoable()["id"] == theirs
-    db.verify_catalog_key(home)
-    assert db.edit_history.latest_undoable()["id"] == mine
-    # Even a repository held across the switch reads the workspace per call.
-    history = db.edit_history
-    db.verify_catalog_key(other)
-    assert [e["id"] for e in history.list_recent()] == [theirs]
 
 
 def test_get_edit_item_photo_ids_keeps_order_and_repeats(db, pids):
@@ -1321,8 +1202,6 @@ def test_get_edit_item_photo_ids_keeps_order_and_repeats(db, pids):
     assert db.edit_history.item_photo_ids(edit) == [pids[1], pids[0], pids[1]]
     assert sorted(db.edit_history.item_photo_ids(edit, distinct=True)) == sorted(pids[:2])
     assert db.edit_history.item_photo_ids(987_654) == []
-    # Item reads are id-keyed: no active workspace needed.
-    db.verify_catalog_key(None)
     assert len(db.edit_history.item_photo_ids(edit)) == 3
 
 
@@ -1336,20 +1215,16 @@ def test_edit_has_changed_items(db, pids):
     assert db.edit_history.has_changed_items(changed) is True
     # ``NULL != value`` is NULL in SQL, so a NULL old value never counts.
     assert db.edit_history.has_changed_items(null_old) is False
-    db.verify_catalog_key(None)
     assert db.edit_history.has_changed_items(changed) is True
 
 
-def test_get_edit_action_and_new_value_reads_any_workspace(db, pids):
+def test_get_edit_action_and_new_value_reads_imported_history(db, pids):
     edit_id = _rating_edit(db, pids[0], 0, 4)
-    other = db.create_workspace("Other")
     db.commit()
-    foreign = _raw_edit(db, "pipeline_grouping", "{}", workspace_id=other)
+    foreign = _raw_edit(db, "pipeline_grouping", "{}", archived=True)
     assert dict(db.edit_history.action_and_new_value(edit_id)) == {
         "action_type": "rating", "new_value": "4",
     }
-    # Id-keyed: an entry in another workspace, and no active workspace needed.
-    db.verify_catalog_key(None)
     assert tuple(db.edit_history.action_and_new_value(foreign)) == (
         "pipeline_grouping", "{}",
     )

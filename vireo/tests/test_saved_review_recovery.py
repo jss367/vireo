@@ -171,21 +171,18 @@ def test_reopening_updates_settings_source_and_comparison_cohort(db, tmp_path):
     assert load_results(str(tmp_path), db.catalog_key, db=db)["photos"][0]["analysis_reasons"] == ["detection_stale"]
 
 
-def test_saved_recovery_stays_in_its_workspace(db, tmp_path):
+def test_saved_recovery_rejects_a_retired_catalog_key(db, tmp_path):
     pid = _photo(db, tmp_path)
-    ws1 = db.catalog_key
-    ws2 = db.catalog_settings.create("Other")
+    current = db.catalog_key
+    retired = current + 1
     db.commit()
     old = _old_review([pid])
-    save_results_raw(old, str(tmp_path), ws1)
-    save_results_raw(old, str(tmp_path), ws2)
-    db.verify_catalog_key(ws2)
-    assert load_results(str(tmp_path), ws2, db=db)["photos"] == []
-    assert load_results_raw(str(tmp_path), ws1)["photos"][0]["label"] == "REJECT"
-    with pytest.raises(ValueError, match="workspace"):
-        load_results(str(tmp_path), ws1, db=db)
-    db.verify_catalog_key(ws1)
-    assert load_results(str(tmp_path), ws1, db=db)["photos"][0]["label"] == "REVIEW"
+    save_results_raw(old, str(tmp_path), current)
+    save_results_raw(old, str(tmp_path), retired)
+    with pytest.raises(ValueError, match="catalog|workspace"):
+        load_results(str(tmp_path), retired, db=db)
+    assert load_results_raw(str(tmp_path), current)["photos"][0]["label"] == "REJECT"
+    assert load_results(str(tmp_path), current, db=db)["photos"][0]["label"] == "REVIEW"
 
 
 @pytest.mark.parametrize("endpoint", ["/api/pipeline/results", "/api/pipeline/page-init"])

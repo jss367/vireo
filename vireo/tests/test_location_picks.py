@@ -372,21 +372,6 @@ def test_the_global_setting_turns_picks_off_and_a_workspace_can_turn_them_back_o
     assert _named(app, db, photo_id) == _all("Sick's Swift")
 
 
-def test_a_pick_belongs_to_its_workspace(picked):
-    app, db, photo_id = picked
-    first = db.catalog_key
-    second = db.create_workspace("Second")
-    for folder in db.conn.execute("SELECT folder_id FROM workspace_folders WHERE workspace_id = ?", (first,)).fetchall():
-        db.conn.execute(
-            "INSERT INTO workspace_folders (workspace_id, folder_id) VALUES (?, ?)", (second, folder[0]))
-    db.commit()
-    db.verify_catalog_key(second)
-    assert db.predictions.get_top_for_photo(photo_id)["species"] == "Chimney Swift"
-    assert db.predictions.top_unrejected_by_photo([photo_id])[photo_id]["species"] == "Chimney Swift"
-    db.verify_catalog_key(first)
-    assert db.predictions.get_top_for_photo(photo_id)["species"] == "Sick's Swift"
-
-
 def test_a_highlight_under_the_chosen_species_is_eligible_only_while_the_pick_is_in_force(picked):
     _app, db, photo_id = picked
     with db.transaction():
@@ -713,8 +698,6 @@ def test_an_unrelated_write_keeps_the_pick(picked, write):
 ])
 def test_a_pick_goes_with_the_rows_it_names(picked, statement):
     _app, db, _photo_id = picked
-    if "workspaces" in statement:
-        db.verify_catalog_key(db.create_workspace("Elsewhere"))
     db.conn.execute(statement)
     db.commit()
     assert _picks(db) == []
@@ -783,24 +766,18 @@ def test_the_columns_a_position_is_read_from_are_the_ones_the_triggers_watch(pic
 # --- a list fetched again ------------------------------------------------------
 
 
-def test_a_refreshed_list_that_no_longer_supports_a_pick_removes_it_in_every_workspace(picked):
+def test_a_refreshed_list_that_no_longer_supports_a_pick_removes_it(picked):
     _app, db, photo_id = picked
-    first = db.catalog_key
-    second = db.create_workspace("Second")
-    db.verify_catalog_key(second)
-    _restore_pick(db, photo_id)
-    db.commit()
-    db.verify_catalog_key(first)
-    assert {pick["workspace_id"] for pick in _picks(db)} == {first, second}
+    assert len(_picks(db)) == 1
     check = Check(CELL, "birds")
-    # The same answer again: both picks stand.
+    # The same answer again: the pick stands.
     assert location_picks.revalidate(db, [check]) == 0
-    # A list of another group, or of another place, touches neither.
+    # A list of another group, or of another place, leaves it untouched.
     _store(db, "mammals", [])
     assert location_picks.revalidate(db, [Check(CELL, "mammals")]) == 0
     # iNaturalist now lists Chimney Swift there too: the lists cannot tell them apart.
     _store(db, species=(*LISTED, CHIMNEY))
-    assert location_picks.revalidate(db, [check]) == 2
+    assert location_picks.revalidate(db, [check]) == 1
     assert _picks(db) == []
 
 

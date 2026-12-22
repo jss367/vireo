@@ -1128,7 +1128,7 @@ function showFolderCheckProgress(container, checkId) {
           if (status.checked === status.total) {
             detail.textContent = 'Finishing check…';
           } else {
-            const folder = status.path || 'another workspace’s folder';
+            const folder = status.path || 'an unlinked folder';
             const wait = status.seconds >= 2 ? ` · waiting ${status.seconds} seconds` : '';
             detail.textContent = `Checking ${folder}${wait}`;
           }

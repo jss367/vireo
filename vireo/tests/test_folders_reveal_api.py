@@ -112,7 +112,7 @@ def test_folders_reveal_shell_failure_reports_per_path(app_and_db):
         assert "reason" in body["failed"][0]
 
 
-def test_folders_reveal_allows_cross_workspace_paths_known_to_library(app_and_db):
+def test_folders_reveal_allows_paths_known_to_catalog(app_and_db):
     """Duplicate scans are library-wide (``file_hash`` is global across
     workspaces), so a bucket can legitimately surface folders linked
     only to another workspace. Reveal must still succeed for those —
@@ -121,12 +121,8 @@ def test_folders_reveal_allows_cross_workspace_paths_known_to_library(app_and_db
     to keep arbitrary filesystem-path probes off this endpoint. This
     endpoint validates library membership rather than workspace membership."""
     app, db = app_and_db
-    default_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
-    workspace_folders.add_folder(db, "/tmp/cross-ws-bucket")
-    db.verify_catalog_key(default_ws)
+    workspace_folders.add_folder(db, "/tmp/cross-ws-bucket", link_to_workspace=False)
 
     with app.test_client() as c, \
          patch("web.folders.sys.platform", "darwin"), \

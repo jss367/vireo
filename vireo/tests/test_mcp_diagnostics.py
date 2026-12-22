@@ -53,7 +53,7 @@ def test_check_endpoint_initializes_stdio_and_reads_only(served_catalog):
     result = response.get_json()
     assert response.status_code == 200
     assert result["ok"], result
-    assert result["status"]["active_workspace"]["id"] == workspace
+    assert result["status"]["library"]["id"] == workspace
     assert result["status"]["photo_count"] == 3
     assert result["folders"]
     assert result["folders"][0]["path"]

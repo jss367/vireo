@@ -280,17 +280,10 @@ def test_relocation_refreshes_browse_when_check_health_reports_no_change(
     expect(page.locator("#filterSummary")).to_contain_text("of 5")
 
 
-def test_check_health_dispatch_ignores_cross_workspace_flips(
+def test_check_health_dispatch_ignores_unlinked_folder_flips(
     live_server, page, tmp_path
 ):
-    """A folder flip in another workspace must not reset the active Browse.
-
-    ``db.folders.check_health()`` scans every folder in the database and
-    returns a global change count, while ``data.missing`` and Browse are
-    scoped to the active workspace. Dispatching on ``data.changed`` would
-    then blow away the active selection whenever a folder in an
-    unrelated workspace transitioned (Codex review r3685295409).
-    """
+    """Health checks scan every folder. Changes to unlinked folders must leave Browse intact."""
     db = live_server["db"]
     park = tmp_path / "park"
     yard = tmp_path / "yard"
@@ -306,21 +299,10 @@ def test_check_health_dispatch_ignores_cross_workspace_flips(
         (str(yard), folder_ids[1]),
     )
 
-    # Add a folder linked only to Field Work whose disk path is already
-    # gone — the next folders.check_health() will flip its status to
-    # ``missing`` and bump the global change count without affecting the
-    # active Default workspace's missing set.
-    field_ws = db.conn.execute(
-        "SELECT id FROM catalog_settings WHERE name = 'Field Work'"
-    ).fetchone()["id"]
-    other_folder_id = db.conn.execute(
+    # Health checks also see catalog folders outside the library.
+    db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(tmp_path / "gone-field-folder"), "field"),
-    ).lastrowid
-    db.conn.execute(
-        "INSERT INTO workspace_folders (workspace_id, folder_id, is_root) "
-        "VALUES (?, ?, 1)",
-        (field_ws, other_folder_id),
     )
     db.conn.commit()
 
@@ -332,7 +314,7 @@ def test_check_health_dispatch_ignores_cross_workspace_flips(
     expect(page.locator(".grid-card")).to_have_count(5)
 
     # Instrument the dispatch: the event must NOT fire, since only the
-    # Field Work folder transitioned and the active workspace's missing
+    # unlinked folder transitioned and the library's missing
     # set is still empty.
     page.evaluate(
         "window._folderHealthEvents = 0;"
@@ -932,7 +914,7 @@ def test_bootstrap_defers_lock_release_when_init_rejects(
     )
 
 
-def test_check_health_null_baseline_ignores_cross_workspace_flip(
+def test_check_health_null_baseline_ignores_unlinked_folder_flip(
     live_server, page, tmp_path
 ):
     """The null-baseline fallback in loadMissingFolders() must gate on
@@ -943,7 +925,7 @@ def test_check_health_null_baseline_ignores_cross_workspace_flip(
     /api/browse/init seeded ``_missingFoldersLastIds``, the modal POST
     ran with ``prevIds === null`` and dispatched
     ``vireo:folder-health-changed`` whenever ``data.changed > 0`` — even
-    when the transition was in another workspace. That would reset the
+    when only an unlinked folder changed. That would reset the
     active Browse grid, selection, and detail panel for a change that
     never touched the active dataset.
     """
@@ -962,20 +944,10 @@ def test_check_health_null_baseline_ignores_cross_workspace_flip(
         (str(yard), folder_ids[1]),
     )
 
-    # A folder linked only to Field Work whose disk path is gone — the
-    # check-health scan will flip it to ``missing`` and bump the global
-    # ``changed`` count without changing the active workspace's set.
-    field_ws = db.conn.execute(
-        "SELECT id FROM catalog_settings WHERE name = 'Field Work'"
-    ).fetchone()["id"]
-    other_folder_id = db.conn.execute(
+    # Health checks also see catalog folders outside the library.
+    db.conn.execute(
         "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
         (str(tmp_path / "gone-field-folder"), "field"),
-    ).lastrowid
-    db.conn.execute(
-        "INSERT INTO workspace_folders (workspace_id, folder_id, is_root) "
-        "VALUES (?, ?, 1)",
-        (field_ws, other_folder_id),
     )
     db.conn.commit()
 
@@ -997,8 +969,8 @@ def test_check_health_null_baseline_ignores_cross_workspace_flip(
     ) as health_response:
         page.evaluate("openMissingFoldersModal()")
 
-    # The server reports a global change (Field Work's folder flipped)
-    # but the workspace-scoped diff is empty.
+    # The server reports a global change (an unlinked folder changed)
+    # but the library diff is empty.
     body = health_response.value.json()
     assert body["changed"] == 1
     assert body["workspace_changed"] is False

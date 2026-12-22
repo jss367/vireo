@@ -302,7 +302,7 @@ def create_folders_blueprint(
             if local_root_id is not None:
                 return json_error(
                     "Cannot relocate this folder while it has a shared local copy. "
-                    "Sync or discard the local copy from any linked workspace first.",
+                    "Sync or discard the local copy first.",
                     409,
                 )
             # Staging a descendant rebases its folders.path under local-folders/,
@@ -316,14 +316,14 @@ def create_folders_blueprint(
             if descendant_root_id is not None:
                 return json_error(
                     "Cannot relocate this folder while a subfolder has a shared local copy. "
-                    "Sync or discard the local copy from any linked workspace first.",
+                    "Sync or discard the local copy first.",
                     409,
                 )
-            staged, owner_ws = folder_has_local_workspace(db, folder_id)
+            staged, _ = folder_has_local_workspace(db, folder_id)
             if staged:
                 return json_error(
-                    f"Cannot relocate this folder — workspace {owner_ws} has it staged locally. "
-                    "Switch to that workspace and sync or discard the local copy first.",
+                    "Cannot relocate this folder while it is staged locally. "
+                    "Sync or discard the local copy first.",
                     409,
                 )
 
@@ -383,21 +383,21 @@ def create_folders_blueprint(
             if local_root_id is not None:
                 return json_error(
                     "Cannot delete this folder while it has a shared local copy. "
-                    "Sync or discard the local copy from any linked workspace first.",
+                    "Sync or discard the local copy first.",
                     409,
                 )
             descendant_root_id = local_root_under_folder(db, folder_id)
             if descendant_root_id is not None:
                 return json_error(
                     "Cannot delete this folder while a subfolder has a shared local copy. "
-                    "Sync or discard the local copy from any linked workspace first.",
+                    "Sync or discard the local copy first.",
                     409,
                 )
-            staged, owner_ws = folder_has_local_workspace(db, folder_id)
+            staged, _ = folder_has_local_workspace(db, folder_id)
             if staged:
                 return json_error(
-                    f"Cannot delete this folder — workspace {owner_ws} has it staged locally. "
-                    "Switch to that workspace and sync or discard the local copy first.",
+                    "Cannot delete this folder while it is staged locally. "
+                    "Sync or discard the local copy first.",
                     409,
                 )
             body = request.get_json(silent=True) or {}

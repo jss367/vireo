@@ -15,7 +15,6 @@ from web.background_jobs import JobCancelled
 
 @pytest.fixture
 def panorama_env(db, tmp_path):
-    db.verify_catalog_key(db.catalog_key)
     folder = tmp_path / "photos"
     folder.mkdir()
     fid = workspace_folders.add_folder(db, str(folder))
@@ -192,19 +191,17 @@ def test_invalid_options(body):
         panorama.validate_options(body)
 
 
-def test_api_validation_and_workspace_boundaries(app_and_db):
+def test_api_validation_and_library_boundaries(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     for body in ([], {"photo_ids": [1]}, {"photo_ids": [1, 999999]}):
         assert client.post("/api/jobs/panorama", json=body).status_code == 400
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
-    other_folder = workspace_folders.add_folder(db, "/other")
+    other_folder = workspace_folders.add_folder(db, "/other", link_to_workspace=False)
     foreign_id = photo_ingest.add_photo(db, folder_id=other_folder, filename="other.jpg", extension=".jpg", file_size=1, file_mtime=1)
     response = client.post("/api/jobs/panorama", json={"photo_ids": [1, foreign_id]})
     assert response.status_code == 400
-    assert "current workspace" in response.json["error"]
+    assert "the library" in response.json["error"]
     assert not app._job_runner.list_jobs()
 
 

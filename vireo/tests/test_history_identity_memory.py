@@ -34,7 +34,7 @@ def _history():
         conn.execute("PRAGMA foreign_keys=ON")
         snapshot = json.loads((ROOT / "tests" / "fixtures" / "canonical_schema_snapshot.json").read_text(encoding="utf-8"))
         for kind, name, _table, sql in snapshot["sqlite_master"]:
-            if kind == "table" and name in {"workspaces", "folders", "photos", "edit_history", "edit_history_items"}:
+            if kind == "table" and name in {"catalog_settings", "folders", "photos", "edit_history", "edit_history_items"}:
                 conn.execute(sql)
         conn.execute("INSERT INTO catalog_settings(id,name) VALUES(17,'Invented workspace')")
         conn.execute("INSERT INTO folders(id,path) VALUES(1,'/invented')")

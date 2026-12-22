@@ -271,27 +271,6 @@ def test_species_edit_survives_shortcut_and_canceled_tab_close(live_server, page
     expect(species).to_have_value("Wood Duck")
 
 
-def test_switch_workspace_waits_for_rapid_review_decision(live_server, page):
-    _stage_reject(page, live_server)
-    activations = []
-
-    def activate(route):
-        activations.append(route.request.url)
-        route.fulfill(json={"restore_path": "/browse"})
-
-    page.route("**/api/workspaces/*/activate", activate)
-    for choice in ("stay", "discard"):
-        page.get_by_test_id("workspace-dropdown").click()
-        page.locator(".ws-menu-item", has_text="Field Work").click()
-        expect(page.locator("#queuePrompt")).to_be_visible()
-        assert not activations
-        page.locator(f'[data-queue-choice="{choice}"]').click()
-        if choice == "stay":
-            expect(page.locator("#rejectCount")).to_have_text("1")
-    page.wait_for_url("**/browse")
-    assert len(activations) == 1
-
-
 def test_failed_species_edit_keeps_original_burst_and_draft(live_server, page):
     _stage_reject(page, live_server)
     species = page.locator("#speciesInput")

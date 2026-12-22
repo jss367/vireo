@@ -1499,71 +1499,6 @@ def test_stage_cancel_via_begin_commit_cleans_up(local_workspace_env):
     assert status(env["db"], env["workspace_id"], str(env["vireo_dir"]))["state"] == "remote"
 
 
-def test_stage_rejects_folders_shared_with_another_workspace(local_workspace_env):
-    env = local_workspace_env
-    other_workspace = env["db"].create_workspace("Shared")
-    env['db'].commit()
-    workspace_folders.add_workspace_folder(env["db"], other_workspace, env["root_id"])
-
-    with pytest.raises(LocalWorkspaceError, match="also used by another workspace"):
-        stage_workspace(env["db"], env["workspace_id"], str(env["vireo_dir"]))
-
-
-def test_stage_rejects_folder_covered_by_another_workspace_root(tmp_path):
-    source_root = tmp_path / "nas" / "photos"
-    source_root.mkdir(parents=True)
-    db = Database(str(tmp_path / "vireo.db"))
-    first_workspace = db.catalog_key
-    db.verify_catalog_key(None)
-    root_id = workspace_folders.add_folder(db, str(source_root), name="photos")
-    db.verify_catalog_key(first_workspace)
-    workspace_folders.add_workspace_folder(db, first_workspace, root_id)
-
-    nested = source_root / "2026"
-    nested.mkdir()
-    (nested / "bird.jpg").write_bytes(b"bird")
-    second_workspace = db.create_workspace("Nested")
-    db.commit()
-    db.verify_catalog_key(second_workspace)
-    nested_id = workspace_folders.add_folder(db, str(nested), name="2026")
-
-    # The ancestor workspace was linked before the nested folder existed, so
-    # it has no exact workspace_folders row for nested_id.
-    exact_link = db.conn.execute(
-        "SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?",
-        (first_workspace, nested_id),
-    ).fetchone()
-    assert exact_link is None
-
-    with pytest.raises(LocalWorkspaceError, match="overlaps a root used by another workspace"):
-        stage_workspace(db, second_workspace, str(tmp_path / "local-data"))
-    db.close()
-
-
-def test_stage_rejects_source_root_from_active_local_workspace(tmp_path):
-    source_root = tmp_path / "nas" / "photos"
-    source_root.mkdir(parents=True)
-    (source_root / "bird.jpg").write_bytes(b"bird")
-    vireo_dir = tmp_path / "vireo"
-    vireo_dir.mkdir()
-    db = Database(str(vireo_dir / "vireo.db"))
-    first_workspace = db.catalog_key
-    workspace_folders.add_folder(db, str(source_root), name="photos")
-    stage_workspace(db, first_workspace, str(vireo_dir))
-
-    nested = source_root / "2026"
-    nested.mkdir()
-    (nested / "new.jpg").write_bytes(b"new")
-    second_workspace = db.create_workspace("Nested")
-    db.commit()
-    db.verify_catalog_key(second_workspace)
-    workspace_folders.add_folder(db, str(nested), name="2026")
-
-    with pytest.raises(LocalWorkspaceError, match="overlaps a root used by another workspace"):
-        stage_workspace(db, second_workspace, str(vireo_dir))
-    db.close()
-
-
 def test_stage_reports_overlap_when_roots_share_normalized_key(tmp_path, monkeypatch):
     # Two workspace roots that normalize to the same key (e.g. case-only
     # variants on a case-insensitive filesystem) used to raise TypeError from
@@ -1583,38 +1518,6 @@ def test_stage_reports_overlap_when_roots_share_normalized_key(tmp_path, monkeyp
 
     with pytest.raises(LocalWorkspaceError, match="Workspace roots overlap"):
         stage_workspace(db, workspace_id, str(tmp_path / "local-data"))
-    db.close()
-
-
-def test_shared_folder_check_handles_more_than_sqlite_variable_limit(tmp_path):
-    source_root = tmp_path / "nas" / "photos"
-    source_root.mkdir(parents=True)
-    vireo_dir = tmp_path / "vireo"
-    vireo_dir.mkdir()
-    db = Database(str(vireo_dir / "vireo.db"))
-    workspace_id = db.catalog_key
-    root_id = workspace_folders.add_folder(db, str(source_root), name="photos")
-    other_workspace = db.create_workspace("Shared descendant")
-    db.commit()
-
-    rows = [(folder_id, str(source_root / f"folder-{folder_id}"), root_id) for folder_id in range(1000, 2105)]
-    db.conn.executemany(
-        "INSERT INTO folders (id, path, name, parent_id) VALUES (?, ?, '', ?)",
-        rows,
-    )
-    db.conn.executemany(
-        "INSERT INTO workspace_folders (workspace_id, folder_id, is_root) VALUES (?, ?, 0)",
-        [(workspace_id, folder_id) for folder_id, _path, _parent in rows],
-    )
-    shared_id = rows[-1][0]
-    db.conn.execute(
-        "INSERT INTO workspace_folders (workspace_id, folder_id, is_root) VALUES (?, ?, 0)",
-        (other_workspace, shared_id),
-    )
-    db.conn.commit()
-
-    with pytest.raises(LocalWorkspaceError, match="also used by another workspace"):
-        stage_workspace(db, workspace_id, str(vireo_dir))
     db.close()
 
 
@@ -1692,16 +1595,7 @@ def test_work_locally_http_job_flow(tmp_path, monkeypatch):
 
         local_status = client.get("/api/catalog/local-copy").get_json()
         assert local_status["state"] == "active"
-        other_workspace = client.post("/api/workspaces", json={"name": "Other"}).get_json()["id"]
-        assert client.post(f"/api/workspaces/{other_workspace}/activate").status_code == 200
-        blocked_delete = client.delete(f"/api/workspaces/{workspace_id}")
-        # A workspace with local work is a resolvable conflict (409), matching
-        # every other "blocked because of local work" guard on this PR — a
-        # plain 400 would misclassify it as a bad request and clients that
-        # branch on 409 to show "resolve local work first" would miss it.
-        assert blocked_delete.status_code == 409
-        assert "sync or discard" in blocked_delete.get_json()["error"]
-        assert client.post(f"/api/workspaces/{workspace_id}/activate").status_code == 200
+        assert client.delete(f"/api/catalog/folders/{folder_id}").status_code == 409
 
         check_db = Database(db_path)
         local_path = _folder_path(check_db, folder_id)
@@ -2390,7 +2284,7 @@ def _trash_that_crashes_after_moving():
 
 
 def test_scan_endpoint_refuses_while_working_locally(tmp_path, monkeypatch):
-    """``POST /api/jobs/scan`` must refuse while the active workspace is staged.
+    """``POST /api/jobs/scan`` must refuse while the library is staged.
 
     ``scanner.scan()`` calls ``db.add_folder(link_to_workspace=True)`` for
     every discovered folder, so a scan started against a new root while
@@ -2416,7 +2310,6 @@ def test_scan_endpoint_refuses_while_working_locally(tmp_path, monkeypatch):
 
     db = Database(db_path)
     workspace_folders.add_folder(db, str(source), name="photos")
-    workspace_id = db.catalog_key
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))

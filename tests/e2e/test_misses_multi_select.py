@@ -1194,11 +1194,8 @@ def test_misses_distinguishes_no_analysis_partial_complete_and_filtered(live_ser
     expect(empty).to_contain_text("No eligible photos were checked during this run")
 
 
-def test_misses_offers_import_only_in_an_empty_workspace(live_server, page):
-    db = live_server["db"]
-    workspace_id = db.create_workspace("Empty")
-    db.commit()
-    assert page.request.post(f"{live_server['url']}/api/workspaces/{workspace_id}/activate").ok
+@pytest.mark.parametrize("live_server", ["empty"], indirect=True)
+def test_misses_offers_import_only_in_an_empty_library(live_server, page):
     page.goto(live_server["url"] + "/misses")
     empty = page.locator(".misses-empty-page")
     expect(empty).to_contain_text("No photos in this library")

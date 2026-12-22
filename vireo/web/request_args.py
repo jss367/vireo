@@ -233,6 +233,6 @@ def parse_selection_photo_ids(
     for pid in photo_ids:
         if pid not in visible_ids:
             return [], json_error(
-                f"Photo {pid} does not belong to the active workspace", 403
+                f"Photo {pid} does not belong to the library", 403
             )
     return photo_ids, None

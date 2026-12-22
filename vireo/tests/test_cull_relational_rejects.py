@@ -8,6 +8,7 @@ orphan instead of staying silently rejected.
 
 import json
 
+from library_setup import unlink_library_folders
 from services import catalog_deletion, workspace_folders
 from services.photo_review import PhotoReviewService, flag_note
 
@@ -358,7 +359,7 @@ def test_a_reject_merged_into_the_id_reusing_newcomer_keeps_its_deleted_keeper(a
     assert note["comparison"] == COMPARISON
 
 
-def test_a_keeper_hidden_from_the_active_workspace_is_reported_as_not_visible(app_and_db):
+def test_a_keeper_hidden_from_the_library_is_reported_as_not_visible(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     photos = {p["filename"]: p for p in db.photos.list_page()}
@@ -367,15 +368,11 @@ def test_a_keeper_hidden_from_the_active_workspace_is_reported_as_not_visible(ap
     states = db.photo_review.culling_flag_states([loser])
     assert states[loser]["keeper_visible"] is True
     assert flag_note(db, loser, "rejected")["keeper_visible"] is True
-    # A workspace that sees only the January folder sees the reject but not its keeper.
-    other = db.create_workspace("January only")
-    workspace_folders.add_workspace_folder(db, other, photos["bird2.jpg"]["folder_id"])
+    unlink_library_folders(db)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, photos["bird2.jpg"]["folder_id"])
     db.commit()
-    db.verify_catalog_key(other)
     states = db.photo_review.culling_flag_states([loser])
     assert states[loser]["keeper_photo_id"] == keeper
     assert states[loser]["keeper_visible"] is False
-    # The request DB restores the last activated workspace, so switch through the API.
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
     state = client.post("/api/pipeline/group/state", json={"photo_ids": [loser]}).get_json()
     assert state["photos"][str(loser)]["reject_keeper"]["visible"] is False

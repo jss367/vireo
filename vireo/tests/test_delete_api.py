@@ -1399,35 +1399,25 @@ def test_api_batch_delete_ignores_raw_paths(app_and_db, tmp_path):
     assert os.path.exists(victim)
 
 
-def _photo_only_in_other_workspace(db, tmp_path):
-    """Create a photo whose folder is linked only to a second workspace.
-
-    Leaves the original workspace active (and most recently opened, so the
-    app's per-request Database restores it).
-    """
-    home_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other_ws)
+def _photo_in_unlinked_folder(db, tmp_path):
     folder = tmp_path / "other"
     folder.mkdir()
-    fid = workspace_folders.add_folder(db, str(folder), name="other")
+    fid = workspace_folders.add_folder(db, str(folder), name="other", link_to_workspace=False)
     path = folder / "theirs.jpg"
     Image.new("RGB", (10, 10)).save(str(path))
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="theirs.jpg", extension=".jpg",
         file_size=os.path.getsize(path), file_mtime=1.0,
     )
-    db.verify_catalog_key(home_ws)
     return pid, str(path)
 
 
-def test_api_batch_delete_skips_photos_outside_active_workspace(app_and_db, tmp_path):
-    """Photos are global, so an id from another workspace must not be
+def test_api_batch_delete_skips_photos_outside_library(app_and_db, tmp_path):
+    """Photos are global, so an id from an unlinked folder must not be
     deleted (or its file trashed) from the active one."""
     app, db = app_and_db
     client = app.test_client()
-    pid, path = _photo_only_in_other_workspace(db, tmp_path)
+    pid, path = _photo_in_unlinked_folder(db, tmp_path)
     assert client.get(f"/api/photos/{pid}").status_code == 404
 
     for mode in ("vireo", "disk_permanent"):
@@ -1443,10 +1433,10 @@ def test_api_batch_delete_skips_photos_outside_active_workspace(app_and_db, tmp_
     assert os.path.exists(path)
 
 
-def test_job_batch_delete_skips_photos_outside_active_workspace(app_and_db, tmp_path):
+def test_job_batch_delete_skips_photos_outside_library(app_and_db, tmp_path):
     app, db = app_and_db
     client = app.test_client()
-    pid, path = _photo_only_in_other_workspace(db, tmp_path)
+    pid, path = _photo_in_unlinked_folder(db, tmp_path)
     visible = db.photos.list_page()[0]["id"]
 
     resp = client.post("/api/jobs/batch-delete", json={

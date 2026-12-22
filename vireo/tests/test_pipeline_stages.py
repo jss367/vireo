@@ -47,7 +47,7 @@ def test_concurrent_runs_keep_their_created_collections(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     db_path = str(tmp_path / "catalog.db")
     db = Database(db_path)
-    workspaces = [db.catalog_key, db.create_workspace("Second run")]
+    catalog_key = db.catalog_key
     db.commit()
     folders = []
     for index in range(2):
@@ -63,7 +63,7 @@ def test_concurrent_runs_keep_their_created_collections(tmp_path, monkeypatch):
     def synchronized_previews(run, **kwargs):
         # Force both collection stages to publish before either consumer reads.
         previews_ready.wait()
-        observed[run.workspace_id] = run.collection_id
+        observed[run.job["id"]] = run.collection_id
         return previews(run, **kwargs)
 
     monkeypatch.setattr(media, "previews_stage", synchronized_previews)
@@ -71,7 +71,7 @@ def test_concurrent_runs_keep_their_created_collections(tmp_path, monkeypatch):
     def process(index):
         job = _make_job()
         job["id"] = f"pipeline-{index}"
-        job["workspace_id"] = workspaces[index]
+        job["workspace_id"] = catalog_key
         params = pipeline_job.PipelineParams(
             source=str(folders[index]),
             skip_classify=True,
@@ -79,7 +79,7 @@ def test_concurrent_runs_keep_their_created_collections(tmp_path, monkeypatch):
             skip_regroup=True,
         )
         return pipeline_job.run_pipeline_job(
-            job, FakeRunner(), db_path, workspaces[index], params,
+            job, FakeRunner(), db_path, catalog_key, params,
         )
 
     try:
@@ -87,10 +87,8 @@ def test_concurrent_runs_keep_their_created_collections(tmp_path, monkeypatch):
             results = list(executor.map(process, range(2)))
         assert results[0]["collection_id"] != results[1]["collection_id"]
         for index, result in enumerate(results):
-            workspace_id = workspaces[index]
-            assert observed[workspace_id] == result["collection_id"]
+            assert observed[f"pipeline-{index}"] == result["collection_id"]
             assert result["errors"] == []
-            db.verify_catalog_key(workspace_id)
             ids = db.collections.get_photo_ids(result["collection_id"])
             assert [db.photos.get(photo_id)["filename"] for photo_id in ids] == [
                 f"photo-{index}.jpg",

@@ -52,7 +52,6 @@ def test_last_completed_with_result_picks_newest_completed_result(db, history):
 
 def test_last_completed_with_result_is_catalog_wide(db, history):
     history("j", "duplicate-scan", "completed", "2026-01-02T00:00:00", {"n": 1})
-    db.verify_catalog_key(None)
     assert db.job_history.last_completed_with_result("duplicate-scan")["id"] == "j"
 
 
@@ -97,12 +96,9 @@ def test_get_returns_every_column(history_db):
 
 def test_get_is_exact_and_unscoped(history_db):
     db = history_db
-    other = db.create_workspace("History other")
-    db.commit()
-    _insert(db, "job-b", workspace_id=other)
-    db.verify_catalog_key(None)
-    # Any workspace's record: the caller compares ``workspace_id`` itself.
-    assert db.job_history.get("job-b")["workspace_id"] == other
+    # Archived jobs retain their IDs even after their old key is cleared.
+    _insert(db, "job-b", workspace_id=None)
+    assert db.job_history.get("job-b")["workspace_id"] is None
     assert db.job_history.get("job-") is None
     assert db.job_history.get("JOB-B") is None
     assert db.job_history.get("missing") is None

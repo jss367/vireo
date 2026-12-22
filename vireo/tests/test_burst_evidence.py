@@ -12,6 +12,7 @@ from burst_evidence import (
     coverage_counts,
     group_folder_bursts,
 )
+from library_setup import unlink_library_folders
 from PIL import Image
 from services import photo_ingest, workspace_folders
 from testing.waits import synchronization_timeout
@@ -418,16 +419,10 @@ def test_selected_evidence_reads_but_not_analysis_run_during_transfer(app_and_db
         assert wait_for_job_via_runner(runner, transfer)["status"] == "completed"
 
 
-def test_burst_evidence_photo_outside_workspace_is_not_found(app_and_db):
+def test_burst_evidence_photo_outside_library_is_not_found(app_and_db):
     app, db = app_and_db
     pids = _seed_burst(db, _folder_id(db), 3069, [10, 80])
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
-    db.conn.execute(
-        "UPDATE catalog_settings SET last_opened_at = datetime('now', '+1 hour') WHERE id = ?", (other,)
-    )
-    db.conn.commit()
+    unlink_library_folders(db)
     client = app.test_client()
     assert client.get(f"/api/photos/{pids[0]}/burst-evidence").status_code == 404
 
@@ -634,7 +629,7 @@ def test_focus_crop_falls_back_to_subject_then_frame(app_and_db):
     assert resp.headers["X-Vireo-Focus-Window"] == "536,536,664,664"
 
 
-def test_focus_crop_validates_size_and_basis_and_workspace(app_and_db):
+def test_focus_crop_validates_size_and_basis_and_visibility(app_and_db):
     app, db = app_and_db
     pid = db.photos.list_page()[0]["id"]
     _working_copy(app, db, pid)
@@ -644,13 +639,7 @@ def test_focus_crop_validates_size_and_basis_and_workspace(app_and_db):
     assert client.get(f"/photos/{pid}/focus-crop?basis=nose").status_code == 400
     assert client.get("/photos/999999/focus-crop").status_code == 404
 
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
-    db.conn.execute(
-        "UPDATE catalog_settings SET last_opened_at = datetime('now', '+1 hour') WHERE id = ?", (other,)
-    )
-    db.conn.commit()
+    unlink_library_folders(db)
     assert client.get(f"/photos/{pid}/focus-crop").status_code == 404
 
 

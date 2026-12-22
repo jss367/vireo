@@ -41,12 +41,12 @@ def test_process_page_renders_notes_apart_from_failures(app_and_db):
     assert "if (pillState === 'skipped')   return 'Skipped';" in page
 
 
-def test_workspace_job_history_prefers_the_summary(app_and_db):
-    """The workspace page's Recent Jobs table dumped raw result keys, so a
+def test_library_job_history_prefers_the_summary(app_and_db):
+    """The library tools page's Recent Jobs table dumped raw result keys, so a
     green Process run with a skipped stage read "errors: 1 items". It shows
     the server's summary, which words the skip as a skip."""
     app, _ = app_and_db
-    page = page_with_scripts(app.test_client(), "/workspace")
+    page = page_with_scripts(app.test_client(), "/library-tools")
     history = page[page.index("async function loadHistory("):]
     history = history[:history.index("</script>")]
     assert "if (r.summary)" in history

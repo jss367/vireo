@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pipeline
 import pytest
+from library_setup import unlink_library_folders
 from pipeline_locks import acquire_workspace_regroup
 from services.review_groups import grouping_jobs
 
@@ -71,7 +72,7 @@ def test_invalid_selection(review, values):
         "expected_workspace_id": db.catalog_key, "photo_ids": ids, **values}).status_code == 400
 
 
-def test_scope_is_bound_to_active_workspace(review):
+def test_scope_is_bound_to_catalog_key(review):
     client, db, ids, scope = review
     wrong = db.catalog_key + 1
     assert client.post(PHOTOS, headers=TOKEN, json={"expected_workspace_id": wrong, "photo_ids": ids}).status_code == 409
@@ -81,10 +82,8 @@ def test_scope_is_bound_to_active_workspace(review):
     visual = db.collections.add("Visual", "[]", visual_json='{"prompt":"birds"}')
     db.commit()
     assert client.get(GROUPS, headers=TOKEN, query_string={**scope, "collection_id": visual}).status_code == 400
-    other = db.create_workspace("Other")
-    db.commit()
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
-    response = client.post(PHOTOS, headers=TOKEN, json={"expected_workspace_id": other, "photo_ids": ids})
+    unlink_library_folders(db)
+    response = client.post(PHOTOS, headers=TOKEN, json={"expected_workspace_id": db.catalog_key, "photo_ids": ids})
     assert response.get_json()["unavailable"] == ids
     assert response.get_json()["photos"] == []
 

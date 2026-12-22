@@ -61,18 +61,13 @@ def _namespace(db, body=None):
 
 
 class _Catalog:
-    def __init__(self, *, name_error=None, queue_error=None, restore_error=None):
-        self.catalog_key = 17
+    def __init__(self, *, key=17, name_error=None, queue_error=None):
+        self.catalog_key = key
         self.overrides = {KEY: True}
         self.saved = False
         self.name_error = name_error
         self.queue_error = queue_error
-        self.restore_error = restore_error
-        self.switches = []
         self.catalog_settings = SimpleNamespace(get=self.get, update=self.update)
-
-    def require_workspace_id(self):
-        return self.catalog_key
 
     @contextlib.contextmanager
     def transaction(self, **_options):
@@ -81,7 +76,7 @@ class _Catalog:
     def get(self, workspace_id):
         if self.saved and self.name_error:
             raise self.name_error
-        return {"name": "Invented workspace", "config_overrides": self.overrides}
+        return {"name": "Library", "config_overrides": self.overrides}
 
     def update(self, workspace_id, *, config_overrides):
         self.overrides = dict(config_overrides or {})
@@ -98,7 +93,7 @@ class _Catalog:
             raise self.queue_error
 
 
-def test_saved_workspace_patch_and_reset_warn_when_queue_and_name_read_fail():
+def test_saved_catalog_patch_and_reset_warn_when_queue_and_name_read_fail():
     for route in ("api_settings_workspace_patch", "api_settings_workspace_delete"):
         db = _Catalog(name_error=sqlite3.OperationalError("invented name read failure"),
                       queue_error=sqlite3.OperationalError("invented queue failure"))
@@ -108,7 +103,7 @@ def test_saved_workspace_patch_and_reset_warn_when_queue_and_name_read_fail():
         assert "XMP sidecars" in response["warning"]
         assert "Queue location writes" in response["warning"]
         assert db.saved and db.get_effective_config({KEY: False})[KEY] is False
-        assert db.catalog_key == 17 and not db.switches
+        assert db.catalog_key == 17
         assert len(logs) == 1 and all(kwargs["exc_info"] for _, kwargs in logs)
 
 
@@ -129,30 +124,27 @@ def test_success_does_not_read_a_name_or_add_a_warning():
     assert logs == []
 
 
-def test_bulk_workspace_update_propagates_failed_cleanup_warning():
-    db = _Catalog(queue_error=sqlite3.OperationalError("invented queue failure"))
-    db.catalog_key = 99
+def test_bulk_catalog_update_propagates_failed_cleanup_warning():
+    db = _Catalog(key=99, queue_error=sqlite3.OperationalError("invented queue failure"))
     namespace, _ = _namespace(db, {"config_overrides": {KEY: False}})
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
     effective = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "workspace_effective_setting")
-    workspace_source = SOURCE.with_name("catalog_settings.py")
-    tree = ast.parse(workspace_source.read_text(encoding="utf-8"))
+    catalog_source = SOURCE.with_name("catalog_settings.py")
+    tree = ast.parse(catalog_source.read_text(encoding="utf-8"))
     blueprint = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "create_catalog_blueprint")
     update = next(node for node in blueprint.body if isinstance(node, ast.FunctionDef) and node.name == "api_update_catalog")
     update.decorator_list = []
     namespace["_validate_workspace_config_overrides"] = lambda *args: None
-    exec(compile(ast.Module(body=[effective, update], type_ignores=[]), "<fake bulk workspace update>", "exec"), namespace)
+    exec(compile(ast.Module(body=[effective, update], type_ignores=[]), "<fake bulk catalog update>", "exec"), namespace)
     response = namespace["api_update_catalog"]()
     assert db.saved and db.overrides[KEY] is False
-    assert db.catalog_key == 99 and not db.switches
+    assert db.catalog_key == 99
     assert "Queue location writes" in response["warning"]
 
 
-def test_values_identify_the_workspace_whose_warnings_the_ui_renders():
-    db = _Catalog()
+def test_settings_values_identify_the_catalog_for_cleanup_warnings():
+    db = _Catalog(key=42)
     namespace, _ = _namespace(db)
-    for workspace_id in (17, 18):
-        db.catalog_key = workspace_id
-        response = namespace["api_settings_values"]()
-        assert response["workspace_id"] == workspace_id
-        assert response["workspace"][KEY] is True
+    response = namespace["api_settings_values"]()
+    assert response["workspace_id"] == db.catalog_key
+    assert response["workspace"][KEY] is True

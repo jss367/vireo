@@ -6,6 +6,7 @@ import os
 
 import numpy as np
 import pytest
+from library_setup import unlink_library_folders
 from PIL import Image
 from services import edit_suggestions
 from wait import wait_for_job_via_client
@@ -139,7 +140,7 @@ def test_discard_and_its_undo(pick):
     assert _status(client, pid)["photos"][str(pid)]["revision"] == revision
 
 
-def test_undo_of_a_discard_is_refused_from_a_workspace_that_cannot_see_the_photo(pick):
+def test_undo_of_a_discard_is_refused_after_a_photo_becomes_inaccessible(pick):
     app, db, pid = pick
     directory = _media_dir(app)
     edit_suggestions.prepare_photo(db, pid, directory)
@@ -147,12 +148,12 @@ def test_undo_of_a_discard_is_refused_from_a_workspace_that_cannot_see_the_photo
     discarded = edit_suggestions.discard(db, pid, revision)
 
     home = db.catalog_key
-    elsewhere = db.create_workspace("Elsewhere")
     db.commit()
-    db.verify_catalog_key(elsewhere)
+    unlink_library_folders(db)
     with pytest.raises(edit_suggestions.SuggestionConflict):
         edit_suggestions.restore(db, pid, revision, discarded["decided_at"], directory)
-    db.verify_catalog_key(home)
+    db.photo_visibility.grant(home, [pid])
+    db.commit()
     assert db.edit_suggestions.get(pid)["status"] == "dismissed"
     assert edit_suggestions.restore(db, pid, revision, discarded["decided_at"], directory)["restored"]
 

@@ -27,21 +27,21 @@ def test_reuse_is_scoped_and_invalidated_by_commits(app_and_db, counted, section
     app, db = app_and_db
     client = app.test_client()
     owner = db.catalog_key
-    other = db.create_workspace("Selected frames")
-    db.photo_visibility.grant(other, [1])
-    db.commit()
-    named = {"kind": "workspace", "id": other}
+    with db.transaction():
+        db.conn.execute("INSERT INTO library_origins VALUES (?, 'Selected frames', '{}')", (owner,))
+        db.conn.execute("INSERT INTO library_origin_members VALUES (?, 1)", (owner,))
+    named = {"kind": "imported", "id": owner}
     browse = "/api/browse/species" if section == "species" else "/api/browse/navigation/" + section
     for _ in range(2):
         assert _library(client, section).get_json()["total"] == 3
         assert _library(client, section, source=named).get_json()["total"] == 1
         assert client.post(browse, json={"rules": []}).get_json()["total"] == 3
-    assert counted == [(None, section), (other, section), (owner, section)]
+    assert counted == [(owner, section)] * 3
 
     with db.transaction():
-        db.photo_visibility.grant(other, [2])
+        db.conn.execute("DELETE FROM library_origin_members WHERE photo_id=1")
         assert _library(client, section, source=named).get_json()["total"] == 1
-    assert _library(client, section, source=named).get_json()["total"] == 2
+    assert _library(client, section, source=named).get_json()["total"] == 0
     assert len(counted) == 4
 
 

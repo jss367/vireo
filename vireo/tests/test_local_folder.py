@@ -1,4 +1,4 @@
-"""Folder-scoped Work Locally behavior and shared-workspace integration."""
+"""Folder-scoped Work Locally behavior and library integration."""
 
 import threading
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from db import Database
 from fake_trash import FakeTrash
-from services import catalog_deletion, photo_ingest, workspace_folders
+from services import photo_ingest, workspace_folders
 from services.local_folder import (
     LocalWorkspaceConflict,
     LocalWorkspaceError,
@@ -25,33 +25,27 @@ from testing.waits import synchronization_timeout
 from wait import wait_for_job_via_client
 
 
-def _shared_environment(tmp_path):
+def _local_environment(tmp_path):
     source = tmp_path / "nas" / "photos"
     source.mkdir(parents=True)
     (source / "bird.jpg").write_bytes(b"original")
     vireo_dir = tmp_path / "vireo"
     vireo_dir.mkdir()
     db = Database(str(vireo_dir / "vireo.db"))
-    first = db.create_workspace("First")
-    second = db.create_workspace("Second")
+    first = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, first, folder_id)
-    workspace_folders.add_workspace_folder(db, second, folder_id)
-    return db, vireo_dir, source, first, second, folder_id
+    return db, vireo_dir, source, first, folder_id
 
 
 @pytest.mark.parametrize("operation", [local_copy_preflight, stage_folder])
 @pytest.mark.parametrize("relation", ["same", "child", "parent", "symlink", "sibling"])
 def test_pending_import_originals_cannot_be_staged_again(tmp_path, operation, relation):
-    db, vireo_dir, source, first, second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     try:
-        db.verify_catalog_key(first)
         db.pending_archives.register("retained-import", "/nas/archive", str(source), {})
         db.commit()
-        # The catalog and files are shared even when the transfer belongs to
-        # another workspace. Staging here would break that transfer's paths.
-        db.verify_catalog_key(second)
         selected = source
         if relation == "child":
             selected = source / "day"
@@ -79,8 +73,6 @@ def test_pending_import_originals_cannot_be_staged_again(tmp_path, operation, re
             assert not (vireo_dir / "local-folders").exists()
         assert db.folders.get(folder_id)["path"] == str(source)
         assert (source / "bird.jpg").read_bytes() == b"original"
-        assert db.pending_archives.get("retained-import") is None
-        db.verify_catalog_key(first)
         assert db.pending_archives.get("retained-import")["staging_destination"] == str(source)
     finally:
         db.close()
@@ -90,17 +82,15 @@ def test_pending_import_originals_cannot_be_staged_again(tmp_path, operation, re
 @pytest.mark.parametrize("relation", ["inside", "symlink", "sibling"])
 def test_local_destination_cannot_enter_a_pending_import(tmp_path, operation, relation):
     """A pending transfer owns uncataloged sibling paths inside its root too."""
-    db, vireo_dir, source, first, second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     pending_root = tmp_path / "pending-import"
     pending_day = pending_root / "2026-10-17"
     pending_day.mkdir(parents=True)
     (pending_day / "imported.jpg").write_bytes(b"retained original")
     try:
-        db.verify_catalog_key(first)
         workspace_folders.add_folder(db, str(pending_day))
         db.pending_archives.register("retained-import", "/nas/archive", str(pending_root), {})
         db.commit()
-        db.verify_catalog_key(second)
         local_base = pending_root / "working-copies"
         if relation == "symlink":
             alias = tmp_path / "pending-alias"
@@ -141,7 +131,7 @@ def test_pending_destination_overlap_respects_volume_names(
     """Case and Unicode aliases follow independent volume naming policies."""
     from services import local_folder
 
-    db, vireo_dir, source, first, second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     pending_root = tmp_path / "Pending" / "Café"
     # Keep this root disconnected so the host filesystem cannot canonicalize
     # its spelling before the mocked volume-sensitivity policy is applied.
@@ -163,10 +153,8 @@ def test_pending_destination_overlap_respects_volume_names(
         "sibling": tmp_path / "PENDING" / "Cafe\u0301-other" / "working-copies",
     }[spelling]
     try:
-        db.verify_catalog_key(first)
         db.pending_archives.register("retained-import", "/nas/archive", str(pending_root), {})
         db.commit()
-        db.verify_catalog_key(second)
 
         def copy_locally():
             if operation is local_copy_preflight:
@@ -196,7 +184,7 @@ def test_pending_destination_uses_mount_point_identity(tmp_path, monkeypatch, op
     """An insensitive parent may name a sensitive mounted volume through aliases."""
     from services import local_folder
 
-    db, vireo_dir, source, first, second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     mount = tmp_path / "Volumes" / "Café"
     alias = tmp_path / "Volumes" / ("CAFÉ" if spelling == "case" else "Cafe\u0301")
     pending_root = mount / "staging"
@@ -221,11 +209,9 @@ def test_pending_destination_uses_mount_point_identity(tmp_path, monkeypatch, op
     monkeypatch.setattr(local_folder, "destination_case_insensitive", lambda *_args, **_kwargs: False)
     monkeypatch.setattr(local_folder, "destination_unicode_normalization_insensitive", lambda *_args, **_kwargs: False)
     try:
-        db.verify_catalog_key(first)
         workspace_folders.add_folder(db, str(day))
         db.pending_archives.register("retained-import", "/nas/archive", str(pending_root), {})
         db.commit()
-        db.verify_catalog_key(second)
         local_base = alias / "staging" / "working-copies"
         with pytest.raises(LocalWorkspaceError, match="destination.*awaiting NAS transfer"):
             if operation is local_copy_preflight:
@@ -242,9 +228,8 @@ def test_pending_destination_uses_mount_point_identity(tmp_path, monkeypatch, op
 
 
 def test_completed_import_does_not_block_working_locally(tmp_path):
-    db, vireo_dir, source, first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     try:
-        db.verify_catalog_key(first)
         db.pending_archives.register("completed-import", "/nas/archive", str(source), {})
         db.commit()
         db.pending_archives.set_state("completed-import", "complete")
@@ -256,49 +241,43 @@ def test_completed_import_does_not_block_working_locally(tmp_path):
         db.close()
 
 
-def test_shared_folder_uses_one_local_copy_in_every_workspace(tmp_path):
-    db, vireo_dir, source, first, second, folder_id = _shared_environment(tmp_path)
+def test_local_copy_status_tracks_edits_and_sync(tmp_path):
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     try:
         remote_status = workspace_status(db, first, str(vireo_dir))
-        assert remote_status["folders"][0]["workspace_ids"] == [first, second]
+        assert remote_status["folders"][0]["workspace_ids"] == [first]
         assert remote_status["linked_workspaces"] == [
-            {"id": first, "name": "First"},
-            {"id": second, "name": "Second"},
+            {"id": first, "name": "Library"},
         ]
 
         result = stage_folder(db, folder_id, str(vireo_dir))
 
         first_status = workspace_status(db, first, str(vireo_dir))
-        second_status = workspace_status(db, second, str(vireo_dir))
         assert first_status["state"] == "active"
-        assert second_status["state"] == "active"
-        assert first_status["folders"][0]["local_path"] == second_status["folders"][0]["local_path"]
-        assert first_status["folders"][0]["workspace_ids"] == [first, second]
+        assert first_status["folders"][0]["workspace_ids"] == [first]
         assert first_status["linked_workspaces"] == [
-            {"id": first, "name": "First"},
-            {"id": second, "name": "Second"},
+            {"id": first, "name": "Library"},
         ]
         assert result["local_path"].startswith(str(vireo_dir / "local-folders"))
 
         local_root = Path(db.folders.get(folder_id)["path"])
-        (local_root / "bird.jpg").write_bytes(b"edited through either workspace")
-        assert workspace_status(db, second, str(vireo_dir))["folders"][0]["changes"] == {
+        (local_root / "bird.jpg").write_bytes(b"edited locally")
+        assert workspace_status(db, first, str(vireo_dir))["folders"][0]["changes"] == {
             "created": 0,
             "modified": 1,
             "deleted": 0,
         }
 
         sync_folder(db, folder_id, str(vireo_dir))
-        assert (source / "bird.jpg").read_bytes() == b"edited through either workspace"
+        assert (source / "bird.jpg").read_bytes() == b"edited locally"
         assert db.folders.get(folder_id)["path"] == str(source)
         assert workspace_status(db, first, str(vireo_dir))["state"] == "remote"
-        assert workspace_status(db, second, str(vireo_dir))["state"] == "remote"
     finally:
         db.close()
 
 
 def test_custom_local_destination_is_used_and_removed_after_sync(tmp_path):
-    db, vireo_dir, source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, _first, folder_id = _local_environment(tmp_path)
     local_parent = tmp_path / "fast-storage"
     try:
         result = stage_folder(
@@ -323,7 +302,7 @@ def test_custom_local_destination_is_used_and_removed_after_sync(tmp_path):
 
 
 def test_custom_local_destination_refuses_existing_folder(tmp_path):
-    db, vireo_dir, _source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, _source, _first, folder_id = _local_environment(tmp_path)
     local_parent = tmp_path / "fast-storage"
     existing = local_parent / "photos"
     existing.mkdir(parents=True)
@@ -345,7 +324,7 @@ def test_local_copy_preflight_aggregates_folders_on_the_same_disk(
     from services import local_folder as service
 
     db = Database(str(tmp_path / "vireo.db"))
-    workspace_id = db.create_workspace("Trip")
+    workspace_id = db.catalog_key
     db.commit()
     first = tmp_path / "nas" / "first"
     second = tmp_path / "nas" / "second"
@@ -390,7 +369,7 @@ def test_stage_refuses_copy_that_would_use_scaled_safety_reserve(
 ):
     from services import local_workspace as workspace_service
 
-    db, vireo_dir, source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, _first, folder_id = _local_environment(tmp_path)
     large = source / "large.raw"
     with large.open("wb") as handle:
         handle.truncate(2 * 1024**3)
@@ -411,7 +390,7 @@ def test_stage_refuses_copy_that_would_use_scaled_safety_reserve(
 
 
 def test_custom_local_destination_refuses_other_catalog_source(tmp_path):
-    db, vireo_dir, _source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, _source, _first, folder_id = _local_environment(tmp_path)
     other_source = tmp_path / "nas" / "other-source"
     other_source.mkdir()
     workspace_folders.add_folder(db, str(other_source), name="other-source", link_to_workspace=False)
@@ -426,7 +405,7 @@ def test_custom_local_destination_refuses_other_catalog_source(tmp_path):
 
 
 def test_custom_local_destination_refuses_other_session_directory(tmp_path):
-    db, vireo_dir, _source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, _source, _first, folder_id = _local_environment(tmp_path)
     other_source = tmp_path / "nas" / "other-source"
     other_source.mkdir()
     other_id = workspace_folders.add_folder(
@@ -453,7 +432,7 @@ def test_custom_local_destination_refuses_session_metadata_directory(tmp_path):
     vireo_dir = tmp_path / "vireo"
     vireo_dir.mkdir()
     db = Database(str(vireo_dir / "vireo.db"))
-    workspace_id = db.create_workspace("Numeric folder")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="1", link_to_workspace=False)
     assert folder_id == 1
@@ -477,7 +456,7 @@ def test_custom_local_cleanup_failure_preserves_copy_after_catalog_restore(
 ):
     from services import local_folder as service
 
-    db, vireo_dir, source, first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     local_parent = tmp_path / "fast-storage"
     local_root = local_parent / "photos"
     stage_folder(db, folder_id, str(vireo_dir), local_base=str(local_parent))
@@ -508,7 +487,7 @@ def test_catalog_restore_failure_keeps_local_copy_and_session(
 ):
     from services import local_folder as service
 
-    db, vireo_dir, source, first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     local_parent = tmp_path / "fast-storage"
     local_root = local_parent / "photos"
     stage_folder(db, folder_id, str(vireo_dir), local_base=str(local_parent))
@@ -544,7 +523,7 @@ def test_catalog_restore_failure_keeps_local_copy_and_session(
 
 def test_workspace_status_is_derived_from_independent_root_folders(tmp_path):
     db = Database(str(tmp_path / "vireo.db"))
-    workspace_id = db.create_workspace("Mixed")
+    workspace_id = db.catalog_key
     db.commit()
     first = tmp_path / "first"
     second = tmp_path / "second"
@@ -576,7 +555,7 @@ def test_workspace_status_is_derived_from_independent_root_folders(tmp_path):
 
 
 def test_shared_sync_refuses_source_conflict_and_preserves_local_copy(tmp_path):
-    db, vireo_dir, source, first, second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     try:
         stage_folder(db, folder_id, str(vireo_dir))
         local_root = Path(db.folders.get(folder_id)["path"])
@@ -589,13 +568,12 @@ def test_shared_sync_refuses_source_conflict_and_preserves_local_copy(tmp_path):
         assert (local_root / "bird.jpg").read_bytes() == b"local edit"
         assert (source / "bird.jpg").read_bytes() == b"outside source edit"
         assert workspace_status(db, first, str(vireo_dir))["state"] == "active"
-        assert workspace_status(db, second, str(vireo_dir))["state"] == "active"
     finally:
         db.close()
 
 
 def test_shared_sync_requires_count_bound_deletion_confirmation(tmp_path):
-    db, vireo_dir, source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, _first, folder_id = _local_environment(tmp_path)
     try:
         stage_folder(db, folder_id, str(vireo_dir))
         local_root = Path(db.folders.get(folder_id)["path"])
@@ -618,8 +596,8 @@ def test_shared_sync_requires_count_bound_deletion_confirmation(tmp_path):
         db.close()
 
 
-def test_discard_restores_every_workspace_without_touching_source(tmp_path):
-    db, vireo_dir, source, first, second, folder_id = _shared_environment(tmp_path)
+def test_discard_restores_remote_paths_without_touching_source(tmp_path):
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     try:
         stage_folder(db, folder_id, str(vireo_dir))
         local_root = Path(db.folders.get(folder_id)["path"])
@@ -630,30 +608,11 @@ def test_discard_restores_every_workspace_without_touching_source(tmp_path):
         assert (source / "bird.jpg").read_bytes() == b"original"
         assert db.folders.get(folder_id)["path"] == str(source)
         assert workspace_status(db, first, str(vireo_dir))["state"] == "remote"
-        assert workspace_status(db, second, str(vireo_dir))["state"] == "remote"
     finally:
         db.close()
 
 
-def test_folder_can_be_linked_to_another_workspace_while_local(tmp_path):
-    db, vireo_dir, _source, first, second, folder_id = _shared_environment(tmp_path)
-    third = db.create_workspace("Third")
-    db.commit()
-    try:
-        # Remove the fixture's second link so the stage begins unshared, then
-        # link it elsewhere after activation. The new workspace should reuse
-        # the existing managed copy rather than being rejected or duplicated.
-        workspace_folders.remove_workspace_folder_tree(db, second, folder_id)
-        stage_folder(db, folder_id, str(vireo_dir))
-        workspace_folders.add_workspace_folder(db, third, folder_id)
-        third_status = workspace_status(db, third, str(vireo_dir))
-        assert third_status["state"] == "active"
-        assert folder_status(db, folder_id, str(vireo_dir))["workspace_ids"] == [first, third]
-    finally:
-        db.close()
-
-
-def test_folder_scoped_http_cycle_and_shared_status(tmp_path, monkeypatch):
+def test_folder_scoped_http_cycle_and_last_link_guard(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     from app import create_app
 
@@ -665,19 +624,15 @@ def test_folder_scoped_http_cycle_and_shared_status(tmp_path, monkeypatch):
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    first = db.create_workspace("First")
-    second = db.create_workspace("Second")
+    first = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, first, folder_id)
-    workspace_folders.add_workspace_folder(db, second, folder_id)
-    db.verify_catalog_key(first)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{first}/activate", json={}).status_code == 200
         before = client.get("/api/catalog/local-folders").get_json()
         assert before["state"] == "remote"
 
@@ -691,14 +646,12 @@ def test_folder_scoped_http_cycle_and_shared_status(tmp_path, monkeypatch):
         assert duplicate.status_code == 409
         assert wait_for_job_via_client(client, response.get_json()["job_id"])["status"] == "completed"
 
-        assert client.post(f"/api/workspaces/{second}/activate", json={}).status_code == 200
         shared = client.get("/api/catalog/local-folders").get_json()
         assert shared["state"] == "active"
-        assert shared["folders"][0]["workspace_ids"] == [first, second]
-        assert client.delete(f"/api/workspaces/{first}/folders/{folder_id}").status_code == 200
-        last_link = client.delete(f"/api/workspaces/{second}/folders/{folder_id}")
+        assert shared["folders"][0]["workspace_ids"] == [first]
+        last_link = client.delete(f"/api/catalog/folders/{folder_id}")
         assert last_link.status_code == 409
-        assert "last workspace" in last_link.get_json()["error"]
+        assert "Sync or discard" in last_link.get_json()["error"]
 
         check_db = Database(db_path)
         Path(check_db.folders.get(folder_id)["path"], "bird.jpg").write_bytes(b"edited")
@@ -724,7 +677,7 @@ def test_folder_stage_endpoint_accepts_destination_and_uses_folder_name_in_job(t
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Trip")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="104NCZ_8", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -735,7 +688,6 @@ def test_folder_stage_endpoint_accepts_destination_and_uses_folder_name_in_job(t
     app.config["TESTING"] = True
     destination = tmp_path / "chosen-local-storage"
     with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
         before = client.get("/api/catalog/local-folders").get_json()
         item = before["folders"][0]
         assert item["default_local_base"] == str(
@@ -800,7 +752,7 @@ def test_stage_endpoint_rejects_case_folded_destination_collisions(
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Case collision")
+    workspace_id = db.catalog_key
     db.commit()
     first_id = workspace_folders.add_folder(db, str(first), name="Photos", link_to_workspace=False)
     second_id = workspace_folders.add_folder(db, str(second), name="PHOTOS", link_to_workspace=False)
@@ -818,9 +770,6 @@ def test_stage_endpoint_rejects_case_folded_destination_collisions(
     app.config["TESTING"] = True
     destination = tmp_path / "local"
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
         response = client.post(
             "/api/catalog/local-folders/preflight",
             json={
@@ -848,7 +797,7 @@ def test_preflight_endpoint_returns_destination_probe_error(tmp_path, monkeypatc
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Probe failure")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="Photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -864,9 +813,6 @@ def test_preflight_endpoint_returns_destination_probe_error(tmp_path, monkeypatc
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
         response = client.post(
             "/api/catalog/local-folders/preflight",
             json={
@@ -892,7 +838,7 @@ def _cancellable_preflight_app(tmp_path, monkeypatch, fake_preflight):
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Cancellable preflight")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="Photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -902,10 +848,6 @@ def _cancellable_preflight_app(tmp_path, monkeypatch, fake_preflight):
     monkeypatch.setattr(local_folder_web, "local_copy_preflight", fake_preflight)
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
-    with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
     return app, folder_id
 
 
@@ -933,9 +875,6 @@ def test_preflight_cancel_endpoint_stops_matching_scan(tmp_path, monkeypatch):
         origin_workspace_id = client.get(
             "/api/catalog/local-folders"
         ).get_json()["workspace_id"]
-        other_workspace_id = client.post(
-            "/api/workspaces", json={"name": "Other workspace"}
-        ).get_json()["id"]
 
     def request_preflight():
         with app.test_client() as client:
@@ -948,9 +887,6 @@ def test_preflight_cancel_endpoint_stops_matching_scan(tmp_path, monkeypatch):
     thread.start()
     assert started.wait(synchronization_timeout(5)), "preflight did not start"
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{other_workspace_id}/activate", json={}
-        ).status_code == 200
         cancelled = client.post(
             "/api/catalog/local-folders/preflight/cancel",
             json={
@@ -1014,57 +950,6 @@ def test_preflight_cancel_can_arrive_before_scan_starts(tmp_path, monkeypatch):
     assert preflight.get_json()["error"] == "Folder size calculation was cancelled"
     assert older.status_code == 409
     assert older.get_json()["error"] == "Folder size calculation was cancelled"
-
-
-def test_queued_preflight_stays_bound_to_origin_workspace(tmp_path, monkeypatch):
-    """A delayed POST must consume the origin workspace's cancel tombstone."""
-    from services.local_folder import LocalWorkspaceCancelled
-
-    def fake_preflight(
-        _db, _root_ids, _vireo_dir, *, destination_bases=None, cancel_check=None
-    ):
-        if cancel_check and cancel_check():
-            raise LocalWorkspaceCancelled("cancelled before queued request ran")
-        return {"folder_count": 1, "total_bytes": 0, "can_copy": True,
-                "folders": [], "volumes": []}
-
-    app, folder_id = _cancellable_preflight_app(
-        tmp_path, monkeypatch, fake_preflight
-    )
-    with app.test_client() as client:
-        origin_workspace_id = client.get(
-            "/api/catalog/local-folders"
-        ).get_json()["workspace_id"]
-        other_workspace_id = client.post(
-            "/api/workspaces",
-            json={"name": "Shared workspace", "folder_ids": [folder_id]},
-        ).get_json()["id"]
-        assert client.post(
-            f"/api/workspaces/{other_workspace_id}/activate", json={}
-        ).status_code == 200
-
-        cancel = client.post(
-            "/api/catalog/local-folders/preflight/cancel",
-            json={
-                "preflight_id": "queued-origin-request",
-                "workspace_id": origin_workspace_id,
-            },
-        )
-        preflight = client.post(
-            "/api/catalog/local-folders/preflight",
-            json={
-                "folder_ids": [folder_id],
-                "preflight_id": "queued-origin-request",
-                "preflight_client_id": "origin-tab",
-                "preflight_seq": 1,
-                "workspace_id": origin_workspace_id,
-            },
-        )
-
-    assert cancel.status_code == 200
-    assert cancel.get_json() == {"cancelled": False}
-    assert preflight.status_code == 409
-    assert preflight.get_json()["error"] == "Folder size calculation was cancelled"
 
 
 def test_preflight_precancelled_newer_request_stops_intervening_older_scan(
@@ -1156,7 +1041,7 @@ def test_preflight_cancel_stops_destination_probing(tmp_path, monkeypatch):
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Cancellable destination probe")
+    workspace_id = db.catalog_key
     db.commit()
     folder_a = workspace_folders.add_folder(db, str(source_a), name="PhotosA", link_to_workspace=False)
     folder_b = workspace_folders.add_folder(db, str(source_b), name="PhotosB", link_to_workspace=False)
@@ -1200,10 +1085,6 @@ def test_preflight_cancel_stops_destination_probing(tmp_path, monkeypatch):
     monkeypatch.setattr(local_folder_web, "local_copy_preflight", fake_preflight)
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
-    with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
 
     destination_a = str(tmp_path / "local" / "a")
     destination_b = str(tmp_path / "local" / "b")
@@ -1245,89 +1126,6 @@ def test_preflight_cancel_stops_destination_probing(tmp_path, monkeypatch):
     # through the loop between filesystem calls instead of forcing the
     # obsolete handler to walk every remaining volume.
     assert len(probe_paths) == 1
-
-
-def test_preflight_cancel_after_workspace_switch_stops_scan(tmp_path, monkeypatch):
-    """A cancel POSTed after switching to another workspace must still stop
-    the scan started under the previous workspace.
-
-    ``switchWorkspace`` activates the new workspace before ``pagehide`` fires
-    the best-effort cancel, so the cancel handler sees the new workspace as
-    the active one. Scoping cancellation by that active workspace would leave
-    the old workspace's SMB scan running; the ``preflight_id`` UUID is
-    globally unique, so cancellation resolves by that instead."""
-    from app import create_app
-    from services.local_folder import LocalWorkspaceCancelled
-    from web import local_folder as local_folder_web
-
-    monkeypatch.setenv("HOME", str(tmp_path))
-    source = tmp_path / "nas" / "Photos"
-    source.mkdir(parents=True)
-    (source / "bird.raw").write_bytes(b"raw")
-    vireo_dir = tmp_path / "vireo"
-    thumbs = vireo_dir / "thumbnails"
-    thumbs.mkdir(parents=True)
-    db_path = str(vireo_dir / "vireo.db")
-    db = Database(db_path)
-    first_workspace = db.create_workspace("First")
-    second_workspace = db.create_workspace("Second")
-    db.commit()
-    folder_id = workspace_folders.add_folder(db, str(source), name="Photos", link_to_workspace=False)
-    workspace_folders.add_workspace_folder(db, first_workspace, folder_id)
-    db.close()
-
-    started = threading.Event()
-    release = threading.Event()
-
-    def fake_preflight(
-        _db, _root_ids, _vireo_dir, *, destination_bases=None, cancel_check=None
-    ):
-        started.set()
-        assert release.wait(synchronization_timeout(5)), "test did not release the fake preflight"
-        if cancel_check and cancel_check():
-            raise LocalWorkspaceCancelled("cancelled after workspace switch")
-        return {"folder_count": 1, "total_bytes": 0, "can_copy": True,
-                "folders": [], "volumes": []}
-
-    monkeypatch.setattr(local_folder_web, "local_copy_preflight", fake_preflight)
-    app = create_app(db_path, thumb_cache_dir=str(thumbs))
-    app.config["TESTING"] = True
-    with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{first_workspace}/activate", json={}
-        ).status_code == 200
-
-    result = {}
-
-    def request_preflight():
-        with app.test_client() as client:
-            result["response"] = client.post(
-                "/api/catalog/local-folders/preflight",
-                json={"folder_ids": [folder_id], "preflight_id": "scan-in-first"},
-            )
-
-    thread = threading.Thread(target=request_preflight)
-    thread.start()
-    assert started.wait(synchronization_timeout(5)), "preflight did not start under first workspace"
-
-    with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{second_workspace}/activate", json={}
-        ).status_code == 200
-        cancelled = client.post(
-            "/api/catalog/local-folders/preflight/cancel",
-            json={"preflight_id": "scan-in-first"},
-        )
-    release.set()
-    thread.join(synchronization_timeout(5))
-
-    assert not thread.is_alive()
-    assert cancelled.status_code == 200
-    assert cancelled.get_json() == {"cancelled": True}
-    assert result["response"].status_code == 409
-    assert result["response"].get_json()["error"] == (
-        "Folder size calculation was cancelled"
-    )
 
 
 def test_older_seq_arrival_cannot_supersede_newer_registered_scan(tmp_path, monkeypatch):
@@ -1747,7 +1545,7 @@ def test_reloaded_page_supersedes_obsolete_scan_under_same_client_id(
 
 def test_local_root_under_folder_finds_descendant_session(tmp_path):
     db = Database(str(tmp_path / "vireo.db"))
-    workspace_id = db.create_workspace("Ancestor")
+    workspace_id = db.catalog_key
     db.commit()
     parent = tmp_path / "nas" / "parent"
     child = parent / "child"
@@ -1782,7 +1580,7 @@ def test_delete_ancestor_of_local_folder_refuses_with_409(tmp_path, monkeypatch)
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Ancestor")
+    workspace_id = db.catalog_key
     db.commit()
     parent_id = workspace_folders.add_folder(db, str(parent), name="parent", link_to_workspace=False)
     child_id = workspace_folders.add_folder(db, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
@@ -1794,7 +1592,6 @@ def test_delete_ancestor_of_local_folder_refuses_with_409(tmp_path, monkeypatch)
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
         response = client.post(
             "/api/catalog/local-folders/stage", json={"folder_ids": [child_id]}
         )
@@ -1824,7 +1621,7 @@ def _stage_child_under_parent(tmp_path):
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Ancestor")
+    workspace_id = db.catalog_key
     db.commit()
     parent_id = workspace_folders.add_folder(db, str(parent), name="parent", link_to_workspace=False)
     child_id = workspace_folders.add_folder(
@@ -1838,9 +1635,6 @@ def _stage_child_under_parent(tmp_path):
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     client = app.test_client()
-    assert (
-        client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
-    )
     response = client.post(
         "/api/catalog/local-folders/stage", json={"folder_ids": [child_id]},
     )
@@ -1883,7 +1677,7 @@ def test_local_roots_under_folder_enumerates_every_descendant_session(tmp_path):
     unlink guard can check each session's linked-workspace list independently
     and the workspace status aggregator can surface all of them at once."""
     db = Database(str(tmp_path / "vireo.db"))
-    workspace_id = db.create_workspace("Ancestor")
+    workspace_id = db.catalog_key
     db.commit()
     parent = tmp_path / "nas" / "parent"
     child_a = parent / "childA"
@@ -1909,13 +1703,9 @@ def test_local_roots_under_folder_enumerates_every_descendant_session(tmp_path):
 
 
 def test_workspace_status_surfaces_descendant_local_session(tmp_path):
-    """A workspace linking an ancestor sees the descendant session as its own
-    status item. Without this, /api/catalog/local-folders reports
-    the workspace as fully remote and would offer Work Locally instead of
-    sync/discard controls while another workspace's session is active."""
+    """Local storage controls must include staged children of a linked root."""
     db = Database(str(tmp_path / "vireo.db"))
-    parent_ws = db.create_workspace("Parent")
-    child_ws = db.create_workspace("Child")
+    parent_ws = db.catalog_key
     db.commit()
     parent = tmp_path / "nas" / "parent"
     child = parent / "child"
@@ -1924,7 +1714,6 @@ def test_workspace_status_surfaces_descendant_local_session(tmp_path):
     parent_id = workspace_folders.add_folder(db, str(parent), name="parent", link_to_workspace=False)
     child_id = workspace_folders.add_folder(db, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
-    workspace_folders.add_workspace_folder(db, child_ws, child_id)
     try:
         before = workspace_status(db, parent_ws, str(tmp_path / "vireo"))
         assert before["state"] == "remote"
@@ -1940,27 +1729,16 @@ def test_workspace_status_surfaces_descendant_local_session(tmp_path):
         assert len(descendant_items) == 1
         assert descendant_items[0]["root_folder_id"] == child_id
         assert descendant_items[0]["source_path"] == str(child)
-        # The owning workspace still sees its own session directly.
-        owning = workspace_status(db, child_ws, str(tmp_path / "vireo"))
-        assert owning["state"] == "active"
     finally:
         db.close()
 
 
-def test_ancestor_workspace_materialized_before_stage_rebase(tmp_path):
-    """When a workspace links an ancestor of the staged folder and the child
-    row was inserted after that link, staging must materialize the workspace's
-    link to the child BEFORE rebasing folders.path. Otherwise
-    _materialize_workspace_descendants can no longer find the child under the
-    ancestor path (it's been moved under local-folders/), so
-    affected_workspace_ids/workspace_local_root_ids omit the workspace and
-    workspace_status still reports the folder as remote even though its
-    catalog is partly rebased under the shared local copy."""
+def test_inherited_child_link_materialized_before_stage_rebase(tmp_path):
+    """Materialize a new child link while its path is still under its parent."""
     from services.local_folder import affected_workspace_ids, workspace_local_root_ids
 
     db = Database(str(tmp_path / "vireo.db"))
-    parent_ws = db.create_workspace("Parent")
-    child_ws = db.create_workspace("Child")
+    parent_ws = db.catalog_key
     db.commit()
     parent = tmp_path / "nas" / "parent"
     child = parent / "child"
@@ -1973,7 +1751,6 @@ def test_ancestor_workspace_materialized_before_stage_rebase(tmp_path):
     # fix has to close before rebasing catalog paths.
     workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
     child_id = workspace_folders.add_folder(db, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
-    workspace_folders.add_workspace_folder(db, child_ws, child_id)
 
     pre_row = db.conn.execute(
         "SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?",
@@ -1995,59 +1772,6 @@ def test_ancestor_workspace_materialized_before_stage_rebase(tmp_path):
         db.close()
 
 
-@pytest.mark.parametrize("remove_root", [True, False])
-def test_staging_in_another_workspace_preserves_removed_folders(tmp_path, remove_root):
-    """Local-copy preparation must not undo another workspace's removal."""
-    from services.local_folder import affected_workspace_ids
-
-    with Database(str(tmp_path / "vireo.db")) as db:
-        parent_ws = db.create_workspace("Parent")
-        child_ws = db.create_workspace("Child")
-        observer_ws = db.create_workspace("Observer")
-        db.commit()
-        parent = tmp_path / "nas" / "parent"
-        child = parent / "child"
-        descendant = child / "descendant"
-        descendant.mkdir(parents=True)
-        (descendant / "bird.jpg").write_bytes(b"original")
-        parent_id = workspace_folders.add_folder(db, str(parent), link_to_workspace=False)
-        child_id = workspace_folders.add_folder(db, str(child), parent_id=parent_id, link_to_workspace=False)
-        descendant_id = workspace_folders.add_folder(db, str(descendant), parent_id=child_id, link_to_workspace=False)
-        workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
-        workspace_folders.add_workspace_folder(db, child_ws, child_id)
-        workspace_folders.add_workspace_folder(db, observer_ws, parent_id)
-        db.verify_catalog_key(parent_ws)
-        catalog_deletion.delete_folder(db, child_id if remove_root else descendant_id)
-        expected = {parent_id} if remove_root else {parent_id, child_id}
-        db.verify_catalog_key(child_ws)
-        late = descendant / "late"
-        late.mkdir()
-        (late / "new.jpg").write_bytes(b"new original")
-        late_id = workspace_folders.add_folder(db, str(late), parent_id=descendant_id, workspace_root=False)
-        vireo_dir = str(tmp_path / "vireo")
-
-        stage_folder(db, child_id, vireo_dir)
-        assert {f["id"] for f in workspace_folders.get_workspace_folders(db, parent_ws)} == expected
-        assert {w["id"] for w in db.workspace_folders.list_workspaces_for_folder(descendant_id)} == {child_ws, observer_ws}
-        assert {w["id"] for w in db.workspace_folders.list_workspaces_for_folder(late_id)} == {child_ws, observer_ws}
-        assert observer_ws in affected_workspace_ids(db, child_id)
-        assert {f["id"] for f in workspace_folders.get_workspace_folders(db, observer_ws)} == {
-            parent_id, child_id, descendant_id, late_id,
-        }
-        # A folder first cataloged after staging has only a local path,
-        # with no original-source mapping of its own yet.
-        local_new_id = workspace_folders.add_folder(
-            db, str(Path(db.folders.get(descendant_id)["path"]) / "local-new"),
-            parent_id=descendant_id, workspace_root=False,
-        )
-        assert {f["id"] for f in workspace_folders.get_workspace_folders(db, parent_ws)} == expected
-        assert parent_ws not in {w["id"] for w in db.workspace_folders.list_workspaces_for_folder(local_new_id)}
-
-        discard_folder(db, child_id, vireo_dir)
-        assert {f["id"] for f in workspace_folders.get_workspace_folders(db, parent_ws)} == expected
-        assert (descendant / "bird.jpg").read_bytes() == b"original"
-
-
 def test_workspace_status_exposes_visible_ancestor_for_missing_local_root(tmp_path):
     """When a local session's rebased folders.path goes missing (managed local
     directory unmounted or deleted, so folders.check_health marks it 'missing'
@@ -2056,7 +1780,7 @@ def test_workspace_status_exposes_visible_ancestor_for_missing_local_root(tmp_pa
     visible ancestor is that anchor; without it the badge disappears exactly
     when the local copy needs recovery (Codex review r3791982618)."""
     db = Database(str(tmp_path / "vireo.db"))
-    ws = db.create_workspace("Reviewer")
+    ws = db.catalog_key
     db.commit()
     parent = tmp_path / "nas" / "parent"
     child = parent / "child"
@@ -2096,12 +1820,12 @@ def test_workspace_status_exposes_visible_ancestor_for_missing_local_root(tmp_pa
 
 
 def test_workspace_status_ancestor_is_none_for_top_level_missing_root(tmp_path):
-    """A workspace root that goes missing has no ancestor linked to the
+    """A library root that goes missing has no ancestor linked to the
     workspace. workspace_status must expose visible_ancestor_folder_id=None
     in that case so the frontend knows the badge can't attach to an ancestor
     and can fall back to whatever it likes (global banner, workspace panel)."""
     db = Database(str(tmp_path / "vireo.db"))
-    ws = db.create_workspace("Reviewer")
+    ws = db.catalog_key
     db.commit()
     source = tmp_path / "nas" / "photos"
     source.mkdir(parents=True)
@@ -2136,8 +1860,7 @@ def test_workspace_status_counts_unanchored_descendant_session(tmp_path):
     rather than the usual zero used while an ancestor owns the tally.
     """
     db = Database(str(tmp_path / "vireo.db"))
-    parent_ws = db.create_workspace("Parent")
-    child_ws = db.create_workspace("Child")
+    parent_ws = db.catalog_key
     db.commit()
     parent = tmp_path / "nas" / "parent"
     child = parent / "child"
@@ -2153,7 +1876,6 @@ def test_workspace_status_counts_unanchored_descendant_session(tmp_path):
     photo_ingest.add_photo(db, child_id, "bird.jpg", ".jpg", 1000, 1.0)
     photo_ingest.add_photo(db, child_id, "fox.jpg", ".jpg", 1000, 1.0)
     workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
-    workspace_folders.add_workspace_folder(db, child_ws, child_id)
     try:
         stage_folder(db, child_id, str(tmp_path / "vireo"))
         local_path = Path(db.folders.get(child_id)["path"])
@@ -2184,14 +1906,14 @@ def test_future_ancestor_link_materializes_local_descendants(tmp_path):
     discover the rebased descendant. Once staging moves the child's
     folders.path under local-folders/, ``folders.subtree_ids_by_path`` and
     ``_materialize_workspace_descendants`` walking pure ``folders.path``
-    prefixes would miss it, leaving the newly linked workspace without a
+    prefixes would miss it, leaving the library without a
     workspace_folders row for the child and hiding it from
     ``affected_workspace_ids``/``workspace_local_root_ids``.
     """
     from services.local_folder import affected_workspace_ids, workspace_local_root_ids
 
     db = Database(str(tmp_path / "vireo.db"))
-    staging_ws = db.create_workspace("Staging")
+    key = db.catalog_key
     db.commit()
     parent = tmp_path / "nas" / "parent"
     child = parent / "child"
@@ -2199,7 +1921,7 @@ def test_future_ancestor_link_materializes_local_descendants(tmp_path):
     (child / "bird.jpg").write_bytes(b"original")
     parent_id = workspace_folders.add_folder(db, str(parent), name="parent", link_to_workspace=False)
     child_id = workspace_folders.add_folder(db, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
-    workspace_folders.add_workspace_folder(db, staging_ws, child_id)
+    workspace_folders.add_workspace_folder(db, key, child_id)
 
     try:
         stage_folder(db, child_id, str(tmp_path / "vireo"))
@@ -2207,19 +1929,21 @@ def test_future_ancestor_link_materializes_local_descendants(tmp_path):
         # Link the ancestor AFTER the rebase. Before the fix,
         # add_workspace_folder walked only folders.path under /parent (empty
         # for the rebased child) and never materialized a link to child_id.
-        late_ws = db.create_workspace("Late")
+        # Simulate a retained local session without a current folder link.
+        db.workspace_folders.remove(key, child_id)
         db.commit()
-        workspace_folders.add_workspace_folder(db, late_ws, parent_id)
+        assert child_id not in db.workspace_folders.linked_ids(key)
+        workspace_folders.add_workspace_folder(db, key, parent_id)
 
         link = db.conn.execute(
             "SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?",
-            (late_ws, child_id),
+            (key, child_id),
         ).fetchone()
         assert link is not None
-        assert late_ws in affected_workspace_ids(db, child_id)
-        assert child_id in workspace_local_root_ids(db, late_ws)
+        assert key in affected_workspace_ids(db, child_id)
+        assert child_id in workspace_local_root_ids(db, key)
 
-        status = workspace_status(db, late_ws, str(tmp_path / "vireo"))
+        status = workspace_status(db, key, str(tmp_path / "vireo"))
         assert status["state"] == "mixed"
         local_items = [item for item in status["folders"] if item["state"] != "remote"]
         assert local_items and local_items[0]["root_folder_id"] == child_id
@@ -2227,11 +1951,8 @@ def test_future_ancestor_link_materializes_local_descendants(tmp_path):
         db.close()
 
 
-def test_ancestor_workspace_can_sync_descendant_local_session(tmp_path, monkeypatch):
-    """A workspace linked to an ancestor of a staged folder must be able to
-    sync/discard the descendant session — the workspace-status surface makes
-    the session actionable in that workspace's UI, so the HTTP layer has to
-    accept the descendant's root_folder_id as a valid folder_ids target."""
+def test_linked_ancestor_can_sync_descendant_local_session(tmp_path, monkeypatch):
+    """The library can sync a local copy nested below a linked root."""
     monkeypatch.setenv("HOME", str(tmp_path))
     from app import create_app
 
@@ -2244,20 +1965,17 @@ def test_ancestor_workspace_can_sync_descendant_local_session(tmp_path, monkeypa
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    parent_ws = db.create_workspace("Parent")
-    child_ws = db.create_workspace("Child")
+    parent_ws = db.catalog_key
     db.commit()
     parent_id = workspace_folders.add_folder(db, str(parent), name="parent", link_to_workspace=False)
     child_id = workspace_folders.add_folder(db, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
-    workspace_folders.add_workspace_folder(db, child_ws, child_id)
-    db.verify_catalog_key(child_ws)
+    workspace_folders.add_workspace_folder(db, parent_ws, child_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{child_ws}/activate", json={}).status_code == 200
         stage = client.post(
             "/api/catalog/local-folders/stage",
             json={"folder_ids": [child_id]},
@@ -2265,13 +1983,12 @@ def test_ancestor_workspace_can_sync_descendant_local_session(tmp_path, monkeypa
         assert stage.status_code == 202
         assert wait_for_job_via_client(client, stage.get_json()["job_id"])["status"] == "completed"
 
-        assert client.post(f"/api/workspaces/{parent_ws}/activate", json={}).status_code == 200
         status = client.get("/api/catalog/local-folders").get_json()
         assert status["state"] == "mixed"
         descendant_items = [item for item in status["folders"] if item["state"] != "remote"]
         assert descendant_items and descendant_items[0]["root_folder_id"] == child_id
 
-        # Edit the local copy from the ancestor workspace's side and sync.
+        # Edit the local copy and sync.
         check_db = Database(db_path)
         local_path = check_db.folders.get(child_id)["path"]
         check_db.close()
@@ -2286,18 +2003,10 @@ def test_ancestor_workspace_can_sync_descendant_local_session(tmp_path, monkeypa
         assert (child / "bird.jpg").read_bytes() == b"edited from parent workspace"
 
 
-def test_ancestor_workspace_photo_count_survives_descendant_rebase(tmp_path):
-    """When a workspace links an ancestor of a descendant that is then staged
-    locally, the ancestor root's ``workspace_photo_count`` must still include
-    the rebased descendant's photos. ``get_workspace_folder_roots`` counts
-    photos by matching ``folders.path`` against the root's path, but staging
-    moves the descendant's ``folders.path`` under ``local-folders/`` while
-    ``workspace_folders`` membership still makes those photos visible. Before
-    the fix the ancestor row reported 0 (or too few) photos, so the workspace
-    page underreported the images affected by remove/move confirmations."""
+def test_ancestor_photo_count_survives_descendant_rebase(tmp_path):
+    """A parent must still count its photos after staging changes the child path."""
     db = Database(str(tmp_path / "vireo.db"))
-    parent_ws = db.create_workspace("Parent")
-    child_ws = db.create_workspace("Child")
+    parent_ws = db.catalog_key
     db.commit()
     parent = tmp_path / "nas" / "parent"
     child = parent / "child"
@@ -2309,9 +2018,8 @@ def test_ancestor_workspace_photo_count_survives_descendant_rebase(tmp_path):
     photo_ingest.add_photo(db, child_id, "bird.jpg", ".jpg", 1000, 1.0)
     photo_ingest.add_photo(db, child_id, "fox.jpg", ".jpg", 1000, 1.0)
     workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
-    workspace_folders.add_workspace_folder(db, child_ws, child_id)
     # get_workspace_folder_roots materializes descendants itself, so the
-    # ancestor workspace's link to the child folder exists before staging.
+    # inherited link to the child folder exists before staging.
     try:
         before = {
             row["path"]: row["workspace_photo_count"]
@@ -2333,89 +2041,14 @@ def test_ancestor_workspace_photo_count_survives_descendant_rebase(tmp_path):
             f"{after!r}"
         )
 
-        # The staging workspace's own root count is unaffected — its root is
-        # the rebased folder itself and its ``cf.path == f.path`` predicate
-        # still matches.
-        child_roots = {
-            row["id"]: row["workspace_photo_count"]
-            for row in workspace_folders.get_workspace_folder_roots(db, child_ws)
-        }
-        assert child_roots[child_id] == 2
     finally:
         db.close()
 
 
-def test_unlink_ancestor_of_shared_local_session_cleans_phantom_rows(tmp_path):
-    """Unlinking an ancestor while a descendant has a shared local copy must
-    also drop the workspace_folders row that materialization created for the
-    rebased descendant. Without the sweep, remove_workspace_folder_tree()'s
-    folders.path subtree walk misses the descendant (its path was rebased
-    under local-folders/) and leaves a hidden non-root row that still counts
-    toward affected_workspace_ids but no longer appears in the folder UI."""
-    from app import create_app
-    from services.local_folder import affected_workspace_ids
-
-    parent = tmp_path / "nas" / "parent"
-    child = parent / "child"
-    child.mkdir(parents=True)
-    (child / "bird.jpg").write_bytes(b"original")
-    thumbs = tmp_path / "thumbs"
-    thumbs.mkdir()
-    db_path = str(tmp_path / "vireo.db")
-
-    setup = Database(db_path)
-    parent_ws = setup.create_workspace("Parent")
-    child_ws = setup.create_workspace("Child")
-    setup.commit()
-    parent_id = workspace_folders.add_folder(setup, str(parent), name="parent", link_to_workspace=False)
-    child_id = workspace_folders.add_folder(setup, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
-    workspace_folders.add_workspace_folder(setup, parent_ws, parent_id)
-    workspace_folders.add_workspace_folder(setup, child_ws, child_id)
-    # Materialize descendants so the parent workspace inherits the child row
-    # the same way get_workspace_folders/materialize would have from the UI.
-    workspace_folders.materialize_workspace_descendants(setup, parent_ws)
-    photo = photo_ingest.add_photo(setup, folder_id=child_id, filename="bird.jpg", extension=".jpg",
-                            file_size=8, file_mtime=1)
-    setup.photo_visibility.grant(parent_ws, [photo])
-    setup.photo_visibility.grant(child_ws, [photo])
-    setup.conn.commit()
-    stage_folder(setup, child_id, str(tmp_path / "vireo"))
-    assert affected_workspace_ids(setup, child_id) == sorted([parent_ws, child_ws])
-    setup.close()
-
-    app = create_app(db_path, thumb_cache_dir=str(thumbs))
-    app.config["TESTING"] = True
-    with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{parent_ws}/activate", json={}).status_code == 200
-        response = client.delete(f"/api/workspaces/{parent_ws}/folders/{parent_id}")
-        assert response.status_code == 200
-
-    check_db = Database(db_path)
-    try:
-        check_db.verify_catalog_key(parent_ws)
-        assert check_db.photo_visibility.visible_photo_ids([photo]) == []
-        assert not check_db.conn.execute(
-            "SELECT 1 FROM workspace_photos WHERE workspace_id=? AND photo_id=?",
-            (parent_ws, photo),
-        ).fetchone()
-        check_db.verify_catalog_key(child_ws)
-        assert check_db.photo_visibility.visible_photo_ids([photo]) == [photo]
-        row = check_db.conn.execute(
-            "SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?",
-            (parent_ws, child_id),
-        ).fetchone()
-        assert row is None, "phantom workspace_folders row survived ancestor unlink"
-        assert affected_workspace_ids(check_db, child_id) == [child_ws]
-    finally:
-        check_db.close()
-
-
 def test_unlink_ancestor_refuses_when_last_link_to_descendant_session(tmp_path):
-    """When only one workspace is linked to a descendant local session, the
-    ancestor-unlink guard must refuse just like the exact-folder branch.
-    Otherwise the unlink would orphan the local session (no workspaces
-    linked, but the manifest and folder rebasing still in place)."""
+    """Removing a parent must not orphan a local copy of its descendant."""
     from app import create_app
+    from services.local_folder import workspace_local_root_ids
 
     parent = tmp_path / "nas" / "parent"
     child = parent / "child"
@@ -2426,7 +2059,7 @@ def test_unlink_ancestor_refuses_when_last_link_to_descendant_session(tmp_path):
     db_path = str(tmp_path / "vireo.db")
 
     setup = Database(db_path)
-    workspace_id = setup.create_workspace("Only")
+    workspace_id = setup.catalog_key
     setup.commit()
     parent_id = workspace_folders.add_folder(setup, str(parent), name="parent", link_to_workspace=False)
     child_id = workspace_folders.add_folder(setup, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
@@ -2438,10 +2071,26 @@ def test_unlink_ancestor_refuses_when_last_link_to_descendant_session(tmp_path):
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
-        response = client.delete(f"/api/workspaces/{workspace_id}/folders/{parent_id}")
+        response = client.delete(f"/api/catalog/folders/{parent_id}")
         assert response.status_code == 409
         assert "subfolder" in response.get_json()["error"]
+        with Database(db_path) as reopened:
+            assert child_id in workspace_local_root_ids(reopened, workspace_id)
+
+
+def test_local_folder_lookup_matches_whole_path_components(tmp_path):
+    """A sibling with the same name prefix is outside the selected folder tree."""
+    from services.local_folder import workspace_ids_for_folder_tree
+
+    with Database(str(tmp_path / "vireo.db")) as db:
+        root = tmp_path / "trip"
+        root_id = workspace_folders.add_folder(db, str(root), link_to_workspace=False)
+        workspace_folders.add_folder(db, str(tmp_path / "trip-extras"))
+        assert workspace_ids_for_folder_tree(db, root_id) == []
+        for name in ("day1", "day2"):
+            workspace_folders.add_folder(db, str(root / name), parent_id=root_id)
+        assert workspace_ids_for_folder_tree(db, root_id) == [db.catalog_key]
+        assert workspace_ids_for_folder_tree(db, 10**9) == []
 
 
 def test_move_folder_job_rejects_ancestor_of_local_folder(tmp_path, monkeypatch):
@@ -2473,125 +2122,7 @@ def test_move_folder_job_rejects_ancestor_of_local_folder(tmp_path, monkeypatch)
     assert "shared local copy" in blocked_child.get_json()["error"]
 
 
-@pytest.mark.parametrize("folder_linked", [True, False])
-def test_move_folders_ancestor_sweeps_descendant_local_rows(tmp_path, folder_linked):
-    """POST /api/catalog/move-folders on an ancestor with a shared
-    descendant local root must sweep the rebased descendant's workspace_folders
-    rows from source to target. db.move_folders_to_workspace uses a folders.path
-    subtree walk that misses the rebased descendant, so without the sweep the
-    source keeps a hidden non-root link and the target never gains access to
-    the shared local session."""
-    from app import create_app
-    from services.local_folder import affected_workspace_ids
-
-    parent = tmp_path / "nas" / "parent"
-    child = parent / "child"
-    child.mkdir(parents=True)
-    (child / "bird.jpg").write_bytes(b"original")
-    thumbs = tmp_path / "thumbs"
-    thumbs.mkdir()
-    db_path = str(tmp_path / "vireo.db")
-
-    setup = Database(db_path)
-    parent_ws = setup.create_workspace("Parent")
-    child_ws = setup.create_workspace("Child")
-    target_ws = setup.create_workspace("Target")
-    setup.commit()
-    parent_id = workspace_folders.add_folder(setup, str(parent), name="parent", link_to_workspace=False)
-    child_id = workspace_folders.add_folder(setup, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
-    workspace_folders.add_workspace_folder(setup, parent_ws, parent_id)
-    workspace_folders.add_workspace_folder(setup, child_ws, child_id)
-    workspace_folders.materialize_workspace_descendants(setup, parent_ws)
-    photo = photo_ingest.add_photo(setup, folder_id=child_id, filename="bird.jpg", extension=".jpg",
-                            file_size=8, file_mtime=1)
-    if not folder_linked:
-        # A photo-only grant is omitted from moved_folder_ids, even though
-        # this mapped descendant is swept by the API after the root move.
-        workspace_folders.remove_workspace_folder(setup, parent_ws, child_id)
-    setup.photo_visibility.grant(parent_ws, [photo])
-    setup.photo_visibility.grant(child_ws, [photo])
-    setup.conn.commit()
-    stage_folder(setup, child_id, str(tmp_path / "vireo"))
-    assert affected_workspace_ids(setup, child_id) == sorted([parent_ws, child_ws])
-    setup.close()
-
-    app = create_app(db_path, thumb_cache_dir=str(thumbs))
-    app.config["TESTING"] = True
-    with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{parent_ws}/activate", json={}).status_code == 200
-        response = client.post(
-            f"/api/workspaces/{parent_ws}/move-folders",
-            json={"folder_ids": [parent_id], "target_workspace_id": target_ws},
-        )
-        assert response.status_code == 200, response.get_json()
-
-    check_db = Database(db_path)
-    try:
-        check_db.verify_catalog_key(parent_ws)
-        assert check_db.photo_visibility.visible_photo_ids([photo]) == []
-        assert not check_db.conn.execute(
-            "SELECT 1 FROM workspace_photos WHERE workspace_id=? AND photo_id=?",
-            (parent_ws, photo),
-        ).fetchone()
-        check_db.verify_catalog_key(child_ws)
-        assert check_db.photo_visibility.visible_photo_ids([photo]) == [photo]
-        check_db.verify_catalog_key(target_ws)
-        assert check_db.photo_visibility.visible_photo_ids([photo]) == [photo]
-        source_row = check_db.conn.execute(
-            "SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?",
-            (parent_ws, child_id),
-        ).fetchone()
-        assert source_row is None, "descendant row survived on source after move"
-        target_row = check_db.conn.execute(
-            "SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?",
-            (target_ws, child_id),
-        ).fetchone()
-        assert target_row is not None, "target workspace never received descendant row"
-        assert affected_workspace_ids(check_db, child_id) == sorted([child_ws, target_ws])
-    finally:
-        check_db.close()
-
-
-def test_move_folders_ancestor_refuses_when_last_link_to_descendant(tmp_path):
-    """When only the source workspace is linked to a descendant local session,
-    moving the ancestor must refuse rather than silently transfer the local
-    session to the target — the user didn't name the descendant folder, so a
-    silent transfer of a shared local copy is surprising. Matches the ancestor
-    branch of the folder-unlink route."""
-    from app import create_app
-
-    parent = tmp_path / "nas" / "parent"
-    child = parent / "child"
-    child.mkdir(parents=True)
-    (child / "bird.jpg").write_bytes(b"original")
-    thumbs = tmp_path / "thumbs"
-    thumbs.mkdir()
-    db_path = str(tmp_path / "vireo.db")
-
-    setup = Database(db_path)
-    only_ws = setup.create_workspace("Only")
-    target_ws = setup.create_workspace("Target")
-    setup.commit()
-    parent_id = workspace_folders.add_folder(setup, str(parent), name="parent", link_to_workspace=False)
-    child_id = workspace_folders.add_folder(setup, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
-    workspace_folders.add_workspace_folder(setup, only_ws, parent_id)
-    workspace_folders.materialize_workspace_descendants(setup, only_ws)
-    stage_folder(setup, child_id, str(tmp_path / "vireo"))
-    setup.close()
-
-    app = create_app(db_path, thumb_cache_dir=str(thumbs))
-    app.config["TESTING"] = True
-    with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{only_ws}/activate", json={}).status_code == 200
-        response = client.post(
-            f"/api/workspaces/{only_ws}/move-folders",
-            json={"folder_ids": [parent_id], "target_workspace_id": target_ws},
-        )
-        assert response.status_code == 409
-        assert "subfolder" in response.get_json()["error"]
-
-
-def test_workspace_ids_for_folder_tree_includes_ancestor_linked_workspaces(tmp_path):
+def test_folder_tree_finds_catalog_linked_through_ancestor(tmp_path):
     """workspace_ids_for_folder_tree feeds _busy_job and
     _pending_local_workspace_transition, which need to see workspaces whose
     root sits above the proposed local root as well as ones nested inside it.
@@ -2605,67 +2136,21 @@ def test_workspace_ids_for_folder_tree_includes_ancestor_linked_workspaces(tmp_p
 
     db = Database(str(tmp_path / "vireo.db"))
     try:
-        parent_ws = db.create_workspace("Parent")
-        child_ws = db.create_workspace("Child")
+        parent_ws = db.catalog_key
         db.commit()
         parent_id = workspace_folders.add_folder(db, str(parent), name="parent", link_to_workspace=False)
         child_id = workspace_folders.add_folder(db, str(child), name="child", parent_id=parent_id, link_to_workspace=False)
         workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
-        workspace_folders.add_workspace_folder(db, child_ws, child_id)
         # Before staging, no local_folder_mappings exist. The lookup must
         # still see parent_ws even though `/parent` is not "within" `/parent/child`.
         result = workspace_ids_for_folder_tree(db, child_id)
-        assert sorted(result) == sorted([parent_ws, child_ws])
-    finally:
-        db.close()
-
-
-def test_workspace_ids_for_folder_tree_matches_whole_path_components(tmp_path):
-    """A sibling that only shares a name prefix is another tree, and a
-    workspace with several links under the root is reported once."""
-    from services.local_folder import workspace_ids_for_folder_tree
-
-    root = tmp_path / "nas" / "trip"
-    for name in ("trip/day1", "trip/day2", "trip-extras", "elsewhere"):
-        (tmp_path / "nas" / name).mkdir(parents=True)
-
-    db = Database(str(tmp_path / "vireo.db"))
-    try:
-        inside_ws = db.create_workspace("Inside")
-        sibling_ws = db.create_workspace("Sibling")
-        unrelated_ws = db.create_workspace("Unrelated")
-        db.commit()
-        root_id = workspace_folders.add_folder(db, str(root), name="trip", link_to_workspace=False)
-        for name in ("day1", "day2"):
-            day = workspace_folders.add_folder(
-                db, str(root / name), name=name, parent_id=root_id, link_to_workspace=False,
-            )
-            workspace_folders.add_workspace_folder(db, inside_ws, day)
-        extras = workspace_folders.add_folder(
-            db, str(tmp_path / "nas" / "trip-extras"), name="trip-extras", link_to_workspace=False,
-        )
-        workspace_folders.add_workspace_folder(db, sibling_ws, extras)
-        elsewhere = workspace_folders.add_folder(
-            db, str(tmp_path / "nas" / "elsewhere"), name="elsewhere", link_to_workspace=False,
-        )
-        workspace_folders.add_workspace_folder(db, unrelated_ws, elsewhere)
-        assert workspace_ids_for_folder_tree(db, root_id) == [inside_ws]
-        assert workspace_ids_for_folder_tree(db, extras) == [sibling_ws]
-        assert workspace_ids_for_folder_tree(db, 10**9) == []
+        assert result == [parent_ws]
     finally:
         db.close()
 
 
 def test_bulk_stage_skips_ancestor_of_descendant_local_session(tmp_path):
-    """Bulk "Make All Folders Local" from the workspace UI derives its root list
-    from the workspace's user-facing roots. If one of those roots already
-    contains a descendant local session (workspace A links ``/parent`` and
-    another workspace has ``/parent/child`` staged), staging ``/parent`` would
-    deterministically fail with an "overlaps existing local copy" error and
-    take the whole job — including the sibling remote roots — down with it.
-    The endpoint must filter out ancestor-of-descendant roots the same way it
-    filters exact-match local roots, so sibling remote roots still get staged
-    and the reason the ancestor was skipped is reported synchronously."""
+    """Skip a root containing an active local copy and stage its remote siblings."""
     from app import create_app
 
     parent = tmp_path / "nas" / "parent"
@@ -2680,7 +2165,7 @@ def test_bulk_stage_skips_ancestor_of_descendant_local_session(tmp_path):
     db_path = str(tmp_path / "vireo.db")
 
     setup = Database(db_path)
-    workspace_id = setup.create_workspace("Mixed")
+    workspace_id = setup.catalog_key
     setup.commit()
     parent_id = workspace_folders.add_folder(setup, str(parent), name="parent", link_to_workspace=False)
     child_id = workspace_folders.add_folder(
@@ -2690,18 +2175,12 @@ def test_bulk_stage_skips_ancestor_of_descendant_local_session(tmp_path):
     workspace_folders.add_workspace_folder(setup, workspace_id, parent_id)
     workspace_folders.add_workspace_folder(setup, workspace_id, other_id)
     workspace_folders.materialize_workspace_descendants(setup, workspace_id)
-    # Stage the child from a second workspace so this workspace reaches the
-    # local session through its ancestor root.
-    other_ws = setup.create_workspace("Staging")
-    setup.commit()
-    workspace_folders.add_workspace_folder(setup, other_ws, child_id)
     stage_folder(setup, child_id, str(tmp_path / "vireo"))
     setup.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
 
         # Explicit stage of the ancestor root alone: must 409 synchronously.
         blocked = client.post(
@@ -2758,7 +2237,7 @@ def test_folder_stage_endpoint_refuses_while_scan_is_paused(tmp_path, monkeypatc
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    workspace_id = db.create_workspace("Owner")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -2776,7 +2255,6 @@ def test_folder_stage_endpoint_refuses_while_scan_is_paused(tmp_path, monkeypatc
         return {"stopped": True}
 
     with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
 
         job_id = runner.start(
             "scan", pausable_scan, workspace_id=workspace_id, pausable=True
@@ -2824,7 +2302,7 @@ def test_local_folder_status_exposes_blocking_job_and_preflight_stops_early(
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    workspace_id = db.create_workspace("Owner")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -2847,9 +2325,6 @@ def test_local_folder_status_exposes_blocking_job_and_preflight_stops_early(
     monkeypatch.setattr(local_folder_web, "local_copy_preflight", unexpected_preflight)
 
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
         job_id = app._job_runner.start(
             "pipeline", processing, workspace_id=workspace_id
         )
@@ -2897,7 +2372,7 @@ def test_local_folder_blocker_endpoint_avoids_source_walk(tmp_path, monkeypatch)
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    workspace_id = db.create_workspace("Owner")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -2915,9 +2390,6 @@ def test_local_folder_blocker_endpoint_avoids_source_walk(tmp_path, monkeypatch)
     monkeypatch.setattr(local_folder_web, "workspace_status", unexpected_status)
 
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
         # No blocker → empty payload, without walking storage.
         with monkeypatch.context() as patch:
             patch.setattr(local_folder_web, "affected_workspace_ids", unexpected_status)
@@ -2940,9 +2412,6 @@ def test_local_folder_blocker_endpoint_avoids_source_walk(tmp_path, monkeypatch)
         return {"ok": True}
 
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
         job_id = app._job_runner.start(
             "pipeline", processing, workspace_id=workspace_id
         )
@@ -2972,9 +2441,6 @@ def test_local_folder_blocker_endpoint_avoids_source_walk(tmp_path, monkeypatch)
     # Once the pipeline finishes the endpoint should report an empty blocker
     # again, still without hitting workspace_status.
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
         response = client.get("/api/catalog/local-folders/blocker")
         assert response.status_code == 200
         assert response.get_json() == {
@@ -2986,8 +2452,8 @@ def test_local_folder_blocker_endpoint_avoids_source_walk(tmp_path, monkeypatch)
     assert folder_id
 
 
-def test_local_folder_blockers_are_scoped_to_affected_roots(tmp_path, monkeypatch):
-    """A shared-root job must not disable an unrelated root in the workspace."""
+def test_local_folder_blockers_cover_all_roots_during_pipeline(tmp_path, monkeypatch):
+    """A running library pipeline blocks staging both roots."""
     import threading
 
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -3005,8 +2471,7 @@ def test_local_folder_blockers_are_scoped_to_affected_roots(tmp_path, monkeypatc
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    first_workspace = db.create_workspace("First")
-    second_workspace = db.create_workspace("Second")
+    first_workspace = db.catalog_key
     db.commit()
     shared_id = workspace_folders.add_folder(
         db, str(shared_source), name="shared", link_to_workspace=False
@@ -3016,7 +2481,6 @@ def test_local_folder_blockers_are_scoped_to_affected_roots(tmp_path, monkeypatc
     )
     workspace_folders.add_workspace_folder(db, first_workspace, shared_id)
     workspace_folders.add_workspace_folder(db, first_workspace, unrelated_id)
-    workspace_folders.add_workspace_folder(db, second_workspace, shared_id)
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -3030,11 +2494,8 @@ def test_local_folder_blockers_are_scoped_to_affected_roots(tmp_path, monkeypatc
         return {"ok": True}
 
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{first_workspace}/activate", json={}
-        ).status_code == 200
         job_id = app._job_runner.start(
-            "pipeline", processing, workspace_id=second_workspace
+            "pipeline", processing, workspace_id=first_workspace
         )
         try:
             assert started.wait(timeout=synchronization_timeout(5))
@@ -3043,17 +2504,15 @@ def test_local_folder_blockers_are_scoped_to_affected_roots(tmp_path, monkeypatc
             ).get_json()
             assert blocker["blocking_job"]["id"] == job_id
             assert blocker["folder_blocking_jobs"] == {
-                str(shared_id): blocker["blocking_job"]
+                str(shared_id): blocker["blocking_job"],
+                str(unrelated_id): blocker["blocking_job"],
             }
 
             stage = client.post(
                 "/api/catalog/local-folders/stage",
                 json={"folder_ids": [unrelated_id]},
             )
-            assert stage.status_code == 202, stage.get_json()
-            assert wait_for_job_via_client(
-                client, stage.get_json()["job_id"]
-            )["status"] == "completed"
+            assert stage.status_code == 409, stage.get_json()
         finally:
             release.set()
         assert wait_for_job_via_client(client, job_id)["status"] == "completed"
@@ -3076,8 +2535,7 @@ def test_local_folder_blockers_include_descendant_sessions(tmp_path, monkeypatch
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    parent_workspace = db.create_workspace("Parent")
-    child_workspace = db.create_workspace("Child")
+    parent_workspace = db.catalog_key
     db.commit()
     parent_id = workspace_folders.add_folder(
         db, str(parent_source), name="parent", link_to_workspace=False
@@ -3089,7 +2547,6 @@ def test_local_folder_blockers_include_descendant_sessions(tmp_path, monkeypatch
         link_to_workspace=False,
     )
     workspace_folders.add_workspace_folder(db, parent_workspace, parent_id)
-    workspace_folders.add_workspace_folder(db, child_workspace, child_id)
     stage_folder(db, child_id, str(vireo_dir))
     db.close()
 
@@ -3104,11 +2561,8 @@ def test_local_folder_blockers_include_descendant_sessions(tmp_path, monkeypatch
         return {"ok": True}
 
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{parent_workspace}/activate", json={}
-        ).status_code == 200
         job_id = app._job_runner.start(
-            "pipeline", processing, workspace_id=child_workspace
+            "pipeline", processing, workspace_id=parent_workspace
         )
         try:
             assert started.wait(timeout=synchronization_timeout(5))
@@ -3118,6 +2572,7 @@ def test_local_folder_blockers_include_descendant_sessions(tmp_path, monkeypatch
             assert blocker["blocking_job"]["id"] == job_id
             assert blocker["folder_blocking_jobs"] == {
                 str(child_id): blocker["blocking_job"],
+                str(parent_id): blocker["blocking_job"],
             }
         finally:
             release.set()
@@ -3146,7 +2601,7 @@ def test_folder_sync_proceeds_while_observational_job_runs(tmp_path, monkeypatch
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    workspace_id = db.create_workspace("Owner")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(
         db, str(source), name="photos", link_to_workspace=False,
@@ -3169,9 +2624,6 @@ def test_folder_sync_proceeds_while_observational_job_runs(tmp_path, monkeypatch
         return {"ok": True}
 
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={},
-        ).status_code == 200
         probe_id = app._job_runner.start(
             "new_images_walk",
             observational_probe,
@@ -3220,7 +2672,7 @@ def test_local_folder_blocker_fingerprint_tracks_residency_transitions(tmp_path,
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    workspace_id = db.create_workspace("Owner")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -3230,9 +2682,6 @@ def test_local_folder_blocker_fingerprint_tracks_residency_transitions(tmp_path,
     app.config["TESTING"] = True
 
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
 
         remote = client.get(
             "/api/catalog/local-folders/blocker"
@@ -3300,7 +2749,7 @@ def test_catalog_independent_job_does_not_block_work_locally(tmp_path, monkeypat
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    workspace_id = db.create_workspace("Only")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -3317,9 +2766,6 @@ def test_catalog_independent_job_does_not_block_work_locally(tmp_path, monkeypat
         return {"labels": 3}
 
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
         job_id = app._job_runner.start(
             "precompute-embeddings", embedding_work, workspace_id=workspace_id,
         )
@@ -3351,7 +2797,7 @@ def test_sync_reports_the_source_check_before_publishing(tmp_path):
     published, so without its own counter the job shows a bare spinner for the
     bulk of its run.
     """
-    db, vireo_dir, source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, _first, folder_id = _local_environment(tmp_path)
     try:
         (source / "kept.jpg").write_bytes(b"kept")
         (source / "culled.jpg").write_bytes(b"culled")
@@ -3390,7 +2836,7 @@ def test_sync_reports_the_source_check_before_publishing(tmp_path):
 
 def test_sync_scan_progress_counts_files_with_no_source_counterpart(tmp_path):
     """Files created locally are checked against the source too, and counted."""
-    db, vireo_dir, _source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, _source, _first, folder_id = _local_environment(tmp_path)
     try:
         stage_folder(db, folder_id, str(vireo_dir))
         local_root = Path(db.folders.get(folder_id)["path"])
@@ -3424,7 +2870,7 @@ def test_sync_job_shows_the_source_check_as_its_own_step(tmp_path, monkeypatch):
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Trip")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="09", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -3434,7 +2880,6 @@ def test_sync_job_shows_the_source_check_as_its_own_step(tmp_path, monkeypatch):
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
         staged = client.post(
             "/api/catalog/local-folders/stage", json={"folder_ids": [folder_id]}
         )
@@ -3486,7 +2931,7 @@ def test_sync_conflict_marks_the_check_step_not_the_publish_step(tmp_path, monke
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Trip")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="09", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -3496,7 +2941,6 @@ def test_sync_conflict_marks_the_check_step_not_the_publish_step(tmp_path, monke
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
         staged = client.post(
             "/api/catalog/local-folders/stage", json={"folder_ids": [folder_id]}
         )
@@ -3535,7 +2979,7 @@ def test_scan_counter_waits_for_the_read_it_is_reporting(tmp_path, monkeypatch):
     """
     import services.local_folder as local_folder_service
 
-    db, vireo_dir, _source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, _source, _first, folder_id = _local_environment(tmp_path)
     try:
         stage_folder(db, folder_id, str(vireo_dir))
         local_root = Path(db.folders.get(folder_id)["path"])
@@ -3564,7 +3008,7 @@ def test_scan_counter_waits_for_the_read_it_is_reporting(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("aliased", [False, True])
-def test_discard_invalidates_new_images_for_ancestor_workspace_without_link(tmp_path, aliased):
+def test_discard_invalidates_new_images_for_linked_ancestor(tmp_path, aliased):
     """The New Images walk leaves staged sources out, so ending a session
     changes the answer for every workspace whose root contains the source --
     including one that removed the staged folder and so is not among the
@@ -3572,8 +3016,7 @@ def test_discard_invalidates_new_images_for_ancestor_workspace_without_link(tmp_
     or the source stays silently left out for the cache lifetime.
     """
     with Database(str(tmp_path / "vireo.db")) as db:
-        parent_ws = db.create_workspace("Parent")
-        child_ws = db.create_workspace("Child")
+        parent_ws = db.catalog_key
         db.commit()
         parent = tmp_path / "nas" / "parent"
         child = parent / "child"
@@ -3589,10 +3032,7 @@ def test_discard_invalidates_new_images_for_ancestor_workspace_without_link(tmp_
         parent_id = workspace_folders.add_folder(db, str(parent_path), link_to_workspace=False)
         child_id = workspace_folders.add_folder(db, str(child), parent_id=parent_id, link_to_workspace=False)
         workspace_folders.add_workspace_folder(db, parent_ws, parent_id)
-        workspace_folders.add_workspace_folder(db, child_ws, child_id)
-        db.verify_catalog_key(parent_ws)
-        catalog_deletion.delete_folder(db, child_id)
-        db.verify_catalog_key(child_ws)
+        workspace_folders.remove_workspace_folder(db, parent_ws, child_id)
         vireo_dir = str(tmp_path / "vireo")
         cache = db._new_images_cache
 
@@ -3606,7 +3046,7 @@ def test_discard_invalidates_new_images_for_ancestor_workspace_without_link(tmp_
 
 
 def _destination_blocker_app(tmp_path, monkeypatch, scan_root_for):
-    """An app with one remote root and a fake scan in another workspace whose
+    """An app with one remote root and a scan under a previous catalog key whose
     root is ``scan_root_for(vireo_dir)`` -- overlapping a stage destination
     but not the stage source."""
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -3621,7 +3061,7 @@ def _destination_blocker_app(tmp_path, monkeypatch, scan_root_for):
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    workspace_id = db.create_workspace("Owner")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="photos", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -3654,9 +3094,6 @@ def test_destination_only_blocker_allows_choosing_a_safe_base(
         tmp_path, monkeypatch, lambda vireo_dir: vireo_dir / "local-folders",
     )
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
         blocker = client.get(
             "/api/catalog/local-folders/blocker"
         ).get_json()
@@ -3711,9 +3148,6 @@ def test_preflight_refuses_scan_overlapping_chosen_local_destination(
     monkeypatch.setattr(local_folder_web, "local_copy_preflight", fake_preflight)
 
     with app.test_client() as client:
-        assert client.post(
-            f"/api/workspaces/{workspace_id}/activate", json={}
-        ).status_code == 200
         # The scan overlaps only the chosen destination, not the default the
         # blocker status checks, so the folder is not reported blocked...
         blocker = client.get(
@@ -3779,7 +3213,7 @@ def _refusing_trash(*refused_names, reason="Trash unavailable"):
 
 
 def test_folder_sync_moves_deleted_source_files_to_the_trash(tmp_path):
-    db, vireo_dir, source, _first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, _first, folder_id = _local_environment(tmp_path)
     try:
         stage_folder(db, folder_id, str(vireo_dir))
         (Path(db.folders.get(folder_id)["path"]) / "bird.jpg").unlink()
@@ -3803,7 +3237,7 @@ def test_folder_sync_moves_deleted_source_files_to_the_trash(tmp_path):
 def test_folder_sync_keeps_a_refused_file_and_offers_it_again(tmp_path):
     """A deletion the Trash refuses is not recorded as done: the folder stays
     local and resumable, nothing is published, and the next sync asks again."""
-    db, vireo_dir, source, first, _second, folder_id = _shared_environment(tmp_path)
+    db, vireo_dir, source, first, folder_id = _local_environment(tmp_path)
     try:
         (source / "kept.jpg").write_bytes(b"kept")
         stage_folder(db, folder_id, str(vireo_dir))
@@ -3859,7 +3293,7 @@ def _folder_sync_app(tmp_path, monkeypatch, trash):
     thumbs.mkdir(parents=True)
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    workspace_id = db.create_workspace("Trip")
+    workspace_id = db.catalog_key
     db.commit()
     folder_id = workspace_folders.add_folder(db, str(source), name="09", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)
@@ -3869,7 +3303,6 @@ def _folder_sync_app(tmp_path, monkeypatch, trash):
     app = create_app(db_path, thumb_cache_dir=str(thumbs), trash=trash)
     app.config["TESTING"] = True
     client = app.test_client()
-    assert client.post(f"/api/workspaces/{workspace_id}/activate", json={}).status_code == 200
     staged = client.post(
         "/api/catalog/local-folders/stage", json={"folder_ids": [folder_id]}
     )
@@ -3962,7 +3395,7 @@ def test_folder_sync_deletes_kept_files_permanently_only_when_confirmed(tmp_path
 def test_sync_preserves_unverified_changes(tmp_path, monkeypatch, event):
     import shutil
 
-    db, media, source, _, _, fid = _shared_environment(tmp_path)
+    db, media, source, _, fid = _local_environment(tmp_path)
     stage_folder(db, fid, str(media))
     local = Path(db.folders.get(fid)["path"])
     (local / "bird.jpg").write_bytes(b"local edit")

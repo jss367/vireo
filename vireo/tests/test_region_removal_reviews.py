@@ -1,6 +1,5 @@
-"""Region removal undo must preserve decisions from every workspace."""
+"""Region removal undo must preserve decisions and their evidence."""
 import pytest
-from services import workspace_folders
 from test_reviewer_frame_proofs import _edit, _save, _token
 from test_reviewer_frame_proofs import original_photo as _original_photo
 
@@ -17,20 +16,12 @@ def test_region_removal_undo_restores_reviewed_predictions(original_photo, remov
         "box": {"x": .7, "y": .1, "w": .2, "h": .3}, "frame_token": token,
     }).json["primary_detection_id"]
     region = second if remove_primary else first
-    original_ws = db.catalog_key
-    other_ws = db.catalog_settings.create("Synthetic other workspace")
-    db.verify_catalog_key(other_ws)
-    workspace_folders.add_folder(db, str(path.parent), name="Shared synthetic frame")
-    db.verify_catalog_key(original_ws)
     for species, status in (("Fictional bird A", "accepted"), ("Fictional bird B", "rejected")):
         db.predictions.add(region, species, .9, "synthetic-classifier", status=status)
     predictions = [row[0] for row in db.conn.execute("SELECT id FROM predictions WHERE detection_id=? ORDER BY id", (region,))]
     for pred, status in zip(predictions, ("rejected", "accepted"), strict=True):
-        db.predictions.set_review_status(pred, other_ws, status, individual="fictional individual", group_id="synthetic group")
-    db.predictions.set_evidence_review(region, "subject_valid")
-    db.verify_catalog_key(other_ws)
+        db.predictions.set_review_status(pred, db.catalog_key, status, individual="fictional individual", group_id="synthetic group")
     db.predictions.set_evidence_review(region, "invalid_subject")
-    db.verify_catalog_key(original_ws)
     db.edit_history.ensure_prediction_instances(predictions)
     db.conn.execute("UPDATE prediction_review SET vote_count=3,total_votes=4,reviewed_at='2020-01-02 03:04:05'")
     db.commit()

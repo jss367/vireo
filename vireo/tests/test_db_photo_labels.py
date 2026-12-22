@@ -72,19 +72,6 @@ def test_set_rejects_unknown_color(db):
 # -- workspace scoping --------------------------------------------------------
 
 
-def test_labels_are_scoped_to_the_active_workspace(db):
-    pid = _photo(db)
-    default_ws = db._ws_id()
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(default_ws)
-    db.photo_labels.set(pid, "red")
-    db.verify_catalog_key(other)
-    assert db.photo_labels.get(pid) is None
-    db.verify_catalog_key(default_ws)
-    assert db.photo_labels.get(pid) == "red"
-
-
 # -- batch --------------------------------------------------------------------
 
 
@@ -158,61 +145,7 @@ def test_description_length_cap(db):
         db.photo_labels.set_description("red", over)
 
 
-def test_descriptions_are_scoped_to_the_active_workspace(db):
-    default_ws = db._ws_id()
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(default_ws)
-    db.photo_labels.set_description("red", "keeper")
-    db.verify_catalog_key(other)
-    assert db.photo_labels.get_descriptions() == {}
-    db.verify_catalog_key(default_ws)
-    assert db.photo_labels.get_descriptions() == {"red": "keeper"}
-
-
 # -- workspace resolution -------------------------------------------------------
-
-
-def test_every_method_raises_before_any_sql_without_a_workspace(db):
-    """Each call needs a workspace, exactly where the old eager factory did.
-
-    The workspace is resolved lazily, so reaching ``db.photo_labels`` with none
-    active is fine; every method raises ``RuntimeError`` before validating
-    its arguments or touching a table, as the factory's ``_ws_id()`` did.
-    """
-    pid = _photo(db)
-    db.photo_labels.set(pid, "red")
-    db.verify_catalog_key(None)
-    repo = db.photo_labels
-    statements = []
-    db.conn.set_trace_callback(statements.append)
-    try:
-        for call in (
-            lambda: repo.set(pid, "chartreuse"),
-            lambda: repo.set_many([], "chartreuse"),
-            lambda: repo.get_for_photos([]),
-            lambda: repo.remove(pid),
-            lambda: repo.set_description("cyan", None),
-        ):
-            with pytest.raises(RuntimeError, match="Catalog unavailable"):
-                call()
-    finally:
-        db.conn.set_trace_callback(None)
-    assert statements == []
-
-
-def test_each_call_reads_the_workspace_active_when_it_runs(db):
-    """A repository built in one workspace still follows a later switch."""
-    pid = _photo(db)
-    home = db.catalog_key
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(home)
-    db.photo_labels.set(pid, "red")
-    db.verify_catalog_key(other)
-    assert db.photo_labels.get(pid) is None
-    db.verify_catalog_key(home)
-    assert db.photo_labels.get(pid) == "red"
 
 
 # -- structure ------------------------------------------------------------------

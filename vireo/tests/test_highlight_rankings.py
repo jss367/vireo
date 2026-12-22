@@ -567,35 +567,6 @@ def test_an_interrupted_or_superseded_ranking_is_never_served(ranked_db):
     _assert_current(db)
 
 
-def test_each_workspace_keeps_its_own_ranking(ranked_db):
-    db, _fid, ids, rng = ranked_db
-    first = db.catalog_key
-    second = db.create_workspace("Second")
-    db.verify_catalog_key(second)
-    other_fid = _folder(db, "/second")
-    with db.transaction():
-        pid = _photo(db, other_fid, "elsewhere.jpg", rng)
-        for det in _detect(db, pid, rng):
-            db.predictions.add(det, "Osprey", 0.95, "m")
-    assert highlight_rankings.refresh(db)["mode"] == "full"
-    _assert_current(db)
-    assert db.highlight_rankings.photo_ids_in(["Osprey"]) == {pid}
-    # Linking a folder to any workspace can change which highlights count
-    # in every other one, so the first workspace ranks whole once.
-    db.verify_catalog_key(first)
-    assert highlight_rankings.refresh(db)["mode"] == "full"
-    db.verify_catalog_key(second)
-    with db.transaction():
-        db.conn.execute("UPDATE photos SET rating = 5 WHERE id = ?", (ids[0],))
-    # The photo is not in this workspace, so nothing here is ranked again.
-    assert highlight_rankings.refresh(db) == {"mode": "sections", "sections": 0}
-    db.verify_catalog_key(first)
-    assert highlight_rankings.refresh(db)["mode"] == "sections"
-    _assert_current(db)
-    db.verify_catalog_key(second)
-    _assert_current(db)
-
-
 def _some_highlights(conn, rng, count):
     """Up to ``count`` highlight rows, chosen by the test's own seed."""
     rows = conn.execute(
@@ -930,7 +901,7 @@ def test_every_input_the_ranking_reads_is_watched(ranked_db):
         "keywords": {"id"},
         "taxa": {"id"},
         "folders": {"id"},
-        "workspaces": {
+        "catalog_settings": {
             "id", "name", "created_at", "last_opened_at", "ui_state", "tabs", "pinned_at",
             "last_grouped_at", "last_group_fingerprint",
         },

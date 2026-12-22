@@ -411,7 +411,7 @@ def test_a_malformed_expected_run_is_refused(app_and_db, started, expected):
     ({"photo_ids": []}, 400, "photo_ids required"),
     ({"photo_ids": ["1"]}, 400, "integers"),
     ({"photo_ids": [2**63]}, 400, "64-bit"),
-    ({"photo_ids": [999]}, 403, "active workspace"),
+    ({"photo_ids": [999]}, 403, "does not belong to the library"),
     ({"photo_ids": [1], "folder_ids": [1]}, 400, "cannot be combined with folder_ids"),
     ({"photo_ids": [1], "collection_id": 1}, 400, "cannot be combined with collection_id"),
     ({"photo_ids": [1], "exclude_photo_ids": [1]}, 400, "cannot be combined with exclude_photo_ids"),

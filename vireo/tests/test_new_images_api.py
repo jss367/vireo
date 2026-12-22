@@ -714,25 +714,6 @@ def test_api_new_images_does_not_hot_loop_on_persistent_failure(app_and_db, monk
     )
 
 
-def test_api_new_images_returns_null_workspace_when_none_active(app_and_db, monkeypatch):
-    app, db, ws_id, tmp_path = app_and_db
-    # Each request creates its own Database via _get_db(), which auto-restores
-    # the last-used workspace. To simulate "no active workspace", patch
-    # set_active_workspace to a no-op so the per-request db starts with
-    # _active_workspace_id = None.
-    from db import Database
-    monkeypatch.setattr(Database, "set_active_workspace",
-                        lambda self, ws_id: None)
-
-    client = app.test_client()
-    resp = client.get("/api/catalog/new-images")
-    assert resp.status_code == 200
-    data = resp.get_json()
-    assert data["workspace_id"] is None
-    assert data["new_count"] == 0
-    assert data["per_root"] == []
-
-
 def test_post_snapshot_creates_row_with_current_new_images(app_and_db):
     app, db, ws_id, tmp_path = app_and_db
     folder = tmp_path / "photos"
@@ -1237,24 +1218,6 @@ def test_get_snapshot_oversized_id_returns_404_not_500(app_and_db):
         )
 
 
-def test_get_snapshot_cross_workspace_returns_404(app_and_db):
-    app, db, ws_id, tmp_path = app_and_db
-    snap_id = db.catalog_settings.create_new_images_snapshot(["/tmp/a.jpg"])
-    db.commit()
-    other = db.create_workspace("Other")
-    db.commit()
-    # Persist the switch so per-request Database instances restore "Other" as
-    # the active workspace (Database.__init__ picks the workspace with the most
-    # recent last_opened_at).
-    from datetime import datetime
-    db.catalog_settings.update(other, last_opened_at=datetime.now().isoformat())
-    db.commit()
-    db.verify_catalog_key(other)
-    with app.test_client() as client:
-        resp = client.get(f"/api/catalog/new-images/snapshot/{snap_id}")
-        assert resp.status_code == 404
-
-
 def test_new_images_preview_returns_folder_preview_shape(app_and_db):
     """POST /api/import/new-images-preview returns the same shape as
     folder-preview so the pipeline renderer can group and display files."""
@@ -1343,29 +1306,19 @@ def test_new_images_preview_leaves_out_excluded_folders(app_and_db):
             assert resp.status_code == 400, bad
 
 
-def test_new_images_preview_scopes_roots_to_active_workspace(app_and_db):
-    """Subfolder grouping must only consider folders in the active workspace.
-    A folder in a different workspace whose path is a longer prefix of a
-    snapshot file path must not win the prefix match and leak its name."""
+def test_new_images_preview_scopes_roots_to_library(app_and_db):
+    """An unlinked nested folder must not win the prefix match for a preview label."""
     app, db, ws_a, tmp_path = app_and_db
 
-    # Workspace A owns /photos/shoot_a (active when we add it, auto-linked)
     shoot_a = tmp_path / "photos" / "shoot_a"
     shoot_a.mkdir(parents=True)
     _touch_image(str(shoot_a / "pic.jpg"))
-    workspace_folders.add_folder(db, str(shoot_a), name="shoot_a-in-ws-A")
+    workspace_folders.add_folder(db, str(shoot_a), name="linked-root")
 
-    # Workspace B owns /photos/shoot_a/inner — a longer prefix that, if
-    # not filtered by workspace, would steal the subfolder label. Switch
-    # active workspace before creating so add_folder auto-links to B only.
-    ws_b = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(ws_b)
     inner = shoot_a / "inner"
     inner.mkdir()
     _touch_image(str(inner / "deep.jpg"))
-    workspace_folders.add_folder(db, str(inner), name="inner-in-ws-B")
-    db.verify_catalog_key(ws_a)
+    workspace_folders.add_folder(db, str(inner), name="hidden-child", link_to_workspace=False)
 
     snap_id = db.catalog_settings.create_new_images_snapshot([
         str(shoot_a / "pic.jpg"),
@@ -1383,8 +1336,8 @@ def test_new_images_preview_scopes_roots_to_active_workspace(app_and_db):
 
     subfolders = {f["subfolder"] for f in data["files"]}
     for sf in subfolders:
-        assert "inner-in-ws-B" not in sf, (
-            f"Leaked folder label from workspace B: {sf}"
+        assert "hidden-child" not in sf, (
+            f"Leaked unlinked folder label: {sf}"
         )
 
 
@@ -1734,18 +1687,6 @@ def test_recheck_clears_the_error_backoff(app_and_db, monkeypatch):
     assert data.get("error") is None
     assert data["new_count"] == 1
     assert walks["n"] == 2
-
-
-def test_recheck_without_active_workspace_is_a_no_op(app_and_db, monkeypatch):
-    from db import Database
-    monkeypatch.setattr(Database, "set_active_workspace",
-                        lambda self, ws_id: None)
-
-    app, db, ws_id, tmp_path = app_and_db
-    client = app.test_client()
-    resp = client.post("/api/catalog/new-images/recheck")
-    assert resp.status_code == 200
-    assert resp.get_json() == {"workspace_id": None, "rechecked": False}
 
 
 def test_recheck_forgets_a_wedged_root_walk(app_and_db, monkeypatch):

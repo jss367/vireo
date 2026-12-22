@@ -98,7 +98,7 @@ def test_library_full_resolution_setting_and_cached_offline_photo(live_server, p
     cached = previews / f"{offline}_2560.jpg"
     Image.new("RGB", (2560, 1600)).save(cached)
     with db.transaction():
-        db.workspaces.update(db.require_workspace_id(), config_overrides={"preview_max_size": 0})
+        db.catalog_settings.update(db.catalog_key, config_overrides={"preview_max_size": 0})
         db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
         db.caches.preview_insert(offline, 2560, cached.stat().st_size)
 
@@ -304,6 +304,30 @@ def _save_live_view(page, name):
     page.get_by_label("View name").fill(name)
     page.get_by_text("Save new live view").click()
     expect(page.locator("#navPhotoView option:checked")).to_have_text(name)
+
+
+def test_filter_saved_views_and_open_matching_photos(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    _save_live_view(page, "Entire trip")
+    page.locator("#navPhotoView").select_option(label="All photos")
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("All photos")
+    page.locator("#findPhotos").fill("hawk1")
+    page.locator("#findPhotos").press("Enter")
+    expect(cards).to_have_count(1)
+    _save_live_view(page, "My hawk")
+    search = page.locator("#findViews")
+    rows = page.locator("#savedViews button[data-view-id]")
+    search.fill(" TRIP ")
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("Entire trip")
+    rows.click()
+    expect(cards).to_have_count(5)
+    search.clear()
+    rows.filter(has_text="My hawk").click()
+    expect(cards).to_have_count(1)
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("My hawk")
 
 
 def test_picker_tabs_pages_and_shortcuts_share_one_view(live_server, page):

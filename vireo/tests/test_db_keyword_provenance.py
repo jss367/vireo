@@ -869,14 +869,6 @@ def test_accept_prediction_hands_species_resolver_a_taxon_catalog(db, lib, monke
     assert catalog.meta.conn is db.conn and catalog.taxa.conn is db.conn
 
 
-def test_accept_prediction_requires_an_active_workspace(db, lib):
-    pid = _pred(db, _det(db, lib["p"][0]), "Robin")
-    db.conn.commit()
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        review_decisions.accept_prediction(db, pid)
-
-
 def test_accept_prediction_out_of_scope_is_a_no_op(db, lib):
     p0, p1 = lib["p"][:2]
     pid = _pred(db, _det(db, p0), "Robin")

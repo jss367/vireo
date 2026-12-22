@@ -5,6 +5,7 @@ from contextlib import nullcontext
 import numpy as np
 import pytest
 import subject_discovery as discovery
+from library_setup import unlink_library_folders
 from PIL import Image
 from reviewer_helpers import confirmed_reviewer_box, original_frame_detections
 from services import detection_store, photo_ingest, workspace_folders
@@ -152,7 +153,8 @@ def test_never_cross_hidden_frame(burst):
     from services.subject_search import _neighbors
 
     _, db, (first, _, last, _) = burst
-    workspace = db.create_workspace("Visible endpoints")
+    unlink_library_folders(db)
+    workspace = db.catalog_key
     db.conn.executemany("INSERT INTO workspace_photos(workspace_id, photo_id) VALUES (?, ?)",
                         [(workspace, first), (workspace, last)])
     db.commit()

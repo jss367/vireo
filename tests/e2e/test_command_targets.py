@@ -67,8 +67,9 @@ def test_no_grid_writes_behind_another_view(live_server, page, overlay):
         page.locator("#compareBtn").click()
         expect(page.locator("#browseCompareImgB")).to_be_visible()
     elif overlay == "videos":
-        page.get_by_test_id("workspace-dropdown").click()
-        page.locator("#wsMenu").get_by_role("button", name="Manage videos").click()
+        page.keyboard.press("ControlOrMeta+K")
+        page.locator("#cmdPaletteInput").fill("Manage videos")
+        page.locator(".cmd-palette-result[data-nav-id='videos']").click()
         expect(page.locator("#videoLibrary")).to_be_visible()
     else:
         page.evaluate("openSyncPreview()")
@@ -181,7 +182,7 @@ def test_cancel_uses_selected_job_and_never_substitutes(live_server, page):
 
 
 def test_add_folders_in_place_opens_import_source_picker(live_server, page):
-    page.goto(live_server["url"] + "/workspace")
+    page.goto(live_server["url"] + "/library-tools")
     _command(page, "tools_scan_library")
     expect(page.locator("#modeInPlace")).to_be_checked()
     expect(page.locator("#modeCopy")).not_to_be_checked()

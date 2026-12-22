@@ -39,10 +39,8 @@ def _fixture(db, tmp_path, path):
 def test_collapse_preserves_identity_tags_provenance_and_replay(db, tmp_path, path, status, drained):
     source, target, survivor, losing, target_path = _fixture(db, tmp_path, path)
     ws = db.catalog_key
-    sharing = db.create_workspace('Shared collapse')
     db.commit()
-    db.verify_catalog_key(ws)
-    workspace_folders.add_workspace_folder(db, sharing, source)
+    workspace_folders.add_workspace_folder(db, ws, source)
     note = db.keywords.add('Unrelated note')
     keyword_tagging.tag_photo(db, survivor, note, source='manual')
     db.commit()
@@ -85,11 +83,9 @@ def test_collapse_preserves_identity_tags_provenance_and_replay(db, tmp_path, pa
         db.commit()
         assert db.conn.execute('SELECT 1 FROM pending_changes WHERE change_token=?', (moved['change_token'],)).fetchone()
     for action in (None, 'undo', 'redo'):
-        db.verify_catalog_key(ws)
         if action:
             result = undo_last_edit(db) if action == 'undo' else redo_last_undo(db)
             assert result['id'] == edited
-        db.verify_catalog_key(sharing)
         assert sync_to_xmp(db)['failed'] == 0
         assert 'Unrelated note' in read_keywords(sidecar)
         expected = (status == 'resolved' and action != 'undo')
@@ -97,10 +93,8 @@ def test_collapse_preserves_identity_tags_provenance_and_replay(db, tmp_path, pa
         sync_from_xmp(db, [survivor])
         assert bool(db.identity_alternatives.candidate_links([survivor], ['Heron', 'Egret'])) == expected
         assert db.photos.get(survivor)['flag'] == 'rejected'
-    db.verify_catalog_key(ws)
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
-    db.verify_catalog_key(sharing)
-    assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
+
 
 
 @pytest.mark.parametrize('path', ['folder', 'companion'])

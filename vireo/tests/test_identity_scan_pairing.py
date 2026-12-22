@@ -25,7 +25,7 @@ def _catalog(tmp_path, conflict_first, *, conflicting=True):
         with db.transaction():
             save_alternatives(db, [pairs['bad'][0]], ['Heron', 'Egret'], 'RAW evidence', 'Bill')
             save_alternatives(db, [pairs['bad'][1]], ['Heron', 'Egret'], 'JPEG evidence', 'Call')
-    sharing = db.create_workspace('Shared pair review')
+    sharing = db.catalog_key
     db.commit()
     db.verify_catalog_key(1)
     workspace_folders.add_workspace_folder(db, sharing, folder)

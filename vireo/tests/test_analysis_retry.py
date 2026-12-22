@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from library_setup import unlink_library_folders
 from PIL import Image
 from reviewer_helpers import confirmed_reviewer_box, original_frame_detections
 from services import photo_ingest, review_decisions, workspace_folders
@@ -228,9 +229,7 @@ def test_api_rejects_malformed_and_foreign_selection(retry_library, endpoint):
     client = app.test_client()
     for values in ([], [True], ["1"], [10**12], [2**64]):
         assert client.post(f"/api/photos/{endpoint}", json={"photo_ids": values}).status_code == 400
-    other = db.create_workspace("Foreign")
-    db.commit()
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
+    unlink_library_folders(db)
     assert client.post(f"/api/photos/{endpoint}", json={"photo_ids": ids}).status_code == 400
 
 
@@ -440,7 +439,7 @@ def test_visibility_removed_during_inference_never_publishes(retry_library, tmp_
     assert result["readiness"]["photos"] == []
 
 
-def test_job_captures_submission_workspace_even_after_switch(retry_library, monkeypatch):
+def test_job_captures_submission_catalog(retry_library, monkeypatch):
     from wait import wait_for_job_via_client
     app, db, ids, calls = retry_library
     client = app.test_client()
@@ -455,16 +454,14 @@ def test_job_captures_submission_workspace_even_after_switch(retry_library, monk
     response = client.post("/api/photos/analysis-retry", json={"photo_ids": [ids[0]], "expected_workspace_id": workspace})
     try:
         assert entered.wait(synchronization_timeout(5))
-        other = db.create_workspace("Other tab")
         db.commit()
-        assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
     finally:
         release.set()
     job = wait_for_job_via_client(client, response.json["job_id"], wait_for_history=True)
     assert job["status"] == "completed" and job["workspace_id"] == workspace
     assert job["result"]["readiness"]["workspace_id"] == workspace
     assert calls["detection"] == ["duck-0.jpg"]
-    assert client.get("/api/pipeline/page-init").json["workspace_id"] == other
+    assert client.get("/api/pipeline/page-init").json["workspace_id"] == workspace
 
 
 def _damage_cached_quality(db, pid, *, invalid=True):

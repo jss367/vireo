@@ -674,7 +674,7 @@ def create_inat_blueprint(
             return json_error("Photo not found", 404)
         if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
             return json_error(
-                f"Photo {photo_id} does not belong to the active workspace", 403,
+                f"Photo {photo_id} does not belong to the library", 403,
             )
 
         # Use the current-fingerprint helper so a photo with cached
@@ -1111,7 +1111,7 @@ def create_inat_blueprint(
             return json_error("Photo not found", 404)
         if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
             return json_error(
-                f"Photo {photo_id} does not belong to the active workspace", 403,
+                f"Photo {photo_id} does not belong to the library", 403,
             )
 
         directory = files.enter_context(tempfile.TemporaryDirectory(prefix="vireo-inat-"))
@@ -1214,7 +1214,7 @@ def create_inat_blueprint(
             return {
                 "photo_id": photo_id,
                 "error": (
-                    f"Photo {photo_id} does not belong to the active workspace"
+                    f"Photo {photo_id} does not belong to the library"
                 ),
             }
 

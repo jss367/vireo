@@ -164,23 +164,23 @@ def test_delete_saved_process(tmp_path):
     assert saved_processes.delete_saved_process(db, pid) is False
 
 
-def test_delete_nulls_referencing_workspace_default(tmp_path):
+def test_delete_nulls_referencing_catalog_default(tmp_path):
     db = _db(tmp_path)
     pid = db.processes.create("WsDefault")
     db.commit()
-    ws_id = db.create_workspace(
-        "WS", config_overrides={"pipeline": {"default_process_id": pid}},
+    ws_id = db.catalog_key
+    db.catalog_settings.update(ws_id, config_overrides={"pipeline": {"default_process_id": pid}},
     )
     db.commit()
     saved_processes.delete_saved_process(db, pid)
     ws = db.catalog_settings.get(ws_id)
     overrides = json.loads(ws["config_overrides"])
     # Explicit None (not a popped key) so a global default_process_id set
-    # elsewhere does not silently re-adopt for this workspace via _deep_merge.
+    # elsewhere does not silently re-adopt for the library via _deep_merge.
     assert overrides["pipeline"]["default_process_id"] is None
 
 
-def test_delete_workspace_default_beats_global_default(tmp_path):
+def test_delete_catalog_default_beats_global_default(tmp_path):
     """A workspace whose default pointed at the deleted process must fall
     back to import-only even when a global default_process_id is set."""
     db = _db(tmp_path)
@@ -188,8 +188,8 @@ def test_delete_workspace_default_beats_global_default(tmp_path):
     db.commit()
     doomed = db.processes.create("Doomed")
     db.commit()
-    ws_id = db.create_workspace(
-        "WS", config_overrides={"pipeline": {"default_process_id": doomed}},
+    ws_id = db.catalog_key
+    db.catalog_settings.update(ws_id, config_overrides={"pipeline": {"default_process_id": doomed}},
     )
     db.commit()
     db.verify_catalog_key(ws_id)
@@ -198,22 +198,6 @@ def test_delete_workspace_default_beats_global_default(tmp_path):
         {"pipeline": {"default_process_id": keep}}
     )
     assert effective["pipeline"]["default_process_id"] is None
-
-
-def test_delete_leaves_other_workspace_defaults_intact(tmp_path):
-    db = _db(tmp_path)
-    keep = db.processes.create("Keep")
-    db.commit()
-    doomed = db.processes.create("Doomed")
-    db.commit()
-    ws_id = db.create_workspace(
-        "WS", config_overrides={"pipeline": {"default_process_id": keep}},
-    )
-    db.commit()
-    saved_processes.delete_saved_process(db, doomed)
-    ws = db.catalog_settings.get(ws_id)
-    overrides = json.loads(ws["config_overrides"])
-    assert overrides["pipeline"]["default_process_id"] == keep
 
 
 def test_seeds_not_reinserted_after_delete_all(tmp_path):

@@ -143,7 +143,6 @@ def test_folder_status_row(db, catalog):
 
 
 def test_imports_is_catalog_wide(db, catalog):
-    db.verify_catalog_key(None)
     assert db.imports.photo_hash_row("/archive/2026", "fox.jpg") is not None
     assert len(db.imports.twin_rows_by_size(100)) == 2
 

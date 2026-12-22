@@ -387,7 +387,7 @@ def _database_with_photo(path, filename, file_hash=PHOTO_HASH):
 
     db = Database(str(path))
     folder_id = workspace_folders.add_folder(db, "/tmp/photos")
-    workspace_id = db.create_workspace("Photos")
+    workspace_id = db.catalog_key
     db.commit()
     db.verify_catalog_key(workspace_id)
     workspace_folders.add_workspace_folder(db, workspace_id, folder_id)

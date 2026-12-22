@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fake_nas import write_fake_ssh
+from library_setup import unlink_library_folders
 from testing.waits import synchronization_timeout
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -1026,11 +1027,10 @@ def test_duplicate_only_import_leaves_stray_for_explicit_rescan(
     assert status == "ok"
 
 
-def test_duplicate_only_import_skips_twins_cataloged_in_other_workspace(
+def test_duplicate_only_import_skips_twins_in_unlinked_folders(
     tmp_path, monkeypatch,
 ):
-    """A folder cataloged in another workspace is directly linked into the
-    active one without reading its already-known photos."""
+    """A duplicate-only import can relink an existing folder without rereading it."""
     import shutil
 
     import scanner
@@ -1055,10 +1055,9 @@ def test_duplicate_only_import_skips_twins_cataloged_in_other_workspace(
     assert len(_photo_rows(db)) == 3
     assert str(twin_dir) in _ws_visible_folder_paths(db, seed_ws)
 
-    # A fresh workspace has never seen this folder.
-    fresh_ws = db.create_workspace("Fresh")
+    unlink_library_folders(db)
     db.commit()
-    assert str(twin_dir) not in _ws_visible_folder_paths(db, fresh_ws)
+    assert str(twin_dir) not in _ws_visible_folder_paths(db, seed_ws)
 
     card = tmp_path / "card"
     card.mkdir()
@@ -1067,15 +1066,15 @@ def test_duplicate_only_import_skips_twins_cataloged_in_other_workspace(
 
     read_paths = _count_feature_computations(monkeypatch)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, fresh_ws,
+        _make_job(), FakeRunner(), db_path, seed_ws,
         ImportParams(sources=[str(card)], destination=str(archive)),
     )
 
     assert result["copied"] == 0
     assert result["skipped_duplicate"] == 3, result
     assert result["failed"] == 0, result
-    # The folder is now linked to the fresh workspace without archive reads.
-    assert str(twin_dir) in _ws_visible_folder_paths(db, fresh_ws)
+    # The folder is now linked to the library without archive reads.
+    assert str(twin_dir) in _ws_visible_folder_paths(db, seed_ws)
     assert read_paths == [], (
         "duplicate-only import re-read twins whose folder was cataloged "
         "but not yet linked to the library: "
@@ -6995,8 +6994,8 @@ def test_remote_import_dup_only_batch_does_not_scan_mount(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     _scanner.scan(str(archive_twin_dir), db)
-    # Run from a fresh workspace so the import must perform the link.
-    ws_id = db.create_workspace("Fresh")
+    unlink_library_folders(db)
+    ws_id = db.catalog_key
     db.commit()
     assert str(archive_twin_dir) not in _ws_visible_folder_paths(db, ws_id)
     # Sanity: the twin row is present with the right hash.
@@ -11952,7 +11951,7 @@ def test_local_import_refuses_when_share_detached_before_run_starts(
     # that ``dest`` was seen mounted.
     db_path = str(tmp_path / "test.db")
     db1 = Database(db_path)
-    ws_id = db1._active_workspace_id
+    ws_id = db1.catalog_key
     first = run_import_job(
         _make_job("import-first"), FakeRunner(), db_path, ws_id,
         ImportParams(sources=[str(card)], destination=dest),

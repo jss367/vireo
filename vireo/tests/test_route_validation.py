@@ -186,49 +186,6 @@ def _workspace_count(db):
     return db.conn.execute("SELECT COUNT(*) FROM catalog_settings").fetchone()[0]
 
 
-def test_rename_workspace_to_taken_name_is_409(app_and_db):
-    app, db = app_and_db
-    other = db.create_workspace("Other")
-    db.commit()
-    client = app.test_client()
-    resp = client.put(f"/api/workspaces/{other}", json={"name": "Default"})
-    assert resp.status_code == 409
-    # Keeping its own name is not a conflict.
-    resp = client.put(f"/api/workspaces/{other}", json={"name": " Other "})
-    assert resp.status_code == 200
-    assert db.catalog_settings.get(other)["name"] == "Other"
-
-
-@pytest.mark.parametrize("name", ["", "   ", 5, None])
-def test_rename_workspace_rejects_blank_or_non_string(app_and_db, name):
-    app, db = app_and_db
-    ws_id = db.catalog_key
-    resp = app.test_client().put(f"/api/workspaces/{ws_id}", json={"name": name})
-    assert resp.status_code == 400
-    assert db.catalog_settings.get(ws_id)["name"] == "Default"
-
-
-def test_create_workspace_with_taken_name_is_409(app_and_db):
-    app, db = app_and_db
-    before = _workspace_count(db)
-    resp = app.test_client().post("/api/workspaces", json={"name": "Default"})
-    assert resp.status_code == 409
-    assert _workspace_count(db) == before
-
-
-@pytest.mark.parametrize("folder_ids", [[999999], ["1"], 7])
-def test_create_workspace_bad_folder_ids_creates_nothing(app_and_db, folder_ids):
-    app, db = app_and_db
-    before = _workspace_count(db)
-    client = app.test_client()
-    for _ in range(2):
-        resp = client.post(
-            "/api/workspaces", json={"name": "Trip", "folder_ids": folder_ids},
-        )
-        assert resp.status_code in (400, 404)
-    assert _workspace_count(db) == before
-
-
 # --- non-object JSON bodies --------------------------------------------------
 
 

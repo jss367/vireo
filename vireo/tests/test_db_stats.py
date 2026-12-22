@@ -107,10 +107,7 @@ def _set(db, photo_id, **cols):
 def seed(db):
     """Build the shared library. Returns a dict of ids."""
     ws = db._ws_id()
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other_ws)
-    f_other = workspace_folders.add_folder(db, "/other", name="other")
+    f_other = workspace_folders.add_folder(db, "/other", name="other", link_to_workspace=False)
     db.verify_catalog_key(ws)
     f_root = workspace_folders.add_folder(db, "/lib", name="lib")
     f_child = workspace_folders.add_folder(db, "/lib/a", name="a", parent_id=f_root)
@@ -169,11 +166,6 @@ def seed(db):
         "INSERT INTO prediction_review (prediction_id, workspace_id, status) "
         "VALUES (?, ?, 'accepted')", (robin, ws),
     )
-    db.conn.execute(
-        "INSERT INTO prediction_review (prediction_id, workspace_id, status) "
-        "VALUES (?, ?, 'rejected')", (fox, other_ws),
-    )
-
     _mask(db, p1, "sam2-small", "/m/p1.png")
     _mask(db, p1, "sam2-large", "")
     _mask(db, p4, "sam2-small", "/m/p4.png", prompt=(0.0, 0.0, 1.0, 1.0))
@@ -183,7 +175,7 @@ def seed(db):
             "INSERT INTO preview_cache (photo_id, size, bytes, last_access_at) "
             "VALUES (?, ?, 1, 0)", (pid, size),
         )
-    for pid, wid in ((p1, ws), (p3, ws), (p1, other_ws)):
+    for pid, wid in ((p1, ws), (p3, ws)):
         db.conn.execute(
             "INSERT INTO pending_changes (photo_id, change_type, value, workspace_id) "
             "VALUES (?, 'rating', '5', ?)", (pid, wid),
@@ -203,7 +195,7 @@ def seed(db):
     )
     db.commit()
     return {
-        "ws": ws, "other_ws": other_ws,
+        "ws": ws,
         "f_root": f_root, "f_child": f_child, "f_empty": f_empty,
         "f_off": f_off, "f_other": f_other,
         "p1": p1, "p2": p2, "p3": p3, "p4": p4, "p5": p5, "p6": p6,
@@ -309,13 +301,10 @@ def test_dashboard_scope_clause_shape(db, lib):
     assert sql.startswith(" AND p.id IN (SELECT DISTINCT p.id FROM photos p ")
 
 
-def test_dashboard_scope_clause_needs_no_workspace_until_folder_scoped(db, lib):
-    db.verify_catalog_key(None)
+def test_dashboard_scope_clause_filters_by_start_date(db, lib):
     assert dashboard_stats.dashboard_scope_clause(db, date_from="2024-01-01") == (
         " AND p.timestamp >= ?", ["2024-01-01"],
     )
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        dashboard_stats.dashboard_scope_clause(db, folder_id=lib["f_root"])
 
 
 def test_folder_coverage_stats_rows(db, lib):
@@ -631,9 +620,6 @@ def test_classification_inventory(db, lib):
         (MODEL, OLD_FP, 1, 1, "2025-01-01 00:00:00", 3, pytest.approx(0.5), 2),
         (OTHER_MODEL, "fpX", 1, 1, "2025-01-01 00:00:00", 1, 0.7, 1),
     ]
-    other = stage_counts.get_classification_inventory(db, lib["other_ws"], min_conf=0.2)
-    assert other["total_real_detections"] == 1
-    assert _pairs(other) == [(MODEL, FP, 1, 1, "2025-01-01 00:00:00", 1, 0.9, 1)]
     capped = stage_counts.get_classification_inventory(db, lib["ws"], median_sample_per_pair=1)
     assert {p[-1] for p in _pairs(capped)} == {1}
 
@@ -656,36 +642,33 @@ def test_classification_inventory_pair_without_predictions(db, lib):
     }]
 
 
-def test_classification_inventory_reads_the_target_workspace_floor(db, lib):
-    db.catalog_settings.update(lib["other_ws"], config_overrides={"detector_confidence": 0.95})
+def test_classification_inventory_reads_the_catalog_confidence_floor(db, lib):
+    db.catalog_settings.update(lib["ws"], config_overrides={"detector_confidence": 0.95})
     db.commit()
-    db.verify_catalog_key(None)
-    other = stage_counts.get_classification_inventory(db, lib["other_ws"])
-    assert other["total_real_detections"] == 0
-    assert db.catalog_key is None
-    db.verify_catalog_key(lib["ws"])
+    filtered = stage_counts.get_classification_inventory(db, lib["ws"])
+    assert filtered["total_real_detections"] == 1
+    db.catalog_settings.update(db.catalog_key, config_overrides={})
     assert stage_counts.get_classification_inventory(db, lib["ws"])["total_real_detections"] == 4
     assert db.catalog_key == lib["ws"]
 
 
-def test_classification_inventory_restores_workspace_when_config_fails(
+def test_classification_inventory_propagates_catalog_config_errors(
     db, lib, monkeypatch,
 ):
     seen = []
 
     def boom(self, global_config):
-        seen.append(self._active_workspace_id)
+        seen.append(self.catalog_key)
         raise RuntimeError("config broke")
 
     monkeypatch.setattr(Database, "get_effective_config", boom)
     with pytest.raises(RuntimeError, match="config broke"):
-        stage_counts.get_classification_inventory(db, lib["other_ws"])
-    assert seen == [lib["other_ws"]]
+        stage_counts.get_classification_inventory(db, lib["ws"])
+    assert seen == [lib["ws"]]
     assert db.catalog_key == lib["ws"]
 
 
-def test_classification_inventory_needs_no_active_workspace(db, lib):
-    db.verify_catalog_key(None)
+def test_classification_inventory_uses_explicit_confidence_floor(db, lib):
     inventory = stage_counts.get_classification_inventory(db, lib["ws"], min_conf=0.2)
     assert inventory["total_real_detections"] == 4
 
@@ -803,39 +786,6 @@ def _reader(name):
     """The service function behind a scoped reader."""
     module = dashboard_stats if hasattr(dashboard_stats, name) else stage_counts
     return getattr(module, name)
-
-
-@pytest.mark.parametrize("name,args", SCOPED_READERS)
-def test_scoped_reader_requires_active_workspace(db, lib, name, args):
-    db.verify_catalog_key(None)
-    statements = _trace(db)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        _reader(name)(db, *args)
-    assert statements == []
-
-
-@pytest.mark.parametrize("name,args", SCOPED_READERS)
-def test_scoped_reader_checks_the_workspace_before_config_or_scope(
-    db, lib, monkeypatch, name, args,
-):
-    """With no workspace, a coordinated counter raises first thing.
-
-    Each reader resolves the workspace up front (as ``Database`` did before
-    the repository took a lazy resolver), so the workspace-effective config is
-    never read and a large photo-id scope is never staged.
-    """
-    def no_config():
-        raise AssertionError("config read before the workspace check")
-
-    monkeypatch.setattr(cfg, "load", no_config)
-    kwargs = {}
-    if "photo_ids" in inspect.signature(_reader(name)).parameters:
-        kwargs["photo_ids"] = range(1, 900)
-    db.verify_catalog_key(None)
-    statements = _trace(db)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        _reader(name)(db, *args, **kwargs)
-    assert statements == []
 
 
 @pytest.mark.parametrize("name,args", SCOPED_READERS)
@@ -979,31 +929,16 @@ def test_stats_is_a_fresh_repository_on_the_connection_per_access(db):
     assert first.coverage_photo_columns is Database._COVERAGE_PHOTO_COLUMNS
 
 
-def test_stats_accessor_needs_a_workspace_only_for_scoped_reads(db, lib):
-    """Reaching ``db.stats`` and the unscoped methods work with no workspace;
-    a workspace-scoped read raises when called, before any SQL."""
-    db.verify_catalog_key(None)
-    repo = db.stats
-    db.stats.stage_scope_ids("scope_ids", [1, 2])
-    assert db.stats.sampled_top1_medians(lib["ws"], 0.99, 100) == {}
-    statements = _trace(db)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        repo.folder_linked(lib["f_root"])
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        repo.count_photos_missing_thumb("", [])
-    assert statements == []
-
-
-def test_stats_scoped_reads_follow_the_workspace_active_at_each_call(db, lib):
-    """A switch between two ``db.stats`` calls (or two calls on one held
-    repository) reads the new workspace."""
+def test_stats_scoped_reads_follow_membership_changes(db, lib):
+    """A held repository sees changes to library membership."""
     held = db.stats
     assert db.stats.folder_linked(lib["f_root"]) is True
     assert db.stats.folder_linked(lib["f_other"]) is False
-    db.verify_catalog_key(lib["other_ws"])
+    workspace_folders.remove_workspace_folder(db, lib["ws"], lib["f_root"])
     assert db.stats.folder_linked(lib["f_root"]) is False
+    workspace_folders.add_workspace_folder(db, db.catalog_key, lib["f_other"])
     assert held.folder_linked(lib["f_other"]) is True
-    db.verify_catalog_key(lib["ws"])
+    workspace_folders.add_workspace_folder(db, lib["ws"], lib["f_root"])
     assert held.folder_linked(lib["f_root"]) is True
 
 

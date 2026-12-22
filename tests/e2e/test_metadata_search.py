@@ -11,7 +11,7 @@ def open_browse(page, live_server):
 
 def test_boolean_search_persists_and_composes_with_filters(live_server, page):
     search = open_browse(page, live_server)
-    with page.expect_response(lambda r: r.request.method == 'PUT' and '/api/workspaces/' in r.url):
+    with page.expect_response(lambda r: r.request.method == 'PUT' and '/api/catalog' in r.url):
         search.fill("(hawk OR robin) NOT hawk2")
         expect(page.locator(".vf-total strong")).to_have_text("4")
     page.reload()
@@ -85,7 +85,7 @@ def test_keywords_toggle_limits_search_to_keyword_names(live_server, page):
     search.fill("hawk")
     expect(page.locator(".vf-total strong")).to_have_text("3")
     toggle = page.locator(".vf-search-scope")
-    with page.expect_response(lambda r: r.request.method == 'PUT' and '/api/workspaces/' in r.url):
+    with page.expect_response(lambda r: r.request.method == 'PUT' and '/api/catalog' in r.url):
         toggle.click()
     expect(toggle).to_have_attribute("aria-pressed", "true")
     # Only hawk1 carries a Hawk keyword; the filename/prediction matches drop.

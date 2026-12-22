@@ -6,6 +6,7 @@ import pytest
 import schema
 from canonical_schema import SCHEMA_VERSION
 from db import Database
+from library_setup import unlink_library_folders
 
 
 def detection(db, photo_id, score=0.9):
@@ -179,28 +180,27 @@ def test_stale_or_foreign_assessment_cannot_overwrite_review(app_and_db):
     assert evidence_rows(app)[0]['evidence']['subject']['decision'] == 'not_enough_evidence'
 
 
-def test_assessments_are_workspace_local_and_cascade_with_detection(app_and_db):
+def test_assessments_survive_relinking_and_cascade_with_detection(app_and_db):
     app, db = app_and_db
     photo = db.photos.list_page()[0]
     det = detection(db, photo['id'])
     add(db, det, 'Common Poorwill', .99)
     assert save(app, db, det).status_code == 200
-    other_ws = db.create_workspace('Other review')
+    other_ws = db.catalog_key
     db.commit()
-    assert app.test_client().post(f'/api/workspaces/{other_ws}/activate').status_code == 200
-    db.verify_catalog_key(other_ws)
+    unlink_library_folders(db)
     assert save(app, db, det, observed_workspace_id=other_ws).status_code == 404
     db.workspace_folders.add_exact(other_ws, photo['folder_id'])
     db.commit()
-    assert evidence_rows(app)[0]['evidence']['subject']['decision'] == 'unreviewed'
-    assert save(app, db, det, 'subject_valid').status_code == 200
-    assert db.conn.execute('SELECT COUNT(*) FROM detection_evidence_reviews').fetchone()[0] == 2
+    assert evidence_rows(app)[0]['evidence']['subject']['decision'] == 'not_enough_evidence'
+    assert save(app, db, det, 'subject_valid', revision=1).status_code == 200
+    assert db.conn.execute('SELECT COUNT(*) FROM detection_evidence_reviews').fetchone()[0] == 1
     db.conn.execute('DELETE FROM detections WHERE id=?', (det,))
     assert not db.conn.execute('SELECT * FROM detection_evidence_reviews').fetchall()
 
 
-def test_evidence_lookup_covers_exactly_the_workspace_photos(app_and_db):
-    """A photo granted on its own is in scope; one the workspace cannot see is not."""
+def test_evidence_lookup_covers_exactly_the_visible_photos(app_and_db):
+    """A photo granted on its own is in scope; one the library cannot see is not."""
     _, db = app_and_db
     granted, unseen = db.photos.list_page()[:2]
     ids = {}
@@ -210,11 +210,11 @@ def test_evidence_lookup_covers_exactly_the_workspace_photos(app_and_db):
         ids[name] = db.conn.execute(
             'SELECT id FROM predictions WHERE detection_id = ?', (det,),
         ).fetchone()[0]
-    other_ws = db.create_workspace('Other review')
+    assert set(db.predictions.evidence_context(list(ids.values()))) == set(ids.values())
+    unlink_library_folders(db)
+    other_ws = db.catalog_key
     db.photo_visibility.grant(other_ws, [granted['id']])
     db.commit()
-    assert set(db.predictions.evidence_context(list(ids.values()))) == set(ids.values())
-    db.verify_catalog_key(other_ws)
     assert set(db.predictions.evidence_context(list(ids.values()))) == {ids['granted']}
 
 

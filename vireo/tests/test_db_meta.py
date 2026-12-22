@@ -91,12 +91,6 @@ def test_get_sees_uncommitted_write_on_same_connection(db):
     assert db.meta.get("meta_test_pending") is None
 
 
-def test_get_needs_no_active_workspace(db):
-    db.meta.set("meta_test_ws", "1")
-    db.verify_catalog_key(None)
-    assert db.meta.get("meta_test_ws") == "1"
-
-
 # -- meta.set -----------------------------------------------------------------
 
 
@@ -176,13 +170,6 @@ def test_set_rolls_back_with_its_unit(db):
         raise RuntimeError("boom")
     assert db.meta.get("meta_test_rb") == "old"
     assert _read_other(db, "meta_test_rb") == "old"
-
-
-def test_set_needs_no_active_workspace(db):
-    db.verify_catalog_key(None)
-    with db.transaction():
-        db.meta.set("meta_test_ws_set", "1")
-    assert _read_other(db, "meta_test_ws_set") == "1"
 
 
 def test_set_persists_across_reopen(tmp_path):

@@ -99,7 +99,6 @@ def test_rating_return_to_previous_value_syncs_latest(tmp_path, db, batch, histo
     from sync import sync_to_xmp
     from xmp import read_sync_preview_metadata
 
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
     service = PhotoReviewService(db)
     for rating in (1, 2, 1):
@@ -265,13 +264,8 @@ def test_sync_to_xmp_keyword_remove_flat_leaves_matching_hierarchy(tmp_path):
 
 
 @pytest.mark.parametrize("checkpoint_changes", [1, 500])
-def test_sync_to_xmp_clears_sibling_workspace_flat_removals(tmp_path, monkeypatch, checkpoint_changes):
-    """One global sidecar write retires equivalent workspace queue rows.
-
-    Retirement is visible in every workspace owning a shared folder, but the
-    XMP file itself is shared. After one workspace applies the removal, a
-    sibling must not retain a stale row that can delete a later manual re-add.
-    """
+def test_sync_to_xmp_retires_flat_removals_after_writing(tmp_path, monkeypatch, checkpoint_changes):
+    """A later manual re-add must survive a repeated sync."""
     import sync
 
     monkeypatch.setattr(sync, "_SYNC_CHECKPOINT_CHANGES", checkpoint_changes)
@@ -280,23 +274,10 @@ def test_sync_to_xmp_clears_sibling_workspace_flat_removals(tmp_path, monkeypatc
     from xmp import read_keywords, write_sidecar
 
     db = Database(str(tmp_path / "test.db"))
-    ws1 = db.catalog_key
-    ws2 = db.create_workspace("sibling")
-    db.commit()
-    db.verify_catalog_key(ws1)
     pid, xmp_path = _setup_photo_with_xmp(
         tmp_path, db, keywords={"Wildlife"},
     )
-    folder_id = db.photos.get(pid)["folder_id"]
-    workspace_folders.add_workspace_folder(db, ws1, folder_id)
-    workspace_folders.add_workspace_folder(db, ws2, folder_id)
-    db.pending_changes.queue(
-        pid, "keyword_remove_flat", "Wildlife", workspace_id=ws1,
-    )
-    db.commit()
-    db.pending_changes.queue(
-        pid, "keyword_remove_flat", "Wildlife", workspace_id=ws2,
-    )
+    db.pending_changes.queue(pid, "keyword_remove_flat", "Wildlife")
     db.commit()
 
     result = sync_to_xmp(db)
@@ -309,11 +290,9 @@ def test_sync_to_xmp_clears_sibling_workspace_flat_removals(tmp_path, monkeypatc
         (pid,),
     ).fetchone() is None
 
-    # A later manual re-add must survive visiting and syncing the sibling.
     write_sidecar(
         xmp_path, flat_keywords={"Wildlife"}, hierarchical_keywords=set(),
     )
-    db.verify_catalog_key(ws2)
     assert sync_to_xmp(db)["synced"] == 0
     assert "Wildlife" in read_keywords(xmp_path)
 
@@ -595,7 +574,6 @@ def test_sync_from_xmp_keeps_keywords_when_the_sidecar_cannot_be_read(
     from sync import sync_from_xmp
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db, keywords={"Sparrow"})
     keyword_tagging.tag_photo(db, pid, db.keywords.add("Sparrow"))
     db.commit()
@@ -1396,7 +1374,6 @@ def test_sync_result_reports_partial_failure_to_the_job_layer(tmp_path, monkeypa
     from sync import sync_to_xmp
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, _ = _setup_photo_with_xmp(tmp_path, db)
     db.pending_changes.queue(pid, 'keyword_add', 'Test')
     db.commit()
@@ -1425,7 +1402,6 @@ def test_sync_failure_reasons_are_deduplicated(tmp_path, monkeypatch):
     from sync import sync_to_xmp
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     # An uncreated child of tmp_path is guaranteed absent; a fixed
     # /nonexistent path is not, and on hosts where it exists the test would
     # silently exercise a different code path.
@@ -1459,7 +1435,6 @@ def test_sync_failure_reason_ignores_per_photo_filename(tmp_path, monkeypatch):
     from sync import sync_to_xmp
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pids = []
     for i in range(4):
         pid, _ = _setup_photo_with_xmp(tmp_path / f"lot{i}", db)
@@ -1634,7 +1609,6 @@ def test_sync_publishes_each_sidecar_once(tmp_path, monkeypatch):
     cfg.save({"sync_flags_to_xmp": True})
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db, keywords={"Wildlife"})
     db.pending_changes.queue(pid, "keyword_add", "Osprey")
     db.commit()
@@ -1664,7 +1638,6 @@ def test_sync_skips_publishing_an_already_correct_sidecar(tmp_path, monkeypatch)
     from sync import sync_to_xmp
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db, keywords={"Osprey"})
     db.pending_changes.queue(pid, "keyword_add", "Osprey")
     db.commit()
@@ -1703,7 +1676,6 @@ def test_sync_writes_independent_sidecars_concurrently(tmp_path):
     from sync import sync_to_xmp
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     for i in range(2):
         pid, _ = _setup_photo_with_xmp(tmp_path / f"lot{i}", db)
         db.pending_changes.queue(pid, "keyword_add", "Osprey")
@@ -1737,7 +1709,6 @@ def test_sync_keeps_photos_sharing_a_sidecar_on_one_writer(tmp_path):
     from xmp import read_keywords
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     jpeg_id, xmp_path = _setup_photo_with_xmp(tmp_path, db)
     folder_id = db.photos.get(jpeg_id)["folder_id"]
     raw_id = photo_ingest.add_photo(db, folder_id=folder_id, filename="bird.nef",
@@ -1764,7 +1735,6 @@ def test_sync_resolves_paths_once_per_run_and_folder(tmp_path, monkeypatch):
     from sync import sync_to_xmp
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, _ = _setup_photo_with_xmp(tmp_path, db)
     folder_id = db.photos.get(pid)["folder_id"]
     db.pending_changes.queue(pid, "keyword_add", "Osprey")
@@ -1810,7 +1780,6 @@ def test_sync_serializes_photos_reached_through_folder_alias(tmp_path):
     from xmp import read_keywords
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     jpeg_id, xmp_path = _setup_photo_with_xmp(tmp_path, db)
     real_folder = os.path.dirname(xmp_path)
     alias_folder = str(tmp_path / "alias")
@@ -1855,7 +1824,6 @@ def test_sync_serializes_case_variant_sidecars_without_merging_them(tmp_path):
     from xmp import read_keywords, write_sidecar
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     a_id, xmp_path = _setup_photo_with_xmp(tmp_path, db)
     folder = os.path.dirname(xmp_path)
     folder_id = db.photos.get(a_id)["folder_id"]
@@ -1927,7 +1895,6 @@ def test_sync_decouples_failure_between_case_variant_sidecars(tmp_path):
         pytest.skip("needs a case-sensitive filesystem to hold two distinct case variants")
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     a_id, xmp_path = _setup_photo_with_xmp(tmp_path, db)
     folder = os.path.dirname(xmp_path)
     folder_id = db.photos.get(a_id)["folder_id"]
@@ -1990,7 +1957,6 @@ def test_sync_serializes_photos_whose_sidecars_are_symlinked_together(tmp_path):
     from xmp import read_keywords
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     target_id, target_xmp = _setup_photo_with_xmp(tmp_path, db)
     folder = os.path.dirname(target_xmp)
     folder_id = db.photos.get(target_id)["folder_id"]
@@ -2034,7 +2000,6 @@ def test_sync_reports_a_malformed_queue_row_without_aborting_the_run(tmp_path):
     from xmp import read_keywords
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     bad_id, _ = _setup_photo_with_xmp(tmp_path / "bad", db)
     good_id, good_xmp = _setup_photo_with_xmp(tmp_path / "good", db)
     db.pending_changes.queue(bad_id, "rating", "not-a-number")
@@ -2070,7 +2035,6 @@ def test_sync_serializes_folder_rows_that_differ_only_in_case(tmp_path):
     from xmp import read_keywords, write_sidecar
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     a_id, xmp_a = _setup_photo_with_xmp(tmp_path, db)
     lower_folder = os.path.dirname(xmp_a)
     upper_folder = os.path.join(os.path.dirname(lower_folder), "PHOTOS")
@@ -2123,7 +2087,6 @@ def test_sync_clears_by_token_so_a_replacement_row_survives(tmp_path, monkeypatc
 
     monkeypatch.setattr(sync, "_SYNC_CHECKPOINT_CHANGES", checkpoint_changes)
     db = Database(str(tmp_path / "t.db"))
-    db.verify_catalog_key(db.catalog_key)
     photo, _xmp_path = _setup_photo_with_xmp(tmp_path, db)
     db.pending_changes.queue(photo, "keyword_add", "Osprey")
     db.commit()
@@ -2167,7 +2130,6 @@ def test_sync_clears_rows_that_predate_the_change_token_column(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "t.db"))
-    db.verify_catalog_key(db.catalog_key)
     photo, _xmp_path = _setup_photo_with_xmp(tmp_path, db)
     db.conn.execute(
         "INSERT INTO pending_changes (photo_id, change_type, value, change_token, workspace_id) "
@@ -2221,7 +2183,6 @@ def test_sync_to_xmp_writes_location_keywords(tmp_path, monkeypatch):
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db, keywords={"House finch"})
 
     leaf = _add_location_chain(
@@ -2259,7 +2220,6 @@ def test_sync_to_xmp_writes_location_keywords_without_coordinates(
 
     _location_keyword_config(tmp_path, monkeypatch, gps=True)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
 
     leaf = _add_location_chain(db, ["Grandma's garden"])
@@ -2282,7 +2242,6 @@ def test_sync_to_xmp_creates_a_sidecar_for_location_keywords(tmp_path, monkeypat
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
     os.remove(xmp_path)
 
@@ -2315,7 +2274,6 @@ def test_sync_to_xmp_keeps_pipe_named_location_change_queued(
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
 
     # Insert the location directly, the way legacy rows would reach the
@@ -2350,7 +2308,6 @@ def test_sync_to_xmp_rewrites_location_keywords_when_the_place_changes(
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
 
     first = _add_location_chain(db, ["United States", "Kumeyaay Lake"])
@@ -2380,7 +2337,6 @@ def test_sync_to_xmp_removes_location_keywords_when_the_place_is_cleared(
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db, keywords={"House finch"})
 
     leaf = _add_location_chain(db, ["United States", "Kumeyaay Lake"])
@@ -2409,7 +2365,6 @@ def test_sync_to_xmp_removes_location_keywords_when_the_setting_is_off(
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
 
     leaf = _add_location_chain(db, ["United States", "Kumeyaay Lake"])
@@ -2436,7 +2391,6 @@ def test_sync_to_xmp_leaves_lightroom_location_keywords_alone(tmp_path, monkeypa
 
     _location_keyword_config(tmp_path, monkeypatch, keywords=False)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(
         tmp_path, db, keywords={"Somebody's own place name"},
     )
@@ -2468,7 +2422,6 @@ def test_sync_to_xmp_defers_location_when_config_read_fails(
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
 
     leaf = _add_location_chain(db, ["United States", "Kumeyaay Lake"])
@@ -2524,7 +2477,6 @@ def test_sync_to_xmp_defers_location_when_config_file_is_corrupt(
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
 
     leaf = _add_location_chain(db, ["United States", "Kumeyaay Lake"])
@@ -2575,7 +2527,6 @@ def test_sync_to_xmp_preserves_ordinary_keyword_matching_cleared_location_leaf(
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
 
     leaf = _add_location_chain(db, ["France", "Paris"])
@@ -2617,7 +2568,6 @@ def test_sync_to_xmp_preserves_ordinary_keyword_matching_reassigned_location_lea
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, xmp_path = _setup_photo_with_xmp(tmp_path, db)
 
     first = _add_location_chain(db, ["France", "Paris"])
@@ -2647,7 +2597,6 @@ def test_sync_from_xmp_keeps_the_assigned_location(tmp_path, monkeypatch):
 
     _location_keyword_config(tmp_path, monkeypatch, keywords=False)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, _xmp_path = _setup_photo_with_xmp(tmp_path, db, keywords={"House finch"})
 
     leaf = _add_location_chain(db, ["United States", "Kumeyaay Lake"])
@@ -2667,7 +2616,6 @@ def test_sync_from_xmp_ignores_a_stale_vireo_location_keyword(tmp_path, monkeypa
 
     _location_keyword_config(tmp_path, monkeypatch)
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     pid, _xmp_path = _setup_photo_with_xmp(tmp_path, db)
 
     first = _add_location_chain(db, ["United States", "Kumeyaay Lake"])
@@ -2697,7 +2645,6 @@ def test_sync_checkpoint_survives_interruption_and_retry(tmp_path, db, monkeypat
 
     import sync
 
-    db.verify_catalog_key(db.catalog_key)
     photos = []
     for index in range(3):
         pid, path = _setup_photo_with_xmp(tmp_path / str(index), db)
@@ -2741,7 +2688,6 @@ def test_sync_checkpoint_survives_interruption_and_retry(tmp_path, db, monkeypat
 def test_sync_checkpoint_preserves_failures_and_reports_counts(tmp_path, db, monkeypatch):
     import sync
 
-    db.verify_catalog_key(db.catalog_key)
     good, _ = _setup_photo_with_xmp(tmp_path / "good", db)
     failed, failed_path = _setup_photo_with_xmp(tmp_path / "failed", db)
     malformed, _ = _setup_photo_with_xmp(tmp_path / "malformed", db)
@@ -2776,7 +2722,6 @@ def test_sync_checkpoint_preserves_failures_and_reports_counts(tmp_path, db, mon
 def test_sync_checkpoint_waits_for_shared_sidecar_group(tmp_path, db, monkeypatch):
     import sync
 
-    db.verify_catalog_key(db.catalog_key)
     first, _ = _setup_photo_with_xmp(tmp_path, db)
     second = photo_ingest.add_photo(db, folder_id=db.photos.get(first)["folder_id"], filename="bird.nef",
                           extension=".nef", file_size=100, file_mtime=1.0)
@@ -2808,7 +2753,6 @@ def test_sync_checkpoint_waits_for_shared_sidecar_group(tmp_path, db, monkeypatc
 def test_sync_legacy_checkpoint_keeps_tokened_replacement(tmp_path, db, monkeypatch):
     import sync
 
-    db.verify_catalog_key(db.catalog_key)
     pid, _ = _setup_photo_with_xmp(tmp_path, db)
     db.pending_changes.queue(pid, "keyword_add", "Osprey")
     db.commit()
@@ -2835,7 +2779,6 @@ def test_sync_legacy_checkpoint_keeps_tokened_replacement(tmp_path, db, monkeypa
 def test_sync_checkpoint_failure_keeps_unacknowledged_changes(tmp_path, db, monkeypatch):
     import sync
 
-    db.verify_catalog_key(db.catalog_key)
     photos = []
     for index in range(2):
         pid, _ = _setup_photo_with_xmp(tmp_path / str(index), db)
@@ -2873,7 +2816,6 @@ def test_cancel_keyword_during_write_keeps_durable_repair(
     import xmp
     from db import Database
 
-    db.verify_catalog_key(db.catalog_key)
     keyword = "Osprey"
     pid, path = _setup_photo_with_xmp(
         tmp_path, db, keywords={keyword} if initial_kind == "keyword_remove" else set(),
@@ -2922,7 +2864,6 @@ def test_keyword_cancelled_before_sync_claim_is_not_written(tmp_path, db, monkey
     import sync
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     pid, path = _setup_photo_with_xmp(tmp_path, db)
     db.pending_changes.queue(pid, "keyword_add", "Osprey")
     db.commit()
@@ -2947,7 +2888,6 @@ def test_shared_sidecar_preserves_interleaved_edits(tmp_path, db, alias, kind):
 
     if alias != "raw_jpeg" and sys.platform == "win32":
         pytest.skip("symlink creation needs elevation")
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     folder_id = db.photos.get(first)["folder_id"]
     filename = "bird.nef"
@@ -2989,7 +2929,6 @@ def test_shared_sidecar_keeps_latest_intent_per_field(tmp_path, db, monkeypatch)
     from xmp import read_sync_preview_metadata
 
     monkeypatch.setattr(sync, "_sync_flags_to_xmp_enabled", lambda db: True)
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     second = photo_ingest.add_photo(db, folder_id=db.photos.get(first)["folder_id"], filename="bird.nef",
                           extension=".nef", file_size=100, file_mtime=1.0)
@@ -3010,7 +2949,6 @@ def test_shared_sidecar_failure_retains_order_for_retry(tmp_path, db, monkeypatc
     import sync
     from xmp import read_sync_preview_metadata
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     second = photo_ingest.add_photo(db, folder_id=db.photos.get(first)["folder_id"], filename="bird.nef",
                           extension=".nef", file_size=100, file_mtime=1.0)
@@ -3037,7 +2975,6 @@ def test_shared_sidecar_keyword_rename_stays_together(tmp_path, db):
     import sync
     from xmp import read_hierarchical_keywords, read_keywords, write_sidecar
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     second = photo_ingest.add_photo(db, folder_id=db.photos.get(first)["folder_id"], filename="bird.nef",
                           extension=".nef", file_size=100, file_mtime=1.0)
@@ -3063,7 +3000,6 @@ def test_shared_sidecar_creating_keyword_keeps_earlier_rating(tmp_path, db):
     import sync
     from xmp import read_sync_preview_metadata
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     os.unlink(path)
     second = photo_ingest.add_photo(db, folder_id=db.photos.get(first)["folder_id"], filename="bird.nef",
@@ -3078,7 +3014,6 @@ def test_shared_sidecar_creating_keyword_keeps_earlier_rating(tmp_path, db):
 
 @pytest.mark.parametrize("kind", ["keyword_add", "keyword_remove"])
 def test_unwritten_keyword_round_trip_still_cancels(tmp_path, db, kind):
-    db.verify_catalog_key(db.catalog_key)
     pid, _ = _setup_photo_with_xmp(tmp_path, db)
     opposite = "keyword_remove" if kind == "keyword_add" else "keyword_add"
     db.pending_changes.queue(pid, kind, "Osprey")
@@ -3092,7 +3027,6 @@ def test_sync_claim_does_not_take_a_replacement_with_reused_id(tmp_path, db, mon
     import sync
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     pid, path = _setup_photo_with_xmp(tmp_path, db)
     db.pending_changes.queue(pid, "keyword_add", "Osprey")
     db.commit()
@@ -3116,7 +3050,6 @@ def test_sync_claim_does_not_take_a_replacement_with_reused_id(tmp_path, db, mon
 def test_sync_claim_only_marks_selected_rows(tmp_path, db):
     import sync
 
-    db.verify_catalog_key(db.catalog_key)
     pid, _ = _setup_photo_with_xmp(tmp_path, db)
     db.pending_changes.queue(pid, "keyword_add", "Osprey")
     db.commit()
@@ -3130,7 +3063,6 @@ def test_sync_claim_only_marks_selected_rows(tmp_path, db):
 
 
 def test_started_keyword_cancellation_rolls_back_with_edit(tmp_path, db):
-    db.verify_catalog_key(db.catalog_key)
     pid, _ = _setup_photo_with_xmp(tmp_path, db)
     db.pending_changes.queue(pid, "keyword_add", "Osprey")
     db.commit()
@@ -3146,7 +3078,6 @@ def test_shared_sidecar_preparation_failure_retains_newer_edits(tmp_path, db):
     import sync
     from xmp import read_sync_preview_metadata
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     second = photo_ingest.add_photo(db, folder_id=db.photos.get(first)["folder_id"], filename="bird.nef",
                           extension=".nef", file_size=100, file_mtime=1.0)
@@ -3171,7 +3102,6 @@ def test_sync_case_aliases_preserve_order_and_retry(tmp_path, db, monkeypatch, f
     import sync
     from xmp import read_sync_preview_metadata
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     alias_path = os.path.join(os.path.dirname(path), "BIRD.xmp")
     if not os.path.exists(alias_path) or not os.path.samefile(path, alias_path):
@@ -3209,7 +3139,6 @@ def test_sync_distinct_missing_aliases_make_independent_progress(
     import sync
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     bad, initial = _setup_photo_with_xmp(tmp_path, db)
     os.unlink(initial)
     folder_id = db.photos.get(bad)["folder_id"]
@@ -3250,7 +3179,6 @@ def test_sync_missing_case_alias_preparation_failure_keeps_shared_queue(tmp_path
     import sync
     from xmp import read_sync_preview_metadata
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     alias = os.path.join(os.path.dirname(path), "BIRD.xmp")
     if not os.path.exists(alias) or not os.path.samefile(path, alias):
@@ -3279,7 +3207,6 @@ def test_sync_missing_case_alias_removal_survives_failed_add(tmp_path, db, monke
     import sync
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     alias = os.path.join(os.path.dirname(path), "BIRD.xmp")
     if not os.path.exists(alias) or not os.path.samefile(path, alias):
@@ -3320,7 +3247,6 @@ def test_keyword_edit_during_sync_keeps_corrective_intent(
     from db import Database
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     pid, path = _setup_photo_with_xmp(
         tmp_path, db, keywords={'Osprey'} if initially_present else set(),
     )
@@ -3358,7 +3284,6 @@ def test_interrupted_sync_claim_survives_restart(tmp_path, db, monkeypatch):
     from db import Database
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     pid, path = _setup_photo_with_xmp(tmp_path, db)
     db.pending_changes.queue(pid, 'keyword_add', 'Osprey')
     db.commit()
@@ -3391,7 +3316,6 @@ def test_shared_sidecar_preserves_interleaved_intents(tmp_path, db, kind, values
     import sync
     from xmp import read_keywords, read_sync_preview_metadata
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     filename = 'alias.nef' if sidecar_alias else 'bird.nef'
     second = photo_ingest.add_photo(db, folder_id=db.photos.get(first)['folder_id'], filename=filename,
@@ -3418,7 +3342,6 @@ def test_shared_sidecar_failure_retries_the_whole_sequence(tmp_path, db, monkeyp
     import sync
     from xmp import read_sync_preview_metadata
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     second = photo_ingest.add_photo(db, folder_id=db.photos.get(first)['folder_id'], filename='bird.nef',
                           extension='.nef', file_size=100, file_mtime=1)
@@ -3445,7 +3368,6 @@ def test_sidecar_resolution_failure_does_not_abort_other_photos(tmp_path, db, mo
     import sync
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     bad, bad_path = _setup_photo_with_xmp(tmp_path / 'bad', db)
     good, good_path = _setup_photo_with_xmp(tmp_path / 'good', db)
     for pid in (bad, good):
@@ -3474,7 +3396,6 @@ def test_keyword_cancellation_does_not_hide_latest_shared_sidecar_intent(
     from sync import sync_to_xmp
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(
         tmp_path, db, keywords={'Osprey'} if initially_present else set(),
     )
@@ -3541,7 +3462,6 @@ def test_keyword_cancellation_distinguishes_case_sensitive_sidecars(tmp_path, db
     from sync import sync_to_xmp
     from xmp import read_hierarchical_keywords, read_keywords, write_sidecar
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db, keywords={'Osprey'})
     other_path = os.path.join(os.path.dirname(path), 'BIRD.xmp')
     write_sidecar(other_path, flat_keywords={'Osprey'}, hierarchical_keywords={'People|Osprey'})
@@ -3567,7 +3487,6 @@ def test_undo_keyword_add_after_sync_capture(tmp_path, db, monkeypatch, first_sy
     import sync
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     pid, path = _setup_photo_with_xmp(tmp_path, db)
     keyword = db.keywords.add('Osprey')
     keyword_tagging.tag_photo(db, pid, keyword, source='manual')
@@ -3605,7 +3524,6 @@ def test_casefold_collision_write_failure_leaves_other_sidecar_successful(tmp_pa
     import sync
     from xmp import read_sync_preview_metadata, write_sidecar
 
-    db.verify_catalog_key(db.catalog_key)
     folder = tmp_path / 'photos'
     folder.mkdir()
     folder_id = workspace_folders.add_folder(db, str(folder), name='Photos')
@@ -3651,7 +3569,6 @@ def test_failed_case_alias_is_retained_when_other_write_creates_sidecar(tmp_path
     import sync
     from xmp import read_sync_preview_metadata
 
-    db.verify_catalog_key(db.catalog_key)
     folder = tmp_path / 'photos'
     folder.mkdir()
     folder_id = workspace_folders.add_folder(db, str(folder), name='Photos')
@@ -3690,7 +3607,6 @@ def test_opposing_keyword_intents_use_normalized_identity(tmp_path, db, monkeypa
     import sync
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     pid, path = _setup_photo_with_xmp(tmp_path, db, keywords={'Osprey'})
     db.pending_changes.queue(pid, initial, 'Osprey')
     db.commit()
@@ -3714,7 +3630,6 @@ def test_shared_sidecar_repeated_add_after_case_variant_removal(tmp_path, db):
     from sync import sync_to_xmp
     from xmp import read_keywords
 
-    db.verify_catalog_key(db.catalog_key)
     first, path = _setup_photo_with_xmp(tmp_path, db)
     second = photo_ingest.add_photo(db, folder_id=db.photos.get(first)['folder_id'], filename='bird.nef',
                           extension='.nef', file_size=100, file_mtime=1)
@@ -3736,7 +3651,6 @@ def test_sync_from_xmp_leaves_outer_transaction_to_caller(tmp_path, db, monkeypa
 
     import sync
 
-    db.verify_catalog_key(db.catalog_key)
     photos = [_setup_photo_with_xmp(tmp_path / name, db, keywords={'Heron'})
               for name in ('one', 'two')]
     pids = [pid for pid, _ in photos]

@@ -1544,8 +1544,8 @@ def test_compute_review_readiness_eye_target_follows_gate_changes(tmp_path):
     assert "eye_keypoints" in out_loose["enhancing_missing"]
 
 
-def test_compute_review_readiness_eye_target_honors_workspace_pipeline_override(tmp_path):
-    """A workspace-level ``pipeline.eye_classifier_conf_gate`` override
+def test_compute_review_readiness_eye_target_honors_catalog_pipeline_override(tmp_path):
+    """A catalog-level ``pipeline.eye_classifier_conf_gate`` override
     must reshape the eye-keypoint target.
 
     Codex's PR #900 review called out *workspace* settings alongside
@@ -1560,7 +1560,7 @@ def test_compute_review_readiness_eye_target_honors_workspace_pipeline_override(
     from pipeline import compute_review_readiness
 
     cfg.CONFIG_PATH = str(tmp_path / "config.json")
-    # Global default gate stays at 0.5; only the active workspace lowers
+    # Global default gate stays at 0.5; only the library lowers
     # it, mirroring a user with a per-workspace looser threshold. Enable
     # eye detection at the global level so the ``enhancing_missing`` gap
     # can surface (the default is off).
@@ -1572,15 +1572,14 @@ def test_compute_review_readiness_eye_target_honors_workspace_pipeline_override(
     })
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace(
-        "loose-gate",
-        config_overrides={"pipeline": {"eye_classifier_conf_gate": 0.2}},
+    ws_id = db.catalog_key
+    db.catalog_settings.update(ws_id, config_overrides={"pipeline": {"eye_classifier_conf_gate": 0.2}},
     )
     db.commit()
     db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     # Species confidence 0.3 sits between the global gate (0.5) and the
-    # workspace override (0.2): excluded if the workspace override is
+    # catalog override (0.2): excluded if the catalog override is
     # ignored, included if it's honored.
     _add_eligible_photo(db, fid, "shy.jpg", 0.3, taxonomy_class="Aves")
 
@@ -2120,7 +2119,7 @@ def test_load_photo_features_scoped_read_allows_later_concurrent_writes(tmp_path
     fid = workspace_folders.add_folder(reader, str(tmp_path), name="photos")
     photo_id = photo_ingest.add_photo(reader, fid, "a.jpg", ".jpg", 1000, 1.0)
     writer = Database(db_path)
-    writer.verify_catalog_key(reader._active_workspace_id)
+    writer.verify_catalog_key(reader.catalog_key)
     reader.conn.execute("PRAGMA busy_timeout=50")
     writer.conn.execute("PRAGMA busy_timeout=50")
 

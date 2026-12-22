@@ -1,7 +1,8 @@
 """Regression coverage for the remaining current-prediction ranking surfaces."""
 
 import pytest
-from services import keyword_tagging, photo_ingest, review_decisions, workspace_folders
+from library_setup import unlink_library_folders
+from services import keyword_tagging, photo_ingest, workspace_folders
 
 
 @pytest.fixture
@@ -97,10 +98,6 @@ def test_highlight_eligibility_tracks_ranking_but_keeps_saved_choices_and_keywor
     db.set_species_representative("Current", pid)
     assert db.species_curation.get_highlights(eligible_only=True) == {"Current": [pid]}
     assert db.species_curation.get_highlights("Current", eligible_only=True) == {"Current": [pid]}
-    # A rejection in another workspace cannot change this workspace's ranking.
-    other = db.create_workspace("Other", config_overrides={"detector_confidence": 0.9})
-    db.commit()
-    review_decisions.set_review_status(db, current, other, "rejected")
     assert _ranked(db, pid) == ("Current",) * 3
     db.catalog_settings.update(db.catalog_key, config_overrides={"detector_confidence": 0.9})
     db.commit()
@@ -126,17 +123,15 @@ def test_misses_override_uses_current_fingerprints_but_preserves_weak_context(db
     assert row(db.catalog_key)["max_prediction_conf"] == 0.9
     _prediction(db, pid, "Full image", 0.95, floor=0, detector="full-image")
     assert row(db.catalog_key)["max_prediction_conf"] == 0.95
-    other = db.create_workspace("Other")
-    db.commit()
-    assert db.detections.workspace_miss_rows(other, 0.5) == []
+    unlink_library_folders(db)
+    assert db.detections.workspace_miss_rows(db.catalog_key, 0.5) == []
 
 
-def test_highlight_candidates_remain_workspace_scoped(db, catalog):
+def test_highlight_candidates_remain_library_scoped(db, catalog):
     pid, _ = catalog
     _prediction(db, pid, "Current", 0.8)
-    other = db.create_workspace("Other")
+    unlink_library_folders(db)
     db.commit()
-    db.verify_catalog_key(other)
     assert db.species_curation.get_highlights_candidates(None, photo_id=pid) == []
 
 

@@ -3658,34 +3658,23 @@ def test_active_mask_variant_endpoint_switches_workspace_photos(setup):
             db.close()
 
 
-def test_active_mask_variant_endpoint_is_workspace_scoped(setup):
-    """Switching the active mask variant in workspace A must not affect
-    photos that live in workspace B. ``photo_masks`` and ``photos`` are
-    global tables — the endpoint relies on a workspace_folders join to
-    scope the UPDATE. Regression guard: a buggy version that drops the
-    join would silently flip every photo in the DB.
-    """
+def test_active_mask_variant_endpoint_is_library_scoped(setup):
+    """Changing the default mask must leave photos outside the library untouched."""
     app, db_path = setup
 
     from db import Database
     db = Database(db_path)
     try:
-        ws_a = db.catalog_key
-        ws_b = db.create_workspace("B")
         db.commit()
 
         f_a = workspace_folders.add_folder(db, "/a", name="a")
-        f_b = workspace_folders.add_folder(db, "/b", name="b")
-        workspace_folders.add_workspace_folder(db, ws_a, f_a)
-        workspace_folders.add_workspace_folder(db, ws_b, f_b)
+        f_b = workspace_folders.add_folder(db, "/b", name="b", link_to_workspace=False)
 
         p_a = photo_ingest.add_photo(db, folder_id=f_a, filename="a.jpg",
                            extension=".jpg", file_size=1, file_mtime=1.0)
         p_b = photo_ingest.add_photo(db, folder_id=f_b, filename="b.jpg",
                            extension=".jpg", file_size=1, file_mtime=1.0)
 
-        # Seed the same variant in both workspaces so the only thing
-        # keeping ws_b out of the update is the workspace join.
         db.masks_features.upsert_mask(p_a, "sam2-small", "/m/a.small.png",
             detector_model="md", prompt=(0, 0, 0, 0),
             )
@@ -3694,12 +3683,6 @@ def test_active_mask_variant_endpoint_is_workspace_scoped(setup):
             )
         db.commit()
 
-        # Mark ws_a as the most-recently-opened so a fresh Database()
-        # inside _get_db() picks it as the active workspace.
-        db.catalog_settings.update(ws_b, last_opened_at="2026-01-01T00:00:00")
-        db.commit()
-        db.catalog_settings.update(ws_a, last_opened_at="2026-05-01T00:00:00")
-        db.commit()
     finally:
         db.close()
 
@@ -3711,7 +3694,6 @@ def test_active_mask_variant_endpoint_is_workspace_scoped(setup):
         assert resp.status_code == 200
         body = resp.get_json()
         assert body["ok"] is True
-        # Only the workspace-A photo should have been updated.
         assert body["updated"] == 1
 
     db = Database(db_path)
@@ -3722,8 +3704,6 @@ def test_active_mask_variant_endpoint_is_workspace_scoped(setup):
         ).fetchall()
         by_id = {r["id"]: r["active_mask_variant"] for r in rows}
         assert by_id[p_a] == "sam2-small"
-        # ws_b's photo MUST be untouched — it lives in a different
-        # workspace, even though it has the same variant in photo_masks.
         assert by_id[p_b] is None
     finally:
         db.close()

@@ -1391,7 +1391,7 @@ def test_incremental_index_reads_only_requested_photos(tmp_path, requested_count
             [(folder_id, f"unrelated-{i}.jpg") for i in range(10000)],
         )
         db.conn.commit()
-        new_ws = db.create_workspace("Empty workspace")
+        new_ws = db.catalog_key
         db.commit()
         db.verify_catalog_key(new_ws)
 
@@ -5085,14 +5085,11 @@ def test_restricted_scan_links_only_exact_target_folder(tmp_path, monkeypatch):
     active_ws = db.catalog_key
     root_id = workspace_folders.add_folder(db, str(root), name=root.name)
 
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
     unrelated_id = workspace_folders.add_folder(
-        db, str(unrelated), name=unrelated.name, parent_id=root_id,
+        db, str(unrelated), name=unrelated.name, parent_id=root_id, link_to_workspace=False,
     )
     photo_ingest.add_photo(db, unrelated_id, "existing.jpg", ".jpg", 100, 1.0)
-    db.verify_catalog_key(active_ws)
 
     monkeypatch.setattr(
         scanner.scan_run,
@@ -7124,7 +7121,7 @@ def test_scan_links_restrict_dirs_when_all_files_skipped(tmp_path):
     )
 
 
-def test_scan_does_not_promote_discovered_descendants_to_workspace_roots(tmp_path):
+def test_scan_does_not_promote_discovered_descendants_to_library_roots(tmp_path):
     """Scanner-created child links should stay hidden behind the chosen root."""
     from db import Database
     from scanner import scan
@@ -7136,7 +7133,6 @@ def test_scan_does_not_promote_discovered_descendants_to_workspace_roots(tmp_pat
 
     db = Database(str(tmp_path / "test.db"))
     ws_id = db.catalog_key
-    db.verify_catalog_key(None)
     root_id = workspace_folders.add_folder(db, root, name="USA2026")
     workspace_folders.add_workspace_folder(db, ws_id, root_id)
     db.verify_catalog_key(ws_id)
@@ -8936,7 +8932,6 @@ def test_xmp_import_reuses_the_location_keyword_vireo_wrote(tmp_path):
     from scanner.keywords import _import_keywords_for_photo
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     photo_id, leaf_id, xmp_path = _sidecar_with_vireo_location(
         tmp_path, db, ["United States", "California", "Kumeyaay Lake"],
     )
@@ -8962,7 +8957,6 @@ def test_xmp_import_skips_a_location_keyword_the_user_already_changed(tmp_path):
     from scanner.keywords import _import_keywords_for_photo
 
     db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
     photo_id, old_leaf, xmp_path = _sidecar_with_vireo_location(
         tmp_path, db, ["United States", "Kumeyaay Lake"],
     )

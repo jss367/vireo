@@ -67,7 +67,7 @@ def test_library_and_imported_snapshot_are_distinct(shared):
 @pytest.mark.parametrize("setting, sizes", [(0, []), (1280, [1280, 2560, 3840]), (3840, [3840])])
 def test_library_preview_uses_classic_fit_sizes(shared, setting, sizes):
     client, db, owner, _, _ = shared
-    db.workspaces.update(owner, config_overrides={"preview_max_size": setting})
+    db.catalog_settings.update(owner, config_overrides={"preview_max_size": setting})
     db.commit()
     assert post(client, view=view(), photo_id=1)["preview_sizes"] == sizes
 
@@ -88,12 +88,14 @@ def test_library_preview_checks_access_even_for_cached_photos(shared, tmp_path):
     url = f"/api/library/media/{catalog}/{photo}/preview?size=1920"
     assert post(client, view=view(), photo_id=photo)["preview_sizes"] == [1920]
     assert client.get(url).data == (previews / f"{photo}_1920.jpg").read_bytes()
-    assert client.get(f"/photos/{photo}/preview?size=1920").status_code == 404
+    # Classic Browse can read the granted photo, but never its sibling.
+    assert client.get(f"/photos/{photo}/preview?size=1920").data == (previews / f"{photo}_1920.jpg").read_bytes()
+    assert client.get(f"/photos/{sibling}/preview?size=1920").status_code == 404
     assert client.get(url.replace(catalog, "wrong")).status_code == 404
     assert client.get(f"/api/library/media/{catalog}/{sibling}/preview?size=1920").status_code == 404
     assert client.get(f"/api/library/media/{catalog}/{photo}/preview?size=444").status_code == 400
     assert client.get(f"/api/library/media/{catalog}/{photo}/preview?size=2560").status_code == 404
-    assert db.require_workspace_id() == owner
+    assert db.catalog_key == owner
     with db.transaction():
         db.conn.execute("DELETE FROM workspace_photos WHERE photo_id=?", (photo,))
     assert client.get(url).status_code == 404
@@ -142,6 +144,32 @@ def test_saved_views_revisions_and_snapshot(shared):
     assert edit("delete", **ref).status_code == 200
     assert client.post("/api/library/resolve", json=dict(saved_id=ref["saved_id"])).status_code == 400
     assert edit("restore", saved_id=ref["saved_id"], revision=3).status_code == 200
+
+
+def test_live_view_tracks_label_edits_while_snapshot_keeps_original_photos(shared):
+    client, db, _, _, _ = shared
+    catalog = client.get("/api/library/views").get_json()["catalog"]
+    db.photo_labels.set(1, "purple")
+    db.commit()
+    rule = {"field": "metadata", "op": "contains", "value": "purple"}
+    live = client.post("/api/library/views", json={
+        "action": "create", "catalog": catalog, "name": "Purple", "view": view(rules=[rule]),
+    }).get_json()
+    fixed = client.post("/api/library/views", json={
+        "action": "snapshot", "catalog": catalog, "name": "Initial selection",
+        "saved_id": live["id"], "revision": 1,
+    }).get_json()
+
+    def members(saved):
+        return [p["id"] for p in post(client, saved_id=saved["id"])["photos"]]
+
+    assert members(live) == members(fixed) == [1]
+    db.photo_labels.remove(1)
+    db.photo_labels.set(2, "purple")
+    db.commit()
+    assert members(live) == [2]
+    assert members(fixed) == [1]
+    assert post(client, view=view())["total"] == 4
 
 
 def test_collection_with_navigation_rule_saves_as_view(shared):
@@ -311,6 +339,36 @@ def test_exact_batch_change_with_undo_and_stale_rejection(shared, action, value)
     assert [r[action] for r in post(client, view=view())["photos"]] == before
 
 
+def test_overlapping_saved_views_share_edits_and_undo_but_limit_selection(shared):
+    client, db, _, _, _ = shared
+
+    def save(name, ids):
+        definition = view(rules=[{"field": "photo_ids", "value": ids}])
+        result = client.post("/api/library/views", json={
+            "action": "create", "catalog": db.library.catalog(), "name": name, "view": definition,
+        })
+        return result.get_json()["id"]
+
+    def ratings(saved_id):
+        return {p["id"]: p["rating"] for p in post(client, saved_id=saved_id)["photos"]}
+
+    first = save("First outing", [1, 2])
+    second = save("Favorites", [2, 3])
+    before = ratings(second)
+    assert set(before) == {2, 3}
+    scope = {"saved_id": first, "revision": 1, "action": "rating"}
+    assert client.post("/api/library/preview", json=dict(scope, selection=[2, 3])).status_code == 400
+    preview = client.post("/api/library/preview", json=dict(scope, selection=[2])).get_json()
+    rating = 5 if before[2] != 5 else 1
+    result = client.post("/api/batch/rating", json={"library_manifest": preview["token"], "rating": rating})
+    assert result.get_json()["updated"] == 1
+    assert ratings(first)[2] == rating
+    assert ratings(second) == {2: rating, 3: before[3]}
+    assert client.post("/api/undo").status_code == 200
+    assert ratings(second) == before
+    assert ratings(first)[2] == before[2]
+
+
 def test_equipment_import_and_trip_rows_are_reusable_predicates(shared):
     client, db, _, _, _ = shared
     db.conn.execute("UPDATE photos SET camera_make='Example',camera_model='A',lens='Prime' WHERE id IN (1,2)")
@@ -468,7 +526,7 @@ def test_queued_cancel_releases_manifest_without_running(app_and_db, monkeypatch
         db.library.manifest(token)
 
 
-def test_named_workspace_highlights_uses_only_scoped_contenders(shared):
+def test_imported_view_highlights_use_only_scoped_contenders(shared):
     client, db, owner, _, _ = shared
     with db.transaction():
         db.conn.execute("UPDATE photos SET quality_score=0.9")
@@ -623,7 +681,7 @@ def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared
     assert {pid for pid, _ in rows} == {1, remote}
 
 
-def test_catalog_batch_does_not_need_a_covering_workspace(shared):
+def test_catalog_batch_combines_linked_and_individually_granted_photos(shared):
     client, db, owner, remote, sibling = shared
     ids = [2, remote]
     data = client.post("/api/library/preview", json=dict(action="rating", view=view(), selection=ids)).json

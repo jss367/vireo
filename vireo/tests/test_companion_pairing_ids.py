@@ -917,7 +917,7 @@ def test_add_photo_losing_a_race_keeps_concurrent_collection_entry(
             # INSERT OR IGNORE fires.
             other = Database(self._db_path)
             try:
-                other.verify_catalog_key(self.active_workspace_id)
+                other.verify_catalog_key(self.catalog_key)
                 with other.transaction():
                     cur = other.conn.execute(
                         "INSERT INTO photos (folder_id, filename, extension,"

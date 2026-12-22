@@ -63,14 +63,9 @@ def test_explicit_confirmation_and_encounters(clip_catalog):
     assert client.get("/api/life-list").json == before
 
 
-def test_workspace_rejection_and_version_isolation(clip_catalog):
+def test_rejection_and_version_isolation(clip_catalog):
     client, db, item, url, source = clip_catalog
     assert client.post(url, json={"species": "Osprey", "seconds": 1}).status_code == 200
-    original = db.catalog_key
-    db.verify_catalog_key(db.create_workspace("Elsewhere"))
-    assert not confirmed_rows(db)
-    assert not list_clips(db)
-    db.verify_catalog_key(original)
     row = get_clip(db, item["id"])
     with db.transaction():
         update_review(db, row, {"flag": "rejected"})

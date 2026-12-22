@@ -3,6 +3,7 @@ import io
 from pathlib import Path
 
 import pytest
+from library_setup import unlink_library_folders
 from PIL import Image
 from services import photo_ingest, workspace_folders
 
@@ -142,7 +143,7 @@ def test_source_frame_missing_photo_does_not_load_or_adopt_cache(app_and_db, mon
     assert app.test_client().get('/photos/999999/preview?size=1920&view=source').status_code == 404
 
 
-def test_source_frame_eviction_and_workspace_scope_apply_to_registered_hits(app_and_db, tmp_path, monkeypatch):
+def test_source_frame_eviction_and_library_scope_apply_to_registered_hits(app_and_db, tmp_path, monkeypatch):
     import config as cfg
     from preview_cache import evict_if_over_quota
     from services.source_frame_preview import SourceFrameUnavailable, source_frame_bytes
@@ -155,8 +156,7 @@ def test_source_frame_eviction_and_workspace_scope_apply_to_registered_hits(app_
     artifact = root / 'previews' / 'paired' / row['filename']
     assert artifact.is_file()
     active = db.catalog_key
-    db.verify_catalog_key(db.create_workspace('Other inspection workspace'))
-    db.commit()
+    unlink_library_folders(db)
     with pytest.raises(SourceFrameUnavailable):
         source_frame_bytes(db, pid, 1920, str(root), 90,
                            lambda *a: pytest.fail('cross-workspace decode'))

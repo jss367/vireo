@@ -136,13 +136,13 @@ def test_review_queue_missing_pixels_and_concurrent_flags_are_preserved(page, li
     assert live_server['db'].photos.get(pids[0])['flag'] == 'flagged'
 
 
-def test_busy_workspace_review_choice_survives_reload_until_explicit_save(page, live_server, tmp_path):
+def test_busy_library_review_choice_survives_reload_until_explicit_save(page, live_server, tmp_path):
     pids, _, collection = seed_queue(live_server, tmp_path)
     open_queue(page, live_server, collection)
     runner = live_server['app']._job_runner
     writes = []
     page.on('request', lambda request: writes.append(request.url) if request.url.endswith('/flag') else None)
-    with runner.workspace_mutation(live_server['db'].active_workspace_id, exclusive=True, label="source cleanup"):
+    with runner.workspace_mutation(live_server['db'].catalog_key, exclusive=True, label="source cleanup"):
         page.locator('[data-rq-flag="rejected"]').click()
         expect(page.locator('#rqFlag')).to_contain_text(f'flag edit for photo {pids[0]}')
         expect(page.locator('#rqFlag')).to_contain_text('source cleanup')
@@ -174,7 +174,7 @@ def test_invalid_filter_handoff_keeps_review_closed(page, live_server):
     expect(page.locator('#rqContent')).to_be_hidden()
 
 
-def test_review_queue_workspace_and_collection_inspection_do_not_leak(page, live_server, tmp_path):
+def test_review_queue_library_and_collection_inspection_do_not_leak(page, live_server, tmp_path):
     _, _, collection = seed_queue(live_server, tmp_path)
     open_queue(page, live_server, collection)
     page.locator('#rqInspected').click()
@@ -183,14 +183,6 @@ def test_review_queue_workspace_and_collection_inspection_do_not_leak(page, live
     expect(page.locator('#rqProgress')).to_contain_text('inspected here: 0')
     page.locator('#collectionFilter').select_option(str(collection))
     expect(page.locator('#rqProgress')).to_contain_text('inspected here: 1')
-    other = live_server['db'].create_workspace('Other inspection scope')
-    live_server["db"].commit()
-    page.request.post(live_server['url'] + f'/api/workspaces/{other}/activate')
-    page.reload()
-    expect(page.locator('#rqEnabled')).not_to_be_checked()
-    expect(page.locator('#collectionFilter')).to_have_value('all')
-    page.locator('#rqEnabled').check()
-    expect(page.locator('#rqProgress')).to_contain_text('inspected here: 0')
 
 
 def test_flock_coverage_survives_reload_and_reopens_on_region_change(page, live_server, tmp_path):

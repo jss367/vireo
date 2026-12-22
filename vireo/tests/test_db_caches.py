@@ -525,12 +525,11 @@ def test_offline_original_total_bytes_counts_only_cached_rows(db):
 
 
 def test_caches_are_catalog_wide(db):
-    """Neither cache is scoped to the active workspace."""
+    """Neither cache is scoped to the library."""
     pid = _photo(db)
     db.caches.preview_insert(pid, 1920, 100)
     db.caches.offline_original_upsert(**_offline_args(pid))
     db.commit()
-    db.verify_catalog_key(None)
 
     assert db.caches.preview_get(pid, 1920)["bytes"] == 100
     assert db.caches.preview_total_bytes() == 100

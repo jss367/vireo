@@ -293,58 +293,48 @@ def test_reveal_requires_photo_or_folder_id(app_and_db):
         assert resp.status_code == 400
 
 
-def test_reveal_photo_outside_active_workspace_returns_404(app_and_db):
-    """A photo whose folder is not linked to the active workspace must 404.
+def test_reveal_photo_outside_library_returns_404(app_and_db):
+    """A photo whose folder is not linked to the library must 404.
 
     Without this gate, a caller could reveal absolute file paths for photos
     hidden from the current workspace by guessing photo IDs.
     """
     app, db = app_and_db
-    default_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
-    other_fid = workspace_folders.add_folder(db, '/secret/ws-photos', name='secret')
+    other_fid = workspace_folders.add_folder(db, '/secret/ws-photos', name='secret', link_to_workspace=False)
     pid = photo_ingest.add_photo(
         db, folder_id=other_fid, filename='hidden.jpg', extension='.jpg',
         file_size=10, file_mtime=1.0, timestamp='2024-01-01T00:00:00',
     )
-    db.verify_catalog_key(default_ws)
     with app.test_client() as c:
         resp = c.post("/api/files/reveal", json={"photo_id": pid})
         assert resp.status_code == 404
 
 
-def test_reveal_folder_outside_active_workspace_returns_404(app_and_db):
-    """A folder not linked to the active workspace must 404."""
+def test_reveal_folder_outside_library_returns_404(app_and_db):
+    """A folder not linked to the library must 404."""
     app, db = app_and_db
-    default_ws = db.catalog_key
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.verify_catalog_key(other_ws)
-    other_fid = workspace_folders.add_folder(db, '/secret/ws-dir', name='secret')
-    db.verify_catalog_key(default_ws)
+    other_fid = workspace_folders.add_folder(db, '/secret/ws-dir', name='secret', link_to_workspace=False)
     with app.test_client() as c:
         resp = c.post("/api/files/reveal", json={"folder_id": other_fid})
         assert resp.status_code == 404
 
 
 @pytest.mark.parametrize("rejected", [False, True])
-def test_reveal_duplicate_outside_workspace(app_and_db, rejected):
+def test_reveal_duplicate_outside_library(app_and_db, rejected):
     """Both unresolved and rejected copies shown in Duplicates can be revealed."""
     app, db = app_and_db
-    default_ws = db.catalog_key
     fid = workspace_folders.add_folder(db, '/photos/duplicates')
     photo_ingest.add_photo(db, folder_id=fid, filename='kept.jpg', extension='.jpg',
                  file_size=10, file_mtime=1.0, file_hash='REVEAL_DUPLICATE')
-    db.verify_catalog_key(db.create_workspace("Other"))
     other_fid = workspace_folders.add_folder(db, '/other/duplicates')
     pid = photo_ingest.add_photo(db, folder_id=other_fid, filename='copy.jpg', extension='.jpg',
                        file_size=10, file_mtime=1.0, file_hash='REVEAL_DUPLICATE')
     db.photo_review.set_flag(pid, 'rejected' if rejected else 'none')
     db.commit()
-    db.verify_catalog_key(default_ws)
 
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, other_fid)
     with app.test_client() as c, \
          patch("web.system.sys.platform", "darwin"), \
          patch("web.system.subprocess.run") as run:
@@ -360,12 +350,9 @@ def test_reveal_duplicate_outside_workspace(app_and_db, rejected):
 def test_reveal_duplicate_scope_rejects_nonmember(app_and_db):
     """The duplicate scope cannot reveal arbitrary photos by guessing IDs."""
     app, db = app_and_db
-    default_ws = db.catalog_key
-    db.verify_catalog_key(db.create_workspace("Other"))
-    fid = workspace_folders.add_folder(db, '/other/private')
+    fid = workspace_folders.add_folder(db, '/other/private', link_to_workspace=False)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='hidden.jpg', extension='.jpg',
                        file_size=10, file_mtime=1.0, file_hash='UNIQUE_REVEAL')
-    db.verify_catalog_key(default_ws)
     with app.test_client() as c, patch("web.system.subprocess.run") as run:
         for photo_id in (pid, 999999):
             resp = c.post("/api/files/reveal", json={"photo_id": photo_id, "scope": "duplicates"})

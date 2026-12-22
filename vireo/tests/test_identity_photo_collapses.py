@@ -40,14 +40,12 @@ def rows(db):
 
 
 @pytest.mark.parametrize('synced', [False, True])
-@pytest.mark.parametrize('active', [False, True])
-def test_folder_merge_keeps_resolved_tags_provenance_pending_and_history(catalog, tmp_path, synced, active):
+def test_folder_merge_keeps_resolved_tags_provenance_pending_and_history(catalog, tmp_path, synced):
     db = catalog
     source, target, losing, survivor, path = folder_twins(db, tmp_path)
     first = db.catalog_key
-    second = db.create_workspace('Shared identification')
     db.commit()
-    db.photo_visibility.grant(second, [losing])
+    db.photo_visibility.grant(first, [losing])
     unrelated = db.keywords.add('American Robin', is_species=True)
     keyword_tagging.tag_photo(db, survivor, unrelated, source='manual')
     db.commit()
@@ -60,12 +58,8 @@ def test_folder_merge_keeps_resolved_tags_provenance_pending_and_history(catalog
     if synced:
         db.conn.execute('DELETE FROM pending_changes')
         db.commit()
-    if not active:
-        db.verify_catalog_key(None)
     folder_merges.merge_into_existing(db, source, target, path)
     db.commit()
-    assert db.catalog_key == (first if active else None)
-    db.verify_catalog_key(first)
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
     links = db.photo_keywords.get_for_photos([survivor])[survivor]
     candidate = next(row for row in links if row['name'] == CANDIDATES[0])
@@ -73,13 +67,12 @@ def test_folder_merge_keeps_resolved_tags_provenance_pending_and_history(catalog
     assert unrelated in {row['id'] for row in links}
     assert db.photos.get(survivor)['flag'] == 'rejected'
     assert not db.conn.execute('SELECT 1 FROM pending_changes WHERE photo_id=?', (losing,)).fetchone()
-    assert {row[0] for row in db.conn.execute("SELECT workspace_id FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=?", (survivor, CANDIDATES[0]))} == {first, second}
+    assert {row[0] for row in db.conn.execute("SELECT workspace_id FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=?", (survivor, CANDIDATES[0]))} == {first}
     assert undo_last_edit(db)['id'] == edit
     assert db.identity_alternatives.for_photos()[survivor]['status'] == 'unresolved'
     assert redo_last_undo(db)['id'] == edit
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
     assert db.photos.get(survivor)['flag'] == 'rejected'
-    db.verify_catalog_key(second)
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
 
 
@@ -173,7 +166,7 @@ def test_collapse_does_not_reintroduce_candidate_outvoted_by_newer_visible_revie
     assert not db.conn.execute("SELECT 1 FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=?", (survivor, CANDIDATES[0])).fetchone()
 
 
-def test_folder_collapse_repairs_alias_intents_in_both_visible_workspaces(catalog, tmp_path):
+def test_folder_collapse_repairs_alias_intents_in_the_library(catalog, tmp_path):
     from sync import sync_to_xmp
     from xmp import read_keywords
 
@@ -181,9 +174,8 @@ def test_folder_collapse_repairs_alias_intents_in_both_visible_workspaces(catalo
     source, target, losing, survivor, path = folder_twins(db, tmp_path)
     (tmp_path / 'target' / 'bird.raf').write_bytes(b'bytes')
     first = db.catalog_key
-    second = db.create_workspace('Shared alias review')
     db.commit()
-    db.photo_visibility.grant(second, [losing])
+    db.photo_visibility.grant(first, [losing])
     db.conn.execute("INSERT INTO taxa(id,inat_id,name,common_name,rank) VALUES (93001,99999,'Tyrannus melancholicus','Tropical Kingbird','species')")
     scientific = db.keywords.add('Tyrannus melancholicus', is_species=True)
     db.commit()
@@ -194,7 +186,7 @@ def test_folder_collapse_repairs_alias_intents_in_both_visible_workspaces(catalo
         resolve_alternatives(db, [losing], CANDIDATES[0])
     db.pending_changes.queue(survivor, 'keyword_add', CANDIDATES[0], workspace_id=first)
     db.commit()
-    db.pending_changes.queue(losing, 'keyword_remove', CANDIDATES[0], workspace_id=second)
+    db.pending_changes.queue(losing, 'keyword_remove', CANDIDATES[0], workspace_id=first)
     db.commit()
     old_token = db.conn.execute("SELECT change_token FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=?", (losing, scientific_name)).fetchone()[0]
     db.conn.execute("UPDATE pending_changes SET sync_started=1 WHERE change_token=?", (old_token,))
@@ -203,10 +195,7 @@ def test_folder_collapse_repairs_alias_intents_in_both_visible_workspaces(catalo
     db.commit()
     assert not db.conn.execute('SELECT 1 FROM pending_changes WHERE change_token=?', (old_token,)).fetchone()
     assert not db.conn.execute("SELECT 1 FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=?", (survivor, CANDIDATES[0])).fetchone()
-    assert {row[0] for row in db.conn.execute("SELECT workspace_id FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=? AND sync_started=1", (survivor, scientific_name))} == {first, second}
-    assert db.catalog_key == first
-    for workspace in (second, first):
-        db.verify_catalog_key(workspace)
-        assert sync_to_xmp(db)['failed'] == 0
-        assert scientific_name in read_keywords(str(tmp_path / 'target' / 'bird.xmp'))
-        assert CANDIDATES[0] not in read_keywords(str(tmp_path / 'target' / 'bird.xmp'))
+    assert {row[0] for row in db.conn.execute("SELECT workspace_id FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=? AND sync_started=1", (survivor, scientific_name))} == {first}
+    assert sync_to_xmp(db)['failed'] == 0
+    assert scientific_name in read_keywords(str(tmp_path / 'target' / 'bird.xmp'))
+    assert CANDIDATES[0] not in read_keywords(str(tmp_path / 'target' / 'bird.xmp'))

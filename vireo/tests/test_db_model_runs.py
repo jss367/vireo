@@ -1351,7 +1351,6 @@ def test_model_runs_is_a_fresh_repository_on_the_connection_per_access(db):
     assert first is not second
     assert first.conn is db.conn
     assert first.auto_match_review_marker == AUTO_MATCH_REVIEW_MARKER
-    db.verify_catalog_key(None)
     assert db.model_runs.get_global_detection_stats() == {"photo_count": 0, "model_count": 0}
 
 

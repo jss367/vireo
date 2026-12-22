@@ -77,7 +77,7 @@ def _start_staged_move(staged, runner):
     request = FolderMoveRequest(
         folder_id=folder_id, source_path=str(staged["day"]), destination=destination,
         display_dest=destination, resolved_destination=destination + "/2026-12-08",
-        merge=True, developed_dir="", keep_visible=True, allow_tracked_merge=True,
+        merge=True, developed_dir="", allow_tracked_merge=True,
     )
     staging = StagedTransfer(managed_staging_root=str(staged["root"]), archive_target=staged["target"])
     return moves.start_job(runner, db.catalog_key, request, staging=staging)

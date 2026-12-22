@@ -21,7 +21,7 @@ in Vireo yet, say so.
 
 ## 1. Find the session
 
-1. Call `vireo_status()` for the active workspace. If Vireo is not running, say
+1. Call `vireo_status()` to check the open catalog. If Vireo is not running, say
    so and stop. Never start another instance against the same catalog.
 2. Resolve the name with `search_keywords(query="...")`, because the catalog may
    use a different common name.
@@ -39,10 +39,11 @@ in Vireo yet, say so.
 
    Frames shot seconds before or after a labeled frame usually show the same
    animal. Confirm by looking, not by the label.
-5. Searches see only the active workspace. If it has nothing from that time, say
-   which workspace you searched, list the others with `list_workspaces()`, and
-   ask which to use. `activate_workspace(workspace_id=...)` also switches the
-   user's Vireo window.
+5. Searches cover the library in the open catalog. If the user names a saved
+   view, find it with `list_photo_views()` and check its photos with
+   `browse_photo_view(catalog=..., view_id=..., revision=...)`. Use the returned
+   catalog, ID and revision. If the outing is missing, report the dates and
+   folders you checked.
 6. Say in one line which date, folder and number of candidate photos you are
    working from, then continue, so the user can correct you.
 

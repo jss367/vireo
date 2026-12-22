@@ -130,11 +130,10 @@ def test_delete_process(app_and_db):
     assert client.delete(f"/api/processes/{pid}").status_code == 404
 
 
-def test_delete_nulls_workspace_default(app_and_db):
+def test_delete_nulls_catalog_default(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     pid = client.post("/api/processes", json={"name": "WsDefault"}).get_json()["id"]
-    ws_id = db.catalog_key
     r = client.patch("/api/settings/catalog", json={
         "key": "pipeline.default_process_id", "value": pid,
     })
@@ -353,14 +352,3 @@ def test_settings_schema_enum_matches_effective_default_by_strict_equality(
     # The mirror of what settings.html:renderSettingWidget does: opt === effective.
     matching = [opt for opt in enum if opt == effective and type(opt) is type(effective)]
     assert matching == [effective]
-
-
-def test_create_workspace_rejects_unknown_default_process(app_and_db):
-    app, _ = app_and_db
-    client = app.test_client()
-    resp = client.post("/api/workspaces", json={
-        "name": "Bad WS",
-        "config_overrides": {"pipeline": {"default_process_id": 999999}},
-    })
-    assert resp.status_code == 400
-    assert "unknown process id" in resp.get_json()["error"]

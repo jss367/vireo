@@ -455,7 +455,7 @@ class PhotoReviewRepository:
         ).fetchone()
         if row is None:
             raise ValueError(
-                f"Photo {photo_id} does not belong to the active workspace"
+                f"Photo {photo_id} does not belong to the library"
             )
 
     def _chunks(self, values: Iterable[int]) -> Iterator[list[int]]:

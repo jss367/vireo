@@ -10,7 +10,6 @@ def write_rating(path, rating):
 
 
 def test_mixed_card_retry_and_conflict(db, tmp_path):
-    db.verify_catalog_key(db.catalog_key)
     db.commit()
     card = tmp_path / "card"
     card.mkdir()
@@ -32,8 +31,7 @@ def test_mixed_card_retry_and_conflict(db, tmp_path):
     assert (archive / "Videos/bird.MOV").read_bytes() == b"damaged clip"
     assert (card / "bird.MOV").read_bytes() == b"different clip"
     assert db.photos.count() == 0
-    db.verify_catalog_key(db.create_workspace("Other"))
-    assert not list_clips(db)
+    assert list_clips(db) == [clip]
 
 
 def test_mixed_import_job(app_and_db, tmp_path):
@@ -186,7 +184,6 @@ def test_video_retry_rejects_new_clips(db, tmp_path):
     import pytest
     from video_media import VideoError
 
-    db.verify_catalog_key(db.catalog_key)
     card = tmp_path / "card"
     card.mkdir()
     (card / "a.mov").write_bytes(b"one")
@@ -203,7 +200,6 @@ def test_video_retry_rejects_new_clips_through_symlinked_source(db, tmp_path):
     from import_job import _capture_source_snapshots
     from video_media import VideoError
 
-    db.verify_catalog_key(db.catalog_key)
     card = tmp_path / "card"
     card.mkdir()
     (card / "a.mov").write_bytes(b"one")

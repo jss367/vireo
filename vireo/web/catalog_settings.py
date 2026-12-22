@@ -645,18 +645,11 @@ def create_catalog_blueprint(
                     "Cannot change folder membership while working locally. Sync or discard the local copy first.",
                     409,
                 )
-            # A folder already covered by another workspace's
-            # local_workspace_folders points at that workspace's managed copy,
-            # not the original NAS path. Linking it into a second workspace
-            # would silently make edits or imports there share the managed
-            # copy, so the owning workspace's later sync could publish them
-            # to the source and discard could delete them. Refuse until the
-            # owning workspace's local copy is resolved.
-            staged_by, owner_ws = folder_has_local_workspace(db, folder_id)
-            if staged_by:
+            # A staged folder points at its managed copy until sync or discard.
+            staged, _ = folder_has_local_workspace(db, folder_id)
+            if staged:
                 return json_error(
-                    f"Folder is staged locally by workspace {owner_ws}. "
-                    "Sync or discard that workspace's local copy before linking the folder here.",
+                    "This folder is staged locally. Sync or discard its local copy before linking it.",
                     409,
                 )
             workspace_folders.add_workspace_folder(db, ws_id, folder_id)
@@ -692,8 +685,7 @@ def create_catalog_blueprint(
                 linked_workspaces = local_folder_workspace_ids(db, local_root_id)
                 if linked_workspaces == [ws_id]:
                     return json_error(
-                        "This is the last workspace linked to a local folder. "
-                        "Sync or discard its local copy before removing it.",
+                        "Sync or discard the local copy before removing this folder.",
                         409,
                     )
             # Ancestor case: the folder being unlinked is not itself a staged
@@ -710,9 +702,7 @@ def create_catalog_blueprint(
                 linked_workspaces = local_folder_workspace_ids(db, descendant_id)
                 if linked_workspaces == [ws_id]:
                     return json_error(
-                        "This workspace is the last one linked to a subfolder's "
-                        "local copy. Sync or discard the local copy before "
-                        "removing this folder.",
+                        "Sync or discard the subfolder's local copy before removing this folder.",
                         409,
                     )
             workspace_folders.remove_workspace_folder_tree(db, ws_id, folder_id)
@@ -745,9 +735,11 @@ def create_catalog_blueprint(
 
     @blueprint.route("/api/catalog/config", methods=["POST"])
     def api_set_workspace_config() -> ResponseReturnValue:
-        """Set config overrides for the active workspace."""
+        """Set config overrides for the open catalog."""
         db = get_db()
-        body = request.get_json(silent=True) or {}
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected a JSON object with catalog settings")
         # Only allow workspace-overridable keys
         allowed = {"classification_threshold", "grouping_window_seconds", "similarity_threshold", "detector_confidence", "review_min_confidence"}
         import math

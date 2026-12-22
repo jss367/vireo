@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 
 
 def _selection_key(live_server):
-    return f"vireoLocationReview:{live_server['db'].active_workspace_id}:test"
+    return f"vireoLocationReview:{live_server['db'].catalog_key}:test"
 
 
 def _store_selection(page, live_server, ids):

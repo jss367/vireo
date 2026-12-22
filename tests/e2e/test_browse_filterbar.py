@@ -660,7 +660,7 @@ def test_missing_tag_shortcuts_restore_pause_and_clear(live_server, page):
     location = page.locator('.vf-shortcuts [data-field="has_location_keyword"]')
     species.click()
     _wait_total(page, 3)
-    with page.expect_response(lambda response: "/api/workspaces/" in response.url
+    with page.expect_response(lambda response: "/api/catalog" in response.url
                               and response.request.method == "PUT"):
         location.click()
     _wait_total(page, 5)
@@ -1247,7 +1247,7 @@ def test_extension_picker_multiple_formats_and_saved_values(live_server, page):
     page.locator('[data-action="op"]').select_option("is not")
     _wait_total(page, 1)
 
-    # A saved format absent from this workspace stays visible and removable.
+    # A saved format absent from the library stays visible and removable.
     page.evaluate("""() => VireoFilter.loadExpression({mode: 'all', rules: [
         {field: 'extension', op: 'in', value: ['.JPG', '.dng']}
     ]})""")
@@ -1255,7 +1255,7 @@ def test_extension_picker_multiple_formats_and_saved_values(live_server, page):
     expect(picker.get_by_role("checkbox", name="JPG", exact=True)).to_have_count(1)
     expect(picker.get_by_role("checkbox", name="JPG", exact=True)).to_be_checked()
     expect(picker.get_by_role("checkbox", name="DNG", exact=True)).to_be_checked()
-    with page.expect_response(lambda r: '/api/workspaces/' in r.url and r.request.method == 'PUT'):
+    with page.expect_response(lambda r: '/api/catalog' in r.url and r.request.method == 'PUT'):
         picker.get_by_role("button", name="Remove JPG", exact=True).click()
     page.reload()
     page.wait_for_function("VireoFilter.isReady()")

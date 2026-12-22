@@ -99,10 +99,10 @@ def test_classifier_waits_for_uncached_inference_and_counts_each_model_once():
     assert estimator.estimate(job, data, 110) is None
 
 
-def test_pipeline_history_uses_finished_steps_from_this_workspace(app_and_db):
+def test_pipeline_history_uses_finished_steps_for_this_catalog(app_and_db):
     app, db = app_and_db
-    workspace = db.create_workspace("Local estimates")
-    other = db.create_workspace("Other estimates")
+    workspace = db.catalog_key
+    other = None
     for index, (ws, duration, status) in enumerate([
         (workspace, 100, "completed"), (workspace, 200, "completed"),
         (workspace, 20000, "completed"), (workspace, 5, "failed"), (other, 5, "completed"),
@@ -235,8 +235,8 @@ def test_proxy_progress_ignores_incomplete_and_unavailable_timestamps(tmp_path):
 def test_site_output_estimate_filters_bad_history_and_other_publishes(app_and_db):
     from web.export import _site_output_cost
     _, db = app_and_db
-    workspace = db.create_workspace("Publication estimates")
-    other = db.create_workspace("Another workspace")
+    workspace = db.catalog_key
+    other = None
     db.verify_catalog_key(workspace)
     config = {"max_size": 1200, "destination": "/site"}
     for i, (ws, size, errors, seconds) in enumerate([

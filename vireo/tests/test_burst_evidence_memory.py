@@ -162,7 +162,7 @@ def invented_row(pid, name, seconds):
 def compare_scope():
     rows = [invented_row(1, "DSC_0001.jpg", 0), invented_row(2, "IMG_0999.jpg", 1), invented_row(3, "bird.jpg", 2)]
     db = types.SimpleNamespace(
-        require_workspace_id=lambda: 1,
+        catalog_key=1,
         photos=types.SimpleNamespace(
             get=lambda pid, **kw: rows[pid - 1],
             best_batch_sequence_rows=lambda *a: rows,
@@ -508,7 +508,7 @@ def malformed_and_bound():
         assert result[1] == 400 and not any(e[0] == "loader" for e in events)
     folder_db = types.SimpleNamespace(
         folders=types.SimpleNamespace(get=lambda fid: {"id": fid, "path": "/invented", "name": "invented"}),
-        active_workspace_id=1,
+        catalog_key=1,
         workspace_folders=types.SimpleNamespace(visible_ids=lambda ws, ids: ids),
     )
     folder_ns = dict(
@@ -615,7 +615,7 @@ def overlapping_scopes():
     rows = [invented_row(1, "DSC_0001.jpg", 0), invented_row(2, "DSC_0002.jpg", 1), invented_row(3, "bird.jpg", 2)]
     scopes = pure["folder_burst_scopes"](rows)
     db = types.SimpleNamespace(
-        require_workspace_id=lambda: 1,
+        catalog_key=1,
         photos=types.SimpleNamespace(
             get=lambda pid, **kw: rows[pid - 1],
             best_batch_sequence_rows=lambda *a: rows,
@@ -736,7 +736,7 @@ def test_long_folder_scope_matches_default_seed_evidence_window():
         for r in rows
     }
     db = types.SimpleNamespace(
-        require_workspace_id=lambda: 1,
+        catalog_key=1,
         photos=types.SimpleNamespace(
             get=lambda pid, **kw: rows[pid - 1],
             best_batch_sequence_rows=lambda *a: rows,

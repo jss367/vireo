@@ -417,18 +417,12 @@ def test_unscored_species_highlight_renders_as_highlighted(life_app):
     assert p3_card["highlight_rank"] == 1
 
 
-def test_representatives_are_global_but_filtered_to_workspace(life_app):
+def test_representatives_are_filtered_by_library_membership(life_app):
     app, db, _ = life_app
-    client = app.test_client()
-    jan_ws = db.create_workspace("January")
-    feb_ws = db.create_workspace("February")
-    year_ws = db.create_workspace("Whole Year")
-    db.commit()
     species = "Rollup Cardinal"
     kid = db.keywords.add(species, is_species=True)
     db.commit()
 
-    db.verify_catalog_key(jan_ws)
     jan_fid = workspace_folders.add_folder(db, "/photos/january", name="january")
     jan_pid = photo_ingest.add_photo(
         db, folder_id=jan_fid, filename="jan-cardinal.jpg", extension=".jpg",
@@ -439,7 +433,6 @@ def test_representatives_are_global_but_filtered_to_workspace(life_app):
     db.set_species_representative(species, jan_pid)
     db.commit()
 
-    db.verify_catalog_key(feb_ws)
     feb_fid = workspace_folders.add_folder(db, "/photos/february", name="february")
     feb_pid = photo_ingest.add_photo(
         db, folder_id=feb_fid, filename="feb-cardinal.jpg", extension=".jpg",
@@ -450,18 +443,14 @@ def test_representatives_are_global_but_filtered_to_workspace(life_app):
     db.set_species_representative(species, feb_pid)
     db.commit()
 
-    workspace_folders.add_workspace_folder(db, year_ws, jan_fid)
-    workspace_folders.add_workspace_folder(db, year_ws, feb_fid)
-
-    db.verify_catalog_key(jan_ws)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, feb_fid)
     assert db.species_curation.get_representative_lists()[species] == [jan_pid]
-    db.verify_catalog_key(feb_ws)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, feb_fid)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, jan_fid)
     assert db.species_curation.get_representative_lists()[species] == [feb_pid]
-    db.verify_catalog_key(year_ws)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, jan_fid)
     assert db.species_curation.get_representative_lists()[species] == [feb_pid, jan_pid]
 
-    resp = client.post(f"/api/workspaces/{year_ws}/activate")
-    assert resp.status_code == 200
     data = _get_life_list(app)
     entry = _entry(data, species)
     assert entry["best"]["id"] == feb_pid

@@ -4,7 +4,6 @@ from contextlib import contextmanager
 
 import pytest
 from services import keyword_tagging, pending_changes, photo_ingest, photo_locations, workspace_folders
-from services.edit_history import undo_last_edit
 
 
 def test_editor_crop_ratio_persists_in_config(app_and_db):
@@ -253,15 +252,12 @@ def test_photo_review_routes_are_owned_by_domain_blueprint(app_and_db):
     }
 
 
-def test_photo_review_routes_preserve_workspace_isolation(app_and_db):
+def test_photo_review_routes_reject_photos_outside_the_library(app_and_db):
     """Individual and batch review edits reject hidden photos atomically."""
     app, db = app_and_db
     visible_id = db.photos.list_page()[0]["id"]
-    active_workspace_id = db.catalog_key
-    other_workspace_id = db.create_workspace("Other review workspace")
     db.commit()
-    db.verify_catalog_key(other_workspace_id)
-    folder_id = workspace_folders.add_folder(db, "/photos/other-review", name="other-review")
+    folder_id = workspace_folders.add_folder(db, "/photos/other-review", name="other-review", link_to_workspace=False)
     hidden_id = photo_ingest.add_photo(
         db, folder_id=folder_id,
         filename="hidden-review.jpg",
@@ -269,7 +265,6 @@ def test_photo_review_routes_preserve_workspace_isolation(app_and_db):
         file_size=10,
         file_mtime=1.0,
     )
-    db.verify_catalog_key(active_workspace_id)
     client = app.test_client()
 
     for field, value in (("rating", 4), ("flag", "flagged")):
@@ -2395,35 +2390,6 @@ def test_history_pruning_respects_max(app_and_db):
 # -- Workspace isolation --
 
 
-def test_history_isolated_between_workspaces(app_and_db):
-    """History in one workspace is invisible to another; undo doesn't cross workspaces."""
-    app, db = app_and_db
-    client = app.test_client()
-    photos = db.photos.list_page()
-    pid = photos[0]['id']
-
-    # Record an edit in the default workspace
-    client.post(f'/api/photos/{pid}/rating', json={'rating': 5})
-    assert len(db.edit_history.list_recent()) == 1
-
-    # Create and switch to a new workspace
-    ws2 = db.create_workspace('Second')
-    db.commit()
-    db.verify_catalog_key(ws2)
-
-    # New workspace has no history
-    assert len(db.edit_history.list_recent()) == 0
-
-    # Undo in new workspace finds nothing
-    result = undo_last_edit(db)
-    assert result is None
-
-    # Original workspace still has its history
-    ws1 = db.conn.execute("SELECT id FROM catalog_settings WHERE name = 'Default'").fetchone()['id']
-    db.verify_catalog_key(ws1)
-    assert len(db.edit_history.list_recent()) == 1
-
-
 def test_set_edit_recipe_removes_regeneration_sidecar(app_and_db, tmp_path):
     """A recipe edit must clear ``<pid>_regen.jpg`` too.
 
@@ -2804,7 +2770,6 @@ def test_failed_location_keyword_cleanup_is_reported_in_save_response(
     warning = body["warning"]
     assert "could not queue" in warning
     assert "XMP sidecars" in warning
-    assert '"Default"' in warning
     assert "Queue location writes" in warning
     assert db.pending_changes.list_all() == []
     assert db.get_effective_config(cfg.load())[
@@ -2812,10 +2777,10 @@ def test_failed_location_keyword_cleanup_is_reported_in_save_response(
     ] is False
 
 
-def test_failed_cleanup_on_workspace_override_reset_is_reported(
+def test_failed_cleanup_on_catalog_override_reset_is_reported(
     client_with_photo, monkeypatch,
 ):
-    """Resetting a workspace override that was keeping writes on warns too."""
+    """Resetting a catalog override that was keeping writes on warns too."""
     app, db, photo_id = client_with_photo
     client = app.test_client()
     key = "write_location_keywords_to_xmp"
@@ -2831,33 +2796,7 @@ def test_failed_cleanup_on_workspace_override_reset_is_reported(
     assert resp.status_code == 200
     body = resp.get_json()
     assert body["ok"] is True
-    assert '"Default"' in body["warning"]
-
-
-def test_failed_workspace_enumeration_is_reported_in_save_response(
-    client_with_photo, monkeypatch,
-):
-    """When the workspaces cannot even be listed, the warning still says so."""
-    import sqlite3
-
-    import repositories.catalog_settings as workspaces_repo
-
-    app, db, photo_id = client_with_photo
-    _enable_location_keyword_writes(db)
-    _assign_location(db, photo_id, ["United States", "Kumeyaay Lake"])
-    _drop_all_pending(db)
-
-    def _raise(self):
-        raise sqlite3.OperationalError("database is locked")
-
-    monkeypatch.setattr(workspaces_repo.CatalogSettingsRepository, "list_all", _raise)
-
-    resp = _turn_location_keywords_off(app.test_client(), "global_patch")
-
-    assert resp.status_code == 200
-    warning = resp.get_json()["warning"]
-    assert "could not queue" in warning
-    assert "any workspace" in warning
+    assert "Queue location writes" in body["warning"]
 
 
 @pytest.mark.parametrize("route", _LOCATION_OFF_ROUTES)
@@ -3228,34 +3167,6 @@ def test_batch_removing_a_location_tag_queues_a_location_change(client_with_phot
         (c["photo_id"], c["change_type"]) for c in db.pending_changes.list_all()
     ]
     assert (photo_id, "location") in queued
-
-
-def test_disabling_location_keywords_via_full_workspace_put_queues_cleanup(
-    client_with_photo,
-):
-    """A full workspace PUT that swaps overrides must run the transition check.
-
-    Regression: ``PUT /api/workspaces/<id>`` accepts an arbitrary
-    ``config_overrides`` object and writes it directly, so a payload that
-    changes an effective ``write_location_keywords_to_xmp`` value from
-    true to false left the already-synced sidecars untouched forever
-    -- the per-key PATCH already queued cleanup, but the bulk PUT did
-    not.
-    """
-    app, db, photo_id = client_with_photo
-    _enable_location_keyword_writes(db)  # global on
-    _assign_location(db, photo_id, ["United States", "Kumeyaay Lake"])
-    _drop_all_pending(db)
-    ws_id = db.catalog_key
-
-    client = app.test_client()
-    resp = client.put(
-        f"/api/workspaces/{ws_id}",
-        json={"config_overrides": {"write_location_keywords_to_xmp": False}},
-    )
-    assert resp.status_code == 200
-
-    assert [c["change_type"] for c in db.pending_changes.list_all()] == ["location"]
 
 
 def test_sync_review_waits_for_active_workspace_job(app_and_db, monkeypatch):

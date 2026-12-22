@@ -66,11 +66,11 @@ def test_api_v1_collection_aliases_keep_their_endpoint_names(app_and_db):
     )
 
 
-def test_api_v1_workspaces(app_and_db):
+def test_retired_workspace_alias_is_absent(app_and_db):
     app, _ = app_and_db
     client = app.test_client()
     resp = client.get("/api/v1/workspaces", headers=_auth(app))
-    assert resp.status_code == 200
+    assert resp.status_code == 404
 
 
 def test_api_v1_keywords(app_and_db):
@@ -80,13 +80,3 @@ def test_api_v1_keywords(app_and_db):
     assert resp.status_code == 200
     names = {k["name"] for k in resp.get_json()}
     assert "Cardinal" in names
-
-
-def test_api_v1_workspace_activate(app_and_db):
-    app, db = app_and_db
-    client = app.test_client()
-    ws_id = db.catalog_settings.list_all()[0]["id"]
-    resp = client.post(
-        f"/api/v1/workspaces/{ws_id}/activate", headers=_auth(app)
-    )
-    assert resp.status_code == 200

@@ -70,7 +70,7 @@ def test_required_review_keeps_only_explicit_rows(conn):
 
 def test_correlated_workspace_and_custom_aliases(conn):
     rows = conn.execute(
-        f"""WITH workspaces(id) AS (VALUES (10), (20), (30))
+        f"""WITH catalog_settings(id) AS (VALUES (10), (20), (30))
             SELECT ws.id, (SELECT COUNT(*) FROM predictions guess
                 {prediction_review_join('guess', 'review', workspace='ws.id')}
                 WHERE {prediction_review_status('review')} != 'rejected')

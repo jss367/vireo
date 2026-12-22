@@ -15,7 +15,7 @@ PAGES = [
     "/pipeline",
     "/pipeline/review",
     "/pipeline/rapid-review",
-    "/workspace",
+    "/library-tools",
     "/id-conflicts",
     "/storage",
     "/settings",

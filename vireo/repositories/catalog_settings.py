@@ -140,13 +140,10 @@ class CatalogSettingsRepository:
     # -- config overrides ----------------------------------------------------
 
     def forget_label_file(self, labels_file: str) -> int:
-        """Drop ``labels_file`` from every workspace's active_labels override.
+        """Clear the catalog label selection when Settings deletes a file.
 
-        Deleting a set in Settings removes the file and the global active
-        list, but a workspace override pointing at it used to survive: a
-        selection naming a file that no longer exists, which no checkbox can
-        clear because the UI only lists files it can find. Returns the number
-        of workspaces changed; does not commit.
+        The picker only lists files on disk, so it cannot clear an absent
+        label file. Return the number of changed rows without committing.
         """
         rows = self.conn.execute(
             "SELECT id, config_overrides FROM catalog_settings "

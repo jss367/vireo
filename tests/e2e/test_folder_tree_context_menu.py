@@ -10,7 +10,7 @@ Menu items:
 - Work Locally…
 - Move folder on disk…
 - Rescan this Folder
-- Remove from This Workspace… (workspace roots only)
+- Remove from Library… (workspace roots only)
 
 "Expand All Children", "Collapse All Children", and hiding arbitrary inherited
 subtrees are intentionally deferred — workspace roots are the removable unit.
@@ -39,18 +39,17 @@ def test_folder_tree_right_click_opens_menu(live_server, page):
         "Filter by this folder",
         "Reveal in",
         "Copy Path",
-        "Show Associated Workspaces…",
         "Work Locally…",
         "Move folder on disk…",
         "Rescan this Folder",
-        "Remove from This Workspace…",
+        "Remove from Library…",
     ]:
         expect(
             menu.locator(".vireo-ctx-item", has_text=label)
         ).to_be_visible()
 
 
-def test_folder_tree_removes_workspace_root_without_deleting_folder(
+def test_folder_tree_removes_library_root_without_deleting_folder(
     live_server, page
 ):
     """The destructive root action unlinks membership, not catalog data."""
@@ -68,13 +67,13 @@ def test_folder_tree_removes_workspace_root_without_deleting_folder(
     with page.expect_response(
         lambda response: response.request.method == "DELETE"
         and response.url.endswith(
-            f"/api/workspaces/{workspace_id}/folders/{folder_id}"
+            f"/api/catalog/folders/{folder_id}"
         )
         and response.status == 200
     ):
         page.locator(
             ".vireo-ctx-menu .vireo-ctx-item",
-            has_text="Remove from This Workspace…",
+            has_text="Remove from Library…",
         ).click()
 
     expect(item).to_have_count(0)
@@ -95,7 +94,6 @@ def test_folder_tree_remove_strips_folder_id_from_url(live_server, page):
     """
     db = live_server["db"]
     folder_id = live_server["data"]["folders"][0]
-    workspace_id = db.catalog_key
 
     page.goto(f"{live_server['url']}/browse?folder_id={folder_id}")
     item = page.locator(f'.tree-item[data-folder-id="{folder_id}"]')
@@ -107,13 +105,13 @@ def test_folder_tree_remove_strips_folder_id_from_url(live_server, page):
     with page.expect_response(
         lambda response: response.request.method == "DELETE"
         and response.url.endswith(
-            f"/api/workspaces/{workspace_id}/folders/{folder_id}"
+            f"/api/catalog/folders/{folder_id}"
         )
         and response.status == 200
     ):
         page.locator(
             ".vireo-ctx-menu .vireo-ctx-item",
-            has_text="Remove from This Workspace…",
+            has_text="Remove from Library…",
         ).click()
 
     expect(item).to_have_count(0)
@@ -145,7 +143,6 @@ def test_folder_tree_remove_strips_descendant_folder_id_from_url(
         parent_id=root_id,
         workspace_root=False,
     )
-    workspace_id = db.catalog_key
 
     page.goto(f"{live_server['url']}/browse?folder_id={child_id}")
     root = page.locator(f'.tree-item[data-folder-id="{root_id}"]')
@@ -157,13 +154,13 @@ def test_folder_tree_remove_strips_descendant_folder_id_from_url(
     with page.expect_response(
         lambda response: response.request.method == "DELETE"
         and response.url.endswith(
-            f"/api/workspaces/{workspace_id}/folders/{root_id}"
+            f"/api/catalog/folders/{root_id}"
         )
         and response.status == 200
     ):
         page.locator(
             ".vireo-ctx-menu .vireo-ctx-item",
-            has_text="Remove from This Workspace…",
+            has_text="Remove from Library…",
         ).click()
 
     expect(root).to_have_count(0)
@@ -196,7 +193,6 @@ def test_folder_tree_remove_strips_missing_descendant_folder_id_from_url(
         parent_id=root_id,
         workspace_root=False,
     )
-    workspace_id = db.catalog_key
     # Flip the descendant to ``missing`` so ``/api/folders`` drops it —
     # the exact precondition described in the review comment.
     db.conn.execute(
@@ -219,13 +215,13 @@ def test_folder_tree_remove_strips_missing_descendant_folder_id_from_url(
     with page.expect_response(
         lambda response: response.request.method == "DELETE"
         and response.url.endswith(
-            f"/api/workspaces/{workspace_id}/folders/{root_id}"
+            f"/api/catalog/folders/{root_id}"
         )
         and response.status == 200
     ):
         page.locator(
             ".vireo-ctx-menu .vireo-ctx-item",
-            has_text="Remove from This Workspace…",
+            has_text="Remove from Library…",
         ).click()
 
     expect(root).to_have_count(0)
@@ -260,7 +256,7 @@ def test_folder_tree_does_not_offer_remove_for_inherited_descendant(
     expect(
         page.locator(
             ".vireo-ctx-menu .vireo-ctx-item",
-            has_text="Remove from This Workspace…",
+            has_text="Remove from Library…",
         )
     ).to_have_count(0)
 
@@ -289,13 +285,10 @@ def test_folder_tree_work_locally_copies_selected_root(live_server, page, tmp_pa
     source = tmp_path / "nas-source"
     source.mkdir()
     (source / "bird.jpg").write_bytes(b"original")
-    workspace_id = db.create_workspace("Browse Local Copy")
+    workspace_id = db.catalog_key
     db.commit()
     db.verify_catalog_key(workspace_id)
     folder_id = workspace_folders.add_folder(db, str(source), name="nas-source")
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
 
     page.goto(f"{live_server['url']}/browse")
     item = page.locator(f'.tree-item[data-folder-id="{folder_id}"]')
@@ -331,7 +324,7 @@ def test_folder_tree_work_locally_copies_selected_root(live_server, page, tmp_pa
     menu = page.locator(".vireo-ctx-menu")
     expect(menu.get_by_text("Work Locally…", exact=True)).to_have_count(0)
     menu.get_by_text("Manage local copy…", exact=True).click()
-    expect(page).to_have_url(live_server["url"] + "/workspace#work-locally")
+    expect(page).to_have_url(live_server["url"] + "/library-tools#work-locally")
     expect(page.locator("#wsFoldersContent")).to_contain_text("Sync Back")
 
 
@@ -346,7 +339,7 @@ def test_folder_tree_marks_parent_when_only_descendant_is_local(
     child = source / "2026-08-01"
     child.mkdir(parents=True)
     (child / "bird.jpg").write_bytes(b"original")
-    workspace_id = db.create_workspace("Mixed Local Folders")
+    workspace_id = db.catalog_key
     db.commit()
     parent_id = workspace_folders.add_folder(
         db, str(source), name="trip", link_to_workspace=False
@@ -361,9 +354,6 @@ def test_folder_tree_marks_parent_when_only_descendant_is_local(
     # conftest places that directory directly under tmp_path.
     stage_folder(db, child_id, str(tmp_path))
 
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
     page.goto(f"{live_server['url']}/browse")
 
     parent = page.locator(f'.tree-item[data-folder-id="{parent_id}"]')
@@ -514,7 +504,7 @@ def test_folder_tree_fallback_anchor_does_not_bleed_into_siblings(
     child_b = source / "also-remote"
     child_b.mkdir(parents=True)
     (child_b / "b.jpg").write_bytes(b"b")
-    workspace_id = db.create_workspace("Fallback Spread")
+    workspace_id = db.catalog_key
     db.commit()
     parent_id = workspace_folders.add_folder(
         db, str(source), name="trip-with-siblings", link_to_workspace=False
@@ -531,9 +521,6 @@ def test_folder_tree_fallback_anchor_does_not_bleed_into_siblings(
     workspace_folders.add_workspace_folder(db, workspace_id, child_a_id, is_root=False)
     workspace_folders.add_workspace_folder(db, workspace_id, child_b_id, is_root=False)
 
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
     page.goto(f"{live_server['url']}/browse")
 
     parent = page.locator(f'.tree-item[data-folder-id="{parent_id}"]')
@@ -1073,85 +1060,6 @@ def test_folder_tree_copy_path_fetches_folder(live_server, page):
         menu.locator(".vireo-ctx-item", has_text="Copy Path").click()
 
 
-def test_folder_tree_shows_associated_workspaces(live_server, page):
-    """The folder context menu opens a list of every linked workspace."""
-    db = live_server["db"]
-    active_workspace = db.catalog_settings.get(db.catalog_key)
-    folder_id = db.folders.tree()[0]["id"]
-    shared_workspace_id = db.create_workspace("Shared Bird Library")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, shared_workspace_id, folder_id)
-
-    page.goto(f"{live_server['url']}/browse")
-    item = page.locator(f'.tree-item[data-folder-id="{folder_id}"]')
-    item.wait_for(state="visible")
-    item.click(button="right")
-
-    with page.expect_response(
-        lambda response: response.url.endswith(
-            f"/api/folders/{folder_id}/workspaces"
-        ) and response.status == 200
-    ):
-        page.locator(
-            ".vireo-ctx-menu .vireo-ctx-item",
-            has_text="Show Associated Workspaces…",
-        ).click()
-
-    modal = page.locator("#folderWorkspacesModal")
-    expect(modal).to_have_class("modal-overlay open")
-    expect(modal.locator("#folderWorkspacesList")).to_contain_text(
-        active_workspace["name"]
-    )
-    expect(modal.locator("#folderWorkspacesList")).to_contain_text(
-        "Shared Bird Library"
-    )
-    expect(modal.locator("#folderWorkspacesList")).to_contain_text("Current")
-
-
-def test_folder_workspace_modal_ignores_stale_response(live_server, page):
-    """A slower first request cannot overwrite a newer folder's modal."""
-    db = live_server["db"]
-    folders = db.folders.tree()
-    first_id = folders[0]["id"]
-    second_id = folders[1]["id"]
-    held_route = {"route": None}
-
-    def hold_first(route):
-        held_route["route"] = route
-
-    page.route(f"**/api/folders/{first_id}/workspaces", hold_first)
-    page.goto(f"{live_server['url']}/browse")
-
-    page.evaluate("fid => { pageModules.contextMenus.showFolderWorkspaces(fid); }", first_id)
-    page.wait_for_function("() => document.querySelector('#folderWorkspacesModal').classList.contains('open')")
-
-    with page.expect_response(
-        lambda response: response.url.endswith(
-            f"/api/folders/{second_id}/workspaces"
-        ) and response.status == 200
-    ):
-        page.evaluate("fid => { pageModules.contextMenus.showFolderWorkspaces(fid); }", second_id)
-
-    expected_path = db.folders.get(second_id)["path"]
-    expect(page.locator("#folderWorkspacesPath")).to_have_text(expected_path)
-
-    held_route["route"].fulfill(
-        status=200,
-        content_type="application/json",
-        body=(
-            '{"folder":{"id":%d,"name":"stale","path":"/stale/path"},'
-            '"workspaces":[{"id":999,"name":"Stale Workspace",'
-            '"is_active":false,"is_root":true}]}'
-        ) % first_id,
-    )
-    page.wait_for_timeout(100)
-
-    expect(page.locator("#folderWorkspacesPath")).to_have_text(expected_path)
-    expect(page.locator("#folderWorkspacesList")).not_to_contain_text(
-        "Stale Workspace"
-    )
-
-
 def test_folder_tree_right_click_does_not_trigger_filter(live_server, page):
     """Right-click must not fire the left-click onclick handler (filterByFolder).
 
@@ -1170,17 +1078,6 @@ def test_folder_tree_right_click_does_not_trigger_filter(live_server, page):
 
     # activeFolderId should not have been mutated by the right-click itself.
     assert page.evaluate("browseState.activeFolderId") in (None, 0)
-
-
-def test_workspace_move_explains_membership_before_confirmation(live_server, page):
-    page.goto(live_server["url"] + "/workspace")
-    page.locator(".folder-move-cb").first.check()
-    bar = page.locator("#moveFoldersBar")
-    expect(bar).to_contain_text("Files stay on disk in the same place")
-    expect(bar).to_contain_text("Other workspaces keep their access")
-    bar.get_by_role("button", name="Move to another workspace…").click()
-    expect(page.locator("#moveFoldersModal")).to_contain_text("Files stay in place")
-    page.locator("#moveFoldersCancelBtn").click()
 
 
 def test_remote_folder_reports_blocking_job(live_server, page):

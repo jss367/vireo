@@ -104,10 +104,7 @@ def test_duplicate_unknown_collection_returns_404(app_and_db):
         assert "error" in body
 
 
-def test_duplicate_collection_is_workspace_scoped(app_and_db):
-    """db.collections.duplicate is scoped to the active workspace: duplicating
-    a collection that belongs to a different workspace raises, and the new
-    collection lands in the active workspace."""
+def test_duplicate_collection_uses_catalog_key(app_and_db):
     app, db = app_and_db
     _clear_default_collections(db)
 
@@ -115,20 +112,6 @@ def test_duplicate_collection_is_workspace_scoped(app_and_db):
     cid = db.collections.add("Wsp", json.dumps([{"field": "all"}]))
     db.commit()
 
-    # Create a second workspace with no collections, and make it active.
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other_ws)
-
-    # Collection belongs to source_ws — not findable from other_ws.
-    import pytest
-
-    with pytest.raises(ValueError):
-        db.collections.duplicate(cid)
-        db.commit()
-
-    # Duplicating from the source workspace lands the copy there.
-    db.verify_catalog_key(source_ws)
     new_id = db.collections.duplicate(cid)
     db.commit()
 

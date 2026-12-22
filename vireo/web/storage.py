@@ -289,8 +289,6 @@ def create_storage_blueprint(
         """Build the shared mask-storage payload once per storage refresh."""
         import config as cfg
 
-        # This is a global view, so use the most permissive confidence floor
-        # across workspaces. The stale set must not change with active workspace.
         min_detector_conf = workspace_config.catalog_detector_confidence(
             db, cfg.load()
         )
@@ -523,12 +521,7 @@ def create_storage_blueprint(
         import config as cfg
 
         db = get_db()
-        # Mirror /api/storage/masks: the deletion set must be a function
-        # of the data, not of which workspace happens to be active.
-        # Using the cross-workspace minimum keeps the count and the
-        # delete in sync and prevents deleting masks that another
-        # workspace's lower detector_confidence would still consider
-        # fresh.
+        # Use the same catalog threshold as the stale count above.
         min_detector_conf = workspace_config.catalog_detector_confidence(
             db, cfg.load()
         )

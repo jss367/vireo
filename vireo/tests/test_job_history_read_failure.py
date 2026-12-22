@@ -251,8 +251,7 @@ def test_historical_detail_limits_lookup_to_visible_terminal_rows(app_and_db):
     client = app.test_client()
     _insert_terminal_row(db, job_id="other-workspace", tree_json="[]")
     _insert_terminal_row(db, job_id="unfinished", tree_json="[]")
-    other = db.create_workspace("Other workspace")
-    db.conn.execute("UPDATE job_history SET workspace_id=? WHERE id='other-workspace'", (other,))
+    db.conn.execute("UPDATE job_history SET workspace_id=? WHERE id='other-workspace'", (db.catalog_key + 1,))
     db.conn.execute("UPDATE job_history SET status='running' WHERE id='unfinished'")
     db.commit()
     for job_id in ("other-workspace", "unfinished", "unknown"):

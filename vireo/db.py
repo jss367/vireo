@@ -885,10 +885,10 @@ class Database:
         self._new_images_cache.invalidate_workspaces(self._db_path, workspace_ids)
 
     def _verify_photo_in_workspace(self, photo_id: int) -> None:
-        """Raise ValueError if the photo is not in the active workspace."""
+        """Raise ValueError for photos outside the library."""
         if not self.workspace_folders.photo_in_workspace(photo_id, self._ws_id()):
             raise ValueError(
-                f"Photo {photo_id} does not belong to the active workspace"
+                f"Photo {photo_id} does not belong to the library"
             )
 
     def _photo_syncable_in_workspace(self, photo_id: int) -> bool:
@@ -906,10 +906,10 @@ class Database:
         )
 
     def _verify_photo_syncable_in_workspace(self, photo_id: int) -> None:
-        """Raise ValueError if the workspace may not write this sidecar."""
+        """Raise ValueError if this catalog cannot write the sidecar."""
         if not self._photo_syncable_in_workspace(photo_id):
             raise ValueError(
-                f"Photo {photo_id} does not belong to the active workspace"
+                f"Photo {photo_id} does not belong to the library"
             )
 
     def get_effective_config(self, global_config: dict[str, Any]) -> dict[str, Any]:
@@ -950,14 +950,7 @@ class Database:
     _FILTER_SUBJECT_CHUNK = 800
 
     def _photo_visibility_repository(self) -> PhotoVisibilityRepository:
-        """Build the photo-visibility repository on this connection.
-
-        It receives ``self._ws_id`` uncalled: the grant and revoke writes take
-        their workspace id as an argument and never resolve it, while
-        ``visible_photo_ids``, ``affected_workspaces`` and
-        ``preserve_for_move`` resolve the active workspace (raising
-        ``RuntimeError`` when none is set) before running any SQL.
-        """
+        """Use the open catalog for visibility checks and photo grants."""
         from repositories.photo_visibility import PhotoVisibilityRepository
 
         return PhotoVisibilityRepository(

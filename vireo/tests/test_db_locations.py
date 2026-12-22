@@ -20,6 +20,7 @@ import textwrap
 
 import pytest
 from db import _SQLITE_PARAM_CHUNK_SIZE, KEYWORD_SOURCE_MANUAL, Database
+from library_setup import unlink_library_folders
 from services import gps_locations, keyword_tagging, photo_ingest, photo_locations, workspace_folders
 
 # -- helpers ------------------------------------------------------------------
@@ -174,21 +175,6 @@ def test_geolocated_photos_shape_fallback_and_order(db, fid):
     }
 
 
-def test_geolocated_photos_resolves_workspace_before_folder_subtree(
-    db, fid, monkeypatch,
-):
-    import repositories.locations as locations_module
-
-    calls = []
-    monkeypatch.setattr(
-        locations_module, "folder_subtree_ids", lambda _c, _ws, f: calls.append(f) or [f],
-    )
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        db.locations.get_geolocated_photos(folder_id=fid)
-    assert calls == []
-
-
 def test_geolocated_photos_route_folder_and_rules_through_facade(
     db, fid, monkeypatch,
 ):
@@ -237,19 +223,6 @@ def test_plottable_photo_ids_folder_subtree_and_keyword_coords(db, fid):
     assert db.locations.get_plottable_photo_ids(folder_id=child) == [exif]
 
 
-def test_plottable_photo_ids_resolves_workspace_before_subtree(db, fid, monkeypatch):
-    import repositories.locations as locations_module
-
-    calls = []
-    monkeypatch.setattr(
-        locations_module, "folder_subtree_ids", lambda _c, _ws, f: calls.append(f) or [f],
-    )
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        db.locations.get_plottable_photo_ids(folder_id=fid)
-    assert calls == []
-
-
 def test_count_photos_without_coordinates_skips_missing_folders(db, fid):
     gone = workspace_folders.add_folder(db, "/gone", name="gone")
     _photo(db, fid, "exif.jpg", 1.0, 2.0)
@@ -262,11 +235,11 @@ def test_count_photos_without_coordinates_skips_missing_folders(db, fid):
 
     assert db.locations.count_photos_without_coordinates() == 1
     assert db.locations.count_photos_without_coordinates() == 1
-    db.verify_catalog_key(db.create_workspace("Empty"))
+    unlink_library_folders(db)
     assert db.locations.count_photos_without_coordinates() == 0
 
 
-def test_count_photos_with_location_is_distinct_and_workspace_scoped(db, fid):
+def test_count_photos_with_location_is_distinct_and_library_scoped(db, fid):
     pid = _photo(db, fid, "a.jpg")
     _photo(db, fid, "b.jpg")
     root = _kw(db, "Kenya")
@@ -274,11 +247,8 @@ def test_count_photos_with_location_is_distinct_and_workspace_scoped(db, fid):
     _link(db, pid, _kw(db, "Mara", parent_id=root))
     _link(db, pid, _kw(db, "Bird", kw_type="general"))
     assert db.locations.count_photos_with_location() == 1
-    db.verify_catalog_key(db.create_workspace("Other"))
+    unlink_library_folders(db)
     assert db.locations.count_photos_with_location() == 0
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError):
-        db.locations.count_photos_with_location()
 
 
 # -- assigned / effective locations ---------------------------------------------
@@ -310,12 +280,10 @@ def test_assigned_photo_location_none_without_coords(db, fid):
     assert photo_locations.get_assigned_photo_location(db, 999_999, verify_workspace=False) is None
 
 
-def test_assigned_photo_location_workspace_guards(db, fid, monkeypatch):
+def test_assigned_photo_location_visibility_guards(db, fid, monkeypatch):
     pid = _photo(db, fid, "a.jpg")
     _link(db, pid, _kw(db, "Park", lat=1.0, lng=2.0, place_id="pl"))
-    other = db.create_workspace("Other")
-    db.commit()
-    db.verify_catalog_key(other)
+    unlink_library_folders(db)
     with pytest.raises(ValueError, match="does not belong to the library"):
         photo_locations.get_assigned_photo_location(db, pid)
     with pytest.raises(ValueError, match="does not belong to the library"):
@@ -324,20 +292,18 @@ def test_assigned_photo_location_workspace_guards(db, fid, monkeypatch):
     db.conn.execute(
         "INSERT INTO workspace_sync_only_photos (workspace_id, photo_id) "
         "VALUES (?, ?)",
-        (other, pid),
+        (db.catalog_key, pid),
     )
     db.conn.commit()
     with pytest.raises(ValueError):
         photo_locations.get_assigned_photo_location(db, pid)
     assert photo_locations.get_assigned_photo_location(db, pid, allow_sync_only=True)["place_id"] == "pl"
 
-    # verify_workspace=False never consults the active workspace.
-    db.verify_catalog_key(None)
+    # verify_workspace=False never consults the library.
     assert photo_locations.get_assigned_photo_location(db, pid, verify_workspace=False)["latitude"] == 1.0
 
 
-def test_effective_photo_locations_empty_input_needs_no_workspace(db):
-    db.verify_catalog_key(None)
+def test_effective_photo_locations_empty_input_skips_query(db):
     statements = _trace(db)
     assert db.locations.get_effective([]) == {}
     assert statements == []
@@ -376,7 +342,6 @@ def test_effective_photo_locations_reports_first_missing_photo(db, fid):
 
 def test_effective_photo_locations_unverified_skips_workspace(db, fid):
     pid = _photo(db, fid, "a.jpg", 1.0, 2.0)
-    db.verify_catalog_key(None)
     result = db.locations.get_effective([pid, 999], verify_workspace=False)
     assert list(result) == [pid]
 
@@ -474,10 +439,9 @@ def test_effective_coordinates_are_get_effectives_for_every_source(db, every_pos
     assert {row["source"] for row in effective.values()} == {"exif", "reviewed_gps", "keyword"}
 
 
-def test_effective_coordinates_take_two_statements_and_no_workspace(db, every_position_source):
+def test_effective_coordinates_take_two_statements(db, every_position_source):
     ids = list(every_position_source.values()) + list(range(50_000, 50_000 + 2 * _SQLITE_PARAM_CHUNK_SIZE))
     expected = db.locations.effective_coordinates(ids)
-    db.verify_catalog_key(None)
     statements = _trace(db)
     assert db.locations.effective_coordinates(iter(ids)) == expected
     assert len(statements) == 2
@@ -551,7 +515,7 @@ def test_photo_location_paths_walk_share_and_stop(db, fid):
     assert photo_locations.get_photo_location_paths(db, []) == {}
 
 
-def test_has_pending_location_change_reads_across_workspaces(db, fid):
+def test_has_pending_location_change_reads_catalog_queue(db, fid):
     pid = _photo(db, fid, "a.jpg")
     assert db.locations.has_pending_change(pid) is False
     db.pending_changes.queue(pid, "rating", "3")
@@ -559,9 +523,7 @@ def test_has_pending_location_change_reads_across_workspaces(db, fid):
     assert db.locations.has_pending_change(pid) is False
     db.pending_changes.queue(pid, "location", "effective")
     db.commit()
-    db.verify_catalog_key(db.create_workspace("Other"))
     assert db.locations.has_pending_change(pid) is True
-    db.verify_catalog_key(None)
     assert db.locations.has_pending_change(pid) is True
 
 
@@ -648,12 +610,6 @@ def test_queue_location_changes_failure_leaves_no_partial_batch(db, fid, monkeyp
     assert db.conn.execute(
         "SELECT COUNT(*) FROM pending_changes WHERE change_type = 'location'"
     ).fetchone()[0] == 0
-
-
-def test_queue_location_changes_requires_workspace(db):
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError):
-        photo_locations.queue_location_changes_for_tagged_photos(db)
 
 
 # -- set / clear photo location -----------------------------------------------------
@@ -892,9 +848,6 @@ def test_get_located_keywords_in_workspace_counts_visible_photos(db, fid):
     rows = db.locations.located_keywords_in_workspace()
     assert [tuple(r) for r in rows] == [(park, "Park", "pid-park", 1.0, 2.0, None, 2)]
     assert unused not in {r["id"] for r in rows}
-    db.verify_catalog_key(None)
-    with pytest.raises(RuntimeError, match="Catalog unavailable"):
-        db.locations.located_keywords_in_workspace()
 
 
 def test_location_gps_reviews_save_replace_and_delete_leave_commit_to_caller(db, fid):
@@ -1317,13 +1270,10 @@ def test_locations_has_no_other_forwarding_wrappers_on_database():
         assert not hasattr(Database, name), f"Database.{name} came back; call db.locations"
 
 
-def test_repository_builds_without_an_active_workspace(db):
-    db.verify_catalog_key(None)
+def test_repository_uses_database_connection_and_chunk_size(db):
     repo = db._location_repository()
     assert repo.conn is db.conn
     assert repo.chunk_size == _SQLITE_PARAM_CHUNK_SIZE
-    with pytest.raises(RuntimeError):
-        repo.workspace_id_fn()
 
 
 @pytest.mark.parametrize('operation', ['delete', 'merge'])

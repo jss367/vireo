@@ -209,12 +209,12 @@ def test_pipeline_folders_source_dims_collection(live_server, page):
 
 
 def test_pipeline_folder_selection_posts_folder_ids(live_server, page):
-    """Switching back from collection mode and checking a workspace folder
+    """Switching back from collection mode and checking a library folder
     must make Start POST `folder_ids` — not the previously selected
     collection scope."""
     url = live_server["url"]
     page.route(
-        re.compile(r"/api/workspaces/\d+/folders$"),
+        re.compile(r"/api/catalog/folders$"),
         lambda route: route.fulfill(
             status=200,
             content_type="application/json",
@@ -245,7 +245,7 @@ def test_pipeline_folder_selection_posts_folder_ids(live_server, page):
     page.click("[data-testid='source-collection']")
     assert page.evaluate("processState.sourceMode") == "collection"
 
-    # Return to folders scope, then check a workspace folder.
+    # Return to folders scope, then check a library folder.
     page.click("[data-testid='source-folders-option']")
     assert page.evaluate("processState.sourceMode") == "folders"
     folder_cb = page.locator("#folderScopeList input[type='checkbox']").first
@@ -1240,8 +1240,6 @@ def test_return_to_process_shows_launched_job_and_stage(live_server, page):
     url = live_server["url"]
     db = live_server["db"]
     workspace = db.catalog_key
-    other = db.create_workspace("Another Process workspace")
-    db.commit()
     job_id = "pipeline-test-return"
     page.route("**/api/jobs/pipeline", lambda route: route.fulfill(json={"job_id": job_id, "workspace_id": workspace}))
     page.route("**/api/pipeline/slots?job=*", lambda route: route.fulfill(json={
@@ -1259,13 +1257,6 @@ def test_return_to_process_shows_launched_job_and_stage(live_server, page):
     page.goto(f"{url}/pipeline")
     expect(link).to_have_text("View your last Process run · Extract features")
     expect(link).to_have_attribute("href", f"/jobs?job={job_id}")
-    assert page.request.post(f"{url}/api/workspaces/{other}/activate").ok
-    page.reload()
-    page.wait_for_function("!processState.pageInitPending")
-    expect(link).to_be_hidden()
-    assert page.request.post(f"{url}/api/workspaces/{workspace}/activate").ok
-    page.reload()
-    expect(link).to_have_text("View your last Process run · Extract features")
 
 
 def test_pipeline_controls_are_bound_without_inline_handlers(live_server, page):

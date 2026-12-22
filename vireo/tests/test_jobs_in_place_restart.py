@@ -43,7 +43,7 @@ def test_restart_in_place_api_uses_saved_settings(app_and_db, tmp_path):
     assert job["config"]["sources"] == [str(source)]
     assert job["config"]["recursive"] is False
     assert job["config"]["tags"] == ["Birding"]
-    assert not any(ws["name"] == "Unwanted" for ws in db.catalog_settings.list_all())
+    assert db.catalog_settings.get(db.catalog_key)["name"] == "Library"
     response = client.post("/api/jobs/import-in-place/old-job/restart", json={})
     assert response.status_code == 409
     assert response.get_json()["restart_job_id"] == job_id
