@@ -206,6 +206,22 @@ def _cut_off_by_frame(subject):
     )
 
 
+def subjects_in_view(row, subjects):
+    """Return visible regions and their main subject, or two Nones if uncertain.
+
+    Without a crop the primary region retains its rank even when it has
+    no prediction. A crop can put a different region first.
+    """
+    geometry = row.get("crop_geometry")
+    if not geometry:
+        return subjects, primary_subject(subjects)
+    if geometry.get("warped") or not all(_has_box(s) for s in subjects):
+        return None, None
+    size = _frame_size(row)
+    shown = [s for s in subjects if _center_in_crop(s, geometry, size)]
+    return shown, shown[0] if shown else None
+
+
 def species_presence(row, memberships, canonicalize_species=None):
     """``{species: Presence}`` for every bucket ``memberships`` puts the
     photo in.
@@ -231,15 +247,9 @@ def species_presence(row, memberships, canonicalize_species=None):
         and (subject_is_chosen(s) or not subject_is_background_like(s))
     ]
     geometry = row.get("crop_geometry")
-    if geometry:
-        if geometry.get("warped") or not all(_has_box(s) for s in subjects):
-            return presence
-        size = _frame_size(row)
-        in_view = [s for s in subjects if _center_in_crop(s, geometry, size)]
-        main = in_view[0] if in_view else None
-    else:
-        in_view = subjects
-        main = primary_subject(subjects)
+    in_view, main = subjects_in_view(row, subjects)
+    if in_view is None:
+        return presence
     main_key = key_of(main) if main is not None else None
     if main_key not in {species_match_key(n) for n in names}:
         return presence
