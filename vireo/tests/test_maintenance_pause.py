@@ -213,7 +213,7 @@ def test_lightroom_import_pauses_during_catalog_read(client_with_photo, monkeypa
         with sqlite3.connect(str(catalog_path), timeout=0.5) as writer:
             writer.execute("UPDATE AgLibraryKeyword SET name=name")
         assert client.post(f"/api/jobs/{job_id}/{action}").status_code == 200
-        job = wait_for_job_via_client(client, job_id)
+        job = wait_for_job_via_client(client, job_id, wait_for_history=True)
         assert job["status"] == ("completed" if action == "resume" else "cancelled")
         history = client.get("/api/jobs/history").get_json()
         assert next(row for row in history if row["id"] == job_id)["config"]["launch_id"] == "original-import"
