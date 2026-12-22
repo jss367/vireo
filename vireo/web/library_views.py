@@ -6,15 +6,18 @@ from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
 from library_view import LibraryView, positive
+from preview_cache import lightbox_fit_preview_sizes
 from services import library_actions
 from services.library_views import ResolvedView, edit_saved
 from services.navigation import read_navigation
 from web.media_originals import OriginalRoutes
+from web.media_previews import _PreviewServer
 from web.media_thumbnails import _serve_photo_thumbnail
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
     from repositories.catalog_read_cache import CatalogReadCache
+    from services.render_cache import RenderCache
     from services.service_types import JsonDict
     from services.visual_scope import VisualScope
     from web.web_types import AppConfig, GetDb
@@ -28,10 +31,14 @@ def _body() -> JsonDict:
 
 
 def create_library_blueprint(
-    get_db: GetDb, config: AppConfig, visual: VisualScope, cache: CatalogReadCache,
+    get_db: GetDb, config: AppConfig, visual: VisualScope, cache: CatalogReadCache, render_cache: RenderCache,
 ) -> Blueprint:
     bp = Blueprint("library", __name__)
     originals = OriginalRoutes(get_db, config, library=True)
+    previews = _PreviewServer(
+        get_db, config, library=True, invalid_preview_cache_paths=render_cache.invalid_preview_cache_paths,
+        clear_preview_cache_invalid=render_cache.clear_preview_cache_invalid,
+    )
 
     @bp.errorhandler(ValueError)
     def invalid(exc: ValueError) -> ResponseReturnValue:
@@ -70,6 +77,11 @@ def create_library_blueprint(
             if "photo_id" in body:
                 pid = positive(body["photo_id"])
                 detail = db.library.details(resolved.rel, pid)
+                if detail["status"] == "missing":
+                    cached = {row["size"] for row in db.caches.preview_sizes(pid)}
+                    detail["preview_sizes"] = sorted(cached & previews.allowed_preview_sizes())
+                else:
+                    detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
                 detail["versions"] = [{"id": v["id"], "name": v.get("name")} for v in db.photo_versions.list(pid)]
                 return jsonify(detail)
             result = resolved.summary()
@@ -107,6 +119,8 @@ def create_library_blueprint(
             return "", 404
         if kind == "original":
             return originals.serve_original_photo(photo_id)
+        if kind == "preview":
+            return previews.serve_photo_preview(photo_id)
         if kind == "thumbnail":
             photo = db.photos.get(photo_id)
             if photo:
