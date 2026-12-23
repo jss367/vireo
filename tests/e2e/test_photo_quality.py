@@ -78,11 +78,10 @@ def test_mixed_browse_grid(live_server, page, tmp_path):
     photos = tmp_path / "photos"
     photos.mkdir()
     folder = workspace_folders.add_folder(db, str(photos))
-    birds = REFERENCES.parents[2] / "website/public/images/field"
     samples = {
         "shadow": Image.open(REFERENCES / "z9-he.jpg").crop((900, 200, 1200, 400)),
-        "eagle": Image.open(birds / "eagle.webp"),
-        "robin": Image.open(birds / "robin.webp"),
+        "eagle": Image.open(REFERENCES / "eagle.webp"),
+        "robin": Image.open(REFERENCES / "robin.webp"),
     }
     for day, (name, image) in enumerate(samples.items(), 1):
         source = photos / f"{name}.jpg"

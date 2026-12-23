@@ -1,10 +1,10 @@
 ---
-// Scores and suggestions from the demo catalog. Guides are percentages of each original.
+// Capture data from the camera. Guides and eyes are percentages of the displayed crops.
 const photos = [
-  { file: 'robin', species: 'American Robin', alt: 'Robin catching a berry', score: '0.94', suggestion: 'Keep', box: [21, 29, 33, 32], eye: [47, 34] },
-  { file: 'perched', species: 'American Robin', alt: 'Robin perched above red berries', score: '0.61', suggestion: 'Reject', box: [11, 21, 73, 55], eye: [71, 26] },
-  { file: 'eagle', species: 'Bald Eagle', alt: 'Adult bald eagle on a bare branch', score: '0.96', suggestion: 'Keep', box: [45, 8, 33, 87], eye: [60, 14] },
-  { file: 'juvenile', species: 'Bald Eagle', alt: 'Young bald eagle in a snowy tree', score: '0.78', suggestion: 'Review', box: [16, 12, 29, 84], eye: [39, 18] },
+  { file: 'guira-wings', alt: 'Guira Cuckoo spreading its wings on a wall', time: '12:19:38.54', shutter: '1/400', iso: 180, box: [22, 18, 61, 64], eye: [33, 37] },
+  { file: 'guira-feeding', alt: 'Guira Cuckoo tossing food into its open bill', time: '12:20:31.31', shutter: '1/2000', iso: 560, box: [6, 34, 74, 36], eye: [72, 49] },
+  { file: 'guira-profile', alt: 'Guira Cuckoo turning to the left with its crest raised', time: '12:20:38.32', shutter: '1/400', iso: 200, box: [34, 18, 46, 70], eye: [46, 36] },
+  { file: 'guira-front', alt: 'Guira Cuckoo looking straight at the camera', time: '12:20:39.02', shutter: '1/400', iso: 160, box: [30, 11, 40, 78], eye: [47, 32] },
 ];
 const images = `${import.meta.env.BASE_URL}images/`;
 
@@ -17,9 +17,9 @@ const centerEye = (position: number) => Math.max(-33, Math.min(33, 50 - position
     <div>
       <p class="eyebrow">Interactive demo</p>
       <h2 class="display">Which frame would you keep?</h2>
-      <p class="intro">The branch is in focus, but is the bird? Pick a photo and turn on <strong>Zoom to eye</strong> to check.</p>
-      <p class="intro">Vireo scores sharpness on the subject, along with exposure and composition. You might still prefer a softer shot because of the pose.</p>
-      <p class="note">The scores and suggestions come from <a href={`${images}vireo-cull.png`}>Vireo’s demo catalog</a>. The boxes were drawn for this demo.</p>
+      <p class="intro">These four frames show a Guira Cuckoo in Brazil. In the second frame, look for a morsel of food between the tips of its bill.</p>
+      <p class="intro">Pick a frame and turn on <strong>Zoom to eye</strong>. Switch between the last two shots. The bird turned to face the camera in less than a second.</p>
+      <p class="note">The yellow boxes illustrate the subject area. <a href={`${images}vireo-compare.png`}>See the two portraits side by side in Vireo →</a></p>
     </div>
     <div class="viewer">
       <label class="zoom">
@@ -31,7 +31,7 @@ const centerEye = (position: number) => Math.max(-33, Math.min(33, 50 - position
       </label>
       <fieldset>
         <legend>Sample photos</legend>
-        {photos.map(({ file, species, alt, score, suggestion, box, eye }, i) => (
+        {photos.map(({ file, alt, time, shutter, iso, box, eye }, i) => (
           <div class="choice">
             <label>
               <input type="radio" name="sample" checked={i === 0} aria-label={alt} aria-describedby={`result-${file}`} />
@@ -45,9 +45,10 @@ const centerEye = (position: number) => Math.max(-33, Math.min(33, 50 - position
                 </div>
               </div>
               <figcaption id={`result-${file}`}>
-                <strong>{species}</strong>
-                <span>Quality <b>{score}</b></span>
-                <span>Suggestion <b>{suggestion}</b></span>
+                <strong>Guira Cuckoo</strong>
+                <time>{time}</time>
+                <span>{shutter} s</span>
+                <span>ISO {iso}</span>
               </figcaption>
             </figure>
           </div>
@@ -132,7 +133,7 @@ const centerEye = (position: number) => Math.max(-33, Math.min(33, 50 - position
     font-size: .88rem;
   }
   strong { margin-right: auto; font-size: 1.05rem; }
-  b { color: var(--color-accent); margin-left: .25rem; }
+  time { color: var(--color-accent); font-weight: 700; }
   @media (max-width: 900px) {
     .review { grid-template-columns: 1fr; max-width: 775px; }
     .note { margin-top: 1rem; }

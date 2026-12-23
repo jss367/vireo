@@ -4,8 +4,8 @@ const base = import.meta.env.BASE_URL;
 
 <section class="hero section--dark">
   <picture>
-    <source media="(max-width: 700px)" srcset={`${base}images/field/robin-small.webp`} />
-    <img src={`${base}images/field/robin.webp`} alt="An American robin catching a red berry in its beak" width="2560" height="1440" fetchpriority="high" />
+    <source media="(max-width: 700px)" srcset={`${base}images/field/guira-cuckoo-small.webp`} />
+    <img src={`${base}images/field/guira-cuckoo.webp`} alt="A Guira Cuckoo with a raised crest and open bill on a stone wall" width="2560" height="1440" fetchpriority="high" />
   </picture>
   <div class="container">
     <div class="eyebrow">Wildlife photography software</div>
@@ -25,7 +25,7 @@ const base = import.meta.env.BASE_URL;
       <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
         <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="3"/>
       </svg>
-      American Robin <i>Turdus migratorius</i>
+      Guira Cuckoo <i>Guira guira</i>
     </div>
   </div>
 </section>
@@ -43,18 +43,15 @@ const base = import.meta.env.BASE_URL;
   }
   picture img {
     position: absolute;
-    width: 132%;
-    max-width: none;
-    right: -30%;
+    width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: 50% 45%;
-    transform: scaleX(-1);
+    object-position: 68% 38%;
   }
   picture::after {
     content: "";
     z-index: 0;
-    background: linear-gradient(90deg, rgba(18,15,9,.96), rgba(24,18,10,.81) 32%, rgba(23,17,10,.57) 51%, transparent 68%),
+    background: linear-gradient(90deg, rgba(18,15,9,.96), rgba(24,18,10,.81) 32%, rgba(23,17,10,.5) 48%, transparent 64%),
                 linear-gradient(0deg, rgba(15,11,6,.68), transparent 26%);
   }
   .container {
@@ -104,7 +101,7 @@ const base = import.meta.env.BASE_URL;
   }
   @media (max-width: 700px) {
     picture { height: clamp(240px, 73vw, 390px); }
-    picture img { width: 126%; right: -5%; object-position: 55% 40%; }
+    picture img { object-position: 50% 34%; }
     picture::after {
       background: linear-gradient(0deg, var(--color-bg-dark), transparent 43%);
     }

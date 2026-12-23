@@ -55,7 +55,7 @@ def test_sidebar_metadata_keyword_and_eye_follow_the_frame(live_server, page):
                latitude=0.0,longitude=-120.5 WHERE id=?""",
             (json.dumps({"EXIF": {"ISO": 400, "FNumber": 5.6}}), first),
         )
-    image = Path(__file__).parents[2] / "website/public/images/field/robin.webp"
+    image = Path(__file__).with_name("photo_references") / "robin.webp"
     page.route("**/photos/*/full*", lambda r: r.fulfill(path=image))
     page.route("**/photos/*/original*", lambda r: r.fulfill(path=image))
     _open(page, live_server, [first, second])
