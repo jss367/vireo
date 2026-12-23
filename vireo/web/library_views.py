@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
 from library_view import LibraryView, positive
+from photo_payload import render_key_for_recipe
 from preview_cache import lightbox_fit_preview_sizes
-from services import library_actions
+from services import library_actions, library_highlights
 from services.library_views import ResolvedView, edit_saved
 from services.navigation import read_navigation
 from web.media_originals import OriginalRoutes
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from services.render_cache import RenderCache
     from services.service_types import JsonDict
     from services.visual_scope import VisualScope
-    from web.web_types import AppConfig, GetDb
+    from web.web_types import AppConfig, GetDb, SuggestEdits
 
 
 def _body() -> JsonDict:
@@ -32,6 +33,7 @@ def _body() -> JsonDict:
 
 def create_library_blueprint(
     get_db: GetDb, config: AppConfig, visual: VisualScope, cache: CatalogReadCache, render_cache: RenderCache,
+    *, suggest_edits: SuggestEdits,
 ) -> Blueprint:
     bp = Blueprint("library", __name__)
     originals = OriginalRoutes(get_db, config, library=True)
@@ -82,12 +84,32 @@ def create_library_blueprint(
                     detail["preview_sizes"] = sorted(cached & previews.allowed_preview_sizes())
                 else:
                     detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
-                detail["versions"] = [{"id": v["id"], "name": v.get("name")} for v in db.photo_versions.list(pid)]
+                detail["versions"] = [
+                    {"id": v["id"], "name": v.get("name"), "kind": v["kind"]} for v in db.photo_versions.list(pid)
+                ]
+                detail["render_key"] = render_key_for_recipe(db.get_photo_edit_recipe(pid))
+                detail["highlights"] = library_highlights.viewer_choices(db, resolved.rel, pid)
                 return jsonify(detail)
             result = resolved.summary()
             if not body.get("preview"):
                 result.update(resolved.page(body))
+                cards = result.get("photos") or result.get("groups") or []
+                if cards:
+                    recipes = db.edits.get_photo_recipes([card["id"] for card in cards])
+                    for card in cards:
+                        card["render_key"] = render_key_for_recipe(recipes.get(card["id"]))
             return jsonify(result)
+
+    @bp.post("/api/library/species-highlights")
+    def change_highlights() -> ResponseReturnValue:
+        db = get_db()
+        body = _body()
+        with db.transaction(immediate=True):
+            resolved = ResolvedView(db, body, visual)
+            choice = library_highlights.change(db, resolved.rel, body)
+        if body["action"] in ("add", "best"):
+            suggest_edits(db, [body["photo_id"]], "Suggested edits for new highlights")
+        return jsonify(choice)
 
     @bp.post("/api/library/navigation")
     def navigate() -> ResponseReturnValue:

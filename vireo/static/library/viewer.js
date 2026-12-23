@@ -17,8 +17,9 @@ function displayPixels(image) {
  * @param {string} base
  * @param {number[]} sizes Ordered Classic Browse preview sizes, or just the cached sizes offline.
  * @param {boolean} offline
+ * @param {string} renderKey
  */
-export function showPhoto(image, buttons, base, sizes, offline) {
+export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
   const signal = panelSignal();
   const status = node('small');
   status.setAttribute('role', 'status');
@@ -79,5 +80,5 @@ export function showPhoto(image, buttons, base, sizes, offline) {
   }, {once:true});
   image.addEventListener('load', fit, {once:true, signal});
   image.addEventListener('error', fit, {once:true, signal});
-  image.src = base + 'thumbnail';
+  image.src = base + 'thumbnail?v=' + encodeURIComponent(renderKey);
 }

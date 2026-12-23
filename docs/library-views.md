@@ -6,6 +6,20 @@ Vireo opens in **All photos** after setup. Use **Browse by** to explore Dates, P
 
 Click a thumbnail to open the photo. Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. Choose **Full resolution** to request the full-size image immediately. If the drive is offline, Vireo uses a cached preview when available.
 
+## Edit and choose a species photo
+
+Choose **Edit photo** beside the filename. Make your crop or adjustments, choose **Save Changes**, then **Back**. The Library reopens the same frame with your filters and selection. If another folder has a file with the same name, Vireo keeps the two photos separate.
+
+To try another look, choose an existing virtual copy under **Version** and select **Edit copy**. Snapshots are read-only. Highlights and website publishing use the photo’s **Current edit**.
+
+Below the photo, choose a confirmed species if more than one is tagged. Rejected and offline photos do not offer these choices.
+
+- **Make best** puts this photo first. In a filtered or saved view, check the comparison menu first. **This view** compares against highlights in the current selection. Choose **All photos** to replace the best photo across the library.
+- **Add to Highlights** puts the photo after the current highlights. Expand **View highlights** to see them in order and click a thumbnail to open it. Use **Move up** or **Move down** to reorder them. A tie means several photos could lead. **Make best** settles it.
+- Highlight membership is shared across views. Removing a highlight affects that species everywhere. Use **Undo** to reverse a choice.
+
+Saving a new crop keeps an existing choice in place. Publish the website again to show the change there.
+
 ## Add a photography folder
 
 Choose **Library folders → Add folder** in Browse or follow the **Library folders** link in Import. Choose the folder containing your originals. Leave **Include subfolders** checked to pick up new shoots. Add exclusions as relative paths, one per line. Choose **Review folder** to see the number of existing photos, new files and skipped folders before saving.
@@ -74,7 +88,7 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 ## Tool limits and edits
 
-Highlights in All photos groups confirmed tags and picks by rating, then quality. Open Classic Highlights to compare candidates and change rankings. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
+Highlights and Life List show your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
 
 Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count. Ratings and flags change shared photo metadata. The original settings context still holds undo history. For **By species** or **Identify**, choose **Prepare collection** to open a fixed selection in the full tool. The separate **Review** tab opens encounter review with its own history.
 

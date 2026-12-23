@@ -1104,6 +1104,7 @@ def _register_core_blueprints(app, w):
     app.register_blueprint(create_pages_blueprint(_get_db))
     app.register_blueprint(create_library_blueprint(
         _get_db, app.config, w.visual_scope, app._browse_summary_cache, w.render_cache,
+        suggest_edits=w.suggestion_jobs.start_for_new_choice,
     ))
     app.register_blueprint(create_highlights_blueprint(
         _get_db, json_error, w.visual_scope, app._highlight_rankings,

@@ -28,6 +28,7 @@
       "POST /api/highlights/relabel",
       "POST /api/identity-alternatives",
       "POST /api/identity-alternatives/resolve",
+      "POST /api/library/species-highlights",
       "POST /api/misses/<int:photo_id>/unflag",
       "POST /api/misses/reject",
       "POST /api/photo-preferences",

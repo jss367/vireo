@@ -2,9 +2,10 @@ import {libraryFolders,openFolderDraft} from './sources.js';
 import {bindPicker,populatePicker,showView} from './view-picker.js';
 import {mapView} from './map.js';
 import {drawRows,moveFocus,folders} from './tree.js';
-import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,dialogGeneration} from './controls.js';
+import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {createDateOrder,request} from './shared.js';
+import {highlightControls,photoHeading} from './photo-actions.js';
 import {initFilters,describe} from './filters.js';
 import {showPhoto} from './viewer.js';
 /** @typedef {Record<string, any>} Data */
@@ -489,8 +490,8 @@ el('saveView').addEventListener('click', saveView);
 function media(id, kind='thumbnail') {
   return '/api/library/media/' + catalog.catalog + '/' + id + '/' + kind;
 }
-/** @param {number} id */
-async function detail(id) {
+/** @param {number} id @param {Data} [focus] */
+async function detail(id, focus={}) {
   const seq = panel('Loading photo…');
   const data = await request('library/resolve', {...scope, photo_id:id});
   if (seq !== dialogGeneration) return;
@@ -498,13 +499,22 @@ async function detail(id) {
   image.alt = data.filename;
   const buttons = node('div','','lv-tools');
   const photos = result.photos || result.groups || [];
-  const index = photos.findIndex(/** @param {Data} p */ p => p.id === id);
-  if (index > 0) buttons.append(button('Previous', () => detail(photos[index-1].id)));
-  if (index >= 0 && photos[index+1]) buttons.append(button('Next', () => detail(photos[index+1].id)));
-  showPhoto(image, buttons, media(id, ''), data.preview_sizes, data.status === 'missing');
+  const index = photos.findIndex(/** @param {Data} p */ p =>
+    p.id === id && (!focus.identity || p.identity === focus.identity));
+  if (index > 0) buttons.append(button('Previous', () => detail(photos[index-1].id, photos[index-1])));
+  if (index >= 0 && photos[index+1]) buttons.append(button('Next', () => detail(photos[index+1].id, photos[index+1])));
+  showPhoto(image, buttons, media(id, ''), data.preview_sizes, data.status === 'missing', data.render_key);
   const current = photos[index];
   for (const member of current?.members || []) buttons.append(button('#' + member, () => detail(member)));
-  modal.replaceChildren(node('h2',data.filename), image, buttons,
+  const highlights = highlightControls(data, scope, highlightsChanged, media, detail, focus);
+  const heading = photoHeading(data, photos.map(/** @param {Data} row */ row => row.id), selected,
+    highlights.comparison, version => previewAction('export', [id], version));
+  document.addEventListener('vireo:edit-history-changed', () => {
+    if (!dialog.open) return;
+    highlightsChanged();
+    detail(id, highlights.comparison()).catch(failure);
+  }, {signal:panelSignal()});
+  modal.replaceChildren(heading, image, buttons, highlights.panel,
     node('p',[data.status === 'missing' ? 'Offline' : '', data.timestamp,data.camera_model,data.lens].filter(Boolean).join(' · ')),
     node('p','Folder · ' + data.path), node('p','Tags · ' + (data.tags.map(/** @param {Data} t */ t=>t.name).join(', ') || 'None')));
   const narrow = node('div','','lv-tools');
@@ -529,22 +539,32 @@ async function detail(id) {
     tool = 'browse'; change();
   }));
   modal.append(narrow);
-  if (data.status !== 'missing') {
-    const versions = select('Version', [['','Current edit'], ...data.versions.map(/** @param {Data} v */ v=>[v.id,v.name])]);
-    modal.append(versions, button('Export this photo…', () => previewAction('export',[id],versions.value)));
-  }
 }
+
+// Defer the grid reload while the user compares photos in the viewer.
+// A write can also finish after the dialog was closed.
+let refreshCovers = false;
+function highlightsChanged() {
+  if (tool !== 'highlights' && tool !== 'life-list') return;
+  refreshCovers = true;
+  if (!dialog.open && ready) void load();
+}
+dialog.addEventListener('close', () => {
+  if (refreshCovers && !dialog.open && ready) void load();
+});
+
 /** @param {Data} row */
 function card(row) {
   const div = node('article','','lv-card');
   div.dataset.photo = String(row.id);
-  const open = button('', () => detail(row.id));
+  const open = button('', () => detail(row.id, row));
   const img = node('img');
   img.loading = 'lazy';
   img.alt = row.filename || row.label;
-  img.src = media(row.id);
+  img.src = media(row.id) + '?v=' + encodeURIComponent(row.render_key);
   img.addEventListener('error', () => { img.alt = 'No cached preview'; }, {once:true});
-  const info = [row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
+  const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
+  const info = [choice, row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
     row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), row.rating ? '★ ' + row.rating : '',
     row.members?.length > 1 ? row.members.length + ' in stack' : ''].filter(Boolean);
   open.append(img,node('strong',row.filename || row.label),node('small',info.join(' · ')));
@@ -621,9 +641,8 @@ function render() {
     return;
   }
   if (tool === 'map') return mapView(result,detail,cancel.signal);
-  if (tool === 'highlights') status.textContent = result.eligible == null ?
-    total + (total === 1 ? ' confirmed tag group' : ' confirmed tag groups') + ' · highest rating, then quality within this view' :
-    total + ' groups · ' + result.eligible + ' eligible photos · ranked using library preferences';
+  if (tool === 'highlights') status.textContent = total + (total === 1 ? ' confirmed tag group' : ' confirmed tag groups') +
+    ' · Chosen highlights first, then rating and quality in this view';
   if (tool === 'keywords') status.textContent = total + ' tags used in this view';
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
   if (tool === 'cull' || tool === 'review') {
@@ -668,6 +687,7 @@ function readPage(target, index, anchor=0) {
 /** @param {number} [anchor] @param {Data|null} [initial] */
 async function load(anchor=0, initial=null) {
   const gen = ++generation;
+  refreshCovers = false;
   opening = 0;
   cancel.abort();
   cancel = new AbortController();
@@ -846,6 +866,27 @@ el('actionMenu').addEventListener('click', () => {
   modal.append(box);
 });
 
+async function loadFromHistory() {
+  const back = history.state?.editorReturn;
+  remember();
+  selected.clear();
+  if (back) {
+    // Native form restoration can use the wrong select when the sidebar
+    // is still being rebuilt. Use the ordering of the grid we left.
+    input('viewSort').value = back.sort;
+    input('viewGroup').value = back.group;
+    input('viewStacks').checked = back.stacks;
+    for (const id of back.selected) selected.add(id);
+  }
+  const loading = load(back?.id || 0);
+  const gen = generation;
+  await loading;
+  if (!back || gen !== generation || !ready || dialog.open) return;
+  const main = el('library').querySelector('main');
+  if (main) main.scrollTop = back.top;
+  await detail(back.id, back.comparison).catch(failure);
+}
+
 async function start() {
   bindPicker(chooseView);
   await catalogInfo();
@@ -868,8 +909,7 @@ async function start() {
     tool = destination;
     page = 1;
   } else scope = {view:fresh()};
-  remember();
-  await load();
+  await loadFromHistory();
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();
 }
@@ -889,13 +929,14 @@ window.addEventListener('popstate',event=>{
   if (!event.state?.scope) return location.reload();
   try {
     restore(event.state);
-    selected.clear();
-    remember();
-    load();
+    loadFromHistory().catch(failure);
   } catch (error) { failure(error); }
 });
 window.addEventListener('pageshow',event=>{
-  if (event.persisted && scope) { remember(); selected.clear(); load(); }
+  if (event.persisted && scope) loadFromHistory().catch(failure);
+});
+document.addEventListener('vireo:edit-history-changed', () => {
+  if (ready && !dialog.open) void load();
 });
 window.Vireo.registerPageHooks({
   openExportModal: openLibraryExport,
