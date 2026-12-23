@@ -157,7 +157,7 @@ def _resolve_entry(
 def _catalog_candidates(
     db: Database, filename: str, size: int, staging_root: str,
 ) -> list[dict[str, Any]]:
-    ws_id = db.require_workspace_id()
+    ws_id = db.catalog_key
     rows = db.photo_visibility.name_size_matches(ws_id, filename, size)
     out = []
     for row in rows:

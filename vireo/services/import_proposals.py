@@ -116,7 +116,7 @@ def find(db: Database, run: Row, token: str) -> JsonDict:
             ids = item["payload"]["photo_ids"]
             if db.import_reviews.visible(run["id"], ids) == set(ids):
                 return item
-    raise Conflict("Refresh the proposal in the active workspace")
+    raise Conflict("Refresh the proposal in the library")
 
 
 def _ready(plan: JsonDict, state: import_reviews.TaskState) -> bool:

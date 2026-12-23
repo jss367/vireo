@@ -26,7 +26,7 @@ class Journal:
         row = self.conn.execute(
             "SELECT * FROM archive_plans WHERE workspace=? AND id=?", (self.workspace, pid)).fetchone()
         if row is None:
-            raise ValueError("This plan is unavailable in this workspace.")
+            raise ValueError("This plan is unavailable in this library.")
         return self.describe(row)
 
     def describe(self, row):

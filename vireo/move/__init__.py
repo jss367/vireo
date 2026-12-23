@@ -34,7 +34,6 @@ example ``move.folder_transfer._run_rsync_streamed``), not this package.
 
 from .dates import (
     _folder_subtree_photos,
-    folder_date_move_photo_ids,
     move_folder_by_date,
     plan_folder_date_moves,
     plan_folder_date_moves_with_capture_dates,
@@ -113,7 +112,6 @@ __all__ = [
     "_tracked_destination_ancestor",
     "_tracked_destination_overlap",
     "build_remote_move_spec",
-    "folder_date_move_photo_ids",
     "is_gnu_rsync",
     "move_folder",
     "move_folder_by_date",

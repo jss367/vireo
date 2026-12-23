@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from app import create_app
 from db import Database
+from library_setup import unlink_library_folders
 from services import photo_ingest, workspace_folders
 
 
@@ -45,7 +46,7 @@ def scoped_app(tmp_path):
     app = create_app(db_path, thumb_dir)
     app.config["TESTING"] = True
     return app, {
-        "root_id": root_id, "child_id": child_id,
+        "db_path": db_path, "root_id": root_id, "child_id": child_id,
         "p_root": p_root, "p_child": p_child,
         "coll_id": coll_id, "visual_id": visual_id,
     }
@@ -138,11 +139,11 @@ def test_scope_photos_rejects_bad_requests(scoped_app, query, status):
         assert resp.status_code == status
 
 
-def test_folder_outside_active_workspace_is_not_found(scoped_app):
+def test_folder_outside_library_is_not_found(scoped_app):
     app, ids = scoped_app
     with app.test_client() as c:
-        ws = c.post("/api/workspaces", json={"name": "Other"}).get_json()
-        c.post(f"/api/workspaces/{ws['id']}/activate")
+        with Database(ids["db_path"]) as db:
+            unlink_library_folders(db)
         resp = c.get(f"/api/pipeline/scope-photos?folder_id={ids['root_id']}")
         assert resp.status_code == 404
 

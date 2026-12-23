@@ -32,14 +32,13 @@ def test_transfer_summary_counts_the_staging_tree_and_retains_rejected_photos(ap
     assert item["cataloged_bytes"] == 4 * 2**30
 
 
-def test_transfer_estimates_are_scoped_to_the_active_workspaces_records(app_and_db, tmp_path):
+def test_transfer_estimates_use_records_for_the_catalog_key(app_and_db, tmp_path):
     app, db = app_and_db
-    active = db.require_workspace_id()
+    active = db.catalog_key
     db.pending_archives.register("mine", "/nas/mine", str(tmp_path / "mine"), {})
-    db.set_active_workspace(db.create_workspace("Other"))
     db.commit()
     db.pending_archives.register("theirs", "/nas/theirs", str(tmp_path / "theirs"), {})
-    db.set_active_workspace(active)
+    db.verify_catalog_key(active)
     items = app.test_client().get("/api/import/pending-archives").get_json()["items"]
     assert [item["id"] for item in items] == ["mine"]
     assert items[0]["photo_count"] == items[0]["cataloged_bytes"] == 0
@@ -78,7 +77,7 @@ def test_browse_observes_auto_move_without_pending_archive(app_and_db, tmp_path)
     assert not result["errors"]
     assert "merge" not in result
     poll = client.get("/api/import/pending-archives").get_json()
-    assert poll == {"workspace_id": db.require_workspace_id(), "items": [], "archive_version": 1}
+    assert poll == {"workspace_id": db.catalog_key, "items": [], "archive_version": 1}
 
     def snapshot(since):
         return client.get(f"/api/folders?with_workspace=1&archive_since={since}").get_json()
@@ -91,14 +90,6 @@ def test_browse_observes_auto_move_without_pending_archive(app_and_db, tmp_path)
     assert row["archived_from"] == [str(stage)]
     assert all("archived_from" not in row for row in snapshot(1)["folders"])
     assert client.get("/api/browse/init").get_json()["archive_version"] == 1
-
-    other = db.create_workspace("Unrelated")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, other, folder)
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
-    assert client.get("/api/import/pending-archives").get_json()["archive_version"] == 0
-    assert all("archived_from" not in row for row in snapshot(0)["folders"])
-
 
 def test_archive_signal_rolls_back_and_catches_up_multiple_moves(db, tmp_path):
     import pytest

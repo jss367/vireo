@@ -63,7 +63,7 @@ def _open_db(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    return db_path, db, db._active_workspace_id
+    return db_path, db, db.catalog_key
 
 
 def _drop_jpeg(folder_path, filename):
@@ -170,7 +170,7 @@ def test_process_keeps_the_classifiers_runner_up_guesses(tmp_path, monkeypatch, 
         detector_model="MegaDetector",
     )[0]
     if top_k is not None:
-        db.workspaces.update(ws_id, config_overrides={"top_k_predictions": top_k})
+        db.catalog_settings.update(ws_id, config_overrides={"top_k_predictions": top_k})
     col_id = db.collections.add("Test", json.dumps([{"field": "photo_ids", "value": [photo_id]}]))
     db.commit()
     model_id = _setup_fake_downloaded_model(tmp_path, monkeypatch)
@@ -841,7 +841,7 @@ def test_pipeline_scan_thumbnail_collection_stages(tmp_path):
 
     # Verify collection exists in DB
     db2 = Database(db_path)
-    db2.set_active_workspace(ws_id)
+    db2.verify_catalog_key(ws_id)
     photos = db2.collections.get_photos(result["collection_id"], per_page=999999)
     assert len(photos) == 3
 
@@ -1225,7 +1225,7 @@ def test_pipeline_collection_created_after_scan(tmp_path):
 
     # Verify the collection exists in the DB and has the right photos
     db2 = Database(db_path)
-    db2.set_active_workspace(ws_id)
+    db2.verify_catalog_key(ws_id)
     photos = db2.collections.get_photos(result["collection_id"], per_page=999999)
     assert len(photos) == 3
 
@@ -1304,7 +1304,7 @@ def test_pipeline_previews_stage_writes_atomically(tmp_path, monkeypatch):
 
     preview_dir = os.path.join(os.path.dirname(db_path), "previews")
     db2 = Database(db_path)
-    db2.set_active_workspace(ws_id)
+    db2.verify_catalog_key(ws_id)
     photo_id = db2.photos.list_page(per_page=1)[0]["id"]
     final_path = os.path.join(preview_dir, f"{photo_id}_1920.jpg")
 
@@ -1463,7 +1463,7 @@ def test_pipeline_passes_vireo_dir_to_scan(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "vireo.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     src = tmp_path / "photos"
     src.mkdir()
@@ -1509,7 +1509,7 @@ def test_pipeline_forwards_thumb_cache_dir_to_scan(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "vireo.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     src = tmp_path / "photos"
     src.mkdir()
@@ -1562,7 +1562,7 @@ def test_pipeline_vireo_dir_aligns_with_thumb_cache_dir_parent(tmp_path, monkeyp
     db_dir.mkdir()
     db_path = str(db_dir / "vireo.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     custom_thumb_dir = tmp_path / "cache" / "thumbs"
     custom_thumb_dir.mkdir(parents=True)
@@ -2204,67 +2204,6 @@ def test_pipeline_all_duplicates_restricts_scan_to_existing_folders(tmp_path):
     assert str(unrelated) not in restrict_set, (
         f"Unrelated folder {unrelated!r} must not be in restrict_dirs; "
         f"got {restrict_set!r}"
-    )
-
-
-@pytest.mark.skip(reason="retired pipeline import/archive destination path")
-def test_pipeline_all_duplicates_links_existing_folders_to_workspace(tmp_path):
-    """When every source file is a duplicate, the folders holding those
-    existing duplicates should end up linked to the active workspace after
-    the pipeline runs — even if the workspace had no folders linked before.
-    """
-    import shutil
-
-    from db import Database
-    from PIL import Image
-
-    dest = tmp_path / "dest"
-    dup_folder = dest / "2024" / "2024-06-15"
-    dup_folder.mkdir(parents=True)
-    for i in range(2):
-        Image.new("RGB", (100, 100), (i * 80, 40, 40)).save(
-            str(dup_folder / f"dup_{i}.jpg")
-        )
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    default_ws = db._active_workspace_id
-
-    from scanner import scan as do_scan
-    do_scan(str(dest), db)
-
-    # Switch to a fresh workspace that has no folders.
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(other_ws)
-    assert db.folders.tree() == []
-
-    src = tmp_path / "source"
-    src.mkdir()
-    for i in range(2):
-        shutil.copy2(
-            str(dup_folder / f"dup_{i}.jpg"),
-            str(src / f"dup_{i}.jpg"),
-        )
-
-    params = PipelineParams(
-        source=str(src),
-        destination=str(dest),
-        skip_classify=True,
-        skip_extract_masks=True,
-        skip_regroup=True,
-    )
-    runner = FakeRunner()
-    job = _make_job()
-    run_pipeline_job(job, runner, db_path, other_ws, params)
-
-    # Re-open DB to pick up writes made on the worker thread's own connection.
-    db2 = Database(db_path)
-    db2.set_active_workspace(other_ws)
-    other_folders = {f["path"] for f in db2.folders.tree()}
-    assert str(dup_folder) in other_folders, (
-        f"Expected {dup_folder!r} to be linked to Other workspace after "
-        f"pipeline dedupped all source files; got {other_folders!r}"
     )
 
 
@@ -3211,7 +3150,7 @@ def test_pipeline_classifies_full_image_when_detector_finds_nothing(
     assert classify_calls == [1]
 
     check = Database(db_path)
-    check.set_active_workspace(ws_id)
+    check.verify_catalog_key(ws_id)
     full = detection_store.get_detections(
         check, photo_id, detector_model="full-image", min_conf=0,
     )
@@ -3257,7 +3196,7 @@ def test_pipeline_classifies_full_image_when_detector_finds_nothing(
     assert third["stages"]["classify"]["full_image_fallbacks"] == 1
     assert classify_calls == [1, 1]
     verify = Database(db_path)
-    verify.set_active_workspace(ws_id)
+    verify.verify_catalog_key(ws_id)
     full_reclassified = detection_store.get_detections(
         verify, photo_id, detector_model="full-image", min_conf=0,
     )
@@ -3351,7 +3290,7 @@ def test_pipeline_honors_measured_zero_candidate_run_in_combined_gate(
     # (detection, model, labels_fingerprint) triple. The classifier_runs
     # marker stays.
     check = Database(db_path)
-    check.set_active_workspace(ws_id)
+    check.verify_catalog_key(ws_id)
     full = detection_store.get_detections(check, photo_id, detector_model="full-image", min_conf=0)
     assert len(full) == 1
     full_det_id = full[0]["id"]
@@ -3394,7 +3333,7 @@ def test_pipeline_honors_measured_zero_candidate_run_in_combined_gate(
     assert second["stages"]["classify"]["already_classified"] >= 1
     # No predictions materialized behind the measured no-match.
     verify = Database(db_path)
-    verify.set_active_workspace(ws_id)
+    verify.verify_catalog_key(ws_id)
     preds_after = detection_store.get_predictions_for_detection(
         verify, full_det_id,
         classifier_model=run_key["classifier_model"],
@@ -3502,7 +3441,7 @@ def test_pipeline_classifies_full_image_when_only_raw_noise_boxes_exist(
     assert prepared_detections == [None]
 
     check = Database(db_path)
-    check.set_active_workspace(ws_id)
+    check.verify_catalog_key(ws_id)
     rows = check.conn.execute(
         """SELECT d.detector_model, pr.species
              FROM detections d
@@ -3606,7 +3545,7 @@ def _run_person_only_pipeline(tmp_path, monkeypatch, top_prediction):
     )
 
     check = Database(db_path)
-    check.set_active_workspace(ws_id)
+    check.verify_catalog_key(ws_id)
     rows = check.conn.execute(
         """SELECT d.detector_model, d.category, pr.species
              FROM detections d
@@ -4368,7 +4307,7 @@ def test_raw_reinference_replaces_stored_predictions(tmp_path, monkeypatch, spec
         return 0
 
     monkeypatch.setattr(classify_job, "_flush_batch", infer)
-    run_pipeline_job(_make_job(), FakeRunner(), db_path, db._active_workspace_id, PipelineParams(
+    run_pipeline_job(_make_job(), FakeRunner(), db_path, db.catalog_key, PipelineParams(
         collection_id=collection, model_ids=[model], raw_subject_analysis=True,
         skip_extract_masks=True, skip_regroup=True,
     ))
@@ -4382,10 +4321,10 @@ def test_raw_reinference_replaces_stored_predictions(tmp_path, monkeypatch, spec
     assert inferred == [detection]
     normal = PipelineParams(collection_id=collection, model_ids=[model],
                             skip_extract_masks=True, skip_regroup=True)
-    run_pipeline_job(_make_job(), FakeRunner(), db_path, db._active_workspace_id, normal)
+    run_pipeline_job(_make_job(), FakeRunner(), db_path, db.catalog_key, normal)
     assert inferred == [detection, detection]
     assert db.conn.execute("SELECT input_recipe FROM classifier_runs").fetchone()[0] is None
-    run_pipeline_job(_make_job(), FakeRunner(), db_path, db._active_workspace_id, normal)
+    run_pipeline_job(_make_job(), FakeRunner(), db_path, db.catalog_key, normal)
     assert inferred == [detection, detection]
     if species == "Robin":
         assert db.conn.execute("SELECT status FROM prediction_review WHERE prediction_id=?", (rows[0]["id"],)).fetchone()[0] == "accepted"
@@ -4549,7 +4488,7 @@ def test_pipeline_reclassify_purges_stale_detection_rows(tmp_path, monkeypatch, 
         if replacement:
             return
         writer = Database(db_path)
-        writer.set_active_workspace(ws_id)
+        writer.verify_catalog_key(ws_id)
         replacement.append(confirmed_reviewer_box(
             writer, photo_id, dict(x=redraw[1], y=.2, w=.2, h=.2), edit=chosen))
         writer.close()
@@ -4607,7 +4546,7 @@ def test_pipeline_reclassify_purges_stale_detection_rows(tmp_path, monkeypatch, 
     # The stale prior-run detection must be gone after reclassify so that
     # future non-reclassify runs don't reuse it via the already-detected path.
     verify_db = Database(db_path)
-    verify_db.set_active_workspace(ws_id)
+    verify_db.verify_catalog_key(ws_id)
     remaining = detection_store.get_detections(verify_db, photo_id)
     preserved_stale_boxes = prior_det_ids if fresh_automatic == 'detector-failed' else []
     assert {d['id'] for d in remaining} == set(
@@ -4741,7 +4680,7 @@ def test_pipeline_reclassify_same_boxes_preserves_predictions(
     run_pipeline_job(_make_job(), FakeRunner(), db_path, ws_id, params)
 
     verify = Database(db_path)
-    verify.set_active_workspace(ws_id)
+    verify.verify_catalog_key(ws_id)
     assert detection_store.get_detections(verify, photo_id) != [], (
         "re-detected detection (same box → same content id) must survive "
         "reclassify, not be purged as 'stale'"
@@ -4962,7 +4901,7 @@ def test_pipeline_reclassify_partial_abort_preserves_unprocessed_detections(
     )
 
     verify_db = Database(db_path)
-    verify_db.set_active_workspace(ws_id)
+    verify_db.verify_catalog_key(ws_id)
 
     remaining1 = detection_store.get_detections(verify_db, photo1_id)
     remaining2 = detection_store.get_detections(verify_db, photo2_id)
@@ -5073,7 +5012,7 @@ def test_pipeline_reclassify_partial_batch_exception_preserves_detections(
         run_pipeline_job(job, runner, db_path, ws_id, params)
 
     verify_db = Database(db_path)
-    verify_db.set_active_workspace(ws_id)
+    verify_db.verify_catalog_key(ws_id)
 
     remaining1 = detection_store.get_detections(verify_db, photo1_id)
     remaining2 = detection_store.get_detections(verify_db, photo2_id)
@@ -5404,7 +5343,7 @@ def test_pipeline_reclassify_cancel_preserves_existing_predictions(
     run_pipeline_job(job, runner, db_path, ws_id, params)
 
     verify_db = Database(db_path)
-    verify_db.set_active_workspace(ws_id)
+    verify_db.verify_catalog_key(ws_id)
 
     # All three pre-existing predictions must still be in the table.
     # Before the fix, clear_predictions ran at the top of the per-spec body
@@ -7710,7 +7649,7 @@ def test_pipeline_snapshot_resolution_failure_does_not_hang(tmp_path, monkeypatc
     folder.mkdir()
     workspace_folders.add_folder(db, str(folder))
     path = _drop_jpeg(str(folder), "IMG_001.JPG")
-    snap_id = db.workspaces.create_new_images_snapshot([path])
+    snap_id = db.catalog_settings.create_new_images_snapshot([path])
     db.commit()
 
     real_database = pipeline_job.Database
@@ -7946,7 +7885,7 @@ def test_pipeline_with_snapshot_scans_only_snapshot_folders(tmp_path):
     _drop_jpeg(str(folder_a), "IMG_001.JPG")
     _drop_jpeg(str(folder_b), "IMG_002.JPG")
 
-    snap_id = db.workspaces.create_new_images_snapshot([str(folder_a / "IMG_001.JPG")])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(folder_a / "IMG_001.JPG")])
     db.commit()
 
     params = PipelineParams(
@@ -7962,7 +7901,7 @@ def test_pipeline_with_snapshot_scans_only_snapshot_folders(tmp_path):
 
     # Verify via DB state: folder A has its photo ingested, folder B does not.
     verify_db = Database(db_path)
-    verify_db.set_active_workspace(ws_id)
+    verify_db.verify_catalog_key(ws_id)
     a_photos = verify_db.conn.execute(
         "SELECT filename FROM photos WHERE folder_id = ?", (folder_a_id,),
     ).fetchall()
@@ -8005,7 +7944,7 @@ def test_pipeline_snapshot_excludes_late_arriving_files(tmp_path, monkeypatch):
     Image.new("RGB", (16, 16), (10, 10, 10)).save(
         str(folder / "IMG_early.JPG")
     )
-    snap_id = db.workspaces.create_new_images_snapshot([str(folder / "IMG_early.JPG")])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(folder / "IMG_early.JPG")])
     db.commit()
 
     # "Late" file — arrives after the snapshot but before the pipeline runs.
@@ -8092,7 +8031,7 @@ def test_pipeline_snapshot_excludes_late_arriving_files(tmp_path, monkeypatch):
     # the banner reappears — self-healing freshness the Codex P1 review
     # called out.
     verify_db = Database(db_path)
-    verify_db.set_active_workspace(ws_id)
+    verify_db.verify_catalog_key(ws_id)
 
     scanned = {
         r["filename"] for r in verify_db.conn.execute(
@@ -8156,7 +8095,7 @@ def test_pipeline_snapshot_collapses_overlapping_scan_roots(tmp_path, monkeypatc
     _drop_jpeg(str(root), "a.jpg")
     _drop_jpeg(str(sub), "b.jpg")
 
-    snap_id = db.workspaces.create_new_images_snapshot([str(top_path), str(sub_path)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(top_path), str(sub_path)])
     db.commit()
 
     # Spy on scanner.scan to count how many distinct roots it walks.
@@ -8273,7 +8212,7 @@ def test_pipeline_miss_stage_skipped_when_regroup_fails(tmp_path, monkeypatch):
     # Miss stage must not have mutated any miss_* row. Verify by reading
     # miss_computed_at on the scanned photos — all should still be NULL.
     db2 = Database(db_path)
-    db2.set_active_workspace(ws_id)
+    db2.verify_catalog_key(ws_id)
     rows = db2.conn.execute(
         "SELECT miss_computed_at FROM photos"
     ).fetchall()
@@ -8481,9 +8420,9 @@ def test_pipeline_regroup_stamps_workspace_group_fingerprint(tmp_path, monkeypat
     # Verify the workspace row now has last_grouped_at + last_group_fingerprint
     # set to the values that compute_group_fingerprint() yields for this config.
     db2 = Database(db_path)
-    db2.set_active_workspace(ws_id)
+    db2.verify_catalog_key(ws_id)
     row = db2.conn.execute(
-        "SELECT last_grouped_at, last_group_fingerprint FROM workspaces WHERE id=?",
+        "SELECT last_grouped_at, last_group_fingerprint FROM catalog_settings WHERE id=?",
         (ws_id,),
     ).fetchone()
     assert row["last_grouped_at"] is not None, (
@@ -8539,9 +8478,9 @@ def test_pipeline_regroup_does_not_stamp_for_partial_run(tmp_path, monkeypatch):
         run_pipeline_job(job, runner, db_path, ws_id, params)
 
     db2 = Database(db_path)
-    db2.set_active_workspace(ws_id)
+    db2.verify_catalog_key(ws_id)
     row = db2.conn.execute(
-        "SELECT last_grouped_at, last_group_fingerprint FROM workspaces WHERE id=?",
+        "SELECT last_grouped_at, last_group_fingerprint FROM catalog_settings WHERE id=?",
         (ws_id,),
     ).fetchone()
     assert row["last_grouped_at"] is None, (
@@ -8571,7 +8510,7 @@ def test_pipeline_regroup_invalidates_stamp_on_partial_run(tmp_path, monkeypatch
     # Pre-stamp a fingerprint as if a prior FULL workspace regroup had
     # completed cleanly. The partial run we're about to do must wipe
     # this, since save_results will overwrite the cache with subset output.
-    db.workspaces.set_group_state(
+    db.catalog_settings.set_group_state(
         ws_id, fingerprint="pre-existing-from-full-run", when_ts=1714579200,
     )
     db.commit()
@@ -8603,7 +8542,7 @@ def test_pipeline_regroup_invalidates_stamp_on_partial_run(tmp_path, monkeypatch
 
     db2 = Database(db_path)
     row = db2.conn.execute(
-        "SELECT last_grouped_at, last_group_fingerprint FROM workspaces WHERE id=?",
+        "SELECT last_grouped_at, last_group_fingerprint FROM catalog_settings WHERE id=?",
         (ws_id,),
     ).fetchone()
     assert row["last_group_fingerprint"] is None, (
@@ -8642,7 +8581,7 @@ def test_pipeline_regroup_does_not_stamp_when_eye_override_differs(
     # Pre-stamp a fingerprint as if a prior FULL default-off regroup had
     # completed cleanly. The one-off eye-on run must NOT overwrite this
     # with a fresh stamp — that would lie about workspace freshness.
-    db.workspaces.set_group_state(
+    db.catalog_settings.set_group_state(
         ws_id, fingerprint="pre-existing-default-off", when_ts=1714579200,
     )
     db.commit()
@@ -8679,7 +8618,7 @@ def test_pipeline_regroup_does_not_stamp_when_eye_override_differs(
 
     db2 = Database(db_path)
     row = db2.conn.execute(
-        "SELECT last_grouped_at, last_group_fingerprint FROM workspaces WHERE id=?",
+        "SELECT last_grouped_at, last_group_fingerprint FROM catalog_settings WHERE id=?",
         (ws_id,),
     ).fetchone()
     assert row["last_group_fingerprint"] is None, (
@@ -8742,9 +8681,9 @@ def test_pipeline_regroup_stamps_when_eye_override_matches_workspace(
         run_pipeline_job(job, runner, db_path, ws_id, params)
 
     db2 = Database(db_path)
-    db2.set_active_workspace(ws_id)
+    db2.verify_catalog_key(ws_id)
     row = db2.conn.execute(
-        "SELECT last_grouped_at, last_group_fingerprint FROM workspaces WHERE id=?",
+        "SELECT last_grouped_at, last_group_fingerprint FROM catalog_settings WHERE id=?",
         (ws_id,),
     ).fetchone()
     assert row["last_grouped_at"] is not None, (
@@ -10616,7 +10555,7 @@ def _run_extract_masks_for_test(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     folder_path = str(tmp_path / "photos")
     os.makedirs(folder_path, exist_ok=True)
@@ -10716,7 +10655,7 @@ def test_raw_analysis_quality_recomputes_and_restores_normal_scores(tmp_path, mo
     collection_id = db.collections.list_all()[0]["id"]
 
     def run(enabled):
-        run_pipeline_job(_make_job(), FakeRunner(), str(tmp_path / "test.db"), db._active_workspace_id,
+        run_pipeline_job(_make_job(), FakeRunner(), str(tmp_path / "test.db"), db.catalog_key,
                          PipelineParams(collection_id=collection_id, skip_classify=True,
                                         skip_regroup=True, raw_subject_analysis=enabled))
         return db.conn.execute("SELECT * FROM photos WHERE id=?", (ids[0],)).fetchone()
@@ -11245,7 +11184,7 @@ def test_extract_masks_recomputes_when_active_variant_differs(
     )
     pid = photo_ids[0]
     db_path = str(tmp_path / "test.db")
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     col_id = db.conn.execute(
         "SELECT id FROM collections ORDER BY id LIMIT 1"
     ).fetchone()[0]
@@ -11373,7 +11312,7 @@ def test_extract_masks_skips_sam_when_cached_with_same_prompt(
     runner = FakeRunner()
     job = _make_job()
     run_pipeline_job(
-        job, runner, str(tmp_path / "test.db"), db._active_workspace_id, params,
+        job, runner, str(tmp_path / "test.db"), db.catalog_key, params,
     )
 
     assert calls_second == [], (
@@ -11617,7 +11556,7 @@ def test_extract_masks_skips_weight_download_when_all_cached(
     runner = FakeRunner()
     job = _make_job()
     run_pipeline_job(
-        job, runner, str(tmp_path / "test.db"), db._active_workspace_id, params,
+        job, runner, str(tmp_path / "test.db"), db.catalog_key, params,
     )
 
     assert sam_calls == [], (
@@ -11703,7 +11642,7 @@ def test_extract_masks_runs_for_new_variant_keeps_old(tmp_path, monkeypatch):
     runner = FakeRunner()
     job = _make_job()
     run_pipeline_job(
-        job, runner, str(tmp_path / "test.db"), db._active_workspace_id, params,
+        job, runner, str(tmp_path / "test.db"), db.catalog_key, params,
     )
 
     assert len(calls_second) == 1 and calls_second[0][0] == "sam2-large", (
@@ -11800,7 +11739,7 @@ def test_extract_masks_re_runs_when_prompt_changed(tmp_path, monkeypatch):
     runner = FakeRunner()
     job = _make_job()
     run_pipeline_job(
-        job, runner, str(tmp_path / "test.db"), db._active_workspace_id, params,
+        job, runner, str(tmp_path / "test.db"), db.catalog_key, params,
     )
 
     assert len(calls_second) == 1, (
@@ -12682,7 +12621,7 @@ def _run_eye_keypoints_download_failure_through_runner(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     folder_path = str(tmp_path / "photos")
     os.makedirs(folder_path, exist_ok=True)
     folder_id = workspace_folders.add_folder(db, folder_path)
@@ -13646,7 +13585,7 @@ def test_pipeline_scan_surfaces_permission_denied(tmp_path):
     try:
         db_path = str(tmp_path / "test.db")
         db = Database(db_path)
-        ws_id = db._active_workspace_id
+        ws_id = db.catalog_key
 
         params = PipelineParams(
             source=str(photo_root),
@@ -13671,7 +13610,7 @@ def test_pipeline_scan_surfaces_permission_denied(tmp_path):
         )
 
         db2 = Database(db_path)
-        db2.set_active_workspace(ws_id)
+        db2.verify_catalog_key(ws_id)
         photos = db2.photos.list_page(per_page=100)
         names = {p["filename"] for p in photos}
         assert "ok.jpg" in names, "accessible photo must still be scanned"
@@ -13994,7 +13933,7 @@ def test_previews_stage_uses_thumb_cache_dir_parent(tmp_path):
     db_dir.mkdir()
     db_path = str(db_dir / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     # Custom cache root, deliberately outside dirname(db_path).
     custom_root = tmp_path / "custom_cache"
@@ -14014,7 +13953,7 @@ def test_previews_stage_uses_thumb_cache_dir_parent(tmp_path):
     )
 
     db2 = Database(db_path)
-    db2.set_active_workspace(ws_id)
+    db2.verify_catalog_key(ws_id)
     photo_id = db2.photos.list_page(per_page=1)[0]["id"]
 
     served_path = custom_root / "previews" / f"{photo_id}_1920.jpg"
@@ -14478,7 +14417,7 @@ def test_pipeline_regroup_failure_finalizes_miss_step_row(tmp_path, monkeypatch)
     )
     # The skip path must not have mutated miss state.
     db2 = Database(db_path)
-    db2.set_active_workspace(ws_id)
+    db2.verify_catalog_key(ws_id)
     rows = db2.conn.execute("SELECT miss_computed_at FROM photos").fetchall()
     assert rows and all(r["miss_computed_at"] is None for r in rows)
 
@@ -14610,7 +14549,7 @@ def _remote_env(tmp_path, monkeypatch, mount_path=None):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     return {
         "captured": captured, "src": src, "db_path": db_path, "db": db,
@@ -14967,7 +14906,7 @@ def _run_pipeline_for_miss_tests(tmp_path, monkeypatch, *, pipeline_cfg,
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     folder_path = str(tmp_path / "photos")
     os.makedirs(folder_path, exist_ok=True)
@@ -20590,11 +20529,11 @@ def _rerun_extract_masks_cached(tmp_path, monkeypatch, db, *, expect_error=None)
     runner = FakeRunner()
     job = _make_job()
     if expect_error is None:
-        result = run_pipeline_job(job, runner, str(tmp_path / "test.db"), db._active_workspace_id, params)
+        result = run_pipeline_job(job, runner, str(tmp_path / "test.db"), db.catalog_key, params)
         stage = result["stages"]["extract_masks"]
     else:
         with pytest.raises(RuntimeError, match=expect_error):
-            run_pipeline_job(job, runner, str(tmp_path / "test.db"), db._active_workspace_id, params)
+            run_pipeline_job(job, runner, str(tmp_path / "test.db"), db.catalog_key, params)
         stage = None
     final = [kw for _, step, kw in runner.step_updates if step == "extract_masks" and "status" in kw][-1]
     return stage, final
@@ -20868,7 +20807,7 @@ def test_cancel_after_cached_mask_invalidation_preserves_rebuild_accounting(
     )
 
     result = run_pipeline_job(
-        job, runner, str(tmp_path / "test.db"), db._active_workspace_id, params,
+        job, runner, str(tmp_path / "test.db"), db.catalog_key, params,
     )
     em = result["stages"]["extract_masks"]
     assert em.get("cancelled") is True, f"Expected a cancelled stage; got {em!r}"

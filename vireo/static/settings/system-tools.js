@@ -44,7 +44,7 @@ export async function loadLocationWriteStatus() {
     if (data.location_sync_enabled) writes.push('GPS coordinates');
     if (data.location_keyword_sync_enabled) writes.push('location keywords');
     var parts = [];
-    parts.push(photos.toLocaleString() + (photos === 1 ? ' photo in this workspace has' : ' photos in this workspace have') + ' an assigned place.');
+    parts.push(photos.toLocaleString() + (photos === 1 ? ' photo in this library has' : ' photos in this library have') + ' an assigned place.');
     if (queued) {
       parts.push(queued.toLocaleString() + ' of them ' + (queued === 1 ? 'is' : 'are') + ' already waiting in the sync queue.');
     }

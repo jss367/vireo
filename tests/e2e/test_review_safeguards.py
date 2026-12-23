@@ -154,12 +154,12 @@ def test_reopened_location_review_keeps_its_own_selection(live_server, page):
     with page.expect_request("**/api/location-review/preview") as preview:
         page.reload()
     assert preview.value.post_data_json["photo_ids"] == ids
-    page.route("**/api/workspaces/active?include_folders=0", lambda r: r.fulfill(json={"id": 999}))
+    page.route("**/api/catalog?include_folders=0", lambda r: r.fulfill(json={"id": 999}))
     page.reload()
     expect(page.locator("#locationReviewEmptyMessage")).to_contain_text("expired")
-    page.unroute("**/api/workspaces/active?include_folders=0")
+    page.unroute("**/api/catalog?include_folders=0")
     token = parse_qs(urlparse(first).query)["selection"][0]
-    page.evaluate("key => sessionStorage.removeItem(key)", f"vireoLocationReview:{db.active_workspace_id}:{token}")
+    page.evaluate("key => sessionStorage.removeItem(key)", f"vireoLocationReview:{db.catalog_key}:{token}")
     page.reload()
     expect(page.locator("#locationReviewEmptyMessage")).to_contain_text("expired")
     expect(page.locator("#locationReviewCollection")).to_have_value("")
@@ -269,27 +269,6 @@ def test_species_edit_survives_shortcut_and_canceled_tab_close(live_server, page
         page.close(run_before_unload=True)
     assert dialogs == ["beforeunload"]
     expect(species).to_have_value("Wood Duck")
-
-
-def test_switch_workspace_waits_for_rapid_review_decision(live_server, page):
-    _stage_reject(page, live_server)
-    activations = []
-
-    def activate(route):
-        activations.append(route.request.url)
-        route.fulfill(json={"restore_path": "/browse"})
-
-    page.route("**/api/workspaces/*/activate", activate)
-    for choice in ("stay", "discard"):
-        page.get_by_test_id("workspace-dropdown").click()
-        page.locator(".ws-menu-item", has_text="Field Work").click()
-        expect(page.locator("#queuePrompt")).to_be_visible()
-        assert not activations
-        page.locator(f'[data-queue-choice="{choice}"]').click()
-        if choice == "stay":
-            expect(page.locator("#rejectCount")).to_have_text("1")
-    page.wait_for_url("**/browse")
-    assert len(activations) == 1
 
 
 def test_failed_species_edit_keeps_original_burst_and_draft(live_server, page):

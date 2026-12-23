@@ -44,7 +44,7 @@ def merge_duplicate_keywords(db: Database) -> int:
     only become same-parent duplicates after their parents merge.
     Does not commit. Returns count of merges performed.
     """
-    return merge_duplicate_keywords_pass(db, db.require_workspace_id())
+    return merge_duplicate_keywords_pass(db, db.catalog_key)
 
 
 def merge_duplicate_keywords_pass(db: Database, ws: int) -> int:

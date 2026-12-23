@@ -348,7 +348,7 @@ class PipelineChain:
                     workspace_id, after_move, f"The automatic move to NAS did not run: {skip}.")
                 return
             thread_db = Database(self._db_path)
-            thread_db.set_active_workspace(workspace_id)
+            thread_db.verify_catalog_key(workspace_id)
             move_ids, failures = self._enqueue_after_moves(
                 thread_db, runner, job, after_move, workspace_id,
             )
@@ -382,7 +382,7 @@ class PipelineChain:
 
         try:
             with Database(self._db_path) as db:
-                db.set_active_workspace(workspace_id)
+                db.verify_catalog_key(workspace_id)
                 retain_unsent_staging(db, target, reason)
         except (OSError, sqlite3.Error, KeyError):
             # The step tree already reports the move that did not run; only

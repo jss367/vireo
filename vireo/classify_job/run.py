@@ -43,7 +43,7 @@ def run_classify_job(
         job, runner, thread_db, params, vireo_dir, computation_cache_dir,
     )
     try:
-        thread_db.set_active_workspace(workspace_id)
+        thread_db.verify_catalog_key(workspace_id)
         job["_start_time"] = time.time()
 
         # Stash the job's configured cache root so downstream helpers

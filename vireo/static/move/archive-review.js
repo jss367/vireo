@@ -39,7 +39,7 @@ export function planLabel(p) {
 /** @param {ArchivePlan} p */
 export function scopeName(p) {
   const names = /** @type {Record<string,string>} */ ({
-    catalog: 'Entire catalog across all workspaces', workspace: 'Current workspace',
+    catalog: 'Entire catalog', workspace: 'All photos',
     collection: 'Collection', selection: 'Photo selection', folders: 'Selected folders',
   });
   return names[p.options.scope] || p.options.scope;
@@ -108,14 +108,12 @@ function branch(node) {
 export function summary(p) {
   const s = p.summary;
   const reverse = p.options.action === 'reverse';
-  const affected = s.affected.map(w => esc(w.name) + ' (' + quantity(w.photo_count) + ')');
   const space = reverse ? '' : ' · ' + bytes(s.free) + ' free at destination when analyzed';
   const title = reverse ? 'Return files to their original paths' : esc(p.options.template);
   el('Summary').innerHTML = '<h3>' + title + '</h3><p class="desc">' +
     esc(scopeName(p)) + ' · ' + esc(planLabel(p)) + '</p>' +
     (reverse ? '' : '<p>' + esc(p.options.destination) + '</p>') + statLine(p) +
     '<p>Planned transfer including companions · ' + bytes(s.bytes) + space + '</p>' +
-    '<p>Other workspaces with these photos · ' + (affected.join(', ') || 'None') + '</p>' +
     (p.state === 'interrupted' ? '<p class="archive-warning">Move interrupted. Copies may remain at either path. Check Jobs before continuing.</p>' : '') +
     tree(p) + '<div id="archiveComparison"></div>';
   const filter = select('Filter');

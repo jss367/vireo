@@ -4,6 +4,7 @@ import io
 import json
 
 import pytest
+from library_setup import unlink_library_folders
 from PIL import Image
 from services import contact_sheet
 from services.contact_sheet import SheetCell, compose_contact_sheet, fit_for_sheet, subject_views
@@ -225,13 +226,9 @@ def test_route_serves_only_photos_of_the_active_workspace(app_and_db):
     missing = client.get(f"/api/photos/contact-sheet?photo_ids={pid},999999")
     assert missing.status_code == 403 and "999999" in missing.get_json()["error"]
 
-    other = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(other)
-    db.conn.execute("UPDATE workspaces SET last_opened_at = datetime('now', '+1 hour') WHERE id = ?", (other,))
-    db.conn.commit()
+    unlink_library_folders(db)
     hidden = client.get(f"/api/photos/contact-sheet?photo_ids={pid}")
-    assert hidden.status_code == 403 and "active workspace" in hidden.get_json()["error"]
+    assert hidden.status_code == 403 and "the library" in hidden.get_json()["error"]
 
 
 def test_route_is_aliased_under_v1_and_saves_nothing(app_and_db):

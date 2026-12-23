@@ -1,7 +1,7 @@
 def test_pin_tab_endpoint_appends(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    r = client.post("/api/workspace/tabs/pin", json={"nav_id": "logs"})
+    r = client.post("/api/catalog/tabs/pin", json={"nav_id": "logs"})
     assert r.status_code == 200
     body = r.get_json()
     assert "logs" in body["tabs"]
@@ -10,15 +10,15 @@ def test_pin_tab_endpoint_appends(app_and_db):
 def test_pin_tab_endpoint_rejects_unknown_navid(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    r = client.post("/api/workspace/tabs/pin", json={"nav_id": "not_a_real_page"})
+    r = client.post("/api/catalog/tabs/pin", json={"nav_id": "not_a_real_page"})
     assert r.status_code == 400
 
 
 def test_pin_tab_endpoint_idempotent(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    client.post("/api/workspace/tabs/pin", json={"nav_id": "logs"})
-    r = client.post("/api/workspace/tabs/pin", json={"nav_id": "logs"})
+    client.post("/api/catalog/tabs/pin", json={"nav_id": "logs"})
+    r = client.post("/api/catalog/tabs/pin", json={"nav_id": "logs"})
     assert r.status_code == 200
     assert r.get_json()["tabs"].count("logs") == 1
 
@@ -26,7 +26,7 @@ def test_pin_tab_endpoint_idempotent(app_and_db):
 def test_unpin_tab_endpoint_removes(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    r = client.post("/api/workspace/tabs/unpin", json={"nav_id": "settings"})
+    r = client.post("/api/catalog/tabs/unpin", json={"nav_id": "settings"})
     assert r.status_code == 200
     assert "settings" not in r.get_json()["tabs"]
 
@@ -34,15 +34,15 @@ def test_unpin_tab_endpoint_removes(app_and_db):
 def test_unpin_tab_endpoint_idempotent_when_not_pinned(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    client.post("/api/workspace/tabs/unpin", json={"nav_id": "settings"})
-    r = client.post("/api/workspace/tabs/unpin", json={"nav_id": "settings"})
+    client.post("/api/catalog/tabs/unpin", json={"nav_id": "settings"})
+    r = client.post("/api/catalog/tabs/unpin", json={"nav_id": "settings"})
     assert r.status_code == 200
 
 
 def test_unpin_tab_endpoint_rejects_unknown_navid(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    r = client.post("/api/workspace/tabs/unpin", json={"nav_id": "not_a_real_page"})
+    r = client.post("/api/catalog/tabs/unpin", json={"nav_id": "not_a_real_page"})
     assert r.status_code == 400
 
 
@@ -53,7 +53,7 @@ def test_pin_tab_endpoint_rejects_non_string_navid(app_and_db):
     # (unhashable type for list/dict) and surfaced as a 500. They must come
     # back as 400 instead.
     for bad in [["browse"], {"id": "browse"}, None, 42]:
-        r = client.post("/api/workspace/tabs/pin", json={"nav_id": bad})
+        r = client.post("/api/catalog/tabs/pin", json={"nav_id": bad})
         assert r.status_code == 400, f"expected 400 for {bad!r}, got {r.status_code}"
 
 
@@ -61,7 +61,7 @@ def test_unpin_tab_endpoint_rejects_non_string_navid(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     for bad in [["settings"], {"id": "settings"}, None, 42]:
-        r = client.post("/api/workspace/tabs/unpin", json={"nav_id": bad})
+        r = client.post("/api/catalog/tabs/unpin", json={"nav_id": bad})
         assert r.status_code == 400, f"expected 400 for {bad!r}, got {r.status_code}"
 
 
@@ -69,7 +69,7 @@ def test_reorder_tabs_endpoint_replaces_order(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     new_order = ["cull", "review", "browse"]
-    r = client.post("/api/workspace/tabs/reorder", json={"tabs": new_order})
+    r = client.post("/api/catalog/tabs/reorder", json={"tabs": new_order})
     assert r.status_code == 200
     assert r.get_json()["tabs"] == new_order
 
@@ -77,7 +77,7 @@ def test_reorder_tabs_endpoint_replaces_order(app_and_db):
 def test_reorder_tabs_rejects_unknown_id(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    r = client.post("/api/workspace/tabs/reorder",
+    r = client.post("/api/catalog/tabs/reorder",
                     json={"tabs": ["browse", "not_a_page"]})
     assert r.status_code == 400
 
@@ -85,7 +85,7 @@ def test_reorder_tabs_rejects_unknown_id(app_and_db):
 def test_reorder_tabs_rejects_duplicates(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    r = client.post("/api/workspace/tabs/reorder",
+    r = client.post("/api/catalog/tabs/reorder",
                     json={"tabs": ["browse", "browse"]})
     assert r.status_code == 400
 
@@ -93,7 +93,7 @@ def test_reorder_tabs_rejects_duplicates(app_and_db):
 def test_reorder_tabs_rejects_non_list(app_and_db):
     app, db = app_and_db
     client = app.test_client()
-    r = client.post("/api/workspace/tabs/reorder", json={"tabs": "not-a-list"})
+    r = client.post("/api/catalog/tabs/reorder", json={"tabs": "not-a-list"})
     assert r.status_code == 400
 
 
@@ -104,7 +104,7 @@ def test_reorder_tabs_rejects_non_string_entries(app_and_db):
     # (unhashable / unsupported type) and surfaced as a 500. They must come
     # back as 400 instead.
     for bad in [[["browse"]], [{"id": "browse"}], [None], [42]]:
-        r = client.post("/api/workspace/tabs/reorder", json={"tabs": bad})
+        r = client.post("/api/catalog/tabs/reorder", json={"tabs": bad})
         assert r.status_code == 400, f"expected 400 for {bad!r}, got {r.status_code}"
 
 
@@ -118,17 +118,17 @@ def test_get_tabs_drops_retired_nav_ids(app_and_db):
     """
     import json
     app, db = app_and_db
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     db.conn.execute(
-        "UPDATE workspaces SET tabs = ? WHERE id = ?",
+        "UPDATE catalog_settings SET tabs = ? WHERE id = ?",
         (json.dumps(["browse", "zoom_test", "cull"]), ws_id),
     )
     db.conn.commit()
 
-    assert db.workspaces.get_tabs() == ["browse", "cull"]
+    assert db.catalog_settings.get_tabs() == ["browse", "cull"]
 
     client = app.test_client()
-    body = client.get("/api/workspace/tabs").get_json()
+    body = client.get("/api/catalog/tabs").get_json()
     assert body["tabs"] == ["browse", "cull"]
     assert "zoom_test" not in [p["id"] for p in body["all_pages"]]
 
@@ -138,7 +138,7 @@ def test_get_tabs_endpoint_new_shape(app_and_db):
     from db import DEFAULT_TABS
     app, db = app_and_db
     client = app.test_client()
-    r = client.get("/api/workspace/tabs")
+    r = client.get("/api/catalog/tabs")
     assert r.status_code == 200
     body = r.get_json()
     assert body["tabs"] == DEFAULT_TABS
@@ -165,9 +165,9 @@ def test_only_unchanged_legacy_tabs_adopt_grouped_review_navigation(app_and_db):
     ]
     for tabs, expected in [(old_default, DEFAULT_TABS), (old_default[::-1], old_default[::-1])]:
         db.conn.execute(
-            "UPDATE workspaces SET tabs = ? WHERE id = ?",
-            (json.dumps(tabs), db._active_workspace_id),
+            "UPDATE catalog_settings SET tabs = ? WHERE id = ?",
+            (json.dumps(tabs), db.catalog_key),
         )
         db.conn.commit()
-        body = app.test_client().get("/api/workspace/tabs").get_json()
+        body = app.test_client().get("/api/catalog/tabs").get_json()
         assert body["tabs"] == expected

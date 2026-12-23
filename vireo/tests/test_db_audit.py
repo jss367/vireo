@@ -18,6 +18,7 @@ from datetime import datetime
 
 import pytest
 from db import Database
+from library_setup import unlink_library_folders
 from repositories.audit import AuditRepository
 from services import keyword_tagging, photo_ingest, workspace_folders
 
@@ -42,9 +43,9 @@ def _photo_row(db, photo_id):
 
 @pytest.fixture
 def library(db):
-    """Active workspace with one ok folder, one missing folder, and a folder
+    """Library with one ok folder, one missing folder, and a folder
     that belongs only to another workspace."""
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     ok = workspace_folders.add_folder(db, "/lib/ok", name="ok")
     partial = workspace_folders.add_folder(db, "/lib/partial", name="partial")
     missing = workspace_folders.add_folder(db, "/lib/missing", name="missing")
@@ -52,11 +53,9 @@ def library(db):
                     (partial,))
     db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?",
                     (missing,))
-    other_ws = db.create_workspace("Other")
     db.commit()
     foreign = workspace_folders.add_folder(db, "/lib/foreign", name="foreign",
                             link_to_workspace=False)
-    workspace_folders.add_workspace_folder(db, other_ws, foreign)
     db.conn.commit()
 
     ids = {}
@@ -67,7 +66,7 @@ def library(db):
     ids["c_partial"] = photo_ingest.add_photo(db, partial, "c.jpg", ".jpg", 100, 3.0)
     ids["d_missing"] = photo_ingest.add_photo(db, missing, "d.jpg", ".jpg", 100, 4.0)
     ids["e_foreign"] = photo_ingest.add_photo(db, foreign, "e.jpg", ".jpg", 100, 5.0)
-    return {"ws": ws, "other_ws": other_ws, "ids": ids,
+    return {"ws": ws, "ids": ids,
             "folders": {"ok": ok, "partial": partial, "missing": missing,
                         "foreign": foreign}}
 
@@ -94,7 +93,7 @@ def test_record_audit_run_commits_and_overwrites(db):
     finally:
         conn.close()
     assert len(rows) == 1
-    assert rows[0]["workspace_id"] == db._active_workspace_id
+    assert rows[0]["workspace_id"] == db.catalog_key
     assert rows[0]["check_name"] == "verify"
     assert rows[0]["problem_count"] == 3
     assert datetime.fromisoformat(rows[0]["ran_at"]) >= before
@@ -124,34 +123,6 @@ def test_record_audit_run_rejects_non_numeric_count(db):
     assert db.audit.get_runs() == {}
 
 
-def test_audit_runs_are_scoped_to_active_workspace(db):
-    first = db._active_workspace_id
-    db.audit.record_run("verify", 1)
-    db.commit()
-    other = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(other)
-    assert db.audit.get_runs() == {}
-    db.audit.record_run("verify", 5)
-    db.commit()
-    assert db.audit.get_runs()["verify"]["problem_count"] == 5
-    db.set_active_workspace(first)
-    assert db.audit.get_runs()["verify"]["problem_count"] == 1
-
-
-@pytest.mark.parametrize("call", [
-    lambda db: db.audit.record_run("verify", 0),
-    lambda db: db.audit.get_runs(),
-    lambda db: db.audit.get_integrity_photos(),
-    lambda db: db.audit.get_integrity_flagged(),
-    lambda db: db.audit.get_integrity_stats(),
-])
-def test_scoped_methods_require_active_workspace(db, call):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        call(db)
-
-
 # -- integrity queries -------------------------------------------------------
 
 
@@ -177,8 +148,9 @@ def test_get_integrity_photos_scope_order_and_shape(db, library):
     assert by_id[ids["c_partial"]]["folder_path"] == "/lib/partial"
 
 
-def test_get_integrity_photos_in_other_workspace(db, library):
-    db.set_active_workspace(library["other_ws"])
+def test_get_integrity_photos_after_relink(db, library):
+    unlink_library_folders(db)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, db.photos.get(library["ids"]["e_foreign"])["folder_id"])
     rows = db.audit.get_integrity_photos()
     assert [r["id"] for r in rows] == [library["ids"]["e_foreign"]]
 
@@ -299,9 +271,8 @@ def test_update_photo_hash_check_commit_false_defers(db, library):
 
 
 def test_update_photo_hash_check_is_catalog_wide(db, library):
-    """The verdict write never consults the active workspace."""
+    """The verdict write never consults the library."""
     pid = library["ids"]["e_foreign"]
-    db.set_active_workspace(None)
     db.audit.update_photo_hash_check(pid, "corrupt")
     db.commit()
     assert _photo_row(db, pid)["hash_status"] == "corrupt"
@@ -346,7 +317,7 @@ def test_remove_orphan_rows_drops_dependents_and_rows_without_committing(db, lib
     rules = json.dumps([{"field": "photo_ids", "value": [gone, kept]}])
     cid = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
-        ("c", rules, library["other_ws"]),
+        ("c", rules, library["ws"]),
     ).lastrowid
     db.conn.commit()
 
@@ -370,7 +341,7 @@ def test_cataloged_names_in_folder_unions_filenames_and_companions(db, library):
         "UPDATE photos SET companion_path = 'a.xmp' WHERE id = ?", (library["ids"]["a_ok"],),
     )
     db.conn.commit()
-    db.set_active_workspace(library["other_ws"])  # catalog-wide
+    db.verify_catalog_key(library["ws"])  # catalog-wide
 
     names = sorted(row[0] for row in db.audit.cataloged_names_in_folder("/lib/ok"))
     assert names == ["a.jpg", "a.xmp", "b.jpg"]
@@ -378,57 +349,13 @@ def test_cataloged_names_in_folder_unions_filenames_and_companions(db, library):
 
 
 def test_photo_location_returns_filename_and_folder_path(db, library):
-    db.set_active_workspace(library["other_ws"])  # catalog-wide
+    db.verify_catalog_key(library["ws"])  # catalog-wide
     row = db.audit.photo_location(library["ids"]["a_ok"])
     assert (row["filename"], row["path"]) == ("a.jpg", "/lib/ok")
     assert db.audit.photo_location(999999) is None
 
 
 # -- workspace resolution ----------------------------------------------------
-
-
-def test_scoped_methods_raise_before_any_sql_without_a_workspace(db):
-    """The audit-run and integrity methods need a workspace, exactly where the
-    wrappers did: reaching ``db.audit`` is fine, and each scoped call raises
-    ``RuntimeError`` before touching the database (a non-numeric count included,
-    which used to fail on the workspace before ``int()`` ran)."""
-    db.audit.record_run("verify", 2)
-    db.commit()
-    db.set_active_workspace(None)
-    repo = db.audit
-    statements = []
-    db.conn.set_trace_callback(statements.append)
-    try:
-        for call in (
-            lambda: repo.record_run("verify", 0),
-            lambda: repo.record_run("verify", "many"),
-            repo.get_runs,
-            repo.get_integrity_photos,
-            repo.get_integrity_flagged,
-            repo.get_integrity_stats,
-        ):
-            with pytest.raises(RuntimeError, match="No active workspace set"):
-                call()
-    finally:
-        db.conn.set_trace_callback(None)
-    assert statements == []
-
-
-def test_scoped_methods_resolve_the_workspace_active_at_each_call(db, library):
-    """A switch between two ``db.audit`` calls is honored; and one repository
-    held across the switch reads the new workspace too, since it holds the
-    resolver rather than an id."""
-    db.audit.record_run("verify", 1)
-    db.commit()
-    held = db.audit
-    db.set_active_workspace(library["other_ws"])
-    assert db.audit.get_runs() == {}
-    assert held.get_runs() == {}
-    assert [p["id"] for p in db.audit.get_integrity_photos()] == [
-        library["ids"]["e_foreign"]
-    ]
-    db.set_active_workspace(library["ws"])
-    assert db.audit.get_runs()["verify"]["problem_count"] == 1
 
 
 # -- structure ---------------------------------------------------------------

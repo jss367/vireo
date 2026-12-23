@@ -131,7 +131,7 @@ export function reviewEvidenceHtml(pred) {
     '<div class="evidence-actions">' + decisions.map(function(pair) {
       return '<button type="button" data-evidence-prediction="' + pred.id + '" data-evidence-decision="' + pair[0] + '"' +
         (subject.decision === pair[0] || reviewEvidenceSaving.has(pred.detection_id || 0) ? ' disabled' : '') + '>' + pair[1] + '</button>';
-    }).join('') + '</div><small>Assessments are saved in this workspace and do not tag species or change keep/reject flags; deferred regions cannot be accepted until you clear the assessment to revisit. Rejecting the region drops it from every workspace’s review, evidence and grouping (one Undo step; the lightbox’s Subjects panel can restore it).</small></div>';
+    }).join('') + '</div><small>Assessments are saved in this library and do not tag species or change keep/reject flags; deferred regions cannot be accepted until you clear the assessment to revisit. Rejecting the region drops it from this library’s review, evidence and grouping (one Undo step; the lightbox’s Subjects panel can restore it).</small></div>';
 }
 
 /** Reject the region behind a prediction as background: it is no longer a subject anywhere.

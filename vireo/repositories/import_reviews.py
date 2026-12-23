@@ -74,7 +74,7 @@ class ImportReviewRepository:
             (revision, request_id, digest, task, actor, activity, self.workspace_id, review_id),
         )
         if result.rowcount != 1:
-            raise LookupError("Review run not found in this workspace")
+            raise LookupError("Review run not found in this library")
         self.conn.executemany(
             "INSERT INTO import_review_events(review_id,revision,photo_id) VALUES(?,?,?)",
             ((review_id, revision, pid) for pid in ids),

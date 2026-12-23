@@ -72,7 +72,7 @@ def resolve_subject(db, photo_id, comparison):
     from focus_crop import valid_subject_box
     detections = retained(db, photo_id)
     candidates_detections = [d for d in retained(db, photo_id, min_conf=0) if valid_subject_box(d)]
-    predictions = db.subjects.visible_predictions(db.require_workspace_id(), photo_id, 0)
+    predictions = db.subjects.visible_predictions(db.catalog_key, photo_id, 0)
     candidates = []
     for detection in candidates_detections:
         rows = [dict(p) for p in predictions if p["detection_id"] == detection["id"]]

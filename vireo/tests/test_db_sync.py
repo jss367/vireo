@@ -4,9 +4,8 @@ The reads and simple writes are exercised through the ``db.pending_changes``
 accessor, the coordinated queue work (``queue_change``, the claim, the
 removals, the clears and the flag queueing) through its ``Database`` methods.
 They pin queue dedupe rules, keyword-name normalization, commit boundaries
-and the no-commit contract (callers own the unit of work), workspace scoping, lazy
-active-workspace resolution, chunking, the cancel-captured-keyword inverse,
-token-vs-id clearing, flat-removal equivalence across workspaces, the staged
+and the no-commit contract (callers own the unit of work), catalog membership, chunking, the cancel-captured-keyword inverse,
+token-vs-id clearing, equivalent keyword removals, the staged
 sync scope counts, and that composition still reaches its patch targets:
 ``queue_change`` and ``get_effective_config`` on the façade,
 ``keyword_sidecar_alias`` and ``clear_equivalent_flat_removals`` on
@@ -72,14 +71,10 @@ def _trace(db):
 
 @pytest.fixture
 def lib(db):
-    """Active workspace with two folders, a sibling workspace, and photos."""
-    ws = db._active_workspace_id
-    other = db.create_workspace("Other")
-    db.commit()
+    """Library with two folders and a RAW/JPEG pair."""
+    ws = db.catalog_key
     f1 = workspace_folders.add_folder(db, "/lib/one", name="one")
     f2 = workspace_folders.add_folder(db, "/lib/two", name="two")
-    workspace_folders.add_workspace_folder(db, other, f1)
-    workspace_folders.add_workspace_folder(db, other, f2)
     p = {
         "a": photo_ingest.add_photo(db, f1, "a.jpg", ".jpg", 1, 1.0),
         "a_raw": photo_ingest.add_photo(db, f1, "a.cr2", ".cr2", 1, 1.0),
@@ -87,16 +82,15 @@ def lib(db):
         "c": photo_ingest.add_photo(db, f2, "c.jpg", ".jpg", 1, 1.0),
     }
     db.conn.commit()
-    return {"db": db, "ws": ws, "other": other, "f1": f1, "f2": f2, **p}
+    return {"db": db, "ws": ws, "f1": f1, "f2": f2, **p}
 
 
 # -- count / get --------------------------------------------------------------
 
 
 def test_count_and_list_all_scoped_and_ordered(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     _insert(db, lib["b"], "rating", "3", ws)
-    _insert(db, lib["a"], "rating", "2", other)
     _insert(db, lib["a"], "flag", "flagged", ws)
     db.conn.execute(
         "UPDATE pending_changes SET created_at = '2000-01-01 00:00:00' "
@@ -113,15 +107,6 @@ def test_count_and_list_all_scoped_and_ordered(lib):
         "id", "photo_id", "change_type", "value", "change_token",
         "sync_started", "created_at", "workspace_id",
     }
-
-
-def test_count_and_list_all_require_active_workspace(lib):
-    db = lib["db"]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.count()
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.list_all()
 
 
 # -- queue_change ---------------------------------------------------------------
@@ -150,22 +135,12 @@ def test_queue_change_no_commit_leaves_transaction_open(lib):
     db.conn.commit()
 
 
-def test_queue_change_explicit_workspace(lib):
-    db, other = lib["db"], lib["other"]
-    db.pending_changes.queue(lib["a"], "flag", "flagged", workspace_id=other)
+def test_queue_change_explicit_catalog_key(lib):
+    db, ws = lib["db"], lib["ws"]
+    db.pending_changes.queue(lib["a"], "flag", "flagged", workspace_id=ws)
     db.commit()
-    assert _rows(db) == [(lib["a"], "flag", "flagged", other, 0)]
-    # The active workspace is not consulted when one is supplied.
-    db.set_active_workspace(None)
-    assert db.pending_changes.queue(lib["b"], "flag", "rejected", workspace_id=other)
-
-
-def test_queue_change_requires_active_workspace_when_none_given(lib):
-    db = lib["db"]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.queue(lib["a"], "flag", "flagged")
-        db.commit()
+    assert _rows(db) == [(lib["a"], "flag", "flagged", ws, 0)]
+    assert db.pending_changes.queue(lib["b"], "flag", "rejected", workspace_id=ws)
 
 
 def test_queue_change_normalizes_keyword_values(lib):
@@ -184,9 +159,8 @@ def test_queue_change_normalizes_keyword_values(lib):
     assert _rows(db)[-1][2] == '"Robin"'
 
 
-def test_queue_change_blank_keyword_returns_none_before_workspace(lib):
+def test_queue_change_blank_keyword_returns_none(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
     assert db.pending_changes.queue(lib["a"], "keyword_add", '""') is None
     assert db.pending_changes.queue(lib["a"], "keyword_remove", "   ") is None
     assert _rows(db) == []
@@ -195,7 +169,7 @@ def test_queue_change_blank_keyword_returns_none_before_workspace(lib):
 
 
 def test_queue_change_generic_dedupe(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     assert db.pending_changes.queue(lib["a"], "flag", "flagged")
     statements = _trace(db)
     assert db.pending_changes.queue(lib["a"], "flag", "flagged") is None
@@ -203,12 +177,11 @@ def test_queue_change_generic_dedupe(lib):
     assert not any(s.startswith("INSERT") for s in statements)
     db.commit()
     assert not db.conn.in_transaction
-    # A different value, photo or workspace is a new intent.
+    # A different value or photo is a new intent.
     assert db.pending_changes.queue(lib["a"], "flag", "rejected")
     assert db.pending_changes.queue(lib["b"], "flag", "flagged")
-    assert db.pending_changes.queue(lib["a"], "flag", "flagged", workspace_id=other)
-    assert len(_rows(db)) == 4
-    assert {r[3] for r in _rows(db)} == {ws, other}
+    assert db.pending_changes.queue(lib["a"], "flag", "flagged", workspace_id=ws) is None
+    assert len(_rows(db)) == 3
 
 
 def test_queue_change_rating_dedupes_only_against_latest(lib):
@@ -229,8 +202,6 @@ def test_queue_change_rating_requeues_after_other_photo_rating(lib):
     # (possibly sharing the sidecar) intervened.
     assert db.pending_changes.queue(lib["a"], "rating", "3")
     assert len(_rows(db)) == 3
-    # Another workspace's rating does not count as intervening.
-    db.pending_changes.queue(lib["c"], "rating", "5", workspace_id=lib["other"])
     db.commit()
     assert db.pending_changes.queue(lib["a"], "rating", "3") is None
 
@@ -288,20 +259,19 @@ def test_queue_change_keyword_latest_by_created_at(lib):
 # -- claim_pending_changes_for_sync ------------------------------------------------
 
 
-def test_claim_empty_returns_list_without_workspace(lib):
+def test_claim_empty_returns_list(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
     assert pending_changes.claim_pending_changes_for_sync(db, []) == []
 
 
 def test_claim_marks_rows_and_returns_in_caller_order(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     db.pending_changes.queue(lib["a"], "keyword_add", "Robin")
     db.commit()
     db.pending_changes.queue(lib["b"], "flag", "flagged")
     db.commit()
     legacy = _insert(db, lib["c"], "rating", "2", ws, token=None)
-    foreign = _insert(db, lib["a"], "rating", "5", other, token="t-foreign")
+    foreign = _insert(db, lib["a"], "rating", "5", None, token="t-foreign")
     rows = db.pending_changes.list_all()
     changes = list(reversed(rows)) + [
         {"id": foreign, "change_token": "t-foreign"},
@@ -341,24 +311,13 @@ def test_claim_chunks_by_400(lib):
     assert len({s for s in statements if "UPDATE pending_changes" in s}) == 2
 
 
-def test_claim_requires_active_workspace(lib):
-    db = lib["db"]
-    db.pending_changes.queue(lib["a"], "flag", "flagged")
-    db.commit()
-    rows = db.pending_changes.list_all()
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        pending_changes.claim_pending_changes_for_sync(db, rows)
-        db.commit()
-
-
 # -- keyword_removal_keys ---------------------------------------------------------
 
 
 def test_keyword_removal_keys(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     _insert(db, lib["a"], "keyword_remove", "Robin", ws)
-    _insert(db, lib["a"], "keyword_remove_flat", "WREN", other)
+    _insert(db, lib["a"], "keyword_remove_flat", "WREN", ws)
     _insert(db, lib["a"], "keyword_add", "Jay", ws)
     _insert(db, lib["a"], "keyword_remove", '""', ws)
     _insert(db, lib["b"], "keyword_remove", "Finch", ws)
@@ -367,8 +326,6 @@ def test_keyword_removal_keys(lib):
         lib["a"], hierarchical=True
     ) == {"robin"}
     assert db.pending_changes.keyword_removal_keys(lib["c"]) == set()
-    # Reads across workspaces, so no active workspace is needed.
-    db.set_active_workspace(None)
     assert db.pending_changes.keyword_removal_keys(lib["a"]) == {"robin", "wren"}
 
 
@@ -384,8 +341,6 @@ def test_sidecar_alias_same_stem_shares_sidecar(lib):
     _insert(db, lib["a_raw"], "keyword_add", "ROBIN", ws)
     # a.jpg and a.cr2 share a.xmp; value matches case-insensitively.
     assert db.pending_changes.keyword_sidecar_alias(lib["a"], ws, "Robin") is True
-    # Other workspace or non-keyword rows are ignored.
-    assert db.pending_changes.keyword_sidecar_alias(lib["a"], lib["other"], "Robin") is False
     _insert(db, lib["a_raw"], "title", "Jay", ws)
     assert db.pending_changes.keyword_sidecar_alias(lib["a"], ws, "Jay") is False
 
@@ -397,7 +352,7 @@ def test_sidecar_alias_missing_own_photo(lib):
 
 
 def test_sidecar_alias_case_variant_requires_samefile(db, tmp_path):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     upper = tmp_path / "Dir"
     lower = tmp_path / "dir"
     upper.mkdir()
@@ -420,7 +375,7 @@ def test_sidecar_alias_case_variant_requires_samefile(db, tmp_path):
 
 
 def test_sidecar_alias_case_variant_distinct_files(db, tmp_path):
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     fu = workspace_folders.add_folder(db, str(tmp_path / "Nope"), name="Nope")
     fl = workspace_folders.add_folder(db, str(tmp_path / "nope"), name="nope")
     fx = workspace_folders.add_folder(db, str(tmp_path / "elsewhere"), name="elsewhere")
@@ -436,19 +391,17 @@ def test_sidecar_alias_case_variant_distinct_files(db, tmp_path):
 
 
 def test_remove_pending_changes_filters_and_commits(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     _insert(db, lib["a"], "flag", "flagged", ws)
     _insert(db, lib["a"], "rating", "3", ws)
     _insert(db, lib["a"], "rating", "4", ws)
-    _insert(db, lib["a"], "rating", "3", other)
     _insert(db, lib["b"], "rating", "3", ws)
     assert db.pending_changes.cancel(lib["a"], "rating", "3") == 1
     db.commit()
     assert not db.conn.in_transaction
     assert (lib["a"], "rating", "3", ws, 0) not in _visible_rows(db)
     assert db.pending_changes.cancel(lib["a"], "rating") == 1
-    assert db.pending_changes.cancel(lib["a"], workspace_id=other) == 1
-    assert db.pending_changes.cancel(lib["a"]) == 1
+    assert db.pending_changes.cancel(lib["a"], workspace_id=ws) == 1
     assert db.pending_changes.cancel(lib["a"]) == 0
     db.commit()
     assert _visible_rows(db) == [(lib["b"], "rating", "3", ws, 0)]
@@ -461,14 +414,6 @@ def test_remove_pending_changes_no_commit(lib):
     assert db.conn.in_transaction
     assert len(_visible_rows(db)) == 1
     db.conn.rollback()
-
-
-def test_remove_pending_changes_requires_workspace(lib):
-    db = lib["db"]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.cancel(lib["a"])
-        db.commit()
 
 
 def test_remove_uncaptured_keyword_has_no_inverse(lib):
@@ -509,8 +454,8 @@ def test_remove_aliased_keyword_queues_inverse(lib):
 def test_cancel_queues_the_inverse_through_the_repository(lib, monkeypatch):
     """The inverse is queued through ``SyncRepository.queue`` and the alias
     check runs on the repository, where class-level patches reach both."""
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
-    _insert(db, lib["a"], "keyword_add", "Robin", other)
+    db, ws = lib["db"], lib["ws"]
+    _insert(db, lib["a"], "keyword_add", "Robin", ws)
     queued, alias_calls = [], []
     real_queue = SyncRepository.queue
 
@@ -525,61 +470,53 @@ def test_cancel_queues_the_inverse_through_the_repository(lib, monkeypatch):
 
     monkeypatch.setattr(SyncRepository, "keyword_sidecar_alias", alias)
     monkeypatch.setattr(SyncRepository, "queue", recorder)
-    assert db.pending_changes.cancel(lib["a"], workspace_id=other) == 1
-    assert alias_calls == [(lib["a"], other, "Robin")]
+    assert db.pending_changes.cancel(lib["a"], workspace_id=ws) == 1
+    assert alias_calls == [(lib["a"], ws, "Robin")]
     assert queued == [
         ((lib["a"], "keyword_remove", "Robin"),
-         {"workspace_id": other}),
+         {"workspace_id": ws}),
     ]
     db.commit()
-    assert _visible_rows(db) == [(lib["a"], "keyword_remove", "Robin", other, 1)]
-    assert ws != other
+    assert _visible_rows(db) == [(lib["a"], "keyword_remove", "Robin", ws, 1)]
 
 
 # -- remove_pending_change_token ---------------------------------------------------
 
 
 def test_remove_pending_change_token(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
-    db.set_active_workspace(None)
+    db, ws = lib["db"], lib["ws"]
     assert pending_changes.remove_pending_change_token(db, None) == 0
     assert pending_changes.remove_pending_change_token(db, "") == 0
-    db.set_active_workspace(ws)
     _insert(db, lib["a"], "flag", "flagged", ws, token="tok")
-    _insert(db, lib["b"], "flag", "flagged", other, token="tok")
+    _insert(db, lib["b"], "flag", "flagged", ws, token="other")
     assert pending_changes.remove_pending_change_token(db, "missing") == 0
     assert pending_changes.remove_pending_change_token(db, "tok") == 1
     db.commit()
     assert not db.conn.in_transaction
     db.commit()
-    assert _visible_rows(db) == [(lib["b"], "flag", "flagged", other, 0)]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        pending_changes.remove_pending_change_token(db, "tok")
-        db.commit()
+    assert _visible_rows(db) == [(lib["b"], "flag", "flagged", ws, 0)]
 
 
 # -- clear_pending -----------------------------------------------------------------
 
 
-def test_clear_pending_empty_is_noop_without_workspace(lib):
+def test_clear_pending_empty_is_noop(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
     assert pending_changes.clear_pending(db, []) is None
     assert pending_changes.clear_pending(db, [], expected_tokens=["x"]) is None
 
 
 def test_clear_pending_by_ids_scoped_and_committed(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     mine = _insert(db, lib["a"], "flag", "flagged", ws)
-    theirs = _insert(db, lib["a"], "flag", "flagged", other)
+    unowned = _insert(db, lib["a"], "flag", "flagged", None)
     keep = _insert(db, lib["b"], "flag", "flagged", ws)
-    assert pending_changes.clear_pending(db, [mine, theirs]) is None
+    assert pending_changes.clear_pending(db, [mine, unowned]) is None
     db.commit()
     assert not db.conn.in_transaction
     db.commit()
     assert _visible_rows(db) == [
-        (lib["a"], "flag", "flagged", other, 0),
+        (lib["a"], "flag", "flagged", None, 0),
         (lib["b"], "flag", "flagged", ws, 0),
     ]
     assert keep
@@ -596,18 +533,6 @@ def test_clear_pending_chunks_ids(lib):
     assert _rows(db) == []
 
 
-def test_clear_pending_requires_workspace(lib):
-    db = lib["db"]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        pending_changes.clear_pending(db, [1])
-        db.commit()
-    # The workspace is resolved before the token-length check.
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        pending_changes.clear_pending(db, [1], expected_tokens=[])
-        db.commit()
-
-
 def test_clear_pending_expected_tokens_length_mismatch(lib):
     db, ws = lib["db"], lib["ws"]
     rid = _insert(db, lib["a"], "flag", "flagged", ws, token="t")
@@ -620,12 +545,12 @@ def test_clear_pending_expected_tokens_length_mismatch(lib):
 
 
 def test_clear_pending_expected_tokens(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     tokened = _insert(db, lib["a"], "flag", "flagged", ws, token="t1")
     replaced = _insert(db, lib["b"], "flag", "rejected", ws, token="new")
     legacy = _insert(db, lib["c"], "flag", "flagged", ws, token=None)
     legacy_now_tokened = _insert(db, lib["a"], "title", "x", ws, token="late")
-    foreign = _insert(db, lib["b"], "title", "y", other, token="t1")
+    unowned = _insert(db, lib["b"], "title", "y", None, token="t1")
     pending_changes.clear_pending(
         db, [tokened, replaced, legacy, legacy_now_tokened],
         expected_tokens=["t1", "old", None, None],
@@ -635,16 +560,16 @@ def test_clear_pending_expected_tokens(lib):
     remaining = {
         r["id"] for r in db.conn.execute("SELECT id FROM pending_changes")
     }
-    assert remaining == {replaced, legacy_now_tokened, foreign}
+    assert remaining == {replaced, legacy_now_tokened, unowned}
 
 
 def test_clear_pending_equivalent_flat_removals_by_id(lib, monkeypatch):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     flat = _insert(db, lib["a"], "keyword_remove_flat", "Robin", ws)
     add = _insert(db, lib["a"], "keyword_add", "Jay", ws)
-    _insert(db, lib["a"], "keyword_remove_flat", "ROBIN", other)
-    _insert(db, lib["a"], "keyword_remove", "Robin", other)
-    _insert(db, lib["b"], "keyword_remove_flat", "Robin", other)
+    _insert(db, lib["a"], "keyword_remove_flat", "ROBIN", ws)
+    _insert(db, lib["a"], "keyword_remove", "Robin", ws)
+    _insert(db, lib["b"], "keyword_remove_flat", "Robin", ws)
     calls = []
     real = SyncRepository.clear_equivalent_flat_removals
 
@@ -661,21 +586,21 @@ def test_clear_pending_equivalent_flat_removals_by_id(lib, monkeypatch):
     assert not db.conn.in_transaction
     db.commit()
     assert _visible_rows(db) == [
-        (lib["a"], "keyword_remove", "Robin", other, 0),
-        (lib["b"], "keyword_remove_flat", "Robin", other, 0),
+        (lib["a"], "keyword_remove", "Robin", ws, 0),
+        (lib["b"], "keyword_remove_flat", "Robin", ws, 0),
     ]
 
 
-def test_flat_keyword_removals_spans_workspaces_case_insensitively(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+def test_flat_keyword_removals_matches_case_insensitively(lib):
+    db, ws = lib["db"], lib["ws"]
     _insert(db, lib["a"], "keyword_remove_flat", "Robin", ws)
-    _insert(db, lib["a"], "keyword_remove_flat", "ROBIN", other)
+    _insert(db, lib["a"], "keyword_remove_flat", "ROBIN", ws)
     _insert(db, lib["a"], "keyword_remove", "Robin", ws)      # not flat
-    _insert(db, lib["a"], "keyword_remove_flat", "Jay", ws)   # other keyword
-    _insert(db, lib["b"], "keyword_remove_flat", "Robin", ws)  # other photo
+    _insert(db, lib["a"], "keyword_remove_flat", "Jay", ws)   # different keyword
+    _insert(db, lib["b"], "keyword_remove_flat", "Robin", ws)  # different photo
     removals = db.pending_changes.flat_keyword_removals(lib["a"], "robin")
     assert sorted((r["workspace_id"], r["value"]) for r in removals) == sorted(
-        [(ws, "Robin"), (other, "ROBIN")]
+        [(ws, "Robin"), (ws, "ROBIN")]
     )
     assert all(isinstance(r, dict) for r in removals)
     assert db.pending_changes.flat_keyword_removals(lib["c"], "Robin") == []
@@ -697,12 +622,12 @@ def test_clear_pending_flat_flag_without_flat_rows_skips_helper(lib, monkeypatch
 
 
 def test_clear_pending_equivalent_flat_removals_with_tokens(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     tok = _insert(db, lib["a"], "keyword_remove_flat", "Robin", ws, token="t")
     leg = _insert(db, lib["b"], "keyword_remove_flat", "Wren", ws, token=None)
-    _insert(db, lib["a"], "keyword_remove_flat", "robin", other, token="o1")
-    _insert(db, lib["b"], "keyword_remove_flat", "WREN", other, token="o2")
-    _insert(db, lib["c"], "keyword_remove_flat", "Robin", other, token="o3")
+    _insert(db, lib["a"], "keyword_remove_flat", "robin", ws, token="o1")
+    _insert(db, lib["b"], "keyword_remove_flat", "WREN", ws, token="o2")
+    _insert(db, lib["c"], "keyword_remove_flat", "Robin", ws, token="o3")
     pending_changes.clear_pending(
         db, [tok, leg], expected_tokens=["t", None],
         clear_equivalent_flat_removals=True,
@@ -711,7 +636,7 @@ def test_clear_pending_equivalent_flat_removals_with_tokens(lib):
     assert not db.conn.in_transaction
     db.commit()
     assert _visible_rows(db) == [
-        (lib["c"], "keyword_remove_flat", "Robin", other, 0),
+        (lib["c"], "keyword_remove_flat", "Robin", ws, 0),
     ]
 
 
@@ -737,33 +662,27 @@ def test_clear_pending_expected_tokens_chunks(lib):
 
 
 def test_clear_pending_by_token(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
-    db.set_active_workspace(None)
+    db, ws = lib["db"], lib["ws"]
     assert pending_changes.clear_pending_by_token(db, []) is None
-    db.set_active_workspace(ws)
     _insert(db, lib["a"], "flag", "flagged", ws, token="t1")
     _insert(db, lib["b"], "flag", "flagged", ws, token="t2")
-    _insert(db, lib["c"], "flag", "flagged", other, token="t1")
+    _insert(db, lib["c"], "flag", "flagged", ws, token="t3")
     assert pending_changes.clear_pending_by_token(db, ["t1", "nope"]) is None
     db.commit()
     assert not db.conn.in_transaction
     db.commit()
     assert _visible_rows(db) == [
         (lib["b"], "flag", "flagged", ws, 0),
-        (lib["c"], "flag", "flagged", other, 0),
+        (lib["c"], "flag", "flagged", ws, 0),
     ]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        pending_changes.clear_pending_by_token(db, ["t2"])
-        db.commit()
 
 
 def test_clear_pending_by_token_flat_removals_and_chunks(lib, monkeypatch):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     _insert(db, lib["a"], "keyword_remove_flat", "Robin", ws, token="t0")
     for i in range(1, 801):
         _insert(db, lib["b"], "title", str(i), ws, token=f"t{i}")
-    _insert(db, lib["a"], "keyword_remove_flat", "ROBIN", other, token="o")
+    _insert(db, lib["a"], "keyword_remove_flat", "ROBIN", ws, token="o")
     calls = []
     real = SyncRepository.clear_equivalent_flat_removals
 
@@ -792,10 +711,10 @@ def test_clear_pending_by_token_flat_removals_and_chunks(lib, monkeypatch):
 
 
 def test_clear_equivalent_flat_removals(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
-    _insert(db, lib["a"], "keyword_remove_flat", "robin", other)
-    _insert(db, lib["a"], "keyword_remove", "Robin", other)
-    _insert(db, lib["b"], "keyword_remove_flat", "Robin", other)
+    db, ws = lib["db"], lib["ws"]
+    _insert(db, lib["a"], "keyword_remove_flat", "robin", ws)
+    _insert(db, lib["a"], "keyword_remove", "Robin", ws)
+    _insert(db, lib["b"], "keyword_remove_flat", "Robin", ws)
     changes = [
         {"photo_id": lib["a"], "change_type": "keyword_remove_flat", "value": "Robin"},
         {"photo_id": lib["b"], "change_type": "keyword_add", "value": "Robin"},
@@ -809,15 +728,14 @@ def test_clear_equivalent_flat_removals(lib):
     assert not db.conn.in_transaction
     db.commit()
     assert _visible_rows(db) == [
-        (lib["a"], "keyword_remove", "Robin", other, 0),
-        (lib["b"], "keyword_remove_flat", "Robin", other, 0),
+        (lib["a"], "keyword_remove", "Robin", ws, 0),
+        (lib["b"], "keyword_remove_flat", "Robin", ws, 0),
     ]
     assert ws
 
 
 def test_clear_equivalent_flat_removals_no_flat_changes(lib):
     db = lib["db"]
-    db.set_active_workspace(None)
     statements = _trace(db)
     db.pending_changes.clear_equivalent_flat_removals([
         {"photo_id": lib["a"], "change_type": "keyword_add", "value": "x"},
@@ -867,16 +785,16 @@ def test_queue_flag_change_enabled(lib, flag_config):
 
 
 def test_queue_flag_change_enabled_no_commit(lib, flag_config):
-    db, other = lib["db"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     flag_config(True)
     token = db.queue_flag_change_if_enabled(
-        lib["a"], "flagged", workspace_id=other,
+        lib["a"], "flagged", workspace_id=ws,
     )
     assert token is not None
     assert db.conn.in_transaction
     assert _visible_rows(db) == []
     db.conn.commit()
-    assert _visible_rows(db) == [(lib["a"], "flag", "flagged", other, 0)]
+    assert _visible_rows(db) == [(lib["a"], "flag", "flagged", ws, 0)]
 
 
 def test_queue_flag_change_disabled_removes_existing(lib, flag_config):
@@ -960,25 +878,15 @@ def test_queue_flag_change_routes_through_facade(lib, flag_config, monkeypatch):
     ]
 
 
-def test_queue_flag_change_requires_workspace(lib, flag_config):
-    db = lib["db"]
-    flag_config(True)
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.queue_flag_change_if_enabled(lib["a"], "flagged")
-        db.commit()
-
-
 # -- staged_scope / staged_scope_by_photos -----------------------------------------------
 
 
 @pytest.fixture
 def staged(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     ids = {
         "a_here": _insert(db, lib["a"], "flag", "flagged", ws, token="ta"),
-        "a_other": _insert(db, lib["a"], "flag", "flagged", other, token="to"),
-        "b_other": _insert(db, lib["b"], "rating", "2", other, token="tb"),
+        "b_here": _insert(db, lib["b"], "rating", "2", ws, token="tb"),
         "c_here": _insert(db, lib["c"], "rating", "3", ws, token=None),
     }
     return {**lib, **ids}
@@ -989,9 +897,10 @@ def test_staged_scope_by_folder(staged):
     changes, here, elsewhere, overlap = db.pending_changes.staged_scope([s["f1"], s["f2"]])
     assert sorted(changes, key=lambda c: c[1]) == [
         ("ta", s["a_here"], s["a"]),
+        ("tb", s["b_here"], s["b"]),
         (("id", s["c_here"]), s["c_here"], s["c"]),
     ]
-    assert (here, elsewhere, overlap) == (2, 1, 1)
+    assert (here, elsewhere, overlap) == (3, 0, 0)
     assert db.pending_changes.staged_scope([s["f2"]]) == (
         [(("id", s["c_here"]), s["c_here"], s["c"])], 1, 0, 0,
     )
@@ -1005,24 +914,19 @@ def test_staged_scope_by_photos(staged):
     )
     assert sorted(changes, key=lambda c: c[1]) == [
         ("ta", s["a_here"], s["a"]),
+        ("tb", s["b_here"], s["b"]),
         (("id", s["c_here"]), s["c_here"], s["c"]),
     ]
-    assert (here, elsewhere, overlap) == (2, 1, 1)
-    assert db.pending_changes.staged_scope_by_photos([s["b"]]) == ([], 0, 1, 0)
+    assert (here, elsewhere, overlap) == (3, 0, 0)
+    assert db.pending_changes.staged_scope_by_photos([s["b"]]) == ([("tb", s["b_here"], s["b"])], 1, 0, 0)
     assert db.pending_changes.staged_scope_by_photos([]) == ([], 0, 0, 0)
 
 
-def test_staged_scope_resolves_workspace_lazily(staged):
+def test_staged_scope_is_empty_for_missing_ids(staged):
     db, s = staged["db"], staged
-    db.set_active_workspace(None)
-    # No rows matched -> the active workspace is never consulted.
     assert db.pending_changes.staged_scope([999999]) == ([], 0, 0, 0)
     assert db.pending_changes.staged_scope_by_photos([999999]) == ([], 0, 0, 0)
     assert db.pending_changes.staged_scope_by_photos([]) == ([], 0, 0, 0)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.staged_scope([s["f1"]])
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.staged_scope_by_photos([s["a"]])
 
 
 def test_staged_scope_chunks(staged):
@@ -1034,18 +938,17 @@ def test_staged_scope_chunks(staged):
     by_photo = db.pending_changes.staged_scope_by_photos(photo_ids)
     db.conn.set_trace_callback(None)
     assert sum(1 for s_ in statements if "FROM pending_changes" in s_) == 4
-    assert by_folder[1:] == (1, 1, 1)
-    assert by_photo[1:] == (1, 0, 1)
+    assert by_folder[1:] == (2, 0, 0)
+    assert by_photo[1:] == (1, 0, 0)
 
 
 # -- review, status and discard reads -------------------------------------------
 
 
 def test_list_for_review_joins_photo_and_folder(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     late = _insert(db, lib["c"], "rating", "3", ws)
     early = _insert(db, lib["a"], "flag", "flagged", ws)
-    _insert(db, lib["b"], "rating", "1", other)
     db.conn.execute(
         "UPDATE pending_changes SET created_at = '2000-01-01 00:00:00' WHERE id = ?",
         (early,),
@@ -1058,7 +961,7 @@ def test_list_for_review_joins_photo_and_folder(lib):
     ]
     assert rows[0]["folder_id"] == lib["f1"]
     assert rows[0]["change_type"] == "flag"
-    assert [r["id"] for r in db.pending_changes.list_for_review(other)] != []
+    assert [r["id"] for r in db.pending_changes.list_for_review(ws)] != []
     assert db.pending_changes.list_for_review(987_654) == []
 
 
@@ -1074,24 +977,20 @@ def test_list_for_review_keeps_rows_without_a_folder(lib):
 
 
 def test_status_counts(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     assert [tuple(r) for r in db.pending_changes.status_counts()] == [(None, 0, 0)]
     _insert(db, lib["a"], "rating", "2", ws)
     _insert(db, lib["a"], "flag", "flagged", ws)
     _insert(db, lib["b"], "rating", "1", ws)
-    _insert(db, lib["c"], "rating", "1", other)
     rows = db.pending_changes.status_counts()
     assert tuple(rows[0]) == (None, 3, 2)
     assert {r["change_type"]: r["changes"] for r in rows[1:]} == {
         "flag": 1, "rating": 2,
     }
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.status_counts()
 
 
 def test_count_queued_location_photos(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     place = db.keywords.add("Pond", kw_type="location")
     plain = db.keywords.add("Heron")
     keyword_tagging.tag_photo(db, lib["a"], place)
@@ -1101,21 +1000,17 @@ def test_count_queued_location_photos(lib):
     _insert(db, lib["a"], "location", "x", ws)
     _insert(db, lib["a"], "location", "y", ws)
     _insert(db, lib["b"], "location", "x", ws)
-    _insert(db, lib["c"], "location", "x", other)
     _insert(db, lib["c"], "rating", "2", ws)
     assert db.pending_changes.count_queued_location_photos() == 1
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.count_queued_location_photos()
 
 
 def test_get_by_ids_scopes_and_chunks(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+    db, ws = lib["db"], lib["ws"]
     mine = _insert(db, lib["a"], "rating", "2", ws)
-    theirs = _insert(db, lib["b"], "rating", "1", other)
+    unowned = _insert(db, lib["b"], "rating", "1", None)
     statements = _trace(db)
     rows = db.pending_changes.get_by_ids(
-        [mine, theirs] + list(range(100_000, 100_800))
+        [mine, unowned] + list(range(100_000, 100_800))
     )
     db.conn.set_trace_callback(None)
     assert [r["id"] for r in rows] == [mine]
@@ -1123,16 +1018,16 @@ def test_get_by_ids_scopes_and_chunks(lib):
     assert len([s for s in statements if "FROM pending_changes" in s]) == 2
 
 
-def test_delete_workspace_returns_rows_uncommitted(lib):
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
+def test_delete_catalog_queue_returns_rows_uncommitted(lib):
+    db, ws = lib["db"], lib["ws"]
     a = _insert(db, lib["a"], "rating", "2", ws)
     b = _insert(db, lib["b"], "flag", "flagged", ws)
-    _insert(db, lib["c"], "rating", "1", other)
+    _insert(db, lib["c"], "rating", "1", None)
     rows = db.pending_changes.delete_workspace(ws)
     assert sorted(r["id"] for r in rows) == [a, b]
     assert set(rows[0].keys()) >= {"id", "photo_id", "change_type", "value"}
     assert db.conn.in_transaction
-    assert [r[3] for r in _rows(db)] == [other]
+    assert [r[3] for r in _rows(db)] == [None]
     assert len(_visible_rows(db)) == 3
     db.conn.rollback()
     assert len(_rows(db)) == 3
@@ -1286,44 +1181,6 @@ def test_pending_changes_is_a_fresh_repository_on_the_connection_per_access(db):
     assert isinstance(first, SyncRepository)
     assert first is not second
     assert first.conn is db.conn
-
-
-def test_pending_changes_reads_the_workspace_active_at_each_call(lib):
-    """Switching workspaces between two calls reads the new workspace.
-
-    The repository holds ``Database._ws_id`` as a resolver rather than an id,
-    so a switch is seen at the next read, as it was through the wrappers.
-    """
-    db, ws, other = lib["db"], lib["ws"], lib["other"]
-    _insert(db, lib["a"], "rating", "2", ws)
-    _insert(db, lib["b"], "rating", "1", other)
-    _insert(db, lib["c"], "rating", "3", other)
-    assert db.pending_changes.count() == 1
-    db.set_active_workspace(other)
-    assert db.pending_changes.count() == 2
-    assert {r["workspace_id"] for r in db.pending_changes.list_all()} == {other}
-    db.set_active_workspace(ws)
-    assert [r["photo_id"] for r in db.pending_changes.list_all()] == [lib["a"]]
-
-
-def test_pending_changes_without_workspace_raises_where_it_always_did(lib):
-    """Building the repository never resolves the workspace; each read does."""
-    db, ws = lib["db"], lib["ws"]
-    _insert(db, lib["a"], "keyword_remove", "Robin", ws)
-    db.set_active_workspace(None)
-    repo = db.pending_changes  # no workspace lookup yet
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        repo.count()
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.status_counts()
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.pending_changes.get_by_ids([1])
-    # Workspace-free reads, explicit-workspace methods and reads that match
-    # no row never consult it.
-    assert db.pending_changes.keyword_removal_keys(lib["a"]) == {"robin"}
-    assert [r["value"] for r in db.pending_changes.list_for_review(ws)] == ["Robin"]
-    assert db.pending_changes.staged_scope([]) == ([], 0, 0, 0)
-    assert db.pending_changes.get_by_ids([]) == []
 
 
 def test_sync_has_no_forwarding_wrappers_on_database():

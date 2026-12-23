@@ -59,7 +59,7 @@ def preview(db: Database, photo_ids: list[int]) -> JsonDict | None:
     # Include the saved review identity so a newer pin at the same coordinates
     # cannot be removed by a stale dialog.
     evidence = [(dict(rows[pid]), dict(places[pid]) if pid in places else None) for pid in photo_ids]
-    token = hashlib.sha256(json.dumps([db.require_workspace_id(), evidence], sort_keys=True).encode()).hexdigest()
+    token = hashlib.sha256(json.dumps([db.catalog_key, evidence], sort_keys=True).encode()).hexdigest()
     return {"photos": photos, "token": token}
 
 

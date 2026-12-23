@@ -85,7 +85,7 @@ def test_highlights_says_it_is_loading_and_counts_a_long_wait(live_server, page)
     page.clock.fast_forward(6000)
     expect(status.locator(".vireo-loading-status-elapsed")).to_have_text(re.compile(r"^ \d+s$"))
     expect(status.locator(".vireo-loading-status-hint")).to_contain_text(
-        "every species in this workspace"
+        "every species in this library"
     )
     expect(page.locator("#loadingPhotos")).to_have_count(0)
     # The seconds are not read out one by one.
@@ -178,7 +178,7 @@ def test_review_names_the_whole_workspace_on_a_long_wait(live_server, page):
     page.clock.fast_forward(6000)
     expect(status.locator(".vireo-loading-status-elapsed")).to_have_text(re.compile(r"^ \d+s$"))
     expect(status.locator(".vireo-loading-status-hint")).to_contain_text(
-        "All collections loads every prediction in this workspace"
+        "All collections loads every prediction in this library"
     )
 
     release()

@@ -537,7 +537,7 @@ def test_verify_pauses_while_rechecking_manifest(
 
     def work(job):
         thread_db = Database(db._db_path)
-        thread_db.set_active_workspace(db._ws_id())
+        thread_db.verify_catalog_key(db._ws_id())
         try:
             return card_cleanup.verify_manifest_archives(
                 thread_db, manifest, manifest_dir,
@@ -751,25 +751,11 @@ def test_hash_failed_callout_reason_stays_in_sync(app_and_db):
     assert "run the integrity audit" not in card_cleanup.KEEP_ARCHIVE_HASH_FAILED
 
 
-def test_hash_failed_callout_states_audit_workspace_scope(app_and_db):
-    """Second-order Codex P2 review: the audit remedy suggested by the
-    hash-failed callout is only reachable when the failed row is in the
-    active workspace, because db.audit.get_integrity_flagged() filters
-    to the active workspace but _load_catalog_by_hash() matches globally.
-    The callout must say so up front so the user does not click through
-    to an empty Audit page — mirroring the workspace-scope note added
-    to the verify-hashes callout for the same asymmetry."""
+def test_hash_failed_callout_explains_audit_scope(app_and_db):
     app, _ = app_and_db
     body = page_with_scripts(app.test_client(), "/card-cleanup")
-    # A dedicated hint element for the scope note, rendered inside the
-    # hash-failed callout container.
     assert 'id="card-cleanup-hash-failed-scope"' in body
-    # The copy itself: names the current-workspace scope of the Audit
-    # page and tells the user how to reach a failed row in a different
-    # workspace's folders. Pinned literally so a reword does not quietly
-    # drop the guidance the Codex P2 asked for.
-    assert "Audit page shows flagged rows for the current workspace only" in body
-    assert "switch to that workspace to find it there" in body
+    assert "Open Audit to see flagged photos in the library." in body
 
 
 def test_finish_scoped_verification_refreshes_preview_without_rescan(

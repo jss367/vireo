@@ -100,7 +100,7 @@ def test_tools_are_the_documented_set(mcp):
     names = {tool.name for tool in anyio.run(server.list_tools)}
     assert names == {
         "list_photo_views", "browse_photo_view", "list_library_folders",
-        "vireo_status", "list_workspaces", "activate_workspace", "list_folders",
+        "vireo_status", "list_folders",
         "list_collections", "search_keywords", "search_photos",
         "find_photos_by_text", "get_photo", "view_photo", "burst", "list_bursts", "focus_crop",
         "contact_sheet",
@@ -139,7 +139,7 @@ def test_status_reports_version_workspace_and_count(mcp, monkeypatch):
     status = call(server, "vireo_status")
     assert status["running"] is True
     assert status["version"]
-    assert status["active_workspace"]["id"] == db.active_workspace_id
+    assert status["library"]["id"] == db.catalog_key
     assert status["photo_count"] == 3
     assert "db_path" not in status
 
@@ -182,11 +182,10 @@ def test_status_omits_db_path_when_an_override_targets_another_instance(mcp, mon
     assert "db_path" not in status
 
 
-def test_workspaces_mark_the_active_one(mcp):
-    server, db, _ = mcp
-    listing = call(server, "list_workspaces")
-    assert [ws["active"] for ws in listing["workspaces"]] == [True]
-    assert set(listing["workspaces"][0]) == {"id", "name", "active"}
+def test_no_workspace_switch_tools(mcp):
+    server, *_ = mcp
+    assert not {"list_workspaces", "activate_workspace"} & {t.name for t in anyio.run(server.list_tools)}
+
 
 
 def test_search_photos_returns_trimmed_summaries(mcp):
@@ -417,7 +416,7 @@ def test_species_tools_reject_shared_keyword_promotion_or_rebinding(mcp, app_and
     original = db.keywords.species_assignment_identity(keyword)
     original_species = db.photo_species.get_species_for_photos([1, 2, 3])
     original_history = db.edit_history.list_recent()
-    original_cache = load_results_raw(os.path.dirname(db._db_path), db.active_workspace_id)
+    original_cache = load_results_raw(os.path.dirname(db._db_path), db.catalog_key)
     provenance = {"method": "direct_visual", "reviewer": "Agent", "reason": "Visible plumage"}
     for tool, extra in [("preview_species_assignment", {}), ("apply_species_assignment", {"preview_token": "unused"})]:
         error = call_error(server, tool, photo_ids=[1], species="Review bird", provenance=provenance, **extra)
@@ -425,7 +424,7 @@ def test_species_tools_reject_shared_keyword_promotion_or_rebinding(mcp, app_and
     assert db.keywords.species_assignment_identity(keyword) == original
     assert db.photo_species.get_species_for_photos([1, 2, 3]) == original_species
     assert db.edit_history.list_recent() == original_history
-    assert load_results_raw(os.path.dirname(db._db_path), db.active_workspace_id) == original_cache
+    assert load_results_raw(os.path.dirname(db._db_path), db.catalog_key) == original_cache
 
 
 @pytest.mark.parametrize("linked", [False, True])
@@ -888,7 +887,7 @@ def test_list_bursts_refuses_to_mix_workspaces_across_pages(mcp, monkeypatch):
         return data
 
     monkeypatch.setattr(transport, "get_json", switch_workspace)
-    assert "workspace or folder changed" in call_error(server, "list_bursts", folder_id=folder)
+    assert "library or folder changed" in call_error(server, "list_bursts", folder_id=folder)
 
 
 def _focus_photo(app, db):
@@ -1338,7 +1337,7 @@ def test_export_runs_what_the_preview_described(mcp, app_and_db, tmp_path):
     assert preview["file_count"] == preview["with_coordinates"] == 1 and preview["without_coordinates"] == []
     assert preview["files"] == [{"photo_id": pid, "path": str(out / "bird1_2.jpg"), "edited": False}]
     assert preview["renamed"][0]["export_name"] == "bird1_2.jpg"
-    assert preview["skipped"] == [{"photo_id": hidden, "reason": "not visible in this workspace"}]
+    assert preview["skipped"] == [{"photo_id": hidden, "reason": "not visible in this library"}]
     assert sorted(p.name for p in out.iterdir()) == ["bird1.jpg"]
 
     started = call(server, "start_export", token=preview["token"])
@@ -1684,7 +1683,7 @@ def test_preview_process_says_when_the_latest_review_is_replaced(mcp, process_mo
     assert all("latest review results" in item for item in preview["replaces"])
 
 
-@pytest.mark.parametrize("change", ["photos", "edited process", "deleted process", "model", "workspace"])
+@pytest.mark.parametrize("change", ["photos", "edited process", "deleted process", "model", "membership"])
 def test_start_process_compares_the_run_with_its_preview(mcp, process_model, monkeypatch, change):
     import models
 
@@ -1700,10 +1699,9 @@ def test_start_process_compares_the_run_with_its_preview(mcp, process_model, mon
         db.commit()
     elif change == "model":
         monkeypatch.setattr(models, "get_models", lambda: [])
-    elif change == "workspace":
-        other = db.create_workspace("Other")
+    elif change == "membership":
+        db.conn.execute("DELETE FROM workspace_folders")
         db.commit()
-        call(server, "activate_workspace", workspace_id=other)
     else:
         # The preview spelled the stages out, so the saved process no longer matters.
         with db.transaction():
@@ -1994,7 +1992,7 @@ def test_not_running_is_one_plain_message(tmp_path, monkeypatch):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     monkeypatch.setattr(mcp_server, "read_runtime_json", lambda: {"port": port, "token": "x"})
-    assert NOT_RUNNING_MESSAGE in call_error(server, "list_workspaces")
+    assert NOT_RUNNING_MESSAGE in call_error(server, "vireo_status")
 
 
 def test_wrong_token_is_explained(app_and_db):
@@ -2198,7 +2196,7 @@ def test_report_and_resolve_assignment_conflict_from_photo_details(mcp):
         photo = call(server, "get_photo", photo_id=1)
         assignment = next(a for a in photo['species_assignments'] if a['keyword_id'] == kid)
         return call(server, "review_species_assignment", photo_id=1, keyword_id=kid,
-                    observed_workspace_id=photo['review_workspace_id'], review_version=assignment['review_version'],
+                    observed_catalog_id=photo['review_catalog_id'], review_version=assignment['review_version'],
                     action=action, reviewer='Reviewer', reason='Reviewed frame', evidence_source='Native image')
 
     assert decide('report')['entry_id']
@@ -2232,8 +2230,8 @@ def test_import_review_proposal_stays_blind_until_individual_review(mcp):
     collection = db.collections.add_import("Batch", ids)
     db.commit()
     pipeline.save_results_raw({"encounters": [{"photo_ids": ids, "bursts": [ids]}]},
-                              str(Path(db._db_path).parent), db.active_workspace_id)
-    scope = {"expected_workspace_id": db.active_workspace_id, "run_key": "new-import"}
+                              str(Path(db._db_path).parent), db.catalog_key)
+    scope = {"expected_catalog_id": db.catalog_key, "run_key": "new-import"}
     call(server, "start_import_review", **scope, tasks=["species"], collection_ids=[collection])
     group, = call(server, "get_import_review_queue", **scope, task="species")["groups"]
     saved = call(server, "prepare_import_proposal", **scope, action="species", group_key=group["key"])
@@ -2252,7 +2250,7 @@ def test_import_review_tools_count_agent_work_without_edits(mcp):
     ids = [p["id"] for p in db.photos.list_page()]
     collection = db.collections.add_import("Batch", ids)
     db.commit()
-    scope = {"expected_workspace_id": db.active_workspace_id, "run_key": "import-3"}
+    scope = {"expected_catalog_id": db.catalog_key, "run_key": "import-3"}
     result = call(server, "start_import_review", **scope, tasks=["quality"], collection_ids=[collection])
     assert result["revision"] == 0
     receipt = call(server, "report_import_review", **scope, expected_revision=0, request_id="inspection",
@@ -2261,7 +2259,7 @@ def test_import_review_tools_count_agent_work_without_edits(mcp):
     report = call(server, "get_import_review", **scope)
     assert report["overall"]["agent_per_1000"] == 1000
     assert report["by_task"]["quality"]["outcomes"]["deferred"] == len(ids)
-    assert call(server, "get_import_review", expected_workspace_id=db.active_workspace_id)["runs"] == [report]
+    assert call(server, "get_import_review", expected_catalog_id=db.catalog_key)["runs"] == [report]
     page = call(server, "get_import_review_queue", **scope, task="quality", limit=1)
     assert page["counts"]["pending"] == len(ids)
     detail = call(server, "get_import_review_queue", **scope, task="quality", group_key=page["groups"][0]["key"])

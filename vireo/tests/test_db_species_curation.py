@@ -24,6 +24,7 @@ import textwrap
 
 import pytest
 from db import Database
+from library_setup import unlink_library_folders
 from repositories.keyword_taxa import KeywordTaxonRepository
 from repositories.species_curation import SpeciesCurationRepository
 from services import (
@@ -99,7 +100,7 @@ def cur(db):
     American Robin (species 4); Cardinalidae (family 5) > Northern Cardinal
     (species 6); Mammalia (class 7) > Puma concolor (species 8).
     """
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     fid = workspace_folders.add_folder(db, "/cur", name="cur")
     sub = workspace_folders.add_folder(db, "/cur/sub", name="sub", parent_id=fid)
     other_folder = workspace_folders.add_folder(db, "/elsewhere", name="elsewhere",
@@ -262,18 +263,6 @@ def test_highlights_candidates_skip_rejected_and_stale_predictions(db, cur):
     assert row["prediction_id"] is None
 
 
-def test_highlights_candidates_resolves_workspace_before_subtree(db, cur, monkeypatch):
-    import repositories.species_curation as species_curation_module
-
-    calls = []
-    monkeypatch.setattr(species_curation_module, "folder_subtree_ids",
-                        lambda _c, _ws, fid: calls.append(fid) or [fid])
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.species_curation.get_highlights_candidates(cur["fid"])
-    assert calls == []
-
-
 # -- life list reads -----------------------------------------------------------------------
 
 
@@ -424,12 +413,9 @@ def test_best_photo_by_taxon(db, cur):
     }
 
 
-def test_best_photo_by_taxon_empty_input_needs_no_workspace(db):
-    db.set_active_workspace(None)
+def test_best_photo_by_taxon_ignores_empty_and_null_ids(db):
     assert db.species_curation.get_life_list_best_photo_by_taxon([]) == {}
     assert db.species_curation.get_life_list_best_photo_by_taxon([None]) == {}
-    with pytest.raises(RuntimeError):
-        db.species_curation.get_life_list_best_photo_by_taxon([4])
 
 
 def test_best_photo_by_taxon_chunks_at_900(db, cur):
@@ -495,15 +481,10 @@ def test_life_list_locations(db, cur):
 # -- photo preferences and representatives ------------------------------------------------
 
 
-def test_photo_preferences_scoped_to_workspace(db, cur):
+def test_photo_preferences_scoped_to_purpose(db, cur):
     p = cur["p"]
-    other = db.create_workspace("Other")
     db.commit()
     db.species_curation.set_photo_preference("life_list", "American Robin", p["robin1"])
-    db.set_active_workspace(other)
-    db.species_curation.set_photo_preference("life_list", "American Robin", p["robin2"])
-    assert db.species_curation.get_photo_preferences("life_list") == {"American Robin": p["robin2"]}
-    db.set_active_workspace(cur["ws"])
     assert db.species_curation.get_photo_preferences("life_list") == {"American Robin": p["robin1"]}
     assert db.species_curation.get_photo_preferences("highlights") == {}
 
@@ -551,16 +532,6 @@ def test_set_photo_preference_canonicalizes_species_through_facade(db, cur, monk
     assert names == ["raw label"]
     assert _prefs(db) == [(cur["ws"], "life_list", "Canonical", p["robin1"])]
     assert _reps(db) == [("Canonical", p["robin1"], 1)]
-
-
-def test_set_photo_preference_resolves_name_before_workspace(db, cur, monkeypatch):
-    names = []
-    monkeypatch.setattr(KeywordTaxonRepository, "resolve_species_display",
-                        lambda _repo, name: names.append(name) or name)
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.species_curation.set_photo_preference("life_list", "American Robin", cur["p"]["robin1"])
-    assert names == ["American Robin"]
 
 
 def test_set_species_representative(db, cur):
@@ -689,13 +660,10 @@ def test_set_global_species_representative_never_commits(db, cur):
 
 def test_clear_photo_preference(db, cur):
     p = cur["p"]
-    other = db.create_workspace("Other")
     db.commit()
     db.species_curation.set_photo_preference("life_list", "American Robin", p["robin1"])
     db.species_curation.set_photo_preference("custom", "American Robin", p["robin1"])
-    db.set_active_workspace(other)
     db.species_curation.set_photo_preference("life_list", "American Robin", p["robin2"])
-    db.set_active_workspace(cur["ws"])
     with db.transaction():
         db.species_curation.clear_photo_preference("life_list", "American Robin")
     assert not db.conn.in_transaction
@@ -703,7 +671,7 @@ def test_clear_photo_preference(db, cur):
         db,
         "SELECT workspace_id, purpose, photo_id FROM photo_preferences "
         "ORDER BY workspace_id, purpose",
-    ) == [(cur["ws"], "custom", p["robin1"]), (other, "life_list", p["robin2"])]
+    ) == [(cur["ws"], "custom", p["robin1"])]
     # The global representative row is untouched.
     assert len(_reps(db)) == 2
 
@@ -721,23 +689,14 @@ def test_clear_photo_preference_leaves_commit_to_caller(db, cur, monkeypatch):
     assert _visible(db, "SELECT COUNT(*) FROM photo_preferences") == [(1,)]
 
 
-def test_clear_photo_preference_requires_workspace(db):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.species_curation.clear_photo_preference("custom", "American Robin")
-
-
 def test_clear_species_representative(db, cur):
     p = cur["p"]
-    other = db.create_workspace("Other")
     db.commit()
     db.set_species_representative("American Robin", p["robin1"])
     db.species_curation.set_photo_preference("life_list", "American Robin", p["robin2"])
     db.species_curation.set_photo_preference("custom", "American Robin", p["robin2"])
     db.set_species_representative("Northern Cardinal", p["card1"])
-    db.set_active_workspace(other)
     db.species_curation.set_photo_preference("highlights", "American Robin", p["robin2"])
-    db.set_active_workspace(cur["ws"])
     with db.transaction():
         db.species_curation.clear_representative("American Robin")
     assert not db.conn.in_transaction
@@ -747,7 +706,6 @@ def test_clear_species_representative(db, cur):
     assert _prefs(db) == [
         (cur["ws"], "custom", "American Robin", p["robin2"]),
         (cur["ws"], "species_representative", "Northern Cardinal", p["card1"]),
-        (other, "highlights", "American Robin", p["robin2"]),
     ]
 
 
@@ -840,13 +798,12 @@ def test_add_highlight_canonicalizes_through_facade(db, cur, monkeypatch):
 
 def test_highlights_read_shapes(db, cur):
     p = cur["p"]
-    other = db.create_workspace("Other")
     db.commit()
     db.set_species_representative("American Robin", p["robin2"])
     db.set_species_representative("American Robin", p["robin1"])
     db.set_species_representative("Northern Cardinal", p["card1"])
     # A highlight is catalog-wide, but a workspace reads only the ones on
-    # photos it shows: ``outside`` sits in a folder this workspace lacks.
+    # photos it shows: ``outside`` sits in a folder the library lacks.
     db.set_species_representative("Northern Cardinal", p["outside"])
     assert db.species_curation.get_highlights() == {
         "American Robin": [p["robin1"], p["robin2"]],
@@ -857,9 +814,9 @@ def test_highlights_read_shapes(db, cur):
     }
     assert db.species_curation.get_highlights(species="Nope") == {}
     # A workspace that shows none of the photos reads none of the highlights.
-    db.set_active_workspace(other)
+    unlink_library_folders(db)
     assert db.species_curation.get_highlights() == {}
-    db.set_active_workspace(cur["ws"])
+    db.verify_catalog_key(cur["ws"])
 
 
 def _raw_highlight(db, species, photo_id):
@@ -1168,26 +1125,6 @@ def test_move_highlight_leaves_commit_to_caller(db, cur):
     assert _visible(db, "SELECT COUNT(*) FROM species_choices") == [(2,)]
 
 
-@pytest.mark.parametrize("method,args", [
-    ("clear_representative", ("American Robin",)),
-    ("get_highlights", ()),
-    ("get_representative_lists", ()),
-    ("get_photo_preferences", ("life_list",)),
-    ("get_life_list_candidates", ()),
-    ("get_life_list_taxon_ids", ()),
-    ("get_life_list_uncounted_identifications", ()),
-    ("get_photo_life_list_species", (1,)),
-    ("get_life_list_locations", ()),
-    ("preference_purposes_for_species", ("American Robin",)),
-    ("preference_rows_for_photos", ([1],)),
-    ("photo_is_life_list_preference_eligible", ("American Robin", 1)),
-])
-def test_workspace_scoped_methods_require_active_workspace(db, method, args):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        getattr(db.species_curation, method)(*args)
-
-
 # -- species renames -----------------------------------------------------------------------
 
 
@@ -1203,7 +1140,7 @@ def test_renames_ignore_empty_and_identity(db, cur, old, new):
 
 def _seed_renames(db, cur):
     p, ws = cur["p"], cur["ws"]
-    other = db.create_workspace("Other")
+
     db.commit()
     db.conn.executemany(
         "INSERT INTO species_representatives (species, photo_id, selected_order) "
@@ -1215,19 +1152,18 @@ def _seed_renames(db, cur):
         "INSERT INTO photo_preferences (workspace_id, purpose, species, photo_id) "
         "VALUES (?, ?, ?, ?)",
         [(ws, "life_list", "Old Name", p["robin1"]),
-         (ws, "custom", "Old Name", p["robin2"]),
-         (other, "life_list", "Old Name", p["robin2"]),
-         (other, "custom", "New Name", p["card1"]),
-         (other, "custom", "Old Name", p["card2"])],
+         (ws, "custom", "Old Name", p["card1"]),
+         (ws, "other_list", "Old Name", p["robin2"]),
+         (ws, "other", "New Name", p["card1"]),
+         (ws, "other", "Old Name", p["card2"])],
     )
     db.conn.commit()
-    return other
 
 
-def test_rename_photo_preferences_all_workspaces(db, cur):
+def test_rename_photo_preferences_all_purposes(db, cur):
     p, ws = cur["p"], cur["ws"]
-    other = _seed_renames(db, cur)
-    # INSERT OR IGNORE: other/custom already has a New Name row, so the old
+    _seed_renames(db, cur)
+    # INSERT OR IGNORE: the other purpose already has a New Name row, so the old
     # one is dropped rather than moved.
     with db.transaction():
         assert db.species_curation.rename_photo_preferences("Old Name", "New Name") == 3
@@ -1237,10 +1173,10 @@ def test_rename_photo_preferences_all_workspaces(db, cur):
         "SELECT workspace_id, purpose, species, photo_id FROM photo_preferences "
         "ORDER BY workspace_id, purpose, species",
     ) == [
-        (ws, "custom", "New Name", p["robin2"]),
+        (ws, "custom", "New Name", p["card1"]),
         (ws, "life_list", "New Name", p["robin1"]),
-        (other, "custom", "New Name", p["card1"]),
-        (other, "life_list", "New Name", p["robin2"]),
+        (ws, "other", "New Name", p["card1"]),
+        (ws, "other_list", "New Name", p["robin2"]),
     ]
     assert _visible(
         db,
@@ -1251,11 +1187,11 @@ def test_rename_photo_preferences_all_workspaces(db, cur):
 
 def test_rename_photo_preferences_selected_pairs(db, cur):
     p, ws = cur["p"], cur["ws"]
-    other = _seed_renames(db, cur)
+    _seed_renames(db, cur)
     with db.transaction():
         moved = db.species_curation.rename_photo_preferences(
             "Old Name", "New Name",
-            [(p["robin2"], other), (p["robin2"], other), (p["robin1"], ws),
+            [(p["robin2"], ws), (p["robin2"], ws), (p["robin1"], ws),
              (p["puma"], ws)],
         )
     assert moved == 2
@@ -1265,11 +1201,11 @@ def test_rename_photo_preferences_selected_pairs(db, cur):
         "SELECT workspace_id, purpose, species, photo_id FROM photo_preferences "
         "ORDER BY workspace_id, purpose, species",
     ) == [
-        (ws, "custom", "Old Name", p["robin2"]),
+        (ws, "custom", "Old Name", p["card1"]),
         (ws, "life_list", "New Name", p["robin1"]),
-        (other, "custom", "New Name", p["card1"]),
-        (other, "custom", "Old Name", p["card2"]),
-        (other, "life_list", "New Name", p["robin2"]),
+        (ws, "other", "New Name", p["card1"]),
+        (ws, "other", "Old Name", p["card2"]),
+        (ws, "other_list", "New Name", p["robin2"]),
     ]
 
 
@@ -1371,19 +1307,15 @@ def test_rename_species_representatives_leave_commit_to_caller(db, cur, photo_id
 
 def test_relabel_snapshot_reads(db, cur):
     p, ws = cur["p"], cur["ws"]
-    other = _seed_renames(db, cur)
+    _seed_renames(db, cur)
     ids = [p["robin1"], p["robin2"], p["card2"], 987_654]
 
-    # Only the representative-style purposes, only this workspace.
+    # Only the representative-style purposes, only the library.
     assert sorted(tuple(r) for r in db.species_curation.preference_rows_for_photos(ids)) == [
         ("Old Name", p["robin1"], "life_list"),
     ]
     assert db.species_curation.preference_purposes_for_species("Old Name") == {"life_list"}
     assert db.species_curation.preference_purposes_for_species("New Name") == set()
-    db.set_active_workspace(other)
-    assert db.species_curation.preference_purposes_for_species("Old Name") == {"life_list"}
-    assert db.species_curation.preference_purposes_for_species("New Name") == set()  # custom
-    db.set_active_workspace(ws)
 
     # Representatives are global.
     assert db.species_curation.representative_photo_ids_for_species("Old Name", ids) == {
@@ -1522,10 +1454,7 @@ def test_species_curation_accessor_builds_a_fresh_repository(db):
     assert db.species_curation is not first
     assert first.conn is db.conn
     # The workspace is still resolved lazily, at each read.
-    db.set_active_workspace(None)
     repo = db.species_curation
-    with pytest.raises(RuntimeError):
-        repo.workspace_id  # noqa: B018
 
 
 def test_species_curation_repository_never_touches_keyword_writers():

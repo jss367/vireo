@@ -119,7 +119,7 @@
       <a href="?category=advanced" data-category-link="advanced">Advanced</a>
       <div class="settings-divider"></div>
       <a href="?category=advanced&amp;filter=changed" data-filter-link="changed">Changed settings</a>
-      <a href="?category=advanced&amp;filter=overrides" data-filter-link="overrides">Workspace overrides</a>
+      <a href="?category=advanced&amp;filter=overrides" data-filter-link="overrides">Library overrides</a>
       <a href="/system-health">System Health ↗</a>
     </nav>
     <label class="settings-mobile">Category
@@ -1037,7 +1037,7 @@
     <div class="setting-row" style="align-items:flex-start;">
       <div class="setting-label">
         Test Vireo's side
-        <small>Starts Vireo's assistant connection the way an assistant would and reads this catalog. It changes nothing. It can't see your assistant, so a passing test doesn't mean the assistant is set up. To check that, ask the assistant: <q>Call Vireo's vireo_status tool and tell me the workspace it reports.</q></small>
+        <small>Starts Vireo's assistant connection the way an assistant would and reads this catalog. It changes nothing. It can't see your assistant, so a passing test doesn't mean the assistant is set up. To check that, ask the assistant: <q>Call Vireo's vireo_status tool and tell me the library it reports.</q></small>
       </div>
       <div style="flex:1;min-width:0;">
         <button type="button" class="btn-sm" id="mcpCheckButton" data-settings-on="click:checkMcpConnection">Run test</button>
@@ -1054,7 +1054,7 @@
         See <a href="https://developers.openai.com/codex/mcp" target="_blank" rel="noopener noreferrer">Codex MCP setup</a> and <a href="https://conductor.build/docs/reference/mcp" target="_blank" rel="noopener noreferrer">Conductor MCP status</a>.
       </p>
       <p style="font-size:12px;color:var(--text-dim);">
-        If the assistant doesn't list Vireo's tools, check its setup and start a new session. If you run more than one copy of Vireo, check that the workspace and folders the test reports are the ones you expect.
+        If the assistant doesn't list Vireo's tools, check its setup and start a new session. If you run more than one copy of Vireo, check that the library and folders the test reports are the ones you expect.
         If Vireo refuses the connection, restart Vireo. If you set <code>VIREO_URL</code> or <code>VIREO_TOKEN</code> yourself, check that they point at the running Vireo. Never paste a Vireo token into a chat.
       </p>
       <div class="setting-row" style="align-items:flex-start;">
@@ -1076,7 +1076,7 @@
 <div class="section"><div class="section-title">Edit history</div>
     <div class="setting-row" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;">
       <div class="setting-label"><label for="cfgMaxEditHistory">Edit history limit</label>
-        <small>Maximum number of undo-able edits to keep per workspace (default: 1000)</small>
+        <small>Maximum number of undo-able edits to keep per library (default: 1000)</small>
       </div>
       <div style="display:flex;align-items:center;gap:8px;">
         <input type="number" id="cfgMaxEditHistory" data-setting-keys="max_edit_history" min="100" max="10000" step="100" value="1000"
@@ -1189,7 +1189,7 @@
   <div class="section" id="catalogBackupsSection">
     <div class="section-title">Catalog backups</div>
     <p style="font-size:13px;color:var(--text-dim);margin:0 0 10px;line-height:1.5;">
-      Daily and manual backups include the catalog, workspace results and available edit masks.
+      Daily and manual backups include the catalog, library results and available edit masks.
       They stay beside the catalog. A drive failure can take both copies.
     </p>
     <details class="backup-coverage"><summary>What else needs a separate backup?</summary>
@@ -1253,7 +1253,7 @@
     </div>
     <div style="display:flex;align-items:center;border-bottom:1px solid var(--border-primary);margin-bottom:14px;">
       <button class="scope-tab active" data-scope="global" data-settings-on="click:setSettingsScope" data-settings-arg="global">Global</button>
-      <button class="scope-tab" data-scope="workspace" data-settings-on="click:setSettingsScope" data-settings-arg="workspace">Workspace</button>
+      <button class="scope-tab" data-scope="workspace" data-settings-on="click:setSettingsScope" data-settings-arg="workspace">Library</button>
       <span style="flex:1;"></span>
       <a href="/api/settings/export" class="btn-sm" style="margin-bottom:6px;text-decoration:none;display:inline-block;">Export…</a>
       <button class="btn-sm" data-settings-on="click:openFilePicker" data-settings-arg="settingsImportInput" style="margin-bottom:6px;">Import…</button>
@@ -1261,13 +1261,13 @@
     </div>
     <div class="setting-filters">
       <label for="settingFilter">Show</label>
-      <select id="settingFilter"><option value="all">All settings</option><option value="changed">Changed settings only</option><option value="overrides">Workspace overrides only</option></select>
+      <select id="settingFilter"><option value="all">All settings</option><option value="changed">Changed settings only</option><option value="overrides">Library overrides only</option></select>
       <span id="filterCount" role="status"></span>
     </div>
     <div style="font-size:11px;color:var(--text-dim);margin-bottom:14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;" id="allSettingsLegend">
       <span style="display:inline-flex;align-items:center;gap:6px;"><span class="provenance-dot dot-default" style="margin-top:0;"></span> default</span>
       <span style="display:inline-flex;align-items:center;gap:6px;"><span class="provenance-dot dot-global" style="margin-top:0;"></span> set globally</span>
-      <span style="display:inline-flex;align-items:center;gap:6px;"><span class="provenance-dot dot-workspace" style="margin-top:0;"></span> set for this workspace</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;"><span class="provenance-dot dot-workspace" style="margin-top:0;"></span> set for this library</span>
     </div>
     <div id="allSettingsCategories">
       <span style="color:var(--text-ghost);font-size:13px;">Loading…</span>
@@ -1387,7 +1387,7 @@
     <label><input type="checkbox" value="caches"><span>Thumbnails, previews and label embeddings<small>Rebuilding image caches requires the original photos.</small></span><strong></strong></label>
     <label><input type="checkbox" value="logs"><span>Application logs</span><strong></strong></label>
     <label><input type="checkbox" value="shared"><span>Shared Hugging Face downloads<small>Other apps may need to download these files again.</small></span><strong></strong></label>
-    <label><input type="checkbox" value="catalog"><span>Catalog and settings<small>Move to Trash. Back up first to keep catalog-only edits and workspaces.</small><small id="uninstallCatalog"></small></span><strong></strong></label>
+    <label><input type="checkbox" value="catalog"><span>Catalog and settings<small>Move to Trash. Back up first to keep catalog-only edits and saved views.</small><small id="uninstallCatalog"></small></span><strong></strong></label>
   </fieldset>
   <p id="uninstallStatus" role="status"></p>
   <footer>

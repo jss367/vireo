@@ -39,7 +39,7 @@ Import measurement tools include `start_import_review`, `report_import_review` a
 `retry_import_review_analysis` for explicitly selected recovery.
 See [Review effort by import](#review-effort-by-import).
 
-Tools: `vireo_status`, `list_workspaces`, `activate_workspace`,
+Available tools include `vireo_status`, `list_photo_views`, `browse_photo_view`,
 `list_folders`, `list_collections`, `search_keywords`, `search_photos`,
 `find_photos_by_text`, `get_photo`, `view_photo` (the preview, the
 thumbnail, the unedited source frame or the detected subject as an image),
@@ -231,22 +231,20 @@ Current stable set:
 | GET  | `/api/v1/health` | Liveness probe. |
 | GET  | `/api/v1/version` | `{"version": "x.y.z", "build_commit": "<full Git commit>"}`. The packaged version matches About Vireo; About also shows the first 12 commit characters. `build_commit` is `null` when unavailable (for example, older bundles). |
 | POST | `/api/v1/shutdown` | Gracefully stop the sidecar. |
-| GET  | `/api/v1/photos` | List/search photos in the active workspace. |
+| GET  | `/api/v1/photos` | List/search photos in the library. |
 | GET  | `/api/v1/photos/<id>` | One photo's metadata. |
 | POST | `/api/v1/review/imports` | Start or resume [review measurement](#review-effort-by-import) for one or more import collections. |
 | POST | `/api/v1/review/imports/activity` | Record a batch of inspections or outcomes without editing photos. |
-| GET  | `/api/v1/review/imports` | Read a report or page through the active workspace’s review history. |
+| GET  | `/api/v1/review/imports` | Read a report or page through the catalog’s review history. |
 | GET  | `/api/v1/review/imports/queue` | [Resume a task or inspect a whole group](#resume-an-import-review). |
 | POST | `/api/v1/review/imports/proposals` | [Save, reveal or audit a proposal](#save-and-check-import-proposals). |
 | POST | `/api/v1/review/imports/apply` | Apply the exact released species additions from a preview. |
 | POST | `/api/v1/review/photos` | Read catalog fields and save conditions for up to 200 photos. See [Automated photo review](#automated-photo-review). |
 | GET  | `/api/v1/review/groups` | Read saved group membership and pending grouping jobs for one collection. |
-| GET  | `/api/v1/collections` | Collections in the active workspace. |
+| GET  | `/api/v1/collections` | Collections in the library. |
 | GET  | `/api/v1/collections/<id>/photos` | Photos in a collection. |
-| GET  | `/api/v1/workspaces` | All workspaces. |
-| POST | `/api/v1/workspaces/<id>/activate` | Switch the active workspace. |
 | GET  | `/api/v1/keywords` | Keyword tree. |
-| POST | `/api/v1/photos/<id>/flag` | Set one photo's flag (requires a JSON object and an explicit `flag`; malformed input returns 400): `{"flag": "none"\|"flagged"\|"rejected", "source"?: str, "reason"?: str}`. `observed_flag` optionally compares the displayed flag under the flag-write lock; drift returns 409 `flag_conflict` without writing. `observed_workspace_id` optionally guards the displayed workspace (409 `workspace_changed` on drift). `source` (≤ 60 chars) is who decided, `reason` (≤ 300) why; both land in edit history and a durable current note. The Undo panel retains the audit text; `flag_note` describes only the current attributed write. Any later flag write, including Undo/Redo, conservatively clears the current note. |
+| POST | `/api/v1/photos/<id>/flag` | Set one photo's flag (requires a JSON object and an explicit `flag`; malformed input returns 400): `{"flag": "none"\|"flagged"\|"rejected", "source"?: str, "reason"?: str}`. `observed_flag` optionally compares the displayed flag under the flag-write lock; drift returns 409 `flag_conflict` without writing. `observed_workspace_id` optionally guards the displayed catalog (409 `workspace_changed` on drift). `source` (≤ 60 chars) is who decided, `reason` (≤ 300) why; both land in edit history and a durable current note. The Undo panel retains the audit text; `flag_note` describes only the current attributed write. Any later flag write, including Undo/Redo, conservatively clears the current note. |
 | POST | `/api/v1/batch/flag` | The same for `{"photo_ids": [...], "flag": ..., "source"?, "reason"?}`; one undoable edit. IDs must be positive integers below `2**63`. |
 | GET  | `/api/v1/photos/<id>/burst-evidence` | The burst around a photo as an evidence pack: ranked frames, feature coverage, ambiguity reasons, 1:1 crop URLs. `margin`, `focus_size`, `gap_seconds`, `max_photos`. |
 | POST | `/api/v1/photos/burst-evidence` | The same pack for an explicit `{"photo_ids": [...]}` selection. Supply at least two distinct visible photos, or one for selected-subject evidence. |
@@ -259,7 +257,7 @@ Current stable set:
 
 ### Review effort by import
 
-Open **Import photos → Review effort by import** for the current workspace’s
+Open **Import photos → Review effort by import** for the catalog’s
 history and downloadable reports. Measurement is opt-in. The report counts
 work explicitly recorded by a review client. Image requests, model predictions,
 catalog edits and their undo history do not establish who inspected a photo.
@@ -315,7 +313,7 @@ individual judgment or settle a deferred, unresolved or unknown case.
 Persist each request before delivery and use the returned `revision` for the
 next write. An identical retry returns `duplicate: true`, its original
 `recorded_revision` and the current `revision`. Reusing a request ID for
-different content, a stale revision, a workspace switch or leaving the scope
+different content, a stale revision, a different catalog key or leaving the scope
 returns 409. Reconcile with the journal before continuing. Never repeat a photo
 edit to retry a measurement.
 
@@ -392,8 +390,8 @@ that depend on missing evidence open.
 
 ### Automated photo review
 
-Both reads require the active workspace and return `Cache-Control: no-store`.
-A different active workspace returns 409 `workspace_changed`. Neither read
+Both reads require the current catalog key and return `Cache-Control: no-store`.
+A different catalog key returns 409 `workspace_changed`. Neither read
 checks originals, opens sidecars, runs inference or recalculates scores.
 Treat separate pages as separate snapshots. Reconcile against the original IDs
 after saving. Keep original, analysis and archive verification separate.
@@ -528,7 +526,7 @@ not establish a failed detector run.
 Check larger selections in batches of up to 200 IDs. Send the full selection
 to `POST /api/v1/photos/analysis-retry` as a single cancellable job. The
 optional `expected_workspace_id` from the readiness response guards against
-a workspace switch (409). The response includes `job_id`, exact `photo_ids`
+a different catalog key (409). The response includes `job_id`, exact `photo_ids`
 and captured `workspace_id`.
 The background job runs only required stages on those photos, bypasses incomplete
 analysis caches, and reports per-photo stages, failures and final readiness in
@@ -599,7 +597,7 @@ labels=True)`, which returns the facts below and then the image.
 
 | Parameter | Meaning |
 | --- | --- |
-| `photo_ids` | 1 to 12 comma-separated photo ids, each visible in the active workspace. A repeated id is one cell. |
+| `photo_ids` | 1 to 12 comma-separated photo ids, each visible in the library. A repeated id is one cell. |
 | `view` | `subject` (default): the primary animal, padded by 0.35 of its box at 3:2, with the whole frame inset in the cell's corner and the crop outlined on it. `frame`: the whole preview. |
 | `columns` | 1 to 6. The default is up to 3 across, and 4 for 7, 8 or 10 to 12 photos. |
 | `labels` | `0` leaves out the two lines under each cell (position, id and filename; then flag, rating and any note). The position number on each cell is always drawn. |

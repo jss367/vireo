@@ -397,7 +397,7 @@ class EditHistoryRepository:
     def workspace_exists(self, workspace_id: int) -> bool:
         """True while the workspace row is still present."""
         return self.conn.execute(
-            'SELECT 1 FROM workspaces WHERE id = ?', (workspace_id,),
+            'SELECT 1 FROM catalog_settings WHERE id = ?', (workspace_id,),
         ).fetchone() is not None
 
     # -- prediction review replay ---------------------------------------------

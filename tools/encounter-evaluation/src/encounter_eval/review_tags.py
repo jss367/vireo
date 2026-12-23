@@ -116,7 +116,7 @@ def sync_review_tags(conn, photo_id):
             if not Path(meta['library']).is_file():
                 raise ValueError('The Vireo library is unavailable')
             db = Database(meta['library'], initialize_schema=False)
-            db.set_active_workspace(meta['workspace'])
+            db.verify_catalog_key(meta['workspace'])
             answer = dict(review)
             answer['taxa'] = json.loads(answer['taxa'])
             marker = 'encounter_review:' + digest([meta['created_at'], meta['source_data_digest'], photo_id])

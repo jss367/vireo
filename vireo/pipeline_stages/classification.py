@@ -401,7 +401,7 @@ class _ClassifyPass:
 
         self.classify_job = classify_job
         self.thread_db = self.run.database_factory(self.run.db_path)
-        self.thread_db.set_active_workspace(self.run.workspace_id)
+        self.thread_db.verify_catalog_key(self.run.workspace_id)
 
         user_cfg = self.thread_db.get_effective_config(cfg.load())
         self.grouping_window = user_cfg.get("grouping_window_seconds", 5)

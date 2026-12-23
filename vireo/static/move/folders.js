@@ -10,8 +10,6 @@ export function switchTab(name) {
   document.querySelectorAll('.move-tab').forEach(function(t) { t.classList.remove('active'); });
   document.querySelectorAll('.tab-panel').forEach(function(p) { p.classList.remove('active'); });
   /** @type {HTMLElement} */ (document.getElementById('tab-' + name)).classList.add('active');
-  const visibility = document.getElementById('moveVisibilityPanel');
-  if (visibility) visibility.hidden = name === 'archive';
   if (name === 'archive') document.dispatchEvent(new Event('archive-open'));
   // Highlight the correct tab button
   document.querySelectorAll('.move-tab').forEach(function(t) {

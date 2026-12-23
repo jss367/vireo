@@ -209,20 +209,18 @@ def test_sidecar_recovery_validates_before_writing_and_keeps_pending_deletions(a
     assert db.photo_versions.list(pid) == []
 
 
-def test_all_workspaces_queue_current_versions_with_fresh_sync_tokens(app_and_db):
+def test_version_change_replaces_pending_payload_and_sync_token(app_and_db):
     app, db = app_and_db
     pid = db.photos.list_page()[0]["id"]
     version = create(app.test_client(), pid)
     first = db.conn.execute("SELECT change_token FROM pending_changes WHERE change_type='photo_versions'").fetchone()[0]
-    workspace = db.create_workspace("Second editing workspace")
     db.commit()
-    db.set_active_workspace(workspace)
-    changed = dict(version, name="Renamed in the second workspace")
+    changed = dict(version, name="Renamed version")
     db.photo_versions.put(pid, changed)
-    db.photo_versions.queue_sync(pid, db.require_workspace_id())
+    db.photo_versions.queue_sync(pid, db.catalog_key)
     db.commit()
     rows = db.conn.execute("SELECT value, change_token FROM pending_changes WHERE change_type='photo_versions'").fetchall()
-    assert len(rows) == 2
+    assert len(rows) == 1
     assert all(json.loads(row["value"])["versions"][0]["name"] == changed["name"] for row in rows)
     assert all(row["change_token"] != first for row in rows)
 

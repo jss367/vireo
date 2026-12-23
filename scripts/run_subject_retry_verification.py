@@ -170,7 +170,7 @@ def main() -> None:
 
     def database() -> Database:
         db = Database(db_path)
-        db.set_active_workspace(manifest["workspace_id"])
+        db.verify_catalog_key(manifest["workspace_id"])
         return db
 
     db = database()

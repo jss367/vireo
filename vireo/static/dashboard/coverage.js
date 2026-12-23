@@ -84,7 +84,7 @@ export function renderCoverageGroup(container, stats, fields, offlineCtx) {
       ? '<span style="color:var(--text-ghost);font-size:13px;">'
         + offlineCtx.offline_photos.toLocaleString()
         + ' photos are in offline folders — mount the storage to see coverage.</span>'
-      : '<span style="color:var(--text-ghost);font-size:13px;">No photos in this workspace.</span>';
+      : '<span style="color:var(--text-ghost);font-size:13px;">No photos in this library.</span>';
     return;
   }
   var html = '';

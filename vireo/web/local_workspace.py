@@ -131,9 +131,9 @@ def create_local_workspace_blueprint(
     def _active_context() -> tuple[Database, int, ErrorResponse | None]:
         """``(db, workspace_id, None)``, or ``(db, 0, error)`` without an active workspace."""
         db = get_db()
-        workspace_id = db.active_workspace_id
+        workspace_id = db.catalog_key
         if workspace_id is None:
-            return db, 0, json_error("No active workspace", 400)
+            return db, 0, json_error("Catalog unavailable", 400)
         return db, workspace_id, None
 
     def _busy_job(workspace_id: int) -> JobDict | None:
@@ -196,7 +196,7 @@ def create_local_workspace_blueprint(
             )
             return job_id, None, None
 
-    @blueprint.get("/api/workspaces/active/local-workspace")
+    @blueprint.get("/api/catalog/local-copy")
     def local_workspace_status() -> ResponseReturnValue:
         db, workspace_id, error = _active_context()
         if error:
@@ -216,7 +216,7 @@ def create_local_workspace_blueprint(
             payload["job"] = {"id": busy["id"], "type": busy["type"]}
         return jsonify(payload)
 
-    @blueprint.post("/api/workspaces/active/local-workspace/stage")
+    @blueprint.post("/api/catalog/local-copy/stage")
     def stage_local_workspace() -> ResponseReturnValue:
         db, workspace_id, error = _active_context()
         if error:
@@ -225,7 +225,7 @@ def create_local_workspace_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             thread_db = Database(db_path)
-            thread_db.set_active_workspace(workspace_id)
+            thread_db.verify_catalog_key(workspace_id)
             try:
                 runner.set_steps(
                     job["id"],
@@ -307,7 +307,7 @@ def create_local_workspace_blueprint(
             )
         return None
 
-    @blueprint.post("/api/workspaces/active/local-workspace/sync")
+    @blueprint.post("/api/catalog/local-copy/sync")
     def sync_local_workspace() -> ResponseReturnValue:
         db, workspace_id, error = _active_context()
         if error:
@@ -343,7 +343,7 @@ def create_local_workspace_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             thread_db = Database(db_path)
-            thread_db.set_active_workspace(workspace_id)
+            thread_db.verify_catalog_key(workspace_id)
             try:
                 runner.set_steps(
                     job["id"],
@@ -406,7 +406,7 @@ def create_local_workspace_blueprint(
             return validation_error
         return jsonify({"job_id": job_id}), 202
 
-    @blueprint.post("/api/workspaces/active/local-workspace/discard")
+    @blueprint.post("/api/catalog/local-copy/discard")
     def discard_local_workspace() -> ResponseReturnValue:
         db, workspace_id, error = _active_context()
         if error:
@@ -421,7 +421,7 @@ def create_local_workspace_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             thread_db = Database(db_path)
-            thread_db.set_active_workspace(workspace_id)
+            thread_db.verify_catalog_key(workspace_id)
             try:
                 runner.set_steps(
                     job["id"],

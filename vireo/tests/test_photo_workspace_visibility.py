@@ -1,8 +1,12 @@
-"""Photo-only workspace membership across moves, catalog reads and restarts."""
+"""Individual photo grants across moves, catalog reads and restarts."""
+
+from pathlib import Path
 
 import pytest
 from db import Database
+from library_setup import unlink_library_folders
 from move import move_photos
+from repositories.moves_merge import MovesMergeRepository
 from repositories.photo_visibility import PhotoVisibilityRepository
 from services import (
     browse_queries,
@@ -23,72 +27,13 @@ def _photo(db, folder, name, content=b"photo"):
     return fid, pid
 
 
-@pytest.mark.parametrize("keep_visible", [True, False])
-def test_move_preserves_only_selected_photo_when_checked(tmp_path, keep_visible):
-    path = str(tmp_path / "catalog.db")
-    with Database(path) as db:
-        a = db._active_workspace_id
-        b = db.create_workspace("Other")
-        db.commit()
-        source, moved = _photo(db, tmp_path / "source", "moved.jpg")
-        _, unselected = _photo(db, tmp_path / "source", "unselected.jpg", b"other")
-        destination, unrelated = _photo(db, tmp_path / "destination", "unrelated.jpg", b"unrelated")
-        workspace_folders.add_workspace_folder(db, b, source)
-        assert db.photo_visibility.affected_workspaces([moved, unselected]) == [
-            {"id": b, "name": "Other", "photo_count": 2}]
-        result = move_photos(db, [moved], str(tmp_path / "destination"), keep_visible=keep_visible)
-        assert result["moved"] == 1 and not result["errors"]
-        assert not db.conn.execute("SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?", (b, destination)).fetchone()
-        db.set_active_workspace(b)
-        expected = [moved, unselected] if keep_visible else [unselected]
-        assert db.photo_visibility.visible_photo_ids([moved, unselected, unrelated]) == expected
-        assert bool(db.photos.get(moved, verify_workspace=True)) == keep_visible
-        visible_folders = {row["id"] for row in db.folders.tree()}
-        assert (destination in visible_folders) == keep_visible
-        if keep_visible:
-            assert next(row for row in db.folders.tree() if row["id"] == destination)["photo_count"] == 1
-            coverage = dashboard_stats.get_folder_coverage_stats(db)
-            assert next(row for row in coverage if row["folder_id"] == destination)["total"] == 1
-        db.set_active_workspace(a)
-    with Database(path) as reopened:
-        reopened.set_active_workspace(b)
-        assert reopened.photo_visibility.visible_photo_ids([moved, unselected, unrelated]) == expected
-
-
-def test_unchecked_subsequent_move_revokes_prior_photo_grant(tmp_path):
-    with Database(str(tmp_path / "db")) as db:
-        a = db._active_workspace_id
-        b = db.create_workspace("Other")
-        db.commit()
-        source, photo = _photo(db, tmp_path / "source", "photo.jpg")
-        workspace_folders.add_workspace_folder(db, b, source)
-        assert move_photos(db, [photo], str(tmp_path / "first"))["moved"] == 1
-        assert move_photos(db, [photo], str(tmp_path / "second"), keep_visible=False)["moved"] == 1
-        db.set_active_workspace(b)
-        assert db.photo_visibility.visible_photo_ids([photo]) == []
-        db.set_active_workspace(a)
-
-
-def test_unchecked_move_does_not_remove_existing_destination_sharing(tmp_path):
-    with Database(str(tmp_path / "db")) as db:
-        b = db.create_workspace("Other")
-        db.commit()
-        source, photo = _photo(db, tmp_path / "source", "photo.jpg")
-        destination, sibling = _photo(db, tmp_path / "destination", "sibling.jpg", b"sibling")
-        workspace_folders.add_workspace_folder(db, b, source)
-        workspace_folders.add_workspace_folder(db, b, destination)
-        assert move_photos(db, [photo], str(tmp_path / "destination"), keep_visible=False)["moved"] == 1
-        db.set_active_workspace(b)
-        assert db.photo_visibility.visible_photo_ids([photo, sibling]) == [photo, sibling]
-
-
-def test_visibility_write_failure_keeps_original_catalog_and_bytes(tmp_path, monkeypatch):
+def test_move_catalog_failure_keeps_original_catalog_and_bytes(tmp_path, monkeypatch):
     with Database(str(tmp_path / "db")) as db:
         source, photo = _photo(db, tmp_path / "source", "photo.jpg")
         def fail(*args):
-            raise RuntimeError("visibility write failed")
-        monkeypatch.setattr(PhotoVisibilityRepository, "preserve_for_move", fail)
-        with pytest.raises(RuntimeError, match="visibility write failed"):
+            raise RuntimeError("catalog update failed")
+        monkeypatch.setattr(MovesMergeRepository, "repoint_moved_photo", fail)
+        with pytest.raises(RuntimeError, match="catalog update failed"):
             move_photos(db, [photo], str(tmp_path / "destination"))
         assert db.photos.get(photo)["folder_id"] == source
         assert (tmp_path / "source" / "photo.jpg").read_bytes() == b"photo"
@@ -97,50 +42,41 @@ def test_visibility_write_failure_keeps_original_catalog_and_bytes(tmp_path, mon
 
 def test_removing_folder_membership_removes_photo_grants(tmp_path):
     with Database(str(tmp_path / "db")) as db:
-        b = db.create_workspace("Other")
-        db.commit()
+        key = db.catalog_key
         folder, photo = _photo(db, tmp_path / "folder", "photo.jpg")
-        db.photo_visibility.grant(b, [photo])
+        db.photo_visibility.grant(key, [photo])
         db.conn.commit()
-        workspace_folders.remove_workspace_folder(db, b, folder)
-        db.set_active_workspace(b)
+        workspace_folders.remove_workspace_folder(db, key, folder)
         assert db.photo_visibility.visible_photo_ids([photo]) == []
 
 
-def test_move_preference_persists_and_default_is_checked(tmp_path, monkeypatch):
+def test_retired_move_preference_is_ignored(app_and_db, tmp_path, monkeypatch):
     import config as cfg
-    monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
-    assert cfg.load()["move_keep_visible_in_other_workspaces"] is True
-    raw = cfg.read_raw_config_file()
-    raw["move_keep_visible_in_other_workspaces"] = False
-    cfg.save(raw)
-    assert cfg.load()["move_keep_visible_in_other_workspaces"] is False
 
-
-def test_visibility_preview_is_scoped_and_names_affected_workspaces(app_and_db, tmp_path):
-    app, db = app_and_db
-    b = db.create_workspace("Birds")
-    db.commit()
-    source, photo = _photo(db, tmp_path / "source", "photo.jpg")
-    workspace_folders.add_workspace_folder(db, b, source)
-    client = app.test_client()
-    response = client.post("/api/move-photos/visibility", json={"photo_ids": [photo]})
-    assert response.status_code == 200
-    assert response.json == {"workspaces": [{"id": b, "name": "Birds", "photo_count": 1}]}
-    c = db.create_workspace("Hidden")
-    db.commit()
-    db.set_active_workspace(c)
-    _, hidden = _photo(db, tmp_path / "hidden", "hidden.jpg")
-    db.set_active_workspace(1)
-    assert client.post("/api/move-photos/visibility", json={"photo_ids": [hidden]}).status_code == 403
-
-
-def test_move_choice_config_api_roundtrip(app_and_db):
     app, _ = app_and_db
+    monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
+    cfg.save({"move_keep_visible_in_other_workspaces": False})
     client = app.test_client()
-    assert client.get("/api/config").json["move_keep_visible_in_other_workspaces"] is True
-    assert client.post("/api/config", json={"move_keep_visible_in_other_workspaces": False}).status_code == 200
-    assert client.get("/api/config").json["move_keep_visible_in_other_workspaces"] is False
+    assert "move_keep_visible_in_other_workspaces" not in client.get("/api/config").get_json()
+    assert client.post("/api/move-photos/visibility", json={"photo_ids": [1]}).status_code == 404
+
+
+def test_date_move_includes_detached_physical_descendants(tmp_path):
+    from move import move_folder_by_date, plan_folder_date_moves
+
+    with Database(str(tmp_path / "db")) as db:
+        root, visible = _photo(db, tmp_path / "root", "visible.jpg")
+        child, hidden = _photo(db, tmp_path / "root" / "detached", "hidden.jpg", b"hidden")
+        workspace_folders.remove_workspace_folder(db, db.catalog_key, child)
+        assert db.photo_visibility.visible_photo_ids([visible, hidden]) == [visible]
+        destination = str(tmp_path / "destination")
+        plans = plan_folder_date_moves(db, root, destination, "%Y/%m/%d")
+        assert {pid for plan in plans for pid in plan["photo_ids"]} == {visible, hidden}
+        result = move_folder_by_date(db, root, destination, "%Y/%m/%d")
+        assert result["moved"] == 2 and not result["errors"], result
+        assert {p.name: p.read_bytes() for p in Path(destination).rglob("*.jpg")} == {
+            "visible.jpg": b"photo", "hidden.jpg": b"hidden",
+        }
 
 
 @pytest.mark.parametrize("trust_likely", [False, True])
@@ -160,24 +96,21 @@ def test_reimport_moved_duplicate_grants_only_existing_photo(tmp_path, monkeypat
                           trust_likely_duplicates=trust_likely)
     db_path = str(tmp_path / "catalog.db")
     with Database(db_path) as db:
-        a = db._active_workspace_id
-        b = db.create_workspace("Receiving")
-        db.commit()
-        first = run_import_job(_make_job(), FakeRunner(), db_path, a, params)
+        key = db.catalog_key
+        first = run_import_job(_make_job(), FakeRunner(), db_path, key, params)
         assert first["ok"] and first["copied"] == 1
         row = db.conn.execute("SELECT id, folder_id FROM photos").fetchone()
         (tmp_path / "moved").mkdir()
         moved_result = move_folder(db, row["folder_id"], str(tmp_path / "moved"))
         assert moved_result["moved"] == 1, moved_result
         folder = db.folders.get(row["folder_id"])
-        from pathlib import Path
         _, sibling = _photo(db, Path(folder["path"]), "unrelated.jpg", b"unrelated")
-        db.set_active_workspace(b)
-        second = run_import_job(_make_job("reimport"), FakeRunner(), db_path, b, params)
+        unlink_library_folders(db)
+        second = run_import_job(_make_job("reimport"), FakeRunner(), db_path, key, params)
         assert second["ok"] and second["copied"] == 0 and second["skipped_duplicate"] == 1
         assert not second["failed"]
         assert db.photo_visibility.visible_photo_ids([row["id"], sibling]) == [row["id"]]
-        assert not db.conn.execute("SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?", (b, row["folder_id"])).fetchone()
+        assert not db.conn.execute("SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?", (key, row["folder_id"])).fetchone()
 
 
 def test_reimport_visibility_failure_reports_failure(tmp_path, monkeypatch):
@@ -194,131 +127,69 @@ def test_reimport_visibility_failure_reports_failure(tmp_path, monkeypatch):
     params = ImportParams(sources=[str(card)], destination=str(tmp_path / "library"))
     db_path = str(tmp_path / "catalog.db")
     with Database(db_path) as db:
-        a = db._active_workspace_id
-        b = db.create_workspace("Receiving")
-        db.commit()
-        assert run_import_job(_make_job(), FakeRunner(), db_path, a, params)["ok"]
+        key = db.catalog_key
+        assert run_import_job(_make_job(), FakeRunner(), db_path, key, params)["ok"]
         def fail(self, workspace_id, rows):
             raise RuntimeError("cannot persist visibility")
         monkeypatch.setattr(PhotoVisibilityRepository, "grant_verified_twins", fail)
         monkeypatch.setattr(PhotoVisibilityRepository, "grant_verified_twins_tracked", fail)
-        second = run_import_job(_make_job("reimport"), FakeRunner(), db_path, b, params)
+        unlink_library_folders(db)
+        second = run_import_job(_make_job("reimport"), FakeRunner(), db_path, key, params)
         assert not second["ok"] and second["failed"] == 1
         assert second["skipped_duplicate"] == 0
 
 
 def test_grant_only_folder_is_not_a_storage_import_root(tmp_path):
     with Database(str(tmp_path / "db")) as db:
-        b = db.create_workspace("Other")
-        db.commit()
+        key = db.catalog_key
         folder, photo = _photo(db, tmp_path / "folder", "photo.jpg")
-        db.photo_visibility.grant(b, [photo])
+        unlink_library_folders(db)
+        db.photo_visibility.grant(key, [photo])
         db.conn.commit()
-        assert workspace_folders.get_workspace_folders(db, b) == []
-        db.set_active_workspace(b)
+        assert workspace_folders.get_workspace_folders(db, key) == []
         assert folder in {row["id"] for row in db.folders.tree()}
-
-
-def test_deleting_folder_does_not_delete_another_workspaces_granted_photo(tmp_path):
-    with Database(str(tmp_path / "db")) as db:
-        a = db._active_workspace_id
-        b = db.create_workspace("Other")
-        db.commit()
-        folder, photo = _photo(db, tmp_path / "folder", "photo.jpg")
-        db.photo_visibility.grant(b, [photo])
-        db.photo_visibility.grant(a, [photo])
-        db.conn.commit()
-        catalog_deletion.delete_folder(db, folder)
-        assert db.photos.get(photo) is not None
-        assert not db.photo_visibility.visible_photo_ids([photo])
-        db.set_active_workspace(b)
-        assert db.photo_visibility.visible_photo_ids([photo]) == [photo]
-        db.set_active_workspace(a)
 
 
 def test_identity_fold_transfers_grants_without_sharing_destination(tmp_path):
     from repositories.photo_visibility import remap_photo_visibility
     with Database(str(tmp_path / "db")) as db:
-        b = db.create_workspace("Other")
-        db.commit()
+        key = db.catalog_key
         _, losing = _photo(db, tmp_path / "old", "photo.jpg")
         destination, survivor = _photo(db, tmp_path / "new", "photo.jpg")
         _, unrelated = _photo(db, tmp_path / "new", "unrelated.jpg", b"unrelated")
-        db.photo_visibility.grant(b, [losing])
+        unlink_library_folders(db)
+        db.photo_visibility.grant(key, [losing])
         remap_photo_visibility(db.conn, {losing: survivor})
         catalog_deletion.delete_photos(db, [losing])
-        db.set_active_workspace(b)
         assert db.photo_visibility.visible_photo_ids([survivor, unrelated]) == [survivor]
-        assert not db.conn.execute("SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?", (b, destination)).fetchone()
-
-
-def test_large_affected_selection_is_deduplicated_and_chunked(tmp_path):
-    with Database(str(tmp_path / "db")) as db:
-        b = db.create_workspace("Other")
-        db.commit()
-        source, photo = _photo(db, tmp_path / "source", "photo.jpg")
-        workspace_folders.add_workspace_folder(db, b, source)
-        assert db.photo_visibility.affected_workspaces([photo] * 900 + list(range(10000, 10900))) == [
-            {"id": b, "name": "Other", "photo_count": 1}]
-
-
-@pytest.mark.parametrize("saved,explicit,expected", [(True, None, True), (False, None, False),
-                                                     (False, True, True), (True, False, False)])
-def test_move_job_uses_remembered_choice_or_explicit_override(app_and_db, tmp_path, saved, explicit, expected):
-    import config as cfg
-    from wait import wait_for_job_via_client
-
-    app, db = app_and_db
-    b = db.create_workspace("Other")
-    db.commit()
-    source, photo = _photo(db, tmp_path / "job-source", "photo.jpg")
-    workspace_folders.add_workspace_folder(db, b, source)
-    raw = cfg.read_raw_config_file()
-    raw["move_keep_visible_in_other_workspaces"] = saved
-    cfg.save(raw)
-    body = {"photo_ids": [photo], "destination": str(tmp_path / "job-destination")}
-    if explicit is not None:
-        body["keep_visible"] = explicit
-    client = app.test_client()
-    response = client.post("/api/jobs/move-photos", json=body)
-    assert response.status_code == 200
-    job = wait_for_job_via_client(client, response.json["job_id"])
-    assert job["status"] == "completed", job
-    db.set_active_workspace(b)
-    assert bool(db.photo_visibility.visible_photo_ids([photo])) == expected
-    assert cfg.load()["move_keep_visible_in_other_workspaces"] == saved
+        assert not db.conn.execute("SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?", (key, destination)).fetchone()
 
 
 def test_grant_only_folder_path_is_readable_but_cannot_be_rescanned(app_and_db, tmp_path):
     app, db = app_and_db
-    a = db._active_workspace_id
-    b = db.create_workspace("Other")
-    db.commit()
+    key = db.catalog_key
     folder, photo = _photo(db, tmp_path / "grant-folder", "photo.jpg")
-    db.photo_visibility.grant(b, [photo])
+    unlink_library_folders(db)
+    db.photo_visibility.grant(key, [photo])
     db.conn.commit()
-    db.set_active_workspace(b)
     client = app.test_client()
-    assert client.post(f"/api/workspaces/{b}/activate").status_code == 200
     response = client.get(f"/api/folders/{folder}")
     assert response.status_code == 200
     assert response.json["path"] == str(tmp_path / "grant-folder")
     response = client.post(f"/api/folders/{folder}/rescan", json={})
     assert response.status_code == 404
-    db.set_active_workspace(a)
 
 
 def test_grants_reach_browse_collections_but_not_missing_siblings(tmp_path):
     import json
 
     with Database(str(tmp_path / 'db')) as db:
-        b = db.create_workspace('Other')
-        db.commit()
+        key = db.catalog_key
         folder, visible = _photo(db, tmp_path / 'folder', 'visible.jpg')
         _, hidden = _photo(db, tmp_path / 'folder', 'hidden.jpg', b'hidden')
-        db.photo_visibility.grant(b, [visible])
+        unlink_library_folders(db)
+        db.photo_visibility.grant(key, [visible])
         db.conn.commit()
-        db.set_active_workspace(b)
         assert [r['id'] for r in db.collections.query_photos([])] == [visible]
         assert db.collections.query_photo_ids([]) == [visible]
         assert db.collections.count_photos_for_rules([]) == 1
@@ -337,120 +208,42 @@ def test_grants_reach_browse_collections_but_not_missing_siblings(tmp_path):
         assert db.photo_visibility.visible_photo_ids([visible, hidden]) == [visible]
 
 
-@pytest.mark.parametrize('keep_visible', [True, False])
-def test_date_move_preview_includes_detached_physical_descendants(app_and_db, tmp_path, keep_visible):
-    from move import move_folder_by_date, plan_folder_date_moves
-
-    app, db = app_and_db
-    a = db._active_workspace_id
-    b = db.create_workspace('Hidden descendant owner')
-    db.commit()
-    root, visible = _photo(db, tmp_path / 'root', 'visible.jpg')
-    child, hidden = _photo(db, tmp_path / 'root' / 'detached', 'hidden.jpg', b'hidden')
-    workspace_folders.add_workspace_folder(db, b, child)
-    workspace_folders.remove_workspace_folder(db, a, child)
-    assert db.photo_visibility.visible_photo_ids([visible, hidden]) == [visible]
-    destination = str(tmp_path / 'destination')
-    plans = plan_folder_date_moves(db, root, destination, '%Y/%m/%d')
-    assert {pid for plan in plans for pid in plan['photo_ids']} == {visible, hidden}
-    client = app.test_client()
-    preview = client.post('/api/move-photos/visibility', json={'folder_id': root})
-    assert preview.status_code == 200
-    assert preview.json == {'workspaces': [{'id': b, 'name': 'Hidden descendant owner', 'photo_count': 1}]}
-    assert client.post('/api/move-photos/visibility', json={'folder_id': child}).status_code == 404
-    result = move_folder_by_date(db, root, destination, '%Y/%m/%d', keep_visible=keep_visible)
-    assert result['moved'] == 2 and not result['errors'], result
-    db.set_active_workspace(b)
-    assert bool(db.photo_visibility.visible_photo_ids([hidden])) == keep_visible
-
-
-@pytest.mark.parametrize('abort_transfer', [False, True])
-def test_workspace_folder_transfer_removes_source_grants_atomically(tmp_path, abort_transfer):
-    import sqlite3
-
-    with Database(str(tmp_path / 'db')) as db:
-        source = db._active_workspace_id
-        target = db.create_workspace('Target')
-        other = db.create_workspace('Other')
-        db.commit()
-        folder, photo = _photo(db, tmp_path / 'folder', 'photo.jpg')
-        db.photo_visibility.grant(source, [photo])
-        db.photo_visibility.grant(other, [photo])
-        db.conn.commit()
-        if abort_transfer:
-            db.conn.execute(f"CREATE TRIGGER reject_folder_transfer BEFORE DELETE ON workspace_folders WHEN OLD.workspace_id={source} BEGIN SELECT RAISE(ABORT, 'transfer rejected'); END")
-            db.conn.commit()
-            with pytest.raises(sqlite3.IntegrityError, match='transfer rejected'):
-                workspace_folders.move_folders_to_workspace(db, source, target, [folder])
-        else:
-            workspace_folders.move_folders_to_workspace(db, source, target, [folder])
-        db.set_active_workspace(source)
-        assert bool(db.photo_visibility.visible_photo_ids([photo])) == abort_transfer
-        assert bool(db.conn.execute('SELECT 1 FROM workspace_photos WHERE workspace_id=? AND photo_id=?', (source, photo)).fetchone()) == abort_transfer
-        db.set_active_workspace(target)
-        assert bool(db.photo_visibility.visible_photo_ids([photo])) != abort_transfer
-        db.set_active_workspace(other)
-        assert db.photo_visibility.visible_photo_ids([photo]) == [photo]
-
-
 def test_raw_jpeg_fold_preserves_photo_grants_without_sibling_access(tmp_path):
     from scanner.companions import _pair_raw_jpeg_companions
 
     with Database(str(tmp_path / 'db')) as db:
-        b = db.create_workspace('Other')
-        db.commit()
+        key = db.catalog_key
         folder, jpeg = _photo(db, tmp_path / 'folder', 'IMG_001.jpg')
         raw = photo_ingest.add_photo(db, folder_id=folder, filename='IMG_001.cr3', extension='.cr3', file_size=2000, file_mtime=1)
         _, sibling = _photo(db, tmp_path / 'folder', 'unrelated.jpg', b'unrelated')
-        db.photo_visibility.grant(b, [jpeg])
+        unlink_library_folders(db)
+        db.photo_visibility.grant(key, [jpeg])
         db.conn.commit()
         _pair_raw_jpeg_companions(db)
         db.conn.commit()
         assert db.photos.get(jpeg) is None
-        db.set_active_workspace(b)
         assert db.photo_visibility.visible_photo_ids([raw, sibling]) == [raw]
-        assert not db.conn.execute('SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?', (b, folder)).fetchone()
-
-
-def test_associated_workspaces_include_only_exact_photo_grant_folder(app_and_db, tmp_path):
-    app, db = app_and_db
-    b = db.create_workspace('Other')
-    db.commit()
-    folder, photo = _photo(db, tmp_path / 'folder', 'photo.jpg')
-    child, _ = _photo(db, tmp_path / 'folder' / 'child', 'hidden.jpg')
-    db.photo_visibility.grant(b, [photo])
-    db.conn.commit()
-    associated = {r['id']: r for r in db.workspace_folders.list_workspaces_for_folder(folder)}
-    assert b in associated and not associated[b]['is_root']
-    assert b not in {r['id'] for r in db.workspace_folders.list_workspaces_for_folder(child)}
-    client = app.test_client()
-    assert client.post(f'/api/workspaces/{b}/activate').status_code == 200
-    response = client.get(f'/api/folders/{folder}/workspaces')
-    assert response.status_code == 200
-    assert any(r['id'] == b and r['is_active'] for r in response.json['workspaces'])
-    assert client.get(f'/api/folders/{child}/workspaces').status_code == 404
+        assert not db.conn.execute('SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?', (key, folder)).fetchone()
 
 
 def test_grant_only_folder_read_scopes_keep_siblings_hidden(app_and_db, tmp_path):
     from services.missing_originals import resolve_folder_id
 
     app, db = app_and_db
-    b = db.create_workspace('Other')
-    db.commit()
+    key = db.catalog_key
     folder, photo = _photo(db, tmp_path / 'folder', 'photo.jpg')
     _, sibling = _photo(db, tmp_path / 'folder', 'hidden.jpg', b'hidden')
-    db.photo_visibility.grant(b, [photo])
+    unlink_library_folders(db)
+    db.photo_visibility.grant(key, [photo])
     db.conn.commit()
-    db.set_active_workspace(b)
     assert resolve_folder_id(db, folder) == folder
     assert dashboard_stats.get_folder_coverage_stats(db, folder_id=folder)[0]['total'] == 1
     assert db.collections.query_photo_ids([], folder_id=folder) == [photo]
-    assert b in db.workspaces.ids_for_folders([folder])
+    assert key in db.catalog_settings.ids_for_folders([folder])
     from services.pipeline_scope import folder_photo_ids
 
     assert folder_photo_ids(db, [folder]) == [photo]
     client = app.test_client()
-    assert client.post(f'/api/workspaces/{b}/activate').status_code == 200
     response = client.post('/api/pipeline/plan', json={'folder_ids': [folder]})
     assert response.status_code == 200, response.json
     assert response.json['scope']['photo_count'] == 1
@@ -466,19 +259,18 @@ def test_grant_only_folder_is_excluded_from_audit_roots(app_and_db, tmp_path):
     ``fix/photo-workspace-visibility``).
     """
     app, db = app_and_db
-    b = db.create_workspace('Other')
-    db.commit()
+    key = db.catalog_key
     linked_dir = tmp_path / 'linked'
     linked_dir.mkdir()
     linked_folder = workspace_folders.add_folder(db, str(linked_dir))
-    workspace_folders.add_workspace_folder(db, b, linked_folder)
+    workspace_folders.add_workspace_folder(db, key, linked_folder)
     grant_dir = tmp_path / 'grant-only'
     grant_folder, granted = _photo(db, grant_dir, 'granted.jpg')
     _, hidden_sibling = _photo(db, grant_dir, 'hidden.jpg', b'hidden')
-    db.photo_visibility.grant(b, [granted])
+    workspace_folders.remove_workspace_folder(db, key, grant_folder)
+    db.photo_visibility.grant(key, [granted])
     (grant_dir / 'untracked.jpg').write_bytes(b'untracked')
     db.conn.commit()
-    db.set_active_workspace(b)
     # Direct repository check: the audit root paths exclude the grant-only
     # folder even though ``folders.tree`` surfaces it as a parentless
     # entry (its own synthetic root).
@@ -489,7 +281,6 @@ def test_grant_only_folder_is_excluded_from_audit_roots(app_and_db, tmp_path):
                for row in db.folders.tree()), \
         'tree still carries the synthetic grant-only entry for folder reads'
     client = app.test_client()
-    assert client.post(f'/api/workspaces/{b}/activate').status_code == 200
     response = client.get('/api/audit/untracked')
     assert response.status_code == 200
     untracked_paths = {entry['path'] for entry in response.json}
@@ -506,49 +297,37 @@ def test_grant_only_folder_is_excluded_from_audit_roots(app_and_db, tmp_path):
     # Grant-only folder gained no real workspace_folders link.
     assert not db.conn.execute(
         'SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?',
-        (b, grant_folder),
+        (key, grant_folder),
     ).fetchone()
     # Hidden sibling is still invisible to b.
     assert db.photo_visibility.visible_photo_ids([granted, hidden_sibling]) == [granted]
 
 
 def test_folder_relocate_requires_real_folder_link_not_photo_grant(app_and_db, tmp_path):
-    """``/api/folders/<id>/relocate`` rewrites the folder's global path for
-    every workspace, so a workspace holding only a ``workspace_photos``
-    grant must not be able to invoke it: otherwise the grant-only workspace
-    could silently rewrite paths for the hidden sibling photos owned by
-    other workspaces. Regression for Codex P1 (latest-head review).
-    """
+    """A photo grant must not allow a path change for all the hidden siblings."""
     app, db = app_and_db
-    owner = db._active_workspace_id
-    guest = db.create_workspace('Guest')
-    db.commit()
+    key = db.catalog_key
     folder_dir = tmp_path / 'owned-folder'
     folder, owned_photo = _photo(db, folder_dir, 'owned.jpg')
     _, sibling = _photo(db, folder_dir, 'sibling.jpg', b'sibling')
-    workspace_folders.add_workspace_folder(db, owner, folder)
-    db.photo_visibility.grant(guest, [owned_photo])
+    workspace_folders.add_workspace_folder(db, key, folder)
+    unlink_library_folders(db)
+    db.photo_visibility.grant(key, [owned_photo])
     db.conn.commit()
     new_location = tmp_path / 'moved-folder'
     new_location.mkdir()
     client = app.test_client()
-    assert client.post(f'/api/workspaces/{guest}/activate').status_code == 200
-    # ``get_folder_workspaces`` still reports the guest workspace -- the
-    # listing endpoint keeps the read-only association -- but the mutation
-    # route rejects the request.
-    assert guest in {row['id'] for row in db.workspace_folders.list_workspaces_for_folder(folder)}
-    assert not workspace_folders.workspace_has_folder_link(db, folder, guest)
+    # The folder can be listed but cannot be relocated.
+    assert key in {row['id'] for row in db.workspace_folders.list_workspaces_for_folder(folder)}
+    assert not workspace_folders.workspace_has_folder_link(db, folder, key)
     response = client.post(
         f'/api/folders/{folder}/relocate', json={'path': str(new_location)},
     )
     assert response.status_code == 404
     # The folder row still points at its original location.
     assert db.folders.get(folder)['path'] == str(folder_dir)
-    # The owner still has mutation rights.
-    assert client.post(f'/api/workspaces/{owner}/activate').status_code == 200
-    assert workspace_folders.workspace_has_folder_link(db, folder, owner)
-    # Sibling and owned_photo both remain owned by owner.
-    db.set_active_workspace(owner)
+    workspace_folders.add_workspace_folder(db, key, folder)
+    assert workspace_folders.workspace_has_folder_link(db, folder, key)
     assert db.photo_visibility.visible_photo_ids([owned_photo, sibling]) == [owned_photo, sibling]
 
 
@@ -563,7 +342,7 @@ def test_mount_loss_rollback_revokes_duplicate_grants_and_demotes_promotion(tmp_
     from import_job.state import _ImportBatchState
 
     with Database(str(tmp_path / 'db')) as db:
-        workspace = db._active_workspace_id
+        workspace = db.catalog_key
         _, pre_existing_photo = _photo(db, tmp_path / 'pre', 'pre.jpg')
         folder, batch_photo = _photo(db, tmp_path / 'batch', 'batch.jpg')
         _, other_photo = _photo(db, tmp_path / 'other', 'other.jpg')
@@ -632,21 +411,19 @@ def test_mount_loss_rollback_revokes_duplicate_grants_and_demotes_promotion(tmp_
         ).fetchone()
 
 
-def test_grant_only_workspace_cannot_preflight_or_launch_whole_folder_move(app_and_db, tmp_path):
+def test_photo_grant_cannot_preflight_or_launch_whole_folder_move(app_and_db, tmp_path):
     app, db = app_and_db
-    owner = db._active_workspace_id
-    guest = db.create_workspace("Guest")
-    db.commit()
+    key = db.catalog_key
     source = tmp_path / "owned-source"
     folder, shared = _photo(db, source, "shared.jpg")
     _, sibling = _photo(db, source, "private.jpg", b"private")
     untracked = source / "untracked.txt"
     untracked.write_bytes(b"untracked")
-    workspace_folders.add_workspace_folder(db, owner, folder)
-    db.photo_visibility.grant(guest, [shared])
+    workspace_folders.add_workspace_folder(db, key, folder)
+    unlink_library_folders(db)
+    db.photo_visibility.grant(key, [shared])
     db.conn.commit()
     client = app.test_client()
-    assert client.post(f"/api/workspaces/{guest}/activate").status_code == 200
     destination = tmp_path / "destination"
     destination.mkdir()
     body = {"folder_id": folder, "destination": str(destination)}
@@ -657,31 +434,27 @@ def test_grant_only_workspace_cannot_preflight_or_launch_whole_folder_move(app_a
     assert not list(destination.iterdir())
     assert db.folders.get(folder)["path"] == str(source)
     assert db.photos.get(sibling) is not None
-    assert client.post(f"/api/workspaces/{owner}/activate").status_code == 200
+    workspace_folders.add_workspace_folder(db, key, folder)
     assert client.post("/api/move-folder/preflight", json=body).status_code == 200
 
 
-def test_grant_only_folder_cannot_become_a_workspace_scan_or_local_copy_root(app_and_db, tmp_path):
+def test_grant_only_folder_cannot_become_a_library_scan_or_local_copy_root(app_and_db, tmp_path):
     from services.local_workspace import LocalWorkspaceError, _root_records
 
     app, db = app_and_db
-    owner = db._active_workspace_id
-    guest = db.create_workspace("Photo-only guest")
-    db.commit()
+    key = db.catalog_key
     folder, shared = _photo(db, tmp_path / "root", "shared.jpg")
     _, sibling = _photo(db, tmp_path / "root", "private.jpg", b"private")
-    db.photo_visibility.grant(guest, [shared])
+    unlink_library_folders(db)
+    db.photo_visibility.grant(key, [shared])
     db.conn.commit()
-    assert folder in {row["id"] for row in workspace_folders.get_workspace_folder_roots(db, owner)}
-    assert workspace_folders.get_workspace_folder_roots(db, guest) == []
-    db.set_active_workspace(guest)
+    assert workspace_folders.get_workspace_folder_roots(db, key) == []
     client = app.test_client()
-    assert client.post(f"/api/workspaces/{guest}/activate").status_code == 200
-    response = client.post("/api/jobs/scan-workspace", json={})
+    response = client.post("/api/jobs/scan-library", json={})
     assert response.status_code == 400
     assert "no folders to rescan" in response.json["error"]
     with pytest.raises(LocalWorkspaceError, match="Add at least one folder"):
-        _root_records(db, guest, tmp_path / "local")
+        _root_records(db, key, tmp_path / "local")
     assert db.photo_visibility.visible_photo_ids([shared, sibling]) == [shared]
     assert not workspace_folders.workspace_has_folder_link(db, folder)
     assert not (tmp_path / "local").exists()
@@ -689,19 +462,15 @@ def test_grant_only_folder_cannot_become_a_workspace_scan_or_local_copy_root(app
 
 def test_grant_only_missing_folder_cannot_delete_hidden_siblings(app_and_db, tmp_path):
     app, db = app_and_db
-    owner = db._active_workspace_id
-    guest = db.create_workspace("Photo-only guest")
-    db.commit()
+    key = db.catalog_key
     folder, shared = _photo(db, tmp_path / "missing-root", "shared.jpg")
     _, sibling = _photo(db, tmp_path / "missing-root", "private.jpg", b"private")
-    db.photo_visibility.grant(guest, [shared])
+    unlink_library_folders(db)
+    db.photo_visibility.grant(key, [shared])
     db.conn.commit()
-    workspace_folders.remove_workspace_folder(db, owner, folder)
     db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (folder,))
     db.conn.commit()
-    db.set_active_workspace(guest)
     client = app.test_client()
-    assert client.post(f"/api/workspaces/{guest}/activate").status_code == 200
     missing = client.get("/api/folders/missing").json
     assert next(row for row in missing if row["id"] == folder)["photo_count"] == 1
     response = client.delete(f"/api/folders/{folder}")
@@ -717,24 +486,22 @@ def test_grant_only_missing_folder_cannot_delete_hidden_siblings(app_and_db, tmp
 @pytest.mark.parametrize("already_linked", [False, True])
 def test_failed_move_rolls_back_destination_subtree_membership(tmp_path, monkeypatch, already_linked):
     with Database(str(tmp_path / "db")) as db:
-        active = db._active_workspace_id
-        owner = db.create_workspace("Destination owner")
-        db.commit()
+        key = db.catalog_key
         source, photo = _photo(db, tmp_path / "source", "moving.jpg")
         destination, sibling = _photo(db, tmp_path / "destination", "private.jpg", b"private")
         child, nested = _photo(db, tmp_path / "destination" / "nested", "hidden.jpg", b"nested")
-        workspace_folders.add_workspace_folder(db, owner, destination)
+        workspace_folders.add_workspace_folder(db, key, destination)
         if not already_linked:
-            workspace_folders.remove_workspace_folder(db, active, destination)
-            workspace_folders.remove_workspace_folder(db, active, child)
+            workspace_folders.remove_workspace_folder(db, key, destination)
+            workspace_folders.remove_workspace_folder(db, key, child)
         before = [tuple(row) for row in db.conn.execute("SELECT * FROM workspace_folders ORDER BY workspace_id,folder_id")]
         before_visible = db.photo_visibility.visible_photo_ids([photo, sibling, nested])
 
         def fail(*args):
-            raise RuntimeError("visibility write failed")
+            raise RuntimeError("catalog update failed")
 
-        monkeypatch.setattr(PhotoVisibilityRepository, "preserve_for_move", fail)
-        with pytest.raises(RuntimeError, match="visibility write failed"):
+        monkeypatch.setattr(MovesMergeRepository, "repoint_moved_photo", fail)
+        with pytest.raises(RuntimeError, match="catalog update failed"):
             move_photos(db, [photo], str(tmp_path / "destination"))
         assert [tuple(row) for row in db.conn.execute("SELECT * FROM workspace_folders ORDER BY workspace_id,folder_id")] == before
         assert db.photo_visibility.visible_photo_ids([photo, sibling, nested]) == before_visible
@@ -746,16 +513,15 @@ def test_failed_move_rolls_back_destination_subtree_membership(tmp_path, monkeyp
 
 def test_highlights_parent_count_includes_granted_child_without_hidden_siblings(tmp_path):
     with Database(str(tmp_path / "db")) as db:
-        guest = db.create_workspace("Photo-only guest")
-        db.commit()
+        key = db.catalog_key
         parent, parent_photo = _photo(db, tmp_path / "parent", "parent.jpg")
         child, shared = _photo(db, tmp_path / "parent" / "child", "shared.jpg")
         _, hidden = _photo(db, tmp_path / "parent" / "child", "hidden.jpg", b"private")
         db.conn.execute("UPDATE folders SET parent_id=? WHERE id=?", (parent, child))
         db.conn.execute("UPDATE photos SET quality_score=.8 WHERE id IN (?,?)", (shared, hidden))
-        db.photo_visibility.grant(guest, [parent_photo, shared])
+        unlink_library_folders(db)
+        db.photo_visibility.grant(key, [parent_photo, shared])
         db.conn.commit()
-        db.set_active_workspace(guest)
         assert not workspace_folders.workspace_has_folder_link(db, parent)
         assert not workspace_folders.workspace_has_folder_link(db, child)
         candidates = db.species_curation.get_highlights_candidates(parent, min_quality=.1)
@@ -766,9 +532,7 @@ def test_highlights_parent_count_includes_granted_child_without_hidden_siblings(
 
 def test_parent_scope_reaches_granted_descendant_through_hidden_intermediate(tmp_path):
     with Database(str(tmp_path / "db")) as db:
-        active = db._active_workspace_id
-        owner = db.create_workspace("Hidden subtree owner")
-        db.commit()
+        key = db.catalog_key
         parent, root_photo = _photo(db, tmp_path / "root", "root.jpg")
         gap, hidden = _photo(db, tmp_path / "root" / "detached", "private.jpg", b"private")
         day, shared = _photo(db, tmp_path / "root" / "detached" / "day", "shared.jpg")
@@ -777,9 +541,9 @@ def test_parent_scope_reaches_granted_descendant_through_hidden_intermediate(tmp
         db.conn.execute("UPDATE folders SET parent_id=? WHERE id=?", (gap, day))
         db.conn.execute("UPDATE photos SET timestamp='2026-05-01',quality_score=.8 WHERE id IN (?,?,?)", (shared, hidden, sibling))
         db.conn.commit()
-        workspace_folders.add_workspace_folder(db, owner, gap)
-        catalog_deletion.delete_folder(db, gap)  # Unlink the subtree from active, preserving the owner's catalog.
-        db.photo_visibility.grant(active, [shared])
+        workspace_folders.add_workspace_folder(db, key, gap)
+        workspace_folders.remove_workspace_folder_tree(db, key, gap)
+        db.photo_visibility.grant(key, [shared])
         db.conn.commit()
         tree = {row["id"]: row for row in db.folders.tree()}
         assert tree[day]["parent_id"] == parent

@@ -201,7 +201,7 @@ def test_legacy_culling_cache_rechecks_suggestions_and_current_user_flags(app_an
             for pid in ids
         ]}]}],
     }
-    path = tmp_path / f"culling_results_ws{db.active_workspace_id}.json"
+    path = tmp_path / f"culling_results_ws{db.catalog_key}.json"
     path.write_text(json.dumps(cached))
     before = path.read_bytes()
     client = app.test_client()

@@ -839,7 +839,7 @@ def workspace_summaries_for_ids(db: Database, workspace_ids: Sequence[int]) -> l
     """Return lightweight workspace details in the same order as the IDs."""
     if not workspace_ids:
         return []
-    rows = db.workspaces.summaries_for_ids(workspace_ids)
+    rows = db.catalog_settings.summaries_for_ids(workspace_ids)
     workspaces_by_id = {
         int(row["id"]): {"id": int(row["id"]), "name": row["name"]}
         for row in rows

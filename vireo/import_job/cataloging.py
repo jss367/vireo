@@ -125,7 +125,7 @@ def _catalog_scan_and_prescan(
     else:
         # Restricted scan committed new photo rows and
         # created/linked ``workspace_folders`` entries under
-        # ``dest_folder``; the /api/workspaces/active/new-images
+        # ``dest_folder``; the /api/catalog/new-images
         # endpoint serves a cached filesystem diff that will
         # otherwise report the just-imported files as new until
         # the cache expires or another full scan runs. Mirrors

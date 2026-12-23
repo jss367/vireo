@@ -9,6 +9,7 @@ import contextlib
 import os
 import posixpath
 import sys
+from collections import Counter, defaultdict
 from datetime import datetime
 
 from .paths import _case_insensitive_root, _path_equal_or_descends, _samefile_or_false
@@ -121,16 +122,6 @@ def _folder_subtree_photos(db, folder_id):
     )
 
 
-def folder_date_move_photo_ids(db, folder_id):
-    """The same physical subtree the date-move planner will process.
-
-    A linked root can contain detached descendants. Preview their impact too,
-    since moving a physical tree affects photos beyond workspace browse scope.
-    Callers must validate access to the selected root before using this helper.
-    """
-    return [row["id"] for row in _folder_subtree_photos(db, folder_id)]
-
-
 def plan_folder_date_moves(db, folder_id, destination, folder_template):
     """Plan a folder's tracked photos into capture-date destinations.
 
@@ -171,7 +162,7 @@ def plan_folder_date_moves_with_capture_dates(
     photos = _folder_subtree_photos(db, folder_id)
 
     groups = {}
-    sources = {}
+    sources = defaultdict(Counter)
     capture_dts = []
     template = folder_template.strip()
     for photo in photos:
@@ -189,7 +180,7 @@ def plan_folder_date_moves_with_capture_dates(
         if relative == ".":
             raise ValueError("folder template produced an empty path")
         groups.setdefault(relative, []).append(int(photo["id"]))
-        sources.setdefault(relative, {}).setdefault(photo["source_path"], []).append(photo["id"])
+        sources[relative][photo["source_path"]] += 1
 
     # Defense-in-depth: ``build_destination_path`` already rejects unsafe
     # templates and unsafe rendered results (see ``ingest._is_unsafe_path``),
@@ -203,12 +194,10 @@ def plan_folder_date_moves_with_capture_dates(
     plans = []
     for relative in sorted(groups):
         item = _date_move_plan_item(destination, destination_root, relative, groups[relative])
-        item["changing_ids"] = [
-            pid for path, ids in sources[relative].items()
-            if path != item["destination"] and not _samefile_or_false(path, item["destination"])
-            for pid in ids
-        ]
-        item["already_in_place"] = item["photo_count"] - len(item["changing_ids"])
+        item["already_in_place"] = sum(
+            count for path, count in sources[relative].items()
+            if path == item["destination"] or _samefile_or_false(path, item["destination"])
+        )
         plans.append(item)
     return plans, capture_dts
 
@@ -297,7 +286,7 @@ def _date_move_plan_item(destination, destination_root, relative, photo_ids):
 
 
 def move_folder_by_date(db, folder_id, destination, folder_template,
-                        progress_cb=None, developed_dir="", keep_visible=True,
+                        progress_cb=None, developed_dir="",
                         control=None):
     """Move a folder's tracked photos into capture-date subfolders.
 
@@ -362,7 +351,6 @@ def move_folder_by_date(db, folder_id, destination, folder_template,
             progress_cb=group_progress,
             developed_dir=developed_dir,
             developed_listing_cache=developed_listing_cache,
-            keep_visible=keep_visible,
             **({
                 "cancel_check": lambda: control.runner.cancellation_requested(control.job_id),
                 "pause_requested": lambda: control.runner.pause_requested(control.job_id),

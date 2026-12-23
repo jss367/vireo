@@ -78,3 +78,34 @@ export async function loadHistory() {
     byId('historyContent').innerHTML = '<span style="color:var(--danger);font-size:13px;">Failed to load</span>';
   }
 }
+
+/**
+ * @typedef {{name: string, photos: number, reviews: number}} OriginSummary
+ * @typedef {{title: string, detail: string}} PreviousDecision
+ */
+export async function loadOrigins(offset = 0) {
+  const more = byId('moreHistory');
+  try {
+    const page = /** @type {{origins: OriginSummary[], entries: PreviousDecision[], more: boolean}} */ (
+      await safeFetch('/api/library/history?offset=' + offset, {}, { toast: false }));
+    if (!page.origins.length) return;
+    byId('importedHistory').hidden = false;
+    byId('originCounts').textContent = page.origins.map(origin =>
+      origin.name + ' (' + origin.photos + ' photos, ' + origin.reviews + ' import reviews)').join(' · ');
+    if (page.entries.length) byId('previousEdits').hidden = false;
+    for (const entry of page.entries) {
+      const row = document.createElement('tr');
+      row.insertCell().textContent = entry.title;
+      row.insertCell().textContent = entry.detail;
+      byId('historyRows').append(row);
+    }
+    more.hidden = !page.more;
+    more.addEventListener('click', () => {
+      more.hidden = true;
+      loadOrigins(offset + page.entries.length);
+    }, { once: true });
+  } catch {
+    byId('importedHistory').hidden = false;
+    byId('originCounts').textContent = 'Unable to load imported history.';
+  }
+}

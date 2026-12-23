@@ -31,9 +31,9 @@ def db_with_misses(tmp_path, monkeypatch):
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos/fake", name="fake")
 
     p_ns = photo_ingest.add_photo(
@@ -464,9 +464,9 @@ def test_api_misses_preview_uses_classifier_rescue_override(tmp_path, monkeypatc
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos/birds", name="birds")
     pid = photo_ingest.add_photo(
         db, fid, "weak-bird.jpg", extension=".jpg", file_size=100,
@@ -617,9 +617,9 @@ def test_api_misses_recompute_can_save_workspace_defaults(tmp_path, monkeypatch)
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos/birds", name="birds")
     pid = photo_ingest.add_photo(
         db, fid, "weak-bird.jpg", extension=".jpg", file_size=100,
@@ -670,7 +670,7 @@ def test_api_misses_recompute_preserves_custom_derived_thresholds(
     import config as cfg
 
     _, db, _ = db_with_misses
-    db.workspaces.update(db._active_workspace_id, config_overrides={
+    db.catalog_settings.update(db.catalog_key, config_overrides={
         "pipeline": {
             "miss_det_confidence": 0.4,
             "miss_det_confidence_burst": 0.05,

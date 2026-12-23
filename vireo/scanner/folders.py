@@ -125,14 +125,14 @@ class _ScanFolders:
             is_restrict_target
             and not self.photo_grants_only
             and not self.register_restrict_dirs_as_roots
-            and db.active_workspace_id is not None
+            and db.catalog_key is not None
         ):
             # Snapshot imports and metadata repair select exact leaf folders
             # below an existing workspace root. Link only that leaf: the
             # regular subtree-linking API would also attach unrelated known
             # descendants that this restricted scan never touched.
             workspace_folders.add_workspace_folder_exact(
-                db, db.active_workspace_id, folder_id, is_root=False,
+                db, db.catalog_key, folder_id, is_root=False,
             )
         self.folder_cache[folder_str] = folder_id
         return folder_id
@@ -179,7 +179,7 @@ class _ScanFolders:
             # The error can name a file outside a shared subfolder. Keep its
             # details in the workspace that ran the scan.
             partial_scan = json.dumps({
-                "workspace_id": db.active_workspace_id,
+                "workspace_id": db.catalog_key,
                 "stopped_at": datetime.now(UTC).isoformat(),
                 "reason": reason[:1000],
             })

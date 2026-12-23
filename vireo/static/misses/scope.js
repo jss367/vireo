@@ -152,20 +152,20 @@ export async function applyLegacyMissScopes() {
       noteLegacyScopeError(
         'Could not load collections to resolve the ?collection_id=' +
         collectionId + ' deep link. Showing no misses to avoid ' +
-        'bulk-rejecting the whole workspace.'
+        'bulk-rejecting the whole library.'
       );
     } else {
       var collection = (results[0] || []).find(function(c) { return c.id === collectionId; });
       if (!collection) {
         noteLegacyScopeError(
           'Collection #' + collectionId + ' is missing or was deleted. ' +
-          'Showing no misses so bulk actions do not touch the whole workspace.'
+          'Showing no misses so bulk actions do not touch the whole library.'
         );
       } else if (collection.count_error) {
         noteLegacyScopeError(
           'Collection "' + (collection.name || ('#' + collectionId)) +
           '" is degraded (' + collection.count_error + '). ' +
-          'Showing no misses so bulk actions do not touch the whole workspace.'
+          'Showing no misses so bulk actions do not touch the whole library.'
         );
       } else {
         try { appendRuleRoot(combined, JSON.parse(collection.rules || '[]')); } catch (e) {}
@@ -179,7 +179,7 @@ export async function applyLegacyMissScopes() {
     if (foldersFetchFailed) {
       noteLegacyScopeError(
         'Could not load folders to resolve the ?folder_id=' + folderId +
-        ' deep link. Showing no misses to avoid bulk-rejecting the whole workspace.'
+        ' deep link. Showing no misses to avoid bulk-rejecting the whole library.'
       );
     } else {
       var folder = (results[1] || []).find(function(f) { return f.id === folderId; });
@@ -190,7 +190,7 @@ export async function applyLegacyMissScopes() {
       } else {
         noteLegacyScopeError(
           'Folder #' + folderId + ' is missing or was removed. ' +
-          'Showing no misses so bulk actions do not touch the whole workspace.'
+          'Showing no misses so bulk actions do not touch the whole library.'
         );
       }
     }

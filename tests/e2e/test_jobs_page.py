@@ -35,7 +35,7 @@ def test_system_history_is_opt_in_but_direct_links_open_it(live_server, page):
 
 def test_jobs_exposes_retained_import_outside_recent_history(live_server, page):
     db = live_server["db"]
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     db.conn.executemany(
         "INSERT INTO job_history (id, type, workspace_id, status, started_at, result, config, tree) "
         "VALUES (?, ?, ?, 'completed', ?, '{}', '{}', '[]')",
@@ -444,7 +444,7 @@ def _move_folder_job(live_server, config):
         "result": None,
         "errors": [],
         "config": base,
-        "workspace_id": live_server["db"]._active_workspace_id,
+        "workspace_id": live_server["db"].catalog_key,
         "steps": [],
         "pausable": False,
     }
@@ -465,7 +465,7 @@ def _serve_jobs_page(live_server, page, job, *, history=False):
             content_type="application/json",
             json={
                 "active": active_jobs,
-                "active_workspace_id": live_server["db"]._active_workspace_id,
+                "active_workspace_id": live_server["db"].catalog_key,
                 "workspace_names": {},
                 "keeping_awake": True,
             },
@@ -972,7 +972,7 @@ def test_status_bar_shows_stage_photos_overall_percent_and_errors(live_server, p
     job = {
         "id": "pipeline-status-bar",
         "type": "pipeline", "status": "running", "started_at": started_at,
-        "workspace_id": live_server["db"]._active_workspace_id,
+        "workspace_id": live_server["db"].catalog_key,
         "config": {}, "errors": [],
         "progress": {
             "phase": "Extracting features (SAM2 + DINOv2)", "stage_id": "extract_masks",
@@ -1011,7 +1011,7 @@ def test_label_preparation_shows_progress_and_one_estimate(live_server, page):
     job = {
         "id": "pipeline-label-preparation",
         "type": "pipeline", "status": "running", "started_at": started_at,
-        "workspace_id": live_server["db"]._active_workspace_id,
+        "workspace_id": live_server["db"].catalog_key,
         "config": {"collection_name": "One photo"}, "errors": [],
         "progress": {
             "phase": "Preparing species labels for BioCLIP-2.5",

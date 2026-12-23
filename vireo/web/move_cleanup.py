@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import threading
-from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
@@ -34,8 +33,8 @@ def create_move_cleanup_blueprint(
         # after the worker finished. The runner's snapshot may predate cleanup.
         row = db.job_history.get(job_id)
         job = dict(row) if row else runner.get(job_id)
-        if not job or job.get("workspace_id") != db.active_workspace_id:
-            return json_error("Move job not found in this workspace", 404)
+        if not job or job.get("workspace_id") != db.catalog_key:
+            return json_error("Move job not found in this library", 404)
         config = job.get("config") or {}
         result = job.get("result") or {}
         try:
@@ -52,19 +51,7 @@ def create_move_cleanup_blueprint(
                 or not result.get("moved") or result.get("errors") or result.get("ok") is False):
             return json_error("Cleanup requires a successfully completed date-organized move", 409)
         try:
-            with cleanup_lock, ExitStack() as reservations:
-                reservations.enter_context(runner.workspace_mutation(
-                    db.active_workspace_id, exclusive=True, label=CLEANUP_LABEL))
-                if request.method == "POST":
-                    # An import in any workspace can discover this source.
-                    # Hold every workspace reservation through review and Trash,
-                    # including workspaces created while reservations are acquired.
-                    reserved = {db.active_workspace_id}
-                    while pending := {workspace["id"] for workspace in db.workspaces.list_all()} - reserved:
-                        for workspace_id in sorted(pending):
-                            reservations.enter_context(runner.workspace_mutation(
-                                workspace_id, exclusive=True, label=CLEANUP_LABEL))
-                            reserved.add(workspace_id)
+            with cleanup_lock, runner.workspace_mutation(db.catalog_key, exclusive=True, label=CLEANUP_LABEL):
                 source = config["source_path"]
                 # A successful cleanup can retire the old ID. Resolve the
                 # current row by path so a reused ID cannot guard another folder.

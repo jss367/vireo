@@ -272,7 +272,7 @@ export function renderOverrideLinks() {
         const formatted = typeof override === 'number' && key !== 'grouping_window_seconds'
           ? Number((override*100).toFixed(2))+'%' : String(override)+' seconds';
         note.textContent = override !== undefined ? state.workspaceName+' uses '+formatted+' · The control above sets the app default.'
-          : spec.scope === 'global' ? 'Applies to all workspaces' : state.workspaceName+' uses the app default';
+          : spec.scope === 'global' ? 'Applies to the library' : state.workspaceName+' uses the app default';
         links.append(note);
         continue;
       }
@@ -284,7 +284,7 @@ export function renderOverrideLinks() {
         link.textContent = qualifier+state.workspaceName+' uses '+cache.values.workspace[key]+' · Edit override';
       } else {
         link.className = 'inherited';
-        link.textContent = 'Override for this workspace';
+        link.textContent = 'Override for this library';
       }
       link.setAttribute('aria-label',link.textContent+' — '+spec.label);
       link.addEventListener('click', event => {event.preventDefault();goToSettings('advanced','setting-'+key,'workspace');});

@@ -23,7 +23,7 @@ def _neighbors(db: Database, origin: int, following: bool) -> Iterator[int]:
     current = origin
     for _ in range(NEIGHBORS_PER_SIDE):
         neighbor = db.subjects.burst_neighbor(current, following=following)
-        if neighbor is None or db.subjects.visible_inspection_source(db.require_workspace_id(), neighbor) is None:
+        if neighbor is None or db.subjects.visible_inspection_source(db.catalog_key, neighbor) is None:
             break
         yield neighbor
         current = neighbor
@@ -47,7 +47,7 @@ def _proposals(db: Database, photo_id: int, identity: str, candidates: list[tupl
         db.hold_read_snapshot()
         photo = db.photos.get(photo_id, verify_workspace=True)
         if photo is None:
-            raise ValueError("Photo is no longer in this workspace.")
+            raise ValueError("Photo is no longer in this library.")
         state = search_state(db, photo_id)
         excluded = [_box(d) for d in retained(db, photo_id)]
         excluded.extend(_box(dict(d)) for d in db.subjects.rejected_regions(photo_id))
@@ -136,7 +136,7 @@ def search(db: Database, options: JsonDict, job: JobDict,
     photo_id = options["photo_id"]
     checkpoint()
     if db.photos.get(photo_id, verify_workspace=True) is None:
-        raise ValueError("Photo is no longer visible in this workspace.")
+        raise ValueError("Photo is no longer visible in this library.")
     progress = job["progress"]
 
     def report(phase: str, current: int, total: int) -> None:

@@ -1391,9 +1391,9 @@ def test_incremental_index_reads_only_requested_photos(tmp_path, requested_count
             [(folder_id, f"unrelated-{i}.jpg") for i in range(10000)],
         )
         db.conn.commit()
-        new_ws = db.create_workspace("Empty workspace")
+        new_ws = db.catalog_key
         db.commit()
-        db.set_active_workspace(new_ws)
+        db.verify_catalog_key(new_ws)
 
         operations = 0
 
@@ -5082,17 +5082,14 @@ def test_restricted_scan_links_only_exact_target_folder(tmp_path, monkeypatch):
     Image.new("RGB", (64, 64), color="blue").save(captured, "JPEG")
 
     db = Database(str(tmp_path / "test.db"))
-    active_ws = db._active_workspace_id
+    active_ws = db.catalog_key
     root_id = workspace_folders.add_folder(db, str(root), name=root.name)
 
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
     unrelated_id = workspace_folders.add_folder(
-        db, str(unrelated), name=unrelated.name, parent_id=root_id,
+        db, str(unrelated), name=unrelated.name, parent_id=root_id, link_to_workspace=False,
     )
     photo_ingest.add_photo(db, unrelated_id, "existing.jpg", ".jpg", 100, 1.0)
-    db.set_active_workspace(active_ws)
 
     monkeypatch.setattr(
         scanner.scan_run,
@@ -7080,14 +7077,14 @@ def test_scan_links_root_when_all_files_skipped(tmp_path):
     _create_test_images(root, {'': ['a.jpg', 'b.jpg']})
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     skip = {os.path.join(root, 'a.jpg'), os.path.join(root, 'b.jpg')}
     scan(root, db, options=ScanOptions(skip_paths=skip))
 
     linked = {f["path"] for f in workspace_folders.get_workspace_folders(db, ws_id)}
     assert root in linked, (
-        f"Folder {root} should be linked to the active workspace even when "
+        f"Folder {root} should be linked to the library even when "
         f"all files were skipped. Linked folders: {linked}"
     )
 
@@ -7111,7 +7108,7 @@ def test_scan_links_restrict_dirs_when_all_files_skipped(tmp_path):
     })
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     sub1 = os.path.join(root, 'sub1')
     sub2 = os.path.join(root, 'sub2')
@@ -7124,7 +7121,7 @@ def test_scan_links_restrict_dirs_when_all_files_skipped(tmp_path):
     )
 
 
-def test_scan_does_not_promote_discovered_descendants_to_workspace_roots(tmp_path):
+def test_scan_does_not_promote_discovered_descendants_to_library_roots(tmp_path):
     """Scanner-created child links should stay hidden behind the chosen root."""
     from db import Database
     from scanner import scan
@@ -7135,11 +7132,10 @@ def test_scan_does_not_promote_discovered_descendants_to_workspace_roots(tmp_pat
     })
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
-    db.set_active_workspace(None)
+    ws_id = db.catalog_key
     root_id = workspace_folders.add_folder(db, root, name="USA2026")
     workspace_folders.add_workspace_folder(db, ws_id, root_id)
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     scan(root, db)
 
@@ -7160,7 +7156,7 @@ def test_scan_promotes_top_level_target_to_workspace_root(tmp_path):
     })
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     scan(root, db)
 
@@ -7191,7 +7187,7 @@ def test_restricted_scan_roots_subfolders_not_destination_base(tmp_path):
     imported = os.path.join(base, "2026-06-22")
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     scan(base, db, options=ScanOptions(restrict_dirs=[imported]))
 
@@ -7230,7 +7226,7 @@ def test_restricted_scan_below_registered_root_does_not_promote_leaf(tmp_path):
     leaf = os.path.join(root, "trip")
     _create_test_images(root, {"trip": ["bird.jpg"]})
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     workspace_folders.add_folder(db, root, name="registered")
 
     scan(
@@ -8936,7 +8932,6 @@ def test_xmp_import_reuses_the_location_keyword_vireo_wrote(tmp_path):
     from scanner.keywords import _import_keywords_for_photo
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
     photo_id, leaf_id, xmp_path = _sidecar_with_vireo_location(
         tmp_path, db, ["United States", "California", "Kumeyaay Lake"],
     )
@@ -8962,7 +8957,6 @@ def test_xmp_import_skips_a_location_keyword_the_user_already_changed(tmp_path):
     from scanner.keywords import _import_keywords_for_photo
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
     photo_id, old_leaf, xmp_path = _sidecar_with_vireo_location(
         tmp_path, db, ["United States", "Kumeyaay Lake"],
     )
@@ -9008,9 +9002,9 @@ def test_pair_raw_jpeg_batches_collection_remap(tmp_path, monkeypatch):
     img_dir.mkdir()
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, str(img_dir), name="photos")
 
     companion_ids = []

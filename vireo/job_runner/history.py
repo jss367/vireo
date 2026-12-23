@@ -629,7 +629,7 @@ class JobHistory:
             JobHistoryUnavailable: the rows could not be read.
         """
         try:
-            ws_id = db.active_workspace_id
+            ws_id = db.catalog_key
             rows = db.job_history.terminal(ws_id, TERMINAL_STATUSES, limit, origin, job_id=job_id, hide_routine=hide_routine)
             result = []
             for r in rows:

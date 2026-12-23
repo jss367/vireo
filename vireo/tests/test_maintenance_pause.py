@@ -213,7 +213,7 @@ def test_lightroom_import_pauses_during_catalog_read(client_with_photo, monkeypa
         with sqlite3.connect(str(catalog_path), timeout=0.5) as writer:
             writer.execute("UPDATE AgLibraryKeyword SET name=name")
         assert client.post(f"/api/jobs/{job_id}/{action}").status_code == 200
-        job = wait_for_job_via_client(client, job_id)
+        job = wait_for_job_via_client(client, job_id, wait_for_history=True)
         assert job["status"] == ("completed" if action == "resume" else "cancelled")
         history = client.get("/api/jobs/history").get_json()
         assert next(row for row in history if row["id"] == job_id)["config"]["launch_id"] == "original-import"
@@ -1070,7 +1070,7 @@ def test_snapshot_backed_import_in_place_is_not_pausable(app_and_db, tmp_path):
     frozen = snap_root / "frozen.jpg"
     Image.new("RGB", (8, 8), "red").save(frozen)
     workspace_folders.add_folder(db, str(snap_root), name="snap")
-    snap_id = db.workspaces.create_new_images_snapshot([str(frozen)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(frozen)])
     db.commit()
     snap_resp = client.post("/api/jobs/import-in-place", json={
         "source_snapshot_id": snap_id,

@@ -210,7 +210,7 @@ export const state = {
   // Captured atomically with the tree from /api/browse/init and refreshed
   // from the same server snapshot on every /api/folders?with_workspace=1
   // response, so ``removeWorkspaceRootFromBrowse`` can bind its DELETE to
-  // the workspace the user actually saw. Trusting ``/api/workspaces/active``
+  // the workspace the user actually saw. Trusting ``/api/catalog``
   // at click time would let a cross-tab workspace switch redirect the
   // destructive call to the wrong workspace.
   /** @type {number | null} */

@@ -57,9 +57,9 @@ def fresh_server(tmp_path, monkeypatch):
 
     with ExitStack() as cleanup:
         db = cleanup.enter_context(Database(db_path))
-        ws_id = db.ensure_default_workspace()
+        ws_id = db.catalog_key
         db.commit()
-        db.set_active_workspace(ws_id)
+        db.verify_catalog_key(ws_id)
         # Register the folder so it's "known" to the workspace but empty on disk.
         folder_id = workspace_folders.add_folder(db, str(photo_dir), name="photos")
         workspace_folders.add_workspace_folder(db, ws_id, folder_id)
@@ -123,7 +123,7 @@ def _clear_new_images_cache():
     """Bust the in-process new-images cache so fresh disk state is observed.
 
     The cache sits in the `new_images` module and is shared by both
-    `count_new_images_for_workspace` and the `/api/workspaces/active/new-images`
+    `count_new_images_for_workspace` and the `/api/catalog/new-images`
     endpoint. Tests that drop files on disk between page loads must clear it
     or the banner never appears.
     """
@@ -317,7 +317,7 @@ def test_banner_count_discloses_unchecked_offline_folder(fresh_server, page, mon
     nas_dir.mkdir()
     _write_jpeg(nas_dir / "REMOTE.JPG")
     _write_jpeg(photo_dir / "LOCAL.JPG")
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     nas_id = workspace_folders.add_folder(db, str(nas_dir), name="nas")
     workspace_folders.add_workspace_folder(db, ws_id, nas_id)
 
@@ -355,7 +355,7 @@ def test_dismissed_count_rearms_when_a_folder_goes_offline(fresh_server, page, m
     nas_dir = photo_dir.parent / "nas"
     nas_dir.mkdir()
     _write_jpeg(photo_dir / "LOCAL.JPG")
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     nas_id = workspace_folders.add_folder(db, str(nas_dir), name="nas")
     workspace_folders.add_workspace_folder(db, ws_id, nas_id)
     _clear_new_images_cache()

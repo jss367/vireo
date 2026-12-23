@@ -30,7 +30,7 @@ def test_browse_badges_folders_waiting_for_transfer(live_server, page, tmp_path)
     elsewhere = tmp_path / "already-transferred"
     elsewhere.mkdir()
 
-    workspace_id = db.create_workspace("Kept Locally")
+    workspace_id = db.catalog_key
     db.commit()
     day_id = workspace_folders.add_folder(db, str(day), name="12", link_to_workspace=False)
     elsewhere_id = workspace_folders.add_folder(
@@ -40,9 +40,6 @@ def test_browse_badges_folders_waiting_for_transfer(live_server, page, tmp_path)
     workspace_folders.add_workspace_folder(db, workspace_id, elsewhere_id, is_root=True)
     _pending_archive(db, workspace_id, staging, "/Volumes/Photography/USA/2026")
 
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
     page.goto(f"{live_server['url']}/browse")
 
     row = page.locator(f'.tree-item[data-folder-id="{day_id}"]')

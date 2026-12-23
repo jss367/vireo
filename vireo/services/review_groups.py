@@ -68,7 +68,7 @@ def saved_groups(db: Database, scope: list[int], *, exact: bool = False) -> Json
         return {"error": "Grouping unavailable", "reason": reason, "encounters": [], "ungrouped": scope}
 
     try:
-        data = load_results_raw(os.path.dirname(db._db_path), db.require_workspace_id(), quarantine=False)
+        data = load_results_raw(os.path.dirname(db._db_path), db.catalog_key, quarantine=False)
         if data is None:
             return unavailable("No saved grouping")
         groups = _encounters(data)

@@ -66,37 +66,12 @@ export function renderActiveOverview() {
   var running = filteredActiveJobs();
 
   if (running.length === 0) {
-    pane.innerHTML = '<div class="jobs-overview-empty">No active jobs match the current filter.<br><span style="font-size:12px;margin-top:8px;display:inline-block;">Import new photos from Import, process workspace photos from Process, or run individual jobs from Browse.</span></div>';
+    pane.innerHTML = '<div class="jobs-overview-empty">No active jobs match the current filter.<br><span style="font-size:12px;margin-top:8px;display:inline-block;">Import new photos from Import, process library photos from Process, or run individual jobs from Browse.</span></div>';
     return;
   }
 
-  // A null workspace_id means the job is workspace-agnostic (the startup
-  // working-copy / thumb_path backfills operate on photos, which are
-  // global). Those belong with the current workspace's jobs — they are
-  // running for this workspace as much as any other — not under "Other
-  // Workspaces", and their badge has to say so rather than naming a
-  // workspace they don't have.
-  var thisWs = running.filter(function(j) {
-    return j.workspace_id == null || j.workspace_id === state.activeWsId;
-  });
-  var otherWs = running.filter(function(j) {
-    return j.workspace_id != null && j.workspace_id !== state.activeWsId;
-  });
-
-  var html = '<div style="padding:16px 24px 0;">';
-
-  html += renderOperationCards(thisWs, function(j) {
-    return j.workspace_id == null ? { workspaceName: 'All workspaces' } : {};
-  });
-
-  if (otherWs.length > 0) {
-    html += '<div class="jobs-overview-divider">Other Workspaces</div>';
-    html += renderOperationCards(otherWs, function(j) {
-      return { workspaceName: state.workspaceNames[j.workspace_id ?? -1] || ('Workspace ' + j.workspace_id) };
-    });
-  }
-
-  html += '</div>';
+  const cards = renderOperationCards(running, () => ({}));
+  const html = '<div style="padding:16px 24px 0;">' + cards + '</div>';
   pane.innerHTML = html;
 }
 

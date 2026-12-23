@@ -93,7 +93,7 @@ export function rqSave() {
 }
 
 export async function initializeReviewQueue() {
-  /** @type {{id:number}} */ var workspace = await safeFetch('/api/workspaces/active?include_folders=0', {}, {toast: false});
+  /** @type {{id:number}} */ var workspace = await safeFetch('/api/catalog?include_folders=0', {}, {toast: false});
   reviewQueue.workspace = workspace.id;
   var view = /** @type {Partial<ReturnType<typeof rqViewSettings>>|null} */ (rqRead('vireo:review-view:' + workspace.id));
   if (!view) return;

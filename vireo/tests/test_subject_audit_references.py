@@ -33,7 +33,7 @@ def test_reference_with_no_recorded_floor_uses_workspace_floor(db, tmp_path, mon
     global_config = tmp_path / 'synthetic-config.json'
     global_config.write_text(json.dumps({'detector_confidence': .05}))
     monkeypatch.setattr(cfg, 'CONFIG_PATH', str(global_config))
-    db.workspaces.update(db.require_workspace_id(), config_overrides={'detector_confidence': .2})
+    db.catalog_settings.update(db.catalog_key, config_overrides={'detector_confidence': .2})
     pid, _ = _photo(db, floor=.05)
     db.conn.execute('UPDATE photo_subject_state SET min_conf=NULL WHERE photo_id=?', (pid,))
     db.commit()

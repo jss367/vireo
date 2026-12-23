@@ -510,9 +510,9 @@ def test_ingest_failed_copy_leaves_no_truncated_file(tmp_path, monkeypatch):
 @pytest.fixture
 def three_photo_move(tmp_path):
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     src = tmp_path / "src"
     dst = tmp_path / "dst"
     dst.mkdir()
@@ -573,9 +573,9 @@ def test_move_photos_carries_uppercase_xmp_sidecar(tmp_path):
     from move import move_photos
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     src = tmp_path / "src"
     dst = tmp_path / "dst"
     dst.mkdir()
@@ -775,7 +775,7 @@ def test_import_job_same_size_sibling_collision_keeps_pair_together(tmp_path):
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(sources=[str(tmp_path / "card")], destination=str(archive)),
     )
 
@@ -804,7 +804,7 @@ def test_import_job_collision_renames_card_pair_together(tmp_path):
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(sources=[str(tmp_path / "card")], destination=str(archive)),
     )
 
@@ -896,7 +896,7 @@ def test_import_job_exact_match_does_not_adopt_slot_that_splits_pair(tmp_path):
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db._active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(sources=[str(tmp_path / "card")], destination=str(archive)),
     )
 

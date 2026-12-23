@@ -197,7 +197,7 @@
     const api = window.Vireo?.api;
     if (!api) throw new Error('Vireo is unavailable.');
     /** @type {{id:number, name:string}} */
-    const workspace = await api.json('/api/workspaces/active?include_folders=0');
+    const workspace = await api.json('/api/catalog?include_folders=0');
     const params = new URLSearchParams({expected_workspace_id: String(workspace.id)});
     const before = new URLSearchParams(location.search).get('before');
     if (before) params.set('before', before);

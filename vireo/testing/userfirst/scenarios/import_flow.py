@@ -2,7 +2,7 @@
 
 Drives /import like a user: add a source card, pick a destination,
 choose "Quick look" as the after-import strategy, start, and read the
-completion state — the created folders, the safe-to-format pill, and the
+completion state — the created folders, the verification notice, and the
 chained process job. Then re-runs the same import and confirms the page
 reports everything as duplicates with no second processing run.
 
@@ -63,8 +63,7 @@ def run(session):
 
     session.fill("#destInput", archive)
     # The After Import dropdown lists saved processes by id; pick "Quick look"
-    # by its visible label and fire the change event so the page treats it as
-    # a user choice (startImport() only forwards actively-picked options).
+    # by its visible label and send the same change event as a user.
     picked = session.eval(
         "(() => {"
         "  const sel = document.getElementById('afterImportSelect');"
@@ -86,8 +85,8 @@ def run(session):
         "document.getElementById('safeToFormatPill').textContent"
     )
     session.assert_that(
-        "Safe to format" in pill,
-        f"first run should be safe to format, pill said: {pill!r}",
+        "Supported photos and XMP sidecars verified" in pill and "check for other files" in pill,
+        f"first run should report the verified file types, pill said: {pill!r}",
     )
     folder_rows = session.eval(
         "document.querySelectorAll('#resultFolders tr').length"

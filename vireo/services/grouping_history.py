@@ -311,13 +311,13 @@ def save_grouping_edit(
         on_record(edit_id)
     saved = False
     try:
-        save_results_raw(after, cache_dir, db.require_workspace_id())
+        save_results_raw(after, cache_dir, db.catalog_key)
         saved = True
         db.commit()
     except Exception:
         db.rollback()
         if saved:
-            save_results_raw(before, cache_dir, db.require_workspace_id())
+            save_results_raw(before, cache_dir, db.catalog_key)
         raise
     # The edit committed above, outside any unit of work (the caller's
     # ``begin_immediate``), so ``record_edit`` scheduled no prune.
@@ -512,7 +512,7 @@ def restore_species_confirm_cache_edit(
     from pipeline import load_results_raw, save_results_raw
     from pipeline_locks import acquire_workspace_regroup
 
-    lock = acquire_workspace_regroup(db.require_workspace_id())
+    lock = acquire_workspace_regroup(db.catalog_key)
     if not lock.acquire(blocking=False):
         raise GroupingHistoryConflict(
             'Photo groups are being updated. Try again when processing finishes.'
@@ -520,7 +520,7 @@ def restore_species_confirm_cache_edit(
     lock_transferred = False
     try:
         cache_dir = os.path.dirname(db._db_path)
-        ws_id = db.require_workspace_id()
+        ws_id = db.catalog_key
         current = load_results_raw(cache_dir, ws_id)
         change = json.loads(entry["new_value"])
         if current is None:
@@ -588,13 +588,13 @@ def restore_grouping_edit(
     # Undo already holds the database writer lock. Never wait here: processing
     # takes the regroup lock first and may need the database before releasing
     # it. Ordinary photo undo does not need this lock at all.
-    lock = acquire_workspace_regroup(db.require_workspace_id())
+    lock = acquire_workspace_regroup(db.catalog_key)
     if not lock.acquire(blocking=False):
         raise GroupingHistoryConflict('Photo groups are being updated. Try again when processing finishes.')
     lock_transferred = False
     try:
         cache_dir = os.path.dirname(db._db_path)
-        ws_id = db.require_workspace_id()
+        ws_id = db.catalog_key
         current = load_results_raw(cache_dir, ws_id)
         expected = change["after" if undo else "before"]
         target = change["before" if undo else "after"]

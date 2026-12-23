@@ -15,7 +15,7 @@ import { WORKSPACE_SCOPE, state } from './state.js';
 function populateScopePicker(folderSelect, folderRows, collectionRows, keepScope) {
   var firstLoad = !folderSelect.options.length;
   var saved = firstLoad ? initialFolder() : folderSelect.value;
-  folderSelect.replaceChildren(new Option('All folders in this workspace', WORKSPACE_SCOPE));
+  folderSelect.replaceChildren(new Option('All folders in this library', WORKSPACE_SCOPE));
   var folders = document.createElement('optgroup');
   folders.label = 'Folders';
   folderRows.forEach(function(f) {
@@ -43,7 +43,7 @@ function populateScopePicker(folderSelect, folderRows, collectionRows, keepScope
 
 // Every species in the workspace is ranked for this request, which takes
 // seconds on a large catalog; one folder or collection is a fraction of it.
-var WORKSPACE_LOAD_HINT = 'Vireo is ranking the photos of every species in this workspace. '
+var WORKSPACE_LOAD_HINT = 'Vireo is ranking the photos of every species in this library. '
   + 'A folder or collection loads faster.';
 
 /** @type {VireoLoadingStatusHandle | null} */

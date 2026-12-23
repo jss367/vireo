@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from library_setup import unlink_library_folders
 from PIL import Image
 from reviewer_helpers import confirmed_reviewer_box, original_frame_detections
 from services import photo_ingest, review_decisions, workspace_folders
@@ -54,7 +55,7 @@ class Context:
     def thread_db(self):
         from db import Database
         worker = Database(self.db.job_history.catalog_file())
-        worker.set_active_workspace(self.db.require_workspace_id())
+        worker.verify_catalog_key(self.db.catalog_key)
         return worker
 
     def checkpoint(self, job):
@@ -77,14 +78,14 @@ def test_success_scope_and_saved_review_refresh(retry_library, tmp_path):
     _, db, ids, calls = retry_library
     cache = {"photos": [{"id": pid, "flag": "none", "rating": 0, "label": "REJECT"} for pid in ids],
              "encounters": [{"photo_ids": ids, "bursts": [{"photo_ids": ids}], "species_confirmed": True}], "summary": {}}
-    save_results_raw(cache, str(tmp_path), db.require_workspace_id())
+    save_results_raw(cache, str(tmp_path), db.catalog_key)
     result, job = execute(db, ids[:2], tmp_path)
     assert result["ok"] and job["progress"]["current"] == 2
     assert calls["detection"] == ["duck-0.jpg", "duck-1.jpg"]
     assert len(calls["segmentation"]) == 2
     assert all(photo["status"] == "complete" for photo in result["photos"])
     assert db.conn.execute("SELECT mask_path FROM photos WHERE id=?", (ids[2],)).fetchone()[0] is None
-    saved = load_results_raw(str(tmp_path), db.require_workspace_id())
+    saved = load_results_raw(str(tmp_path), db.catalog_key)
     assert saved["encounters"][0]["photo_ids"] == ids and saved["encounters"][0]["species_confirmed"]
     assert saved["summary"]["reject_count"] == 0
     assert next(p for p in saved["photos"] if p["id"] == ids[2])["label"] == "REVIEW"
@@ -196,12 +197,12 @@ def test_concurrent_flag_and_rating_survive_inference_and_refresh(retry_library,
         return original(*args, **kwargs)
 
     monkeypatch.setattr("masking.generate_mask", gated)
-    path, ws = db.job_history.catalog_file(), db.require_workspace_id()
+    path, ws = db.job_history.catalog_file(), db.catalog_key
     result = []
 
     def worker():
         own = Database(path)
-        own.set_active_workspace(ws)
+        own.verify_catalog_key(ws)
         try:
             result.append(execute(own, [ids[0]], tmp_path)[0])
         finally:
@@ -228,9 +229,7 @@ def test_api_rejects_malformed_and_foreign_selection(retry_library, endpoint):
     client = app.test_client()
     for values in ([], [True], ["1"], [10**12], [2**64]):
         assert client.post(f"/api/photos/{endpoint}", json={"photo_ids": values}).status_code == 400
-    other = db.create_workspace("Foreign")
-    db.commit()
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
+    unlink_library_folders(db)
     assert client.post(f"/api/photos/{endpoint}", json={"photo_ids": ids}).status_code == 400
 
 
@@ -287,7 +286,7 @@ def test_api_job_failure_persists_explanation_and_workspace_guard(retry_library,
     from wait import wait_for_job_via_client
     app, db, ids, _ = retry_library
     client = app.test_client()
-    workspace = db.require_workspace_id()
+    workspace = db.catalog_key
     headers = {"X-Vireo-Token": "test-token-123"}
     assert client.post("/api/v1/photos/analysis-retry", headers=headers,
                        json={"photo_ids": [ids[0]], "expected_workspace_id": workspace + 1}).status_code == 409
@@ -431,7 +430,7 @@ def test_visibility_removed_during_inference_never_publishes(retry_library, tmp_
     folder_id = db.photos.get(ids[0])["folder_id"]
     def hide_during_analysis(*args, **kwargs):
         pixels = original(*args, **kwargs)
-        workspace_folders.remove_workspace_folder(db, db.require_workspace_id(), folder_id)
+        workspace_folders.remove_workspace_folder(db, db.catalog_key, folder_id)
         return pixels
     monkeypatch.setattr("masking.generate_mask", hide_during_analysis)
     result, _ = execute(db, [ids[0]], tmp_path)
@@ -440,7 +439,7 @@ def test_visibility_removed_during_inference_never_publishes(retry_library, tmp_
     assert result["readiness"]["photos"] == []
 
 
-def test_job_captures_submission_workspace_even_after_switch(retry_library, monkeypatch):
+def test_job_captures_submission_catalog(retry_library, monkeypatch):
     from wait import wait_for_job_via_client
     app, db, ids, calls = retry_library
     client = app.test_client()
@@ -451,20 +450,18 @@ def test_job_captures_submission_workspace_even_after_switch(retry_library, monk
         assert release.wait(synchronization_timeout(5))
         return original(path)
     monkeypatch.setattr("detector.detect_animals", gated)
-    workspace = db.require_workspace_id()
+    workspace = db.catalog_key
     response = client.post("/api/photos/analysis-retry", json={"photo_ids": [ids[0]], "expected_workspace_id": workspace})
     try:
         assert entered.wait(synchronization_timeout(5))
-        other = db.create_workspace("Other tab")
         db.commit()
-        assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
     finally:
         release.set()
     job = wait_for_job_via_client(client, response.json["job_id"], wait_for_history=True)
     assert job["status"] == "completed" and job["workspace_id"] == workspace
     assert job["result"]["readiness"]["workspace_id"] == workspace
     assert calls["detection"] == ["duck-0.jpg"]
-    assert client.get("/api/pipeline/page-init").json["workspace_id"] == other
+    assert client.get("/api/pipeline/page-init").json["workspace_id"] == workspace
 
 
 def _damage_cached_quality(db, pid, *, invalid=True):
@@ -637,17 +634,17 @@ def test_api_refreshes_database_results_when_thumbnail_cache_is_elsewhere(retry_
     app.config["THUMB_CACHE_DIR"] = str(masks_dir / "thumbnails")
     cache = {"photos": [{"id": pid, "flag": "none", "rating": 0, "label": "REJECT"} for pid in ids],
              "encounters": [{"photo_ids": ids, "bursts": [{"photo_ids": ids}]}], "summary": {}}
-    save_results_raw(cache, results_dir, db.require_workspace_id())
+    save_results_raw(cache, results_dir, db.catalog_key)
     client = app.test_client()
     response = client.post("/api/photos/analysis-retry", json={"photo_ids": [ids[0]]})
     job = wait_for_job_via_client(client, response.json["job_id"], wait_for_history=True)
     assert job["status"] == "completed"
-    saved = load_results_raw(results_dir, db.require_workspace_id())
+    saved = load_results_raw(results_dir, db.catalog_key)
     assert saved["summary"]["reject_count"] == 0
     assert next(photo for photo in saved["photos"] if photo["id"] == ids[0])["selection_eligible"]
     path = db.conn.execute("SELECT mask_path FROM photos WHERE id=?", (ids[0],)).fetchone()[0]
     assert Path(path).parent == masks_dir / "masks"
-    assert load_results_raw(str(masks_dir), db.require_workspace_id()) is None
+    assert load_results_raw(str(masks_dir), db.catalog_key) is None
 
 
 @pytest.mark.parametrize("failed", [False, True])
@@ -680,18 +677,18 @@ def test_cancel_during_regroup_wait_finishes_without_waiting_for_holder(retry_li
     _, db, ids, _ = retry_library
     execute(db, [ids[0]], tmp_path)
     cache = {"photos": [{"id": ids[0]}], "encounters": [{"photo_ids": [ids[0]]}], "summary": {"sentinel": True}}
-    save_results_raw(cache, str(tmp_path), db.require_workspace_id())
+    save_results_raw(cache, str(tmp_path), db.catalog_key)
     entered, cancelled = threading.Event(), threading.Event()
     original_refresh = analysis_retry._refresh_review
     def refresh(*args, **kwargs):
         entered.set()
         return original_refresh(*args, **kwargs)
     monkeypatch.setattr(analysis_retry, "_refresh_review", refresh)
-    path, ws = db.job_history.catalog_file(), db.require_workspace_id()
+    path, ws = db.job_history.catalog_file(), db.catalog_key
     outcomes = []
     def worker():
         own = Database(path)
-        own.set_active_workspace(ws)
+        own.verify_catalog_key(ws)
         try:
             execute(own, [ids[0]], tmp_path, cancel=cancelled.is_set)
         except Exception as error:
@@ -735,7 +732,7 @@ def test_eye_fingerprint_records_model_attempts_without_stamping_skips(retry_lib
     attempted = eye_status in ("measured", "not_located")
     assert row["eye_kp_fingerprint"] == (EYE_KP_FINGERPRINT_VERSION if attempted else None)
     assert row["eye_tenengrad"] == eye["eye_tenengrad"]
-    assert db.pipeline_features.count_eye_keypoint_attempts(db.require_workspace_id(), .2, EYE_KP_FINGERPRINT_VERSION) == int(attempted)
+    assert db.pipeline_features.count_eye_keypoint_attempts(db.catalog_key, .2, EYE_KP_FINGERPRINT_VERSION) == int(attempted)
     assert stage_counts.count_eye_keypoint_stale(db, photo_ids=[pid]) == 0
 
 
@@ -752,7 +749,7 @@ def test_visibility_lost_between_validation_and_feature_read_does_not_abort_batc
         if selected == [ids[0]]:
             reads.append(True)
             if len(reads) == race_read:
-                workspace_folders.remove_workspace_folder(db, db.require_workspace_id(), removed_folder)
+                workspace_folders.remove_workspace_folder(db, db.catalog_key, removed_folder)
         return original(worker, selected, effective)
     monkeypatch.setattr(analysis_retry, "_current", hide_during_read)
     # The original source remains a scratch image even if the race occurs after detection.
@@ -782,7 +779,7 @@ def test_changed_source_with_same_runtime_never_remasks_retained_reviewed_boxes(
     db.commit()
     pred_id = db.conn.execute("SELECT id FROM predictions WHERE detection_id=?", (did,)).fetchone()[0]
     if pinned:
-        review_decisions.set_review_status(db, pred_id, db.require_workspace_id(), "accepted")
+        review_decisions.set_review_status(db, pred_id, db.catalog_key, "accepted")
     db.photo_review.set_flag(pid, "rejected")
     db.commit()
     db.photo_review.set_rating(pid, 2)
@@ -799,7 +796,7 @@ def test_changed_source_with_same_runtime_never_remasks_retained_reviewed_boxes(
         assert "reviewed detector result was retained" in result["errors"][0]["error"]
         assert calls["segmentation"] == [] and stored["input_fingerprint"] == previous_input
         assert [tuple(row) for row in db.conn.execute("SELECT * FROM detections WHERE photo_id=?", (pid,))] == before_boxes
-        assert db.conn.execute("SELECT status FROM prediction_review WHERE prediction_id=? AND workspace_id=?", (pred_id, db.require_workspace_id())).fetchone()[0] == "accepted"
+        assert db.conn.execute("SELECT status FROM prediction_review WHERE prediction_id=? AND workspace_id=?", (pred_id, db.catalog_key)).fetchone()[0] == "accepted"
         assert db.conn.execute("SELECT mask_path FROM photos WHERE id=?", (pid,)).fetchone()[0] is None
         assert result["readiness"]["photos"][0]["reasons"] == ["detection_stale"]
     else:
@@ -823,17 +820,17 @@ def test_cancel_after_committed_photo_refreshes_saved_analysis(retry_library, tm
     from pipeline import load_results_raw, save_results_raw
     from services.review_refresh import pending_refresh
     _, db, ids, calls = retry_library
-    save_results_raw(_stale_review(ids), str(tmp_path), db.require_workspace_id())
+    save_results_raw(_stale_review(ids), str(tmp_path), db.catalog_key)
     job = {"id": "partial-cancel", "progress": {}, "errors": []}
     with pytest.raises(JobCancelled):
         _cancel_after_first(db, job, ids[:2], tmp_path)
-    saved = load_results_raw(str(tmp_path), db.require_workspace_id())
+    saved = load_results_raw(str(tmp_path), db.catalog_key)
     assert job["result"]["review_refresh"] == {"status": "complete", "photo_ids": [ids[0]]}
     first = next(photo for photo in saved["photos"] if photo["id"] == ids[0])
     assert first["selection_eligible"] and first["mask_path"] and first["subject_tenengrad"] is not None
     assert saved["encounters"][0]["photo_ids"] == ids and saved["encounters"][0]["species_confirmed"]
     assert calls["detection"] == ["duck-0.jpg"] and len(calls["segmentation"]) == 1
-    assert pending_refresh(str(tmp_path), db.require_workspace_id()) == {}
+    assert pending_refresh(str(tmp_path), db.catalog_key) == {}
 
 
 def test_partial_cancel_defers_busy_regroup_and_next_read_repairs_species_cache(retry_library, tmp_path):
@@ -842,14 +839,14 @@ def test_partial_cancel_defers_busy_regroup_and_next_read_repairs_species_cache(
     from pipeline_locks import acquire_workspace_regroup
     from services.review_refresh import pending_refresh
     _, db, ids, calls = retry_library
-    ws, path = db.require_workspace_id(), db.job_history.catalog_file()
+    ws, path = db.catalog_key, db.job_history.catalog_file()
     original = _stale_review(ids, mode="species")
     save_results_raw(original, str(tmp_path), ws)
     job = {"id": "deferred-cancel", "progress": {}, "errors": []}
     outcomes = []
     def worker():
         own = Database(path)
-        own.set_active_workspace(ws)
+        own.verify_catalog_key(ws)
         try:
             _cancel_after_first(own, job, ids[:2], tmp_path)
         except Exception as error:
@@ -888,7 +885,7 @@ def test_failed_refresh_marker_is_explicit_and_noop_retry_repairs_cache(retry_li
     from pipeline import load_results_raw, save_results_raw
     from services import review_refresh
     _, db, ids, calls = retry_library
-    save_results_raw(_stale_review(ids), str(tmp_path), db.require_workspace_id())
+    save_results_raw(_stale_review(ids), str(tmp_path), db.catalog_key)
     job = {"id": "marker-failure", "progress": {}, "errors": []}
     def fail_marker(*args):
         raise OSError("refresh marker not writable")
@@ -898,13 +895,13 @@ def test_failed_refresh_marker_is_explicit_and_noop_retry_repairs_cache(retry_li
             _cancel_after_first(db, job, ids[:2], tmp_path)
     assert job["result"]["ok"] is False and job["result"]["review_refresh"]["status"] == "failed"
     assert "not writable" in job["result"]["review_refresh"]["error"]
-    assert load_results_raw(str(tmp_path), db.require_workspace_id())["photos"][0]["mask_path"] is None
+    assert load_results_raw(str(tmp_path), db.catalog_key)["photos"][0]["mask_path"] is None
     calls["detection"].clear()
     calls["segmentation"].clear()
     result, _ = execute(db, [ids[0]], tmp_path)
     assert result["ok"] and result["review_refresh"] == {"status": "complete", "photo_ids": [ids[0]]}
     assert calls == {"detection": [], "segmentation": []}
-    assert load_results_raw(str(tmp_path), db.require_workspace_id())["photos"][0]["selection_eligible"]
+    assert load_results_raw(str(tmp_path), db.catalog_key)["photos"][0]["selection_eligible"]
 
 
 def test_read_refresh_keeps_a_new_generation_queued_during_publication(retry_library, tmp_path, monkeypatch):
@@ -912,7 +909,7 @@ def test_read_refresh_keeps_a_new_generation_queued_during_publication(retry_lib
     from pipeline_locks import acquire_workspace_regroup
     from services import review_refresh, saved_review
     _, db, ids, _ = retry_library
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     review_refresh.queue_refresh(str(tmp_path), ws, [ids[0]])
     before = review_refresh.pending_refresh(str(tmp_path), ws)
     runs = []
@@ -969,7 +966,7 @@ def test_api_partial_cancel_persists_refreshed_outcomes(retry_library, tmp_path,
     from services import analysis_retry
     from wait import wait_for_job_via_client
     app, db, ids, _ = retry_library
-    save_results_raw(_stale_review(ids), str(tmp_path), db.require_workspace_id())
+    save_results_raw(_stale_review(ids), str(tmp_path), db.catalog_key)
     entered, release = threading.Event(), threading.Event()
     original = analysis_retry.retry_detection
     def gate_second(reader, pid, checkpoint, **kwargs):
@@ -990,7 +987,7 @@ def test_api_partial_cancel_persists_refreshed_outcomes(retry_library, tmp_path,
     job = wait_for_job_via_client(client, job_id, wait_for_history=True)
     assert job["status"] == "cancelled"
     assert job["result"]["review_refresh"] == {"status": "complete", "photo_ids": [ids[0]]}
-    saved = load_results_raw(str(tmp_path), db.require_workspace_id())
+    saved = load_results_raw(str(tmp_path), db.catalog_key)
     assert saved["photos"][0]["selection_eligible"] and saved["photos"][0]["mask_path"]
     assert saved["photos"][1]["mask_path"] is None
 
@@ -1000,7 +997,7 @@ def test_refresh_only_write_failure_is_explicit_for_another_no_inference_retry(r
     from services import saved_review
     _, db, ids, calls = retry_library
     execute(db, [ids[0]], tmp_path)
-    save_results_raw(_stale_review(ids), str(tmp_path), db.require_workspace_id())
+    save_results_raw(_stale_review(ids), str(tmp_path), db.catalog_key)
     job = {"id": "refresh-only-failure", "progress": {}, "errors": []}
     effective = db.get_effective_config({"pipeline": {"sam2_variant": "sam2-small", "eye_detect_enabled": False}})
     def fail_refresh(*args):
@@ -1016,7 +1013,7 @@ def test_refresh_only_write_failure_is_explicit_for_another_no_inference_retry(r
     result, _ = execute(db, [ids[0]], tmp_path)
     assert result["ok"] and result["review_refresh"]["status"] == "complete"
     assert calls == {"detection": [], "segmentation": []}
-    assert load_results_raw(str(tmp_path), db.require_workspace_id())["photos"][0]["selection_eligible"]
+    assert load_results_raw(str(tmp_path), db.catalog_key)["photos"][0]["selection_eligible"]
 
 
 def test_wrong_trunk_correction_reanalyzes_only_corrected_animal_and_is_undoable(retry_library, tmp_path, monkeypatch):
@@ -1042,7 +1039,7 @@ def test_wrong_trunk_correction_reanalyzes_only_corrected_animal_and_is_undoable
                                 'label': 'REJECT', 'subject_tenengrad': 999} for photo_id in ids],
                       'encounters': [{'photo_ids': ids, 'bursts': [{'photo_ids': ids}],
                                       'species_confirmed': True}], 'summary': {}},
-                     results_dir, db.require_workspace_id())
+                     results_dir, db.catalog_key)
     client = app.test_client()
     frame_token = client.get(f'/photos/{pid}/preview?view=subject&size=1920').headers['X-Vireo-Subject-Frame']
     response = client.put(f'/api/photos/{pid}/subjects/reviewer-box', json={
@@ -1050,7 +1047,7 @@ def test_wrong_trunk_correction_reanalyzes_only_corrected_animal_and_is_undoable
         "frame_token": frame_token,
     })
     assert response.status_code == 200
-    saved = load_results_raw(results_dir, db.require_workspace_id())
+    saved = load_results_raw(results_dir, db.catalog_key)
     cached = next(photo for photo in saved['photos'] if photo['id'] == pid)
     assert cached['label'] == 'REVIEW' and cached['subject_tenengrad'] is None
     assert saved['encounters'][0]['species_confirmed']
@@ -1172,7 +1169,7 @@ def test_cancel_inside_box_refresh_tracks_already_published_features(retry_libra
     pid = ids[0]
     execute(db, [pid], tmp_path)
     expected = payload(db, pid)["primary_detection_id"]
-    save_results_raw(_stale_review(ids), str(tmp_path), db.require_workspace_id())
+    save_results_raw(_stale_review(ids), str(tmp_path), db.catalog_key)
     cancelled = False
 
     def cancel_box_analysis(worker, photo_id, path, *, detection_id, force, checkpoint, validate_publication):
@@ -1190,10 +1187,10 @@ def test_cancel_inside_box_refresh_tracks_already_published_features(retry_libra
         run_retry(Context(db, cancel=lambda: cancelled), job, [pid], effective, str(tmp_path),
                   expected_primary_detection_id=expected)
     assert job["result"]["review_refresh"] == {"status": "complete", "photo_ids": [pid]}
-    saved = load_results_raw(str(tmp_path), db.require_workspace_id())
+    saved = load_results_raw(str(tmp_path), db.catalog_key)
     first = next(photo for photo in saved["photos"] if photo["id"] == pid)
     assert first["selection_eligible"] and first["mask_path"] and first["subject_tenengrad"] is not None
-    assert pending_refresh(str(tmp_path), db.require_workspace_id()) == {}
+    assert pending_refresh(str(tmp_path), db.catalog_key) == {}
 
 
 @pytest.mark.parametrize("change", ["primary", "visibility"])
@@ -1214,7 +1211,7 @@ def test_box_refresh_rechecks_pinned_subject_and_visibility_at_publication(retry
             db.commit()
         else:
             folder_id = db.photos.get(pid)["folder_id"]
-            workspace_folders.remove_workspace_folder(db, db.require_workspace_id(), folder_id)
+            workspace_folders.remove_workspace_folder(db, db.catalog_key, folder_id)
         return results
 
     monkeypatch.setattr(subjects, "analyze_image", measure_then_change)
@@ -1432,7 +1429,7 @@ def test_retry_from_import_queue_only_processes_the_selected_missing_frame(retry
 
     app, db, ids, calls = retry_library
     client = app.test_client()
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     collection = db.collections.add_import("Queue", ids)
     db.commit()
     pipeline.save_results_raw({"photos": [{"id": pid, "label": "REVIEW"} for pid in ids],
@@ -1463,7 +1460,7 @@ def test_queue_reports_a_provisional_leader_only_for_a_complete_comparison(retry
 
     app, db, ids, _ = retry_library
     client = app.test_client()
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     selected = ids[:2]
     collection = db.collections.add_import("Selection", selected)
     db.commit()

@@ -82,7 +82,7 @@ def _locked(db: Database, jobs: list[JobDict], body: JsonDict, restore: _CacheRe
     if token != fingerprint([run["id"], run["workspace_id"], fresh]):
         raise Conflict("Scope, policy or evidence changed. Review a fresh preview.")
     directory = os.path.dirname(db._db_path)
-    cache = load_results_raw(directory, db.require_workspace_id(), quarantine=False)
+    cache = load_results_raw(directory, db.catalog_key, quarantine=False)
     if not cache:
         raise Conflict("Grouping unavailable")
     return _commit_species_edit(db, copy.deepcopy(cache), directory, lambda: _save(db, run, body, fresh, cache), restore)
@@ -94,7 +94,7 @@ def apply(db: Database, jobs: list[JobDict], body: JsonDict, json_error: JsonErr
     if (set(body) != {"expected_workspace_id", "run_key", "token", "mode", "actor"}
             or body["actor"] not in import_reviews.ACTORS):
         raise ValueError("Supply workspace, review, proposal token, actor and mode")
-    with acquire_workspace_regroup(db.require_workspace_id()), _CacheRestore() as restore:
+    with acquire_workspace_regroup(db.catalog_key), _CacheRestore() as restore:
         return prediction_decisions.under_prediction_decision_lock(
             db, lambda: _locked(db, jobs, body, restore), json_error=json_error,
         )

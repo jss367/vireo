@@ -111,7 +111,7 @@ def _location_rename_requeue_skips(db: Database, affected: list[Row]) -> dict[in
         ws_id = row["workspace_id"]
         if ws_id in skip_keyword_requeue_by_ws:
             continue
-        ws = db.workspaces.get(ws_id)
+        ws = db.catalog_settings.get(ws_id)
         raw = ws["config_overrides"] if ws else None
         skip_keyword_requeue_by_ws[ws_id] = (
             workspace_effective_setting(
@@ -308,7 +308,7 @@ def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint
         as duplicates the cleanup endpoint can never actually merge.
         """
         db = get_db()
-        ws = db.active_workspace_id
+        ws = db.catalog_key
         dupes = db.keyword_tree.workspace_duplicate_groups(ws)
         results = []
         for d in dupes:

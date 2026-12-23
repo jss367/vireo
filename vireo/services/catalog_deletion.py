@@ -51,7 +51,7 @@ def prune_pipeline_cache_for_ids(db: Database, ids: Iterable[int] | None) -> Non
     try:
         from services.result_files import prune_photo_results
         prune_photo_results(os.path.dirname(db._db_path), ids,
-                            [workspace["id"] for workspace in db.workspaces.list_all()])
+                            [db.catalog_key])
     except BaseException as exc:
         if isinstance(exc, (KeyboardInterrupt, GeneratorExit)):
             raise
@@ -99,7 +99,7 @@ def delete_photos(
     # new-images cache even if the delete raises. In "Remove from Vireo"
     # mode the on-disk files stay put, so they become eligible for new-image
     # detection again the moment the photo rows are gone; without an
-    # invalidation here, ``/api/workspaces/active/new-images`` would keep
+    # invalidation here, ``/api/catalog/new-images`` would keep
     # serving the stale pre-delete ``new_count`` until the TTL expired.
     affected_folder_ids = list(folder_counts.keys())
 
@@ -111,7 +111,7 @@ def delete_photos(
                 folder_counts,
                 deleted_stems_by_folder,
                 folder_paths,
-                workspace_id_fn=db.require_workspace_id,
+                workspace_id_fn=lambda: db.catalog_key,
             )
     finally:
         # Always invalidate — even on rollback we may have partially dirtied
@@ -160,7 +160,7 @@ def delete_folder(db: Database, folder_id: int, *, offline: OfflineRemoval | Non
     by another workspace's link, that's {'deleted_photos': 0,
     'files': []}.
     """
-    active_ws = db.require_workspace_id()
+    active_ws = db.catalog_key
     if (active_ws is not None
             and not workspace_folders.workspace_has_folder_link(db, folder_id, active_ws)
             and any(
@@ -170,7 +170,7 @@ def delete_folder(db: Database, folder_id: int, *, offline: OfflineRemoval | Non
         # Synthetic photo-grant membership cannot authorize a cascade.
         # Preserve catalog cleanup/unlink callers with no visible claim,
         # including physical ancestor aliases protected by foreign links.
-        raise ValueError("Folder is not linked to the active workspace")
+        raise ValueError("Folder is not linked to the library")
 
     def delete_chunk(chunk: Iterable[int], **kwargs: Any) -> JsonDict:
         return delete_photos(db, chunk, **kwargs)

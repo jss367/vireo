@@ -20,7 +20,7 @@ def _staged_import(db, tmp_path, *, destination):
     day = staging / "2026" / "09" / "12"
     day.mkdir(parents=True)
 
-    workspace_id = db.create_workspace("Kept Locally")
+    workspace_id = db.catalog_key
     db.commit()
     day_id = workspace_folders.add_folder(db, str(day), name="12", link_to_workspace=False)
     workspace_folders.add_workspace_folder(db, workspace_id, day_id, is_root=True)
@@ -50,9 +50,6 @@ def test_pending_folder_offers_nas_transfer_instead_of_another_local_copy(
     if sync_first:
         db.pending_changes.queue(photo_ids[0], "rating", "3", workspace_id=workspace_id)
         db.commit()
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
     requests = []
     page.on("request", lambda request: requests.append(request.url))
     page.goto(f"{live_server['url']}/browse")
@@ -126,9 +123,6 @@ def test_missing_archive_source_focuses_details_instead_of_removal(
     folder_id = db.photos.get(photo_ids[0])["folder_id"]
     staging = tmp_path / "staging" / "import-kept-locally"
     staging.rename(staging.with_name("disconnected-originals"))
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
     page.goto(f"{live_server['url']}/browse")
     item = page.locator(f'.tree-item[data-folder-id="{folder_id}"]')
     expect(item).to_contain_text("KEPT LOCALLY")
@@ -153,9 +147,6 @@ def test_banner_offers_to_sync_metadata_before_sending(live_server, page, tmp_pa
     workspace_id, photo_ids = _staged_import(
         db, tmp_path, destination="/Volumes/Photography/USA/2026")
 
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
     page.goto(f"{live_server['url']}/browse")
 
     banner = page.locator("#pendingArchives")
@@ -205,39 +196,6 @@ def test_banner_offers_to_sync_metadata_before_sending(live_server, page, tmp_pa
     banner.get_by_role("button", name="Send to NAS", exact=True).click()
     page.wait_for_timeout(1000)
     assert sent == [{"sync_first": False}], sent
-
-
-def test_banner_says_which_edits_this_sync_will_not_write(live_server, page, tmp_path):
-    """The queue is per workspace, so this button cannot write a sibling's edits.
-
-    Lumping them into one number would promise work that is not going to
-    happen; they get their own sentence naming what to do instead.
-    """
-    db = live_server["db"]
-    workspace_id, photo_ids = _staged_import(
-        db, tmp_path, destination="/Volumes/Photography/USA/2026")
-    sibling = db.create_workspace("Sibling")
-    db.commit()
-
-    db.pending_changes.queue(photo_ids[0], "keyword_add", "Osprey", workspace_id=workspace_id)
-    db.commit()
-    db.pending_changes.queue(photo_ids[1], "rating", "3", workspace_id=sibling)
-    db.commit()
-
-    assert page.request.post(
-        f"{live_server['url']}/api/workspaces/{workspace_id}/activate"
-    ).ok
-    page.goto(f"{live_server['url']}/browse")
-
-    banner = page.locator("#pendingArchives")
-    expect(banner).to_contain_text(
-        "1 photo here has metadata changes that are not written to its sidecar yet",
-        timeout=15000,
-    )
-    expect(banner).to_contain_text(
-        "1 more photo has changes queued in another workspace"
-    )
-    expect(banner).to_contain_text("switch to that workspace and sync there first")
 
 
 @pytest.mark.parametrize("state", ["waiting", "sending", "failed"])

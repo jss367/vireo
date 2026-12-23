@@ -194,8 +194,8 @@ def _issue_report_app_state(get_db: GetDb) -> tuple[Database | None, str, int, i
     db = None
     try:
         db = get_db()
-        ws_id = db.active_workspace_id
-        ws = db.workspaces.get(ws_id) if ws_id is not None else None
+        ws_id = db.catalog_key
+        ws = db.catalog_settings.get(ws_id) if ws_id is not None else None
         ws_name = ws["name"] if ws else "unknown"
         folder_count = db.folders.count_all()
         photo_count = db.photos.count_all()
@@ -513,7 +513,7 @@ def create_system_blueprint(
                 return "", False, json_error("folder not found", 404)
             # Reject reveal for folders not linked to the active workspace,
             # matching the photo branch's verify_workspace gate.
-            if fid_int not in db.workspace_folders.visible_ids(db.active_workspace_id, [fid_int]):
+            if fid_int not in db.workspace_folders.visible_ids(db.catalog_key, [fid_int]):
                 return "", False, json_error("folder not found", 404)
             folder_path = folder["path"]
             if not folder_path:

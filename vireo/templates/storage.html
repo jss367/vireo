@@ -168,7 +168,7 @@ dialog.modal-overlay::backdrop { background: transparent; }
     </div>
     <div id="storageLowSpaceWarning" class="storage-note storage-warning" style="display:none;"></div>
     <section id="cleanupReview" hidden aria-label="Review cleanup">
-      <div class="section-title">Review cleanup across all workspaces</div>
+      <div class="section-title">Review cleanup across all views</div>
       <p id="reviewProgress" role="status"></p>
       <div id="cleanupPlan" hidden>
         <label>Cleanup options
@@ -232,7 +232,7 @@ dialog.modal-overlay::backdrop { background: transparent; }
     <div class="section">
       <div class="section-title">Preview Cache</div>
       <div class="setting-row">
-        <div class="setting-label">Thumbnail records<small>Check cached thumbnail presence across all workspaces and update recorded coverage. Missing thumbnails regenerate when opened. RAW thumbnails that show the darker working copy are rendered again from the camera image when the original can be read.</small></div>
+        <div class="setting-label">Thumbnail records<small>Check cached thumbnail presence across all views and update recorded coverage. Missing thumbnails regenerate when opened. RAW thumbnails that show the darker working copy are rendered again from the camera image when the original can be read.</small></div>
         <div class="setting-control">
           <button id="recheckThumbnailsBtn" class="btn btn-secondary" data-storage-on="click:recheckThumbnails">Recheck thumbnails</button>
         </div>
@@ -296,7 +296,7 @@ dialog.modal-overlay::backdrop { background: transparent; }
       <div class="section-title">Detection Cache</div>
       <div id="detectionCacheStats" style="font-size:13px;color:var(--text-secondary);">Loading...</div>
       <div style="font-size:11px;color:var(--text-dim);line-height:1.5;margin-top:8px;">
-        Stored inside the Vireo database and reused automatically across workspaces. It cannot currently be reclaimed separately from the catalog.
+        Stored inside the Vireo database and reused automatically throughout the library. It cannot currently be reclaimed separately from the catalog.
       </div>
     </div>
   </div>
@@ -323,7 +323,7 @@ dialog.modal-overlay::backdrop { background: transparent; }
     <input id="retainedCacheAge" type="number" min="0" max="3650" step="1" required aria-describedby="retainedPolicyNote">
   </div>
   <div class="setting-row">
-    <label for="groupingHistoryLimit">Grouping undo per workspace (MB)</label>
+    <label for="groupingHistoryLimit">Grouping undo per library (MB)</label>
     <input id="groupingHistoryLimit" type="number" min="0" max="1048576" step="1" required aria-describedby="retainedPolicyNote">
   </div>
   <p id="retainedPolicyNote" class="storage-legend">Maintenance runs hourly and after applying limits. Automatic render cleanup requires independent catalog sources to be fully readable and unchanged; offline or unverifiable sources are retained, even above the limit. Newly written files have a one-hour grace period. Age uses the latest filesystem access, write or change timestamp; 0 disables age expiry. Size 0 removes eligible generated files past the grace period; protected files remain. Grouping history retires the oldest completed snapshots first, preserving photo edits and snapshots awaiting redo. Removing snapshots makes space reusable inside the catalog; the database file may stay the same size.</p>

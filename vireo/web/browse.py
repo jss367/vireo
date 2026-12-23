@@ -517,8 +517,8 @@ def create_browse_blueprint(
             # the destructive folder-removal call so a cross-tab
             # workspace switch between render and click cannot redirect
             # the DELETE at another workspace.
-            "active_workspace_id": db.require_workspace_id(),
-            "active_workspace_name": (db.workspaces.get(db.require_workspace_id()) or {"name": ""})["name"],
+            "active_workspace_id": db.catalog_key,
+            "active_workspace_name": (db.catalog_settings.get(db.catalog_key) or {"name": ""})["name"],
         }
         if stacks:
             response_payload["underlying_total"] = underlying_total
@@ -604,13 +604,13 @@ def create_browse_blueprint(
         scope = scope_from(db, body, json_error=json_error, visual_scope=visual_scope)
         if not isinstance(scope, PhotoScope):
             return scope
-        workspace_id = db.require_workspace_id()
+        workspace_id = db.catalog_key
 
         def compute() -> dict[str, object]:
             rows = db.collections.navigation_counts(section, scope)
             if section == "folders":
                 return dict(folders=[dict(row) for row in rows], workspace_id=workspace_id)
-            workspace = db.workspaces.get(workspace_id)
+            workspace = db.catalog_settings.get(workspace_id)
             build = {"species": species_navigation, "places": place_navigation, "dates": date_navigation}[section]
             return dict(**build(rows), workspace_id=workspace_id, workspace=workspace["name"] if workspace else "")
 

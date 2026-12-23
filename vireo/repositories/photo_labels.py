@@ -117,7 +117,7 @@ class PhotoLabelRepository:
         """Return the active workspace's valid, non-empty color descriptions."""
         workspace_id = self.workspace_id_fn()
         row = self.conn.execute(
-            "SELECT config_overrides FROM workspaces WHERE id = ?",
+            "SELECT config_overrides FROM catalog_settings WHERE id = ?",
             (workspace_id,),
         ).fetchone()
         if not row or not row["config_overrides"]:
@@ -156,7 +156,7 @@ class PhotoLabelRepository:
             )
 
         row = self.conn.execute(
-            "SELECT config_overrides FROM workspaces WHERE id = ?",
+            "SELECT config_overrides FROM catalog_settings WHERE id = ?",
             (workspace_id,),
         ).fetchone()
         overrides = {}
@@ -180,7 +180,7 @@ class PhotoLabelRepository:
         else:
             overrides.pop(_DESCRIPTIONS_CONFIG_KEY, None)
         self.conn.execute(
-            "UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+            "UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
             (json.dumps(overrides) if overrides else None, workspace_id),
         )
         return description

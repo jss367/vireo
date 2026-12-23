@@ -64,13 +64,9 @@ def test_model_choices_respect_workspace_and_visible_predictions(db, tmp_path):
     predict(a, "Visible model")
     predict(a, "Hidden detector", confidence=0.01)
     predict(a, "Alternative only", status="alternative")
-    ws = db._active_workspace_id
-    other = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other)
-    folder2 = workspace_folders.add_folder(db, str(tmp_path / "elsewhere"))
+    folder2 = workspace_folders.add_folder(db, str(tmp_path / "elsewhere"), link_to_workspace=False)
     predict(_photo(db, folder2, "elsewhere.jpg"), "Other workspace model")
-    db.set_active_workspace(ws)
     assert db.collections.get_filter_field_values("classifier_model") == [{"value": "Visible model", "count": 1}]
     assert db.collections.get_filter_field_values("classifier_model", q="Visible") == [{"value": "Visible model", "count": 1}]
     assert db.collections.get_filter_field_values("classifier_model", q="%") == []

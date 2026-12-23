@@ -13,7 +13,7 @@ function missStatus() {
   if (state.previewActive) return 'No matches for these preview thresholds. Saved results are unchanged.';
   var coverage = state.coverage;
   if (!coverage) return 'No misses to show.';
-  if (coverage.empty_workspace) return 'No photos in this workspace. <a href="/import">Import photos</a>.';
+  if (coverage.empty_workspace) return 'No photos in this library. <a href="/import">Import photos</a>.';
   if (!coverage.total) {
     var rules = state.appliedMissFilters.rules;
     if ((Array.isArray(rules) ? rules : rules.rules).length || state.appliedMissFilters.visual) {

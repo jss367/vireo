@@ -37,9 +37,9 @@ def app_and_db(tmp_path, monkeypatch):
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     app = create_app(db_path=db_path, thumb_cache_dir=thumb_dir)
     return app, db, ws_id, tmp_path
@@ -63,7 +63,7 @@ def _post_snapshot_until_ready(client, timeout=15.0):
     deadline = time.monotonic() + synchronization_timeout(timeout)
     resp = None
     while time.monotonic() < deadline:
-        resp = client.post("/api/workspaces/active/new-images/snapshot")
+        resp = client.post("/api/catalog/new-images/snapshot")
         if resp.status_code == 200:
             return resp
         assert resp.status_code == 202, (
@@ -92,13 +92,13 @@ def test_api_new_images_reports_unscanned_files(app_and_db, monkeypatch):
     workspace_folders.add_folder(db, str(root), name="shoot")
 
     client = app.test_client()
-    resp = client.get("/api/workspaces/active/new-images")
+    resp = client.get("/api/catalog/new-images")
     assert resp.status_code == 200
     data = resp.get_json()
     deadline = time.monotonic() + synchronization_timeout(5.0)
     while data.get("pending") and time.monotonic() < deadline:
         time.sleep(0.05)
-        resp = client.get("/api/workspaces/active/new-images")
+        resp = client.get("/api/catalog/new-images")
         assert resp.status_code == 200
         data = resp.get_json()
     assert not data.get("pending"), data
@@ -118,7 +118,7 @@ def test_api_new_images_zero_when_fully_ingested(app_and_db):
                  file_size=1, file_mtime=0.0)
 
     client = app.test_client()
-    resp = client.get("/api/workspaces/active/new-images")
+    resp = client.get("/api/catalog/new-images")
     data = resp.get_json()
     # The endpoint waits ~500ms for the background walk before returning
     # ``pending``. On loaded CI runners the walk can slip past that window,
@@ -127,7 +127,7 @@ def test_api_new_images_zero_when_fully_ingested(app_and_db):
         deadline = time.monotonic() + synchronization_timeout(2.0)
         while time.monotonic() < deadline:
             time.sleep(0.05)
-            data = client.get("/api/workspaces/active/new-images").get_json()
+            data = client.get("/api/catalog/new-images").get_json()
             if not data.get("pending"):
                 break
     assert data["new_count"] == 0
@@ -162,7 +162,7 @@ def test_api_new_images_returns_pending_when_walk_is_slow(app_and_db, monkeypatc
 
     client = app.test_client()
     try:
-        resp = client.get("/api/workspaces/active/new-images")
+        resp = client.get("/api/catalog/new-images")
         assert resp.status_code == 200
         data = resp.get_json()
         assert data.get("pending") is True, (
@@ -202,7 +202,7 @@ def test_api_new_images_defers_walk_during_folder_move(app_and_db, query, job_ty
     )
     client = app.test_client()
     try:
-        resp = client.get("/api/workspaces/active/new-images" + query)
+        resp = client.get("/api/catalog/new-images" + query)
         assert resp.status_code == 200
         data = resp.get_json()
         assert data["pending"] is True
@@ -213,7 +213,7 @@ def test_api_new_images_defers_walk_during_folder_move(app_and_db, query, job_ty
         )
 
         snapshot = client.post(
-            "/api/workspaces/active/new-images/snapshot",
+            "/api/catalog/new-images/snapshot",
         )
         assert snapshot.status_code == 202
         assert snapshot.get_json()["deferred_reason"] == "storage_move_active"
@@ -294,7 +294,7 @@ def test_inflight_discovery_yields_to_a_new_nas_transfer(app_and_db, monkeypatch
     monkeypatch.setattr(runner, "push_event", push)
     client = app.test_client()
     try:
-        assert client.get("/api/workspaces/active/new-images").get_json()["pending"]
+        assert client.get("/api/catalog/new-images").get_json()["pending"]
         assert entered.wait(synchronization_timeout(5))
         discovery = next(job for job in runner.list_jobs() if job["type"] == "new_images_walk")
         if manual_pause:
@@ -321,7 +321,7 @@ def test_inflight_discovery_yields_to_a_new_nas_transfer(app_and_db, monkeypatch
         assert result["status"] == ("completed" if action == "resume" else "cancelled"), result
         if action == "resume":
             assert reading.is_set()
-            cached = client.get("/api/workspaces/active/new-images").get_json()
+            cached = client.get("/api/catalog/new-images").get_json()
             assert cached["new_count"] == 1
             assert cached["sample"] == [str(moved / "bird.jpg")]
             assert not cached["unreachable_roots"]
@@ -350,7 +350,7 @@ def test_api_new_images_returns_cached_after_background_compute_finishes(app_and
     # First request: walk is fast on tmp_path so the 500ms wait will catch it
     # and we'll see the count synchronously. To exercise the *cache hit after
     # async compute* path we wait for the cache key to appear, then re-probe.
-    resp1 = client.get("/api/workspaces/active/new-images")
+    resp1 = client.get("/api/catalog/new-images")
     assert resp1.status_code == 200
 
     cache = get_shared_cache()
@@ -363,7 +363,7 @@ def test_api_new_images_returns_cached_after_background_compute_finishes(app_and
         "background compute never populated the cache"
     )
 
-    resp2 = client.get("/api/workspaces/active/new-images")
+    resp2 = client.get("/api/catalog/new-images")
     data = resp2.get_json()
     assert data.get("pending") is None or data.get("pending") is False
     assert data["new_count"] == 1
@@ -384,7 +384,7 @@ def test_api_new_images_response_trims_sample_but_caches_full_list(app_and_db):
     workspace_folders.add_folder(db, str(root), name="shoot")
 
     client = app.test_client()
-    resp = client.get("/api/workspaces/active/new-images")
+    resp = client.get("/api/catalog/new-images")
     assert resp.status_code == 200
 
     cache = get_shared_cache()
@@ -400,7 +400,7 @@ def test_api_new_images_response_trims_sample_but_caches_full_list(app_and_db):
     assert len(cached["sample"]) == 8
     # The initial response may legitimately be pending on a loaded runner.
     # Check the response contract once the background snapshot is available.
-    resp = client.get("/api/workspaces/active/new-images")
+    resp = client.get("/api/catalog/new-images")
     assert resp.status_code == 200
     data = resp.get_json()
     assert data["new_count"] == 8
@@ -436,7 +436,7 @@ def test_api_new_images_cached_response_slices_without_full_copy(app_and_db):
     })
 
     client = app.test_client()
-    resp = client.get("/api/workspaces/active/new-images")
+    resp = client.get("/api/catalog/new-images")
     assert resp.status_code == 200
     data = resp.get_json()
     assert len(data["sample"]) == 5
@@ -466,7 +466,7 @@ def test_api_new_images_returns_error_when_compute_fails(app_and_db, monkeypatch
     monkeypatch.setattr(new_images_module, "count_new_images_for_workspace", boom)
 
     client = app.test_client()
-    resp = client.get("/api/workspaces/active/new-images")
+    resp = client.get("/api/catalog/new-images")
     assert resp.status_code == 200
     data = resp.get_json()
     # Wait briefly for the worker thread to finish raising and storing the
@@ -476,7 +476,7 @@ def test_api_new_images_returns_error_when_compute_fails(app_and_db, monkeypatch
         deadline = time.monotonic() + synchronization_timeout(2.0)
         while time.monotonic() < deadline:
             time.sleep(0.05)
-            data = client.get("/api/workspaces/active/new-images").get_json()
+            data = client.get("/api/catalog/new-images").get_json()
             if not data.get("pending"):
                 break
     assert data.get("error"), f"expected an error in payload, got {data!r}"
@@ -517,7 +517,7 @@ def test_api_new_images_records_job_and_history_on_cache_cold(app_and_db, monkey
 
     client = app.test_client()
     try:
-        resp = client.get("/api/workspaces/active/new-images")
+        resp = client.get("/api/catalog/new-images")
         assert resp.status_code == 200
         # While the walk is blocked, /api/jobs must show our discovery job.
         deadline = time.monotonic() + synchronization_timeout(2.0)
@@ -571,7 +571,7 @@ def test_api_new_images_job_marked_failed_when_walk_raises(app_and_db, monkeypat
     """If the cache worker raises (unreadable volume, DB error, etc.) the
     ephemeral job must be reported as ``failed`` rather than ``completed``.
 
-    Without this, /api/jobs and /api/workspaces/active/new-images disagree:
+    Without this, /api/jobs and /api/catalog/new-images disagree:
     the endpoint surfaces an error via get_recent_error but the job entry
     still says it succeeded — misleading the user about what actually
     happened.
@@ -593,7 +593,7 @@ def test_api_new_images_job_marked_failed_when_walk_raises(app_and_db, monkeypat
     )
 
     client = app.test_client()
-    client.get("/api/workspaces/active/new-images")
+    client.get("/api/catalog/new-images")
 
     deadline = time.monotonic() + synchronization_timeout(2.0)
     walk_job = None
@@ -634,7 +634,7 @@ def test_api_new_images_no_extra_job_on_cache_hit(app_and_db):
 
     client = app.test_client()
     # Prime the cache.
-    client.get("/api/workspaces/active/new-images")
+    client.get("/api/catalog/new-images")
     cache = get_shared_cache()
     deadline = time.monotonic() + synchronization_timeout(2.0)
     while time.monotonic() < deadline:
@@ -657,7 +657,7 @@ def test_api_new_images_no_extra_job_on_cache_hit(app_and_db):
         if j["type"] == "new_images_walk"
     )
     # Cache hit — should not spawn anything new.
-    client.get("/api/workspaces/active/new-images")
+    client.get("/api/catalog/new-images")
     after = sum(
         1 for j in client.get("/api/jobs").get_json()["active"]
         if j["type"] == "new_images_walk"
@@ -693,7 +693,7 @@ def test_api_new_images_does_not_hot_loop_on_persistent_failure(app_and_db, monk
 
     client = app.test_client()
     # Fire one request; wait for compute to finish and the error to land.
-    client.get("/api/workspaces/active/new-images")
+    client.get("/api/catalog/new-images")
     deadline = time.monotonic() + synchronization_timeout(2.0)
     while time.monotonic() < deadline:
         if call_count["n"] >= 1:
@@ -705,32 +705,13 @@ def test_api_new_images_does_not_hot_loop_on_persistent_failure(app_and_db, monk
     # Hammer the endpoint several more times immediately. Each call is
     # within the error backoff window so no new compute should fire.
     for _ in range(5):
-        client.get("/api/workspaces/active/new-images")
+        client.get("/api/catalog/new-images")
     # Give any spurious thread a moment to actually hit boom().
     time.sleep(0.1)
     assert call_count["n"] == initial, (
         f"compute_fn called {call_count['n']} times; expected backoff after "
         f"{initial} call(s)"
     )
-
-
-def test_api_new_images_returns_null_workspace_when_none_active(app_and_db, monkeypatch):
-    app, db, ws_id, tmp_path = app_and_db
-    # Each request creates its own Database via _get_db(), which auto-restores
-    # the last-used workspace. To simulate "no active workspace", patch
-    # set_active_workspace to a no-op so the per-request db starts with
-    # _active_workspace_id = None.
-    from db import Database
-    monkeypatch.setattr(Database, "set_active_workspace",
-                        lambda self, ws_id: None)
-
-    client = app.test_client()
-    resp = client.get("/api/workspaces/active/new-images")
-    assert resp.status_code == 200
-    data = resp.get_json()
-    assert data["workspace_id"] is None
-    assert data["new_count"] == 0
-    assert data["per_root"] == []
 
 
 def test_post_snapshot_creates_row_with_current_new_images(app_and_db):
@@ -748,7 +729,7 @@ def test_post_snapshot_creates_row_with_current_new_images(app_and_db):
         assert isinstance(data["snapshot_id"], int)
         assert str(folder) in data["folders"]
 
-    snap = db.workspaces.get_new_images_snapshot(data["snapshot_id"])
+    snap = db.catalog_settings.get_new_images_snapshot(data["snapshot_id"])
     assert snap["file_count"] == 2
 
 
@@ -792,14 +773,14 @@ def test_post_snapshot_reuses_live_navbar_cache_without_rewalk(app_and_db, monke
     )
 
     with app.test_client() as client:
-        resp = client.post("/api/workspaces/active/new-images/snapshot")
+        resp = client.post("/api/catalog/new-images/snapshot")
         assert resp.status_code == 200
         data = resp.get_json()
         assert data["file_count"] == 2, (
             f"expected snapshot of the advertised cached set, got {data!r}"
         )
 
-    snap = db.workspaces.get_new_images_snapshot(data["snapshot_id"])
+    snap = db.catalog_settings.get_new_images_snapshot(data["snapshot_id"])
     assert snap["file_paths"] == old_paths
     assert fresh_path not in snap["file_paths"]
 
@@ -839,14 +820,14 @@ def test_post_snapshot_reuses_walk_across_polls(app_and_db, monkeypatch):
     try:
         with app.test_client() as client:
             # First POST kicks off the walk; walk is blocked in-flight.
-            first = client.post("/api/workspaces/active/new-images/snapshot")
+            first = client.post("/api/catalog/new-images/snapshot")
             assert first.status_code == 202
             assert started.wait(timeout=synchronization_timeout(2.0))
             calls_after_first = call_count["n"]
 
             # A poll arriving before the walk finishes must coalesce, not
             # spawn a second walk.
-            second = client.post("/api/workspaces/active/new-images/snapshot")
+            second = client.post("/api/catalog/new-images/snapshot")
             assert second.status_code == 202
             assert call_count["n"] == calls_after_first, (
                 "poll during in-flight walk must not spawn another compute"
@@ -913,7 +894,7 @@ def test_post_snapshot_coalesces_onto_inflight_navbar_walk(
 
     try:
         with app.test_client() as client:
-            first = client.post("/api/workspaces/active/new-images/snapshot")
+            first = client.post("/api/catalog/new-images/snapshot")
             assert first.status_code == 202
             body = first.get_json()
             assert body["pending"] is True
@@ -925,7 +906,7 @@ def test_post_snapshot_coalesces_onto_inflight_navbar_walk(
             assert data["file_count"] == 1
             assert extra_calls["n"] == 0
 
-        snap = db.workspaces.get_new_images_snapshot(data["snapshot_id"])
+        snap = db.catalog_settings.get_new_images_snapshot(data["snapshot_id"])
         assert snap["file_paths"] == [old_path]
     finally:
         walk_release.set()
@@ -962,7 +943,7 @@ def test_post_snapshot_surfaces_async_error_without_retry_loop(
 
     try:
         with app.test_client() as client:
-            first = client.post("/api/workspaces/active/new-images/snapshot")
+            first = client.post("/api/catalog/new-images/snapshot")
             assert first.status_code == 202
             assert started.wait(timeout=synchronization_timeout(2.0))
             assert call_count["n"] == 1
@@ -972,7 +953,7 @@ def test_post_snapshot_surfaces_async_error_without_retry_loop(
             error_resp = None
             while time.monotonic() < deadline:
                 error_resp = client.post(
-                    "/api/workspaces/active/new-images/snapshot",
+                    "/api/catalog/new-images/snapshot",
                 )
                 if error_resp.status_code == 500:
                     break
@@ -982,7 +963,7 @@ def test_post_snapshot_surfaces_async_error_without_retry_loop(
             assert "disk unreachable" in error_resp.get_json()["error"]
 
             for _ in range(3):
-                retry = client.post("/api/workspaces/active/new-images/snapshot")
+                retry = client.post("/api/catalog/new-images/snapshot")
                 assert retry.status_code == 500
             time.sleep(0.1)
             assert call_count["n"] == 1, (
@@ -1029,7 +1010,7 @@ def test_post_snapshot_second_click_reuses_cache_until_invalidated(app_and_db, m
         # live: same set as advertised, no walk. Cache hits are synchronous,
         # so a single POST is deterministic here.
         _touch_image(str(folder / "IMG_002.JPG"))
-        second = client.post("/api/workspaces/active/new-images/snapshot")
+        second = client.post("/api/catalog/new-images/snapshot")
         assert second.status_code == 200
         assert second.get_json()["file_count"] == 1
         assert call_count["n"] == calls_after_first, (
@@ -1072,7 +1053,7 @@ def test_post_snapshot_returns_pending_when_cache_is_incomplete(app_and_db, monk
 
     try:
         with app.test_client() as client:
-            resp = client.post("/api/workspaces/active/new-images/snapshot")
+            resp = client.post("/api/catalog/new-images/snapshot")
             assert resp.status_code == 202
             body = resp.get_json()
             assert body["pending"] is True
@@ -1123,7 +1104,7 @@ def test_post_snapshot_202_reports_live_walk_progress(app_and_db, monkeypatch):
             deadline = time.monotonic() + synchronization_timeout(2.0)
             body = None
             while time.monotonic() < deadline:
-                resp = client.post("/api/workspaces/active/new-images/snapshot")
+                resp = client.post("/api/catalog/new-images/snapshot")
                 assert resp.status_code == 202
                 body = resp.get_json()
                 if body.get("files_checked"):
@@ -1166,7 +1147,7 @@ def test_post_snapshot_registers_job_when_walk_needed(
 
     try:
         with app.test_client() as client:
-            resp = client.post("/api/workspaces/active/new-images/snapshot")
+            resp = client.post("/api/catalog/new-images/snapshot")
             assert resp.status_code == 202
             assert started.wait(timeout=synchronization_timeout(2.0))
             deadline = time.monotonic() + synchronization_timeout(2.0)
@@ -1207,7 +1188,7 @@ def test_get_snapshot_returns_summary(app_and_db):
         post = _post_snapshot_until_ready(client)
         snap_id = post.get_json()["snapshot_id"]
 
-        resp = client.get(f"/api/workspaces/active/new-images/snapshot/{snap_id}")
+        resp = client.get(f"/api/catalog/new-images/snapshot/{snap_id}")
         assert resp.status_code == 200
         data = resp.get_json()
         assert data["file_count"] == 1
@@ -1219,7 +1200,7 @@ def test_get_snapshot_returns_summary(app_and_db):
 def test_get_snapshot_unknown_id_returns_404(app_and_db):
     app, db, ws_id, tmp_path = app_and_db
     with app.test_client() as client:
-        resp = client.get("/api/workspaces/active/new-images/snapshot/99999")
+        resp = client.get("/api/catalog/new-images/snapshot/99999")
         assert resp.status_code == 404
 
 
@@ -1231,28 +1212,10 @@ def test_get_snapshot_oversized_id_returns_404_not_500(app_and_db):
     app, db, ws_id, tmp_path = app_and_db
     huge = 10 ** 100
     with app.test_client() as client:
-        resp = client.get(f"/api/workspaces/active/new-images/snapshot/{huge}")
+        resp = client.get(f"/api/catalog/new-images/snapshot/{huge}")
         assert resp.status_code == 404, (
             f"oversized snapshot id must yield 404, got {resp.status_code}"
         )
-
-
-def test_get_snapshot_cross_workspace_returns_404(app_and_db):
-    app, db, ws_id, tmp_path = app_and_db
-    snap_id = db.workspaces.create_new_images_snapshot(["/tmp/a.jpg"])
-    db.commit()
-    other = db.create_workspace("Other")
-    db.commit()
-    # Persist the switch so per-request Database instances restore "Other" as
-    # the active workspace (Database.__init__ picks the workspace with the most
-    # recent last_opened_at).
-    from datetime import datetime
-    db.workspaces.update(other, last_opened_at=datetime.now().isoformat())
-    db.commit()
-    db.set_active_workspace(other)
-    with app.test_client() as client:
-        resp = client.get(f"/api/workspaces/active/new-images/snapshot/{snap_id}")
-        assert resp.status_code == 404
 
 
 def test_new_images_preview_returns_folder_preview_shape(app_and_db):
@@ -1322,7 +1285,7 @@ def test_new_images_preview_leaves_out_excluded_folders(app_and_db):
     _touch_image(str(root / "parent.jpg"))
     _touch_image(str(child / "child.jpg"))
     workspace_folders.add_folder(db, str(root))
-    snap_id = db.workspaces.create_new_images_snapshot([
+    snap_id = db.catalog_settings.create_new_images_snapshot([
         str(root / "parent.jpg"), str(child / "child.jpg"),
     ])
     db.commit()
@@ -1343,31 +1306,21 @@ def test_new_images_preview_leaves_out_excluded_folders(app_and_db):
             assert resp.status_code == 400, bad
 
 
-def test_new_images_preview_scopes_roots_to_active_workspace(app_and_db):
-    """Subfolder grouping must only consider folders in the active workspace.
-    A folder in a different workspace whose path is a longer prefix of a
-    snapshot file path must not win the prefix match and leak its name."""
+def test_new_images_preview_scopes_roots_to_library(app_and_db):
+    """An unlinked nested folder must not win the prefix match for a preview label."""
     app, db, ws_a, tmp_path = app_and_db
 
-    # Workspace A owns /photos/shoot_a (active when we add it, auto-linked)
     shoot_a = tmp_path / "photos" / "shoot_a"
     shoot_a.mkdir(parents=True)
     _touch_image(str(shoot_a / "pic.jpg"))
-    workspace_folders.add_folder(db, str(shoot_a), name="shoot_a-in-ws-A")
+    workspace_folders.add_folder(db, str(shoot_a), name="linked-root")
 
-    # Workspace B owns /photos/shoot_a/inner — a longer prefix that, if
-    # not filtered by workspace, would steal the subfolder label. Switch
-    # active workspace before creating so add_folder auto-links to B only.
-    ws_b = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(ws_b)
     inner = shoot_a / "inner"
     inner.mkdir()
     _touch_image(str(inner / "deep.jpg"))
-    workspace_folders.add_folder(db, str(inner), name="inner-in-ws-B")
-    db.set_active_workspace(ws_a)
+    workspace_folders.add_folder(db, str(inner), name="hidden-child", link_to_workspace=False)
 
-    snap_id = db.workspaces.create_new_images_snapshot([
+    snap_id = db.catalog_settings.create_new_images_snapshot([
         str(shoot_a / "pic.jpg"),
         str(inner / "deep.jpg"),
     ])
@@ -1383,8 +1336,8 @@ def test_new_images_preview_scopes_roots_to_active_workspace(app_and_db):
 
     subfolders = {f["subfolder"] for f in data["files"]}
     for sf in subfolders:
-        assert "inner-in-ws-B" not in sf, (
-            f"Leaked folder label from workspace B: {sf}"
+        assert "hidden-child" not in sf, (
+            f"Leaked unlinked folder label: {sf}"
         )
 
 
@@ -1406,7 +1359,7 @@ def test_new_images_preview_groups_by_top_level_root_not_scanned_descendants(app
     root_id = workspace_folders.add_folder(db, str(root), name="shoot")
     workspace_folders.add_folder(db, str(root / "trip1"), name="trip1", parent_id=root_id)
 
-    snap_id = db.workspaces.create_new_images_snapshot([
+    snap_id = db.catalog_settings.create_new_images_snapshot([
         str(root / "edge.jpg"),
         str(root / "trip1" / "bird.jpg"),
     ])
@@ -1446,7 +1399,7 @@ def test_new_images_preview_disambiguates_duplicate_basenames(app_and_db):
     workspace_folders.add_folder(db, str(card_a), name="DCIM")
     workspace_folders.add_folder(db, str(card_b), name="DCIM")
 
-    snap_id = db.workspaces.create_new_images_snapshot([
+    snap_id = db.catalog_settings.create_new_images_snapshot([
         str(card_a / "a.jpg"),
         str(card_b / "b.jpg"),
     ])
@@ -1478,7 +1431,7 @@ def test_new_images_preview_reports_missing_files(app_and_db):
     _touch_image(str(folder / "here.jpg"))
 
     # Snapshot includes a path that doesn't exist on disk.
-    snap_id = db.workspaces.create_new_images_snapshot([
+    snap_id = db.catalog_settings.create_new_images_snapshot([
         str(folder / "here.jpg"),
         str(folder / "gone.jpg"),
     ])
@@ -1537,12 +1490,12 @@ def test_api_new_images_polls_do_not_wait_on_an_inflight_walk(app_and_db, monkey
     monkeypatch.setattr(new_images_module, "count_new_images_for_workspace", slow_walk)
     client = app.test_client()
     try:
-        first = client.get("/api/workspaces/active/new-images").get_json()
+        first = client.get("/api/catalog/new-images").get_json()
         assert first.get("pending") is True
         assert started.wait(synchronization_timeout(2))
 
         t0 = time.monotonic()
-        second = client.get("/api/workspaces/active/new-images").get_json()
+        second = client.get("/api/catalog/new-images").get_json()
         elapsed = time.monotonic() - t0
         assert second.get("pending") is True
         assert elapsed < 0.3, f"poll on in-flight walk blocked for {elapsed:.2f}s"
@@ -1550,10 +1503,10 @@ def test_api_new_images_polls_do_not_wait_on_an_inflight_walk(app_and_db, monkey
         release.set()
 
     deadline = time.monotonic() + synchronization_timeout(3)
-    data = client.get("/api/workspaces/active/new-images").get_json()
+    data = client.get("/api/catalog/new-images").get_json()
     while data.get("pending") and time.monotonic() < deadline:
         time.sleep(0.05)
-        data = client.get("/api/workspaces/active/new-images").get_json()
+        data = client.get("/api/catalog/new-images").get_json()
     assert data["new_count"] == 1
 
 
@@ -1586,11 +1539,11 @@ def test_api_new_images_payload_names_unreachable_roots(app_and_db, monkeypatch)
         new_images_module, "count_new_images_for_workspace", walk_with_offline_root,
     )
     client = app.test_client()
-    data = client.get("/api/workspaces/active/new-images").get_json()
+    data = client.get("/api/catalog/new-images").get_json()
     deadline = time.monotonic() + synchronization_timeout(3)
     while data.get("pending") and time.monotonic() < deadline:
         time.sleep(0.05)
-        data = client.get("/api/workspaces/active/new-images").get_json()
+        data = client.get("/api/catalog/new-images").get_json()
     assert data["new_count"] == 1
     assert data["unreachable_roots"] == ["/Volumes/NAS/shoot"]
     assert data.get("error") is None, "an offline volume is a caveat, not a failure"
@@ -1619,7 +1572,7 @@ def test_new_images_walk_job_completes_with_offline_caveat(app_and_db, monkeypat
         new_images_module, "count_new_images_for_workspace", walk_with_offline_root,
     )
     client = app.test_client()
-    client.get("/api/workspaces/active/new-images")
+    client.get("/api/catalog/new-images")
 
     runner = app._job_runner
     deadline = time.monotonic() + synchronization_timeout(3)
@@ -1639,11 +1592,11 @@ def _settled_new_images(client, timeout=3.0):
     """GET the navbar payload, waiting out any ``pending`` background walk."""
     import time
 
-    data = client.get("/api/workspaces/active/new-images").get_json()
+    data = client.get("/api/catalog/new-images").get_json()
     deadline = time.monotonic() + timeout
     while data.get("pending") and time.monotonic() < deadline:
         time.sleep(0.05)
-        data = client.get("/api/workspaces/active/new-images").get_json()
+        data = client.get("/api/catalog/new-images").get_json()
     return data
 
 
@@ -1686,7 +1639,7 @@ def test_recheck_rewalks_a_workspace_stuck_on_an_offline_result(app_and_db, monk
     assert _settled_new_images(client)["unreachable_roots"] == [str(root)]
     assert walks["n"] == 1
 
-    resp = client.post("/api/workspaces/active/new-images/recheck")
+    resp = client.post("/api/catalog/new-images/recheck")
     assert resp.status_code == 200
     assert resp.get_json() == {"workspace_id": ws_id, "rechecked": True}
     # The volume gate is dropped too — a verdict cached seconds ago would
@@ -1729,23 +1682,11 @@ def test_recheck_clears_the_error_backoff(app_and_db, monkeypatch):
     assert _settled_new_images(client).get("error")
     assert walks["n"] == 1
 
-    client.post("/api/workspaces/active/new-images/recheck")
+    client.post("/api/catalog/new-images/recheck")
     data = _settled_new_images(client)
     assert data.get("error") is None
     assert data["new_count"] == 1
     assert walks["n"] == 2
-
-
-def test_recheck_without_active_workspace_is_a_no_op(app_and_db, monkeypatch):
-    from db import Database
-    monkeypatch.setattr(Database, "set_active_workspace",
-                        lambda self, ws_id: None)
-
-    app, db, ws_id, tmp_path = app_and_db
-    client = app.test_client()
-    resp = client.post("/api/workspaces/active/new-images/recheck")
-    assert resp.status_code == 200
-    assert resp.get_json() == {"workspace_id": None, "rechecked": False}
 
 
 def test_recheck_forgets_a_wedged_root_walk(app_and_db, monkeypatch):
@@ -1772,7 +1713,7 @@ def test_recheck_forgets_a_wedged_root_walk(app_and_db, monkeypatch):
     paths.add(root)
 
     try:
-        resp = app.test_client().post("/api/workspaces/active/new-images/recheck")
+        resp = app.test_client().post("/api/catalog/new-images/recheck")
         assert resp.status_code == 200
         assert paths == set()
         assert stalled == {}
@@ -1797,7 +1738,7 @@ def test_automatic_discovery_defers_to_processing_then_recovers(app_and_db, job_
     job_id = app._job_runner.start(job_type, lambda _: release.wait(synchronization_timeout(5)), workspace_id=ws_id)
     client = app.test_client()
     try:
-        response = client.get("/api/workspaces/active/new-images").get_json()
+        response = client.get("/api/catalog/new-images").get_json()
         assert response["deferred_reason"] == "foreground_job_active"
         assert not db._new_images_cache.has_inflight(db._db_path, ws_id)
         assert not any(j["type"] == "new_images_walk" for j in app._job_runner.list_jobs())
@@ -1806,7 +1747,7 @@ def test_automatic_discovery_defers_to_processing_then_recovers(app_and_db, job_
     deadline = time.monotonic() + synchronization_timeout(3)
     while app._job_runner.get(job_id)["status"] == "running" and time.monotonic() < deadline:
         time.sleep(0.01)
-    response = client.get("/api/workspaces/active/new-images").get_json()
+    response = client.get("/api/catalog/new-images").get_json()
     assert "deferred_reason" not in response
     assert response.get("new_count") == 1 or response.get("pending")
 
@@ -1831,11 +1772,11 @@ def test_manual_recheck_bypasses_foreground_job_deferral(app_and_db, snapshot):
     client = app.test_client()
     try:
         # Baseline: without the marker the endpoint defers.
-        deferred = client.get("/api/workspaces/active/new-images").get_json()
+        deferred = client.get("/api/catalog/new-images").get_json()
         assert deferred["deferred_reason"] == "foreground_job_active"
         # With manual_recheck=1 the deferral is bypassed and the walk runs.
-        url = ("/api/workspaces/active/new-images/snapshot" if snapshot
-               else "/api/workspaces/active/new-images?manual_recheck=1")
+        url = ("/api/catalog/new-images/snapshot" if snapshot
+               else "/api/catalog/new-images?manual_recheck=1")
         request_check = client.post if snapshot else client.get
         response = request_check(url).get_json()
         deadline = time.monotonic() + synchronization_timeout(3)

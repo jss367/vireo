@@ -53,7 +53,7 @@ def _switch_after_policy(monkeypatch, reader, writer, pid, new_id):
 def test_reference_policy_ranking_and_caption_share_one_read_snapshot(db, monkeypatch):
     pid, before, never, after = _scene(db)
     with closing(Database(db.job_history.catalog_file(), initialize_schema=False)) as writer:
-        writer.set_active_workspace(db.require_workspace_id())
+        writer.verify_catalog_key(db.catalog_key)
         switched = _switch_after_policy(monkeypatch, db, writer, pid, after)
         report = audit_service.subject_audit(db)
         row, = report['references']

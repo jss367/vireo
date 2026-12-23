@@ -129,13 +129,13 @@ def _photos_error(db: Database, photo_ids: list[int]) -> tuple[str, int] | None:
     missing = [pid for pid in photo_ids if pid not in found]
     if missing:
         return f"Unknown photo ids: {missing}", 404
-    workspace_id = db.require_workspace_id()
+    workspace_id = db.catalog_key
     outside = [
         pid for pid in photo_ids
         if not db.workspace_folders.photo_in_workspace(pid, workspace_id)
     ]
     if outside:
-        return f"Photo ids do not belong to the active workspace: {outside}", 403
+        return f"Photo ids do not belong to the library: {outside}", 403
     return None
 
 

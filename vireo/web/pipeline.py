@@ -105,7 +105,7 @@ def create_pipeline_blueprint(
             from pipeline_locks import acquire_workspace_regroup
 
             db = get_db()
-            with acquire_workspace_regroup(db.require_workspace_id()):
+            with acquire_workspace_regroup(db.catalog_key):
                 db.begin_immediate()
                 try:
                     return fn()
@@ -144,7 +144,7 @@ def create_pipeline_blueprint(
                 queued += 1
         if tracked_id and not tracked:
             db = get_db()
-            saved_status = db.job_history.pipeline_status(tracked_id, db.active_workspace_id)
+            saved_status = db.job_history.pipeline_status(tracked_id, db.catalog_key)
             if saved_status in TERMINAL_STATUSES:
                 tracked["job"] = {"id": tracked_id, "status": saved_status, "phase": None}
         return jsonify({
@@ -549,7 +549,7 @@ def create_pipeline_blueprint(
 
         db = launch.db
         runner = get_runner()
-        active_ws = db.active_workspace_id
+        active_ws = db.catalog_key
         runtime_warning = launch.runtime_warning(params)
 
         def work(job: JobDict) -> JsonDict:
@@ -645,7 +645,7 @@ def create_pipeline_blueprint(
         # autosave can't read this same overrides snapshot and overwrite the
         # pipeline change with stale data.
         with settings_write_lock:
-            ws = db.workspaces.get(db.active_workspace_id)
+            ws = db.catalog_settings.get(db.catalog_key)
             current_overrides = {}
             if ws and ws["config_overrides"]:
                 with contextlib.suppress(json.JSONDecodeError, TypeError):
@@ -660,7 +660,7 @@ def create_pipeline_blueprint(
             current_overrides["pipeline"] = pipeline_section
 
             with db.transaction():
-                db.workspaces.update(db.require_workspace_id(), config_overrides=current_overrides)
+                db.catalog_settings.update(db.catalog_key, config_overrides=current_overrides)
 
         return jsonify({"pipeline": pipeline_section, "status": "saved"})
 
@@ -750,7 +750,7 @@ def create_pipeline_blueprint(
         from pipeline import load_results_raw
 
         db = get_db()
-        workspace_id = db.require_workspace_id()
+        workspace_id = db.catalog_key
         saved = load_results_raw(os.path.dirname(db_path), workspace_id) or {}
         photos = saved.get("photos", [])[:24]
         visible = db.pipeline_features.present_workspace_photo_ids(workspace_id, [p["id"] for p in photos])
@@ -787,7 +787,7 @@ def create_pipeline_blueprint(
         # actual integrity check.
         from models import get_taxonomy_info
         payload: JsonDict = {
-            "workspace_id": db.active_workspace_id,
+            "workspace_id": db.catalog_key,
             "total_photos": total_photos,
             "taxonomy_available": get_taxonomy_info()["available"],
             "pipeline_config": {
@@ -810,7 +810,7 @@ def create_pipeline_blueprint(
         if "readiness" in wanted:
             if has_results is None:
                 from pipeline import load_results_raw
-                has_results = load_results_raw(cache_dir, db.active_workspace_id) is not None
+                has_results = load_results_raw(cache_dir, db.catalog_key) is not None
             payload["review_readiness"] = _page_init_readiness(
                 db, pipeline_cfg.get("dinov2_variant"), has_results,
             )
@@ -860,7 +860,7 @@ def create_pipeline_blueprint(
         attach_edit_recipes(db, results.get("photos", []))
         _attach_live_flag_confirmations(db, results)
         results["source"] = "browse-selection"
-        results["workspace_id"] = db.active_workspace_id
+        results["workspace_id"] = db.catalog_key
         return jsonify(results)
 
     @blueprint.route("/api/pipeline/scope-photos")
@@ -892,7 +892,7 @@ def create_pipeline_blueprint(
                 )
             photo_ids = folder_photo_ids(db, [folder_id])
             if photo_ids is None:
-                return json_error("Folder not found in this workspace", 404)
+                return json_error("Folder not found in this library", 404)
         else:
             collection_id = coerce_collection_id(raw_collection)
             if collection_id is None or collection_id is False:
@@ -908,7 +908,7 @@ def create_pipeline_blueprint(
             try:
                 photo_ids = db.photos.get_ids(collection_id=collection_id)
             except ValueError:
-                return json_error("Collection not found in this workspace", 404)
+                return json_error("Collection not found in this library", 404)
         return jsonify({"photo_ids": photo_ids, "count": len(photo_ids)})
 
     def attach_live_pipeline_decisions(db: Database, results: JsonDict) -> None:
@@ -945,7 +945,7 @@ def create_pipeline_blueprint(
 
         nonlocal cached_cull
         db = get_db()
-        ws = db.require_workspace_id()
+        ws = db.catalog_key
         directory = os.path.dirname(db_path)
         path = Path(_results_cache_path(directory, ws))
         effective = db.get_effective_config(load())
@@ -999,7 +999,7 @@ def create_pipeline_blueprint(
         # that were deleted afterwards through other paths. Reconcile
         # against the DB at read time so the review page never renders
         # orphan cards that 404 on /thumbnails/<id>.jpg.
-        results = load_results(cache_dir, db.active_workspace_id, db=db, prune_missing=True)
+        results = load_results(cache_dir, db.catalog_key, db=db, prune_missing=True)
         if results is None:
             return json_error("No pipeline results found. Run regroup first.", 404)
         attach_live_pipeline_decisions(db, results)
@@ -1096,7 +1096,7 @@ def create_pipeline_blueprint(
         # cache and don't need the lock.
         writes_cache = save_cache and collection_id is None and photo_ids is None
         lock_ctx = (
-            acquire_workspace_regroup(db.active_workspace_id)
+            acquire_workspace_regroup(db.catalog_key)
             if writes_cache
             else contextlib.nullcontext()
         )
@@ -1125,12 +1125,12 @@ def create_pipeline_blueprint(
             # "Review misses" shortcut stays visible after a threshold
             # tweak. reflow/regroup-live do not recompute misses themselves.
             cache_dir = os.path.dirname(db_path)
-            existing = load_results_raw(cache_dir, db.active_workspace_id)
+            existing = load_results_raw(cache_dir, db.catalog_key)
             if existing and existing.get("miss_computed_at"):
                 results["miss_computed_at"] = existing["miss_computed_at"]
 
             if writes_cache:
-                save_results(results, cache_dir, db.active_workspace_id)
+                save_results(results, cache_dir, db.catalog_key)
 
         serialized = serialize_results(results, prior_results=existing)
         attach_nested_edit_recipes(db, serialized)
@@ -1191,7 +1191,7 @@ def create_pipeline_blueprint(
         # this endpoint's save would silently clobber.
         writes_cache = save_cache and collection_id is None and photo_ids is None
         lock_ctx = (
-            acquire_workspace_regroup(db.active_workspace_id)
+            acquire_workspace_regroup(db.catalog_key)
             if writes_cache
             else contextlib.nullcontext()
         )
@@ -1215,12 +1215,12 @@ def create_pipeline_blueprint(
             # "Review misses" shortcut stays visible after a threshold
             # tweak. regroup-live does not rerun the miss stage itself.
             cache_dir = os.path.dirname(db_path)
-            existing = load_results_raw(cache_dir, db.active_workspace_id)
+            existing = load_results_raw(cache_dir, db.catalog_key)
             if existing and existing.get("miss_computed_at"):
                 results["miss_computed_at"] = existing["miss_computed_at"]
 
             if writes_cache:
-                save_results(results, cache_dir, db.active_workspace_id)
+                save_results(results, cache_dir, db.catalog_key)
 
         serialized = serialize_results(results, prior_results=existing)
         attach_nested_edit_recipes(db, serialized)
@@ -1246,7 +1246,7 @@ def create_pipeline_blueprint(
 
         db = get_db()
         cache_dir = os.path.dirname(db_path)
-        results = load_results_raw(cache_dir, db.active_workspace_id)
+        results = load_results_raw(cache_dir, db.catalog_key)
         if results is None:
             return json_error("No pipeline results found", 404)
 
@@ -1337,7 +1337,7 @@ def create_pipeline_blueprint(
 
         db = get_db()
         cache_dir = os.path.dirname(db_path)
-        results = load_results_raw(cache_dir, db.active_workspace_id)
+        results = load_results_raw(cache_dir, db.catalog_key)
         if results is None:
             return json_error("No pipeline results found", 404)
 
@@ -1396,7 +1396,7 @@ def create_pipeline_blueprint(
         body = request.get_json(silent=True) or {}
         db = get_db()
         cache_dir = os.path.dirname(db_path)
-        current = load_results_raw(cache_dir, db.require_workspace_id())
+        current = load_results_raw(cache_dir, db.catalog_key)
         if current is None:
             return json_error("No pipeline results found", 404)
         restored = copy.deepcopy(current)
@@ -1477,7 +1477,7 @@ def create_pipeline_blueprint(
             # Same workspace guard the apply endpoint uses, so a malicious
             # or buggy client can't read flag/keyword state for photos that
             # don't belong to the active workspace.
-            if not db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id()):
+            if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
                 continue
             row = db.photos.get(pid)
             if not row:
@@ -1542,8 +1542,8 @@ def create_pipeline_blueprint(
             if body.get("expected_burst_photo_ids") != ids or not set(removed) <= set(ids):
                 return json_error("The photo groups changed. Reload before applying.", 409)
             for pid in removed:
-                if not db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id()):
-                    return json_error(f"Photo {pid} is not in the active workspace", 403)
+                if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
+                    return json_error(f"Photo {pid} is not in the library", 403)
                 detach_review_photo(results, enc_idx, burst_idx, pid)
         return None
 
@@ -1637,13 +1637,13 @@ def create_pipeline_blueprint(
         saved = False
         try:
             if results is not None:
-                save_results_raw(results, os.path.dirname(db._db_path), db.require_workspace_id())
+                save_results_raw(results, os.path.dirname(db._db_path), db.catalog_key)
                 saved = True
             db.commit()
         except Exception:  # broad: roll back catalog changes and restore the saved cache before re-raising
             db.rollback()
             if saved:
-                save_results_raw(before, os.path.dirname(db._db_path), db.require_workspace_id())
+                save_results_raw(before, os.path.dirname(db._db_path), db.catalog_key)
             raise
         # Committed above outside any unit of work (``grouping_edit``'s
         # ``begin_immediate``), so ``record_edit`` scheduled no prune.
@@ -1725,10 +1725,10 @@ def create_pipeline_blueprint(
 
         # All photos must be in the active workspace.
         for pid in picks + rejects + candidates:
-            if not db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id()):
-                return json_error(f"Photo {pid} is not in the active workspace", 403)
+            if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
+                return json_error(f"Photo {pid} is not in the library", 403)
 
-        results = load_results_raw(os.path.dirname(db_path), db.require_workspace_id())
+        results = load_results_raw(os.path.dirname(db_path), db.catalog_key)
         before = copy.deepcopy(results)
         removed = body.get("removed", [])
         err = _detach_group_removed(db, body, results, removed, seen)
@@ -1878,7 +1878,7 @@ def create_pipeline_blueprint(
         # Also pin to the most recent labels_fingerprint per
         # (detection, classifier_model) so a workspace that rotated label
         # sets doesn't see a debug payload mixing stale and current labels.
-        preds = db.predictions.inspector_rows_for_photo(photo_id, db.active_workspace_id, min_conf)
+        preds = db.predictions.inspector_rows_for_photo(photo_id, db.catalog_key, min_conf)
         # A custom-label row's stored taxonomy may be another species' guess;
         # show the label's resolved binomial instead.
         from species_identity import SpeciesResolver, resolved_prediction_taxonomy
@@ -2057,7 +2057,7 @@ def _page_init_results(db: Database, cache_dir: str) -> JsonDict | None:
     """The saved review with live photo state overlaid, or None without one."""
     from pipeline import load_results
 
-    results = load_results(cache_dir, db.active_workspace_id, db=db, prune_missing=True)
+    results = load_results(cache_dir, db.catalog_key, db=db, prune_missing=True)
     if results and results.get("photos"):
         _overlay_live_photo_state(db, results)
     return results
@@ -2089,7 +2089,7 @@ def _page_init_readiness(db: Database, dinov2_variant: str | None, has_results: 
 
 def _workspace_overrides(db: Database) -> JsonDict:
     """The active workspace's config overrides, empty when unreadable."""
-    ws = db.workspaces.get(db.active_workspace_id)
+    ws = db.catalog_settings.get(db.catalog_key)
     if not ws or not ws["config_overrides"]:
         return {}
     raw = ws["config_overrides"]
@@ -2109,7 +2109,7 @@ def _results_cache_info(db: Database, results: JsonDict, total_photos: int, effe
         for p in results.get("photos", [])
         if p.get("id") is not None
     }
-    row = db.workspaces.get(db.active_workspace_id)
+    row = db.catalog_settings.get(db.catalog_key)
     last_group_fp = row["last_group_fingerprint"] if row else None
     current_group_fp = compute_group_fingerprint(effective_cfg)
     if not last_group_fp:
@@ -2680,7 +2680,7 @@ class _PipelineLaunch:
         # time instead of a 200 followed by an asynchronous job failure.
         if (
             source_snapshot_id is not None
-            and self.db.workspaces.get_new_images_snapshot(source_snapshot_id) is None
+            and self.db.catalog_settings.get_new_images_snapshot(source_snapshot_id) is None
         ):
             return self.json_error(
                 f"source_snapshot_id {source_snapshot_id} not found",
@@ -3063,7 +3063,7 @@ class _PipelineLaunch:
         elif source_snapshot_id is not None:
             work_units = runtime_warning_work_units(
                 "pipeline new-images snapshot",
-                lambda: (db.workspaces.get_new_images_snapshot(source_snapshot_id) or {}).get(
+                lambda: (db.catalog_settings.get_new_images_snapshot(source_snapshot_id) or {}).get(
                     "file_count"
                 ),
             )

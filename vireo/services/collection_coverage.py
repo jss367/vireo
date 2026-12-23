@@ -33,7 +33,7 @@ def _coverage_snapshot(db: Database, collection_id: int, missing_snapshot: JsonD
     """All catalog counters read one SQLite snapshot, even during background work."""
     row = db.collections.import_provenance(collection_id)
     if row is None:
-        raise LookupError("Collection not found in this workspace")
+        raise LookupError("Collection not found in this library")
     counts = db.collections.count_photo_availability(collection_id)
     identified = db.collections.count_photos_for_rules(
         [{"field": "has_species", "op": "is", "value": True}], collection_id=collection_id,

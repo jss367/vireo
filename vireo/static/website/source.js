@@ -60,7 +60,7 @@ function currentView(catalog) {
   if (!stored?.scope?.view || stored.catalog !== catalog.catalog) return {scope:{}, name:'Unavailable view'};
   const {view, saved_id:id} = stored.scope;
   const name = catalog.saved.find(/** @param {Data} v */ v => v.id === id)?.name ||
-    catalog.workspaces.find(/** @param {Data} v */ v => v.id === view.source.id)?.name;
+    catalog.origins.find(/** @param {Data} v */ v => v.id === view.source.id)?.name;
   const labels = new Map(stored.labels || []);
   const parts = Object.entries(view.choices || {}).map(([key, item]) => String(labels.get(key) || item.id));
   if (view.rules?.length || view.rules?.rules || view.visual) parts.push('Filtered');

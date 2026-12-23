@@ -12,7 +12,6 @@
 {% include '_navbar.html' %}
 <div id="library">
   <aside>
-    <div id="transitionNotice" role="status" hidden></div>
     <details open>
       <summary>Saved views</summary>
       <input type="search" id="findViews" aria-label="Find saved views" placeholder="Find saved views…">
@@ -27,30 +26,18 @@
         <a href="/import">Import photos</a>
         <a href="/storage">Storage</a>
         <button type="button" id="leaveLibrary">Classic Browse</button>
-        <a href="/workspace">Classic tools</a>
+        <a href="/library-tools">Folders, local copies and history</a>
       </div>
-      <p id="libraryOwner"></p>
       <div class="lv-tools">
         <button data-navbar-on="click:openRescanModal">Rescan folders…</button>
         <button data-navbar-on="click:manageVideos">Manage videos…</button>
-      </div>
-    </details>
-    <details id="previousTools">
-      <summary>Previous organization</summary>
-      <div id="previousViews"></div>
-      <p>Earlier workspaces keep their original folders, settings, and review history. Selecting one here only changes the photos you see.</p>
-      <label for="viewSource" class="lv-kicker">Original photo sets</label>
-      <select id="viewSource"></select>
-      <div class="lv-tools">
-        <button id="comparePrevious">Compare workspaces</button>
-        <a href="/workspace">Manage folders and history</a>
       </div>
     </details>
     <details>
       <summary>About library views</summary>
       <p>Switch views beside the Vireo logo. Choose a tab or open Pages to find more tools for this view. Use Actions to export a selection or the whole view.</p>
       <p>Combine dates, places, folders and species across your library. Trips suggests periods with several capture days, allowing one day off. Choose one and save it to name your trip. Search inside a section to find a hidden parent. Save a live view to include future matches, or a snapshot to keep today’s membership.</p>
-      <p>All photos includes offline originals. Each photo appears once, even in overlapping folders. Imports shows recorded, fixed import collections. Cameras and Lenses use recorded equipment names. Grouping and sorting only affect this grid. Classic tools keep your original settings and review history.</p>
+      <p>All photos includes offline originals. Each photo appears once, even in overlapping folders. Imports shows recorded, fixed import collections. Cameras and Lenses use recorded equipment names. Grouping and sorting only affect this grid. </p>
     </details>
   </aside>
   <main>

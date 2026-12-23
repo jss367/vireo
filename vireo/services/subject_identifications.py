@@ -62,7 +62,7 @@ def subjects(db: Database, pid: int) -> list[JsonDict]:
     Detached observations keep their own region and remain editable by ID.
     """
     if not db.photos.get(pid, verify_workspace=True):
-        raise PhotoUnavailable("Photo is unavailable in the active workspace")
+        raise PhotoUnavailable("Photo is unavailable in the library")
     regions = [_region(dict(d)) for d in detection_store.get_detections(db, pid)
                if d["category"] == "animal" and d["detector_model"] != "full-image"]
     counts = Counter(map(_anchor, regions))
@@ -90,9 +90,9 @@ def subjects(db: Database, pid: int) -> list[JsonDict]:
 
 def _target(db: Database, pid: int, body: JsonDict) -> JsonDict:
     ws = body.get("observed_workspace_id")
-    if (type(ws) is not int or ws != db.require_workspace_id()
-            or ws != db.workspaces.most_recently_opened_id()):
-        raise IdentityHistoryConflict("The workspace changed. Reload the photo before saving.")
+    if (type(ws) is not int or ws != db.catalog_key
+            or ws != db.catalog_key):
+        raise IdentityHistoryConflict("The library changed. Reload the photo before saving.")
     oid, did = body.get("observation_id"), body.get("detection_id")
     if (oid is None) == (did is None) or (oid is not None and not isinstance(oid, str)) or (
             did is not None and type(did) is not int):

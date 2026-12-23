@@ -138,7 +138,7 @@ def _cache_path(live_server):
     db = live_server["db"]
     return os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
 
 

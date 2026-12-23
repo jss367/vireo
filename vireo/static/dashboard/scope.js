@@ -156,5 +156,5 @@ export function updateScopeSummary() {
     parts.push('Through ' + state.dashboardScope.date_to);
   }
   /** @type {HTMLElement} */ (document.getElementById('scopeSummary')).textContent = parts.length
-    ? parts.join(' · ') : 'All photos in this workspace';
+    ? parts.join(' · ') : 'All photos in this library';
 }

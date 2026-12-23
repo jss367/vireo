@@ -44,7 +44,7 @@ def list_misses(
     floor so the Misses UI can explain the decision. Ordered by timestamp
     DESC.
     """
-    ws_id = db.require_workspace_id()
+    ws_id = db.catalog_key
     repo = db.detections
     where = repo.miss_where(category)
     scope_clause, scope_params = stage_counts.staged_scope_clause(db, photo_ids)
@@ -61,7 +61,7 @@ def miss_coverage(
 ) -> dict[str, int | bool]:
     """Report analysis progress within the same scope as the Misses list."""
     clause, params = stage_counts.staged_scope_clause(db, photo_ids)
-    return db.detections.miss_coverage(db.require_workspace_id(), since, clause, params)
+    return db.detections.miss_coverage(db.catalog_key, since, clause, params)
 
 
 def clear_miss_flag(db: Database, photo_id: int, category: str) -> None:
@@ -97,7 +97,7 @@ def bulk_reject_miss_category(
     """
     repo = db.detections
     col = repo.miss_column(category)
-    ws_id = db.require_workspace_id()
+    ws_id = db.catalog_key
     scope_clause, scope_params = stage_counts.staged_scope_clause(db, photo_ids)
     with db.transaction(immediate=True, join=True):
         affected = repo.select_misses_to_reject(col, ws_id, since, scope_clause, scope_params)

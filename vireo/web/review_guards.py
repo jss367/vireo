@@ -107,7 +107,7 @@ def flag_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
         from pipeline_locks import acquire_workspace_regroup
 
         require_workspace(db, guard.get("workspace_id", 0), ids)
-        lock = acquire_workspace_regroup(db.require_workspace_id())
+        lock = acquire_workspace_regroup(db.catalog_key)
         if not lock.acquire(blocking=False):
             raise ReviewConflict("Grouping busy. No changes saved.", "grouping_busy", ids)
     try:

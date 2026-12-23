@@ -45,7 +45,6 @@ _lock = threading.Lock()
 settings_write_lock = threading.Lock()
 
 DEFAULTS = {
-    "move_keep_visible_in_other_workspaces": True,
     "classification_threshold": 0.4,
     # Per-model floor on the raw, pre-softmax match score, below which the best
     # label in the list is reported as not matching the image at all. Shaped
@@ -463,6 +462,7 @@ def migrate_keyboard_shortcuts(shortcuts):
 def _merge_saved_config(defaults, data):
     if isinstance(data, dict):
         data.pop("report_url", None)
+        data.pop("move_keep_visible_in_other_workspaces", None)
         migrate_keyboard_shortcuts(data.get("keyboard_shortcuts"))
     return _deep_merge(defaults, data)
 

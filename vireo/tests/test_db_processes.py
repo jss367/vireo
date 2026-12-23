@@ -50,7 +50,7 @@ def _clear_processes(db):
 
 def _set_overrides_raw(db, workspace_id, raw):
     db.conn.execute(
-        "UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+        "UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
         (raw, workspace_id),
     )
     db.conn.commit()
@@ -58,7 +58,7 @@ def _set_overrides_raw(db, workspace_id, raw):
 
 def _overrides_raw(db, workspace_id):
     return db.conn.execute(
-        "SELECT config_overrides FROM workspaces WHERE id = ?", (workspace_id,)
+        "SELECT config_overrides FROM catalog_settings WHERE id = ?", (workspace_id,)
     ).fetchone()[0]
 
 
@@ -338,9 +338,9 @@ def test_delete_is_visible_to_another_connection_once_committed(db):
     assert _raw_row(db, pid) is None
 
 
-def test_delete_missing_returns_false_and_leaves_workspaces_alone(db):
-    ws = db.create_workspace(
-        "WS", config_overrides={"pipeline": {"default_process_id": 31337}},
+def test_delete_missing_leaves_catalog_overrides_unchanged(db):
+    ws = db.catalog_key
+    db.catalog_settings.update(ws, config_overrides={"pipeline": {"default_process_id": 31337}},
     )
     db.commit()
     before = _overrides_raw(db, ws)
@@ -352,9 +352,8 @@ def test_delete_missing_returns_false_and_leaves_workspaces_alone(db):
 def test_delete_rewrites_only_the_matching_pointer(db):
     pid = db.processes.create("Target")
     db.commit()
-    ws = db.create_workspace(
-        "WS",
-        config_overrides={
+    ws = db.catalog_key
+    db.catalog_settings.update(ws, config_overrides={
             "pipeline": {"default_process_id": pid, "w_focus": 0.5},
             "other": {"x": 1},
         },
@@ -364,7 +363,7 @@ def test_delete_rewrites_only_the_matching_pointer(db):
     conn = _other_conn(db)
     try:
         raw = conn.execute(
-            "SELECT config_overrides FROM workspaces WHERE id = ?", (ws,)
+            "SELECT config_overrides FROM catalog_settings WHERE id = ?", (ws,)
         ).fetchone()[0]
     finally:
         conn.close()
@@ -372,21 +371,6 @@ def test_delete_rewrites_only_the_matching_pointer(db):
         "pipeline": {"default_process_id": None, "w_focus": 0.5},
         "other": {"x": 1},
     }
-
-
-def test_delete_rewrites_every_referencing_workspace(db):
-    pid = db.processes.create("Shared")
-    db.commit()
-    ws_ids = [
-        db.create_workspace(
-            f"WS{i}", config_overrides={"pipeline": {"default_process_id": pid}},
-        )
-        for i in range(3)
-    ]
-    db.commit()
-    saved_processes.delete_saved_process(db, pid)
-    for ws in ws_ids:
-        assert json.loads(_overrides_raw(db, ws))["pipeline"]["default_process_id"] is None
 
 
 @pytest.mark.parametrize(
@@ -402,10 +386,10 @@ def test_delete_rewrites_every_referencing_workspace(db):
         '{"pipeline": {"w_focus": 0.5}}',      # pipeline without the pointer
     ],
 )
-def test_delete_skips_workspaces_it_cannot_or_need_not_rewrite(db, raw):
+def test_delete_preserves_unrelated_or_invalid_overrides(db, raw):
     pid = db.processes.create("Skip")
     db.commit()
-    ws = db.create_workspace("WS")
+    ws = db.catalog_key
     db.commit()
     _set_overrides_raw(db, ws, raw)
     assert saved_processes.delete_saved_process(db, pid) is True
@@ -416,7 +400,7 @@ def test_delete_skips_workspaces_it_cannot_or_need_not_rewrite(db, raw):
 def test_delete_skips_null_overrides(db):
     pid = db.processes.create("Nulls")
     db.commit()
-    ws = db.create_workspace("WS")
+    ws = db.catalog_key
     db.commit()
     assert _overrides_raw(db, ws) is None
     assert saved_processes.delete_saved_process(db, pid) is True
@@ -427,26 +411,12 @@ def test_delete_compares_pointer_by_equality(db):
     # A string pointer "N" is not the integer id N; only == matches rewrite.
     pid = db.processes.create("Typed pointer")
     db.commit()
-    ws_str = db.create_workspace(
-        "WSstr", config_overrides={"pipeline": {"default_process_id": str(pid)}},
+    ws_str = db.catalog_key
+    db.catalog_settings.update(ws_str, config_overrides={"pipeline": {"default_process_id": str(pid)}},
     )
     db.commit()
     saved_processes.delete_saved_process(db, pid)
     assert json.loads(_overrides_raw(db, ws_str))["pipeline"]["default_process_id"] == str(pid)
-
-
-def test_delete_mixed_rows_rewrites_matches_and_skips_malformed(db):
-    pid = db.processes.create("Mixed")
-    db.commit()
-    bad = db.create_workspace("Bad")
-    good = db.create_workspace(
-        "Good", config_overrides={"pipeline": {"default_process_id": pid}},
-    )
-    db.commit()
-    _set_overrides_raw(db, bad, "{not json")
-    assert saved_processes.delete_saved_process(db, pid) is True
-    assert _overrides_raw(db, bad) == "{not json"
-    assert json.loads(_overrides_raw(db, good))["pipeline"]["default_process_id"] is None
 
 
 def test_static_helpers_live_on_the_repository(db):
@@ -469,8 +439,7 @@ def test_static_helpers_live_on_the_repository(db):
     assert not hasattr(Database, "_normalize_process_fields")
 
 
-def test_saved_processes_do_not_require_an_active_workspace(db):
-    db.set_active_workspace(None)
+def test_saved_process_round_trips_through_repository_and_service(db):
     pid = db.processes.create("Global")
     db.commit()
     assert db.processes.get(pid)["name"] == "Global"

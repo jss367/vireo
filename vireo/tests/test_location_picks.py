@@ -86,7 +86,7 @@ def _prediction(db, species):
 
 
 def _override(db, **settings):
-    db.workspaces.update(db.require_workspace_id(), config_overrides=settings)
+    db.catalog_settings.update(db.catalog_key, config_overrides=settings)
     db.commit()
 
 
@@ -98,12 +98,12 @@ def test_a_pick_records_both_guesses_and_the_list_it_was_decided_from(picked):
     (pick,) = _picks(db)
     chosen, displaced = _prediction(db, "Sick's Swift"), _prediction(db, "Chimney Swift")
     assert {key: pick[key] for key in pick if key != "decided_at"} == {
-        "workspace_id": db.require_workspace_id(), "detection_id": chosen["detection_id"],
+        "workspace_id": db.catalog_key, "detection_id": chosen["detection_id"],
         "photo_id": photo_id, "prediction_id": chosen["id"], "displaced_prediction_id": displaced["id"],
         "cell": CELL.key, "taxon_group": "birds", "min_score": 0.3,
     }
     assert pick["decided_at"].endswith("+00:00")
-    assert db.location_picks.count(db.require_workspace_id()) == 1
+    assert db.location_picks.count(db.catalog_key) == 1
 
 
 def test_deciding_again_replaces_the_photos_picks_and_only_theirs(picked):
@@ -275,7 +275,7 @@ def test_only_each_models_newest_label_set_and_unrejected_guesses_are_candidates
     # A rejected guess of a third model is no candidate either.
     _predict(db, photo_id, "Brandt's Cormorant", "Urile penicillatus", model="Third", score=.7, status="rejected")
     db.commit()
-    rows = db.location_picks.candidates(db.require_workspace_id(), [photo_id])
+    rows = db.location_picks.candidates(db.catalog_key, [photo_id])
     assert [(row["species"], row["classifier_model"], row["settled"]) for row in rows] == [
         ("Chimney Swift", "BioCLIP-2.5", 0), ("Sick's Swift", "iNat21", 0),
     ]
@@ -288,7 +288,7 @@ def test_a_region_whose_models_agree_is_not_a_candidate(app_and_db):
     _locate(db, photo_id)
     _predict(db, photo_id, "Sick's Swift", "Chaetura meridionalis", score=.9)
     _predict(db, photo_id, "Sick's Swift", "Chaetura meridionalis", model="iNat21", fingerprint="inat", score=.5)
-    assert db.location_picks.candidates(db.require_workspace_id(), [photo_id]) == []
+    assert db.location_picks.candidates(db.catalog_key, [photo_id]) == []
 
 
 # --- every reader names the same species --------------------------------------
@@ -311,7 +311,7 @@ def _highlight_species(db, photo_id, confidence=PAGE_CONFIDENCE):
 def _named(app, db, photo_id):
     """The species each reader that shows one for the region names."""
     client = app.test_client()
-    workspace = db.require_workspace_id()
+    workspace = db.catalog_key
     inspector = client.get(f"/api/photos/{photo_id}/pipeline").get_json()
     (highlights_species,) = _highlight_species(db, photo_id)
     return {
@@ -372,21 +372,6 @@ def test_the_global_setting_turns_picks_off_and_a_workspace_can_turn_them_back_o
     assert _named(app, db, photo_id) == _all("Sick's Swift")
 
 
-def test_a_pick_belongs_to_its_workspace(picked):
-    app, db, photo_id = picked
-    first = db.require_workspace_id()
-    second = db.create_workspace("Second")
-    for folder in db.conn.execute("SELECT folder_id FROM workspace_folders WHERE workspace_id = ?", (first,)).fetchall():
-        db.conn.execute(
-            "INSERT INTO workspace_folders (workspace_id, folder_id) VALUES (?, ?)", (second, folder[0]))
-    db.commit()
-    db.set_active_workspace(second)
-    assert db.predictions.get_top_for_photo(photo_id)["species"] == "Chimney Swift"
-    assert db.predictions.top_unrejected_by_photo([photo_id])[photo_id]["species"] == "Chimney Swift"
-    db.set_active_workspace(first)
-    assert db.predictions.get_top_for_photo(photo_id)["species"] == "Sick's Swift"
-
-
 def test_a_highlight_under_the_chosen_species_is_eligible_only_while_the_pick_is_in_force(picked):
     _app, db, photo_id = picked
     with db.transaction():
@@ -442,7 +427,7 @@ def test_each_reader_returns_what_the_pick_displaced(picked):
         assert {key: row[key] for key in displaced} == displaced
         assert location_picks.row_sentence(row) == SENTENCE
     (subject,) = db.species_curation._highlight_subject_predictions(
-        db.require_workspace_id(), "SELECT ? AS id", (photo_id,))[photo_id]
+        db.catalog_key, "SELECT ? AS id", (photo_id,))[photo_id]
     assert subject["location_pick"] == {"model": "iNat21", **displaced}
 
 
@@ -580,7 +565,7 @@ def test_species_evidence_for_assistants_carries_the_pick(picked):
 def _review(db, species, status):
     db.conn.execute(
         "INSERT OR REPLACE INTO prediction_review (prediction_id, workspace_id, status) VALUES (?, ?, ?)",
-        (_prediction(db, species)["id"], db.require_workspace_id(), status),
+        (_prediction(db, species)["id"], db.catalog_key, status),
     )
 
 
@@ -613,7 +598,7 @@ def _restore_pick(db, photo_id):
                (workspace_id, detection_id, photo_id, prediction_id, displaced_prediction_id,
                 cell, taxon_group, min_score, decided_at)
            VALUES (?, ?, ?, ?, ?, ?, 'birds', 0.3, '2026-01-01T00:00:00+00:00')""",
-        (db.require_workspace_id(), chosen["detection_id"], photo_id, chosen["id"], displaced["id"], CELL.key),
+        (db.catalog_key, chosen["detection_id"], photo_id, chosen["id"], displaced["id"], CELL.key),
     )
 
 
@@ -709,12 +694,10 @@ def test_an_unrelated_write_keeps_the_pick(picked, write):
 
 @pytest.mark.parametrize("statement", [
     "DELETE FROM detections", "DELETE FROM predictions WHERE species = 'Sick''s Swift'",
-    "DELETE FROM workspaces WHERE id = (SELECT workspace_id FROM location_picks)",
+    "DELETE FROM catalog_settings WHERE id = (SELECT workspace_id FROM location_picks)",
 ])
 def test_a_pick_goes_with_the_rows_it_names(picked, statement):
     _app, db, _photo_id = picked
-    if "workspaces" in statement:
-        db.set_active_workspace(db.create_workspace("Elsewhere"))
     db.conn.execute(statement)
     db.commit()
     assert _picks(db) == []
@@ -783,24 +766,18 @@ def test_the_columns_a_position_is_read_from_are_the_ones_the_triggers_watch(pic
 # --- a list fetched again ------------------------------------------------------
 
 
-def test_a_refreshed_list_that_no_longer_supports_a_pick_removes_it_in_every_workspace(picked):
+def test_a_refreshed_list_that_no_longer_supports_a_pick_removes_it(picked):
     _app, db, photo_id = picked
-    first = db.require_workspace_id()
-    second = db.create_workspace("Second")
-    db.set_active_workspace(second)
-    _restore_pick(db, photo_id)
-    db.commit()
-    db.set_active_workspace(first)
-    assert {pick["workspace_id"] for pick in _picks(db)} == {first, second}
+    assert len(_picks(db)) == 1
     check = Check(CELL, "birds")
-    # The same answer again: both picks stand.
+    # The same answer again: the pick stands.
     assert location_picks.revalidate(db, [check]) == 0
-    # A list of another group, or of another place, touches neither.
+    # A list of another group, or of another place, leaves it untouched.
     _store(db, "mammals", [])
     assert location_picks.revalidate(db, [Check(CELL, "mammals")]) == 0
     # iNaturalist now lists Chimney Swift there too: the lists cannot tell them apart.
     _store(db, species=(*LISTED, CHIMNEY))
-    assert location_picks.revalidate(db, [check]) == 2
+    assert location_picks.revalidate(db, [check]) == 1
     assert _picks(db) == []
 
 

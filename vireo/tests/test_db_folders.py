@@ -25,6 +25,7 @@ import unicodedata
 import db as db_module
 import pytest
 from db import Database, MissingPhotosCancelled
+from library_setup import unlink_library_folders
 from repositories.folders import FolderRepository
 from repositories.moves_merge import MovesMergeRepository
 from repositories.stats import StatsRepository
@@ -150,9 +151,6 @@ def test_add_folder_non_root_and_unlinked_variants(db):
     assert _links(db, child) == {(ws, 0)}
     detached = workspace_folders.add_folder(db, "/q", name="q", link_to_workspace=False)
     assert _links(db, detached) == set()
-    db.set_active_workspace(None)
-    no_ws = workspace_folders.add_folder(db, "/r", name="r")
-    assert _links(db, no_ws) == set()
 
 
 def test_add_folder_routes_workspace_link_through_facade(db, monkeypatch):
@@ -234,7 +232,6 @@ def test_get_folder_returns_row_or_none(db):
     assert set(row.keys()) == {"id", "path", "name", "parent_id", "status", "photo_count"}
     assert (row["id"], row["path"], row["name"], row["status"]) == (fid, "/p/a", "a", "ok")
     assert db.folders.get(fid + 999) is None
-    db.set_active_workspace(None)
     assert db.folders.get(fid)["id"] == fid  # catalog-wide
 
 
@@ -242,7 +239,6 @@ def test_get_folder_paths_is_catalog_wide(db, monkeypatch):
     assert db.folders.paths_by_id([]) == {}
     a = workspace_folders.add_folder(db, "/p/a", name="a")
     b = _raw_folder(db, "/p/b")  # linked to no workspace
-    db.set_active_workspace(None)
     assert db.folders.paths_by_id([a, b, a + b + 999]) == {a: "/p/a", b: "/p/b"}
     monkeypatch.setattr(db_module, "_SQLITE_PARAM_CHUNK_SIZE", 1)
     statements = []
@@ -281,9 +277,6 @@ def test_get_folder_tree_filters_status_and_rewrites_parents(db):
     assert by_id[orphan]["parent_id"] is None
     assert (by_id[root]["is_workspace_root"], by_id[grand]["is_workspace_root"]) == (1, 0)
 
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        db.folders.tree()
 
 
 def test_folder_subtree_ids_walks_hidden_nodes_but_returns_only_visible_descendants(db):
@@ -298,9 +291,6 @@ def test_folder_subtree_ids_walks_hidden_nodes_but_returns_only_visible_descenda
     assert db.folders.subtree_ids(root)[0] == root
     # A stale unlinked seed still cannot expand into visible descendants.
     assert db.folders.subtree_ids(gap) == [gap]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.folders.subtree_ids(root)
 
 
 # -- path-based subtree helpers -----------------------------------------------
@@ -578,13 +568,8 @@ def test_get_missing_folders_scoped_with_counts(db):
     assert [(r["id"], r["photo_count"]) for r in rows] == [(a, 2), (b, 0)]
     assert set(rows[0].keys()) == {"id", "path", "name", "parent_id", "photo_count"}
     assert ok not in {r["id"] for r in rows} and foreign not in {r["id"] for r in rows}
-    other = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(other)
+    unlink_library_folders(db)
     assert db.folders.missing() == []
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.folders.missing()
 
 
 def test_missing_photos_scan_lives_in_the_service():
@@ -617,7 +602,7 @@ def _ghost_setup(db, tmp_path):
     return froot, fsub, {"here": here, "gone": gone, "sub_here": sub_here, "sub_gone": sub_gone}
 
 
-def test_get_missing_photos_whole_workspace_and_subtree(db, tmp_path):
+def test_get_missing_photos_whole_library_and_subtree(db, tmp_path):
     froot, fsub, ids = _ghost_setup(db, tmp_path)
     rows = missing_originals.get_missing_photos(db)
     assert [r["id"] for r in rows] == [ids["gone"], ids["sub_gone"]]
@@ -626,9 +611,6 @@ def test_get_missing_photos_whole_workspace_and_subtree(db, tmp_path):
         "working_copy_path", "folder_id", "folder_path",
     }
     assert [r["id"] for r in missing_originals.get_missing_photos(db, folder_id=fsub)] == [ids["sub_gone"]]
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        missing_originals.get_missing_photos(db)
 
 
 def test_get_missing_photos_skips_missing_and_offline_folders(db, tmp_path):
@@ -841,7 +823,7 @@ def test_relocate_folder_unknown_id_and_same_path(db):
 
 def test_merge_into_existing_moves_drops_and_transfers(db, tmp_path, monkeypatch, cache):
     ws = db._ws_id()
-    other_ws = db.create_workspace("Other")
+    other_ws = db.catalog_key
     db.commit()
     target_dir = tmp_path / "target"
     (target_dir / "kid").mkdir(parents=True)
@@ -910,7 +892,7 @@ def test_merge_into_existing_moves_drops_and_transfers(db, tmp_path, monkeypatch
 
 
 def test_merge_into_existing_repoints_collection_photo_ids(db, tmp_path):
-    other_ws = db.create_workspace("Other")
+    other_ws = db.catalog_key
     db.commit()
     target_dir = tmp_path / "target"
     target_dir.mkdir()
@@ -1116,31 +1098,6 @@ def test_folder_merge_respects_embedded_keyword_removals(
 # -- delete_folder ------------------------------------------------------------
 
 
-def test_folders_linked_in_other_workspace(db):
-    ws = db._ws_id()
-    other = db.create_workspace("Other")
-    db.commit()
-    a = workspace_folders.add_folder(db, "/l/a")
-    b = workspace_folders.add_folder(db, "/l/b")
-    _link(db, other, b, 0)
-    assert db.folders.linked_in_other_workspace([a, b], ws) == {b}
-    assert db.folders.linked_in_other_workspace([a, b], None) == {a, b}
-    assert db.folders.linked_in_other_workspace([], ws) == set()
-
-
-def test_folders_linked_in_other_workspace_chunks(db):
-    other = db.create_workspace("Other")
-    db.commit()
-    b = workspace_folders.add_folder(db, "/l/b")
-    _link(db, other, b, 1)
-    ids = list(range(100000, 100000 + db_module._SQLITE_PARAM_CHUNK_SIZE + 5)) + [b]
-    statements = []
-    db.conn.set_trace_callback(statements.append)
-    assert db.folders.linked_in_other_workspace(ids, db._ws_id()) == {b}
-    db.conn.set_trace_callback(None)
-    assert len([s for s in statements if "FROM workspace_visible_folders" in s]) == 2
-
-
 def test_delete_folder_removes_subtree_photos_and_provenance(db, cache, monkeypatch):
     ws = db._ws_id()
     root = workspace_folders.add_folder(db, "/d")
@@ -1179,44 +1136,6 @@ def test_delete_folder_removes_subtree_photos_and_provenance(db, cache, monkeypa
     assert left == {keep}
 
 
-def test_delete_folder_protected_target_is_only_unlinked(db, cache):
-    ws = db._ws_id()
-    other = db.create_workspace("Other")
-    db.commit()
-    root = workspace_folders.add_folder(db, "/pt")
-    child = workspace_folders.add_folder(db, "/pt/c", parent_id=root, workspace_root=False)
-    _link(db, other, root, 1)
-    pid = _photo(db, child, "x.jpg")
-    assert catalog_deletion.delete_folder(db, root) == {"deleted_photos": 0, "files": []}
-    assert _links(db, root) == {(other, 1)}
-    assert _links(db, child) == set()
-    assert _folder_row(db, child) is not None
-    assert db.conn.execute("SELECT 1 FROM photos WHERE id = ?", (pid,)).fetchone()
-    removals = {
-        r[0] for r in db.conn.execute(
-            "SELECT folder_id FROM workspace_folder_removals WHERE workspace_id = ?", (ws,)
-        )
-    }
-    assert {root, child} <= removals
-    assert (db._db_path, {ws}) in cache.invalidated
-
-
-def test_delete_folder_protected_descendant_is_reparented(db, cache):
-    other = db.create_workspace("Other")
-    db.commit()
-    root = workspace_folders.add_folder(db, "/pd")
-    kept = workspace_folders.add_folder(db, "/pd/kept", parent_id=root, workspace_root=False)
-    kept_kid = workspace_folders.add_folder(db, "/pd/kept/k", parent_id=kept, workspace_root=False)
-    gone = workspace_folders.add_folder(db, "/pd/gone", parent_id=root, workspace_root=False)
-    _link(db, other, kept, 0)
-    result = catalog_deletion.delete_folder(db, root)
-    assert result == {"deleted_photos": 0, "files": []}
-    assert _folder_row(db, root) is None and _folder_row(db, gone) is None
-    assert _folder_row(db, kept)["parent_id"] is None
-    assert _folder_row(db, kept_kid)["parent_id"] == kept
-    assert _links(db, kept) == {(other, 0)}
-
-
 def test_delete_folder_rolls_back_on_failure(db, cache, monkeypatch):
     root = workspace_folders.add_folder(db, "/rb")
     child = workspace_folders.add_folder(db, "/rb/c", parent_id=root, workspace_root=False)
@@ -1233,14 +1152,6 @@ def test_delete_folder_rolls_back_on_failure(db, cache, monkeypatch):
     assert _folder_row(db, root) is not None
     assert db.conn.execute("SELECT COUNT(*) FROM photos WHERE folder_id = ?", (child,)).fetchone()[0] == 1
     assert pruned == []  # the pipeline-cache prune only runs after a commit
-
-
-def test_delete_folder_without_workspace_raises(db):
-    fid = workspace_folders.add_folder(db, "/nows")
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        catalog_deletion.delete_folder(db, fid)
-    assert _folder_row(db, fid) is not None
 
 
 def test_delete_folder_chunks_wide_subtrees(db, cache):
@@ -1267,9 +1178,6 @@ def test_count_folders(db):
     db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (c,))
     db.conn.commit()
     assert db.folders.count() == 2
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.folders.count()
 
 
 def test_count_all_folders_is_catalog_wide(db):
@@ -1279,7 +1187,6 @@ def test_count_all_folders_is_catalog_wide(db):
     _raw_folder(db, "/every/gone", status="missing")
     assert db.folders.count_all() == before + 3
     # Needs no active workspace.
-    db.set_active_workspace(None)
     assert db.folders.count_all() == before + 3
 
 
@@ -1290,7 +1197,6 @@ def test_get_all_folders_is_catalog_wide(db):
     # Not scoped to a workspace or a status, and needs no active workspace.
     assert rows[a] == {"id": a, "path": "/all/a", "name": "a"}
     assert rows[gone] == {"id": gone, "path": "/all/gone", "name": "gone"}
-    db.set_active_workspace(None)
     assert {r["id"] for r in db.folders.all_rows()} == set(rows)
 
 
@@ -1314,7 +1220,6 @@ def test_count_present_photos_under_path(db):
     assert db.folders.present_photo_count_under("/arc") == 5
     assert db.folders.present_photo_count_under("/arc/2024") == 1
     assert db.folders.present_photo_count_under("/nowhere") == 0
-    db.set_active_workspace(None)
     assert db.folders.present_photo_count_under("/arc") == 5
 
 
@@ -1344,7 +1249,6 @@ def test_get_photo_ids_under_path(db):
     _photo(db, sib, "s.jpg")
     assert sorted(db.folders.photo_ids_under("/photos/lib")) == everything
     assert db.folders.photo_ids_under("/photos/nowhere") == []
-    db.set_active_workspace(None)
     assert sorted(db.folders.photo_ids_under("/photos/lib")) == everything
 
 
@@ -1433,9 +1337,6 @@ def test_get_folders_with_quality_data(db):
         root: (3, "2025-01-01T00:00:00"),
     }
     assert set(rows[0].keys()) == {"id", "path", "name", "photo_count", "latest_photo"}
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.folders.with_quality_data()
 
 
 def test_update_folder_counts_recomputes_and_commits(db):
@@ -1445,7 +1346,6 @@ def test_update_folder_counts_recomputes_and_commits(db):
     _photo(db, a, "2.jpg")
     db.conn.execute("UPDATE folders SET photo_count = 99")
     db.conn.commit()
-    db.set_active_workspace(None)
     db.folders.update_counts()
     db.commit()
     with _reader(db) as r:
@@ -1459,7 +1359,6 @@ def test_update_folder_counts_recomputes_and_commits(db):
 def test_get_folder_id_by_path_matches_the_stored_path_exactly(db):
     a = _raw_folder(db, "/u/by-path")
     db.conn.commit()
-    db.set_active_workspace(None)
     assert db.folders.id_by_path("/u/by-path") == a
     assert db.folders.id_by_path("/u/by-path/") is None
     assert db.folders.id_by_path("/U/BY-PATH") is None
@@ -1487,7 +1386,6 @@ def test_get_folder_source_path_prefers_the_root_mapping(db):
     _stage_root(db, root, "/archive/birds")
     # A non-root mapping is not consulted: the folder answers its own path.
     _stage_root(db, root, "/archive/birds/day1", mapped_folder_id=child, is_root=0)
-    db.set_active_workspace(None)
     assert db.folders.source_path(root) == "/archive/birds"
     assert db.folders.source_path(child) == "/local-folders/1/birds/day1"
     assert db.folders.source_path(plain) == "/u/plain"
@@ -1572,16 +1470,11 @@ def test_folders_has_no_other_forwarding_wrappers_on_database():
     assert "conn" not in attrs
 
 
-def test_folders_accessor_builds_a_fresh_repository_and_resolves_the_workspace_lazily(db):
+def test_folders_accessor_builds_a_fresh_repository(db):
     first = db.folders
     assert db.folders is not first
     assert first.conn is db.conn
-    db.set_active_workspace(None)
-    repo = db.folders
-    # Catalog-wide methods need no workspace; scoped reads raise.
-    assert repo.count_all() >= 0
-    with pytest.raises(RuntimeError):
-        repo.tree()
+    assert first.count_all() >= 0
 
 
 def test_folder_merge_folds_each_photo_across_domains_in_order(db, tmp_path, monkeypatch):

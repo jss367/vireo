@@ -1227,7 +1227,7 @@ def test_api_batch_delete_chunked_failure_preserves_pipeline_cache(
     # Seed a pipeline review cache that references every photo.
     cache_dir = os.path.dirname(db._db_path)
     cache_path = os.path.join(
-        cache_dir, f"pipeline_results_ws{db._active_workspace_id}.json"
+        cache_dir, f"pipeline_results_ws{db.catalog_key}.json"
     )
     cache = {
         "encounters": [{
@@ -1320,7 +1320,7 @@ def test_api_batch_delete_chunked_success_prunes_pipeline_cache(
 
     cache_dir = os.path.dirname(db._db_path)
     cache_path = os.path.join(
-        cache_dir, f"pipeline_results_ws{db._active_workspace_id}.json"
+        cache_dir, f"pipeline_results_ws{db.catalog_key}.json"
     )
     all_in_cache = list(bulk_ids) + [survivor]
     cache = {
@@ -1399,35 +1399,25 @@ def test_api_batch_delete_ignores_raw_paths(app_and_db, tmp_path):
     assert os.path.exists(victim)
 
 
-def _photo_only_in_other_workspace(db, tmp_path):
-    """Create a photo whose folder is linked only to a second workspace.
-
-    Leaves the original workspace active (and most recently opened, so the
-    app's per-request Database restores it).
-    """
-    home_ws = db._active_workspace_id
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(other_ws)
+def _photo_in_unlinked_folder(db, tmp_path):
     folder = tmp_path / "other"
     folder.mkdir()
-    fid = workspace_folders.add_folder(db, str(folder), name="other")
+    fid = workspace_folders.add_folder(db, str(folder), name="other", link_to_workspace=False)
     path = folder / "theirs.jpg"
     Image.new("RGB", (10, 10)).save(str(path))
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="theirs.jpg", extension=".jpg",
         file_size=os.path.getsize(path), file_mtime=1.0,
     )
-    db.set_active_workspace(home_ws)
     return pid, str(path)
 
 
-def test_api_batch_delete_skips_photos_outside_active_workspace(app_and_db, tmp_path):
-    """Photos are global, so an id from another workspace must not be
+def test_api_batch_delete_skips_photos_outside_library(app_and_db, tmp_path):
+    """Photos are global, so an id from an unlinked folder must not be
     deleted (or its file trashed) from the active one."""
     app, db = app_and_db
     client = app.test_client()
-    pid, path = _photo_only_in_other_workspace(db, tmp_path)
+    pid, path = _photo_in_unlinked_folder(db, tmp_path)
     assert client.get(f"/api/photos/{pid}").status_code == 404
 
     for mode in ("vireo", "disk_permanent"):
@@ -1443,10 +1433,10 @@ def test_api_batch_delete_skips_photos_outside_active_workspace(app_and_db, tmp_
     assert os.path.exists(path)
 
 
-def test_job_batch_delete_skips_photos_outside_active_workspace(app_and_db, tmp_path):
+def test_job_batch_delete_skips_photos_outside_library(app_and_db, tmp_path):
     app, db = app_and_db
     client = app.test_client()
-    pid, path = _photo_only_in_other_workspace(db, tmp_path)
+    pid, path = _photo_in_unlinked_folder(db, tmp_path)
     visible = db.photos.list_page()[0]["id"]
 
     resp = client.post("/api/jobs/batch-delete", json={
@@ -1804,7 +1794,7 @@ def test_delete_photos_prunes_pipeline_cache(app_and_db):
 
     cache_dir = os.path.dirname(db._db_path)
     cache_path = os.path.join(
-        cache_dir, f"pipeline_results_ws{db._active_workspace_id}.json"
+        cache_dir, f"pipeline_results_ws{db.catalog_key}.json"
     )
     cache = {
         "encounters": [{
@@ -1851,7 +1841,7 @@ def test_delete_photos_no_pipeline_cache_does_not_raise(app_and_db):
 
     cache_dir = os.path.dirname(db._db_path)
     cache_path = os.path.join(
-        cache_dir, f"pipeline_results_ws{db._active_workspace_id}.json"
+        cache_dir, f"pipeline_results_ws{db.catalog_key}.json"
     )
     assert not os.path.exists(cache_path)
 
@@ -1879,9 +1869,9 @@ def test_delete_photos_with_companions_chunks_expanded_ids(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, str(tmp_path / "lib"), name="lib")
 
     # 900 primaries + 900 companions = 1800 expanded ids.
