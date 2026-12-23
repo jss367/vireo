@@ -73,6 +73,7 @@ DECLARED_DELETES = {
         "workspace_folder_removals",
         "workspace_folders",
         "workspace_photos",
+        "workspace_sync_only_folders",
         "workspace_sync_only_photos",
     },
     29: {"old_current_flag_attribution"},

@@ -1075,6 +1075,23 @@ def _save_process_models(conn):
         )
 
 
+def _remove_legacy_cascades(conn: sqlite3.Connection) -> None:
+    """Detach retired references before deleting any former settings rows."""
+    # Some catalogs still have the old foreign key even though detections
+    # are global. SQLite prepares its cascade even if every owner is NULL.
+    if "workspace_id" in {row[1] for row in conn.execute("PRAGMA table_info(detections)")}:
+        conn.execute("""INSERT INTO library_history
+            SELECT 'detections',id,workspace_id,json_object('id',id)
+            FROM detections WHERE workspace_id IS NOT NULL""")
+        conn.execute("DROP INDEX IF EXISTS idx_detections_workspace")
+        conn.execute("ALTER TABLE detections DROP COLUMN workspace_id")
+
+    if conn.execute("PRAGMA table_info(workspace_sync_only_folders)").fetchone():
+        if conn.execute("SELECT 1 FROM workspace_sync_only_folders LIMIT 1").fetchone():
+            raise sqlite3.IntegrityError("Unconverted folder grants in workspace_sync_only_folders")
+        conn.execute("DROP TABLE workspace_sync_only_folders")
+
+
 def unify(conn: sqlite3.Connection) -> None:
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
         conn.execute("ALTER TABLE workspaces RENAME TO catalog_settings")
@@ -1092,6 +1109,7 @@ def unify(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE library_sources DROP COLUMN import_context")
 
     if conn.execute("SELECT 1 FROM catalog_settings").fetchone():
+        _remove_legacy_cascades(conn)
         remember_previous_sites(conn)
         merge_library_records(conn)
     conn.execute("CREATE UNIQUE INDEX one_catalog ON catalog_settings((1))")
