@@ -711,12 +711,15 @@ function card(row) {
   const div = node('article','','lv-card');
   div.dataset.photo = String(row.id);
   const open = button('', () => detail(row.id, row));
+  const preview = node('span', '', 'lv-thumbnail');
+  const placeholder = node('span', 'Loading thumbnail…');
   const img = node('img');
-  img.loading = 'lazy';
-  img.alt = row.filename || row.label;
-  img.src = media(row.id) + '?v=' + encodeURIComponent(row.render_key);
-  img.addEventListener('error', () => { img.alt = 'No cached preview'; }, {once:true});
-  open.append(img,node('strong',row.filename || row.label),node('small',cardInfo(row)));
+  img.alt = '';
+  img.dataset.thumbnailSrc = media(row.id) + '?v=' + encodeURIComponent(row.render_key);
+  img.addEventListener('error', () => { placeholder.textContent = 'Thumbnail unavailable'; });
+  img.addEventListener('load', () => { placeholder.hidden = true; });
+  preview.append(img, placeholder);
+  open.append(preview,node('strong',row.filename || row.label),node('small',cardInfo(row)));
   div.append(open);
   if (row.contenders) {
     div.append(button((row.confirmed ? 'Confirmed' : 'Suggested') + ' · Top ' + row.contenders.length,()=>{
@@ -726,7 +729,7 @@ function card(row) {
         const open = button('',()=>detail(id),'lv-contender');
         const image = node('img');
         image.alt = 'Open photo ' + id;
-        image.src = media(id);
+        image.dataset.thumbnailSrc = media(id);
         open.append(image);
         strip.append(open);
       }

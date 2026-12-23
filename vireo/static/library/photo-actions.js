@@ -67,9 +67,8 @@ function highlightStrip(entry, order, current, media, open) {
     if (!photo) return;
     const item = button('', () => open(id));
     const image = node('img');
-    image.loading = 'lazy';
     image.alt = '';
-    image.src = media(id) + '?v=' + encodeURIComponent(photo.render_key);
+    image.dataset.thumbnailSrc = media(id) + '?v=' + encodeURIComponent(photo.render_key);
     item.append(image, node('span', (index + 1) + ' · ' + photo.filename));
     item.title = photo.filename;
     if (id === current) item.setAttribute('aria-current', 'true');

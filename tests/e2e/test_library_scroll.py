@@ -1,8 +1,13 @@
 """Continuous browsing in the library photo grid and viewer."""
 
+import queue
+import threading
+
 import pytest
 from playwright.sync_api import expect
 from services import photo_ingest
+from testing.waits import synchronization_timeout
+from web import library_views, media_thumbnails
 
 from e2e.stack_seed import seed_browse_stack
 
@@ -40,6 +45,85 @@ def _pages(page):
 
     page.on("request", record)
     return requests
+
+
+def test_filter_and_load_cached_photo_while_other_thumbnails_stall(
+    live_server, page, large_library, monkeypatch,
+):
+    # Hold real HTTP connections. Intercepting with page.route would let
+    # navigation bypass the browser's per-origin connection limit.
+    started = []
+    busy = threading.Event()
+    release = threading.Event()
+    serve = library_views._serve_photo_thumbnail
+
+    def stall(get_db, config, db, photo_id, *args, **kwargs):
+        if photo_id in large_library:
+            started.append(photo_id)
+            if len(started) >= 2:
+                busy.set()
+            assert release.wait(synchronization_timeout(30))
+        return serve(get_db, config, db, photo_id, *args, **kwargs)
+
+    monkeypatch.setattr(library_views, "_serve_photo_thumbnail", stall)
+    try:
+        page.goto(live_server["url"] + "/library", wait_until="domcontentloaded")
+        cards = page.locator(".lv-card")
+        expect(cards).to_have_count(80)
+        assert busy.wait(synchronization_timeout())
+        expect(cards.first.locator(".lv-thumbnail span")).to_have_text("Loading thumbnail…")
+        cards.first.locator("button").focus()
+        page.keyboard.press("p")
+        expect(cards.first.locator("small")).to_contain_text("Pick")
+        page.locator("#viewFilter").select_option(label="Four stars and up")
+        expect(cards).to_have_count(1)
+        expect(cards.first).to_contain_text("hawk1.jpg")
+        page.wait_for_function("document.querySelector('.lv-card img').naturalWidth > 0")
+        expect(cards.first.locator(".lv-thumbnail span")).to_be_hidden()
+        assert len(started) == 2
+    finally:
+        release.set()
+
+
+def test_fast_scroll_limits_abandoned_renders_and_retries_visible_photos(
+    live_server, page, large_library, tmp_path, monkeypatch,
+):
+    # A narrow window scrolls the whole library instead of just the grid.
+    page.set_viewport_size({"width": 640, "height": 800})
+    newest = large_library[::-1]
+    thumbs = tmp_path / "thumbs"
+    cached = newest[49]
+    for pid in newest:
+        if pid != cached:
+            (thumbs / f"{pid}.jpg").unlink()
+    started = queue.Queue()
+    release = threading.Event()
+
+    def render(thumb):
+        started.put(thumb.photo_id)
+        assert release.wait(synchronization_timeout(30))
+        return media_thumbnails._send_cached_thumbnail(thumb.thumb_dir, f"{cached}.jpg")
+
+    monkeypatch.setattr(media_thumbnails, "_regenerate_thumbnail", render)
+    try:
+        page.goto(live_server["url"] + "/library", wait_until="domcontentloaded")
+        cards = page.locator(".lv-card")
+        expect(cards).to_have_count(80)
+        for index in (0, 24):
+            cards.nth(index).scroll_into_view_if_needed()
+            for _ in range(2):
+                pid = started.get(timeout=synchronization_timeout())
+                assert abs(newest.index(pid) - index) < 10
+        with page.expect_response(f"**/{newest[48]}/thumbnail?*") as busy:
+            cards.nth(48).evaluate("card => card.scrollIntoView({block:'center'})")
+        assert busy.value.status == 429
+        assert busy.value.headers["cache-control"] == "no-store"
+        assert busy.value.headers["retry-after"] == "1"
+        page.wait_for_function("document.querySelectorAll('.lv-card img')[49].naturalWidth > 0")
+        assert started.empty()
+    finally:
+        release.set()
+    page.wait_for_function("document.querySelectorAll('.lv-card img')[48].naturalWidth > 0")
 
 
 def test_scroll_appends_in_order_preserving_groups_selection_and_position(live_server, page, large_library):

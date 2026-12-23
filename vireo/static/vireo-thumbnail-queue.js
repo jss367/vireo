@@ -1,4 +1,4 @@
-/* Browse and Duplicate Files thumbnails share connections with interactive APIs.
+/* Library, Classic Browse and Duplicate Files share connections with interactive APIs.
  * Keep only two downloads in flight, and discard work outside a small runway.
  * Aborting a fetch frees the client connection; it cannot undo generation that
  * the server has already started. Normal HTTP caching still applies to fetch.
@@ -6,8 +6,12 @@
 (function() {
   'use strict';
   const rootElement = document.getElementById('gridContainer');
+  // In Library the scroll container changes with the window width, and
+  // dialogs scroll separately. Let the viewport observer clip to all three.
+  const results = document.getElementById('viewResults');
+  const dialog = results && document.getElementById('viewDialog');
   const gridElement = rootElement ? document.getElementById('grid')
-    : document.getElementById('duplicateThumbnailGrid');
+    : document.getElementById('duplicateThumbnailGrid') || document.getElementById('library');
   if (!gridElement) return;
   const root = rootElement;
   const grid = gridElement;
@@ -18,6 +22,8 @@
    * @property {HTMLImageElement} img
    * @property {string | null} url
    * @property {AbortController | null} controller
+   * @property {number} [retryTimer]
+   * @property {number} [retryDelay]
    * @property {string | null} objectUrl
    * @property {boolean} loaded
    * @property {boolean} failed
@@ -39,6 +45,9 @@
   function cancel(state) {
     if (state.controller) state.controller.abort();
     state.controller = null;
+    clearTimeout(state.retryTimer);
+    state.retryTimer = undefined;
+    state.retryDelay = undefined;
   }
 
   /** @param {ThumbnailRequestState} state */
@@ -94,8 +103,21 @@
     try {
       var response = await fetch(url, {
         signal: controller.signal,
+        headers: {'X-Vireo-Thumbnail-Queue': '1'},
         credentials: 'same-origin'
       });
+      // Canceled downloads can still be rendering on the server. Let
+      // cached images through and retry this one only if still needed.
+      if (response.status === 429 && state.controller === controller) {
+        const after = Number(response.headers.get('Retry-After')) || 1;
+        // Back off if the same share is still stuck on subsequent attempts.
+        state.retryDelay = Math.max(after, Math.min(8, (state.retryDelay || 0) * 2));
+        state.retryTimer = setTimeout(() => {
+          state.retryTimer = undefined;
+          schedule();
+        }, state.retryDelay * 1000);
+        return;
+      }
       if (!response.ok) throw new Error('Thumbnail HTTP ' + response.status);
       var blob = await response.blob();
       // Aborted responses and a previous edit's pixels must never land on a
@@ -123,13 +145,19 @@
     /** @type {{state: ThumbnailRequestState, distance: number, visible: boolean}[]} */
     var candidates = [];
     nearby.forEach(function(state) {
+      // The old grid stays on screen while a filter resolves. Stop its
+      // downloads immediately, including while a dialog covers the grid.
+      if (results && results.contains(state.img) && (results.inert || dialog?.hasAttribute('open'))) {
+        cancel(state);
+        return;
+      }
       var rect = state.img.getBoundingClientRect();
       var distance = Math.max(bounds.top - rect.bottom, rect.top - bounds.bottom, 0);
       if (!grid.contains(state.img) || !rect.width || !rect.height || distance > margin) {
         leave(state);
         return;
       }
-      if (!state.loaded && !state.failed && !state.controller && state.url) {
+      if (!state.loaded && !state.failed && !state.controller && !state.retryTimer && state.url) {
         candidates.push({
           state: state, distance: distance,
           visible: rect.bottom > bounds.top && rect.top < bounds.bottom
@@ -166,7 +194,7 @@
 
   // Covers appended pages, full grid replacement, stack trays and edits,
   // without rescanning every loaded card on each sidebar or badge update.
-  new MutationObserver(function(records) {
+  const mutations = new MutationObserver(function(records) {
     records.forEach(function(record) {
       if (record.type === 'attributes') sync(record.target);
       else {
@@ -175,11 +203,14 @@
       }
     });
     schedule();
-  }).observe(grid, {
-    childList: true, subtree: true,
-    attributes: true, attributeFilter: ['data-thumbnail-src']
   });
-  visit(grid);
+  for (const region of results && dialog ? [results, dialog] : [grid]) {
+    mutations.observe(region, {
+      childList: true, subtree: true,
+      attributes: true, attributeFilter: ['data-thumbnail-src', 'inert', 'open']
+    });
+    visit(region);
+  }
   (root || window).addEventListener('scroll', schedule, {passive: true});
   window.addEventListener('resize', schedule);
 })();

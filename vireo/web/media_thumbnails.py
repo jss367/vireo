@@ -6,6 +6,7 @@ import contextlib
 import logging
 import os
 import sqlite3
+import threading
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
@@ -15,6 +16,7 @@ from config import config_value
 from flask import (
     Response,
     make_response,
+    request,
     send_from_directory,
 )
 from image_loader import capture_load_errors
@@ -57,6 +59,11 @@ log = logging.getLogger(__name__)
 # How long the browser should wait before asking again for a thumbnail
 # whose volume is offline. Matches ``VolumeReachability``'s offline window.
 VOLUME_OFFLINE_RETRY_SECONDS = 30
+
+# Aborting a grid fetch cannot interrupt a RAW read already in progress.
+# Allow two current downloads plus a previous pair still winding down,
+# leaving the rest of the 16 request threads free for interactive work.
+_grid_renders = threading.BoundedSemaphore(4)
 
 
 def _is_io_failure(exc: BaseException) -> bool:
@@ -665,6 +672,21 @@ def _serve_photo_thumbnail(get_db: GetDb, config: AppConfig, db: Database, photo
     if response is not None:
         return response
 
+    # Only the queue knows how to retry. A photo opened directly in the
+    # viewer and all cache hits remain independent of the grid's budget.
+    if request.headers.get("X-Vireo-Thumbnail-Queue") != "1":
+        return _regenerate_thumbnail(thumb)
+    if not _grid_renders.acquire(blocking=False):
+        return Response(status=429, headers={"Retry-After": "1", "Cache-Control": "no-store"})
+    try:
+        return _regenerate_thumbnail(thumb)
+    finally:
+        _grid_renders.release()
+
+
+def _regenerate_thumbnail(thumb: _ThumbnailRequest) -> tuple[str, int] | Response:
+    photo_id, photo = thumb.photo_id, thumb.photo
+    db, thumb_dir = thumb.db, thumb.thumb_dir
     # Self-heal path: regenerate on miss (or stale) when the photo
     # still exists.
     thumb.prepare_self_heal()

@@ -44,6 +44,9 @@
 #library .lv-card > button:first-child:focus-visible { outline:none; }
 #library .lv-card button { width:100%; padding:0; border:0; background:none; text-align:left; }
 #library .lv-card img { display:block; aspect-ratio:1.4; width:100%; object-fit:contain; background:#111; }
+#library .lv-thumbnail { display:block; position:relative; }
+#library .lv-thumbnail span { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;
+  color:var(--text-secondary); background:var(--bg-tertiary); font-size:12px; }
 #library .lv-card :is(strong,small) { display:block; padding:5px 10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #library .lv-card small { padding-top:0; }
 #library .lv-card input { position:absolute; top:7px; left:7px; width:17px; height:17px; accent-color:var(--accent); }
