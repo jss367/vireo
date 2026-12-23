@@ -10,3 +10,10 @@ export async function request(path, body, signal) {
   if (!response.ok) throw new Error(data.error || 'Request failed');
   return data;
 }
+
+export function undo() { return window.doUndo(); }
+export function redo() { return window.doRedo(); }
+
+const defaults = window.vireoShortcutDefaults('browse');
+/** @param {string} name */
+export function binding(name) { return window._vireoShortcuts?.browse?.[name] ?? defaults[name] ?? ''; }

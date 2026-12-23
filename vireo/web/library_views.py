@@ -84,6 +84,8 @@ def create_library_blueprint(
                     detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
                 detail["versions"] = [{"id": v["id"], "name": v.get("name")} for v in db.photo_versions.list(pid)]
                 return jsonify(detail)
+            if body.get("ids_only") is True:
+                return jsonify(ids=db.library.identities(resolved.rel))
             result = resolved.summary()
             if not body.get("preview"):
                 result.update(resolved.page(body))

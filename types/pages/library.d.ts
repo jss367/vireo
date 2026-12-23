@@ -1,4 +1,9 @@
 interface Window {
+  _vireoShortcuts?: {browse?: Record<string, string>};
+  vireoShortcutDefaults(context:string): Record<string,string>;
+  matchesShortcut(event:KeyboardEvent, shortcut:string): boolean;
+  doUndo(): Promise<unknown>;
+  doRedo(): Promise<unknown>;
   pickDirectory?(title:string,options:{defaultPath?:string}):Promise<string|string[]|null>;
   Vireo: VireoPageHookRegistry;
   VireoViewPreferences: {
