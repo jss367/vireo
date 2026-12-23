@@ -66,7 +66,8 @@ def earlier_catalog(tmp_path):
         db.collections.add("Earlier photos", "[]")
     with sqlite3.connect(path) as conn:
         conn.execute("ALTER TABLE catalog_settings RENAME TO workspaces")
-        conn.execute("ALTER TABLE library_sources ADD COLUMN import_context INTEGER")
+        conn.execute("ALTER TABLE library_sources ADD COLUMN import_context INTEGER "
+                     "REFERENCES workspaces(id) ON DELETE SET NULL")
         conn.execute("PRAGMA user_version=79")
     return path, (first, other), (photo, second, picked)
 
@@ -113,6 +114,37 @@ def test_upgrade_preserves_selections_imports_history_and_sites(earlier_catalog)
         assert db.library.contains(later)
         assert _selection(db, site["source"]) == {photo, picked}
         assert _selection(db, {"saved_id": 1}) == {photo, picked}
+
+
+def test_upgrade_keeps_folders_of_deleted_workspaces_paused(earlier_catalog):
+    path, (first, survivor), _ = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        removed = conn.execute("INSERT INTO workspaces(name) VALUES ('Removed')").lastrowid
+        conn.executemany("""
+            INSERT INTO library_sources(path,identity,mode,recursive,exclusions,import_context)
+            VALUES (?,?,?,1,'[]',?)
+        """, [
+            ("/orphan-auto", "a", "auto", removed),
+            ("/orphan-review", "b", "review", removed),
+            ("/already-paused", "c", "paused", removed),
+            ("/active", "d", "auto", first),
+            ("/review", "e", "review", survivor),
+        ])
+        conn.execute("DELETE FROM workspaces WHERE id=?", (removed,))
+        assert conn.execute("SELECT count(*) FROM library_sources WHERE import_context IS NULL").fetchone()[0] == 3
+
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        sources = db.library.sources()
+        assert all("import_context" not in row for row in sources)
+        assert {row["path"]: (row["mode"], row["revision"]) for row in sources} == {
+            "/orphan-auto": ("paused", 2),
+            "/orphan-review": ("paused", 2),
+            "/already-paused": ("paused", 1),
+            "/active": ("auto", 1),
+            "/review": ("review", 1),
+        }
 
 
 def test_upgraded_color_filter_stays_within_the_original_selection(earlier_catalog):

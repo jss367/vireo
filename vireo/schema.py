@@ -1027,10 +1027,15 @@ def unify(conn: sqlite3.Connection) -> None:
     if conn.execute("SELECT 1 FROM sqlite_master WHERE name='one_catalog'").fetchone():
         return
 
+    if "import_context" in {c[1] for c in conn.execute("PRAGMA table_info(library_sources)")}:
+        # Deleting a workspace cleared its folders' context and stopped checks.
+        # Preserve that pause and invalidate any earlier approval to import.
+        conn.execute("""UPDATE library_sources SET mode='paused', revision=revision+1
+                        WHERE import_context IS NULL AND mode<>'paused'""")
+        conn.execute("ALTER TABLE library_sources DROP COLUMN import_context")
+
     if conn.execute("SELECT 1 FROM catalog_settings").fetchone():
         remember_previous_sites(conn)
-        if "import_context" in {c[1] for c in conn.execute("PRAGMA table_info(library_sources)")}:
-            conn.execute("ALTER TABLE library_sources DROP COLUMN import_context")
         merge_library_records(conn)
     conn.execute("CREATE UNIQUE INDEX one_catalog ON catalog_settings((1))")
 
