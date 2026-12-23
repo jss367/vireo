@@ -891,3 +891,13 @@ def test_shortcut_upgrade_preserves_custom_actions_across_saves(tmp_path, monkey
     assert shortcuts["review"] == {"accept": "a", "reject": "r", "skip_pending": "s"}
     cfg.save(config)
     assert cfg.load_strict()["keyboard_shortcuts"] == shortcuts
+
+
+def test_workspace_navigation_shortcut_moves_to_library_tools(tmp_path, monkeypatch):
+    import config as cfg
+    monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
+    cfg.save({"keyboard_shortcuts": {"navigation": {"workspace": "alt+w"}}})
+    navigation = cfg.load()["keyboard_shortcuts"]["navigation"]
+    assert "workspace" not in navigation
+    assert navigation["library_tools"] == "alt+w"
+    assert set(navigation) == set(cfg.DEFAULTS["keyboard_shortcuts"]["navigation"])

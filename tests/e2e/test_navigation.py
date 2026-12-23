@@ -489,8 +489,9 @@ def test_only_the_tab_strip_gives_way_in_a_narrow_window(live_server, page):
     assert scroll_from_line_wheel(1) == 16
 
     # Page-mode gestures should scroll by roughly a strip width per notch,
-    # not by one pixel per page.
-    client_width = strip.evaluate("el => el.clientWidth")
+    # not by one pixel per page. The browser clamps the scroll at the end of
+    # the strip, which can come before a full strip width.
+    client_width, max_scroll = strip.evaluate("el => [el.clientWidth, el.scrollWidth - el.clientWidth]")
     scrolled = strip.evaluate(
         """el => {
           el.scrollLeft = 0;
@@ -502,7 +503,8 @@ def test_only_the_tab_strip_gives_way_in_a_narrow_window(live_server, page):
           return el.scrollLeft;
         }"""
     )
-    assert scrolled == client_width
+    assert scrolled == min(client_width, max_scroll)
+    assert scrolled > 16 * 3
 
     # Wide enough for every tab, both ends appear.
     page.set_viewport_size({"width": 2400, "height": 800})
@@ -539,7 +541,7 @@ def test_pages_menu_exposes_destinations(live_server, page):
     toggle = page.get_by_role("button", name="Pages")
     toggle.click()
     menu = page.locator("#navOverflowMenu")
-    for name in ["Map", "Dashboard", "Workspace", "Audit", "Duplicates"]:
+    for name in ["Map", "Dashboard", "Library tools", "Audit", "Duplicates"]:
         expect(menu.get_by_role("button", name=name, exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     expect(toggle).to_be_focused()
