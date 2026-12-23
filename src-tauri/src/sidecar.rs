@@ -14,17 +14,11 @@ const HEALTH_PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 // one-time startup migrations to finish. Keep this comfortably above the
 // observed cold-start cost while retaining a finite failure boundary.
 const SIDECAR_HEALTH_TIMEOUT: Duration = Duration::from_secs(90);
-// Peer discovery must cover the full window a legitimately initializing
-// backend may hold `runtime.lock` for; otherwise a second GUI gives up
-// mid-startup, launches a competing child that loses
-// `acquire_single_instance()`, and surfaces a spurious startup failure.
-// Keep this tied to `SIDECAR_HEALTH_TIMEOUT` so the two can never drift.
+// Allow another backend the same startup budget as our own child.
+// If it still owns the lock afterwards, leave it running and offer a retry.
 const RUNTIME_LOCK_WAIT_TIMEOUT: Duration = SIDECAR_HEALTH_TIMEOUT;
 
-/// Typed failure modes for `start_sidecar`. The launcher matches on these
-/// to decide how to surface the error to the user — an
-/// `IncompatibleDatabase` gets actionable remediation guidance, everything
-/// else falls back to the generic "could not start backend" path.
+/// Startup failures with distinct recovery guidance.
 #[derive(Debug, Clone)]
 pub enum SidecarStartError {
     /// The sidecar exited with a structured `incompatible_database` signal
@@ -37,6 +31,8 @@ pub enum SidecarStartError {
         reason: String,
         newer: bool,
     },
+    /// Another server owns the catalog but we could not attach to it.
+    BackendBusy,
     /// Any other failure (spawn error, generic early exit, health timeout).
     Generic(String),
 }
@@ -49,6 +45,7 @@ impl std::fmt::Display for SidecarStartError {
             } => {
                 write!(f, "Incompatible database at {}: {}", db_path, reason)
             }
+            Self::BackendBusy => f.write_str("Another Vireo server holds the startup lock."),
             Self::Generic(msg) => f.write_str(msg),
         }
     }
@@ -64,12 +61,7 @@ struct SidecarErrorPayload {
     newer: Option<bool>,
 }
 
-/// Parse a single line of sidecar stderr looking for a structured startup
-/// error JSON object. `incompatible_database` maps to the actionable
-/// remediation path; every other recognized `error` (e.g. `startup_failed`)
-/// maps to `Generic` so the launcher still surfaces *some* message rather
-/// than failing silently. Returns `None` for ordinary log lines (the common
-/// case).
+/// Recognize startup failures on stderr, ignoring ordinary log lines.
 fn parse_structured_error(line: &str) -> Option<SidecarStartError> {
     let trimmed = line.trim();
     if !trimmed.starts_with('{') {
@@ -82,6 +74,8 @@ fn parse_structured_error(line: &str) -> Option<SidecarStartError> {
             reason: payload.reason.unwrap_or_else(|| "no details".into()),
             newer: payload.newer.unwrap_or(false),
         }),
+        // A peer may have taken the lock between discovery and spawn.
+        "already_running" => Some(SidecarStartError::BackendBusy),
         "startup_failed" => {
             let reason = payload
                 .reason
@@ -278,30 +272,34 @@ pub fn backend_has_stopped(token: &str) -> bool {
     runtime_lock_path().is_some_and(|path| matches!(runtime_lock_is_held(&path), Ok(false)))
 }
 
-fn existing_runtime() -> Option<RuntimeInfo> {
-    let path = runtime_json_path()?;
-    let lock_path = runtime_lock_path()?;
+fn existing_runtime() -> Result<Option<RuntimeInfo>, SidecarStartError> {
+    let (Some(path), Some(lock_path)) = (runtime_json_path(), runtime_lock_path()) else {
+        return Ok(None);
+    };
+    wait_for_runtime(&path, &lock_path, RUNTIME_LOCK_WAIT_TIMEOUT)
+}
+
+fn wait_for_runtime(
+    path: &std::path::Path,
+    lock_path: &std::path::Path,
+    lock_timeout: Duration,
+) -> Result<Option<RuntimeInfo>, SidecarStartError> {
     let start = std::time::Instant::now();
 
     loop {
-        if let Some(runtime) = read_runtime_json(&path) {
+        if let Some(runtime) = read_runtime_json(path) {
             if runtime_health_is_vireo(runtime.port, &runtime.token, RUNTIME_HEALTH_TIMEOUT) {
-                return Some(runtime);
+                return Ok(Some(runtime));
             }
         }
 
-        let lock_held = runtime_lock_is_held(&lock_path).unwrap_or(false);
-        let runtime_present = path.exists();
-        if !runtime_present && !lock_held {
-            return None;
-        }
-        let timeout = if lock_held {
-            RUNTIME_LOCK_WAIT_TIMEOUT
-        } else {
-            RUNTIME_BOOT_WAIT_TIMEOUT
-        };
-        if start.elapsed() >= timeout {
-            return None;
+        let lock_held = runtime_lock_is_held(lock_path).unwrap_or(false);
+        if lock_held {
+            if start.elapsed() >= lock_timeout {
+                return Err(SidecarStartError::BackendBusy);
+            }
+        } else if !path.exists() || start.elapsed() >= RUNTIME_BOOT_WAIT_TIMEOUT {
+            return Ok(None);
         }
 
         std::thread::sleep(RUNTIME_BOOT_WAIT_INTERVAL);
@@ -459,7 +457,7 @@ fn process_is_alive(_pid: u32) -> bool {
 pub fn start_sidecar(app: &AppHandle, defaults: bool) -> Result<SidecarState, SidecarStartError> {
     log::info!("Startup: checking for an existing backend");
     let attach_start = std::time::Instant::now();
-    while let Some(runtime) = existing_runtime() {
+    while let Some(runtime) = existing_runtime()? {
         if defaults {
             return Err(SidecarStartError::Generic(
                 "Quit the other Vireo server before starting with temporary settings.".into(),
@@ -474,7 +472,7 @@ pub fn start_sidecar(app: &AppHandle, defaults: bool) -> Result<SidecarState, Si
         }
 
         if attach_start.elapsed() >= RUNTIME_LOCK_WAIT_TIMEOUT {
-            break;
+            return Err(SidecarStartError::BackendBusy);
         }
         log::info!("Existing Vireo backend stopped while attaching; retrying discovery");
         std::thread::sleep(RUNTIME_BOOT_WAIT_INTERVAL);
@@ -760,11 +758,30 @@ mod tests {
     }
 
     #[test]
-    fn parse_structured_error_ignores_unrelated_json() {
-        // `already_running` is handled by the launcher's attach path, not the
-        // start-failure flow, so it is intentionally not parsed here.
-        let line = r#"{"error":"already_running","port":8080,"pid":123}"#;
-        assert!(parse_structured_error(line).is_none());
+    fn discovery_does_not_launch_a_competitor_when_a_peer_is_still_starting() {
+        let lock = std::env::temp_dir().join(format!("vireo-starting-{}", std::process::id()));
+        let runtime = lock.with_extension("json");
+        let owner = std::fs::File::create(&lock).unwrap();
+        owner.lock_exclusive().unwrap();
+        assert!(matches!(
+            wait_for_runtime(&runtime, &lock, Duration::ZERO),
+            Err(SidecarStartError::BackendBusy)
+        ));
+        drop(owner);
+        assert!(wait_for_runtime(&runtime, &lock, Duration::ZERO)
+            .unwrap()
+            .is_none());
+        std::fs::remove_file(lock).unwrap();
+    }
+
+    #[test]
+    fn parse_structured_error_recognizes_a_race_with_another_server() {
+        let line = r#"{"error":"already_running","port":null,"pid":123}"#;
+        assert!(matches!(
+            parse_structured_error(line),
+            Some(SidecarStartError::BackendBusy)
+        ));
+        assert!(parse_structured_error(r#"{"error":"unrelated"}"#).is_none());
     }
 
     #[test]

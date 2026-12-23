@@ -116,6 +116,60 @@ def test_upgrade_preserves_selections_imports_history_and_sites(earlier_catalog)
         assert _selection(db, {"saved_id": 1}) == {photo, picked}
 
 
+@pytest.mark.parametrize("version", [78, 79])
+def test_upgrade_detaches_legacy_cascades_without_losing_analysis(earlier_catalog, version):
+    path, (first, survivor), (photo, second, _) = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.execute(f"PRAGMA user_version={version}")
+        conn.execute("ALTER TABLE detections ADD COLUMN workspace_id INTEGER "
+                     "REFERENCES workspaces(id) ON DELETE CASCADE")
+        conn.execute("CREATE INDEX idx_detections_workspace ON detections(workspace_id)")
+        conn.executemany("INSERT INTO detections(id,photo_id,workspace_id) VALUES (?,?,?)",
+                         [(1, photo, first), (2, second, None)])
+        conn.execute("INSERT INTO predictions(detection_id,classifier_model,species) VALUES (1,'model','Owl')")
+        conn.execute("""CREATE TABLE workspace_sync_only_folders (
+            workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,
+            folder_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,
+            PRIMARY KEY(workspace_id,folder_id))""")
+
+    schema.ensure_schema(path)
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT id FROM catalog_settings").fetchall() == [(survivor,)]
+        assert conn.execute("SELECT id,photo_id FROM detections ORDER BY id").fetchall() == [(1, photo), (2, second)]
+        assert conn.execute("SELECT detection_id,species FROM predictions").fetchall() == [(1, "Owl")]
+        assert conn.execute("SELECT original_id,origin FROM library_history WHERE kind='detections'").fetchall() == [
+            (1, first)]
+        assert "workspace_id" not in {row[1] for row in conn.execute("PRAGMA table_info(detections)")}
+        assert not conn.execute("PRAGMA table_info(workspace_sync_only_folders)").fetchall()
+        assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_upgrade_filters_large_explicit_lists_with_bounded_work(earlier_catalog):
+    path, (first, survivor), (photo, _, _) = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("INSERT INTO library_origins VALUES (?,'Earlier','{}')", (first,))
+        folder = conn.execute("SELECT folder_id FROM photos WHERE id=?", (photo,)).fetchone()[0]
+        conn.executemany("INSERT INTO photos(id,folder_id,filename) VALUES (?,?,?)",
+                         ((n, folder, f"{n}.jpg") for n in range(1000, 3001)))
+        # A list can include duplicates and photos outside its original set.
+        ids = [1002, 1001, 1002, *range(3000, 999, -1)]
+        conn.executemany("INSERT INTO library_origin_members(origin,photo_id) VALUES (?,?)",
+                         ((first, n) for n in range(1000, 3000, 2)))
+        key = conn.execute("INSERT INTO collections(name,rules,workspace_id) VALUES ('List',?,?)",
+                           (json.dumps([{"field": "photo_ids", "value": ids}]), first)).lastrowid
+        # Interrupt at one million VM instructions. Scanning the list once
+        # per member takes millions even with this small fixture.
+        conn.set_progress_handler(lambda: 1, 1_000_000)
+        try:
+            catalog_upgrade._collections(conn, survivor)
+        finally:
+            conn.set_progress_handler(None, 0)
+        rules, owner = conn.execute("SELECT rules,workspace_id FROM collections WHERE id=?", (key,)).fetchone()
+        assert owner == survivor
+        assert json.loads(rules)[0]["value"] == [n for n in ids if n < 3000 and n % 2 == 0]
+
+
 def test_upgrade_keeps_folders_of_deleted_workspaces_paused(earlier_catalog):
     path, (first, survivor), _ = earlier_catalog
     with sqlite3.connect(path) as conn:

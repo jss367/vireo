@@ -40,6 +40,7 @@ ARCHIVED = {
     **dict.fromkeys(_CACHES, "Rankings computed for superseded subsets must be recalculated"),
     "pending_changes": "Archive previous queue entries before folding opposing sidecar writes",
     "catalog_settings": "Settings and tab layouts retained by origin",
+    "workspace_sync_only_folders": "Retired folder grants table, verified empty before removal",
     "library_previous_sites": "Respect explicitly cleared website destinations",
     "videos": "Duplicate paths archived with all versions and sightings",
     "video_sightings": "Duplicate sightings retained with their source versions",
@@ -193,8 +194,11 @@ def _collections(conn: sqlite3.Connection, catalog: int) -> None:
         if isinstance(rules, list) and len(rules) == 1 and rules[0].get("field") == "photo_ids":
             ids = rules[0]["value"]
             # Keep the order and the import provenance of explicit lists.
+            # CROSS JOIN keeps json_each on the outside so SQLite probes the
+            # (origin, photo_id) key once per ID. Reversing the join rescans
+            # the entire JSON list for every photo in the original set.
             allowed = {r[0] for r in conn.execute("""SELECT value FROM json_each(?) j
-                JOIN library_origin_members m ON j.value=m.photo_id WHERE m.origin=?""", (json.dumps(ids), origin))}
+                CROSS JOIN library_origin_members m ON j.value=m.photo_id WHERE m.origin=?""", (json.dumps(ids), origin))}
             rules[0]["value"] = [n for n in ids if n in allowed]
         else:
             group = {"mode": "all", "rules": rules} if isinstance(rules, list) else rules

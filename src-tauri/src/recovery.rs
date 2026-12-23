@@ -93,6 +93,10 @@ fn describe(error: &SidecarStartError) -> Value {
             "Older catalog",
             "This catalog is too old for a direct upgrade. Keep the original file and review compatible backups or contact support.",
         ),
+        SidecarStartError::BackendBusy => (
+            "Catalog busy",
+            "Another Vireo process is using the catalog. It may still be upgrading your library. Give it a few minutes, then choose Retry startup.",
+        ),
         SidecarStartError::Generic(message) => guidance_for(&message.to_ascii_lowercase()),
     };
     // Build the clipboard text from a closed set of fields. The separate
@@ -304,6 +308,13 @@ mod tests {
             let summary = info["summary"].as_str().unwrap();
             assert!(!summary.contains("private") && !summary.contains("secret"));
         }
+    }
+
+    #[test]
+    fn busy_backend_suggests_waiting_for_the_upgrade() {
+        let info = describe(&SidecarStartError::BackendBusy);
+        assert_eq!(info["category"], "Catalog busy");
+        assert!(info["guidance"].as_str().unwrap().contains("Retry startup"));
     }
 
     #[test]
