@@ -139,7 +139,7 @@ def test_review_batch_fails_if_the_folder_was_paused_before_admission(app_and_db
         validate_batch(db, batch, app.config["THUMB_CACHE_DIR"])
 
 
-def _without_grants(db, photo_ids):
+def _without_grant(db, photo_ids):
     """Keep photos in the library without a catalog grant, as an upgraded earlier import can.
 
     New imports and ``retain_photos`` grant visibility since workspaces were
@@ -151,6 +151,7 @@ def _without_grants(db, photo_ids):
             db.conn.execute("DELETE FROM workspace_folders WHERE folder_id=(SELECT folder_id FROM photos WHERE id=?)",
                             (pid,))
     assert all(db.library.contains(pid) for pid in photo_ids)
+    assert db.photo_visibility.visible_photo_ids(photo_ids) == []
 
 
 def test_folder_import_review_resumes_without_granting_workspace_access(app_and_db, tmp_path):
@@ -163,8 +164,8 @@ def test_folder_import_review_resumes_without_granting_workspace_access(app_and_
     result = job["result"]
     assert result["imported"] == 1
     assert client.post("/api/library/resolve", json={"view":{"version":1,"source":{"kind":"library"}}}).json["total"] == 4
-    _without_grants(db, result["photo_ids"])
-    assert db.photo_visibility.visible_photo_ids(result["photo_ids"]) == []
+    assert db.photo_visibility.visible_photo_ids(result["photo_ids"]) == result["photo_ids"]
+    _without_grant(db, result["photo_ids"])
     response = client.post(
         "/api/review/imports",
         json=dict(
@@ -213,11 +214,13 @@ def test_mixed_import_review_only_extends_access_for_the_recorded_library_member
             for name in ("approved.jpg", "sibling.jpg")
         ]
         db.library.retain_photos([approved, sibling])
+    _without_grant(db, [approved, sibling])
+    with db.transaction():
         cid = db.collections.add_import("Folder import", [approved])
         db.library.save_review(cid, "original", [approved])
         other = db.collections.add_import("One-time import", [1])
         unrelated = db.collections.add_import("Unrelated", [sibling])
-    _without_grants(db, [approved, sibling])
+    _without_grant(db, [approved, sibling])
     args = dict(expected_workspace_id=db.catalog_key, run_key="combined")
     body = dict(args, tasks=["quality"], collection_ids=[cid, other])
     assert client.post("/api/review/imports", json=dict(body, collection_ids=[cid, unrelated])).status_code == 409
