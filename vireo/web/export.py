@@ -446,9 +446,6 @@ def create_export_blueprint(
                     "max_size": max_size,
                     "working_copy_max_size": config_value(effective_cfg, "working_copy_max_size"),
                     "vireo_dir": vireo_dir,
-                    "developed_dir": (
-                        effective_cfg.get("darktable_output_dir", "") or ""
-                    ),
                 },
             )
         except ExportPreflightError as exc:
@@ -537,9 +534,6 @@ def create_export_blueprint(
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         effective_cfg = db.get_effective_config(cfg.load())
         wc_max_size = config_value(effective_cfg, "working_copy_max_size")
-        # Pass the configured darktable output dir so export prefers the
-        # perfected render over a fresh libraw decode of the RAW.
-        developed_dir = effective_cfg.get("darktable_output_dir", "") or ""
 
         work = _photo_export_work(
             ctx, photo_ids, destination, vireo_dir=vireo_dir,
@@ -553,7 +547,6 @@ def create_export_blueprint(
                 "quality": quality,
                 "format": output_format,
                 "working_copy_max_size": wc_max_size,
-                "developed_dir": developed_dir,
                 "metadata_fields": metadata_fields,
                 "export_to_subfolder": export_to_subfolder,
                 "subfolder_name": subfolder_name,
@@ -872,7 +865,6 @@ def create_export_blueprint(
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         effective_cfg = db.get_effective_config(cfg.load())
         wc_max_size = config_value(effective_cfg, "working_copy_max_size")
-        developed_dir = effective_cfg.get("darktable_output_dir", "") or ""
 
         def work(job: JobDict) -> JsonDict:
             with ctx.thread_db() as thread_db:
@@ -928,7 +920,7 @@ def create_export_blueprint(
                 life_list=life_list,
                 highlights=highlights,
                 options={
-                    **options, "working_copy_max_size": wc_max_size, "developed_dir": developed_dir,
+                    **options, "working_copy_max_size": wc_max_size,
                     "recipe_overrides": run.overrides(photo_ids) if run else {},
                 },
                 progress_cb=progress_cb,
@@ -1043,7 +1035,6 @@ def create_export_blueprint(
                     options={
                         "include_locations": include_locations, "scoped": members is not None,
                         "working_copy_max_size": config_value(effective, "working_copy_max_size"),
-                        "developed_dir": effective.get("darktable_output_dir", "") or "",
                     },
                     progress_cb=progress,
                     checkpoint=lambda: ctx.checkpoint(job),

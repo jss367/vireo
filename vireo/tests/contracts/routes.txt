@@ -63,8 +63,6 @@ GET          /api/config
 GET          /api/coverage
 GET          /api/culling/orphans
 GET          /api/culling/results
-GET          /api/darktable/install/available
-GET          /api/darktable/status
 GET          /api/dashboard/options
 GET          /api/detection-cache/stats
 GET          /api/detections/<int:photo_id>
@@ -394,8 +392,6 @@ POST         /api/jobs/cancel-queued
 POST         /api/jobs/capture-time
 POST         /api/jobs/classify
 POST         /api/jobs/cull
-POST         /api/jobs/develop
-POST         /api/jobs/download-darktable
 POST         /api/jobs/download-hf-model
 POST         /api/jobs/download-model
 POST         /api/jobs/download-taxonomy

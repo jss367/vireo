@@ -483,7 +483,13 @@ def test_delegated_handler_covers_unannotated_external_links(live_server, page):
     _mock_tauri(page)
 
     # This link deliberately has no target=_blank or inline external handler.
-    page.locator('a[href="https://www.darktable.org/"]').click()
+    page.evaluate('''() => {
+        const link = document.createElement('a');
+        link.href = 'https://example.org/editor';
+        link.textContent = 'Editor website';
+        document.body.prepend(link);
+    }''')
+    page.get_by_role("link", name="Editor website").click()
     page.wait_for_function(
         "window.__externalTest.invokes.some(call => "
         "call.command === 'open_external_url')"
@@ -491,7 +497,7 @@ def test_delegated_handler_covers_unannotated_external_links(live_server, page):
 
     commands = _open_commands(page)
     assert commands == [
-        {"command": "open_external_url", "args": {"url": "https://www.darktable.org/"}}
+        {"command": "open_external_url", "args": {"url": "https://example.org/editor"}}
     ]
     assert page.url == original_url
 

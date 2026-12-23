@@ -296,7 +296,7 @@ To move by hand on either platform:
    If Vireo has already created an empty data folder, quit and move it aside
    first.
 5. Install the same Vireo version or a newer one. Reinstall external programs
-   you use, such as darktable, and update their paths in **Settings** if needed.
+   you use and update their paths in **Settings** if needed.
 6. Open Vireo and verify the catalog path in **Storage**. Check familiar
    photos, ratings, and collections. If Vireo reports missing folders, click
    **Review → Relocate** for each moved parent folder. Its subfolders follow.

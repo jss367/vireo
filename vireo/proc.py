@@ -2,10 +2,9 @@
 
 The packaged desktop app runs with ``windows_subsystem = "windows"`` on
 Windows (see ``src-tauri/src/main.rs``), so the Flask sidecar has no
-attached console. Spawning a *console* program such as ``exiftool``,
-``darktable-cli``, or the Adobe DNG converter would otherwise pop a
+attached console. Spawning a *console* program such as ``exiftool`` would show a
 visible console window for the fraction of a second the child runs —
-once per metadata read, develop, or capture-time edit. That flicker is
+once per metadata read or capture-time edit. That flicker is
 the kind of "lost Windows polish" users notice immediately.
 
 ``subprocess.CREATE_NO_WINDOW`` suppresses the console window. The flag
@@ -26,8 +25,7 @@ def no_window_kwargs() -> dict:
     """Return ``subprocess`` kwargs that hide the console window on Windows.
 
     Splat into any ``subprocess.run`` / ``subprocess.Popen`` call that
-    launches a console program (exiftool, darktable-cli, the Adobe DNG
-    converter) so the packaged windowless GUI app doesn't flash a console
+    launches a console program so the packaged windowless GUI app doesn't flash a console
     window. Returns ``{}`` on non-Windows platforms.
     """
     if sys.platform == "win32":

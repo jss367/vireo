@@ -22,15 +22,13 @@ of the support commitment yet.
   [uninstall guide](uninstalling.md) for backup and cleanup locations. XMP files and photos are never application-owned and are not
   removed.
 
+The desktop editor [decodes Nikon High Efficiency NEFs directly](nikon-high-efficiency.md).
+
 ## Optional integrations
 
 Vireo detects standard Windows installation locations and also accepts an
 explicit executable path under Settings → Paths.
 
-- Darktable and `darktable-cli` are required only for Darktable development.
-- Adobe DNG Converter is required only for developing Nikon High Efficiency
-  NEFs in Darktable. Vireo's desktop builds [decode these files
-  natively](nikon-high-efficiency.md) for the built-in editor.
 - Lightroom Classic is required only for Lightroom catalog workflows.
 - Remote import, archive, and move require both the Windows OpenSSH Client
   optional feature and a user-installed GNU rsync. Vireo tests both programs
@@ -64,7 +62,7 @@ local and removable or network storage.
 
 The manual journey covers fresh install, JPEG and supported RAW imports, model
 download, CPU classification, process/review/cull/browse/edit/export,
-duplicates, map, iNaturalist, Lightroom import, Darktable, DNG conversion,
+duplicates, map, iNaturalist, Lightroom import, RAW editing,
 local and remote moves, publishing, update from the previous release, and
 uninstall. Do not publish with a confirmed Windows startup, updater, data-loss,
 or core-workflow blocker.

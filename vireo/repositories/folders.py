@@ -474,10 +474,8 @@ class FolderRepository:
         # removable card mounted at the same path can later be rescanned
         # into it. Any destination photo whose ``last_move_source_folder_path``
         # still equals that path would then compare equal to the new card's
-        # ``src_dir`` in ``move_photos`` and slip past the same-stem developed-
-        # render collision guard, letting an unrelated photo share the moved
-        # photo's rendered output (developed lookup is only by destination
-        # folder + stem). Clear provenance in the same transaction as the
+        # ``src_dir`` in ``move_photos`` and slip past the same-stem sidecar
+        # collision guard. Clear provenance in the same transaction as the
         # status flip so a rollback restores both together.
         if not updates:
             return 0
@@ -644,9 +642,9 @@ class FolderRepository:
         # under the new root), which frees each old path for reuse the same
         # way. Without the rebase, a later scan of an unrelated folder at
         # the freed path would compare equal to a stale stored provenance
-        # in ``move_photos`` and slip a same-stem developed-render collision
+        # in ``move_photos`` and slip a same-stem sidecar collision
         # past the guard, letting two unrelated destination rows share the
-        # developed-output lookup by folder+stem.
+        # same XMP sidecar.
         rebased_paths = [(old_path, new_path)]
         rebased_paths.extend(
             (c["old_path"], c["new_path"]) for c in cascaded
@@ -804,10 +802,10 @@ class FolderRepository:
         # any destination photo whose ``last_move_source_folder_path``
         # still points at ``old_path`` would silently match a new
         # unrelated folder that later appears at that same path — the
-        # same-stem developed-render collision guard in ``move_photos``
+        # same-stem sidecar collision guard in ``move_photos``
         # compares the stored origin to a candidate move's ``src_dir``
         # by string equality and would let two unrelated destination rows
-        # share developed-output lookup by folder+stem. Runs inside the
+        # share the same XMP sidecar. Runs inside the
         # merge's transaction so a rollback restores both together.
         if old_path:
             self.conn.execute(
@@ -894,7 +892,7 @@ class FolderRepository:
         # photos moved out earlier. Without this, a new folder that later ends
         # up at the same path (e.g. a removable card re-mounted at the same
         # spot after the earlier scan was cleared) would compare equal to the
-        # stored provenance and silently bypass the same-stem developed-render
+        # stored provenance and silently bypass the same-stem sidecar
         # collision guard in ``move_photos``.
         deleted_folder_paths = []
         for chunk in self._chunks(delete_ids):
@@ -1015,7 +1013,7 @@ class FolderRepository:
             )
         # Clear stale move provenance that would otherwise let a new
         # unrelated folder appearing at one of these deleted paths bypass
-        # the same-stem developed-render collision guard in
+        # the same-stem sidecar collision guard in
         # ``move_photos``. Run after the folder DELETEs (nothing left in
         # this transaction can re-populate it) and inside the same outer
         # transaction so a rollback restores both together.

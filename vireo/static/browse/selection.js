@@ -69,7 +69,7 @@ export function selectPhoto(/** @type {Pick<MouseEvent, "shiftKey" | "metaKey" |
   updateBatchBar();
 }
 
-// The batch bar drives Develop/Export/Delete/etc. "Active selection" is
+// The batch bar drives Edit/Export/Delete/etc. "Active selection" is
 // whichever of {selectedPhotos, selectedPhotoId} has entries — the Set for
 // cmd/shift-clicks, the single id for a normal click focus. Single-focused
 // photos count as selected for the purposes of batch actions.

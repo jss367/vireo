@@ -7704,7 +7704,7 @@ def stub_move(monkeypatch):
     calls = []
 
     def fake_move_folder(db, folder_id, destination, progress_cb=None,
-                         developed_dir="", merge=False, remote=None,
+                         merge=False, remote=None,
                          destination_name="", allow_tracked_merge=False,
                          **_kwargs):
         calls.append({"folder_id": folder_id, "destination": destination,
@@ -8002,7 +8002,7 @@ def test_chain_cancel_while_waiting_for_serialize_lock(app_and_db, tmp_path, mon
     calls = []
 
     def fake_move_folder(db, folder_id, destination, progress_cb=None,
-                         developed_dir="", merge=False, remote=None,
+                         merge=False, remote=None,
                          destination_name="", allow_tracked_merge=False,
                          **_kwargs):
         first = not calls
@@ -8087,7 +8087,7 @@ def test_chain_cancel_landing_between_lock_release_and_post_check(
     calls = []
 
     def fake_move_folder(db, folder_id, destination, progress_cb=None,
-                         developed_dir="", merge=False, remote=None,
+                         merge=False, remote=None,
                          destination_name="", allow_tracked_merge=False,
                          **_kwargs):
         calls.append(folder_id)
@@ -8175,7 +8175,7 @@ def test_chain_cancel_late_thread_skips_wait_loop_entirely(
     second_thread_started = _t.Event()
 
     def fake_move_folder(db, folder_id, destination, progress_cb=None,
-                         developed_dir="", merge=False, remote=None,
+                         merge=False, remote=None,
                          destination_name="", allow_tracked_merge=False,
                          **_kwargs):
         calls.append(folder_id)

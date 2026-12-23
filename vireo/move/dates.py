@@ -175,7 +175,7 @@ def plan_folder_date_moves_with_capture_dates(
         # Catalog folder paths are keyed by their exact text, so preserving
         # ``./`` here could create a second row for ``/archive/./2026`` beside
         # the existing ``/archive/2026`` even though both names address the
-        # same directory (and produce different developed-output hashes).
+        # same directory.
         relative = posixpath.normpath(relative)
         if relative == ".":
             raise ValueError("folder template produced an empty path")
@@ -286,7 +286,7 @@ def _date_move_plan_item(destination, destination_root, relative, photo_ids):
 
 
 def move_folder_by_date(db, folder_id, destination, folder_template,
-                        progress_cb=None, developed_dir="",
+                        progress_cb=None,
                         control=None):
     """Move a folder's tracked photos into capture-date subfolders.
 
@@ -296,14 +296,6 @@ def move_folder_by_date(db, folder_id, destination, folder_template,
     their companions), not unrelated untracked files in the source tree.
     After a successful move, remove the selected source only if empty;
     otherwise report the remaining files for optional cleanup in Jobs.
-
-    When ``developed_dir`` is set (matching the caller's configured
-    ``darktable_output_dir``), each moved photo's developed-output file is
-    rebased to the new folder's key so exports/full-resolution lookups
-    still find the render instead of falling back to RAW. Rebasing has to
-    happen per photo here (not per source folder as ``move_folder`` does)
-    because photos in one source folder can fan out to many date
-    destinations.
     """
     source_row = db.moves_merge.folder_path_row(folder_id)
     source_path = source_row["path"] if source_row else None
@@ -330,12 +322,6 @@ def move_folder_by_date(db, folder_id, destination, folder_template,
     errors = []
     destinations = []
 
-    # Share one listing cache across all groups so the developed-output
-    # subdirs of each source folder are listed once per move-folder-by-date
-    # run rather than once per photo. Without this the per-photo relocate
-    # helper's ``os.listdir`` would run N times for a folder with N
-    # developed photos, degrading large jobs quadratically.
-    developed_listing_cache = {}
     for group in groups:
         group_start = completed
 
@@ -349,8 +335,6 @@ def move_folder_by_date(db, folder_id, destination, folder_template,
             group["photo_ids"],
             group["destination"],
             progress_cb=group_progress,
-            developed_dir=developed_dir,
-            developed_listing_cache=developed_listing_cache,
             **({
                 "cancel_check": lambda: control.runner.cancellation_requested(control.job_id),
                 "pause_requested": lambda: control.runner.pause_requested(control.job_id),

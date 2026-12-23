@@ -55,7 +55,6 @@ interface Window {
   vireoLightboxSession?: {requestedPhotoId(): number | null} | null;
   _lbRecipeHasGeometricEdit(recipe: unknown): boolean;
   checkPendingSync(): void;
-  developPhotos?(photoIds: number[]): unknown;
   vireoHistoryBusy?(): boolean;
   vireoThumbnailUrl?(photo: ReviewPhoto | number): string;
   vireoEditNav?: {setList(photos: ReviewPhoto[], selectedId: number): void; setLastPhoto(photoId: number): void};

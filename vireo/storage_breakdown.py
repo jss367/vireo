@@ -31,7 +31,7 @@ def describe_auxiliary_storage(path, db_path):
         "taxonomy": ("Species reference data", "Species names and classification reference data."),
         "taxonomy.json": ("Species reference data", "Species names and classification reference data."),
         "external-edits": ("External editor files", "Images prepared for or returned from an external editor."),
-        "external-dng": ("External editor files", "Converted images used by external editors."),
+        "external-dng": ("External editor files", "Converted files saved by earlier versions of Vireo."),
         "edit-masks": ("Editing masks", "Masks used by photo edits."),
         "local-folders": ("Managed local originals", "Shared folder copies and sync records. Use Work Locally to sync or discard."),
         "local-workspaces": ("Managed local originals", "Workspace local copies and sync records. Use Work Locally to sync or discard."),

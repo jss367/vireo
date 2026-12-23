@@ -48,7 +48,7 @@ import { formatShortcut, matchesShortcut, parseShortcut } from './lightbox/keybo
 import { openPipeline } from './navbar-pipeline-inspector.js';
 import { findSimilar } from './navbar-similar-photos.js';
 import {
-  buildOpenInEditorMenuItems, developPhotos, doRedo, doUndo, formatDuration, formatJobType,
+  buildOpenInEditorMenuItems, doRedo, doUndo, formatDuration, formatJobType,
   getThemeList, handleNativeMenuCommand, invalidateEditorsCache, isAdvancedMode,
   nativeMenuActivePhotoIds, openExternalLink, preferredScrollBehavior, renderHistoryControls,
   safeEventSource, setTheme, showRevealFeedback, showToast, vireoHistoryBusy,
@@ -70,7 +70,6 @@ Object.assign(window, {
   setTheme: setTheme,
   openExternalLink: openExternalLink,
   showRevealFeedback: showRevealFeedback,
-  developPhotos: developPhotos,
   invalidateEditorsCache: invalidateEditorsCache,
   buildOpenInEditorMenuItems: buildOpenInEditorMenuItems,
 });

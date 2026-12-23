@@ -43,7 +43,7 @@ class FolderMoveOptions:
     thumb_cache_dir: str | None = None
 
 
-def move_folder(db, folder_id, destination, progress_cb=None, developed_dir="",
+def move_folder(db, folder_id, destination, progress_cb=None,
                 *, control=None, **options):
     """Move an entire folder (and subfolders) to a destination.
 
@@ -79,13 +79,6 @@ def move_folder(db, folder_id, destination, progress_cb=None, developed_dir="",
             verification checks skip them, and the source's copy is discarded
             only when the originals are removed after success — a failed
             merge leaves the source ``.DS_Store`` in place.
-        developed_dir: optional path to the configured
-            `darktable_output_dir`. When set, the folder's developed
-            subdirectory — nested under a hash of its source path, see
-            `export.developed_folder_key` — is rebased to match the new
-            path after the move. Without this, exports silently fall
-            back to RAW for every previously-developed photo in the
-            moved folder.
         remote: optional dict to transfer over SSH instead of to a local
             path. Keys: ``host``, ``user``, ``port``, ``ssh_key``,
             ``bwlimit_kbps``, ``rsync_bin`` (a GNU rsync path), and the two
@@ -135,7 +128,7 @@ def move_folder(db, folder_id, destination, progress_cb=None, developed_dir="",
 
     move = _FolderMove(
         db, folder_id, src_path, landing_name,
-        progress_cb=progress_cb, developed_dir=developed_dir,
+        progress_cb=progress_cb,
         options=options, control=control,
     )
     return move.run(destination, folder_name)
@@ -185,7 +178,7 @@ class _FolderMove:
     """
 
     def __init__(self, db, folder_id, src_path, landing_name, *, progress_cb,
-                 developed_dir, options, control):
+                 options, control):
         self.src_path = src_path
         self.progress_cb = progress_cb
         self.control = control
@@ -204,7 +197,7 @@ class _FolderMove:
         self.catalog = _FolderCatalogRewrite(
             db, folder_id, src_path, landing_name, self.target,
             progress=self.progress, pre_commit_check=options.pre_commit_check,
-            thumb_cache_dir=options.thumb_cache_dir, developed_dir=developed_dir,
+            thumb_cache_dir=options.thumb_cache_dir,
         )
         self.cleanup_error = None
         self.cleanup = SourceCleanup()
@@ -273,7 +266,6 @@ class _FolderMove:
                 ]}
             catalog.update_catalog(self.analysis.stage)
             catalog.apply_mtime_corrections(transfer.mtime_updates)
-            catalog.relocate_developed_dirs()
             self.remove_originals()
             self.analysis_result = self.analysis.finish(self.cleanup_error is None)
             self.progress(transfer.total_files, transfer.total_files, folder_name,

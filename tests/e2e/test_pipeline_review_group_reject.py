@@ -699,7 +699,6 @@ def test_photo_context_menu_exposes_review_and_organization_actions(
         "Copy Path",
         "Edit Photo",
         "Open in external editor",
-        "Develop in darktable",
     ):
         assert label in menu_text
     expect(menu.locator('.vireo-ctx-chip[title="Rate 4"]')).to_have_count(1)
@@ -2037,7 +2036,6 @@ def test_read_only_scope_blocks_collection_and_keyword_writes(live_server, page)
         "Add Keyword",
         "Edit Photo",
         "Open in external editor",
-        "Develop in darktable",
     ):
         item = menu.locator(".vireo-ctx-item", has_text=label)
         expect(item).to_have_class(re.compile(r"\bvireo-ctx-disabled\b"))
@@ -2086,12 +2084,11 @@ def test_read_only_scope_blocks_collection_and_keyword_writes(live_server, page)
           const calls = [];
           window.safeFetch = function(url) {
             calls.push(url);
-            return Promise.resolve({available: false, opened: 1});
+            return Promise.resolve({opened: 1});
           };
           try {
             return {
               editor: await openInEditor([pid]),
-              develop: await developPhotos([pid]),
               calls: calls,
             };
           } finally {
@@ -2100,7 +2097,7 @@ def test_read_only_scope_blocks_collection_and_keyword_writes(live_server, page)
         }""",
         photo_id,
     )
-    assert external_edits == {"editor": False, "develop": False, "calls": []}
+    assert external_edits == {"editor": False, "calls": []}
 
 
 def test_read_only_scope_disables_lightbox_and_native_mutations(live_server, page):

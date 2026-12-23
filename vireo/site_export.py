@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryFile, mkdtemp
 
 from config import config_value
-from export import _DevelopedDirIndex, _get_photo_exif_data, load_export_image
+from export import _get_photo_exif_data, load_export_image
 from site_publish import _write_json, slugify
 
 log = logging.getLogger(__name__)
@@ -142,7 +142,7 @@ def _capture_metadata(db, build_life_list, resolve_visual, include_locations,
     progress(0, total, "", "Reading life list")
     life_list = copy.deepcopy(build_life_list(db, photos_per_species=None))
     # The Browse tree omits offline folders. Keep their real paths here so
-    # missing sources are reported (or a developed/working copy can be used).
+    # missing sources are reported (or a working copy can be used).
     folders = db.workspace_folders.visible_folder_paths(db.catalog_key)
     for offset in range(0, total, 200):
         progress(offset, total, "", "Reading photo metadata")
@@ -223,7 +223,6 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
     total, albums, errors, life_list, folders = captured
     include_locations = options.get("include_locations", False)
     progress(0, total, "", "Preparing exported photos")
-    index = _DevelopedDirIndex()
     parent = Path(destination)
     parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
@@ -248,8 +247,6 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
                         photo, vireo_dir, folders, recipe=record["edits"],
                         exif_data=entry["exif"], max_size=None,
                         wc_max=config_value(options, "working_copy_max_size"),
-                        developed_dir=options.get("developed_dir", ""),
-                        developed_index=index,
                     )
                     try:
                         save_img = img if img.mode in ("RGB", "L") else img.convert("RGB")

@@ -125,7 +125,7 @@ class TestReportIssue:
         app, _db = app_and_db
         current = cfg.load()
         current["scan_roots"] = ["/photos/2024"]
-        current["darktable_bin"] = "/Applications/darktable-cli"
+        current["ssh_bin"] = "/opt/bin/ssh"
         cfg.save(current)
         app._log_broadcaster.emit(logging.LogRecord(
             "vireo.test", logging.INFO, __file__, 1,

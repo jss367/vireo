@@ -215,7 +215,6 @@ def main():
         "--hidden-import", "masking",
         "--hidden-import", "scoring",
         "--hidden-import", "compare",
-        "--hidden-import", "develop",
         "--hidden-import", "panorama",
         "--hidden-import", "hdr_merge",
         "--hidden-import", "cv2",

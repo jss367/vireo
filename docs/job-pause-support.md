@@ -12,7 +12,7 @@ not a checkpoint that survives restarting the application.
 | --- | --- |
 | Review browsing caches, clear reviewed browsing caches | Between cache entries and before opening each source |
 | Prepare full resolution, generate previews, cache originals for offline use, release local originals | Between photos |
-| Generate thumbnails, develop photos, extract subject masks | Between photos |
+| Generate thumbnails, extract subject masks | Between photos |
 | Export photos, export for iNaturalist, move selected photos | Between photos and after export metadata finishes; active subprocesses finish and moved-folder counts are reconciled before a pause is confirmed |
 | Send to NAS and move entire folders | Between preflight checks and local files; active rsync copies and remote verification processes are stopped and reaped before pausing. Resume retains completed files and restarts interrupted subprocess work. Transfer serialization locks are released while paused. |
 | Stack focus | Between frames, while aligning them and again while blending them |
@@ -46,7 +46,7 @@ These jobs deliberately remain without Pause in the current implementation:
 
 | Work | Reason |
 | --- | --- |
-| Download models, taxonomy, or Darktable | Downloads and setup delegate to external downloaders, active network streams, or installation steps. Their progress notifications do not establish a point where all work has stopped. Taxonomy installation also performs large database transactions. Supporting pause requires separate download and installation coordination. |
+| Download models or taxonomy | Downloads and setup delegate to external downloaders, active network streams, or installation steps. Their progress notifications do not establish a point where all work has stopped. Taxonomy installation also performs large database transactions. Supporting pause requires separate download and installation coordination. |
 | Synchronize metadata to XMP sidecars | A job holds the shared synchronization lock while collecting and writing changes. Parking inside that operation would block other synchronization jobs. The lock and change snapshots need a resumable batch protocol. |
 | In-place imports from a saved new-photo list | These imports hold a shared lock for the entire operation so concurrent imports cannot reuse the same saved list. Pausing would block those imports and delay their cancellation. Ordinary in-place imports support pause. |
 | Work Locally: stage, synchronize, or discard, for either folders or workspaces | These transitions reserve shared folder or workspace state while switching between remote and local files. An indefinite pause can block other operations or leave a transition pending. |

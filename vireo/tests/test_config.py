@@ -7,25 +7,21 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
-def test_darktable_defaults_exist():
-    """Config DEFAULTS includes darktable keys."""
-    from config import DEFAULTS
+def test_retired_raw_settings_are_ignored_without_changing_external_editors(tmp_path, monkeypatch):
+    import config
 
-    assert "darktable_bin" in DEFAULTS
-    assert "darktable_style" in DEFAULTS
-    assert "darktable_output_format" in DEFAULTS
-    assert "darktable_output_dir" in DEFAULTS
+    settings = tmp_path / "config.json"
+    monkeypatch.setattr(config, "CONFIG_PATH", str(settings))
+    retired = {"darktable_bin", "darktable_style", "darktable_output_format",
+               "darktable_output_dir", "darktable_auto_convert_dng", "dng_converter_bin"}
+    editors = [{"name": "darktable", "path": "/Applications/darktable.app"}]
+    saved = {**dict.fromkeys(retired, "old"), "external_editors": editors}
+    settings.write_text(json.dumps(saved))
 
-
-def test_darktable_default_values():
-    """Darktable defaults have sensible values."""
-    from config import DEFAULTS
-
-    assert DEFAULTS["darktable_bin"] == ""
-    assert DEFAULTS["darktable_style"] == ""
-    assert DEFAULTS["darktable_output_format"] == "jpg"
-    assert DEFAULTS["darktable_output_dir"] == ""
-    assert DEFAULTS["darktable_auto_convert_dng"] is True
+    assert retired.isdisjoint(config.DEFAULTS)
+    assert retired.isdisjoint(config.load())
+    assert config.get_editors() == editors
+    assert json.loads(settings.read_text()) == saved
 
 
 def test_max_edit_history_default():

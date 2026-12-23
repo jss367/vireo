@@ -147,15 +147,6 @@ export function openInEditorMenuItems(ids) {
     : [];
 }
 
-export function canDevelopPhotos() {
-  return typeof window.developPhotos === 'function';
-}
-
-/** @param {number[]} ids */
-export function developPhotos(ids) {
-  window.developPhotos?.(ids);
-}
-
 /** @param {number} id */
 export function openInBrowse(id) {
   window.openInBrowse?.(id);

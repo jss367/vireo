@@ -120,7 +120,6 @@ declare function checkPendingSync(): Promise<void>;
 declare function showRevealFeedback(data: unknown): void;
 declare function submitToInatBatch(ids: number[]): Promise<void>;
 declare function showDeleteDialog(ids: number[], companionCount: number, callback: (data: {failed_photo_ids?: number[], deleted: number}) => void): void;
-declare function developPhotos(ids: number[]): Promise<void>;
 declare function openPanoramaModal(ids: number[], kind?: 'panorama' | 'hdr' | 'stack'): void;
 declare function closePanoramaModal(): void;
 declare function startPanorama(): Promise<void>;

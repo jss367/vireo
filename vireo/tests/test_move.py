@@ -329,350 +329,6 @@ def test_move_photos_reuses_shared_xmp_within_one_destination(tmp_path):
     assert not (src / "IMG.xmp").exists()
 
 
-def test_move_folder_by_date_rebases_developed_outputs(tmp_path):
-    """Regression: when photos in one folder fan out to per-date destinations,
-    each photo's developed-output file must move from the OLD folder-key
-    subdir to the NEW folder-key subdir. Without this rebase, previously
-    developed renders stay under the old key while the catalog points each
-    photo at its date folder — export/full-resolution lookups then miss the
-    render and fall back to RAW.
-    """
-    from export import developed_folder_key
-    from move import move_folder_by_date
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "card"
-    src.mkdir()
-    archive = tmp_path / "archive"
-    archive.mkdir()
-    fid = workspace_folders.add_folder(db, str(src), name="card")
-
-    (src / "first.jpg").write_bytes(b"first")
-    (src / "second.jpg").write_bytes(b"second")
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="first.jpg", extension=".jpg",
-        file_size=5, file_mtime=1.0, timestamp="2026-07-12T09:30:00",
-    )
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="second.jpg", extension=".jpg",
-        file_size=6, file_mtime=2.0, timestamp="2026-07-13T10:15:00",
-    )
-
-    developed = tmp_path / "developed"
-    developed.mkdir()
-    old_key = developed_folder_key(str(src))
-    (developed / old_key).mkdir()
-    (developed / old_key / "first.jpg").write_bytes(b"first-dev")
-    (developed / old_key / "second.tiff").write_bytes(b"second-dev")
-
-    result = move_folder_by_date(
-        db, fid, str(archive), "%Y-%m-%d",
-        developed_dir=str(developed),
-    )
-    assert result["errors"] == []
-    assert result["moved"] == 2
-
-    # Each photo's developed render moved to its new date-folder key.
-    new_first_key = developed_folder_key(str(archive / "2026-07-12"))
-    new_second_key = developed_folder_key(str(archive / "2026-07-13"))
-    assert (developed / new_first_key / "first.jpg").read_bytes() == b"first-dev"
-    assert (developed / new_second_key / "second.tiff").read_bytes() == b"second-dev"
-    # Old key's subdir is emptied and cleaned up.
-    assert not (developed / old_key).exists()
-
-
-def test_move_folder_by_date_without_developed_dir_leaves_disk_alone(tmp_path):
-    """When ``darktable_output_dir`` is unset (or the caller doesn't pass
-    ``developed_dir``), the date move must not touch any external dir —
-    same as before the rebase was added.
-    """
-    from export import developed_folder_key
-    from move import move_folder_by_date
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "card"
-    src.mkdir()
-    archive = tmp_path / "archive"
-    archive.mkdir()
-    fid = workspace_folders.add_folder(db, str(src), name="card")
-    (src / "first.jpg").write_bytes(b"first")
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="first.jpg", extension=".jpg",
-        file_size=5, file_mtime=1.0, timestamp="2026-07-12T09:30:00",
-    )
-
-    developed = tmp_path / "developed"
-    developed.mkdir()
-    old_key = developed_folder_key(str(src))
-    (developed / old_key).mkdir()
-    (developed / old_key / "first.jpg").write_bytes(b"first-dev")
-
-    move_folder_by_date(db, fid, str(archive), "%Y-%m-%d")
-
-    # No developed_dir passed → the old key's subdir stays untouched.
-    assert (developed / old_key / "first.jpg").read_bytes() == b"first-dev"
-
-
-def test_move_photos_relocates_developed_output_per_photo(move_env):
-    """``move_photos`` relocates each moved photo's developed render to the
-    destination folder's key when ``developed_dir`` is supplied — the same
-    helper that ``move_folder_by_date`` relies on for date-fanned moves.
-    """
-    from export import developed_folder_key
-    from move import move_photos
-
-    env = move_env
-    developed = env["tmp_path"] / "developed"
-    developed.mkdir()
-    old_key = developed_folder_key(str(env["src"]))
-    (developed / old_key).mkdir()
-    (developed / old_key / "bird1.jpg").write_bytes(b"bird1-dev")
-    # A sibling render stays behind because its photo isn't in this move.
-    (developed / old_key / "bird2.jpg").write_bytes(b"bird2-dev")
-
-    result = move_photos(
-        db=env["db"],
-        photo_ids=[env["p1"]],
-        destination=str(env["dst"]),
-        developed_dir=str(developed),
-    )
-    assert result["errors"] == []
-
-    new_key = developed_folder_key(str(env["dst"]))
-    assert (developed / new_key / "bird1.jpg").read_bytes() == b"bird1-dev"
-    # bird2's render is left alone under the old key — its photo didn't move.
-    assert (developed / old_key / "bird2.jpg").read_bytes() == b"bird2-dev"
-
-
-@pytest.mark.parametrize("sep", ["\\", "/"])
-def test_move_folder_relocates_subfolder_renders_for_either_separator(tmp_path, sep):
-    """``move_folder`` rebases the developed renders of every moved
-    subfolder, whichever separator the catalog stores.
-
-    Windows stores folder paths with ``\\``. The subfolder lookup used to
-    match ``base + "/"`` (in SQL and in Python), so on Windows only the top
-    folder's renders moved and every subfolder's exports fell back to the
-    RAW. The stored paths are plain strings here, so this runs on every OS.
-    """
-    from types import SimpleNamespace
-
-    from export import developed_folder_key
-    from move.folder_catalog import _FolderCatalogRewrite
-
-    db = Database(str(tmp_path / "test.db"))
-    db.verify_catalog_key(db.catalog_key)
-
-    def path(*parts):
-        return sep.join(("C:" if sep == "\\" else "", *parts))
-
-    src = path("Staging", "Birds")
-    dst = path("Archive", "Birds")
-    # The catalog as ``update_catalog`` leaves it: rows already rebased.
-    root = workspace_folders.add_folder(db, dst, name="Birds")
-    sub = workspace_folders.add_folder(db, path("Archive", "Birds", "Day 1"), name="Day 1",
-                        parent_id=root)
-    workspace_folders.add_folder(db, path("Archive", "Birds", "Day 1", "Eagles"), name="Eagles",
-                  parent_id=sub)
-    # A sibling whose name only shares a prefix is not part of the move.
-    workspace_folders.add_folder(db, path("Archive", "Birds2"), name="Birds2")
-
-    developed = tmp_path / "developed"
-    renders = {
-        src: "top.jpg",
-        path("Staging", "Birds", "Day 1"): "day1.jpg",
-        path("Staging", "Birds", "Day 1", "Eagles"): "eagle.jpg",
-    }
-    for folder, render in renders.items():
-        (developed / developed_folder_key(folder)).mkdir(parents=True)
-        (developed / developed_folder_key(folder) / render).write_bytes(b"dev")
-
-    target = SimpleNamespace(merge_into_tracked=None, catalog_path=dst,
-                             merge_reconcile_base=None)
-    rewrite = _FolderCatalogRewrite(
-        db, root, src, "Birds", target, progress=lambda *a: None,
-        pre_commit_check=None, thumb_cache_dir=None,
-        developed_dir=str(developed),
-    )
-    rewrite.relocate_developed_dirs()
-
-    for old, render in renders.items():
-        new = dst + old[len(src):]
-        assert (developed / developed_folder_key(new) / render).exists(), new
-        assert not (developed / developed_folder_key(old)).exists(), old
-
-
-def test_move_photos_rejects_stale_developed_render_at_destination(move_env):
-    """A pre-existing render at the destination key blocks the move.
-
-    ``_iter_developed_outputs`` resolves developed renders by destination
-    folder + stem alone. An untracked ``<new_key>/bird1.jpg`` left behind
-    from a previously deleted photo, a manually placed file, or a partial
-    copy from an aborted earlier move would silently be served as the
-    moved photo's render if we repointed the row against it. Treat that
-    as a move collision instead so the source photo and its render stay
-    intact for manual reconciliation.
-    """
-    from export import developed_folder_key
-    from move import move_photos
-
-    env = move_env
-    developed = env["tmp_path"] / "developed"
-    developed.mkdir()
-    old_key = developed_folder_key(str(env["src"]))
-    new_key = developed_folder_key(str(env["dst"]))
-    (developed / old_key).mkdir()
-    (developed / new_key).mkdir()
-    (developed / old_key / "bird1.jpg").write_bytes(b"src-dev")
-    (developed / new_key / "bird1.jpg").write_bytes(b"dst-dev")
-
-    result = move_photos(
-        db=env["db"],
-        photo_ids=[env["p1"]],
-        destination=str(env["dst"]),
-        developed_dir=str(developed),
-    )
-
-    assert result["moved"] == 0
-    assert len(result["errors"]) == 1
-    assert "developed render" in result["errors"][0]
-    # Both developed files remain exactly where they were.
-    assert (developed / new_key / "bird1.jpg").read_bytes() == b"dst-dev"
-    assert (developed / old_key / "bird1.jpg").read_bytes() == b"src-dev"
-    # Source photo file and catalog row untouched.
-    assert (env["src"] / "bird1.jpg").exists()
-    assert not (env["dst"] / "bird1.jpg").exists()
-    assert env["db"].photos.get(env["p1"])["folder_id"] == env["fid_src"]
-
-
-def test_move_photos_rejects_stale_default_developed_render_at_destination(
-    tmp_path,
-):
-    """When ``darktable_output_dir`` is unset the develop job writes to
-    ``<folder>/developed/``. A leftover file there for the same stem
-    would be silently picked up as the moved photo's render after the
-    row is repointed, so the pre-move guard must cover this layout too.
-    """
-    from move import move_photos
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "src"
-    src.mkdir()
-    dst = tmp_path / "dst"
-    dst.mkdir()
-    fid_src = workspace_folders.add_folder(db, str(src), name="src")
-    workspace_folders.add_folder(db, str(dst), name="dst")
-
-    (src / "bird.cr3").write_bytes(b"raw")
-    pid = photo_ingest.add_photo(
-        db, folder_id=fid_src, filename="bird.cr3", extension=".cr3",
-        file_size=3, file_mtime=1.0,
-    )
-
-    stale_dev_dir = dst / "developed"
-    stale_dev_dir.mkdir()
-    (stale_dev_dir / "bird.jpg").write_bytes(b"stale-dev")
-
-    result = move_photos(
-        db=db,
-        photo_ids=[pid],
-        destination=str(dst),
-    )
-
-    assert result["moved"] == 0
-    assert len(result["errors"]) == 1
-    assert "developed render" in result["errors"][0]
-    assert (src / "bird.cr3").exists()
-    assert not (dst / "bird.cr3").exists()
-    assert (stale_dev_dir / "bird.jpg").read_bytes() == b"stale-dev"
-    assert db.photos.get(pid)["folder_id"] == fid_src
-
-
-def test_move_photos_rejects_blocked_default_developed_path(tmp_path):
-    """A file at the target render directory must fail before catalog update."""
-    from move import move_photos
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "src"
-    src.mkdir()
-    dst = tmp_path / "dst"
-    dst.mkdir()
-    fid_src = workspace_folders.add_folder(db, str(src), name="src")
-    workspace_folders.add_folder(db, str(dst), name="dst")
-
-    source_file = src / "bird.cr3"
-    source_file.write_bytes(b"raw")
-    pid = photo_ingest.add_photo(
-        db, folder_id=fid_src, filename=source_file.name, extension=".cr3",
-        file_size=3, file_mtime=1.0,
-    )
-    blocked = dst / "developed"
-    blocked.write_bytes(b"not-a-directory")
-
-    result = move_photos(db, [pid], str(dst))
-
-    assert result["moved"] == 0
-    assert len(result["errors"]) == 1
-    assert "developed output path is not a directory" in result["errors"][0]
-    assert source_file.exists()
-    assert not (dst / source_file.name).exists()
-    assert blocked.read_bytes() == b"not-a-directory"
-    assert db.photos.get(pid)["folder_id"] == fid_src
-
-
-def test_move_photos_rejects_case_folded_stale_developed_render(
-    tmp_path, monkeypatch,
-):
-    """A case-only stale render blocks moves on case-folding volumes."""
-    import move as move_module
-    from move import move_photos
-
-    monkeypatch.setattr(
-        move_module.photos, "_is_case_insensitive_path", lambda _: True,
-    )
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "src"
-    src.mkdir()
-    dst = tmp_path / "dst"
-    dst.mkdir()
-    fid_src = workspace_folders.add_folder(db, str(src), name="src")
-    workspace_folders.add_folder(db, str(dst), name="dst")
-
-    incoming = src / "img.cr3"
-    incoming.write_bytes(b"raw")
-    pid = photo_ingest.add_photo(
-        db, folder_id=fid_src, filename=incoming.name, extension=".cr3",
-        file_size=3, file_mtime=1.0,
-    )
-    stale_dev_dir = dst / "developed"
-    stale_dev_dir.mkdir()
-    (stale_dev_dir / "IMG.jpg").write_bytes(b"stale-dev")
-
-    result = move_photos(db, [pid], str(dst))
-
-    assert result["moved"] == 0
-    assert len(result["errors"]) == 1
-    assert "developed render" in result["errors"][0]
-    assert incoming.exists()
-    assert not (dst / incoming.name).exists()
-    assert db.photos.get(pid)["folder_id"] == fid_src
-
-
 def test_move_photos_out_of_developed_folder_ignores_source_original(
     tmp_path,
 ):
@@ -704,156 +360,6 @@ def test_move_photos_out_of_developed_folder_ignores_source_original(
     assert (destination / "bird.jpg").read_bytes() == b"original"
     assert not source_file.exists()
     assert db.photos.get(pid)["folder_id"] == destination_id
-
-
-def test_move_photos_stale_check_allows_same_source_shared_stem(tmp_path):
-    """A same-source RAW+JPEG pair legitimately shares its render. When
-    the earlier sibling has already relocated the render, the later
-    sibling must not be tripped up by the stale-render guard -- the
-    catalog origin proves the file belongs to their shared stem, not a
-    stray leftover.
-    """
-    from export import developed_folder_key
-    from move import move_photos
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "src"
-    src.mkdir()
-    dst = tmp_path / "dst"
-    dst.mkdir()
-    fid_src = workspace_folders.add_folder(db, str(src), name="src")
-    workspace_folders.add_folder(db, str(dst), name="dst")
-
-    (src / "IMG.raw").write_bytes(b"raw")
-    (src / "IMG.jpg").write_bytes(b"jpeg")
-    pid_raw = photo_ingest.add_photo(
-        db, folder_id=fid_src, filename="IMG.raw", extension=".raw",
-        file_size=3, file_mtime=1.0,
-    )
-    pid_jpg = photo_ingest.add_photo(
-        db, folder_id=fid_src, filename="IMG.jpg", extension=".jpg",
-        file_size=4, file_mtime=2.0,
-    )
-
-    developed = tmp_path / "developed"
-    developed.mkdir()
-    old_key = developed_folder_key(str(src))
-    (developed / old_key).mkdir()
-    (developed / old_key / "IMG.jpg").write_bytes(b"shared-dev")
-
-    result = move_photos(
-        db=db,
-        photo_ids=[pid_raw, pid_jpg],
-        destination=str(dst),
-        developed_dir=str(developed),
-    )
-
-    assert result["errors"] == []
-    assert result["moved"] == 2
-    new_key = developed_folder_key(str(dst))
-    assert (developed / new_key / "IMG.jpg").read_bytes() == b"shared-dev"
-
-
-def test_move_photos_keeps_render_for_unselected_same_stem_photo(tmp_path):
-    """A same-stem photo left in the source must retain its shared render."""
-    from export import developed_folder_key
-    from move import move_photos
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "src"
-    src.mkdir()
-    dst = tmp_path / "dst"
-    dst.mkdir()
-    fid = workspace_folders.add_folder(db, str(src), name="src")
-    workspace_folders.add_folder(db, str(dst), name="dst")
-
-    (src / "IMG.raw").write_bytes(b"raw")
-    (src / "IMG.jpg").write_bytes(b"jpeg")
-    moved_pid = photo_ingest.add_photo(
-        db, folder_id=fid, filename="IMG.raw", extension=".raw",
-        file_size=3, file_mtime=1.0,
-    )
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="IMG.jpg", extension=".jpg",
-        file_size=4, file_mtime=2.0,
-    )
-    source_developed = src / "developed"
-    source_developed.mkdir()
-    (source_developed / "IMG.tiff").write_bytes(b"shared-render")
-    configured = tmp_path / "configured-developed"
-    configured.mkdir()
-    old_key = developed_folder_key(str(src))
-    (configured / old_key).mkdir()
-    (configured / old_key / "IMG.jpg").write_bytes(b"configured-render")
-
-    result = move_photos(
-        db, [moved_pid], str(dst), developed_dir=str(configured),
-    )
-
-    assert result["errors"] == []
-    assert (source_developed / "IMG.tiff").read_bytes() == b"shared-render"
-    assert (dst / "developed" / "IMG.tiff").read_bytes() == b"shared-render"
-    new_key = developed_folder_key(str(dst))
-    assert (configured / old_key / "IMG.jpg").read_bytes() \
-        == b"configured-render"
-    assert (configured / new_key / "IMG.jpg").read_bytes() \
-        == b"configured-render"
-
-
-def test_move_folder_by_date_rebases_default_developed_renders(tmp_path):
-    """Regression: when ``darktable_output_dir`` is unset, the develop job
-    writes to ``<folder>/developed/<stem>.<ext>`` — the export/full-
-    resolution lookup's default probe location. Per-photo date-organized
-    moves must rebase those renders too, or the catalog silently points
-    at a destination folder whose ``developed/`` subdir is empty and the
-    app falls back to the RAW/original.
-    """
-    from move import move_folder_by_date
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "card"
-    src.mkdir()
-    archive = tmp_path / "archive"
-    archive.mkdir()
-    fid = workspace_folders.add_folder(db, str(src), name="card")
-
-    (src / "first.jpg").write_bytes(b"first")
-    (src / "second.jpg").write_bytes(b"second")
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="first.jpg", extension=".jpg",
-        file_size=5, file_mtime=1.0, timestamp="2026-07-12T09:30:00",
-    )
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="second.jpg", extension=".jpg",
-        file_size=6, file_mtime=2.0, timestamp="2026-07-13T10:15:00",
-    )
-
-    default_developed = src / "developed"
-    default_developed.mkdir()
-    (default_developed / "first.jpg").write_bytes(b"first-dev")
-    (default_developed / "second.tiff").write_bytes(b"second-dev")
-
-    result = move_folder_by_date(db, fid, str(archive), "%Y-%m-%d")
-    assert result["errors"] == []
-    assert result["moved"] == 2
-
-    # Each photo's default-location developed render moved alongside its
-    # photo to the destination date folder's ``developed/`` subdir.
-    assert (archive / "2026-07-12" / "developed" / "first.jpg").read_bytes() \
-        == b"first-dev"
-    assert (archive / "2026-07-13" / "developed" / "second.tiff").read_bytes() \
-        == b"second-dev"
-    # Source ``developed/`` is cleaned up once emptied.
-    assert not default_developed.exists()
 
 
 def test_move_folder_by_date_preserves_tracked_developed_child(tmp_path):
@@ -900,231 +406,6 @@ def test_move_folder_by_date_preserves_tracked_developed_child(tmp_path):
         (child_pid,),
     ).fetchone()
     assert child_row["path"] == str(archive / "2026-07-13")
-
-
-def test_move_folder_by_date_copies_shared_stem_render_to_each_date(tmp_path):
-    """Same-stem photo rows fanned to different dates share one render."""
-    from move import move_folder_by_date
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "card"
-    src.mkdir()
-    archive = tmp_path / "archive"
-    archive.mkdir()
-    fid = workspace_folders.add_folder(db, str(src), name="card")
-
-    (src / "IMG.raw").write_bytes(b"raw")
-    (src / "IMG.jpg").write_bytes(b"jpeg")
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="IMG.raw", extension=".raw",
-        file_size=3, file_mtime=1.0, timestamp="2026-07-12T09:30:00",
-    )
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="IMG.jpg", extension=".jpg",
-        file_size=4, file_mtime=2.0, timestamp="2026-07-13T10:15:00",
-    )
-    default_developed = src / "developed"
-    default_developed.mkdir()
-    (default_developed / "IMG.tiff").write_bytes(b"shared-render")
-
-    result = move_folder_by_date(db, fid, str(archive), "%Y-%m-%d")
-
-    assert result["errors"] == []
-    assert result["moved"] == 2
-    for date in ("2026-07-12", "2026-07-13"):
-        assert (
-            archive / date / "developed" / "IMG.tiff"
-        ).read_bytes() == b"shared-render"
-    assert not default_developed.exists()
-
-
-def test_move_folder_by_date_copies_shared_stem_render_configured_dir(
-    tmp_path,
-):
-    """Same shared-stem fan-out regression, configured-``darktable_output_dir``
-    variant. Sibling of
-    ``test_move_folder_by_date_copies_shared_stem_render_to_each_date`` —
-    that one only exercises the default ``<folder>/developed/`` layout via
-    ``relocate_default_developed_file``. This one exercises the flat-key
-    layout via ``relocate_developed_file``, which routes through the same
-    ``_relocate_stem_files`` helper but from a different call site with
-    different old/new subdirs. Without the shared-move record in the
-    listing cache, the second destination's folder key would be empty
-    even though the render existed under the source key.
-    """
-    from export import developed_folder_key
-    from move import move_folder_by_date
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "card"
-    src.mkdir()
-    archive = tmp_path / "archive"
-    archive.mkdir()
-    fid = workspace_folders.add_folder(db, str(src), name="card")
-
-    (src / "IMG.CR3").write_bytes(b"raw")
-    (src / "IMG.JPG").write_bytes(b"jpg")
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="IMG.CR3", extension=".cr3",
-        file_size=3, file_mtime=1.0, timestamp="2026-07-12T09:30:00",
-    )
-    photo_ingest.add_photo(
-        db, folder_id=fid, filename="IMG.JPG", extension=".jpg",
-        file_size=3, file_mtime=2.0, timestamp="2026-07-13T10:15:00",
-    )
-
-    developed = tmp_path / "developed"
-    developed.mkdir()
-    old_key = developed_folder_key(str(src))
-    (developed / old_key).mkdir()
-    (developed / old_key / "IMG.jpg").write_bytes(b"shared-dev")
-
-    result = move_folder_by_date(
-        db, fid, str(archive), "%Y-%m-%d",
-        developed_dir=str(developed),
-    )
-    assert result["errors"] == []
-    assert result["moved"] == 2
-
-    first_key = developed_folder_key(str(archive / "2026-07-12"))
-    second_key = developed_folder_key(str(archive / "2026-07-13"))
-    # Both new folder keys carry the render — one arrived via
-    # ``shutil.move`` and the other via ``shutil.copy2`` from the first
-    # destination — so neither photo silently loses its edit under the
-    # flat-key layout.
-    assert (developed / first_key / "IMG.jpg").read_bytes() == b"shared-dev"
-    assert (developed / second_key / "IMG.jpg").read_bytes() == b"shared-dev"
-
-
-def test_move_folder_by_date_rejects_distinct_same_stem_renders(tmp_path):
-    """Distinct source-folder renders cannot share one destination stem."""
-    from move import move_folder_by_date
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    parent = tmp_path / "card"
-    first_src = parent / "a"
-    second_src = parent / "b"
-    first_src.mkdir(parents=True)
-    second_src.mkdir()
-    archive = tmp_path / "archive"
-    archive.mkdir()
-    parent_fid = workspace_folders.add_folder(db, str(parent), name="card")
-    first_fid = workspace_folders.add_folder(db, str(first_src), name="a", parent_id=parent_fid)
-    second_fid = workspace_folders.add_folder(db, str(second_src), name="b", parent_id=parent_fid)
-
-    (first_src / "IMG.CR3").write_bytes(b"first-raw")
-    (second_src / "IMG.NEF").write_bytes(b"second-raw")
-    first_pid = photo_ingest.add_photo(
-        db, folder_id=first_fid, filename="IMG.CR3", extension=".cr3",
-        file_size=9, file_mtime=1.0, timestamp="2026-07-12T09:30:00",
-    )
-    second_pid = photo_ingest.add_photo(
-        db, folder_id=second_fid, filename="IMG.NEF", extension=".nef",
-        file_size=10, file_mtime=2.0, timestamp="2026-07-12T10:15:00",
-    )
-    (first_src / "developed").mkdir()
-    (second_src / "developed").mkdir()
-    (first_src / "developed" / "IMG.jpg").write_bytes(b"first-render")
-    (second_src / "developed" / "IMG.jpg").write_bytes(b"second-render")
-
-    result = move_folder_by_date(
-        db, parent_fid, str(archive), "%Y-%m-%d",
-    )
-
-    assert result["moved"] == 1
-    assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
-    destination = archive / "2026-07-12"
-    assert (destination / "IMG.CR3").read_bytes() == b"first-raw"
-    assert (destination / "developed" / "IMG.jpg").read_bytes() \
-        == b"first-render"
-    assert (second_src / "IMG.NEF").read_bytes() == b"second-raw"
-    assert (second_src / "developed" / "IMG.jpg").read_bytes() \
-        == b"second-render"
-    assert db.photos.get(first_pid)["folder_id"] != first_fid
-    assert db.photos.get(second_pid)["folder_id"] == second_fid
-
-
-def test_move_folder_by_date_lists_developed_dir_once_per_source(
-    tmp_path, monkeypatch,
-):
-    """Regression: fanning N developed photos through per-date destinations
-    must not rescan the source developed subdir once per photo. Prior to
-    the shared listing cache, ``move_folder_by_date`` would call the
-    per-photo relocate helper N times and each call would re-list the
-    same directory — quadratic on large libraries.
-    """
-    import export as export_mod
-    from export import developed_folder_key
-    from move import move_folder_by_date
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    src = tmp_path / "card"
-    src.mkdir()
-    archive = tmp_path / "archive"
-    archive.mkdir()
-    fid = workspace_folders.add_folder(db, str(src), name="card")
-
-    # Three distinct capture-date destinations so the group loop runs
-    # three times, each of which used to list the source developed subdir
-    # independently.
-    photos = [
-        ("first.jpg", "2026-07-12T09:30:00"),
-        ("second.jpg", "2026-07-13T10:15:00"),
-        ("third.jpg", "2026-07-14T08:00:00"),
-    ]
-    for name, ts in photos:
-        (src / name).write_bytes(b"x")
-        photo_ingest.add_photo(
-            db, folder_id=fid, filename=name, extension=".jpg",
-            file_size=1, file_mtime=1.0, timestamp=ts,
-        )
-
-    developed = tmp_path / "developed"
-    developed.mkdir()
-    old_key = developed_folder_key(str(src))
-    (developed / old_key).mkdir()
-    for name, _ in photos:
-        (developed / old_key / name).write_bytes(b"dev")
-
-    target = str(developed / old_key)
-    listdir_calls = []
-    real_listdir = os.listdir
-
-    def counting_listdir(path):
-        if str(path) == target:
-            listdir_calls.append(str(path))
-        return real_listdir(path)
-
-    monkeypatch.setattr(export_mod.os, "listdir", counting_listdir)
-
-    result = move_folder_by_date(
-        db, fid, str(archive), "%Y-%m-%d",
-        developed_dir=str(developed),
-    )
-    assert result["errors"] == []
-    assert result["moved"] == 3
-    # With the shared listing cache the initial scan of the old-key subdir
-    # runs once for the whole run instead of once per photo — so we allow
-    # at most 1 initial listdir + one post-rename cleanup listdir per
-    # relocated photo (3 here). Without the cache we would see 3 initial
-    # scans + 3 cleanup scans = 6.
-    assert len(listdir_calls) <= 4, (
-        f"expected at most 4 listdirs of the source developed subdir, "
-        f"got {len(listdir_calls)}"
-    )
 
 
 @pytest.mark.parametrize("template,expected", [("%Y-%m-%d", "unsorted"), ("{file_type}/%Y", "JPEG/unsorted")])
@@ -1757,6 +1038,8 @@ def test_move_photos_allows_incremental_same_stem_siblings(tmp_path):
     assert (destination / jpeg.name).read_bytes() == b"jpeg"
     assert not raw.exists()
     assert not jpeg.exists()
+    assert (developed / "IMG.jpg").read_bytes() == b"render"
+    assert not (destination / "developed").exists()
 
 
 def test_move_photos_rejects_unknown_destination_same_stem_origin(tmp_path):
@@ -1787,7 +1070,7 @@ def test_move_photos_rejects_unknown_destination_same_stem_origin(tmp_path):
 
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming.read_bytes() == b"unrelated-raw"
     assert existing.read_bytes() == b"existing-jpeg"
     assert db.photos.get(incoming_pid)["folder_id"] == source_fid
@@ -1798,7 +1081,7 @@ def test_move_photos_provenance_survives_folder_id_reuse(tmp_path):
     rowids after ``delete_folder``. Storing the source folder's *id* on
     ``last_move_source_folder_*`` would let a brand-new unrelated folder
     that lands on the same rowid compare equal to a stale reference and
-    bypass the same-stem developed-render collision guard. The check must
+    bypass the same-stem sidecar collision guard. The check must
     use a non-reusable identifier (the source folder's path).
     """
     from move import move_photos
@@ -1858,7 +1141,7 @@ def test_move_photos_provenance_survives_folder_id_reuse(tmp_path):
     # move rather than treat it as a same-source sibling.
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming_file.read_bytes() == b"replacement-raw"
     assert db.photos.get(incoming_pid)["folder_id"] == original_fid
 
@@ -1870,7 +1153,7 @@ def test_move_photos_provenance_cleared_when_source_folder_deleted(tmp_path):
     Otherwise a new unrelated folder later appearing at the same path — for
     example a removable card re-mounted at ``/Volumes/CARD`` after the old
     scan was dropped — would compare equal to the stale reference and slip
-    a same-stem developed-render collision past the guard in
+    a same-stem sidecar collision past the guard in
     ``move_photos``.
     """
     from move import move_photos
@@ -1951,7 +1234,7 @@ def test_move_photos_provenance_cleared_when_source_folder_deleted(tmp_path):
     # unrelated content into one destination folder+stem.
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming_file.read_bytes() == b"replacement-raw"
     assert db.photos.get(incoming_pid)["folder_id"] == replacement_fid
 
@@ -1963,7 +1246,7 @@ def test_move_photos_provenance_cleared_when_missing_folder_merges_into_existing
     old path in ``last_move_source_folder_path`` must have that provenance
     cleared. Otherwise, a new unrelated folder scanned at that freed path
     later would compare equal to the stale reference in ``move_photos`` and
-    slip a same-stem developed-render collision past the guard — the same
+    slip a same-stem sidecar collision past the guard — the same
     class of bug fixed for ``delete_folder``, applied to the merge path.
     """
     from move import move_photos
@@ -2059,7 +1342,7 @@ def test_move_photos_provenance_cleared_when_missing_folder_merges_into_existing
     # merging unrelated content into one destination folder+stem.
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming_file.read_bytes() == b"replacement-raw"
     assert db.photos.get(incoming_pid)["folder_id"] == replacement_fid
 
@@ -2154,7 +1437,7 @@ def test_move_provenance_rebased_for_child_cascaded_by_missing_merge(tmp_path):
 
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming.exists()
     assert db.photos.get(incoming_pid)["folder_id"] == replacement_id
 
@@ -2164,11 +1447,11 @@ def test_move_photos_provenance_rebased_when_source_folder_moved(tmp_path):
     whole-folder move flow) frees the old path for reuse. Without cascading
     the rename into ``photos.last_move_source_folder_path``, a new unrelated
     folder later scanned at the freed path would compare equal to the stale
-    stored origin and slip past the same-stem developed-render collision
+    stored origin and slip past the same-stem sidecar collision
     guard in ``move_photos``, letting two unrelated destination rows share
-    the developed-output lookup by folder+stem. The cascade must rebase the
+    the same XMP sidecar. The cascade must rebase the
     stored provenance so it still points at the renamed folder — preserving
-    the shared-render relationship with siblings that stay behind — and
+    the shared-sidecar relationship with siblings that stay behind — and
     stops matching against any future occupant of the freed path.
     """
     from move import move_photos
@@ -2249,7 +1532,7 @@ def test_move_photos_provenance_rebased_when_source_folder_moved(tmp_path):
     # merging two unrelated content trees onto one destination folder+stem.
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming_file.read_bytes() == b"replacement-raw"
     assert db.photos.get(incoming_pid)["folder_id"] == replacement_fid
 
@@ -2260,9 +1543,7 @@ def test_move_photos_provenance_cleared_when_source_stem_drained(tmp_path):
     ``last_move_source_folder_path`` must have the provenance expired.
     Otherwise a later rescan/import of an unrelated ``IMG.*`` into the same
     source path could match ``existing_origin == src_dir`` in the collision
-    guard and slip into the destination, where developed-output lookup is
-    keyed by destination folder + stem only and the incoming photo would
-    display/export the old row's developed render.
+    guard and share an XMP sidecar with an unrelated photo.
     """
     from move import move_photos
 
@@ -2290,7 +1571,7 @@ def test_move_photos_provenance_cleared_when_source_stem_drained(tmp_path):
 
     # The source folder is now drained of same-stem photos, so the
     # destination row must not still claim that source as its provenance
-    # (otherwise a rescan into the same path could inherit its render).
+    # (otherwise a rescan into the same path could inherit its sidecar).
     assert (
         db.conn.execute(
             "SELECT last_move_source_folder_path FROM photos WHERE id = ?",
@@ -2300,7 +1581,7 @@ def test_move_photos_provenance_cleared_when_source_stem_drained(tmp_path):
 
     # A brand-new unrelated photo lands in the same source folder path
     # (imagine a card wiped and re-populated). Its stem happens to match
-    # the earlier row, but they don't share a developed render.
+    # the earlier row, but they don't share a sidecar.
     incoming_file = source_path / "IMG.CR3"
     incoming_file.write_bytes(b"replacement-raw")
     incoming_pid = photo_ingest.add_photo(
@@ -2316,7 +1597,7 @@ def test_move_photos_provenance_cleared_when_source_stem_drained(tmp_path):
     # than merging unrelated rows into one destination folder+stem.
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming_file.read_bytes() == b"replacement-raw"
     assert db.photos.get(incoming_pid)["folder_id"] == src_fid
 
@@ -2379,7 +1660,7 @@ def test_delete_photos_expires_provenance_when_source_stem_drains(tmp_path):
 
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming.exists()
     assert db.photos.get(incoming_pid)["folder_id"] == src_fid
 
@@ -2449,10 +1730,10 @@ def test_move_photos_provenance_rebased_when_missing_folder_relocated(tmp_path):
     reuse. Without cascading the rebase into
     ``photos.last_move_source_folder_path``, a later unrelated folder scanned
     at the freed path would compare equal to the stale stored origin and
-    slip past the same-stem developed-render collision guard in
+    slip past the same-stem sidecar collision guard in
     ``move_photos``, letting two unrelated destination rows share the
-    developed-output lookup by folder+stem. The cascade must rebase the
-    stored provenance onto the new path — preserving the shared-render
+    the same XMP sidecar. The cascade must rebase the
+    stored provenance onto the new path — preserving the shared-sidecar
     relationship with any sibling that stays behind — and stop matching
     against any future occupant of the freed path.
     """
@@ -2540,7 +1821,7 @@ def test_move_photos_provenance_rebased_when_missing_folder_relocated(tmp_path):
     # destination row.
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming_file.read_bytes() == b"replacement-raw"
     assert db.photos.get(incoming_pid)["folder_id"] == replacement_fid
 
@@ -2555,8 +1836,8 @@ def test_move_photos_provenance_cleared_when_source_folder_marked_missing(tmp_pa
     destination photo still carrying that path in
     ``last_move_source_folder_path`` would then compare equal to the new
     card's ``src_dir`` in ``move_photos`` and slip past the same-stem
-    developed-render collision guard, letting two unrelated destination rows
-    share the developed-output lookup by folder+stem. The health check must
+    sidecar collision guard, letting two unrelated destination rows
+    share the same XMP sidecar. The health check must
     invalidate that provenance on the ``ok`` → ``missing`` transition.
     """
     import shutil
@@ -2616,7 +1897,7 @@ def test_move_photos_provenance_cleared_when_source_folder_marked_missing(tmp_pa
     # Provenance pointing at the freed path must have been cleared by the
     # health check — otherwise a different card mounted at the same path
     # later would inherit the earlier scan's claim on the destination
-    # developed render.
+    # sidecar.
     assert (
         db.conn.execute(
             "SELECT last_move_source_folder_path FROM photos WHERE id = ?",
@@ -2630,7 +1911,7 @@ def test_move_photos_provenance_cleared_when_source_folder_marked_missing(tmp_pa
     # the old scan. Without the provenance clear above, ``move_photos``
     # would see the destination stem's stored origin (``/CARD``) equal to
     # this incoming photo's ``src_dir`` (also ``/CARD``) and merge two
-    # unrelated developed renders under one destination folder+stem.
+    # unrelated photos under one sidecar name.
     reusable_path.mkdir()
     incoming_file = reusable_path / "IMG.CR3"
     incoming_file.write_bytes(b"replacement-raw")
@@ -2644,10 +1925,10 @@ def test_move_photos_provenance_cleared_when_source_folder_marked_missing(tmp_pa
 
     # With provenance cleared, the destination stem is now unknown-origin,
     # so the collision guard rejects the incoming photo instead of
-    # silently letting it share the earlier scan's render.
+    # silently letting it share the earlier scan's sidecar.
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert incoming_file.read_bytes() == b"replacement-raw"
     assert db.photos.get(incoming_pid)["folder_id"] == original_fid
 
@@ -2655,9 +1936,8 @@ def test_move_photos_provenance_cleared_when_source_folder_marked_missing(tmp_pa
 def test_move_photos_rejects_case_folded_stem_collision(tmp_path, monkeypatch):
     """On case-insensitive destinations (Windows, default macOS APFS), two
     unrelated source folders can contain ``IMG.CR3`` and ``img.NEF`` and
-    both originals land in the same date folder. Their ``*.jpg`` developed
-    renders both want a case-only variant of the same filename, so exactly
-    one wins; the second photo's row would then serve the first's render.
+    both originals land in the same date folder. Their XMP sidecars would
+    have the same name after case folding.
     The same-stem destination collision guard in ``move_photos`` must fold
     the stem to the destination filesystem's case sensitivity before
     consulting the origin map, so this collision is refused up front.
@@ -2665,8 +1945,6 @@ def test_move_photos_rejects_case_folded_stem_collision(tmp_path, monkeypatch):
     import move as move_module
     from move import move_photos
 
-    # ``move.photos`` folds render stems with this probe; ``move.paths``
-    # asks it again for the tracked-``developed`` check.
     for module in (move_module.photos, move_module.paths):
         monkeypatch.setattr(module, "_is_case_insensitive_path", lambda _: True)
 
@@ -2705,80 +1983,20 @@ def test_move_photos_rejects_case_folded_stem_collision(tmp_path, monkeypatch):
     # collides with the existing destination stem from a different source.
     assert result["moved"] == 1
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     # The winning photo is the one processed first.
     assert db.photos.get(pid_a)["folder_id"] != fid_a
     assert db.photos.get(pid_b)["folder_id"] == fid_b
     assert file_b.read_bytes() == b"raw-b"
 
 
-def test_move_photos_folds_stems_for_configured_developed_volume(
-    tmp_path, monkeypatch,
-):
-    """A case-folding developed volume governs render stem collisions."""
-    import move as move_module
-    from move import move_photos
-
-    destination = tmp_path / "case-sensitive-archive"
-    developed_dir = tmp_path / "case-folding-developed"
-    developed_dir.mkdir()
-
-    def fake_case_probe(path):
-        return os.path.normpath(path) == os.path.normpath(developed_dir)
-
-    # ``move.photos`` folds render stems with this probe; ``move.paths``
-    # asks it again for the tracked-``developed`` check.
-    for module in (move_module.photos, move_module.paths):
-        monkeypatch.setattr(module, "_is_case_insensitive_path", fake_case_probe)
-
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.catalog_key
-    db.commit()
-    db.verify_catalog_key(ws_id)
-    source_a = tmp_path / "cardA"
-    source_b = tmp_path / "cardB"
-    source_a.mkdir()
-    source_b.mkdir()
-    fid_a = workspace_folders.add_folder(db, str(source_a), name="cardA")
-    fid_b = workspace_folders.add_folder(db, str(source_b), name="cardB")
-    workspace_folders.add_workspace_folder(db, ws_id, fid_a)
-    workspace_folders.add_workspace_folder(db, ws_id, fid_b)
-
-    file_a = source_a / "IMG.CR3"
-    file_b = source_b / "img.NEF"
-    file_a.write_bytes(b"raw-a")
-    file_b.write_bytes(b"raw-b")
-    pid_a = photo_ingest.add_photo(
-        db, folder_id=fid_a, filename=file_a.name, extension=".cr3",
-        file_size=file_a.stat().st_size, file_mtime=1.0,
-    )
-    pid_b = photo_ingest.add_photo(
-        db, folder_id=fid_b, filename=file_b.name, extension=".nef",
-        file_size=file_b.stat().st_size, file_mtime=2.0,
-    )
-
-    result = move_photos(
-        db, [pid_a, pid_b], str(destination),
-        developed_dir=str(developed_dir),
-    )
-
-    assert result["moved"] == 1
-    assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
-    assert db.photos.get(pid_a)["folder_id"] != fid_a
-    assert db.photos.get(pid_b)["folder_id"] == fid_b
-    assert file_b.exists()
-
-
 def test_move_photos_rejects_same_source_case_only_stem_collision(
     tmp_path, monkeypatch,
 ):
-    """Same-source provenance only permits an exact shared render stem."""
+    """Same-source provenance only permits an matching filename stem."""
     import move as move_module
     from move import move_photos
 
-    # ``move.photos`` folds render stems with this probe; ``move.paths``
-    # asks it again for the tracked-``developed`` check.
     for module in (move_module.photos, move_module.paths):
         monkeypatch.setattr(module, "_is_case_insensitive_path", lambda _: True)
 
@@ -2819,7 +2037,7 @@ def test_move_photos_rejects_same_source_case_only_stem_collision(
 
     assert result["moved"] == 0
     assert len(result["errors"]) == 1
-    assert "developed render stem" in result["errors"][0]
+    assert "filename stem" in result["errors"][0]
     assert (source / "img.NEF").exists()
     assert db.photos.get(pids["img.NEF"])["folder_id"] == fid
 
@@ -2829,13 +2047,11 @@ def test_move_photos_allows_case_folded_stem_on_case_sensitive_destination(
 ):
     """The case-folded guard must NOT punish case-sensitive destinations,
     where ``IMG.CR3`` and ``img.NEF`` legitimately coexist as distinct
-    files with distinct renders. Both photos should move successfully.
+    files with distinct sidecars. Both photos should move successfully.
     """
     import move as move_module
     from move import move_photos
 
-    # ``move.photos`` folds render stems with this probe; ``move.paths``
-    # asks it again for the tracked-``developed`` check.
     for module in (move_module.photos, move_module.paths):
         monkeypatch.setattr(module, "_is_case_insensitive_path", lambda _: False)
 
@@ -2937,93 +2153,6 @@ def test_move_photos_refuses_broken_symlink_destination(tmp_path):
     assert any("not a directory" in error for error in result["errors"])
     assert photo.read_bytes() == b"x"
     assert os.path.lexists(blocked)
-
-
-def test_relocate_stem_files_cleans_up_partial_copy_on_failure(
-    tmp_path, monkeypatch,
-):
-    """Regression: if ``shutil.copy2`` creates the destination file and
-    then fails (full disk, flaky mount), the partial file must be
-    removed. Otherwise ``_iter_developed_outputs`` picks up the
-    truncated render at the new key and serves it to exports/full-res
-    instead of falling back to the intact source or the RAW.
-    """
-    from export import _relocate_stem_files
-
-    old_dir = tmp_path / "old"
-    old_dir.mkdir()
-    (old_dir / "img.jpg").write_bytes(b"payload-full-content")
-    new_dir = tmp_path / "new"
-
-    def failing_copy2(src, dst, *a, **kw):
-        # Simulate a real full-disk / flaky-mount failure: only part of
-        # the source bytes make it to the destination before the error.
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        with open(dst, "wb") as fh:
-            fh.write(b"partial")
-        raise OSError("no space left on device")
-
-    monkeypatch.setattr("export.shutil.copy2", failing_copy2)
-
-    relocated = _relocate_stem_files(
-        str(old_dir), str(new_dir), "img", listing_cache={},
-        preserve_source=True,
-    )
-    assert relocated == 0
-    # The partial destination file must be gone so the fallback path in
-    # _iter_developed_outputs doesn't pick it up.
-    assert not (new_dir / "img.jpg").exists()
-    # The source render stayed in place.
-    assert (old_dir / "img.jpg").read_bytes() == b"payload-full-content"
-
-
-def test_relocate_stem_files_keeps_complete_copy_when_unlink_fails(
-    tmp_path, monkeypatch,
-):
-    """Regression: on cross-filesystem moves, ``shutil.move`` copies the
-    file and then unlinks the source. If only the unlink fails (locked
-    source, read-only source dir), the destination is already complete
-    and must be preserved — otherwise exports miss the render even
-    though we did write it successfully.
-    """
-    from export import _relocate_stem_files
-
-    old_dir = tmp_path / "old"
-    old_dir.mkdir()
-    source = old_dir / "img.jpg"
-    source.write_bytes(b"payload")
-    new_dir = tmp_path / "new"
-
-    real_rename = os.rename
-    real_unlink = os.unlink
-
-    def cross_device_rename(src, dst):
-        if os.fspath(src) == str(source):
-            raise OSError("cross-device rename")
-        return real_rename(src, dst)
-
-    def locked_source_unlink(path):
-        if os.fspath(path) == str(source):
-            raise PermissionError("permission denied removing source")
-        return real_unlink(path)
-
-    monkeypatch.setattr(os, "rename", cross_device_rename)
-    monkeypatch.setattr(os, "unlink", locked_source_unlink)
-
-    listing_cache = {}
-    relocated = _relocate_stem_files(
-        str(old_dir), str(new_dir), "img", listing_cache=listing_cache,
-        preserve_source=False,
-    )
-    assert relocated == 1
-    # The complete destination copy stays in place so
-    # _iter_developed_outputs still finds the render at the new key.
-    assert (new_dir / "img.jpg").read_bytes() == b"payload"
-    assert source.read_bytes() == b"payload"
-    # The listing cache records the successful destination so later
-    # same-stem calls can reuse it.
-    assert any(v == str(new_dir / "img.jpg")
-               for v in listing_cache.values())
 
 
 def test_move_photos_reports_leftover_companion_not_original(move_env, monkeypatch):
@@ -3152,8 +2281,7 @@ def test_move_photos_reports_cleanup_error_after_commit(move_env, monkeypatch):
 
     Before the fix, os.remove on a locked or read-only source file raised
     out of the loop after the ``UPDATE photos`` commit — the catalog for
-    the current photo already pointed at the destination, its developed
-    render was still under the old folder key, and every subsequent photo
+    the current photo already pointed at the destination and every subsequent photo
     in the batch was skipped.
     """
     import move as move_mod
@@ -3188,47 +2316,6 @@ def test_move_photos_reports_cleanup_error_after_commit(move_env, monkeypatch):
     p2_row = env["db"].photos.get(env["p2"])
     assert p1_row["folder_id"] == env["fid_dst"]
     assert p2_row["folder_id"] == env["fid_dst"]
-
-
-def test_move_photos_rebases_developed_before_source_cleanup(
-    move_env, monkeypatch,
-):
-    """Regression: even when os.remove of the source fails, the developed
-    render must already be relocated to the new folder key so full-res /
-    export lookups don't silently fall back to RAW.
-    """
-    import move as move_mod
-    from export import developed_folder_key
-
-    env = move_env
-
-    developed = env["tmp_path"] / "developed"
-    developed.mkdir()
-    old_key = developed_folder_key(str(env["src"]))
-    new_key = developed_folder_key(str(env["dst"]))
-    (developed / old_key).mkdir()
-    (developed / old_key / "bird1.jpg").write_bytes(b"bird1-dev")
-
-    original_remove = move_mod.photos.os.remove
-    target_src = os.path.normcase(os.path.normpath(str(env["src"] / "bird1.jpg")))
-
-    def failing_remove(path):
-        if os.path.normcase(os.path.normpath(path)) == target_src:
-            raise OSError("permission denied")
-        return original_remove(path)
-
-    monkeypatch.setattr(move_mod.photos.os, "remove", failing_remove)
-
-    move_mod.move_photos(
-        db=env["db"],
-        photo_ids=[env["p1"]],
-        destination=str(env["dst"]),
-        developed_dir=str(developed),
-    )
-
-    # Developed render followed the catalog even though source cleanup
-    # blew up mid-loop.
-    assert (developed / new_key / "bird1.jpg").read_bytes() == b"bird1-dev"
 
 
 def test_move_photos_collision_skips(move_env):
@@ -4738,73 +3825,6 @@ def test_move_folder_ancestor_merge_reconciles_onto_stored_ancestor(
     # Files land on disk under the real archive (same inode either way).
     assert (real_archive / "src" / "bird1.jpg").exists()
     assert (real_archive / "src" / "bird2.jpg").exists()
-
-
-def test_move_folder_merge_relocates_developed_dir_onto_reconciled_base(
-        move_env, monkeypatch):
-    """Regression: on the exact-overlap merge path with a symlink/case-only
-    alias destination, ``developed_folder_key`` hashes the STORED tracked
-    path (that's what the catalog stores after reconciliation), so the
-    developed-dir relocation must move outputs onto the same reconciled
-    base. Relocating onto the aliased ``catalog_path`` would leave renders
-    under a hash exports never read from, silently falling back to RAW
-    after import.
-    """
-    from export import developed_folder_key
-    from move import move_folder
-
-    env = move_env
-    db = env["db"]
-
-    # Real archive folder, tracked at its real path.
-    real_dst = env["tmp_path"] / "realdst2"
-    landing = real_dst / "src"
-    landing.mkdir(parents=True)
-    fid_archive = workspace_folders.add_folder(db, str(landing), name="src")
-
-    alias_dst = env["tmp_path"] / "alias_dst2"
-    try:
-        os.symlink(str(real_dst), str(alias_dst))
-    except (OSError, NotImplementedError):
-        pytest.skip("symlinks not supported on this platform")
-
-    # Pre-existing developed subdir keyed off the STAGED source path (that's
-    # where renders lived before this move ran). Also pre-create the target
-    # keyed off the ALIAS so a bug that relocates onto the alias would look
-    # correct on disk but rot the export path — force the assertion to
-    # distinguish "moved to alias key" from "moved to stored key".
-    developed = env["tmp_path"] / "developed"
-    developed.mkdir()
-    old_key = developed_folder_key(str(env["src"]))
-    (developed / old_key).mkdir()
-    (developed / old_key / "bird1.jpg").write_bytes(b"developed-bytes")
-
-    monkeypatch.setattr(os.path, "realpath", lambda p: p)
-    monkeypatch.setattr(os.path, "normcase", lambda p: p)
-
-    result = move_folder(
-        db=db, folder_id=env["fid_src"], destination=str(alias_dst),
-        merge=True, allow_tracked_merge=True,
-        developed_dir=str(developed),
-    )
-    assert result["errors"] == []
-
-    # The developed subdir moved to the STORED-path key (what export reads
-    # from the catalog after reconciliation), not the alias-path key.
-    stored_key = developed_folder_key(str(landing))
-    alias_key = developed_folder_key(str(alias_dst / "src"))
-    assert stored_key != alias_key
-    assert (developed / stored_key / "bird1.jpg").read_bytes() == b"developed-bytes"
-    assert not (developed / alias_key).exists()
-    # Old (staged-path) key is gone.
-    assert not (developed / old_key).exists()
-    # Catalog still has one archive row — the stored one.
-    assert db.conn.execute(
-        "SELECT COUNT(*) c FROM folders WHERE path = ?", (str(landing),)
-    ).fetchone()["c"] == 1
-    assert db.conn.execute(
-        "SELECT id FROM folders WHERE path = ?", (str(landing),)
-    ).fetchone()["id"] == fid_archive
 
 
 def test_move_folder_refuses_descendant_tracked_overlap_even_when_merging(move_env):

@@ -451,9 +451,7 @@ class _ResumableDownload:
         # can return a valid range that starts elsewhere; appending
         # that body onto our ``.partial`` would silently splice
         # mismatched bytes into the file. On mismatch, restart
-        # from scratch. (For darktable installs the SHA256 check
-        # catches it; download_taxa() has no digest and would fail
-        # later as an opaque gzip/CSV parse error.)
+        # from scratch to avoid a later gzip or CSV parse error.
         if mode == "ab":
             range_start = _content_range_start(resp.headers)
             if (

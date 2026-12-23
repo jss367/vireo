@@ -378,8 +378,8 @@ def test_validate_process_id_rejects_non_int():
 def test_validate_string_passthrough():
     from config_schema import validate_value
 
-    assert validate_value("darktable_style", "Bird preset") == "Bird preset"
-    assert validate_value("darktable_style", "") == ""
+    assert validate_value("ingest.folder_template", "Birds/%Y") == "Birds/%Y"
+    assert validate_value("ingest.folder_template", "") == ""
 
 
 def test_validate_secret_passthrough():

@@ -156,11 +156,6 @@ export function openInEditorMenuItems(ids) {
     : [];
 }
 
-/** @param {number[]} ids */
-export function developPhotos(ids) {
-  if (typeof window.developPhotos === 'function') window.developPhotos(ids);
-}
-
 // ---- grouped decisions (vireo-predictions.js) ----
 
 /** The prediction ids an accept response says it decided. @param {unknown} applied */

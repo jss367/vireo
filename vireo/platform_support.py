@@ -11,7 +11,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from develop import find_darktable, find_dng_converter
 from metadata import exiftool_status
 from move import is_gnu_rsync, resolve_rsync_bin, rsync_install_guidance
 from proc import no_window_kwargs
@@ -154,8 +153,6 @@ def filesystem_type(path: str) -> str | None:
 def dependency_readiness(config: dict | None = None) -> dict:
     config = config or {}
     exif = exiftool_status()
-    darktable = find_darktable(config.get("darktable_bin", ""))
-    dng = find_dng_converter(config.get("dng_converter_bin", ""))
     lightroom = find_lightroom()
     ssh = find_ssh(config.get("ssh_bin", ""))
     ssh_ok, ssh_detail = _probe(ssh, ["-V"])
@@ -168,18 +165,6 @@ def dependency_readiness(config: dict | None = None) -> dict:
             "required": True,
             "state": "ready" if exif["available"] else ("misconfigured" if exif["path"] else "missing"),
             **exif,
-        },
-        "darktable": {
-            "required": False,
-            "state": "ready" if darktable else "missing",
-            "path": darktable,
-            "hint": "Install Darktable or configure darktable-cli under Settings → Paths.",
-        },
-        "dng_converter": {
-            "required": False,
-            "state": "ready" if dng else "missing",
-            "path": dng,
-            "hint": "Install Adobe DNG Converter or configure its executable under Settings → Paths.",
         },
         "lightroom": {
             "required": False,

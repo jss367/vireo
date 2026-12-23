@@ -72,7 +72,6 @@ DOCUMENTED_ROOTS: tuple[str, ...] = (
     "computation_cache.py",
     "config.py",
     "culling.py",
-    "darktable_install.py",
     "detector.py",
     "dino_embed.py",
     "dir_listing_cache.py",

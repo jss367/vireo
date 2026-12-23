@@ -10,7 +10,6 @@ the loop in two modules.
 import glob as _glob
 import logging
 import os
-import shutil
 import sqlite3
 
 from app_paths import media_root
@@ -59,13 +58,13 @@ def _mask_directories(vireo_dir, masks_dir=None):
                                 os.path.join(vireo_dir, "masks")]))
 
 
-def _remove_deleted_photo_file(path, what, remove=None):
+def _remove_deleted_photo_file(path, what):
     """Unlink one cached derivative of a deleted photo, logging a failure.
 
     A failure leaves the file as an orphan that Clear Cache reclaims.
     """
     try:
-        (remove or os.remove)(path)
+        os.remove(path)
     except OSError as e:
         log.warning(
             "Failed to remove " + what + " %s after photo delete — will be "
@@ -83,7 +82,6 @@ class _DeletedPhotoCacheDirs:
         self.working_dir = os.path.join(vireo_dir, "working")
         self.originals_dir = os.path.join(vireo_dir, "originals")
         self.mask_dirs = _mask_directories(vireo_dir, masks_dir)
-        self.external_dng_dir = os.path.join(vireo_dir, "external-dng")
         self.external_edits_dir = os.path.join(vireo_dir, "external-edits")
         self.inat_uploads_dir = os.path.join(vireo_dir, "inat-uploads")
         # Offline-cache layout: offline/{originals,xmp,companions}/{pid}{ext}.
@@ -169,17 +167,6 @@ def _remove_cached_files_for_photo(pid, dirs):
         handoff = os.path.join(dirs.inat_uploads_dir, name)
         if os.path.isfile(handoff):
             _remove_deleted_photo_file(handoff, "iNat upload handoff")
-    # ``external-dng/<pid>/<stem>.dng`` caches DNG conversions per
-    # photo id for the Nikon-HE-NEF external-editor path. The
-    # freshness check there is source-mtime-based, so a recycled id
-    # with the same basename and older source would silently reuse
-    # the previous owner's DNG. Wipe the whole per-id directory.
-    pid_external_dng = os.path.join(dirs.external_dng_dir, str(pid))
-    if os.path.isdir(pid_external_dng):
-        _remove_deleted_photo_file(
-            pid_external_dng, "external-dng cache directory",
-            remove=shutil.rmtree,
-        )
 
 
 def cleanup_cached_files_for_deleted_photos(
@@ -237,11 +224,6 @@ def _recycled_id_probe_paths(thumb_cache_dir, photo_id, vireo_dir=None, masks_di
         *(os.path.join(directory, f"{photo_id}.png") for directory in _mask_directories(vireo_dir, masks_dir)),
         os.path.join(vireo_dir, "external-edits", f"{photo_id}.jpg"),
         os.path.join(vireo_dir, "inat-uploads", f"{photo_id}.jpg"),
-        # ``external-dng/<pid>/`` is a per-photo-id *directory* rather than
-        # a file — ``os.path.exists`` returns True for directories, so
-        # the same machinery covers it. The batch index's directory sweep
-        # (``RecycledIdIndex._build``) also enumerates its subdirectories.
-        os.path.join(vireo_dir, "external-dng", str(photo_id)),
     )
 
 
@@ -450,42 +432,6 @@ class RecycledIdIndex:
                 unreadable.add(os.path.normpath(directory))
             else:
                 ids.update(seen)
-        # ``external-dng/`` isn't in ``_derivative_dirs`` because its
-        # entries are per-id *subdirectories* named with bare digits
-        # (``external-dng/42/``) — ``_leading_photo_id`` intentionally
-        # requires a ``.``/``_`` terminator to keep ``40.jpg`` from
-        # registering as id 4, and loosening it for the file-based
-        # families to accept EOL would break that guard. Handle
-        # external-dng in its own sweep instead.
-        external_dng = os.path.join(self._vireo_dir, "external-dng")
-        try:
-            entries = os.scandir(external_dng)
-        except FileNotFoundError:
-            entries = None
-        except OSError as e:
-            log.warning(
-                "Could not enumerate %s for recycled-rowid detection "
-                "(%s); the batch index will fall back to the exact-path "
-                "probe for every lookup", external_dng, e,
-            )
-            entries = None
-            incomplete = True
-            unreadable.add(os.path.normpath(external_dng))
-        if entries is not None:
-            try:
-                with entries:
-                    for entry in entries:
-                        if entry.name.isdigit():
-                            ids.add(int(entry.name))
-            except OSError as e:
-                log.warning(
-                    "Iterating %s raised %s partway through recycled-"
-                    "rowid detection; treating as unreadable so the "
-                    "batch index falls back to the exact-path probe",
-                    external_dng, e,
-                )
-                incomplete = True
-                unreadable.add(os.path.normpath(external_dng))
         self._incomplete = incomplete
         self._unreadable_dirs = unreadable
         log.info(
@@ -563,13 +509,6 @@ def _surviving_derivative_paths(thumb_cache_dir, photo_id, vireo_dir=None, masks
     Post-purge audit for :func:`purge_cached_files_for_recycled_id` — the
     probe helpers answer "does anything exist?" and short-circuit, but
     here we need the full list so each survivor can be dealt with.
-
-    Directories are expanded into the files they contain rather than
-    returned as-is. ``external-dng/<id>/`` is a per-id directory, and the
-    freshness check that consumes it (``app.py``'s external-editor path)
-    stats the *DNG file*, not its parent — so backdating the directory
-    would leave the child's recent mtime intact and the caller would
-    report a successful invalidation that invalidates nothing.
     """
     paths = [
         p for p in _recycled_id_probe_paths(
@@ -582,22 +521,15 @@ def _surviving_derivative_paths(thumb_cache_dir, photo_id, vireo_dir=None, masks
     ):
         paths.extend(_glob.glob(pattern))
 
-    files = []
-    for path in paths:
-        if not os.path.isdir(path):
-            files.append(path)
-            continue
-        for root, _dirs, names in os.walk(path):
-            files.extend(os.path.join(root, name) for name in names)
     # dict.fromkeys: de-dupe (a bare name can match a variant pattern too)
     # while keeping a stable order for the log message.
-    return list(dict.fromkeys(files))
+    return list(dict.fromkeys(paths))
 
 
 def _recycled_survivor_backdate_target(file_mtime):
     """The mtime a surviving recycled-id derivative is backdated to."""
-    # ``serve_thumbnail`` / ``_prepared_full_resolution_render`` / the
-    # external-DNG gate all treat ``cached_mtime >= source_mtime`` as
+    # ``serve_thumbnail`` / ``_prepared_full_resolution_render`` both
+    # treat ``cached_mtime >= source_mtime`` as
     # fresh. Backdating to a hard-coded ``0`` fails when the new
     # photo's source is itself at or below the Unix epoch (an archive
     # that preserved an epoch or negative filesystem timestamp) — the
@@ -753,7 +685,7 @@ def purge_cached_files_for_recycled_id(
 
     ``file_mtime`` is the new photo's source ``photos.file_mtime``. It
     picks the timestamp we backdate undeletable survivors to: the
-    ``serve_thumbnail`` / prepared-render / external-DNG freshness gates
+    ``serve_thumbnail`` / prepared-render freshness gates
     all compare ``cached_mtime >= source_mtime``, so a survivor pinned to
     ``file_mtime - 1`` is provably rejected regardless of what the source
     mtime happens to be. When ``file_mtime`` is unavailable (single-id

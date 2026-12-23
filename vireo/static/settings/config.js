@@ -15,7 +15,6 @@ import {
   escapeHtml, invalidateEditorsCache, safeFetch, setNumberedNavigationMode, setTimeFormat, VireoPipelineConfig,
 } from './shared.js';
 import { state } from './state.js';
-import { loadDarktableStatus } from './system-tools.js';
 
 export async function loadConfig() {
   try {
@@ -94,13 +93,6 @@ function populateConfigForm(cfg) {
       });
     });
     renderRemoteTargets();
-    /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableBin')).value = String(cfg.darktable_bin || '');
-    /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableStyle')).value = String(cfg.darktable_style || '');
-    /** @type {HTMLSelectElement} */ (document.getElementById('cfgDarktableFormat')).value = String(cfg.darktable_output_format || 'jpg');
-    /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableOutputDir')).value = String(cfg.darktable_output_dir || '');
-    /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableAutoConvertDng')).checked = cfg.darktable_auto_convert_dng === true;
-    /** @type {HTMLInputElement} */ (document.getElementById('cfgDngConverterBin')).value = String(cfg.dng_converter_bin || '');
-    loadDarktableStatus();
     // Load display settings
     /** @type {HTMLInputElement} */ (document.getElementById('cfgPhotosPerPage')).value = String(cfg.photos_per_page != null ? cfg.photos_per_page : 50);
     var bt = cfg.browse_thumb_default != null ? cfg.browse_thumb_default : 220;
@@ -328,12 +320,6 @@ function readConfigForm() {
       google_maps_prefer_english: /** @type {HTMLInputElement} */ (document.getElementById('cfgGoogleMapsPreferEnglish')).checked,
       external_editors: collectExternalEditors(),
       remote_targets: collectRemoteTargets(),
-      darktable_bin: /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableBin')).value.trim(),
-      darktable_style: /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableStyle')).value.trim(),
-      darktable_output_format: /** @type {HTMLSelectElement} */ (document.getElementById('cfgDarktableFormat')).value,
-      darktable_output_dir: /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableOutputDir')).value.trim(),
-      darktable_auto_convert_dng: /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableAutoConvertDng')).checked,
-      dng_converter_bin: /** @type {HTMLInputElement} */ (document.getElementById('cfgDngConverterBin')).value.trim(),
       photos_per_page: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgPhotosPerPage')).value, 10) || 50,
       browse_thumb_default: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgBrowseThumbDefault')).value, 10) || 220,
       open_in_browser: /** @type {HTMLInputElement} */ (document.getElementById('cfgOpenInBrowser')).checked,

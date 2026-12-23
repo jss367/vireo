@@ -772,64 +772,6 @@ export function buildOpenInEditorMenuItems(photoIds) {
 // Module scripts run before DOMContentLoaded, so this still waits for it.
 document.addEventListener('DOMContentLoaded', function() { getExternalEditors().catch(function() {}); }, { once: true });
 
-/* ---------- Develop with darktable ----------
- * Lifted out of browse.html so review.html (burst-review modal) and any
- * other surface can dispatch a darktable develop job for an arbitrary list
- * of photo IDs. Checks availability, confirms, posts the job, and streams
- * progress via SSE.
- */
-/** @param {number[]} photoIds */
-export async function developPhotos(photoIds) {
-  if (!photoIds || !photoIds.length) return;
-  var disabledHint = photoExternalEditDisabledHint();
-  if (disabledHint) {
-    showToast(disabledHint, 'warning');
-    return false;
-  }
-  try {
-    /** @type {{available?: boolean}} */ var status = await safeFetch('/api/darktable/status', {}, { toast: false });
-    if (!status.available) {
-      showToast('darktable-cli not found. Configure it in Settings.', 'warning');
-      return;
-    }
-  } catch(_) {
-    showToast('Could not check darktable availability.', 'error');
-    return;
-  }
-  if (!(await Vireo.confirm({
-    title: 'Develop ' + photoIds.length + ' photo(s) with darktable?',
-    confirmLabel: 'Develop',
-  }))) return;
-  try {
-    /** @type {{job_id: string}} */ var data = await safeFetch('/api/jobs/develop', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({photo_ids: photoIds}),
-    });
-    showToast('Developing ' + photoIds.length + ' photo(s)...', 'info');
-    safeEventSource('/api/jobs/' + data.job_id + '/stream', {
-      onProgress: function(/** @type {NavProgress} */ prog) {
-        showToast('Developing: ' + prog.current + '/' + prog.total + ' — ' + (prog.current_file || ''), 'info');
-      },
-      onComplete: function(/** @type {{status: string; result?: {developed?: number; errors?: number}}} */ event) {
-        var result = (event && event.result) || {};
-        var developedCount = result.developed || 0;
-        var errorCount = result.errors || 0;
-        var completed = event && event.status === 'completed';
-        showToast(
-          (completed ? 'Development complete: ' : 'Development failed: ') +
-            developedCount +
-            ' developed, ' + errorCount + ' errors',
-          completed ? (errorCount ? 'warning' : 'success') : 'error'
-        );
-      },
-      onError: function() {}
-    });
-  } catch(e) {
-    showToast(e instanceof Error ? e.message : 'Error starting develop job', 'error');
-  }
-}
-
 /* ---------- Reduced motion ---------- */
 // The CSS `scroll-behavior: auto` override in vireo-base.css does not reach
 // an explicit `behavior: 'smooth'` passed to scrollIntoView/scrollTo, so

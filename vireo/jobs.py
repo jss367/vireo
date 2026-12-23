@@ -82,7 +82,6 @@ _NO_SLEEP_ASSERTION_JOB_TYPES = frozenset({
 # The default is to block, so a job type added later is safe until someone
 # makes the call to list it here.
 CATALOG_INDEPENDENT_JOB_TYPES = frozenset({
-    "download-darktable",
     "download-megadetector",
     "download-model",
     "fetch-labels",

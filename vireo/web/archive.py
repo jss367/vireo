@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import config
 from db import Database
 from flask import Blueprint, jsonify, request
 from job_contract import ProgressInterval
@@ -32,16 +31,11 @@ def _progress(ctx: JobLaunch, job: JobDict) -> Callable[[int, int, str], None]:
     return progress
 
 
-def _developed(db: Database) -> str:
-    return db.get_effective_config(config.load()).get("darktable_output_dir") or ""
-
-
 def _options(body: JsonDict, db: Database) -> JsonDict:
     options = {key: body[key] for key in (
         "scope", "collection", "folders", "photos", "destination", "template",
         "use_modified", "rename", "country_level",
     ) if key in body}
-    options["developed"] = _developed(db)
     if options.get("scope") != "collection":
         scope(db, options)
     return validate(options)
@@ -101,8 +95,6 @@ def create_archive_blueprint(
                     return json_error("Invalid plan.")
                 store = get_db().archive_plans
                 old = store.get(parent)
-                if old["options"]["developed"] != _developed(get_db()):
-                    raise ValueError("The developed output folder changed. Restore it before continuing.")
                 options = old["options"]
             else:
                 options = _options(body, get_db())
@@ -142,8 +134,6 @@ def create_archive_blueprint(
         def work(job: JobDict) -> JsonDict:
             db = ctx.thread_db()
             try:
-                if _developed(db) != plan["options"]["developed"]:
-                    raise ValueError("Developed output folder changed. Analyze again.")
                 store = db.archive_plans
                 return execute(db, store, plan, guard, _progress(ctx, job), job["id"], invalidate)
             finally:

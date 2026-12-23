@@ -94,15 +94,9 @@ interface SettingsConfig {
   rsync_bin?: string;
   ssh_bin?: string;
   remote_targets?: SettingsRemoteTarget[];
-  darktable_bin?: string;
   external_editor?: string;
   external_editors?: SettingsEditor[];
   export_presets?: SettingsValue[];
-  darktable_style?: string;
-  darktable_output_format?: string;
-  darktable_output_dir?: string;
-  darktable_auto_convert_dng?: boolean;
-  dng_converter_bin?: string;
   open_in_browser?: boolean;
   subject_types?: SettingsValue[];
   browse_card_fields?: string[];
@@ -132,9 +126,8 @@ interface SettingsConfig {
 }
 interface SettingsLabel {labels_file:string;name:string;taxon_groups?:string[];usable_count?:number;species_count?:number;ambiguous_count?:number;hybrid_cross_count?:number}
 interface SettingsEmbeddingPrecompute {job_id?:string;queued?:boolean;status?:string;model_id?:string;labels_file?:string;model_name?:string}
-interface SettingsJobResult {error?:string;summary?:string;removed?:number;downloaded?:number;species_count?:number;embedding_precompute?:SettingsEmbeddingPrecompute;ok?:string[];failed?:string[];verified?:boolean;config_written?:boolean;bin_path?:string;downloaded_to?:string;quarantined?:boolean}
+interface SettingsJobResult {error?:string;summary?:string;removed?:number;downloaded?:number;species_count?:number;embedding_precompute?:SettingsEmbeddingPrecompute;ok?:string[];failed?:string[];}
 interface SettingsPlatformReadiness {platform?:string;support_tier?:string;windows_release?:string;architecture?:string;webview2_version?:string;long_paths?:{enabled:boolean};dependencies?:Record<string,{state:string;required?:boolean;path?:string;hint?:string;install_commands?:string[]}>}
-interface SettingsDarktableAsset {platform?:string;version?:string;name?:string;size?:number;digest?:string;url?:string}
 
 interface ModelRemovalResponse {ok?:boolean;kept_path?:string|null;cache_cleanup?:{freed:number;failed:Array<{error:string}>};}
 /** GET/POST/DELETE /api/system/claude-desktop: what Claude Desktop's settings file says about Vireo. */

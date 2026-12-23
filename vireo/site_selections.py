@@ -16,7 +16,7 @@ import detector
 import keypoints
 from artifact_flight import atomic_write_bytes
 from edit_recipe import normalize_recipe
-from export import _file_identity, _iter_developed_outputs, _source_identities
+from export import _file_identity, _source_identities
 from image_edits import EDIT_MATH_VERSION
 from local_masks import range_brush_refs, snapshot_path
 from services import edit_suggestions
@@ -40,7 +40,7 @@ def _settings(run):
         for model in ("superanimal-bird", "superanimal-quadruped"):
             for name in ("model.onnx", "config.json"):
                 models.append(_file_identity(os.path.join(keypoints.MODELS_DIR, model, name)))
-    return (_SELECTION_VERSION, EDIT_MATH_VERSION, run.floor, run.wc_max, run.developed,
+    return (_SELECTION_VERSION, EDIT_MATH_VERSION, run.floor, run.wc_max,
             [run.pipeline.get(k) for k in eyes], models)
 
 
@@ -69,17 +69,14 @@ def _candidate_inputs(run, ids):
     def files(pid):
         return _files(media_dir, rows[pid], recipes.get(pid))
 
-    # Overlap network file stats, keeping SQLite and the shared developed
-    # directory index on the job thread. Limit outstanding work on cancellation.
+    # Overlap network file stats, keeping SQLite on the job thread.
+    # Limit outstanding work on cancellation.
     inputs = []
     with ThreadPoolExecutor(max_workers=4) as pool:
         stamps = pool.map(files, ids, buffersize=8) if len(ids) > 1 else map(files, ids)
         for pid, sources in zip(ids, stamps, strict=True):
             run.checkpoint()
             row = rows[pid]
-            sources.extend(_file_identity(path) for path in _iter_developed_outputs(
-                row["filename"], row["folder_path"], run.developed, run.index,
-            ))
             inputs.append(_digest((row, evidence[pid], sources)))
     return inputs
 

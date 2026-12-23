@@ -7489,11 +7489,6 @@ def test_scan_recursive_raises_permission_error_without_callback(
 def _seed_derivative_files(vireo_dir, thumb_dir, photo_id, marker=b"previous-tenant"):
     """Write one file per *purgeable* id-keyed derivative family.
 
-    ``external_dng`` is a per-id *directory* (``external-dng/<pid>/``
-    holds Nikon-HE-NEF conversions the external-editor path reuses when
-    ``cached_mtime >= source_mtime``); callers check its presence the
-    same way as the file entries.
-
     ``edit-masks/`` is deliberately absent: those snapshots are
     content-addressed and owned by ``local_masks.gc_edit_masks``, not by
     the id-keyed purge. See ``_seed_edit_mask_snapshot``.
@@ -7509,9 +7504,6 @@ def _seed_derivative_files(vireo_dir, thumb_dir, photo_id, marker=b"previous-ten
         "mask": os.path.join(vireo_dir, "masks", f"{photo_id}.png"),
         "mask_variant": os.path.join(
             vireo_dir, "masks", f"{photo_id}.sam2-large.png"
-        ),
-        "external_dng": os.path.join(
-            vireo_dir, "external-dng", str(photo_id), "gull.dng"
         ),
         "inat_upload": os.path.join(
             vireo_dir, "inat-uploads", f"{photo_id}.jpg"
@@ -8108,31 +8100,6 @@ def test_recycled_id_index_sweep_survives_iterator_error(tmp_path, monkeypatch):
     )
 
 
-def test_recycled_id_index_indexes_external_dng_subdirectories(tmp_path):
-    """The Nikon-HE-NEF DNG cache lives at ``external-dng/<pid>/`` — the
-    entries are bare-digit *directory* names rather than files with a
-    ``.``/``_`` separator, so the standard ``_leading_photo_id`` parser
-    (which requires the separator) skips them. Verify the index's
-    external-dng sweep picks them up so a recycled RAW id doesn't reuse
-    the previous owner's DNG when Darktable is launched.
-    """
-    from preview_cache import RecycledIdIndex
-
-    vireo_dir = tmp_path / "vireo"
-    thumb_dir = vireo_dir / "thumbnails"
-    thumb_dir.mkdir(parents=True)
-    external_dng = vireo_dir / "external-dng"
-    (external_dng / "1234").mkdir(parents=True)
-    (external_dng / "1234" / "DSC_9999.dng").write_bytes(b"stale-conversion")
-
-    index = RecycledIdIndex(str(thumb_dir))
-
-    assert 1234 in index, (
-        "batch index missed an external-dng orphan; the recycled RAW id "
-        "would silently reuse the previous owner's DNG through the "
-        "external-editor freshness check"
-    )
-
 
 def test_delete_photos_cleanup_leaves_edit_mask_snapshots_to_gc(tmp_path):
     """The id-keyed purge must not touch ``edit-masks/``.
@@ -8251,47 +8218,6 @@ def test_recycled_id_purge_honors_a_thumb_dir_outside_vireo_dir(tmp_path):
         "beside the thumbnails instead"
     )
     assert not preview.exists(), "sized preview under the real vireo_dir survived"
-
-
-def test_recycled_id_purge_backdates_files_inside_an_undeletable_dng_dir(
-    tmp_path,
-):
-    """Backdating a directory does nothing for the file inside it.
-
-    ``external-dng/<id>/`` is a per-id *directory*, but the external-editor
-    freshness check stats the DNG **file** (``cached_mtime >= source_mtime``).
-    If ``rmtree`` fails and we backdate only the directory, the purge reports
-    a successful invalidation while a recycled RAW with the same stem can
-    still be handed the previous owner's DNG.
-    """
-    import preview_cache
-    from preview_cache import purge_cached_files_for_recycled_id
-
-    vireo_dir = tmp_path / "vireo"
-    thumb_dir = vireo_dir / "thumbnails"
-    thumb_dir.mkdir(parents=True)
-    dng_dir = vireo_dir / "external-dng" / "99"
-    dng_dir.mkdir(parents=True)
-    dng = dng_dir / "DSC_0001.dng"
-    dng.write_bytes(b"previous-tenant-conversion")
-    os.utime(dng, (2_000_000_000, 2_000_000_000))
-
-    def _locked_rmtree(path, *args, **kwargs):
-        raise OSError("simulated locked DNG")
-
-    real_rmtree = preview_cache.shutil.rmtree
-    preview_cache.shutil.rmtree = _locked_rmtree
-    try:
-        purge_cached_files_for_recycled_id(str(thumb_dir), 99)
-    finally:
-        preview_cache.shutil.rmtree = real_rmtree
-
-    assert dng.exists(), "test setup failed to simulate an undeletable DNG"
-    assert os.path.getmtime(dng) == 0, (
-        "the DNG inside the undeletable directory kept its recent mtime, so "
-        "the external-editor freshness check would hand Darktable the "
-        "previous owner's conversion"
-    )
 
 
 def test_recycled_id_purge_marks_surviving_previews_uncacheable(tmp_path):
@@ -8572,8 +8498,8 @@ def test_delete_photos_cleanup_removes_inat_upload_handoffs(tmp_path):
 def test_recycled_id_purge_backdates_below_a_negative_source_mtime(tmp_path):
     """Backdating survivors to ``0`` fails when the source is at/below epoch.
 
-    ``serve_thumbnail`` / ``_prepared_full_resolution_render`` / the
-    external-DNG gate all treat ``cached_mtime >= source_mtime`` as fresh.
+    ``serve_thumbnail`` and ``_prepared_full_resolution_render``
+    treat ``cached_mtime >= source_mtime`` as fresh.
     If a rowid gets recycled onto a photo whose archived filesystem
     timestamp is ``0`` (or negative), a survivor backdated to ``0`` still
     satisfies that comparison and the previous owner's pixels are served

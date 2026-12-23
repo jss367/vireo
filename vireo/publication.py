@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import detector
 from config import DEFAULTS, config_value
 from edit_suggestion_rules import describe_adjustments
-from export import _DevelopedDirIndex, _find_developed_output, load_export_image
+from export import load_export_image
 from image_loader import RAW_DECODE_ALIGNED, load_image
 from itsdangerous import BadData, URLSafeTimedSerializer
 from job_contract import ProgressInterval
@@ -170,9 +170,7 @@ class Publication:
         self.pipeline = settings.get("pipeline", {})
         self.eyes = 0
         self.floor = config_value(settings, "detector_confidence")
-        self.developed = settings.get("darktable_output_dir") or ""
         self.wc_max = config_value(settings, "working_copy_max_size")
-        self.index = _DevelopedDirIndex()
         self.checkpoint = checkpoint
         self.progress = progress
         self.candidate_total = self.skipped = self.placements = 0
@@ -285,7 +283,7 @@ class Publication:
         self.checkpoint()
         with load_export_image(
             photo, self.media_dir, {folder["id"]: folder["path"]}, recipe=recipe, exif_data=photo["exif_data"],
-            max_size=1024, wc_max=self.wc_max, developed_dir=self.developed, developed_index=self.index,
+            max_size=1024, wc_max=self.wc_max,
         ) as image:
             return measure(image, projected(box, recipe), identification=self.identification,
                            foreground=projected_mask(mask, recipe, image.size))
@@ -317,7 +315,7 @@ class Publication:
         pid = candidate.pid
         original = self._measure(photo, folder, candidate.box, saved, mask)
         best = Version(original, saved, False)
-        if not saved and not _find_developed_output(photo["filename"], folder["path"], self.developed, self.index):
+        if not saved:
             try:
                 recipe = edit_suggestions.publication_recipe(
                     self.db, photo, folder, self.media_dir,

@@ -110,10 +110,6 @@ class FolderMoveRequest:
     merge: bool
     """Merge into an existing destination folder instead of refusing."""
 
-    developed_dir: str
-    """The configured darktable output directory ("" when unset); each
-    moved photo's developed file follows it."""
-
     destination_name: str = ""
     """Rename the landing folder; "" keeps the source folder's name."""
 
@@ -433,7 +429,6 @@ class FolderMoves:
                     destination=request.destination,
                     folder_template=request.folder_template,
                     progress_cb=progress_cb,
-                    developed_dir=request.developed_dir,
                     control=control,
                 )
             else:
@@ -444,7 +439,6 @@ class FolderMoves:
                     folder_id=request.folder_id,
                     destination=request.destination,
                     progress_cb=progress_cb,
-                    developed_dir=request.developed_dir,
                     merge=request.merge,
                     remote=remote,
                     destination_name=request.destination_name,
@@ -544,7 +538,6 @@ class FolderMoves:
         if guard:
             raise RuntimeError(guard)
         effective_cfg = thread_db.get_effective_config(cfg.load())
-        developed_dir = effective_cfg.get("darktable_output_dir", "") or ""
         chain = MoveChain(chained_from=chained_from, serialize_lock=serialize_lock)
         if target.get("transport") == "mounted":
             folder = thread_db.folders.get(folder_id)
@@ -558,7 +551,7 @@ class FolderMoves:
                     source_path=folder["path"],
                     destination=destination, display_dest=destination,
                     resolved_destination=os.path.join(destination, os.path.basename(folder["path"])),
-                    merge=True, developed_dir=developed_dir,
+                    merge=True,
                     allow_tracked_merge=True,
                 ),
                 chain=chain,
@@ -625,7 +618,6 @@ def _ssh_move_request(
             target, remote["ssh_dest_base"]),
         resolved_destination=resolved_destination,
         merge=True,
-        developed_dir=effective_cfg.get("darktable_output_dir", "") or "",
         remote=remote,
         # Re-importing more photos into an existing shoot folder is the
         # NORMAL flow, and its chained move lands exactly on the tracked

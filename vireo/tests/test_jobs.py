@@ -234,7 +234,7 @@ def test_move_declares_the_tree_it_writes(tmp_path, folder_template, expected_le
     request = FolderMoveRequest(
         folder_id=1, source_path=str(source), destination=str(destination),
         display_dest=str(destination), resolved_destination=str(destination / "day"),
-        merge=False, developed_dir="", folder_template=folder_template,
+        merge=False, folder_template=folder_template,
     )
     moves = FolderMoves(get_runner=lambda: None, get_db=lambda: None, db_path="",
                         config={}, invalidate_missing_originals=lambda *a, **k: None)
@@ -2595,8 +2595,8 @@ def test_explicit_blocking_flag_overrides_the_job_type_policy():
             blocks_local_transitions=True,
         )
         singleton, _, _ = runner.start_singleton(
-            "download-darktable", lambda job: None,
-            singleton_key="darktable-download", workspace_id=1,
+            "download-megadetector", lambda job: None,
+            singleton_key="megadetector-download", workspace_id=1,
         )
         for job_id in (dynamic, forced, singleton):
             wait_for_job_via_runner(runner, job_id)

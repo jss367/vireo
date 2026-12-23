@@ -239,7 +239,7 @@ class MovesMergeRepository:
         self.relink_parents_by_path([folder_id] + [c["id"] for c in children])
         # Cascade the rename into ``photos.last_move_source_folder_path`` too.
         # That column stores the STORED source folder path a destination photo
-        # was moved from, and the same-stem developed-render collision guard
+        # was moved from, and the same-stem sidecar collision guard
         # in ``move_photos`` (see ``destination_stem_origins``) compares it to
         # a candidate move's ``src_dir``. Without this cascade, renaming the
         # source folder frees its old path for reuse — e.g. a card remounted
@@ -247,9 +247,9 @@ class MovesMergeRepository:
         # ``/CARD.bak`` — and a new unrelated photo scanned back at ``/CARD``
         # would compare equal to the stale stored origin and slip past the
         # collision guard, letting two unrelated destination rows share the
-        # developed-output lookup by folder+stem. Rebasing preserves the real
+        # same XMP sidecar. Rebasing preserves the real
         # provenance relationship: the destination photo still shares its
-        # render with any sibling that stays behind in the RENAMED folder.
+        # sidecar with any sibling that stays behind in the RENAMED folder.
         for prior_path, updated_path in rebased_paths:
             if prior_path == updated_path:
                 continue

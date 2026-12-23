@@ -224,7 +224,7 @@ def _inat_export_metadata(item: JsonDict) -> JsonDict:
 
 def _inat_export_work(
     ctx: JobLaunch, submissions: list[JsonDict], *, destination: str, vireo_dir: str, quality: int, wc_max_size: int,
-    developed_dir: str, reveal: bool,
+    reveal: bool,
 ) -> Callable[..., JsonDict]:
     """The ``inat-export`` job's work function over normalized submissions."""
     from inat_export import (
@@ -273,7 +273,6 @@ def _inat_export_work(
                         metadata,
                         quality=quality,
                         working_copy_max_size=wc_max_size,
-                        developed_dir=developed_dir,
                         recipe_override=resolve_preview(thread_db, photo_id, item.get("publication_token")),
                     )
                     exported.append({
@@ -823,7 +822,6 @@ def create_inat_blueprint(
         effective_cfg = db.get_effective_config(cfg.load())
         quality = config_value(effective_cfg, "working_copy_quality")
         wc_max_size = config_value(effective_cfg, "working_copy_max_size")
-        developed_dir = effective_cfg.get("darktable_output_dir", "") or ""
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         reveal = bool(body.get("reveal", False))
 
@@ -833,7 +831,6 @@ def create_inat_blueprint(
             vireo_dir=vireo_dir,
             quality=quality,
             wc_max_size=wc_max_size,
-            developed_dir=developed_dir,
             reveal=reveal,
         )
 
@@ -1035,7 +1032,7 @@ def create_inat_blueprint(
         path = os.path.join(directory, f"{pid}.jpg")
         image = load_export_image(
             photo, media_root(config["THUMB_CACHE_DIR"]), {photo["folder_id"]: photo["folder_path"]},
-            recipe=recipe, exif_data=photo["exif_data"], developed_dir=settings.get("darktable_output_dir") or "",
+            recipe=recipe, exif_data=photo["exif_data"],
         )
         with contextlib.closing(image):
             # The source JPEG's comment or XMP can carry a withheld location.

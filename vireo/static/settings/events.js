@@ -1,5 +1,5 @@
 // Delegated listeners for the markup the page renders after load: the theme
-// picker, the card-field checkboxes, the darktable status panel, the two model
+// picker, the card-field checkboxes, the two model
 // lists, the species lists, the place dropdown, the taxonomy panel, the saved
 // scan folders and the schema-driven Advanced rows. The rendered markup names
 // its action in a data attribute and each container gets one listener here, so
@@ -17,7 +17,6 @@ import {
 } from './models.js';
 import { loadThemePicker } from './page.js';
 import { setTheme } from './shared.js';
-import { downloadDarktable, loadDarktableStatus } from './system-tools.js';
 
 /**
  * Listen on a container for an event from the markup rendered inside it. The
@@ -97,10 +96,6 @@ export function bindSettingsRenderedMarkup() {
     loadThemePicker();
   });
   delegate('cfgCardFieldsContainer', 'change', 'input[type="checkbox"]', function() { saveConfig(); });
-  delegate('darktableStatus', 'click', '[data-darktable-action]', function(button) {
-    if (button.dataset.darktableAction === 'download') downloadDarktable();
-    else loadDarktableStatus();
-  });
   delegate('scanRootsContent', 'click', '[data-scan-root-index]', function(button) {
     removeScanRoot(Number(button.dataset.scanRootIndex));
   });

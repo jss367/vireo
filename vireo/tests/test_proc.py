@@ -1,5 +1,5 @@
 """Tests for vireo/proc.py and the Windows console-window suppression
-applied to external CLI tool invocations (exiftool, darktable-cli, DNG).
+applied to external CLI tool invocations (e.g. exiftool).
 
 On Windows the packaged GUI app has no console, so spawning a console
 program flashes a console window unless CREATE_NO_WINDOW is passed. These

@@ -91,7 +91,7 @@ def _file_manager_labels() -> dict[str, str]:
     return {
         "name": "file manager",
         "reveal": "Reveal in File Manager",
-        "editor_placeholder": "/usr/bin/darktable",
+        "editor_placeholder": "/usr/bin/gimp",
     }
 
 

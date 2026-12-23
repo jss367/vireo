@@ -192,17 +192,16 @@ def _moved_row_mtime_update(row, src_path, dest_path):
 
 
 class _FolderCatalogRewrite:
-    """Repoint the catalog at the verified copy, then rebase what is keyed to it.
+    """Repoint the catalog at the verified copy and refresh file timestamps.
 
     Owns the moved-photo count, the tracked-merge counts and the number of
     ``file_mtime`` corrections applied. ``update_catalog`` is the commit
-    point; ``apply_mtime_corrections`` and ``relocate_developed_dirs`` run
-    after it and never abort the move. Reads the destination views and the
-    tracked-merge decision from ``target``.
+    point. ``apply_mtime_corrections`` runs afterward and never aborts the move.
+    Reads the destination views and the tracked-merge decision from ``target``.
     """
 
     def __init__(self, db, folder_id, src_path, landing_name, target, *,
-                 progress, pre_commit_check, thumb_cache_dir, developed_dir):
+                 progress, pre_commit_check, thumb_cache_dir):
         self.db = db
         self.folder_id = folder_id
         self.src_path = src_path
@@ -211,7 +210,6 @@ class _FolderCatalogRewrite:
         self.progress = progress
         self.pre_commit_check = pre_commit_check
         self.thumb_cache_dir = thumb_cache_dir
-        self.developed_dir = developed_dir
         self.total_photos = 0
         self.merge_counts = None
         self.mtimes_refreshed = 0
@@ -360,44 +358,3 @@ class _FolderCatalogRewrite:
                 "Could not align thumbnail mtimes under %s after the "
                 "move; they will regenerate on next access", self.src_path,
             )
-
-    def relocate_developed_dirs(self):
-        """Rebase any developed-output subdirs nested under the configured
-        darktable_output_dir.
-
-        `developed_folder_key` hashes the folder's path, so the DB update above
-        just invalidated the old subdir's implicit key — rename it on disk to
-        match the new path, and cascade to any descendant folders whose paths
-        also shifted.
-
-        On the merge path the catalog was reparented onto
-        ``merge_reconcile_base``, not ``catalog_path`` — those two only
-        differ when the tracked destination was reached via a symlink or
-        case-alias (see where ``merge_reconcile_base`` is set), but when they
-        do differ the developed-dir key is derived from the STORED path, not
-        the alias. Relocating from ``src_path`` to the aliased
-        ``catalog_path`` would move renders under the alias-path hash and
-        exports (which read the catalog's stored path) would look under the
-        stored-path hash, miss them, and fall back to RAW. Use the same
-        reconciled base the catalog uses.
-        """
-        src_path = self.src_path
-        developed_dir = self.developed_dir
-        developed_base = (self.target.merge_reconcile_base
-                          if self.target.merge_into_tracked is not None
-                          else self.target.catalog_path)
-        if developed_dir:
-            from export import relocate_developed_dir
-            relocate_developed_dir(developed_dir, src_path, developed_base)
-            # Each descendant's old path is its path relative to the new base,
-            # rejoined under the source in the source's own separator, so a
-            # Windows catalog (``\\``) rebuilds the exact string its developed
-            # key was hashed from.
-            for new_child, relative in self.db.moves_merge.folder_paths_below(
-                    developed_base):
-                # POSIX backslashes belong to names, including at the end
-                # of the source root or inside the relative child path.
-                old_child = (src_path.rstrip("/") + "/" + relative
-                             if src_path.startswith("/")
-                             else _join_subtree_path(src_path, relative))
-                relocate_developed_dir(developed_dir, old_child, new_child)

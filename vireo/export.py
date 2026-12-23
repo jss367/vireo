@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -451,7 +450,7 @@ def resolve_template(template, photo, species=None, seq=1):
 
 def _select_pinned_export_source(
     photo, vireo_dir, folders, load_selected_source, *, recipe, exif_data,
-    max_size, wc_max, developed_dir, developed_index, output_ext,
+    max_size, wc_max,
 ):
     """Select a source, decoding offline working copies under their guard."""
     folder_path = folders.get(photo["folder_id"], "")
@@ -477,9 +476,6 @@ def _select_pinned_export_source(
             max_size=max_size,
             wc_max=wc_max,
             vireo_dir=vireo_dir,
-            developed_dir=developed_dir,
-            developed_index=developed_index,
-            output_ext=output_ext,
             exif_data=exif_data,
         )
         if source_path and not os.path.isfile(source_path):
@@ -581,13 +577,12 @@ def _export_raw_companion(img, photo, folder_path, recipe, max_size,
 
 
 def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
-                      max_size=None, wc_max=4096, developed_dir="",
-                      developed_index=None, output_ext="jpg"):
+                      max_size=None, wc_max=4096, output_ext="jpg"):
     """Load the final export pixels, including edits and source fallbacks.
 
     The caller owns the returned image and must close it. Both photo exports
     and website publishing use this renderer so working-copy sizing, RAW
-    fallback, local masks, and developed-output selection stay consistent.
+    fallback, and local masks stay consistent.
     """
     pid = photo["id"]
     # A TIFF requested from a RAW should retain sensor precision even when no
@@ -597,8 +592,6 @@ def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
         and os.path.splitext(photo["filename"])[1].lower() in RAW_EXTENSIONS
     ):
         recipe = {"version": 1}
-    if developed_index is None:
-        developed_index = _DevelopedDirIndex()
     folder_path = folders.get(photo["folder_id"], "")
     load_max_size = (
         None if recipe and recipe.get("crop") else (max_size or None)
@@ -617,8 +610,6 @@ def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
         _select_pinned_export_source(
             photo, vireo_dir, folders, _load_selected_source, recipe=recipe,
             exif_data=exif_data, max_size=max_size, wc_max=wc_max,
-            developed_dir=developed_dir, developed_index=developed_index,
-            output_ext=output_ext,
         )
     )
     if (
@@ -691,20 +682,6 @@ def export_photos(db, vireo_dir, photo_ids, destination=None, options=None,
             working_copy_max_size: int -- the cap used when generating
                 working copies (default 4096); decides whether the
                 working copy can satisfy the requested max_size.
-            developed_dir: str -- optional path to darktable-developed
-                outputs (mirrors darktable_output_dir config). Export
-                prefers a developed JPG/TIFF at
-                <developed_dir>/<path_key>/<stem>.<ext> (or at the
-                default <folder>/developed/<stem>.<ext>) over
-                re-decoding the RAW. `path_key` is a stable hash of the
-                source folder's path (see `developed_folder_key`), so the
-                per-folder nesting matches the develop job's write
-                convention, keeps lookups one-to-one when two source
-                folders share a basename, and survives SQLite row-id
-                reuse after folder deletion. As a legacy fallback,
-                <developed_dir>/<stem>.<ext> is also probed so libraries
-                developed before the per-folder nesting convention was
-                introduced still pick up their developed outputs.
             metadata_fields: list of metadata names to embed in each rendered
                 file. Supported values are species, capture_date,
                 capture_time, rating, location, and camera. The default is an
@@ -897,7 +874,6 @@ class _PhotoExportBatch:
             self.wc_max = int(config_value(options, "working_copy_max_size"))
         except (ValueError, TypeError):
             self.wc_max = 4096
-        self.developed_dir = options.get("developed_dir") or ""
         self.metadata_fields = normalize_metadata_fields(options.get("metadata_fields"))
         self.subfolder = (
             normalize_subfolder_name(options.get("subfolder_name"))
@@ -936,13 +912,6 @@ class _PhotoExportBatch:
             custom_destination = os.path.normpath(custom_destination)
             self.resolved_destinations.append(custom_destination)
             self.resolved_destination_set.add(custom_destination)
-
-        # Per-export cache of developed-directory scans. Keyed by directory
-        # path; each value is the (stem, ext_lower) → absolute-path map that
-        # _find_developed_output would otherwise rebuild for every photo.
-        # Large exports routinely probe the same directory N times; caching
-        # keeps that cost O(1) per photo after the first hit.
-        self.developed_index = _DevelopedDirIndex()
 
     def _load_catalog(self, db):
         """Fetch catalog data once for the whole batch."""
@@ -1037,8 +1006,7 @@ class _PhotoExportBatch:
         return _select_export_source(
             photo=photo, folder_path=self.folders.get(photo["folder_id"], ""), folders=self.folders,
             recipe=self.edit_recipes.get(pid), max_size=self.max_size, wc_max=self.wc_max,
-            vireo_dir=self.vireo_dir, developed_dir=self.developed_dir,
-            developed_index=self.developed_index, output_ext=self.output_ext,
+            vireo_dir=self.vireo_dir,
             exif_data=self.exif_data_map.get(pid),
         )
 
@@ -1122,8 +1090,8 @@ class _PhotoExportBatch:
             img = load_export_image(
                 photo, self.vireo_dir, self.folders, recipe=self.edit_recipes.get(pid),
                 exif_data=self.exif_data_map.get(pid), max_size=self.max_size,
-                wc_max=self.wc_max, developed_dir=self.developed_dir,
-                developed_index=self.developed_index, output_ext=self.output_ext,
+                wc_max=self.wc_max,
+                output_ext=self.output_ext,
             )
             try:
                 out_path, output_stream = self._claim_output(photo, requested_out_path)
@@ -1291,17 +1259,6 @@ def _save_export_image(img, output, format_info, quality):
     finally:
         if save_img is not img:
             save_img.close()
-
-
-_PREFERRED_DEVELOPED_EXTS = ("jpg", "jpeg", "tiff", "tif")
-_TIFF_FIRST_DEVELOPED_EXTS = ("tiff", "tif", "jpg", "jpeg")
-
-
-def _developed_ext_preference(output_ext):
-    """Return source developed-output preference for the requested export type."""
-    if output_ext != "jpg":
-        return _TIFF_FIRST_DEVELOPED_EXTS
-    return _PREFERRED_DEVELOPED_EXTS
 
 
 def _get_photo_exif_data(db, photo_ids):
@@ -1487,493 +1444,6 @@ def _recipe_result_long_edge(width, height, recipe):
     return rendered_recipe_long_edge(width, height, recipe)
 
 
-def _developed_can_satisfy_size(dev_path, photo, max_size, recipe=None, exif_data=None):
-    """Return True if the developed file is large enough for this export.
-
-    The develop job may have written a downscaled output (`--width` is
-    honored by darktable-cli), so preferring it unconditionally would
-    silently ship a smaller image than the user asked for. This guard
-    compares the developed file's long edge against:
-
-      * the requested `max_size` when resize is in effect, or
-      * the original photo's stored dimensions when a full-resolution
-        export is requested.
-
-    If we can't determine the required size (no max_size and no stored
-    dimensions on the photo row), fall back to preferring the developed
-    output so the primary "ship the perfected render" feature keeps
-    working for libraries scanned before the dimension columns were
-    populated.
-    """
-    from PIL import Image
-
-    try:
-        with Image.open(dev_path) as img:
-            dev_w, dev_h = _image_size_after_exif_orientation(img)
-    except Exception:
-        # broad: PIL raises a wide set (OSError, SyntaxError, DecompressionBombError);
-        # an unreadable developed file keeps the documented default.
-        log.debug("Could not read the developed output size of %s", dev_path, exc_info=True)
-        return True
-    dev_long = _recipe_result_long_edge(dev_w, dev_h, recipe)
-    original_w, original_h = _recipe_source_dimensions(photo, exif_data)
-    if original_w and original_h:
-        required_long = _recipe_result_long_edge(original_w, original_h, recipe)
-        if max_size is not None:
-            required_long = min(max_size, required_long)
-        return dev_long >= required_long
-    if max_size is not None:
-        return dev_long >= max_size
-    return True
-
-
-def developed_folder_key(folder_path):
-    """Return a stable filesystem-safe key for the given source folder path.
-
-    Derived from the folder's canonical path rather than its SQLite row id
-    so the key survives folder churn. `folders.id` is an INTEGER PRIMARY
-    KEY, which SQLite happily reuses after a row is deleted, and
-    `delete_folder` does not clean the external developed directory. Using
-    the row id as an on-disk key therefore risked a freshly-added folder
-    silently inheriting stale developed files left on disk by a deleted
-    folder whose id it reused. Hashing the path sidesteps that entirely:
-    distinct paths always get distinct keys, and a re-scan of the same
-    path resolves to the same key (so its existing developed outputs are
-    correctly picked up again).
-
-    Because the key is derived from the *current* path, any operation
-    that rewrites a folder's path (e.g. `/api/jobs/move-folder`) must
-    also rebase the corresponding developed subdirectory on disk — see
-    `relocate_developed_dir` for the rebase helper used by move.
-    """
-    if not folder_path:
-        return ""
-    return hashlib.sha1(folder_path.encode("utf-8")).hexdigest()[:16]
-
-
-def relocate_developed_dir(developed_dir, old_folder_path, new_folder_path):
-    """Rebase a folder's developed-output subdir after its path changes.
-
-    The configured `darktable_output_dir` layout is flat, so each source
-    folder is nested under `developed_folder_key(folder_path)`. That key
-    is path-derived for safety against SQLite row-id reuse, but it means
-    a folder move (which rewrites `folders.path`) orphans the old
-    subdirectory. Without this rebase, export would silently fall back
-    to re-decoding the RAW for every previously-developed photo in the
-    moved folder.
-
-    Returns True if a directory was renamed, False otherwise (no
-    developed_dir configured, nothing to move, or the target already
-    exists — in the last case the caller can decide what to do). Never
-    raises; failures are logged and treated as a no-op so a filesystem
-    hiccup here doesn't also fail the folder move.
-    """
-    if not developed_dir or not old_folder_path or not new_folder_path:
-        return False
-    if old_folder_path == new_folder_path:
-        return False
-    old_key = developed_folder_key(old_folder_path)
-    new_key = developed_folder_key(new_folder_path)
-    if not old_key or not new_key or old_key == new_key:
-        return False
-    old_subdir = os.path.join(developed_dir, old_key)
-    new_subdir = os.path.join(developed_dir, new_key)
-    if not os.path.isdir(old_subdir):
-        return False
-    if os.path.exists(new_subdir):
-        # Target already exists — this is the merge case (e.g.
-        # `/api/folders/<id>/relocate` routing through
-        # `folder_merges.merge_into_existing`). Move individual files into the
-        # target so reassigned photos still resolve to their developed
-        # render instead of being stranded under the old key. On
-        # filename collision the target wins, matching the DB merge's
-        # drop-source-on-collision policy.
-        try:
-            for name in os.listdir(old_subdir):
-                src_file = os.path.join(old_subdir, name)
-                dst_file = os.path.join(new_subdir, name)
-                if os.path.exists(dst_file):
-                    if os.path.isdir(src_file) and not os.path.islink(src_file):
-                        shutil.rmtree(src_file)
-                    else:
-                        os.remove(src_file)
-                else:
-                    os.rename(src_file, dst_file)
-            os.rmdir(old_subdir)
-            return True
-        except OSError as exc:
-            log.warning(
-                "Failed to merge developed dir %s into %s: %s",
-                old_subdir, new_subdir, exc,
-            )
-            return False
-    try:
-        os.rename(old_subdir, new_subdir)
-        return True
-    except OSError as exc:
-        log.warning(
-            "Failed to relocate developed dir %s -> %s: %s",
-            old_subdir, new_subdir, exc,
-        )
-        return False
-
-
-def _relocate_stem_files(old_subdir, new_subdir, stem, listing_cache=None,
-                         preserve_source=False):
-    """Rename files matching ``stem`` from ``old_subdir`` to ``new_subdir``.
-
-    Shared helper for both developed-output layouts (configured
-    ``darktable_output_dir`` and the default ``<folder>/developed/``).
-
-    ``listing_cache`` is an optional dict mapping ``old_subdir`` to its
-    cached ``os.listdir`` result (or ``None`` for a missing/unreadable
-    directory). It also remembers the first destination of each relocated
-    file so another catalog photo with the same stem can copy that render to
-    a different destination after the source has moved. Reuses cached
-    listings across per-photo calls so
-    ``move_folder_by_date`` — which routes every photo in a source folder
-    through ``move_photos`` — doesn't rescan the same developed
-    directory once per photo (a quadratic hazard on large libraries).
-
-    When ``preserve_source`` is true, matching renders are copied rather
-    than moved because another catalog photo with the same stem still
-    resolves them from the source folder.
-
-    Returns the number of files relocated. Never raises.
-    """
-    if not old_subdir or not new_subdir or old_subdir == new_subdir:
-        return 0
-    if listing_cache is not None and old_subdir in listing_cache:
-        names = listing_cache[old_subdir]
-    else:
-        names = None
-        if os.path.isdir(old_subdir):
-            try:
-                names = os.listdir(old_subdir)
-            except OSError as exc:
-                log.warning(
-                    "Failed to list developed dir %s: %s", old_subdir, exc,
-                )
-                names = None
-        if listing_cache is not None:
-            listing_cache[old_subdir] = names
-    if not names:
-        return 0
-    relocated = 0
-    for name in names:
-        entry_stem = os.path.splitext(name)[0]
-        # Stem match is case-sensitive to match the read side in
-        # `_DevelopedDirIndex`, which uses case-sensitive stems so two
-        # photos differing only in case on a case-sensitive filesystem
-        # don't collide onto each other's developed render.
-        if entry_stem != stem:
-            continue
-        src_file = os.path.join(old_subdir, name)
-        prior_destination = None
-        relocation_key = ("relocated-developed-file", old_subdir, name)
-        if not os.path.exists(src_file):
-            # A prior per-photo call may already have moved this shared-stem
-            # render (e.g. a RAW+JPEG pair). If the rows fan out to different
-            # date folders, the later destination needs its own copy; the
-            # render is only already in place when both rows share a target.
-            if listing_cache is not None:
-                prior_destination = listing_cache.get(relocation_key)
-            if not prior_destination or not os.path.isfile(prior_destination):
-                continue
-        dst_file = os.path.join(new_subdir, name)
-        if os.path.exists(dst_file):
-            created_destination = None
-            if listing_cache is not None:
-                created_destination = listing_cache.get(relocation_key)
-            if not preserve_source and os.path.exists(src_file) \
-                    and created_destination == dst_file:
-                # An earlier same-stem row copied this exact render to the
-                # shared destination while another source row still needed
-                # it. The final row can now remove the source without
-                # overwriting the known-good copy we created.
-                try:
-                    os.remove(src_file)
-                    relocated += 1
-                except OSError as exc:
-                    log.warning(
-                        "Failed to remove relocated developed file %s: %s",
-                        src_file, exc,
-                    )
-                continue
-            # Preserve the existing render at the destination — matches
-            # the collision policy used by `move_photos` for the photo
-            # file itself (skip rather than overwrite).
-            log.warning(
-                "Skipping developed relocate %s -> %s: destination exists",
-                src_file, dst_file,
-            )
-            continue
-        try:
-            os.makedirs(new_subdir, exist_ok=True)
-            if prior_destination:
-                shutil.copy2(prior_destination, dst_file)
-            elif preserve_source:
-                shutil.copy2(src_file, dst_file)
-                if listing_cache is not None:
-                    listing_cache.setdefault(relocation_key, dst_file)
-            else:
-                # Date-organized moves commonly cross from local storage to a
-                # mounted archive. Keep the fast atomic rename on one
-                # filesystem, then explicitly copy+unlink when rename fails.
-                # Handling unlink separately matters: the destination copy is
-                # complete at that point, so a locked/read-only source must
-                # not make the outer failure cleanup delete the only render
-                # the newly-repointed catalog row can resolve.
-                try:
-                    os.rename(src_file, dst_file)
-                except OSError:
-                    shutil.copy2(src_file, dst_file)
-                    try:
-                        os.unlink(src_file)
-                    except OSError as unlink_exc:
-                        log.warning(
-                            "Copied developed file %s -> %s but failed to "
-                            "remove source: %s",
-                            src_file, dst_file, unlink_exc,
-                        )
-                if listing_cache is not None:
-                    listing_cache.setdefault(relocation_key, dst_file)
-            relocated += 1
-        except OSError as exc:
-            log.warning(
-                "Failed to relocate developed file %s -> %s: %s",
-                src_file, dst_file, exc,
-            )
-            # shutil.copy2 (and shutil.move's EXDEV fallback) can create
-            # ``dst_file`` and then fail partway — a full disk, a flaky
-            # mounted archive, or a lost network share. The photo row was
-            # already repointed at this destination before the relocate
-            # call, so a truncated/corrupt render sitting at the new key
-            # would be picked up by ``_iter_developed_outputs`` and served
-            # to exports and full-resolution instead of the intact source
-            # render (or a clean fallback to the RAW). Delete the partial
-            # so lookup falls back correctly.
-            if os.path.lexists(dst_file):
-                try:
-                    os.remove(dst_file)
-                except OSError as cleanup_exc:
-                    log.warning(
-                        "Failed to remove partial developed file %s: %s",
-                        dst_file, cleanup_exc,
-                    )
-    if relocated:
-        try:
-            if not os.listdir(old_subdir):
-                os.rmdir(old_subdir)
-                # Keep the cached names for the rest of this batch. A later
-                # same-stem photo may need to copy a render from the first
-                # destination even though the source directory is now gone.
-        except OSError:
-            pass
-    return relocated
-
-
-def relocate_developed_file(developed_dir, old_folder_path, new_folder_path,
-                            stem, listing_cache=None, preserve_source=False):
-    """Rebase a single photo's developed outputs after its folder changes.
-
-    Sibling to `relocate_developed_dir` for per-photo moves (e.g. date-
-    organized folder moves fan photos from one source folder into many
-    date destinations, so the whole-subdir rename doesn't apply). Moves
-    every developed file whose stem matches ``stem`` from the old key's
-    subdir into the new key's subdir. Extensions are enumerated from disk
-    rather than a fixed list so a develop job configured for an unusual
-    output format still gets its render moved.
-
-    ``listing_cache`` is an optional dict shared across per-photo calls
-    to amortize the ``os.listdir`` of the old-key subdir. Passing one is
-    important for ``move_folder_by_date``, which fans a source folder's
-    photos through many per-destination ``move_photos`` calls; without it
-    the same developed subdir would be listed once per moved photo.
-
-    ``preserve_source`` copies instead of moving while another same-stem
-    catalog photo remains in the old folder.
-
-    Returns the number of files relocated. Never raises; a filesystem
-    hiccup here logs a warning and is treated as a no-op so it doesn't
-    also fail the move itself.
-    """
-    if not developed_dir or not old_folder_path or not new_folder_path \
-            or not stem:
-        return 0
-    if old_folder_path == new_folder_path:
-        return 0
-    old_key = developed_folder_key(old_folder_path)
-    new_key = developed_folder_key(new_folder_path)
-    if not old_key or not new_key or old_key == new_key:
-        return 0
-    old_subdir = os.path.join(developed_dir, old_key)
-    new_subdir = os.path.join(developed_dir, new_key)
-    return _relocate_stem_files(
-        old_subdir, new_subdir, stem, listing_cache, preserve_source,
-    )
-
-
-def relocate_default_developed_file(old_folder_path, new_folder_path, stem,
-                                    listing_cache=None, preserve_source=False):
-    """Rebase a photo's default-location developed render after a move.
-
-    When ``darktable_output_dir`` is unset, the develop job writes to
-    ``<folder>/developed/<stem>.<ext>``. The catalog's export/full-
-    resolution lookup then probes ``<folder>/developed/`` first (see
-    ``_iter_developed_outputs``), so a per-photo move that leaves the
-    render under the old source folder orphans it — the app silently
-    falls back to the RAW/original. This helper rebases the render to
-    the destination folder's ``developed/`` subdir to match.
-
-    A whole-folder move (``move_folder``) naturally carries the
-    ``developed/`` subdir along in the recursive copy; this helper is
-    specifically for per-photo moves (``move_photos``,
-    ``move_folder_by_date``) where photos fan out to different
-    destinations and the source subdir stays behind.
-
-    ``listing_cache`` — see ``relocate_developed_file``.
-    ``preserve_source`` copies instead of moving while another same-stem
-    catalog photo remains in the old folder.
-
-    Returns the number of files relocated. Never raises.
-    """
-    if not old_folder_path or not new_folder_path or not stem:
-        return 0
-    if old_folder_path == new_folder_path:
-        return 0
-    old_subdir = os.path.join(old_folder_path, "developed")
-    new_subdir = os.path.join(new_folder_path, "developed")
-    return _relocate_stem_files(
-        old_subdir, new_subdir, stem, listing_cache, preserve_source,
-    )
-
-
-class _DevelopedDirIndex:
-    """Lazy, per-export cache of directory listings for developed lookups.
-
-    Each directory is scanned with os.listdir once and indexed as
-    (exact stem, lowercased ext) → absolute path. Subsequent lookups
-    against the same directory are O(1), which avoids turning the
-    per-photo probe into quadratic work on large exports where many
-    photos share a developed directory.
-    """
-
-    def __init__(self):
-        self._cache = {}
-
-    def _entries_for_base(self, base):
-        entries = self._cache.get(base)
-        if entries is None:
-            entries = {}
-            try:
-                names = os.listdir(base)
-            except OSError:
-                names = []
-            # Stem match must be case-sensitive to avoid collisions
-            # between photos whose names differ only by case. Extension
-            # match is case-insensitive so developed files written as
-            # .JPG / .TIFF are still picked up.
-            #
-            # When two files in the same directory share a stem and
-            # differ only by extension case (e.g. bird1.jpg vs bird1.JPG
-            # on a case-sensitive filesystem), prefer the file whose
-            # extension is already the canonical lowercase form — that's
-            # what the develop job writes when `darktable_output_format`
-            # is left at its default — and break any remaining ties by
-            # iterating sorted(names) so the winner is stable across
-            # runs rather than depending on os.listdir order.
-            for name in sorted(names):
-                ent_stem, ent_ext = os.path.splitext(name)
-                raw_ext = ent_ext[1:] if ent_ext.startswith(".") else ent_ext
-                ext_key = raw_ext.lower()
-                key = (ent_stem, ext_key)
-                existing = entries.get(key)
-                if existing is None:
-                    entries[key] = os.path.join(base, name)
-                    continue
-                existing_ext = os.path.splitext(existing)[1][1:]
-                if raw_ext == ext_key and existing_ext != ext_key:
-                    entries[key] = os.path.join(base, name)
-            self._cache[base] = entries
-        return entries
-
-    def iter_matches(self, base, stem, preferred_exts=None):
-        entries = self._entries_for_base(base)
-        for ext in preferred_exts or _PREFERRED_DEVELOPED_EXTS:
-            path = entries.get((stem, ext))
-            if path and os.path.isfile(path):
-                yield path
-
-    def lookup(self, base, stem, preferred_exts=None):
-        for path in self.iter_matches(base, stem, preferred_exts=preferred_exts):
-            return path
-        return None
-
-
-def _iter_developed_outputs(
-    filename, folder_path, developed_dir, index=None, preferred_exts=None,
-):
-    """Yield darktable-developed outputs for this photo in preference order.
-
-    Lookup locations are probed in order:
-
-      * <developed_dir>/<path_key>/<stem>.<ext> — matches how the develop
-        job writes when darktable_output_dir is configured (the flat
-        output dir is nested per source-folder so basename collisions
-        stay one-to-one). `path_key` is derived from the folder path
-        rather than its SQLite row id, so the on-disk key survives row
-        deletion without risking a reused id silently inheriting stale
-        outputs — see `developed_folder_key`.
-      * <folder_path>/developed/<stem>.<ext> — the default develop-job
-        location, naturally disambiguated because each source folder has
-        its own developed/ subdir.
-      * <developed_dir>/<stem>.<ext> — legacy flat layout used by older
-        versions of the develop job. Probed last so that any new
-        folder-scoped output wins, but kept so libraries developed before
-        the per-folder nesting convention still light up their developed
-        render on export.
-
-    Extensions are matched case-insensitively so exports still pick up
-    developed files written with uppercase extensions — e.g. IMG_0001.JPG
-    — which can happen on case-sensitive filesystems when
-    darktable_output_format is configured with uppercase, or for files
-    placed manually. Stems are matched case-sensitively so that two photos
-    whose filenames differ only by case (e.g. Bird1.CR3 and bird1.CR3 in
-    the same folder on a case-sensitive filesystem) resolve to distinct
-    developed files.
-
-    JPG is preferred over TIFF when both exist unless the caller passes a
-    TIFF-first preference for TIFF exports.
-
-    Pass `index` (a _DevelopedDirIndex) to amortize directory scans
-    across many photos in the same export.
-    """
-    stem = os.path.splitext(filename)[0]
-    candidates = []
-    if developed_dir and folder_path:
-        candidates.append(os.path.join(developed_dir, developed_folder_key(folder_path)))
-    if folder_path:
-        candidates.append(os.path.join(folder_path, "developed"))
-    if developed_dir:
-        candidates.append(developed_dir)
-    if index is None:
-        index = _DevelopedDirIndex()
-    for base in candidates:
-        yield from index.iter_matches(base, stem, preferred_exts=preferred_exts)
-
-
-def _find_developed_output(
-    filename, folder_path, developed_dir, index=None, preferred_exts=None,
-):
-    """Return the first darktable-developed output for this photo, or None."""
-    for path in _iter_developed_outputs(
-        filename, folder_path, developed_dir, index, preferred_exts=preferred_exts,
-    ):
-        return path
-    return None
-
-
 def _working_copy_can_satisfy_export(
     photo, recipe, max_size, wc_max, vireo_dir, exif_data=None, folder_path=None
 ):
@@ -2129,21 +1599,9 @@ def _resolve_source(photo, vireo_dir, folders, use_working_copy=False):
 
 def _select_export_source(
     *, photo, folder_path, folders, recipe, max_size, wc_max, vireo_dir,
-    developed_dir, developed_index, output_ext, exif_data,
+    exif_data,
 ):
     """Resolve the source candidate used before export allocates a filename."""
-    for dev_candidate in _iter_developed_outputs(
-        photo["filename"],
-        folder_path,
-        developed_dir,
-        developed_index,
-        preferred_exts=_developed_ext_preference(output_ext),
-    ):
-        if _developed_can_satisfy_size(
-            dev_candidate, photo, max_size, recipe, exif_data=exif_data,
-        ):
-            return dev_candidate
-
     use_wc = _working_copy_can_satisfy_export(
         photo, recipe, max_size, wc_max, vireo_dir,
         exif_data=exif_data, folder_path=folder_path,
@@ -2384,7 +1842,6 @@ def preview_export(db, photo_ids, destination=None, options=None):
     except (ValueError, TypeError):
         wc_max = 4096
     vireo_dir = options.get("vireo_dir") or ""
-    developed_dir = options.get("developed_dir") or ""
     subfolder = (
         normalize_subfolder_name(options.get("subfolder_name"))
         if options.get("export_to_subfolder") else ""
@@ -2396,7 +1853,6 @@ def preview_export(db, photo_ids, destination=None, options=None):
     exif_data_map = _get_photo_exif_data(db, photo_ids)
     edit_recipes = db.edits.get_photo_recipes(photo_ids)
     edit_recipes.update(options.get("recipe_overrides") or {})
-    developed_index = _DevelopedDirIndex()
     seq_counters = {}
     destination_reservations = {}
     renames = []
@@ -2420,9 +1876,6 @@ def preview_export(db, photo_ids, destination=None, options=None):
             max_size=max_size,
             wc_max=wc_max,
             vireo_dir=vireo_dir,
-            developed_dir=developed_dir,
-            developed_index=developed_index,
-            output_ext=output_ext,
             exif_data=exif_data_map.get(pid),
         )
         requested_path, destination_base, reason = _preview_requested_path(

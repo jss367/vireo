@@ -206,8 +206,7 @@ def exiftool_available():
 def exiftool_status():
     """Report exiftool presence, runnability, path, version, and a hint.
 
-    Mirrors the shape of ``/api/darktable/status`` so the UI can render
-    external-dependency checks uniformly. ``available`` is True only when
+    ``available`` is True only when
     the binary both resolves on PATH and a ``-ver`` probe succeeds — a
     PATH-only check would render broken installs as a healthy green state
     while every scan loses capture date, GPS, and camera info.
