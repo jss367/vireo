@@ -211,14 +211,14 @@ def test_best_batch_rank_and_inspection_share_actions(live_server, page):
     assert live_server["db"].photos.get(ids[1])["flag"] == "flagged"
 
 
-def test_duplicate_outside_workspace_only_allows_scoped_reveal(live_server, page, tmp_path):
+def test_duplicate_outside_library_only_allows_scoped_reveal(live_server, page, tmp_path):
     _, winners, losers = _seed_scan_with_buckets(
         live_server["db"], str(tmp_path / "originals"), str(tmp_path / "copies"), n_groups=1,
     )
     page.route(f"**/api/photos/{losers[0]}", lambda route: route.fulfill(status=404, json={"error": "not found"}))
     page.goto(f"{live_server['url']}/duplicates")
     menu = _menu(page, page.locator(f'.dup-card[data-photo-id="{losers[0]}"]'))
-    expect(menu.get_by_text("Open in Browse")).to_have_attribute("title", re.compile("active workspace"))
+    expect(menu.get_by_text("Open in Browse")).to_have_attribute("title", re.compile("could not be opened in the library"))
     enabled = menu.locator('[aria-disabled="false"]')
     expect(enabled).to_have_count(1)
     expect(enabled).to_contain_text("Reveal in")

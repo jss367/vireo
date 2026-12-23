@@ -140,9 +140,16 @@ def test_review_batch_fails_if_the_folder_was_paused_before_admission(app_and_db
 
 
 def _without_grant(db, photo_ids):
-    """Keep photos in the library without a grant, as an upgraded earlier import can."""
+    """Keep photos in the library without a catalog grant, as an upgraded earlier import can.
+
+    New imports and ``retain_photos`` grant visibility since workspaces were
+    retired, so only data from before that change reaches review this way.
+    """
     with db.transaction():
-        db.conn.executemany("DELETE FROM workspace_photos WHERE photo_id=?", [(pid,) for pid in photo_ids])
+        for pid in photo_ids:
+            db.conn.execute("DELETE FROM workspace_photos WHERE photo_id=?", (pid,))
+            db.conn.execute("DELETE FROM workspace_folders WHERE folder_id=(SELECT folder_id FROM photos WHERE id=?)",
+                            (pid,))
     assert all(db.library.contains(pid) for pid in photo_ids)
     assert db.photo_visibility.visible_photo_ids(photo_ids) == []
 
@@ -213,6 +220,7 @@ def test_mixed_import_review_only_extends_access_for_the_recorded_library_member
         db.library.save_review(cid, "original", [approved])
         other = db.collections.add_import("One-time import", [1])
         unrelated = db.collections.add_import("Unrelated", [sibling])
+    _without_grant(db, [approved, sibling])
     args = dict(expected_workspace_id=db.catalog_key, run_key="combined")
     body = dict(args, tasks=["quality"], collection_ids=[cid, other])
     assert client.post("/api/review/imports", json=dict(body, collection_ids=[cid, unrelated])).status_code == 409

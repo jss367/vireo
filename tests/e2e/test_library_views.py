@@ -532,11 +532,14 @@ def test_library_undo(live_server, page):
 
 
 def test_library_last_page(live_server, page):
+    """Rejecting every photo of the batch in view returns to the last batch left."""
     from services import photo_ingest
 
     db = live_server["db"]
     with db.transaction():
-        for i in range(76):
+        # The fixture's 5 photos plus these fill one batch of 80 and leave
+        # 45 in the second, enough to fill the window by themselves.
+        for i in range(120):
             photo_ingest.add_photo(
                 db,
                 folder_id=1,
@@ -547,13 +550,22 @@ def test_library_last_page(live_server, page):
                 timestamp="2024-01-01T00:00:00",
             )
     page.set_default_timeout(5000)
+    page.set_viewport_size({"width": 1100, "height": 700})
     page.goto(live_server["url"] + "/library")
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(80)
-    page.locator("#viewFilter").select_option(label="Exclude rejected")
-    page.get_by_text("Next page", exact=True).click()
-    expect(cards).to_have_count(1)
-    cards.first.locator("input").check()
+    with page.expect_response("**/api/library/resolve"):
+        page.locator("#viewFilter").select_option(label="Exclude rejected")
+    expect(page.locator('#viewResults[aria-busy="false"]')).to_have_count(1)
+    expect(cards).to_have_count(80)
+    page.locator("#library main").evaluate("el => el.scrollTop = el.scrollHeight - el.clientHeight")
+    expect(cards).to_have_count(125)
+    page.locator("#library main").evaluate("el => el.scrollTop = el.scrollHeight - el.clientHeight")
+    page.wait_for_function("history.state.page === 2")
+    second = page.locator('.lv-card[data-page="2"]')
+    expect(second).to_have_count(45)
+    for i in range(45):
+        second.nth(i).locator("input").check()
     page.locator("#actionMenu").click()
     modal = page.locator("#dialogBody")
     modal.get_by_text("Set flag").click()
@@ -562,7 +574,6 @@ def test_library_last_page(live_server, page):
     expect(page.locator("#coverage")).to_contain_text("80 photos")
     page.keyboard.press("Escape")
     expect(cards).to_have_count(80)
-    expect(page.locator("#viewPager")).to_be_empty()
     assert page.evaluate("history.state.page") == 1
 
 

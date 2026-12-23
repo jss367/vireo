@@ -279,7 +279,7 @@ DEFAULTS = {
             "storage": "",
             "audit": "",
             "id_conflicts": "",
-            "workspace": "",
+            "library_tools": "",
             "shortcuts": "",
             "settings": "",
             "keywords": "",
@@ -417,6 +417,11 @@ def migrate_keyboard_shortcuts(shortcuts):
     """Upgrade saved actions before merging defaults. Preserve custom and unassigned keys."""
     if not isinstance(shortcuts, dict):
         return
+    navigation = shortcuts.get("navigation")
+    if isinstance(navigation, dict) and "workspace" in navigation:
+        # Library tools replaces the Workspace page, so its binding moves there.
+        old = navigation.pop("workspace")
+        navigation.setdefault("library_tools", old)
     review = shortcuts.get("review")
     if isinstance(review, dict) and "reject" not in review and "skip_pending" not in review:
         old = review.pop("skip", "s")

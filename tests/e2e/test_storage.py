@@ -390,7 +390,7 @@ def test_backup_controls_and_settings_filters(live_server, page, tmp_path):
     expect(page.locator("#secondaryStatus")).to_contain_text("Vireo backups")
     if screenshot := os.environ.get("VIREO_REVIEW_SCREENSHOT"):
         page.screenshot(path=screenshot + ".settings.png")
-    page.get_by_role("link",name="Workspace overrides",exact=True).click()
+    page.get_by_role("link",name="Library overrides",exact=True).click()
     expect(page.locator("#setting-classification_threshold")).to_be_visible()
     expect(page.locator("#setting-catalog_backup_keep")).to_be_hidden()
     page.locator('.scope-tab[data-scope="global"]').click()
