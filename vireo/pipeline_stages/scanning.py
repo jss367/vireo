@@ -343,10 +343,9 @@ class _ScanPass:
 
         # Collect the scan roots actually fed to do_scan so the finally
         # clause can invalidate the new-images cache for each one,
-        # matching the try/finally pattern used by api_job_scan /
-        # api_job_import_full in vireo/app.py. scanner.scan commits photo
-        # rows incrementally, so even a mid-scan failure needs
-        # invalidation.
+        # matching the try/finally pattern used by api_job_scan.
+        # The scanner commits rows incrementally, so a failure partway
+        # through a scan also needs invalidation.
         self.scanned_roots: list[str] = []
         self.thread_db: Database | None = None
         # Accumulator so multi-folder scans (repair loop, scan-in-place
@@ -431,7 +430,7 @@ class _ScanPass:
         # on both success and exception paths. scanner.scan commits photo
         # rows incrementally, so even a mid-scan failure can leave DB
         # state that invalidates cached new-image counts. Mirrors the
-        # try/finally in api_job_scan and api_job_import_full.
+        # try/finally in api_job_scan.
         if self.thread_db is not None and self.scanned_roots:
             from new_images import invalidate_new_images_after_scan
             for scanned_root in self.scanned_roots:

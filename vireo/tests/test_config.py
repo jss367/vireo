@@ -24,6 +24,22 @@ def test_retired_raw_settings_are_ignored_without_changing_external_editors(tmp_
     assert json.loads(settings.read_text()) == saved
 
 
+def test_retired_import_and_focus_settings_are_ignored(tmp_path, monkeypatch):
+    import config
+
+    settings = tmp_path / "config.json"
+    monkeypatch.setattr(config, "CONFIG_PATH", str(settings))
+    settings.write_text(json.dumps({
+        "ingest": {"folder_template": "%Y", "skip_duplicates": False, "file_types": "jpg"},
+        "pipeline": {"w_focus": 0.22, "reject_focus": 0.95, "reject_eye_focus": 0.9},
+    }))
+    loaded = config.load()
+    assert loaded["ingest"]["folder_template"] == "%Y"
+    assert {"skip_duplicates", "file_types"}.isdisjoint(loaded["ingest"])
+    assert loaded["pipeline"]["w_focus"] == 0.22
+    assert {"reject_focus", "reject_eye_focus"}.isdisjoint(loaded["pipeline"])
+
+
 def test_max_edit_history_default():
     """max_edit_history has a default value of 1000."""
     from vireo import config as cfg
@@ -90,8 +106,8 @@ def test_ingest_defaults_present():
 
     ingest = DEFAULTS["ingest"]
     assert ingest["folder_template"] == "%Y/%Y-%m-%d"
-    assert ingest["skip_duplicates"] is True
-    assert ingest["file_types"] == "both"
+    assert "skip_duplicates" not in ingest
+    assert "file_types" not in ingest
 
 
 def test_ingest_recent_destinations_default():
@@ -349,7 +365,8 @@ def test_eye_focus_defaults_exist():
     assert p["eye_classifier_conf_gate"] == 0.50
     assert p["eye_detection_conf_gate"] == 0.50
     assert p["eye_window_k"] == 0.08
-    assert p["reject_eye_focus"] == 0.35
+    assert "reject_eye_focus" not in p
+    assert "reject_focus" not in p
 
 
 def test_eye_focus_config_round_trips_through_settings_api(tmp_path, monkeypatch):
@@ -370,7 +387,6 @@ def test_eye_focus_config_round_trips_through_settings_api(tmp_path, monkeypatch
     app = create_app(db_path, str(thumb_dir))
     client = app.test_client()
 
-    # Post a pipeline block that sets a non-default reject_eye_focus.
     r = client.post(
         "/api/config",
         data=_json.dumps({
@@ -379,7 +395,6 @@ def test_eye_focus_config_round_trips_through_settings_api(tmp_path, monkeypatch
                 "eye_classifier_conf_gate": 0.72,
                 "eye_detection_conf_gate": 1.05,
                 "eye_window_k": 0.12,
-                "reject_eye_focus": 0.55,
             },
         }),
         headers={"Content-Type": "application/json"},
@@ -392,7 +407,6 @@ def test_eye_focus_config_round_trips_through_settings_api(tmp_path, monkeypatch
     assert p["eye_classifier_conf_gate"] == 0.72
     assert p["eye_detection_conf_gate"] == 1.05
     assert p["eye_window_k"] == 0.12
-    assert p["reject_eye_focus"] == 0.55
 
 
 def test_compare_shortcut_round_trips_through_config_api(tmp_path, monkeypatch):
@@ -468,7 +482,7 @@ def test_legacy_eye_reject_threshold_cannot_make_relative_focus_an_absolute_verd
     assert photo["selection_eligible"] is True
     assert photo["eye_focus_score"] == 0.5
 
-    assert pipeline_cfg["reject_eye_focus"] == 0.99
+    assert "reject_eye_focus" not in pipeline_cfg
     assert photo["focus_evidence"]["basis"] == "eye"
     assert photo["focus_evidence"]["measurement"] == 50000
     assert photo["focus_evidence"]["absolute_status"] == "not_validated"

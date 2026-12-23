@@ -1,15 +1,17 @@
 """Model and taxonomy registry for Vireo.
 
-All models are ONNX format, downloaded from the jss367/vireo-onnx-models
-HuggingFace repository into ~/.vireo/models/{model-id}/.
+Vireo manages downloaded ONNX models and can reference compatible
+models in folders the user manages.
 """
 
 import contextlib
 import hashlib
 import json
 import logging
+import math
 import os
 import shutil
+import stat
 import tempfile
 import threading
 
@@ -442,6 +444,55 @@ def references_species_files(folder, files):
     )
 
 
+def custom_model_directory(path: str, model_str: str) -> str:
+    """Resolve a local BioCLIP export, including older file-picker registrations."""
+    if not path:
+        raise ValueError("Choose a model folder.")
+    path = os.path.abspath(os.path.expanduser(path))
+    if os.path.basename(path) in ("image_encoder.onnx", "text_encoder.onnx") and os.path.isfile(path):
+        path = os.path.dirname(path)
+    if not os.path.isdir(path):
+        raise ValueError("Choose a folder containing a BioCLIP-compatible ONNX model.")
+
+    required = ["image_encoder.onnx", "config.json"]
+    if not tree_of_life_ready(model_str, path):
+        required.extend(("text_encoder.onnx", "tokenizer.json"))
+    missing = []
+    for name in required:
+        try:
+            info = os.stat(os.path.join(path, name))
+        except OSError:
+            missing.append(name)
+        else:
+            if not stat.S_ISREG(info.st_mode) or not info.st_size:
+                missing.append(name)
+    if missing:
+        raise ValueError("Missing, empty or inaccessible model files: " + ", ".join(missing) + ".")
+    return path
+
+
+def validate_custom_model_config(folder: str) -> None:
+    """Check the preprocessing settings before registering a local model."""
+    try:
+        with open(os.path.join(folder, "config.json"), encoding="utf-8") as f:
+            config = json.load(f)
+    except (OSError, ValueError) as exc:
+        raise ValueError("Could not read the model's config.json.") from exc
+
+    size = config.get("input_size") if isinstance(config, dict) else None
+    if not (isinstance(size, list) and len(size) >= 2
+            and all(type(n) is int and n > 0 for n in size[-2:])):
+        raise ValueError("The model's config.json needs an input_size with a height and width.")
+    for key in ("mean", "std"):
+        values = config.get(key)
+        if not (isinstance(values, list) and len(values) == 3 and all(
+            type(n) is int or (type(n) is float and math.isfinite(n)) for n in values
+        )):
+            raise ValueError(f"The model's config.json needs three numeric {key} values for RGB.")
+        if key == "std" and min(values) <= 0:
+            raise ValueError("The model's config.json needs positive std values for RGB.")
+
+
 def get_models():
     """Return list of all models (known + custom) with download status.
 
@@ -511,23 +562,18 @@ def get_models():
     for mid, m in registered.items():
         if not any(km["id"] == mid for km in KNOWN_MODELS):
             path = m.get("weights_path", "")
-            # Custom models: require a .onnx file AND config.json so that
-            # a partial download (missing metadata) is not reported as ready.
-            downloaded = False
-            if path and os.path.isdir(path):
-                has_onnx = any(
-                    f.endswith(".onnx")
-                    for f in os.listdir(path)
-                )
-                has_config = os.path.isfile(os.path.join(path, "config.json"))
-                downloaded = has_onnx and has_config
-            elif path and os.path.isfile(path) and path.endswith(".onnx"):
+            model_str = m.get("model_str", "ViT-B-16")
+            try:
+                path = custom_model_directory(path, model_str)
+            except ValueError:
+                downloaded = False
+            else:
                 downloaded = True
             result.append(
                 {
                     "id": mid,
                     "name": m.get("name", mid),
-                    "model_str": m.get("model_str", "ViT-B-16"),
+                    "model_str": model_str,
                     "source": "custom",
                     "description": m.get("description", "Custom model"),
                     "weights_path": path,

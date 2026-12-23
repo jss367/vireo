@@ -134,10 +134,18 @@ def create_models_blueprint(
             return json_error("name and weights_path must be strings")
         name = body.get("name", "").strip()
         weights_path = body.get("weights_path", "").strip()
-        model_str = body.get("model_str", "ViT-B-16")
+        model_str = body.get("model_str", "Custom ONNX")
         if not name or not weights_path:
             return json_error("name and weights_path required")
-        from models import register_model
+        if not isinstance(model_str, str) or not model_str.strip():
+            return json_error("model_str must be a non-empty string")
+        from models import custom_model_directory, register_model, validate_custom_model_config
+
+        try:
+            weights_path = custom_model_directory(weights_path, model_str)
+            validate_custom_model_config(weights_path)
+        except ValueError as exc:
+            return json_error(str(exc))
 
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "model"
         model_id = f"custom-{slug}-{uuid.uuid4().hex[:12]}"

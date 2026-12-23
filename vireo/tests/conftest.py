@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import sys
@@ -12,6 +13,19 @@ import pytest
 from db import Database
 from PIL import Image
 from services import keyword_tagging, photo_ingest, workspace_folders
+
+
+@pytest.fixture
+def custom_model_dir(tmp_path):
+    """Local model with a real preprocessing config and stub encoder files."""
+    folder = tmp_path / "Custom model"
+    folder.mkdir()
+    (folder / "config.json").write_text(json.dumps({
+        "input_size": [3, 224, 224], "mean": [0.5] * 3, "std": [0.25] * 3,
+    }))
+    for filename in ("image_encoder.onnx", "text_encoder.onnx", "tokenizer.json"):
+        (folder / filename).write_bytes(b"stub")
+    return folder
 
 
 @pytest.fixture(autouse=True)

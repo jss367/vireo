@@ -898,8 +898,6 @@ def test_scan_conflict_ignores_stage_job_in_terminal_state(staged, tmp_path):
     ("scan", "roots"),
     ("scan", "root"),
     ("metadata-repair", "roots"),
-    ("import-full", "source"),
-    ("import-full", "destination"),
     ("import-in-place", "sources"),
     ("import", "sources"),
     ("import", "destination"),

@@ -2,7 +2,7 @@
 
 ``web.jobs`` holds job control and the launchers that need nothing beyond the
 standard blueprint arguments. The launchers here start scans, previews,
-ingest/move/offline-cache/full-resolution preparation, folder moves, XMP sync,
+move/offline-cache/full-resolution preparation, folder moves, XMP sync,
 classification, mask extraction, label fetching, embedding
 precompute and the background batch delete. Their request handling leans on
 the app's scan, delete, move-folder and missing-originals services, whose
@@ -889,87 +889,6 @@ def create_job_launchers_blueprint(
             config={
                 "collection_id": collection_id,
                 "photo_ids": requested_photo_ids,
-            },
-        )
-
-    @blueprint.route("/api/jobs/ingest", methods=["POST"])
-    @background_job
-    def api_job_ingest(ctx: JobLaunch) -> ResponseReturnValue:
-        body = request.get_json(silent=True) or {}
-        source = body.get("source", "")
-        destination = body.get("destination", "")
-        file_types = config_value(body, "file_types", section="ingest")
-        folder_template = config_value(body, "folder_template", section="ingest")
-        skip_duplicates = body.get("skip_duplicates", True)
-        verify_by_hash = bool(body.get("verify_by_hash"))
-
-        if not source or not destination:
-            return json_error("source and destination are required")
-        from image_loader import is_excluded_scan_path
-        # See api_job_scan for why this must run before os.path.isdir.
-        if is_excluded_scan_path(source):
-            return json_error(
-                f"source is inside a macOS app-managed library and cannot "
-                f"be imported: {source}"
-            )
-        stalled = volume_reachability.stalled_volume_message(source)
-        if stalled:
-            return json_error(stalled, 503)
-        if not os.path.isdir(source):
-            return json_error(f"source directory not found: {source}")
-        if not os.path.isabs(destination):
-            return json_error("destination must be an absolute path")
-        from ingest import _is_unsafe_path
-        if folder_template and _is_unsafe_path(folder_template):
-            return json_error("folder_template must be a relative path without '..' or backslashes")
-
-        def work(job: JobDict) -> JsonDict:
-            from ingest import ingest as do_ingest
-
-            thread_db = ctx.thread_db()
-
-            job["_start_time"] = time.time()
-
-            def progress_cb(current: int, total: int, filename: str) -> None:
-                job["progress"]["current"] = current
-                job["progress"]["total"] = total
-                job["progress"]["current_file"] = filename
-                ctx.runner.push_event(
-                    job["id"],
-                    "progress",
-                    {
-                        "current": current,
-                        "total": total,
-                        "current_file": filename,
-                        "rate": round(
-                            current / max(time.time() - job["_start_time"], 0.01), 1
-                        ),
-                        "phase": "Importing photos",
-                    },
-                )
-
-            result = do_ingest(
-                source_dir=source,
-                destination_dir=destination,
-                db=thread_db,
-                file_types=file_types,
-                folder_template=folder_template,
-                skip_duplicates=skip_duplicates,
-                verify_by_hash=verify_by_hash,
-                progress_callback=progress_cb,
-                pause_callback=lambda: ctx.checkpoint(job),
-            )
-            return result
-
-        return ctx.start(
-            "ingest",
-            work,
-            pausable=True,
-            config={
-                "source": source,
-                "destination": destination,
-                "file_types": file_types,
-                "folder_template": folder_template,
             },
         )
 

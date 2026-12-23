@@ -415,14 +415,14 @@ def create_local_folder_blueprint(
     # refuses the transition in that case so ``_busy_job_error`` names the
     # racing job. ``_job_config_paths`` handles the per-type key names
     # (``roots``/``root`` for scan and metadata-repair; ``source``/
-    # ``destination`` for ``import-full`` and ``pipeline``; ``sources``/
+    # ``destination`` for ``pipeline``; ``sources``/
     # ``destination`` for ``import-in-place``, the ``import`` job the
     # ``/api/jobs/import-photos`` route registers, and ``pipeline``;
     # ``source``/``destination`` for ``video-frame``, which writes a JPEG
     # into ``destination`` and catalogs that folder).
     _PATH_CONFIG_JOB_TYPES = frozenset(
         {
-            "scan", "import-full", "import-in-place",
+            "scan", "import-in-place",
             "import", "metadata-repair", "pipeline", "video-frame",
         }
     )
@@ -484,7 +484,6 @@ def create_local_folder_blueprint(
         # keys. Collecting every shape here keeps ``_busy_job`` honest about
         # what a queued or running import actually walks:
         # * scan and metadata-repair use ``roots``/``root``.
-        # * ``import-full`` copies ``source`` to ``destination``.
         # * ``import-in-place`` and the ``import`` job registered by
         #   ``/api/jobs/import-photos`` list source paths in ``sources`` and
         #   record the archive destination (when present) in ``destination``.

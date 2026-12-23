@@ -705,11 +705,94 @@ def test_remove_legacy_hf_entry_outside_repo_slug_layout_preserves(
     assert (weights / "image_encoder.onnx").exists()
 
 
-def test_api_remove_custom_model_keeps_user_folder(app_and_db, tmp_path):
+@pytest.mark.parametrize("filename", [None, "image_encoder.onnx"])
+def test_custom_model_uses_selected_folder_for_inference(app_and_db, custom_model_dir, filename):
+    from unittest.mock import patch
+
+    import classifier
+    import models
+
+    app, _ = app_and_db
+    client = app.test_client()
+    selected = custom_model_dir / filename if filename else custom_model_dir
+    response = client.post("/api/models/custom", json={
+        "name": "Wetland birds", "weights_path": str(selected),
+    })
+    assert response.status_code == 200, response.get_json()
+    model_id = response.get_json()["model_id"]
+    assert client.post("/api/models/active", json={"model_id": model_id}).status_code == 200
+    active = models.get_active_model()
+    assert active["id"] == model_id
+    assert active["weights_path"] == str(custom_model_dir)
+    with (
+        patch("classifier.onnx_runtime.create_session_with_self_heal") as load,
+        patch.object(classifier.Classifier, "_load_custom_label_embeddings"),
+    ):
+        classifier.Classifier(
+            labels=["heron"], model_str=active["model_str"], pretrained_str=active["weights_path"],
+        )
+    assert load.call_args.args[0] == str(custom_model_dir / "image_encoder.onnx")
+    (custom_model_dir / "text_encoder.onnx").unlink()
+    assert not next(m for m in models.get_models() if m["id"] == model_id)["downloaded"]
+
+
+def test_legacy_encoder_file_registration_resolves_to_its_folder(app_and_db, custom_model_dir):
+    import models
+
+    encoder = str(custom_model_dir / "image_encoder.onnx")
+    models.register_model("custom-old", "Local", "ViT-B-16", encoder)
+    models.set_active_model("custom-old")
+    assert models.get_active_model()["weights_path"] == str(custom_model_dir)
+    assert models.remove_model("custom-old")["kept_path"] == encoder
+    assert os.path.isfile(encoder)
+
+
+def test_custom_model_can_use_local_tree_of_life_without_text_encoder(app_and_db, custom_model_dir):
+    import models
+
+    app, _ = app_and_db
+    (custom_model_dir / "text_encoder.onnx").unlink()
+    for filename in models.TOL_ARTIFACT_FILES:
+        (custom_model_dir / filename).write_bytes(b"stub")
+    response = app.test_client().post("/api/models/custom", json={
+        "name": "Local Tree of Life", "weights_path": str(custom_model_dir),
+        "model_str": "hf-hub:imageomics/bioclip-2",
+    })
+    assert response.status_code == 200, response.get_json()
+    models.set_active_model(response.get_json()["model_id"])
+    assert models.get_active_model()["weights_path"] == str(custom_model_dir)
+
+
+@pytest.mark.parametrize("invalid", [
+    "weights.bin", "image_encoder.onnx", "text_encoder.onnx", "tokenizer.json", "config.json",
+])
+def test_invalid_custom_model_is_not_registered(app_and_db, custom_model_dir, invalid):
+    import models
+
+    app, _ = app_and_db
+    path = custom_model_dir
+    if invalid == "weights.bin":
+        path = path / invalid
+        path.write_bytes(b"unsupported")
+    elif invalid == "config.json":
+        (path / invalid).write_text("{}")
+    elif invalid == "text_encoder.onnx":
+        (path / invalid).write_bytes(b"")
+    else:
+        (path / invalid).unlink()
+    response = app.test_client().post("/api/models/custom", json={
+        "name": "Bad model", "weights_path": str(path),
+    })
+    assert response.status_code == 400
+    expected = "folder" if invalid == "weights.bin" else invalid
+    assert expected in response.get_json()["error"]
+    assert not any(m["source"] == "custom" for m in models.get_models())
+
+
+def test_api_remove_custom_model_keeps_user_folder(app_and_db, custom_model_dir):
     app, _db = app_and_db
     client = app.test_client()
-    user_dir = tmp_path / "Documents" / "stuff"
-    user_dir.mkdir(parents=True)
+    user_dir = custom_model_dir
     (user_dir / "thesis.docx").write_bytes(b"precious")
 
     resp = client.post("/api/models/custom", json={

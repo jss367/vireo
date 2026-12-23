@@ -195,7 +195,6 @@ DEFAULTS = {
         "w_area": 0.10,
         "w_noise": 0.10,
         "reject_crop_complete": 0.60,
-        "reject_focus": 0.35,
         "reject_clip_high": 0.30,
         "reject_composite": 0.40,
         # Miss detection
@@ -225,7 +224,6 @@ DEFAULTS = {
         "eye_classifier_conf_gate": 0.50,
         "eye_detection_conf_gate": 0.50,
         "eye_window_k": 0.08,
-        "reject_eye_focus": 0.35,
         "burst_time_gap": 3.0,
         "burst_embedding_threshold": 0.40,
         "burst_lambda": 0.85,
@@ -254,8 +252,6 @@ DEFAULTS = {
     # --- Ingest (import from external source) ---
     "ingest": {
         "folder_template": "%Y/%Y-%m-%d",
-        "skip_duplicates": True,
-        "file_types": "both",
         "recent_destinations": [],
         "last_import_destination": None,
     },
@@ -465,6 +461,13 @@ def _merge_saved_config(defaults, data):
                     "darktable_output_dir", "darktable_auto_convert_dng", "dng_converter_bin"):
             data.pop(key, None)
         data.pop("move_keep_visible_in_other_workspaces", None)
+        for section, keys in (
+            ("pipeline", ("reject_focus", "reject_eye_focus")),
+            ("ingest", ("skip_duplicates", "file_types")),
+        ):
+            if isinstance(data.get(section), dict):
+                for key in keys:
+                    data[section].pop(key, None)
         migrate_keyboard_shortcuts(data.get("keyboard_shortcuts"))
     return _deep_merge(defaults, data)
 

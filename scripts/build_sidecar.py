@@ -223,8 +223,6 @@ def main():
         "--hidden-import", "float_image",
         "--hidden-import", "tifffile",
         "--copy-metadata", "tifffile",
-        "--hidden-import", "label_photos",
-        "--hidden-import", "analyze",
         "--hidden-import", "bursts",
         "--hidden-import", "detector",
         "--hidden-import", "timm_classifier",

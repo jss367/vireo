@@ -13,7 +13,7 @@ def test_no_jobs_is_idle():
 
 def test_running_queued_and_pausing_user_jobs_block():
     result = restart_readiness([
-        _job("a", "import-full", "running"),
+        _job("a", "import-in-place", "running"),
         _job("b", "pipeline", "queued"),
         _job("c", "move-folder", "pausing"),
     ])
@@ -69,7 +69,7 @@ def test_endpoint_reports_the_runner_jobs(app_and_db, monkeypatch):
     app, _ = app_and_db
     monkeypatch.setattr(
         app._job_runner, "list_jobs",
-        lambda: [_job("a", "import-full", "running"), _job("s", "scan", "running", "system")],
+        lambda: [_job("a", "import-in-place", "running"), _job("s", "scan", "running", "system")],
     )
     resp = app.test_client().get(
         "/api/v1/update-readiness", headers={"X-Vireo-Token": app.config["API_TOKEN"]},

@@ -4351,7 +4351,7 @@ def test_import_invalidates_new_images_cache(tmp_path):
     /new-images cache for the touched destination folders. Otherwise
     a workspace whose cache was warm before the import keeps reporting
     the just-imported files as new until TTL expires or another full
-    scan runs. Mirrors the try/finally in api_job_scan / api_job_import_full
+    scan runs. Mirrors the try/finally in api_job_scan
     / pipeline_job. See PR #1107 review.
     """
     from import_job import ImportParams
@@ -4385,7 +4385,7 @@ def test_import_invalidates_new_images_cache(tmp_path):
     assert db._new_images_cache.get(db_path, ws_id) is None, (
         "run_import_job must invalidate the new-images cache for the "
         "workspace linked to the destination folder after its restricted "
-        "scans (mirrors pipeline_job / api_job_scan / api_job_import_full)"
+        "scans (mirrors pipeline_job / api_job_scan)"
     )
 
 

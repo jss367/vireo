@@ -497,7 +497,10 @@ export async function addHfModel() {
 export async function addCustomModel() {
   var name = /** @type {HTMLInputElement} */ (document.getElementById('customModelName')).value.trim();
   var path = /** @type {HTMLInputElement} */ (document.getElementById('customModelPath')).value.trim();
-  if (!name || !path) return;
+  if (!name || !path) {
+    showToast('Enter a model name and choose a model folder.', 'error');
+    return;
+  }
   try {
     await safeFetch('/api/models/custom', {
       method: 'POST',

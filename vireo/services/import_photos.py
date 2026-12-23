@@ -603,7 +603,7 @@ class _ImportPhotosRequest:
 
     def read_import_options(self) -> ImportFailure | None:
         body = self.body
-        self.file_types = config_value(body, "file_types", section="ingest")
+        self.file_types = body.get("file_types", "both")
         self.skip_duplicates = bool(body.get("skip_duplicates", True))
         self.verify_by_hash = bool(body.get("verify_by_hash", False))
         self.trust_likely_duplicates = bool(
@@ -845,7 +845,7 @@ class _ImportPhotosRequest:
                 or self.checked_count != parent_config.get("checked_count")
                 or set(self.sources) != set(parent_config.get("sources") or [])
                 or self.recursive != parent_config.get("recursive", True)
-                or self.file_types != config_value(parent_config, "file_types", section="ingest")
+                or self.file_types != parent_config.get("file_types", "both")
             ):
                 return ImportFailure("Retry directly to NAS must preserve the original file selection")
             from import_staging import check_staged_mount, plan_staged_import

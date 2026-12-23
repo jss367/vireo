@@ -323,11 +323,14 @@
                style="background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:12px;flex:1;">
         <button data-settings-on="click:addHfModel" style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;font-weight:500;">Download</button>
       </div>
-      <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">Or add local weights file:</div>
+      <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">
+        Or choose a local BioCLIP-compatible ONNX model folder.
+        <div id="customModelHelp">Include image_encoder.onnx, text_encoder.onnx, tokenizer.json and config.json. Vireo leaves the files in place.</div>
+      </div>
       <div style="display:flex; gap:8px;">
-        <input type="text" id="customModelName" placeholder="Model name"
+        <input type="text" id="customModelName" aria-label="Model name" placeholder="Model name"
                style="background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:12px;flex:1;">
-        <input type="text" id="customModelPath" placeholder="/path/to/weights.bin"
+        <input type="text" id="customModelPath" aria-label="Model folder" aria-describedby="customModelHelp" placeholder="Path to model folder"
                style="background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:12px;flex:2;">
         <button data-settings-on="click:browseForWeights" class="tauri-only" style="display:none;background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;white-space:nowrap;">Browse&hellip;</button>
         <button data-settings-on="click:addCustomModel" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;">Add</button>
@@ -642,15 +645,6 @@
         </div>
       </div>
       <div class="setting-row">
-        <div class="setting-label"><label for="cfgRejectFocus">Relative focus rejection (inactive)</label><small>Relative rank cannot establish absolute defocus.</small></div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <input type="range" id="cfgRejectFocus" data-setting-keys="pipeline.reject_focus" disabled min="0" max="100" value="35"
-                 style="width:120px;accent-color:var(--accent);"
-                 data-settings-on="input:showPercent input:saveConfig" data-settings-arg="cfgRejectFocusVal">
-          <span style="font-size:13px;color:var(--text-primary);min-width:36px;" id="cfgRejectFocusVal">35%</span>
-        </div>
-      </div>
-      <div class="setting-row">
         <div class="setting-label"><label for="cfgRejectClip">Highlight clipping</label></div>
         <div style="display:flex;align-items:center;gap:8px;">
           <input type="range" id="cfgRejectClip" data-setting-keys="pipeline.reject_clip_high" min="0" max="100" value="30"
@@ -754,17 +748,6 @@
                  style="width:120px;accent-color:var(--accent);"
                  data-settings-on="input:showHundredths input:saveConfig" data-settings-arg="cfgEyeWindowKVal">
           <span style="font-size:13px;color:var(--text-primary);min-width:36px;" id="cfgEyeWindowKVal">0.08</span>
-        </div>
-      </div>
-      <div class="setting-row">
-        <div class="setting-label"><label for="cfgRejectEyeFocus">Relative eye rejection (inactive)</label>
-          <small>This saved legacy setting is inactive. Eye percentile ranks do not establish absolute defocus.</small>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <input type="range" id="cfgRejectEyeFocus" data-setting-keys="pipeline.reject_eye_focus" disabled min="0" max="100" value="35"
-                 style="width:120px;accent-color:var(--accent);"
-                 data-settings-on="input:showPercent input:saveConfig" data-settings-arg="cfgRejectEyeFocusVal">
-          <span style="font-size:13px;color:var(--text-primary);min-width:36px;" id="cfgRejectEyeFocusVal">35%</span>
         </div>
       </div>
 

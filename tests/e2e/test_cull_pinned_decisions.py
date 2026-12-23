@@ -80,8 +80,7 @@ def _nudge_scoring_slider(page, reflow_results):
         lambda route: route.fulfill(json=reflow_results),
     )
     page.click("#cullSettingsBtn")
-    expect(page.locator("#slRejectFocus")).to_be_disabled()
-    expect(page.locator("#slRejectFocus").locator("..")).to_contain_text("Relative focus (inactive)")
+    expect(page.locator("#slRejectFocus")).to_have_count(0)
     composite = page.locator("#slRejectComposite")
     previous = int(composite.input_value())
     composite.focus()

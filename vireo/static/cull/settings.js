@@ -67,7 +67,6 @@ export function getGroupingConfig() {
 
 export function applyScoringDefaults() {
   /** @type {HTMLInputElement} */ (document.getElementById('slRejectCrop')).value = String(state.scoringDefaults.reject_crop_complete);
-  /** @type {HTMLInputElement} */ (document.getElementById('slRejectFocus')).value = String(state.scoringDefaults.reject_focus);
   /** @type {HTMLInputElement} */ (document.getElementById('slRejectClip')).value = String(state.scoringDefaults.reject_clip_high);
   /** @type {HTMLInputElement} */ (document.getElementById('slRejectComposite')).value = String(state.scoringDefaults.reject_composite);
   /** @type {HTMLInputElement} */ (document.getElementById('slBurstLambda')).value = String(state.scoringDefaults.burst_lambda);

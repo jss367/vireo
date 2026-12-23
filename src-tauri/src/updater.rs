@@ -1808,7 +1808,7 @@ mod tests {
 
     #[test]
     fn readiness_parses_the_endpoint_body() {
-        let body = r#"{"idle": false, "blocking": [{"id": "a", "type": "import-full",
+        let body = r#"{"idle": false, "blocking": [{"id": "a", "type": "import-in-place",
             "name": "Import", "status": "running"}], "paused": []}"#;
         let readiness: Readiness = serde_json::from_str(body).unwrap();
         assert!(!readiness.idle);

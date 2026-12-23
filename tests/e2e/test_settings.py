@@ -55,6 +55,42 @@ def test_models_card_names_a_failed_common_name_repair(live_server, page, state)
     expect(card.get_by_role("button", name="Repair")).to_be_visible()
 
 
+def test_custom_model_folder_picker_and_activation(live_server, page, tmp_path):
+    folder = tmp_path / "Bird model"
+    folder.mkdir()
+    page.goto(live_server["url"] + "/settings?category=identification#manage-models")
+    _wait_for_settings_idle(page)
+    import_page_modules(page, "settings", ["desktop"])
+    page.evaluate("""folder => {
+      window.isVireoDesktop = () => true;
+      window.pickDirectory = async () => folder;
+      pageModules.desktop.setupSettingsNativeFilePickers();
+    }""", str(folder))
+    page.locator("#customModelName").fill("Wetland birds")
+    browse = page.locator("#manage-models").get_by_role("button", name="Browse")
+    browse.click()
+    path = page.locator("#customModelPath")
+    expect(path).to_have_value(str(folder))
+    page.evaluate("window.pickDirectory = async () => null")
+    browse.click()
+    expect(path).to_have_value(str(folder))
+
+    add = page.locator("#manage-models").get_by_role("button", name="Add", exact=True)
+    add.click()
+    expect(page.locator(".notification-toast").filter(has_text="image_encoder.onnx")).to_be_visible()
+    expect(path).to_have_value(str(folder))
+    for name in ["image_encoder.onnx", "text_encoder.onnx", "tokenizer.json"]:
+        (folder / name).write_bytes(b"stub")
+    (folder / "config.json").write_text(json.dumps({
+        "input_size": [3, 224, 224], "mean": [0.5] * 3, "std": [0.25] * 3,
+    }))
+    add.click()
+    card = page.locator("#modelsContent > div").filter(has_text="Wetland birds")
+    expect(card).to_contain_text(str(folder))
+    card.get_by_role("button", name="Use This").click()
+    expect(card).to_contain_text("ACTIVE")
+
+
 def test_eye_keypoint_threshold_uses_raw_score_units(live_server, page):
     url = live_server["url"]
     page.goto(url + "/settings?category=processing")

@@ -270,64 +270,6 @@ def test_previews_pause_before_eviction(client_with_photo, monkeypatch, action):
         runner.cancel_job(job_id)
 
 
-@pytest.mark.parametrize("phase", ["scan", "thumbnails"])
-@pytest.mark.parametrize("action", ["resume", "cancel"])
-def test_full_import_pauses_between_phases(client_with_photo, monkeypatch, phase, action):
-    import scanner
-    import thumbnails
-
-    app, db, photo_id = client_with_photo
-    photo = db.photos.get(photo_id)
-    source = db.conn.execute(
-        "SELECT path FROM folders WHERE id=?", (photo["folder_id"],),
-    ).fetchone()["path"]
-    previous_count = db.conn.execute("SELECT COUNT(*) FROM collections").fetchone()[0]
-    entered = threading.Event()
-    release = threading.Event()
-    thumbs_started = threading.Event()
-
-    def finish_phase():
-        entered.set()
-        assert release.wait(synchronization_timeout(5))
-
-    def scan(*args, **kwargs):
-        if phase == "scan":
-            finish_phase()
-
-    def generate(*args, **kwargs):
-        thumbs_started.set()
-        if phase == "thumbnails":
-            finish_phase()
-        return {"generated": 1, "skipped": 0, "failed": 0}
-
-    monkeypatch.setattr(scanner, "scan", scan)
-    monkeypatch.setattr(thumbnails, "generate_all", generate)
-    client = app.test_client()
-    runner = app._job_runner
-    response = client.post("/api/jobs/import-full", json={"source": source, "copy": False})
-    assert response.status_code == 200, response.get_json()
-    job_id = response.get_json()["job_id"]
-    try:
-        _wait_for_boundary(entered, runner, job_id)
-        assert runner.pause_job(job_id)
-        release.set()
-        _wait_status(runner, job_id, "paused")
-        assert thumbs_started.is_set() == (phase == "thumbnails")
-        assert db.conn.execute("SELECT COUNT(*) FROM collections").fetchone()[0] == previous_count
-        db.conn.execute("UPDATE photos SET rating=3 WHERE id=?", (photo_id,))
-        db.conn.commit()
-        assert client.post(f"/api/jobs/{job_id}/{action}").status_code == 200
-        job = wait_for_job_via_client(client, job_id)
-        assert job["status"] == ("completed" if action == "resume" else "cancelled")
-        expected_count = previous_count + (1 if action == "resume" else 0)
-        assert db.conn.execute("SELECT COUNT(*) FROM collections").fetchone()[0] == expected_count
-        if action == "resume":
-            assert job["result"]["collection_id"] is not None
-    finally:
-        release.set()
-        runner.cancel_job(job_id)
-
-
 @pytest.mark.parametrize("action", ["resume", "cancel"])
 def test_card_scan_pauses_during_discovery(app_and_db, monkeypatch, tmp_path, action):
     import card_cleanup
@@ -943,10 +885,31 @@ def test_export_observes_pause_after_metadata_finishes(
         runner.cancel_job(job_id)
 
 
+def _start_ingest(app, db, source, destination, skip_duplicates=True):
+    """Exercise the pipeline's shared file copier with a pausable worker."""
+    from db import Database
+    from ingest import ingest
+    from web.background_jobs import JobLaunch
+
+    ctx = JobLaunch(app._job_runner, db.catalog_key, db._db_path, Database)
+
+    def work(job):
+        worker = ctx.thread_db()
+        try:
+            return ingest(
+                str(source), str(destination), worker, skip_duplicates=skip_duplicates,
+                pause_callback=lambda: ctx.checkpoint(job),
+            )
+        finally:
+            worker.close()
+
+    return ctx.start_job("test-copy", work, pausable=True)
+
+
 def test_ingest_can_pause_during_discovery(app_and_db, monkeypatch, tmp_path):
     import ingest
 
-    app, _db = app_and_db
+    app, db = app_and_db
     source = tmp_path / "card"
     source.mkdir()
     Image.new("RGB", (8, 8)).save(source / "bird.jpg")
@@ -965,9 +928,7 @@ def test_ingest_can_pause_during_discovery(app_and_db, monkeypatch, tmp_path):
     monkeypatch.setattr(ingest, "safe_scan_walk", walk)
     client = app.test_client()
     runner = app._job_runner
-    job_id = client.post("/api/jobs/ingest", json={
-        "source": str(source), "destination": str(tmp_path / "archive"),
-    }).get_json()["job_id"]
+    job_id = _start_ingest(app, db, source, tmp_path / "archive")
     try:
         _wait_for_boundary(entered, runner, job_id)
         assert runner.pause_job(job_id)
@@ -993,7 +954,7 @@ def test_ingest_pauses_between_metadata_batches(
     import import_dedup
     import ingest
 
-    app, _db = app_and_db
+    app, db = app_and_db
     source = tmp_path / "card"
     source.mkdir()
     destination = tmp_path / "archive"
@@ -1016,10 +977,7 @@ def test_ingest_pauses_between_metadata_batches(
     monkeypatch.setattr(ingest, "source_capture_timestamps", timestamps)
     client = app.test_client()
     runner = app._job_runner
-    job_id = client.post("/api/jobs/ingest", json={
-        "source": str(source), "destination": str(destination),
-        "skip_duplicates": skip_duplicates,
-    }).get_json()["job_id"]
+    job_id = _start_ingest(app, db, source, destination, skip_duplicates)
     try:
         _wait_for_boundary(entered, runner, job_id)
         assert runner.pause_job(job_id)

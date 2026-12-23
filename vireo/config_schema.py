@@ -450,32 +450,12 @@ SCHEMA = {
     },
 
     # --- Ingest -----------------------------------------------------------
-    # NOTE: scope=global for all three. Ingest endpoints currently read
-    # these only from request bodies with hardcoded fallbacks
-    # ("%Y/%Y-%m-%d", "both", True) — neither cfg.load() nor
-    # db.get_effective_config(...) is consulted, so a workspace override
-    # would be silently ignored. The UI exposes them so they round-trip
-    # through Export/Import; promote to "both" only after wiring the ingest
-    # endpoints (and the import page initializer) to the effective config.
+    # File types and duplicate handling are chosen for each import.
     "ingest.folder_template": {
         "type": "string",
         "category": "Ingest", "scope": "global",
         "label": "Ingest folder template",
         "desc": "Destination subfolders using date codes and optional {file_type} (e.g. {file_type}/%Y/%Y-%m-%d separates JPEG and RAW).",
-    },
-    "ingest.skip_duplicates": {
-        "type": "bool",
-        "category": "Ingest", "scope": "global",
-        "label": "Skip duplicates on ingest",
-        "desc": "Skip files whose hash already exists in the database.",
-    },
-    "ingest.file_types": {
-        "type": "enum",
-        "enum": ["both", "raw", "jpg"],
-        "enum_labels": {"both": "RAW + JPEG", "raw": "RAW only", "jpg": "JPEG only"},
-        "category": "Ingest", "scope": "global",
-        "label": "Ingest file types",
-        "desc": "Which file types to import.",
     },
 
     # --- Pipeline (scoring weights & rejection thresholds) ---------------
@@ -537,12 +517,6 @@ SCHEMA = {
         "category": "Pipeline", "scope": "both",
         "label": "Reject: complete crop",
         "desc": "Reject threshold for complete-crop detection.",
-    },
-    "pipeline.reject_focus": {
-        "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
-        "label": "Relative focus rejection (inactive)",
-        "desc": "Legacy setting retained for compatibility; relative focus cannot establish absolute defocus.",
     },
     "pipeline.reject_clip_high": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
@@ -691,12 +665,6 @@ SCHEMA = {
         "category": "Pipeline", "scope": "both",
         "label": "Eye: window k",
         "desc": "Window size factor for eye-focus measurement.",
-    },
-    "pipeline.reject_eye_focus": {
-        "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
-        "label": "Relative eye rejection (inactive)",
-        "desc": "Legacy setting retained for compatibility; eye percentile cannot establish absolute defocus.",
     },
     "pipeline.burst_time_gap": {
         "type": "float", "min": 0.0, "max": 600.0, "step": 0.5,

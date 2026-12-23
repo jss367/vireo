@@ -61,6 +61,15 @@ Follow [Getting started with Vireo](https://vireo.photo/docs/#getting-started) t
 
 AI models are downloaded automatically on first use.
 
+To use your own BioCLIP-compatible ONNX model, open **Settings → Identification
+→ Manage models**. Enter a name and choose the folder containing
+`image_encoder.onnx`, `text_encoder.onnx`, `tokenizer.json`, and `config.json`.
+Keep any external weight files alongside the encoders. The configuration
+specifies the image input size (`input_size`) and RGB normalization values
+(`mean` and `std`). Click **Add**, choose **Use This**, and select a species
+list for identification. Vireo reads these files in place. Removing the
+model from Vireo leaves your folder intact.
+
 64-bit Windows 11 is supported with CPU inference. See
 [the Windows support guide](docs/WINDOWS_SUPPORT.md) for optional integrations,
 storage coverage, and troubleshooting.
