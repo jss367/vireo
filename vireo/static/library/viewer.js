@@ -1,4 +1,6 @@
-import {button, node, panelSignal} from './controls.js';
+import {button, dialog, node, panelSignal} from './controls.js';
+import {fullscreen, inspect, leaveFullscreen} from './inspect.js';
+import {bindKeys, plain, reviewKey} from './keyboard.js';
 
 // Use the rendered thumbnail's aspect ratio so orientation and saved crops
 // count, but the letterboxing around an object-fit:contain image does not.
@@ -21,6 +23,9 @@ function displayPixels(image) {
  */
 export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
   const signal = panelSignal();
+  const stage = node('div','','lv-stage');
+  stage.append(image);
+  const zoom = inspect(stage, buttons, fit);
   const status = node('small');
   status.setAttribute('role', 'status');
   /** @type {Map<number, HTMLImageElement>} */
@@ -52,6 +57,7 @@ export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
       image.replaceWith(next);
       image = next;
       displayed = size;
+      zoom.paint();
       if (size === highest()) status.textContent = '';
       return;
     }
@@ -63,7 +69,8 @@ export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
 
   function fit() {
     if (!image.complete || !image.clientWidth || !image.clientHeight) return;
-    const needed = displayPixels(image);
+    zoom.paint();
+    const needed = displayPixels(image) * zoom.factor();
     const size = sizes.find(edge => edge >= needed) ?? (offline ? sizes.at(-1) : Infinity);
     if (size) void load(size);
   }
@@ -81,4 +88,43 @@ export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
   image.addEventListener('load', fit, {once:true, signal});
   image.addEventListener('error', fit, {once:true, signal});
   image.src = base + 'thumbnail?v=' + encodeURIComponent(renderKey);
+  return {stage, key:zoom.key};
+}
+
+/**
+ * @param {number} id
+ * @param {HTMLElement} buttons
+ * @param {boolean} full
+ * @param {import('./keyboard.js').Review} review
+ */
+export function viewerKeys(id, buttons, full, review) {
+  const signal = panelSignal();
+  /** @type {ReturnType<typeof showPhoto>|undefined} */ let photo;
+  dialog.dataset.photoId = String(id);
+  if (full && !dialog.classList.contains('lv-fullscreen')) fullscreen();
+  signal.addEventListener('abort', () => {
+    delete dialog.dataset.photoId;
+    // Navigating to another photo replaces the panel in the same task.
+    queueMicrotask(() => { if (!dialog.dataset.photoId) leaveFullscreen(); });
+  }, {once:true});
+  bindKeys(signal, true, event => {
+    if (photo?.key(event)) return true;
+    if (!photo && event.key === '0') return false;
+    const edit = reviewKey(event);
+    if (edit) {
+      if (!event.repeat) review([id],edit);
+      return true;
+    }
+    if (!plain(event) || event.shiftKey) return false;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const selector = event.key === 'ArrowLeft' ? '.lv-previous' : '.lv-next';
+      const control = buttons.querySelector(selector);
+      if (control instanceof HTMLButtonElement) control.click();
+    } else if (event.key === 'f' && !event.repeat) fullscreen();
+    else if (event.key === 'g') dialog.close();
+    else return false;
+    return true;
+  });
+  /** @param {ReturnType<typeof showPhoto>} view */
+  return view => { photo = view; };
 }

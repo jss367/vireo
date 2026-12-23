@@ -1,0 +1,147 @@
+import {button, dialog, el, node, panelSignal} from './controls.js';
+import {matches, plain} from './keyboard.js';
+
+// Fullscreen the dialog's contents. The dialog itself cannot request
+// fullscreen and putting the whole document above it would hide the modal.
+const surface = el('viewSurface');
+function reflectFullscreen() {
+  const control = dialog.querySelector('.lv-expand');
+  if (control) control.textContent = dialog.classList.contains('lv-fullscreen') ? 'Exit fullscreen' : 'Fullscreen';
+}
+/** @type {Promise<void>|undefined} */ let exiting;
+export function leaveFullscreen() {
+  dialog.classList.remove('lv-fullscreen');
+  reflectFullscreen();
+  if (!exiting && document.fullscreenElement === surface) {
+    exiting = document.exitFullscreen().catch(() => {}).finally(() => { exiting = undefined; });
+  }
+  return exiting;
+}
+export function fullscreen() {
+  if (dialog.classList.contains('lv-fullscreen')) return leaveFullscreen();
+  dialog.classList.add('lv-fullscreen');
+  dialog.scrollTop = 0;
+  reflectFullscreen();
+  // The viewport layout also works when a webview declines native fullscreen.
+  if (!document.fullscreenElement && document.fullscreenEnabled) {
+    void surface.requestFullscreen().catch(() => {});
+  }
+}
+surface.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement !== surface || !dialog.classList.contains('lv-fullscreen')) leaveFullscreen();
+});
+dialog.addEventListener('cancel', event => {
+  if (!dialog.classList.contains('lv-fullscreen')) return;
+  event.preventDefault();
+  leaveFullscreen();
+});
+
+/** @param {number} offset @param {number} excess */
+function clamp(offset, excess) {
+  const max = Math.max(0, excess/2);
+  return Math.max(-max, Math.min(max, offset));
+}
+
+// Store the center as a fraction of the rendered photo. A newly decoded
+// preview, a different aspect ratio or a resize can change both dimensions.
+function centered() { return {scale:1, actual:false, x:0, y:0}; }
+let previous = centered();
+dialog.addEventListener('close', () => { previous = centered(); });
+
+/**
+ * @param {HTMLElement} stage
+ * @param {HTMLElement} tools
+ * @param {()=>void} upgrade
+ */
+export function inspect(stage, tools, upgrade) {
+  const signal = panelSignal();
+  const lock = node('input');
+  lock.type = 'checkbox';
+  lock.checked = localStorage.getItem('vireo.library.keepZoom') === 'true';
+  lock.addEventListener('change', () => localStorage.setItem('vireo.library.keepZoom', String(lock.checked)));
+  const label = node('label',' Keep zoom');
+  label.prepend(lock);
+  const view = lock.checked ? {...previous} : centered();
+  let scale = view.scale, width = 0, height = 0;
+  const fit = button('Fit', () => zoom(1));
+  const native = button('1:1', () => zoom(1, true));
+  const minus = button('−', () => zoom(scale / 1.4));
+  const plus = button('+', () => zoom(scale * 1.4));
+  minus.setAttribute('aria-label','Zoom out');
+  plus.setAttribute('aria-label','Zoom in');
+  const expand = button('Fullscreen', fullscreen, 'lv-expand');
+  if (dialog.classList.contains('lv-fullscreen')) expand.textContent = 'Exit fullscreen';
+  tools.append(minus, plus, fit, native, label, expand);
+
+  function paint() {
+    const image = stage.querySelector('img');
+    if (!image?.naturalWidth || !stage.clientWidth || !stage.clientHeight) return;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    const ratio = Math.min(w / image.naturalWidth, h / image.naturalHeight);
+    scale = view.actual ? Math.max(1, 1 / (ratio * window.devicePixelRatio)) : view.scale;
+    width = image.naturalWidth * ratio * scale;
+    height = image.naturalHeight * ratio * scale;
+    const x = clamp(view.x * width, width - w), y = clamp(view.y * height, height - h);
+    // Preserve the requested center while a thumbnail stands in for 1:1.
+    if (!view.actual || scale > 1) {
+      view.x = x / width;
+      view.y = y / height;
+    }
+    image.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
+    stage.classList.toggle('lv-zoomed', scale > 1);
+    fit.setAttribute('aria-pressed', String(scale === 1 && !view.actual));
+    native.setAttribute('aria-pressed', String(view.actual));
+    minus.disabled = scale <= 1;
+    plus.disabled = scale >= 32;
+  }
+  /** @param {number} amount @param {boolean} [one] @param {MouseEvent} [point] */
+  function zoom(amount, one = false, point) {
+    view.scale = Math.min(32, Math.max(1, amount));
+    view.actual = one;
+    if (point && width && height) {
+      const bounds = stage.getBoundingClientRect();
+      const factor = one ? -1 : scale/view.scale - 1;
+      view.x += (point.clientX - bounds.left - bounds.width/2) * factor / width;
+      view.y += (point.clientY - bounds.top - bounds.height/2) * factor / height;
+    }
+    if (!one && view.scale === 1) Object.assign(view, centered());
+    upgrade();
+  }
+  stage.addEventListener('dblclick', event => zoom(1, !view.actual && scale === 1, event));
+  stage.addEventListener('wheel', event => {
+    event.preventDefault();
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+    zoom(scale * Math.exp(-delta * 0.002), false, event);
+  }, {passive:false});
+  /** @type {PointerEvent|undefined} */ let drag;
+  stage.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || scale <= 1 || !event.isPrimary) return;
+    stage.setPointerCapture(event.pointerId);
+    drag = event;
+  });
+  stage.addEventListener('pointermove', event => {
+    if (drag?.pointerId !== event.pointerId) return;
+    view.x += (event.clientX - drag.clientX) / width;
+    view.y += (event.clientY - drag.clientY) / height;
+    drag = event;
+    paint();
+  });
+  stage.addEventListener('lostpointercapture', () => { drag = undefined; });
+  const observer = new ResizeObserver(upgrade);
+  observer.observe(stage);
+  signal.addEventListener('abort', () => {
+    observer.disconnect();
+    previous = lock.checked ? view : centered();
+  }, {once:true});
+  /** @param {KeyboardEvent} event */
+  function key(event) {
+    if (matches(event,'zoom')) zoom(1, !view.actual && scale === 1);
+    else if (!plain(event)) return false;
+    else if (event.key === '+' || event.key === '=') zoom(scale * 1.4);
+    else if (event.key === '-' || event.key === '_') zoom(scale / 1.4);
+    else if (event.key === '0') zoom(1);
+    else return false;
+    return true;
+  }
+  return {paint, key, factor:() => view.actual ? Infinity : scale};
+}

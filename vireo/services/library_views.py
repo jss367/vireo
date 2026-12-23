@@ -144,7 +144,10 @@ class ResolvedView:
     def page(self, body: JsonDict) -> JsonDict:
         sort = body.get("sort", "date_desc")
         group = body.get("group", "")
-        if sort not in ("date_desc", "date", "rating", "quality", "name") or group not in (
+        # Prediction scores use the catalog's detector settings, so every view can sort by them.
+        orders = ("date_desc", "date", "rating", "quality", "name", "name_desc", "sharpness", "sharpness_asc",
+                  "prediction_confidence", "prediction_confidence_asc")
+        if sort not in orders or group not in (
             "",
             "day",
             "place",

@@ -90,6 +90,8 @@ def create_library_blueprint(
                 detail["render_key"] = render_key_for_recipe(db.get_photo_edit_recipe(pid))
                 detail["highlights"] = library_highlights.viewer_choices(db, resolved.rel, pid)
                 return jsonify(detail)
+            if body.get("ids_only") is True:
+                return jsonify(ids=db.library.identities(resolved.rel))
             result = resolved.summary()
             if not body.get("preview"):
                 result.update(resolved.page(body))
