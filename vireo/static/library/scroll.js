@@ -1,0 +1,196 @@
+import {button, el, node, results} from './controls.js';
+
+/** @typedef {Record<string, any>} Row */
+
+const library = el('library');
+const main = /** @type {HTMLElement} */ (results.parentElement);
+const cards = results.getElementsByClassName('lv-card');
+const toolbar = /** @type {HTMLElement} */ (main.querySelector('.lv-search'));
+
+export function resetScroll() {
+  main.scrollTop = library.scrollTop = 0;
+}
+
+export function firstVisibleCard() {
+  const top = Math.max(library.getBoundingClientRect().top, toolbar.getBoundingClientRect().bottom);
+  let lo = 0, hi = cards.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const card = cards.item(mid);
+    if (card && card.getBoundingClientRect().bottom <= top) lo = mid + 1;
+    else hi = mid;
+  }
+  return /** @type {HTMLElement|null} */ (cards.item(lo));
+}
+
+// A history entry can start halfway through a batch. Save a visible card
+// before leaving the view so Back can go straight to its batch.
+export function savePosition() {
+  const item = firstVisibleCard();
+  if (!item || !history.state?.scope) return;
+  const position = {photo:item.dataset.photo, group:item.dataset.group, top:item.getBoundingClientRect().top};
+  history.replaceState({...history.state, page:Number(item.dataset.page), position}, '');
+}
+
+/** @param {Element} item @param {number} top */
+function align(item, top) {
+  const delta = item.getBoundingClientRect().top - top;
+  const viewport = main.scrollHeight > main.clientHeight ? main : library;
+  viewport.scrollTop += delta;
+}
+
+// Measuring the same card on both sides of a prepend accounts for partial
+// rows, shared group headings and any anchoring already done by the browser.
+/** @param {() => void} update */
+function keepPosition(update) {
+  const anchor = firstVisibleCard();
+  const top = anchor?.getBoundingClientRect().top;
+  update();
+  if (anchor && top != null) align(anchor, top);
+}
+
+/**
+ * @param {Row[]} batch
+ * @param {number} page
+ * @param {(row:Row)=>HTMLElement} card
+ */
+function draw(batch, page, card, group = '') {
+  const fragment = document.createDocumentFragment();
+  for (const row of batch) {
+    if (row.browse_group && row.browse_group !== group) {
+      group = row.browse_group;
+      fragment.append(node('h3', group));
+    }
+    const item = card(row);
+    item.dataset.page = String(page);
+    if (row.identity || row.contenders) item.dataset.group = row.identity || row.label;
+    fragment.append(item);
+  }
+  return fragment;
+}
+
+// The viewer shares this array. Keep existing nodes and decoded thumbnails
+// in place and only draw the new cards.
+/**
+ * @param {Row[]} rows
+ * @param {Row[]} batch
+ * @param {number} page
+ * @param {boolean} earlier
+ * @param {(row:Row)=>HTMLElement} card
+ */
+function insert(rows, batch, page, earlier, card) {
+  if (!batch.length) return;
+  if (!rows.length) results.replaceChildren();
+  if (earlier) {
+    const group = rows[0]?.browse_group;
+    if (group && group === batch.at(-1)?.browse_group) results.firstElementChild?.remove();
+    results.prepend(draw(batch, page, card));
+    rows.unshift(...batch);
+  } else {
+    results.append(draw(batch, page, card, rows.at(-1)?.browse_group));
+    rows.push(...batch);
+  }
+}
+
+/**
+ * @param {{data:Row, page:number, size:number, signal:AbortSignal,
+ *   card:(row:Row)=>HTMLElement, read:(page:number)=>Promise<Row>,
+ *   remember:(page:number)=>void}} options
+ */
+export function showGrid({data, page, size, signal, card, read, remember}) {
+  const rows = /** @type {Row[]} */ (data.photos || data.groups);
+  const seen = new Set(rows.map(row => row.id));
+  results.append(draw(rows, page, card));
+
+  // A viewer step and a scroll can need the same batch at the same time.
+  // Each end owns one request, including its retry after a failure.
+  /** @param {boolean} earlier @param {HTMLElement} status */
+  function edge(earlier, status) {
+    let index = page;
+    let more = earlier ? page > 1 : page * size < (data.card_total ?? data.total);
+    let failed = false;
+    /** @type {Promise<void>|undefined} */
+    let pending;
+    /** @param {() => void} update */
+    function change(update) {
+      if (earlier) keepPosition(update);
+      else update();
+    }
+    async function extend() {
+      const target = index + (earlier ? -1 : 1);
+      change(() => { status.textContent = earlier ? 'Loading earlier results…' : 'Loading more results…'; });
+      try {
+        const next = await read(target);
+        if (signal.aborted) return;
+        // A live import can shift an offset. Separate groups can legitimately
+        // share a cover photo, so only deduplicate individual photos.
+        const batch = next.photos ? next.photos.filter(/** @param {Row} row */ row => !seen.has(row.id)) : next.groups;
+        change(() => {
+          status.replaceChildren();
+          insert(rows, batch, target, earlier, card);
+        });
+        for (const row of batch) seen.add(row.id);
+        index = target;
+        more = earlier ? index > 1 : index * size < (next.card_total ?? next.total);
+        if (!(next.photos || next.groups).length) more = false;
+        failed = false;
+        schedule();
+      } catch (error) {
+        if (signal.aborted) return;
+        failed = true;
+        const message = error instanceof Error ? error.message : 'Could not load more results.';
+        change(() => status.replaceChildren(node('span', message), button('Retry', load)));
+      } finally {
+        pending = undefined;
+      }
+    }
+    function load() {
+      if (signal.aborted || !more) return;
+      return pending ??= extend();
+    }
+    return {load, more:()=>more, auto:()=>{ if (!failed) void load(); }};
+  }
+
+  const previous = edge(true, el('earlierResults'));
+  const next = edge(false, el('laterResults'));
+  let frame = 0;
+  function check() {
+    frame = 0;
+    const bounds = library.getBoundingClientRect();
+    const grid = results.getBoundingClientRect();
+    if (grid.top >= bounds.top - 800) previous.auto();
+    if (grid.bottom <= bounds.bottom + 1200) next.auto();
+    const visible = firstVisibleCard();
+    if (visible) remember(Number(visible.dataset.page));
+  }
+  function schedule() {
+    if (!frame && !signal.aborted) frame = requestAnimationFrame(check);
+  }
+  // In a narrow window the whole library scrolls, including the sidebar.
+  main.addEventListener('scroll', schedule, {passive:true, signal});
+  library.addEventListener('scroll', schedule, {passive:true, signal});
+  const resize = new ResizeObserver(schedule);
+  resize.observe(library);
+  resize.observe(results);
+  signal.addEventListener('abort', () => {
+    resize.disconnect();
+    cancelAnimationFrame(frame);
+  }, {once:true});
+  schedule();
+  // The saved card can be on the last row of this batch. Scrolling clamps
+  // at the current end until the adjacent batch arrives.
+  /** @param {{photo:string, group?:string, top:number}} position */
+  async function restore(position) {
+    // Separate groups can use the same cover, or acquire a new one.
+    const item = position.group ?
+      results.querySelector('[data-group="' + CSS.escape(position.group) + '"]') :
+      results.querySelector('[data-photo="' + CSS.escape(position.photo) + '"]');
+    if (!item) return;
+    align(item, position.top);
+    const clamped = item.getBoundingClientRect().top;
+    if (Math.abs(clamped - position.top) < 1) return;
+    await (clamped > position.top ? next : previous).load();
+    if (!signal.aborted && Math.abs(item.getBoundingClientRect().top - clamped) < 1) align(item, position.top);
+  }
+  return {previous, next, restore};
+}

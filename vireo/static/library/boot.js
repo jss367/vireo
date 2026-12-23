@@ -8,6 +8,7 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,source,f
 import {createDateOrder,request} from './shared.js';
 import {initFilters,describe} from './filters.js';
 import {showPhoto} from './viewer.js';
+import {firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
@@ -25,6 +26,7 @@ let opening = 0;
 let generation = 0;
 let checkedPrevious = false;
 let page = 1;
+/** @type {ReturnType<typeof showGrid>|undefined} */ let grid;
 let ready = false;
 let savedCopy = '';
 let pendingSave = query.has('save');
@@ -108,6 +110,7 @@ function transfer(old) {
   if (base.collection_id) Object.assign(scope, {collection_id:base.collection_id, workspace:old.workspace_id});
 }
 function remember(push = false) {
+  if (push && grid) savePosition();
   const state = {scope, tool, page, savedCopy, catalog:catalog.catalog, labels:[...labels.entries()]};
   const addr = new URL('/library', location.href);
   if (scope.saved_id) {
@@ -136,13 +139,15 @@ function restore(state) {
 }
 /** @param {number} id */
 async function openSaved(id, push = true) {
+  if (push && grid) savePosition();
   const seq = ++generation;
   opening = id;
   ready = false;
   cancel.abort();
+  grid = undefined;
   cancel = new AbortController();
   el('actionMenu').inert = el('saveView').inert = el('viewAxes').inert = true;
-  for (const key of ['coverage','toolSummary','viewPager','refinements']) el(key).replaceChildren();
+  for (const key of ['coverage','toolSummary','earlierResults','laterResults','refinements']) el(key).replaceChildren();
   selected.clear();
   dialog.close();
   results.replaceChildren();
@@ -279,8 +284,7 @@ for (const key of ['viewSort','viewGroup','viewStacks']) {
   else if (saved) field.value = saved;
   field.addEventListener('change', () => {
     localStorage.setItem('vireo.library.' + key, key === 'viewStacks' ? String(field.checked) : field.value);
-    const anchor = results.querySelector('.lv-card:focus-within') || [...results.querySelectorAll('.lv-card')].find(
-      n=>n.getBoundingClientRect().bottom>el('library').getBoundingClientRect().top);
+    const anchor = results.querySelector('.lv-card:focus-within') || firstVisibleCard();
     page = 1;
     remember();
     load(anchor instanceof HTMLElement ? Number(anchor.dataset.photo) : 0);
@@ -540,8 +544,8 @@ el('saveView').addEventListener('click', saveView);
 function media(id, kind='thumbnail') {
   return '/api/library/media/' + catalog.catalog + '/' + id + '/' + kind;
 }
-/** @param {number} id */
-async function detail(id) {
+/** @param {number} id @param {Data} [row] */
+async function detail(id, row) {
   const seq = panel('Loading photo…');
   const data = await request('library/resolve', {...scope, photo_id:id});
   if (seq !== dialogGeneration) return;
@@ -549,11 +553,29 @@ async function detail(id) {
   image.alt = data.filename;
   const buttons = node('div','','lv-tools');
   const photos = result.photos || result.groups || [];
-  const index = photos.findIndex(/** @param {Data} p */ p => p.id === id);
-  if (index > 0) buttons.append(button('Previous', () => detail(photos[index-1].id)));
-  if (index >= 0 && photos[index+1]) buttons.append(button('Next', () => detail(photos[index+1].id)));
+  const current = row || photos.find(/** @param {Data} p */ p => p.id === id);
+  if (current && grid) {
+    for (const [label, step, edge] of /** @type {const} */ ([
+      ['Previous', -1, grid.previous], ['Next', 1, grid.next],
+    ])) {
+      const neighbor = () => photos[photos.indexOf(current) + step];
+      if (!neighbor() && !edge.more()) continue;
+      const move = button(label, async () => {
+        if (!neighbor()) {
+          move.disabled = true;
+          await edge.load();
+          move.disabled = false;
+        }
+        if (seq !== dialogGeneration || !dialog.open) return;
+        const target = neighbor();
+        if (target) return detail(target.id, target);
+        if (edge.more()) throw new Error('Could not load the adjacent photo. Try again.');
+        move.remove();
+      });
+      buttons.append(move);
+    }
+  }
   showPhoto(image, buttons, media(id, ''), data.preview_sizes, data.status === 'missing');
-  const current = photos[index];
   for (const member of current?.members || []) buttons.append(button('#' + member, () => detail(member)));
   modal.replaceChildren(node('h2',data.filename), image, buttons,
     node('p',[data.status === 'missing' ? 'Offline' : '', data.timestamp,data.camera_model,data.lens].filter(Boolean).join(' · ')),
@@ -589,7 +611,7 @@ async function detail(id) {
 function card(row) {
   const div = node('article','','lv-card');
   div.dataset.photo = String(row.id);
-  const open = button('', () => detail(row.id));
+  const open = button('', () => detail(row.id, row));
   const img = node('img');
   img.loading = 'lazy';
   img.alt = row.filename || row.label;
@@ -673,15 +695,14 @@ async function compareWorkspace(row) {
   }
   modal.append(button('Save separate view…',saveView,'lv-primary'));
 }
-function render() {
+/** @param {GridPosition} [position] */
+function render(position) {
   const total = result.card_total ?? result.total;
-  const pages = Math.ceil(total/size);
   const status = el('toolSummary');
   results.replaceChildren();
   results.className = '';
   status.replaceChildren();
-  const pager = el('viewPager');
-  pager.replaceChildren();
+  resetScroll();
   actionLabel();
   if (tool === 'dashboard') {
     table(['Capture year','Photos','Available','Picks','4+ stars','Place tag','Identified'],result.years.map(
@@ -710,14 +731,13 @@ function render() {
   if (tool === 'process' || tool === 'export') status.append(button(
     (tool === 'process' ? 'Preview process' : 'Preview export') + '…',()=>previewAction(tool),'lv-primary'));
   results.className = 'lv-grid';
-  let group = '';
-  for (const p of result.photos || result.groups || []) {
-    if (p.browse_group && p.browse_group !== group) {
-      group = p.browse_group;
-      results.append(node('h3',group));
-    }
-    results.append(card(p));
-  }
+  grid = showGrid({data:result, page, size, signal:cancel.signal, card,
+    read:index => readPage(scope, index),
+    remember:index => {
+      if (page !== index) { page = index; remember(); }
+    },
+  });
+  if (position) void grid.restore(position);
   if (!results.childElementCount && tool === 'browse' && !result.total &&
       !scope.saved_id && !scope.view.source.id && !hasFilters()) {
     const empty = node('div','','lv-empty');
@@ -727,33 +747,27 @@ function render() {
     results.append(empty);
   }
   if (!results.childElementCount) results.append(node('p','No matching photos in this view.'));
-  if (pages > 1) {
-    const jump = (/** @type {number} */ next) => {
-      page = next; remember(); load();
-      el('library').querySelector('main')?.scrollTo(0,0);
-    };
-    if (page>1) pager.append(button('Previous page',()=>jump(page-1)));
-    pager.append(node('span',page + ' / ' + pages));
-    if (page<pages) pager.append(button('Next page',()=>jump(page+1)));
-  }
 }
 /** @param {Data} target @param {number} index */
 function readPage(target, index, anchor=0) {
   return request('library/resolve', {...target, tool, size, page:index, ...(anchor ? {anchor} : {}),
     group:input('viewGroup').value, sort:input('viewSort').value, stacks:input('viewStacks').checked}, cancel.signal);
 }
-/** @param {number} [anchor] @param {Data|null} [initial] */
-async function load(anchor=0, initial=null) {
+/** @typedef {{photo:string, group?:string, top:number}} GridPosition */
+/** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
+async function load(anchor=0, initial=null, position=undefined) {
   const gen = ++generation;
   opening = 0;
   cancel.abort();
+  grid = undefined;
   cancel = new AbortController();
   dialog.close();
   ready = false;
   errorBox.hidden = true;
   results.inert = true;
   results.setAttribute('aria-busy','true');
-  el('viewPager').replaceChildren();
+  el('earlierResults').replaceChildren();
+  el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
   el('coverage').textContent = 'Loading photos…';
   el('actionMenu').inert = el('saveView').inert = el('viewAxes').inert = true;
@@ -781,7 +795,7 @@ async function load(anchor=0, initial=null) {
       data.offline.toLocaleString() + ' offline · ' + index;
     ready = true;
     el('reopenReview').removeAttribute('disabled');
-    render();
+    render(position);
     if (!checkedPrevious) {
       checkedPrevious = true;
       void bringAcross(catalog, catalogInfo);
@@ -932,9 +946,20 @@ el('actionMenu').addEventListener('click', () => {
   for (const [key,title] of Object.entries({export:'Export',process:'Process',rating:'Set rating',flag:'Set flag',collection:'Fixed collection'})) {
     box.append(button(title + '…',()=>previewAction(key)));
   }
-  if (selected.size) box.append(button('Clear selection',()=>{selected.clear(); dialog.close(); render();}));
+  if (selected.size) box.append(button('Clear selection',()=>{
+    selected.clear();
+    for (const field of results.querySelectorAll('input')) field.checked = false;
+    actionLabel();
+    dialog.close();
+  }));
   modal.append(box);
 });
+
+function loadFromHistory() {
+  const position = history.state?.position;
+  remember();
+  return load(0, null, position);
+}
 
 async function start() {
   bindPicker(chooseView);
@@ -958,8 +983,7 @@ async function start() {
     tool = destination;
     page = 1;
   } else scope = {view:fresh()};
-  remember();
-  await load();
+  await loadFromHistory();
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();
 }
@@ -971,7 +995,7 @@ async function followImports() {
   const state = await request('library/folders?activity=1');
   if (gen !== generation || state.catalog !== catalog.catalog || state.latest === result.latest_import ||
       !ready || dialog.open || selected.size) return;
-  const anchor = document.activeElement?.closest('[data-photo]');
+  const anchor = document.activeElement?.closest('[data-photo]') || (page > 1 ? firstVisibleCard() : null);
   await load(anchor instanceof HTMLElement ? Number(anchor.dataset.photo) : 0);
 }
 window.setInterval(()=>followImports().catch(()=>{}),20000);
@@ -980,12 +1004,12 @@ window.addEventListener('popstate',event=>{
   try {
     restore(event.state);
     selected.clear();
-    remember();
-    load();
+    loadFromHistory();
   } catch (error) { failure(error); }
 });
+window.addEventListener('pagehide', () => { if (grid) savePosition(); });
 window.addEventListener('pageshow',event=>{
-  if (event.persisted && scope) { remember(); selected.clear(); load(); }
+  if (event.persisted && scope) { selected.clear(); loadFromHistory(); }
 });
 window.Vireo.registerPageHooks({
   afterHistoryChange: async () => {
