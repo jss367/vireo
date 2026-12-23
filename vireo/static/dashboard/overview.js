@@ -94,7 +94,7 @@ export function attentionCard(label, count, detail, actionLabel, action, options
 /** @param {DashboardAttention} attention @param {number} total */
 export function renderAttention(attention, total) {
   var metadata = attentionCard('Metadata sync', attention.pending_sync || 0,
-    'Pending metadata changes waiting to be written to XMP.', 'Sync workspace',
+    'Pending metadata changes waiting to be written to XMP.', 'Sync library',
     'sync', {done: 'XMP metadata is up to date.', disabledReason: dashboardScopeIsActive()
       ? 'Metadata sync runs library-wide. Reset the Dashboard scope to sync safely from this card.' : ''});
   var grid = /** @type {HTMLElement} */ (document.getElementById('attentionGrid'));

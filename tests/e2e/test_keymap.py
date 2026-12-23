@@ -217,7 +217,7 @@ def test_non_letter_bare_keys_are_reserved_from_navigation(live_server, page):
                 "keyboard_shortcuts": {
                     "navigation": {
                         "dashboard": "f1",
-                        "workspace": "\\",
+                        "library_tools": "\\",
                         "id_conflicts": "tab",
                     }
                 }
@@ -235,7 +235,7 @@ def test_non_letter_bare_keys_are_reserved_from_navigation(live_server, page):
             .map(s => s.name)
     """)
     assert "dashboard" not in navigation_names
-    assert "workspace" not in navigation_names
+    assert "library_tools" not in navigation_names
     assert "id_conflicts" not in navigation_names
 
 
