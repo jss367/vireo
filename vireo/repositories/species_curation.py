@@ -64,7 +64,11 @@ from repositories.location_picks import (
     location_pick_order,
     picks_in_force,
 )
-from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE
+from repositories.photo_sql import (
+    CURRENT_SEGMENTATION_MISS_SQL,
+    LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE,
+    REPRESENTATIVE_KEYWORD_MATCH,
+)
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.prediction_review import (
     CLASSIFIER_MATCH_SCORE_JOIN,
@@ -354,20 +358,7 @@ _REPRESENTATIVE_ELIGIBILITY_FILTER = f"""
                      JOIN keywords k ON k.id = pk.keyword_id
                       AND (k.is_species = 1 OR k.type = 'taxonomy')
                      WHERE pk.photo_id = sr.photo_id
-                       AND (
-                           k.name = sr.species
-                           OR (
-                               k.taxon_id IS NOT NULL
-                               AND EXISTS (
-                                   SELECT 1 FROM keywords root
-                                   WHERE root.parent_id IS NULL
-                                     AND (root.is_species = 1
-                                          OR root.type = 'taxonomy')
-                                     AND root.taxon_id = k.taxon_id
-                                     AND root.name = sr.species
-                               )
-                           )
-                       )
+                       AND {REPRESENTATIVE_KEYWORD_MATCH}
                        {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
                  )"""
 

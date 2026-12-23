@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from library_view import AXES, EXTRA_AXES, LibraryView, digest, positive
 from repositories.collections import SnapshotMembers
+from services import library_highlights
 from services.library_sections import extra_rules, section_nodes
 from services.navigation import date_navigation, place_navigation
 from services.species_navigation import species_navigation
@@ -165,7 +166,10 @@ class ResolvedView:
         if tool == "dashboard":
             return repo.dashboard(self.rel)
         if tool in ("life-list", "highlights", "keywords"):
-            return repo.summary_groups(self.rel, tool, size, (page - 1) * size, str(body.get("term", ""))[:120])
+            result = repo.summary_groups(self.rel, tool, size, (page - 1) * size, str(body.get("term", ""))[:120])
+            if tool in ("highlights", "life-list"):
+                library_highlights.apply_covers(self.db, self.rel, result["groups"])
+            return result
         if tool not in ("browse", "review", "cull", "process", "export"):
             raise ValueError("Unknown tool")
         return repo.page(

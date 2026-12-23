@@ -1,4 +1,5 @@
 interface Window {
+  vireoEditNav?: {setList(ids:number[], current:number):void};
   _vireoShortcuts?: {browse?: Record<string, string>};
   vireoShortcutDefaults(context:string): Record<string,string>;
   matchesShortcut(event:KeyboardEvent, shortcut:string): boolean;

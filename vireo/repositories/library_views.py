@@ -6,7 +6,11 @@ from typing import NamedTuple
 
 from repositories.collections import CollectionRepository
 from repositories.keyword_identity_sql import identity_sql
-from repositories.photo_sql import PHOTO_DATE_DESC_ORDER
+from repositories.photo_sql import (
+    LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE,
+    PHOTO_DATE_DESC_ORDER,
+    REPRESENTATIVE_KEYWORD_MATCH,
+)
 
 # Separate indexed membership for whole folders and individual photos.
 _VISIBLE = """(p.folder_id IN (SELECT folder_id FROM library_folders)
@@ -192,6 +196,40 @@ class LibraryRepository:
             (photo_id,),
         )
         return {**dict(row), "tags": [dict(t) for t in tags]}
+
+    def highlight_members(self, rel, ids):
+        """Intersect a short list with a possibly very large or saved view."""
+        if not ids:
+            return set()
+        return {r[0] for r in self.conn.execute(
+            f"SELECT id FROM ({rel.sql}) WHERE id IN (SELECT value FROM json_each(?))",
+            [*rel.params, json.dumps(ids)],
+        )}
+
+    def group_highlights(self, rel, identities):
+        """Confirmed choices for the displayed taxa, newest first.
+
+        Keep eligible links outside this view for transitive comparisons,
+        but only photos inside the view can appear on its cards.
+        """
+        return self.conn.execute(
+            f"""
+            SELECT {identity_sql()} AS identity, sr.species, sr.photo_id, f.status,
+                   EXISTS (SELECT 1 FROM ({rel.sql}) s WHERE s.id = sr.photo_id) AS in_view
+            FROM species_representatives sr
+            JOIN photos p ON p.id=sr.photo_id
+            JOIN folders f ON f.id=p.folder_id
+            JOIN photo_keywords pk ON pk.photo_id=p.id
+            JOIN keywords k ON k.id=pk.keyword_id
+            WHERE {_VISIBLE} IS TRUE AND {_ONLINE} AND coalesce(p.flag,'none') != 'rejected'
+              AND (k.is_species=1 OR k.type='taxonomy')
+              AND {identity_sql()} IN (SELECT value FROM json_each(?))
+              AND {REPRESENTATIVE_KEYWORD_MATCH}
+              {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
+            ORDER BY sr.selected_order DESC, sr.id DESC
+            """,
+            [*rel.params, json.dumps(identities)],
+        )
 
     def _latest(self, repo, rules, page, size):
         # SQLite sorts NULLs last for DESC already. Walking the timestamp

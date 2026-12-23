@@ -12,6 +12,20 @@ Use **Left** and **Right** to move between photos, including across batches that
 
 Press **Z** or double-click to switch between Fit and 1:1. Zoom with **+**, **−** or the scroll wheel, then drag to pan. **0** fits the photo to the window. Turn on **Keep zoom** to inspect the same area as you step through a sequence.
 
+## Edit and choose a species photo
+
+Choose **Edit photo** beside the filename. Make your crop or adjustments, choose **Save Changes**, then **Back**. The Library reopens the same frame with your filters and selection. If another folder has a file with the same name, Vireo keeps the two photos separate.
+
+To try another look, choose an existing virtual copy under **Version** and select **Edit copy**. Snapshots are read-only. Highlights and website publishing use the photo’s **Current edit**.
+
+Below the photo, choose a confirmed species if more than one is tagged. Rejected and offline photos do not offer these choices.
+
+- **Make best** puts this photo first. In a filtered or saved view, check the comparison menu first. **This view** compares against highlights in the current selection. Choose **All photos** to replace the best photo across the library.
+- **Add to Highlights** puts the photo after the current highlights. Expand **View highlights** to see them in order and click a thumbnail to open it. Use **Move up** or **Move down** to reorder them. A tie means several photos could lead. **Make best** settles it.
+- Highlight membership is shared across views. Removing a highlight affects that species everywhere. Use **Undo** to reverse a choice.
+
+Saving a new crop keeps an existing choice in place. Publish the website again to show the change there.
+
 ## Select and review photos
 
 - Use the arrow keys to move through the grid. **Enter** or **E** opens the focused photo. **F** opens it in fullscreen. Adjust **Thumbnails** to change how many photos fit in a row.
@@ -91,7 +105,7 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 ## Tool limits and edits
 
-Highlights in All photos excludes rejected frames, groups confirmed tags and picks by rating, then quality. Open Classic Highlights to compare candidates and change rankings. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
+Highlights and Life List show your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. Highlights in All photos excludes rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
 
 Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count. Ratings and flags change shared photo metadata. The original settings context still holds undo history. For **By species** or **Identify**, choose **Prepare collection** to open a fixed selection in the full tool. Return to the same selection through **Library tools → Reopen review**. A collection spanning several earlier photo sets only appears in pickers that can show all its photos. The separate **Review** tab opens encounter review with its own history.
 

@@ -11,6 +11,7 @@
     "../vireo/static/library/inspect.js",
     "../vireo/static/library/keyboard.js",
     "../vireo/static/library/map.js",
+    "../vireo/static/library/photo-actions.js",
     "../vireo/static/library/scroll.js",
     "../vireo/static/library/shared.js",
     "../vireo/static/library/sources.js",
