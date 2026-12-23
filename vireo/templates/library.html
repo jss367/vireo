@@ -44,6 +44,7 @@
   <main>
     <div class="lv-title">
       <span id="coverage" role="status"></span>
+      <label id="sizeLabel">Thumbnails <input type="range" aria-label="Thumbnail size" id="viewSize" min="120" max="400" step="10" value="190"></label>
       <button id="refreshView">Refresh</button>
       <button id="saveView" class="lv-primary">Save view…</button>
     </div>
@@ -54,7 +55,14 @@
         <button>Search</button>
       </form>
       <select id="viewFilter" aria-label="Add filter"><option value="">Add filter…</option></select>
-      <select id="viewSort" aria-label="Photo order"><option value="date_desc">Newest</option><option value="date">Oldest</option><option value="rating">Rating</option><option value="quality">Quality</option><option value="name">Filename</option></select>
+      <select id="viewSort" aria-label="Photo order">
+        <option value="date_desc">Newest</option><option value="date">Oldest</option>
+        <option value="rating">Rating</option><option value="quality">Quality</option>
+        <option value="name">Filename</option><option value="name_desc">Filename Z–A</option>
+        <option value="sharpness">Sharpest</option><option value="sharpness_asc">Least sharp</option>
+        <option value="prediction_confidence">Highest confidence</option>
+        <option value="prediction_confidence_asc">Lowest confidence</option>
+      </select>
       <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
       <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
       <button id="actionMenu">Actions…</button>
@@ -67,9 +75,11 @@
     <div id="laterResults" class="lv-loading" role="status"></div>
   </main>
   <dialog id="viewDialog" aria-label="Library view">
-    <button id="closeViewDialog" aria-label="Close">×</button>
-    <div id="dialogBody"></div>
-    <div id="dialogError" role="alert"></div>
+    <div id="viewSurface">
+      <button id="closeViewDialog" aria-label="Close">×</button>
+      <div id="dialogBody"></div>
+      <div id="dialogError" role="alert"></div>
+    </div>
   </dialog>
 </div>
 <script defer src="/static/vireo-date-order.js"></script>

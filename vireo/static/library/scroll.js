@@ -42,7 +42,7 @@ function align(item, top) {
 // Measuring the same card on both sides of a prepend accounts for partial
 // rows, shared group headings and any anchoring already done by the browser.
 /** @param {() => void} update */
-function keepPosition(update) {
+export function keepPosition(update) {
   const anchor = firstVisibleCard();
   const top = anchor?.getBoundingClientRect().top;
   update();

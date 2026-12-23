@@ -2,11 +2,14 @@ import {libraryFolders,openFolderDraft} from './sources.js';
 import {bindPicker,populatePicker,showView} from './view-picker.js';
 import {mapView} from './map.js';
 import {drawRows,moveFocus,folders} from './tree.js';
-import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,dialogGeneration} from './controls.js';
+import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {createDateOrder,request} from './shared.js';
 import {initFilters,describe} from './filters.js';
-import {showPhoto} from './viewer.js';
+import {showPhoto,viewerKeys} from './viewer.js';
+import {leaveFullscreen} from './inspect.js';
+import {bindGrid,checkCard,focusCard} from './grid.js';
+import {canChangeHistory,marks,saveReview} from './keyboard.js';
 import {firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
@@ -142,6 +145,9 @@ async function openSaved(id, push = true) {
   ready = false;
   cancel.abort();
   grid = undefined;
+  dirty = false;
+  returnCard = null;
+  clearSelection = () => selected.clear();
   cancel = new AbortController();
   el('actionMenu').inert = el('saveView').inert = el('viewAxes').inert = true;
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','refinements']) el(key).replaceChildren();
@@ -188,7 +194,6 @@ function openLibraryTool(next) {
   if (opening) { void openSaved(opening); return; }
   if (scope) change();
 }
-
 function toolbar() {
   const classic = classicPath() === '/browse' ? 'Browse' : tools.get(tool);
   el('leaveLibrary').textContent = 'Classic ' + classic;
@@ -196,6 +201,7 @@ function toolbar() {
   document.title = (tools.get(tool) || 'Browse') + ' · Vireo';
   const grid = ['browse','cull','review','process','export'].includes(tool);
   for (const id of ['viewGroup','viewSort','stackLabel']) el(id).hidden = !grid;
+  el('sizeLabel').hidden = ['dashboard','map','compare'].includes(tool);
   chips();
 }
 /** @param {string} axis @param {Choice|null} choice */
@@ -526,16 +532,89 @@ el('saveView').addEventListener('click', saveView);
 function media(id, kind='thumbnail') {
   return '/api/library/media/' + catalog.catalog + '/' + id + '/' + kind;
 }
-/** @param {number} id @param {Data} [row] */
-async function detail(id, row) {
+/** @type {Element|null} */ let returnCard = null;
+/** @type {(()=>Promise<void>)|undefined} */ let reopen;
+let dirty = false;
+let clearSelection = () => selected.clear();
+
+function reconcile() {
+  const card = returnCard || results.querySelector('.lv-card:focus-within') || firstVisibleCard();
+  returnCard = null;
+  if (!ready) return;
+  if (!dirty) return focusCard(card);
+  const anchor = Number(card?.getAttribute('data-photo') || 0);
+  if (result.photos) page = 1;
+  return load(anchor);
+}
+dialog.addEventListener('close', async () => {
+  if (dialog.open || (!returnCard && !dirty)) return;
+  // The grid stays inert while the browser exits native fullscreen.
+  await leaveFullscreen();
+  if (!dialog.open && (returnCard || dirty)) await reconcile();
+});
+
+function afterHistoryChange() {
+  if (!ready) return;
+  dirty = true;
+  if (dialog.open) return reopen?.();
+  return reconcile();
+}
+
+/** @param {Data} row */
+function cardInfo(row) {
+  return [row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
+    row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), marks(row),
+    row.members?.length > 1 ? row.members.length + ' in stack' : ''].filter(Boolean).join(' · ');
+}
+
+/** @type {import('./keyboard.js').Review} */
+function review(ids, edit) {
+  const signal = cancel.signal;
+  // Filters edit the scope in place, so compare a snapshot to tell whether the
+  // user moved to another view while this edit waited in the write queue.
+  const view = JSON.stringify(scope);
+  saveReview(scope, ids, edit, () => {
+    if (JSON.stringify(scope) !== view) return;
+    const targets = new Set(ids);
+    // A reload started by an earlier queued edit replaces these cards. Skip the
+    // in-place update, but still reconcile below so the grid reflects this write.
+    if (!signal.aborted) {
+      const cards = results.getElementsByClassName('lv-card');
+      const rows = /** @type {Data[]} */ (result.photos || result.groups || []);
+      rows.forEach((row, i) => {
+        if (!targets.has(row.id)) return;
+        row[edit.action] = edit.value;
+        const label = cards.item(i)?.querySelector('small');
+        if (label) label.textContent = cardInfo(row);
+      });
+    }
+    const label = modal.querySelector('.lv-marks');
+    if (label && targets.has(Number(dialog.dataset.photoId))) {
+      const current = /** @type {HTMLElement} */ (label);
+      current.dataset[edit.action] = String(edit.value);
+      current.textContent = marks(current.dataset);
+    }
+    // Membership, leaders and order may have changed. Let an open viewer
+    // finish stepping through its photos before rebuilding the grid.
+    // A reload since keydown may have read before this write committed.
+    if (signal.aborted || scope.view.rules || input('viewSort').value === 'rating' ||
+        input('viewStacks').checked || !result.photos) {
+      dirty = true;
+      if (!dialog.open) void reconcile();
+    }
+  });
+}
+
+/** @param {number} id @param {Data} [row] @param {boolean} [full] */
+async function detail(id, row, full=false) {
   const seq = panel('Loading photo…');
-  const data = await request('library/resolve', {...scope, photo_id:id});
-  if (seq !== dialogGeneration) return;
-  const image = node('img','','lv-large');
-  image.alt = data.filename;
-  const buttons = node('div','','lv-tools');
+  const signal = panelSignal();
+  const buttons = node('div','','lv-tools lv-controls');
   const photos = result.photos || result.groups || [];
   const current = row || photos.find(/** @param {Data} p */ p => p.id === id);
+  returnCard = current ? results.getElementsByClassName('lv-card').item(photos.indexOf(current)) : null;
+  reopen = () => detail(id, current);
+  signal.addEventListener('abort', () => { reopen = undefined; }, {once:true});
   if (current && grid) {
     for (const [label, step, edge] of /** @type {const} */ ([
       ['Previous', -1, grid.previous], ['Next', 1, grid.next],
@@ -553,13 +632,27 @@ async function detail(id, row) {
         if (target) return detail(target.id, target);
         if (edge.more()) throw new Error('Could not load the adjacent photo. Try again.');
         move.remove();
-      });
+      }, 'lv-' + label.toLowerCase());
       buttons.append(move);
     }
   }
-  showPhoto(image, buttons, media(id, ''), data.preview_sizes, data.status === 'missing');
-  for (const member of current?.members || []) buttons.append(button('#' + member, () => detail(member)));
-  modal.replaceChildren(node('h2',data.filename), image, buttons,
+  const attach = viewerKeys(id,buttons,full,review);
+  const status = node('span', '', 'lv-marks');
+  status.setAttribute('role','status');
+  modal.append(status);
+  const data = await request('library/resolve', {...scope, photo_id:id}, signal);
+  if (seq !== dialogGeneration || !dialog.open) return;
+  const image = node('img','','lv-large');
+  image.alt = data.filename;
+  const view = showPhoto(image, buttons, media(id, ''), data.preview_sizes, data.status === 'missing');
+  attach(view);
+  // A shortcut can finish before this detail request returns.
+  status.dataset.rating ??= data.rating;
+  status.dataset.flag ??= data.flag;
+  status.textContent = marks(status.dataset);
+  buttons.append(status);
+  for (const member of current?.members || []) buttons.append(button('#' + member, () => detail(member,current)));
+  modal.replaceChildren(node('h2',data.filename), view.stage, buttons,
     node('p',[data.status === 'missing' ? 'Offline' : '', data.timestamp,data.camera_model,data.lens].filter(Boolean).join(' · ')),
     node('p','Folder · ' + data.path), node('p','Tags · ' + (data.tags.map(/** @param {Data} t */ t=>t.name).join(', ') || 'None')));
   const narrow = node('div','','lv-tools');
@@ -599,10 +692,7 @@ function card(row) {
   img.alt = row.filename || row.label;
   img.src = media(row.id);
   img.addEventListener('error', () => { img.alt = 'No cached preview'; }, {once:true});
-  const info = [row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
-    row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), row.rating ? '★ ' + row.rating : '',
-    row.members?.length > 1 ? row.members.length + ' in stack' : ''].filter(Boolean);
-  open.append(img,node('strong',row.filename || row.label),node('small',info.join(' · ')));
+  open.append(img,node('strong',row.filename || row.label),node('small',cardInfo(row)));
   div.append(open);
   if (row.contenders) {
     div.append(button((row.confirmed ? 'Confirmed' : 'Suggested') + ' · Top ' + row.contenders.length,()=>{
@@ -629,15 +719,7 @@ function card(row) {
     const tick = node('input');
     tick.type = 'checkbox';
     tick.setAttribute('aria-label','Select ' + row.filename);
-    const ids = row.members?.length ? row.members : [row.id];
-    tick.checked = ids.every(/** @param {number} id */ id => selected.has(id));
-    tick.addEventListener('change', () => {
-      for (const id of ids) {
-        if (tick.checked) selected.add(id);
-        else selected.delete(id);
-      }
-      actionLabel();
-    });
+    checkCard(tick,row,selected);
     div.append(tick);
   }
   return div;
@@ -693,6 +775,11 @@ function render(position) {
       if (page !== index) { page = index; remember(); }
     },
   });
+  const signal = cancel.signal;
+  clearSelection = bindGrid({grid, rows:result.photos || result.groups, photos:!!result.photos,
+    signal, selected, changed:actionLabel, review, open:(row, full) => detail(row.id,row,full),
+    read:async () => (await request('library/resolve',{...scope,ids_only:true},signal)).ids,
+  });
   if (position) void grid.restore(position);
   if (!results.childElementCount && tool === 'browse' && !result.total &&
       !scope.saved_id && !scope.view.source.id && !hasFilters()) {
@@ -706,16 +793,21 @@ function render(position) {
 }
 /** @param {Data} target @param {number} index */
 function readPage(target, index, anchor=0) {
+  const sort = input('viewSort').value;
   return request('library/resolve', {...target, tool, size, page:index, ...(anchor ? {anchor} : {}),
-    group:input('viewGroup').value, sort:input('viewSort').value, stacks:input('viewStacks').checked}, cancel.signal);
+    group:input('viewGroup').value, sort, stacks:input('viewStacks').checked}, cancel.signal);
 }
 /** @typedef {{photo:string, group?:string, top:number}} GridPosition */
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
 async function load(anchor=0, initial=null, position=undefined) {
   const gen = ++generation;
+  const checkSelection = dirty && selected.size && scope.view.rules;
   opening = 0;
   cancel.abort();
   grid = undefined;
+  dirty = false;
+  returnCard = null;
+  clearSelection = () => selected.clear();
   cancel = new AbortController();
   dialog.close();
   ready = false;
@@ -731,6 +823,12 @@ async function load(anchor=0, initial=null, position=undefined) {
   try {
     let data = initial || await readPage(scope, page, anchor);
     if (gen !== generation) return;
+    if (checkSelection) {
+      const {ids} = await request('library/resolve',{...scope,ids_only:true},cancel.signal);
+      if (gen !== generation) return;
+      const visible = new Set(ids);
+      for (const id of selected) if (!visible.has(id)) selected.delete(id);
+    }
     // A flag or rating can remove the last match on this page. Group queries
     // may only know their full count when at least one card was returned.
     while ((data.page || page) > 1 && (data.photos || data.groups)?.length === 0) {
@@ -765,6 +863,9 @@ async function load(anchor=0, initial=null, position=undefined) {
       }
     }
     if (pendingSave) { pendingSave = false; saveView(); }
+    // A queued review edit finished while this page was loading. Reload again
+    // so the grid reads after that write instead of keeping the earlier state.
+    if (dirty && !dialog.open) void reconcile();
   } catch (error) {
     if (gen !== generation) return;
     el('coverage').textContent = 'Results unavailable · previous results may be stale';
@@ -899,8 +1000,7 @@ el('actionMenu').addEventListener('click', () => {
     box.append(button(title + '…',()=>previewAction(key)));
   }
   if (selected.size) box.append(button('Clear selection',()=>{
-    selected.clear();
-    for (const field of results.querySelectorAll('input')) field.checked = false;
+    clearSelection();
     actionLabel();
     dialog.close();
   }));
@@ -964,10 +1064,8 @@ window.addEventListener('pageshow',event=>{
   if (event.persisted && scope) { selected.clear(); loadFromHistory(); }
 });
 window.Vireo.registerPageHooks({
-  afterHistoryChange: async () => {
-    selected.clear();
-    if (scope && !opening) await load();
-  },
+  beforeHistoryChange: canChangeHistory,
+  afterHistoryChange: afterHistoryChange,
   openExportModal: openLibraryExport,
   openLibraryTool: openLibraryTool,
 });

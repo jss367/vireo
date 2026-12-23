@@ -207,3 +207,48 @@ def test_back_after_filter_restores_the_visible_row_between_batches(live_server,
     expect(cards).to_have_count(160)
     expect(target).to_be_in_viewport()
     assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
+
+
+def test_selection_and_keyboard_navigation_span_batches(live_server, page, large_library):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    page.keyboard.press("ControlOrMeta+a")
+    expect(page.locator("#actionMenu")).to_have_text("Actions · 167 selected")
+    _bottom(page)
+    expect(page.locator(".lv-card input:checked")).to_have_count(160)
+    page.keyboard.press("Escape")
+    cards.nth(78).locator("input").check()
+    cards.nth(81).locator("img").click(modifiers=["Shift"])
+    expect(page.locator(".lv-card input:checked")).to_have_count(4)
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator(".lv-card input:checked")).to_have_count(0)
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("e")
+    expect(page.locator("#dialogBody h2")).to_have_text("bird082.jpg")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#dialogBody h2")).to_have_text("bird081.jpg")
+    page.keyboard.press("Escape")
+    expect(cards.nth(80).locator("button")).to_be_focused()
+
+
+def test_keyboard_steps_past_a_loading_edge_and_outlives_slow_detail(live_server, page, large_library):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        cards.nth(79).locator("button").focus()
+    page.keyboard.press("Shift+ArrowRight")
+    held.pop().continue_()
+    expect(cards.nth(80).locator("button")).to_be_focused()
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        page.keyboard.press("Enter")
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#dialogBody h2")).to_have_text("bird082.jpg")
+    held.pop().continue_()
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#dialogBody h2")).to_have_text("bird083.jpg")
