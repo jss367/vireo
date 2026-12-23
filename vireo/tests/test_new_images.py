@@ -970,7 +970,7 @@ def test_scan_handler_invalidates_cache_when_scan_raises(tmp_path, monkeypatch):
     get_new_images_for_workspace(db, ws_id)
     assert db._new_images_cache.get(db._db_path, ws_id) is not None
 
-    # Simulate the try/finally pattern used in api_job_scan / api_job_import_full:
+    # Simulate the try/finally pattern used in api_job_scan:
     # do_scan raises, invalidation still runs in finally.
     try:
         try:
@@ -986,9 +986,9 @@ def test_scan_handler_invalidates_cache_when_scan_raises(tmp_path, monkeypatch):
 
 
 def test_pipeline_job_scan_invalidates_cache(tmp_path, monkeypatch):
-    """The pipeline_job scanner stage (the third scan path alongside
-    api_job_scan and api_job_import_full) must invalidate the new-images
-    cache. Prior to this fix, a pipeline run from templates/pipeline.html
+    """The pipeline scanner must invalidate the new-images cache.
+
+    Prior to this fix, a pipeline run from templates/pipeline.html
     would scan photos without clearing the banner's "N new images" count,
     so the banner stayed stale until TTL.
 
@@ -1073,7 +1073,7 @@ def test_audit_import_untracked_invalidates_cache(db_with_workspace):
     banner updates immediately rather than waiting for TTL expiry.
 
     Mirrors the try/finally pattern in pipeline_job.scanner_stage and the
-    api_job_scan / api_job_import_full handlers.
+    api_job_scan handler.
     """
     from audit import import_untracked
 

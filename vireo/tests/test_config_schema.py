@@ -153,7 +153,7 @@ def test_is_excluded_matches_prefixes():
     assert is_excluded("keyboard_shortcuts.navigation.import") is True
     assert is_excluded("ingest.recent_destinations") is True
     # Non-match
-    assert is_excluded("ingest.skip_duplicates") is False
+    assert is_excluded("ingest.folder_template") is False
     assert is_excluded("hf_token") is False
     # Prefix collision: "setup" alone shouldn't match "setup_complete"
     assert is_excluded("setup") is False
@@ -185,12 +185,14 @@ def test_keys_with_global_only_consumers_remain_global():
     assert SCHEMA["max_edit_history"]["scope"] == "global"
     # Database.add_keyword reads cfg.get('keyword_case').
     assert SCHEMA["keyword_case"]["scope"] == "global"
-    # Ingest endpoints read these only from request body params with
-    # hardcoded fallbacks; neither cfg.load() nor db.get_effective_config
-    # is consulted, so a workspace override would silently no-op.
     assert SCHEMA["ingest.folder_template"]["scope"] == "global"
-    assert SCHEMA["ingest.skip_duplicates"]["scope"] == "global"
-    assert SCHEMA["ingest.file_types"]["scope"] == "global"
+
+
+def test_retired_settings_are_not_exposed():
+    from config_schema import SCHEMA
+
+    assert {"ingest.skip_duplicates", "ingest.file_types", "pipeline.reject_focus",
+            "pipeline.reject_eye_focus"}.isdisjoint(SCHEMA)
 
 
 def test_validate_unknown_key_raises():
@@ -334,11 +336,10 @@ def test_validate_float_rejects_inf():
 def test_validate_bool_coerces_strings():
     from config_schema import validate_value
 
-    # ingest.skip_duplicates is bool
-    assert validate_value("ingest.skip_duplicates", "true") is True
-    assert validate_value("ingest.skip_duplicates", "false") is False
-    assert validate_value("ingest.skip_duplicates", True) is True
-    assert validate_value("ingest.skip_duplicates", 0) is False
+    assert validate_value("pipeline.eye_detect_enabled", "true") is True
+    assert validate_value("pipeline.eye_detect_enabled", "false") is False
+    assert validate_value("pipeline.eye_detect_enabled", True) is True
+    assert validate_value("pipeline.eye_detect_enabled", 0) is False
 
 
 def test_validate_enum_accepts_declared_values():

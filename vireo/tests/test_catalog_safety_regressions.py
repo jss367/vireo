@@ -297,16 +297,6 @@ def test_cropped_raw_route_uses_sensor_dimensions(app_and_db, tmp_path, monkeypa
         assert max(rendered.size) == 1920
 
 
-def test_legacy_review_server_rejects_cross_origin_form(tmp_path):
-    from review_server import create_app
-    sidecar = tmp_path / "photo.xmp"
-    (tmp_path / "results.json").write_text(json.dumps({"photos": [{"filename": "photo.jpg", "status": "pending", "predictions": {"model": {"prediction": "Robin", "confidence": 0.95}}, "xmp_path": str(sidecar)}]}))
-    response = create_app(str(tmp_path)).test_client().post("/api/accept-batch", data="", content_type="application/x-www-form-urlencoded", headers={"Origin": "https://untrusted.example"})
-    assert response.status_code == 403, response.data
-    assert not sidecar.exists()
-    assert json.loads((tmp_path / "results.json").read_text())["photos"][0]["status"] == "pending"
-
-
 @pytest.mark.parametrize("action, status", [("accept", "accepted"), ("reject", "rejected"), ("reviewed", "reviewed")])
 def test_prediction_routes_reject_foreign_workspace(app_and_db, tmp_path, action, status):
     app, db = app_and_db
@@ -388,7 +378,7 @@ def test_photo_actions_reject_foreign_workspace(app_and_db, tmp_path, method, su
     assert response.status_code == 404
 
 
-def test_custom_models_have_unique_safe_ids(app_and_db, tmp_path):
+def test_custom_models_have_unique_safe_ids(app_and_db, custom_model_dir):
     import re
 
     import models
@@ -397,7 +387,7 @@ def test_custom_models_have_unique_safe_ids(app_and_db, tmp_path):
     client = app.test_client()
     ids = []
     for name in ["Bird's / model", "Bird's / model", "bird-S-model"]:
-        response = client.post("/api/models/custom", json={"name": name, "weights_path": str(tmp_path / "missing.onnx")})
+        response = client.post("/api/models/custom", json={"name": name, "weights_path": str(custom_model_dir)})
         assert response.status_code == 200
         model_id = response.json["model_id"]
         assert re.fullmatch(r"custom-[a-z0-9-]+", model_id)
@@ -458,18 +448,6 @@ def test_detach_preserves_confirmation_without_promoting_mixed_overrides(app_and
     detached = response.json["encounters"][-1]
     assert detached["confirmed_species_list"] == expected
     assert detached["species_confirmed"] == confirmed
-
-
-def test_review_server_allows_same_origin_json(tmp_path):
-    from review_server import create_app
-
-    results = tmp_path / "results.json"
-    results.write_text(json.dumps({"photos": [{"filename": "bird.jpg", "status": "pending"}]}))
-    response = create_app(str(tmp_path)).test_client().post(
-        "/api/skip/bird.jpg", json={}, headers={"Origin": "http://localhost"},
-    )
-    assert response.status_code == 200
-    assert json.loads(results.read_text())["photos"][0]["status"] == "skipped"
 
 
 @pytest.mark.parametrize("alias_kind", ["slash", "dot", "symlink"])

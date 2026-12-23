@@ -596,14 +596,14 @@ def scoring_settings():
     settings = pure["_scoring_settings"](
         {
             "w_focus": 0.2,
-            "reject_focus": 0.1,
-            "pipeline": {"w_focus": 0.8, "reject_focus": 0.6, "eye_detect_enabled": True},
+            "reject_crop_complete": 0.1,
+            "pipeline": {"w_focus": 0.8, "reject_crop_complete": 0.6, "eye_detect_enabled": True},
         },
         0.25,
     )
     assert "weights" in settings and "rejection_thresholds" in settings
     assert settings["weights"]["w_focus"] == 0.8
-    assert settings["rejection_thresholds"]["reject_focus"] == 0.6
+    assert settings["rejection_thresholds"]["reject_crop_complete"] == 0.6
     assert settings["weights"]["w_exposure"] == pure["SCORING_DEFAULTS"]["w_exposure"]
     assert set(settings["weights"]) == {k for k in pure["SCORING_DEFAULTS"] if k.startswith("w_")}
     assert set(settings["rejection_thresholds"]) == {k for k in pure["SCORING_DEFAULTS"] if k.startswith("reject_")}

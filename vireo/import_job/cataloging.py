@@ -129,7 +129,7 @@ def _catalog_scan_and_prescan(
         # endpoint serves a cached filesystem diff that will
         # otherwise report the just-imported files as new until
         # the cache expires or another full scan runs. Mirrors
-        # api_job_scan / api_job_import_full / pipeline_job.
+        # api_job_scan / pipeline_job.
         _invalidate_new_images(db, batch_st.dest_folder)
     return pre_scan_hashes
 

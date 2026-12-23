@@ -29,7 +29,6 @@ BLOCKING_STATUSES = frozenset({"queued", "running", "pausing"})
 _JOB_NAMES = {
     "pipeline": "Process run",
     "import": "Import",
-    "import-full": "Import",
     "import-in-place": "Import",
     "import-photos": "Import",
 }

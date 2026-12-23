@@ -923,7 +923,6 @@ var VireoPipelineConfig = (function() {
         reject_crop_complete: percent(
           pipelineValue(p, 'reject_crop_complete'), 'reject_crop_complete'
         ),
-        reject_focus: percent(pipelineValue(p, 'reject_focus'), 'reject_focus'),
         reject_clip_high: percent(
           pipelineValue(p, 'reject_clip_high'), 'reject_clip_high'
         ),

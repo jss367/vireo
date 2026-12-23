@@ -2980,7 +2980,7 @@ class _PipelineLaunch:
             remote_target_id=self.remote_target_id or None,
             remote_subpath=self.remote_subpath or "",
             remote_target_snapshot=remote_target_snapshot,
-            file_types=config_value(body, "file_types", section="ingest"),
+            file_types=body.get("file_types", "both"),
             folder_template=self.folder_template,
             skip_duplicates=body.get("skip_duplicates", True),
             verify_by_hash=bool(body.get("verify_by_hash")),

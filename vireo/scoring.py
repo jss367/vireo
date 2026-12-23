@@ -32,12 +32,8 @@ DEFAULTS = {
     "w_bg_separation": 0.45,
     # Hard reject thresholds (Section 4.5)
     "reject_crop_complete": 0.60,
-    "reject_focus": 0.35,
     "reject_clip_high": 0.30,  # subject highlight clipping fraction
     "reject_composite": 0.40,
-    # Legacy settings retained for config compatibility. Relative eye/subject
-    # ranks cannot establish absolute defocus and no longer trigger rejection.
-    "reject_eye_focus": 0.35,
 }
 
 EPS = 1e-8

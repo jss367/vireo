@@ -130,11 +130,6 @@ export function isTauri() {
   return typeof window.isVireoDesktop === 'function' && window.isVireoDesktop();
 }
 
-/** The desktop app's file dialog (tauri-bridge.js). @param {{title: string}} options */
-export function pickFile(options) {
-  return window.pickFile(options);
-}
-
 /** The desktop app's folder dialog (tauri-bridge.js). @param {string} title @param {{defaultPath?: string}=} options */
 export function pickDirectory(title, options) {
   return window.pickDirectory(title, options);

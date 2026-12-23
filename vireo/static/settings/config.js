@@ -142,9 +142,6 @@ function loadPipelineControls(cfg) {
   var rc = VireoPipelineConfig.percent(p.reject_crop_complete, 'reject_crop_complete');
   /** @type {HTMLInputElement} */ (document.getElementById('cfgRejectCrop')).value = String(rc);
   /** @type {HTMLElement} */ (document.getElementById('cfgRejectCropVal')).textContent = String(rc + '%');
-  var rf = VireoPipelineConfig.percent(p.reject_focus, 'reject_focus');
-  /** @type {HTMLInputElement} */ (document.getElementById('cfgRejectFocus')).value = String(rf);
-  /** @type {HTMLElement} */ (document.getElementById('cfgRejectFocusVal')).textContent = String(rf + '%');
   var rcl = VireoPipelineConfig.percent(p.reject_clip_high, 'reject_clip_high');
   /** @type {HTMLInputElement} */ (document.getElementById('cfgRejectClip')).value = String(rcl);
   /** @type {HTMLElement} */ (document.getElementById('cfgRejectClipVal')).textContent = String(rcl + '%');
@@ -176,9 +173,6 @@ function loadPipelineControls(cfg) {
   var ewk = VireoPipelineConfig.percent(p.eye_window_k, 'eye_window_k');
   /** @type {HTMLInputElement} */ (document.getElementById('cfgEyeWindowK')).value = String(ewk);
   /** @type {HTMLElement} */ (document.getElementById('cfgEyeWindowKVal')).textContent = String((ewk / 100).toFixed(2));
-  var rejectEye = VireoPipelineConfig.percent(p.reject_eye_focus, 'reject_eye_focus');
-  /** @type {HTMLInputElement} */ (document.getElementById('cfgRejectEyeFocus')).value = String(rejectEye);
-  /** @type {HTMLElement} */ (document.getElementById('cfgRejectEyeFocusVal')).textContent = String(rejectEye + '%');
   var btg = VireoPipelineConfig.asNumber(p.burst_time_gap, 'burst_time_gap');
   /** @type {HTMLInputElement} */ (document.getElementById('cfgBurstTimeGap')).value = String(btg);
   /** @type {HTMLElement} */ (document.getElementById('cfgBurstTimeGapVal')).textContent = String(btg + 's');
@@ -343,7 +337,6 @@ function readPipelineControls() {
     w_area: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgWArea')).value, 10) / 100,
     w_noise: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgWNoise')).value, 10) / 100,
     reject_crop_complete: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgRejectCrop')).value, 10) / 100,
-    reject_focus: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgRejectFocus')).value, 10) / 100,
     reject_clip_high: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgRejectClip')).value, 10) / 100,
     reject_composite: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgRejectComposite')).value, 10) / 100,
     miss_enabled: /** @type {HTMLInputElement} */ (document.getElementById('cfgMissEnabled')).checked,
@@ -378,7 +371,6 @@ function readPipelineControls() {
     eye_classifier_conf_gate: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgEyeClassifierConfGate')).value, 10) / 100,
     eye_detection_conf_gate: parseFloat(/** @type {HTMLInputElement} */ (document.getElementById('cfgEyeDetectionConfGate')).value),
     eye_window_k: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgEyeWindowK')).value, 10) / 100,
-    reject_eye_focus: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgRejectEyeFocus')).value, 10) / 100,
     burst_time_gap: parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgBurstTimeGap')).value, 10) || 3,
     burst_embedding_threshold: VireoPipelineConfig.embeddingDistancePercentToThreshold(
       parseInt(/** @type {HTMLInputElement} */ (document.getElementById('cfgBurstEmb')).value, 10)
@@ -490,12 +482,10 @@ export function resetPipelineDefaults() {
   setPercent('cfgWArea', 'w_area');
   setPercent('cfgWNoise', 'w_noise');
   setPercent('cfgRejectCrop', 'reject_crop_complete');
-  setPercent('cfgRejectFocus', 'reject_focus');
   setPercent('cfgRejectClip', 'reject_clip_high');
   setPercent('cfgRejectComposite', 'reject_composite');
   setPercent('cfgEyeClassifierConfGate', 'eye_classifier_conf_gate');
   setValue('cfgEyeDetectionConfGate', Number(p.eye_detection_conf_gate), '');
-  setPercent('cfgRejectEyeFocus', 'reject_eye_focus');
   setValue('cfgBurstTimeGap', Number(p.burst_time_gap), 's');
   setValue(
     'cfgBurstEmb',

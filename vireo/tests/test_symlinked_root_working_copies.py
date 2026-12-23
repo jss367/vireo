@@ -94,21 +94,6 @@ def test_scan_through_symlink_creates_working_copies(app_and_db, tmp_path, monke
     }
 
 
-def test_import_full_in_place_through_symlink(app_and_db, tmp_path, monkeypatch):
-    app, db = app_and_db
-    _fake_raw_tools(monkeypatch)
-    real, link = _symlinked_raw_folder(tmp_path)
-
-    job = _run(app.test_client(), "/api/jobs/import-full", {
-        "source": str(link), "copy": False, "file_types": [".nef"],
-    })
-
-    assert _working_copies_under(db, tmp_path) == {
-        os.path.join(str(real), "IMG_0001.nef"): True,
-    }
-    assert job["result"]["collection_id"] is not None
-
-
 def _card_and_symlinked_archive(tmp_path):
     card = tmp_path / "card"
     card.mkdir()
@@ -118,21 +103,6 @@ def _card_and_symlinked_archive(tmp_path):
     link = tmp_path / "archive-link"
     link.symlink_to(archive, target_is_directory=True)
     return card, archive, link
-
-
-def test_import_full_copy_into_symlinked_destination(app_and_db, tmp_path, monkeypatch):
-    app, db = app_and_db
-    _fake_raw_tools(monkeypatch)
-    card, archive, link = _card_and_symlinked_archive(tmp_path)
-
-    job = _run(app.test_client(), "/api/jobs/import-full", {
-        "source": str(card), "destination": str(link), "copy": True,
-        "file_types": [".nef"],
-    })
-
-    copies = _working_copies_under(db, archive)
-    assert len(copies) == 1 and all(copies.values()), copies
-    assert job["result"]["collection_id"] is not None, job["result"]
 
 
 def test_import_photos_into_symlinked_destination(app_and_db, tmp_path, monkeypatch):

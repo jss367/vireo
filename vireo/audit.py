@@ -781,7 +781,7 @@ def import_untracked(db, paths, vireo_dir=None, thumb_cache_dir=None):
             # scanner.scan commits photo rows incrementally, so even a
             # mid-scan failure can leave DB state that invalidates cached
             # new-image counts. Mirrors the try/finally in pipeline_job
-            # and the api_job_scan / api_job_import_full handlers.
+            # and the api_job_scan handler.
             try:
                 invalidate_new_images_after_scan(db, d)
             except Exception:  # broad: cache invalidation is best-effort; the import already committed

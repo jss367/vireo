@@ -1861,8 +1861,7 @@ _STAGE_SKIPS = {
 }
 _PROCESS_FLAGS = ("skip_classify", "skip_extract_masks", "skip_eye_keypoints", "skip_regroup",
                   "miss_enabled", "review_mode")
-_PROCESS_JOB_TYPES = ("pipeline", "classify", "extract-masks", "import-photos", "import", "import-in-place",
-                      "import-full", "scan")
+_PROCESS_JOB_TYPES = ("pipeline", "classify", "extract-masks", "import-photos", "import", "import-in-place", "scan")
 
 
 def _process_stages(process):

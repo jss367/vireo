@@ -10031,49 +10031,6 @@ def test_scan_job_invalidates_missing_originals_cache(app_and_db, tmp_path):
         assert key not in app._missing_originals_cache
 
 
-def test_import_full_scan_in_place_invalidates_missing_originals_cache(
-    app_and_db, tmp_path,
-):
-    """A scan-in-place import (POST /api/jobs/import-full, copy=false) must
-    drop the Missing Originals cache once its ``do_scan`` runs.
-
-    Regression: the scan job's ``finally`` block invalidated the
-    new-images cache but not the missing-originals cache, so a ready
-    ghost payload survived even after the import touched disk. If the
-    user restored an original before running Import Photos over the
-    same folder, GET ``/api/photos/missing`` would keep serving the
-    pre-import ghost list until a separate missing-originals scan
-    replaced the entry. See Codex review on c4cc32ec.
-    """
-    from PIL import Image
-
-    app, db = app_and_db
-    client = app.test_client()
-
-    source = tmp_path / "import_src"
-    source.mkdir()
-    Image.new("RGB", (10, 10)).save(str(source / "keep.jpg"))
-
-    key = (db._db_path, db.catalog_key, None)
-    with app._missing_originals_lock:
-        app._missing_originals_cache[key] = {
-            "photos": [{"id": 4242, "filename": "stale.jpg"}],
-            "checked_at": "2026-01-01T00:00:00Z",
-            "set_at": 0.0,
-        }
-
-    resp = client.post("/api/jobs/import-full", json={
-        "source": str(source),
-        "copy": False,
-        "file_types": [".jpg"],
-    })
-    assert resp.status_code == 200, resp.get_json()
-    wait_for_job_via_client(client, resp.get_json()["job_id"])
-
-    with app._missing_originals_lock:
-        assert key not in app._missing_originals_cache
-
-
 def test_import_in_place_invalidates_missing_originals_cache(
     app_and_db, tmp_path,
 ):
@@ -14191,28 +14148,6 @@ def test_api_import_folder_preview_thumbnail_no_path(app_and_db):
     assert resp.status_code == 400
 
 
-def test_api_import_full_accepts_exclude_paths(app_and_db, tmp_path):
-    """POST /api/jobs/import-full accepts exclude_paths parameter."""
-    app, _ = app_and_db
-
-    source = tmp_path / "import_src"
-    source.mkdir()
-    from PIL import Image
-    Image.new("RGB", (100, 100)).save(str(source / "keep.jpg"))
-    Image.new("RGB", (100, 100)).save(str(source / "skip.jpg"))
-
-    client = app.test_client()
-    resp = client.post("/api/jobs/import-full", json={
-        "source": str(source),
-        "copy": False,
-        "file_types": [".jpg", ".jpeg"],
-        "exclude_paths": [str(source / "skip.jpg")],
-    })
-    assert resp.status_code == 200
-    data = resp.get_json()
-    assert "job_id" in data
-
-
 def test_system_info_megadetector_weights_missing(app_and_db, monkeypatch, tmp_path):
     """/api/system/info reports weights_missing (not installed) when only the
     detector module imports but the ONNX weights file is absent.
@@ -16413,7 +16348,6 @@ def test_process_page_has_no_import_source(app_and_db):
     client = app.test_client()
     html = _page_with_scripts(client, "/pipeline")
     assert 'id="radioImport"' not in html
-    assert "/api/jobs/import-full" not in html
     assert 'id="radioFolders"' in html
     assert 'id="radioCollection"' in html
     assert 'id="radioNewImages"' not in html

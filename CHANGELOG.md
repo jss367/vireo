@@ -5,6 +5,17 @@ All notable changes to Vireo are documented in this file.
 ## Unreleased
 
 ### Changed
+- **Bring your own identification model.** Under **Settings → Identification
+  → Manage models**, choose a BioCLIP-compatible ONNX folder. Vireo checks
+  for the required files and reads the model from that folder.
+- **Import and culling settings are simpler.** Choose file types and duplicate
+  handling on the Import screen. Focus still helps rank photos within a burst.
+  The disabled focus rejection sliders are gone.
+- The standalone analysis, labeling, and review scripts and the old
+  `POST /api/jobs/ingest` and `POST /api/jobs/import-full` routes have been
+  retired. For scripts, use `POST /api/jobs/import-photos` to copy and catalog
+  files or `POST /api/jobs/import-in-place` to catalog them where they are.
+  Both take a `sources` list. For local copies, also pass `destination`.
 - **Website publishing has its own page.** Open **Website** to choose photos,
   configure the site, publish it to a folder, or export the entire site.
   **Life List** still offers its list and spreadsheet exports.

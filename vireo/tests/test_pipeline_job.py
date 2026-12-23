@@ -889,8 +889,7 @@ def test_pipeline_scan_invokes_missing_originals_invalidator(tmp_path):
     # scanner.scan committed a photo row for keep.jpg, so a ready
     # Missing Originals payload computed before this run is now
     # potentially stale — the invalidator must fire at least once for
-    # the scanned root. Matches the try/finally in api_job_scan and
-    # api_job_import_full.
+    # the scanned root. Matches the try/finally in api_job_scan.
     assert invalidator_calls, (
         "missing_originals_invalidator was not called after the "
         "pipeline scan touched disk"

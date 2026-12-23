@@ -24,7 +24,7 @@ not a checkpoint that survives restarting the application.
 | Regroup encounters and bursts | Between loading, grouping, and saving stages |
 | Verify installed models | Between models |
 | Fetch regional species labels | Between request progress updates |
-| Import and organize photos | During discovery, between metadata batches of at most 100 files, and between copies; combined imports also use the scanner's pause coordination |
+| Copy photos during processing | During discovery, between metadata batches of at most 100 files, and between copies |
 | Import Lightroom catalog keywords | During catalog reading and merging, and between photos after committing completed keyword writes; source catalog read locks are released before pausing |
 | Verify abandoned import staging folders | During directory enumeration and between files |
 | Scan memory cards, verify archive copies, delete verified card files | During card discovery, between files or archive hash groups |

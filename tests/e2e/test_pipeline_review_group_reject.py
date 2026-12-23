@@ -3133,7 +3133,7 @@ def test_cull_pending_analysis_blocks_history_until_response(live_server, page, 
     page.route('**/api/pipeline/' + endpoint, lambda route: held.append(route))
     page.evaluate('''analysis => {
       cullState.selectedCollectionId = 123;
-      const slider = document.getElementById(analysis === 'onScoringChange' ? 'slRejectFocus' : 'slWTime');
+      const slider = document.getElementById(analysis === 'onScoringChange' ? 'slRejectComposite' : 'slWTime');
       const run = pageModules.analysis[analysis] || pageModules.settings[analysis];
       window.pendingAnalysis = run(slider);
     }''', analysis)

@@ -2550,7 +2550,7 @@ def run_pipeline_job(job, runner, db_path, workspace_id, params,
         missing_originals_invalidator: optional zero-arg callable that
             drops the Flask app's Missing Originals cache for this DB.
             Called after every scanned root in the finally block, mirroring
-            api_job_scan / api_job_import_full so a pipeline scan that
+            api_job_scan so a pipeline scan that
             touches disk doesn't leave GET /api/photos/missing serving a
             pre-scan ghost list.
         computation_cache_dir: portable-cache root the HTTP import route

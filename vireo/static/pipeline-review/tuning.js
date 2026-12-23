@@ -41,7 +41,6 @@ function updateSliderDisplay(slider) {
 export function getScoringConfig() {
   return {
     reject_crop_complete: sliderVal('slRejectCrop') / 100,
-    reject_focus: sliderVal('slRejectFocus') / 100,
     reject_clip_high: sliderVal('slRejectClip') / 100,
     reject_composite: sliderVal('slRejectComposite') / 100,
     burst_lambda: sliderVal('slBurstLambda') / 100,
@@ -157,7 +156,6 @@ function doRegroupLive() {
 
 function applyScoringDefaults() {
   /** @type {HTMLInputElement} */ (document.getElementById('slRejectCrop')).value = String(SCORING_DEFAULTS.reject_crop_complete);
-  /** @type {HTMLInputElement} */ (document.getElementById('slRejectFocus')).value = String(SCORING_DEFAULTS.reject_focus);
   /** @type {HTMLInputElement} */ (document.getElementById('slRejectClip')).value = String(SCORING_DEFAULTS.reject_clip_high);
   /** @type {HTMLInputElement} */ (document.getElementById('slRejectComposite')).value = String(SCORING_DEFAULTS.reject_composite);
   /** @type {HTMLInputElement} */ (document.getElementById('slBurstLambda')).value = String(SCORING_DEFAULTS.burst_lambda);

@@ -39,11 +39,9 @@ def no_metadata_warning(monkeypatch):
     """Keep step summaries independent of whether exiftool is installed."""
     import metadata
     from services import import_in_place
-    from web import imports as web_imports
 
     monkeypatch.setattr(metadata, "scan_metadata_warning", lambda: None)
     monkeypatch.setattr(import_in_place, "scan_metadata_warning", lambda: None)
-    monkeypatch.setattr(web_imports, "scan_metadata_warning", lambda: None)
 
 
 def _last_step_update(runner, step_id):
@@ -201,24 +199,3 @@ def test_cancelled_import_with_sidecar_failure_reports_cancelled_step(tmp_path):
     import_updates = [kw for _job, step, kw in runner.step_updates if step == "import"]
     assert import_updates, "import step must be updated"
     assert import_updates[-1]["status"] == "cancelled", import_updates[-1]
-
-
-def test_import_full_names_the_photo(app_and_db, tmp_path, no_metadata_warning):
-    from wait import wait_for_job_via_client
-
-    app, _db = app_and_db
-    root = tmp_path / "photos"
-    xmp = _folder_with_corrupt_sidecar(root)
-    client = app.test_client()
-
-    resp = client.post("/api/jobs/import-full", json={"source": str(root), "copy": False})
-    assert resp.status_code == 200, resp.get_json()
-    job = wait_for_job_via_client(client, resp.get_json()["job_id"])
-
-    assert job["status"] == "failed", job
-    assert job["errors"] == [_line(os.path.realpath(xmp))]
-    assert job["result"]["photos_indexed"] == 2
-    steps = {step["id"]: step for step in job["steps"]}
-    assert steps["scan"]["status"] == "failed"
-    assert steps["scan"]["summary"] == "2 photos (keywords from 1 sidecar not imported)"
-    assert steps["collection"]["status"] == "completed"
