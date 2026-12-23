@@ -1,0 +1,209 @@
+"""Continuous browsing in the library photo grid and viewer."""
+
+import pytest
+from playwright.sync_api import expect
+from services import photo_ingest
+
+from e2e.stack_seed import seed_browse_stack
+
+
+@pytest.fixture
+def large_library(live_server, page, tmp_path):
+    """Two full batches and a short tail, with one folder spanning all three."""
+    db = live_server["db"]
+    folder = live_server["data"]["folders"][0]
+    thumb = (tmp_path / "thumbs" / "1.jpg").read_bytes()
+    ids = []
+    with db.transaction():
+        for i in range(162):
+            pid = photo_ingest.add_photo(
+                db, folder_id=folder, filename=f"bird{i:03}.jpg", extension=".jpg",
+                file_size=1000 + i, file_mtime=1.0, timestamp=f"2025-04-10T{i // 60:02}:{i % 60:02}:00",
+            )
+            ids.append(pid)
+            (tmp_path / "thumbs" / f"{pid}.jpg").write_bytes(thumb)
+    page.set_viewport_size({"width": 1100, "height": 700})
+    page.set_default_timeout(8000)
+    return ids
+
+
+def _bottom(page, container="#library main"):
+    return page.locator(container).evaluate("el => el.scrollTop = el.scrollHeight - el.clientHeight")
+
+
+def _pages(page):
+    requests = []
+
+    def record(request):
+        if request.url.endswith("/api/library/resolve") and "page" in request.post_data_json:
+            requests.append(request.post_data_json["page"])
+
+    page.on("request", record)
+    return requests
+
+
+def test_scroll_appends_in_order_preserving_groups_selection_and_position(live_server, page, large_library):
+    page.add_init_script("localStorage.setItem('vireo.library.viewGroup', 'folder')")
+    requests = _pages(page)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    cards.first.locator("input").check()
+    first = cards.first.element_handle()
+    # Prefetch before the last row comes into view.
+    position = page.locator("#library main").evaluate("el => el.scrollTop = el.scrollHeight - el.clientHeight - 500")
+    expect(cards).to_have_count(160)
+    assert page.locator("#library main").evaluate("el => el.scrollTop") == pytest.approx(position, abs=1)
+    expect(page.locator("#viewResults h3")).to_have_count(1)
+    _bottom(page)
+    expect(cards).to_have_count(167)
+    assert first.evaluate("el => el.isConnected && el.querySelector('input').checked")
+    park = live_server["data"]["photos"][:3]
+    yard = live_server["data"]["photos"][3:]
+    assert cards.evaluate_all("els => els.map(el => +el.dataset.photo)") == [
+        *reversed(large_library), *reversed(park), *reversed(yard),
+    ]
+    expect(page.locator("#viewResults h3")).to_have_text(["/photos/park", "/photos/yard"])
+    cards.last.locator("input").check()
+    actions = page.locator("#actionMenu")
+    expect(actions).to_be_in_viewport()
+    expect(actions).to_contain_text("2 selected")
+    actions.click()
+    page.get_by_role("button", name="Clear selection").click()
+    expect(page.locator(".lv-card input:checked")).to_have_count(0)
+    expect(cards.last).to_be_in_viewport()
+    assert requests == [1, 2, 3]
+
+
+def test_viewer_crosses_a_pending_batch_boundary_once(live_server, page, large_library):
+    requests = _pages(page)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        _bottom(page)
+    cards.nth(79).locator("button").click()
+    name = page.locator("#dialogBody h2")
+    expect(name).to_have_text("bird082.jpg")
+    move = page.get_by_role("button", name="Next", exact=True)
+    move.click()
+    expect(move).to_be_disabled()
+    held[0].continue_()
+    expect(name).to_have_text("bird081.jpg")
+    page.get_by_role("button", name="Previous", exact=True).click()
+    expect(name).to_have_text("bird082.jpg")
+    assert requests == [1, 2]
+
+
+def test_scroll_retries_in_place_and_cancels_on_filter_change(live_server, page, large_library):
+    requests = _pages(page)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    page.route("**/api/library/resolve", lambda route: route.fulfill(status=503, json={"error": "Busy"}), times=1)
+    _bottom(page)
+    expect(page.locator("#laterResults")).to_contain_text("Busy")
+    expect(cards).to_have_count(80)
+    page.get_by_role("button", name="Retry", exact=True).click()
+    expect(cards).to_have_count(160)
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        _bottom(page)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(cards).to_have_count(1)
+    held[0].abort()
+    expect(cards.first).to_contain_text("hawk1.jpg")
+    expect(page.locator("#laterResults")).to_be_empty()
+    expect(page.locator("#viewError")).to_be_hidden()
+    assert requests == [1, 2, 2, 3, 1]
+
+
+def test_scroll_up_after_reverse_sort_keeps_anchored_photo(live_server, page, large_library):
+    page.add_init_script("localStorage.setItem('vireo.library.viewGroup', 'folder')")
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    newest = page.locator(f'.lv-card[data-photo="{large_library[-1]}"]')
+    page.locator("#viewSort").select_option("date")
+    expect(cards).to_have_count(87)
+    expect(newest).to_be_in_viewport()
+    expect(newest.locator("button")).to_be_focused()
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        page.locator("#library main").evaluate("el => el.scrollTop = 0")
+    anchor = cards.first.element_handle()
+    top = anchor.bounding_box()["y"]
+    held[0].continue_()
+    expect(cards).to_have_count(167)
+    assert anchor.bounding_box()["y"] == pytest.approx(top, abs=1)
+    expect(page.locator("#viewResults h3")).to_have_text(["/photos/park", "/photos/yard"])
+    assert cards.evaluate_all("els => els.map(el => +el.dataset.photo)") == [
+        *live_server["data"]["photos"][:3], *large_library, *live_server["data"]["photos"][3:],
+    ]
+
+
+def test_narrow_library_scroll_stops_at_stack_count(live_server, page, large_library):
+    seed_browse_stack(live_server["db"], large_library[:8])
+    page.set_viewport_size({"width": 650, "height": 760})
+    page.add_init_script("localStorage.setItem('vireo.library.viewStacks', 'true')")
+    requests = _pages(page)
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    _bottom(page, "#library")
+    expect(cards).to_have_count(160)
+    _bottom(page, "#library")
+    expect(cards.last).to_be_in_viewport()
+    expect(page.locator(".lv-card", has_text="8 in stack")).to_have_count(1)
+    cards.last.locator("button").click()
+    expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
+    expect(page.get_by_role("button", name="Next", exact=True)).to_have_count(0)
+    assert requests == [1, 2]
+
+
+def test_tall_window_loads_all_visible_groups_even_with_the_same_cover(live_server, page):
+    from services import keyword_tagging
+
+    db = live_server["db"]
+    photo = live_server["data"]["photos"][0]
+    with db.transaction():
+        for i in range(83):
+            keyword_tagging.tag_photo(db, photo, db.keywords.add(f"Field tag {i:02}"))
+    requests = _pages(page)
+    page.set_viewport_size({"width": 2400, "height": 2600})
+    page.goto(live_server["url"] + "/library?tool=keywords")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(85)
+    expect(cards.filter(has_text="Field tag")).to_have_count(83)
+    assert requests == [1, 2]
+
+    page.set_viewport_size({"width": 1000, "height": 700})
+    target = cards.filter(has_text="Field tag 42")
+    target.evaluate("el => el.scrollIntoView({block:'start'})")
+    top = target.bounding_box()["y"]
+    target.get_by_role("button", name="View photos").click()
+    expect(cards).to_have_count(1)
+    page.go_back()
+    expect(target).to_be_in_viewport()
+    assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
+
+
+def test_back_after_filter_restores_the_visible_row_between_batches(live_server, page, large_library):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    _bottom(page)
+    expect(cards).to_have_count(160)
+    target = page.locator(f'.lv-card[data-photo="{large_library[-81]}"]')
+    target.evaluate("el => el.scrollIntoView({block:'start'})")
+    top = target.bounding_box()["y"]
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(cards).to_have_count(1)
+    page.go_back()
+    expect(cards).to_have_count(160)
+    expect(target).to_be_in_viewport()
+    assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
