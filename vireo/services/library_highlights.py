@@ -35,6 +35,10 @@ def apply_covers(db: Database, rel: Relation, groups: list[JsonDict]) -> None:
     # Only load comparisons for species on this page with competing photos.
     competing = {r["species"] for bucket in rows.values() if len(bucket) > 1 for r in bucket}
     edges = db.species_choices.comparisons_by_species(competing) if competing else {}
+    # Cards only show confirmed photos, but a comparison may chain through
+    # any still-eligible highlight, such as a prediction-only one, as the
+    # viewer and the Highlights page do.
+    eligible = {name: species_choices.contenders_in_scope(db, name) for name in competing}
     for group in groups:
         choices = rows.get(group["identity"], [])
         visible = {r["photo_id"]: r for r in choices if r["in_view"]}
@@ -42,7 +46,9 @@ def apply_covers(db: Database, rel: Relation, groups: list[JsonDict]) -> None:
             continue
         names = {r["species"] for r in choices}
         preferences = Preferences(c for name in names for c in edges.get(name, ()))
-        order = preferences.rank(list(visible), {r["photo_id"] for r in choices})
+        through = {r["photo_id"] for r in choices}
+        through.update(pid for name in names for pid in eligible.get(name, ()))
+        order = preferences.rank(list(visible), through)
         winner = visible[order.order[0]]
         group.update(id=winner["photo_id"], folder_status=winner["status"],
                      highlight_count=len(visible), tied=order.tied)
