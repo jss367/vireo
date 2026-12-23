@@ -28,7 +28,7 @@ export function firstVisibleCard() {
 export function savePosition() {
   const item = firstVisibleCard();
   if (!item || !history.state?.scope) return;
-  const position = {photo:item.dataset.photo, top:item.getBoundingClientRect().top};
+  const position = {photo:item.dataset.photo, group:item.dataset.group, top:item.getBoundingClientRect().top};
   history.replaceState({...history.state, page:Number(item.dataset.page), position}, '');
 }
 
@@ -63,6 +63,7 @@ function draw(batch, page, card, group = '') {
     }
     const item = card(row);
     item.dataset.page = String(page);
+    if (row.identity || row.contenders) item.dataset.group = row.identity || row.label;
     fragment.append(item);
   }
   return fragment;
@@ -178,9 +179,12 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
   schedule();
   // The saved card can be on the last row of this batch. Scrolling clamps
   // at the current end until the adjacent batch arrives.
-  /** @param {{photo:string, top:number}} position */
+  /** @param {{photo:string, group?:string, top:number}} position */
   async function restore(position) {
-    const item = results.querySelector('[data-photo="' + CSS.escape(position.photo) + '"]');
+    // Separate groups can use the same cover, or acquire a new one.
+    const item = position.group ?
+      results.querySelector('[data-group="' + CSS.escape(position.group) + '"]') :
+      results.querySelector('[data-photo="' + CSS.escape(position.photo) + '"]');
     if (!item) return;
     align(item, position.top);
     const clamped = item.getBoundingClientRect().top;

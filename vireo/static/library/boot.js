@@ -720,7 +720,7 @@ function readPage(target, index, anchor=0) {
   return request('library/resolve', {...target, tool, size, page:index, ...(anchor ? {anchor} : {}),
     group:input('viewGroup').value, sort:input('viewSort').value, stacks:input('viewStacks').checked}, cancel.signal);
 }
-/** @typedef {{photo:string, top:number}} GridPosition */
+/** @typedef {{photo:string, group?:string, top:number}} GridPosition */
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
 async function load(anchor=0, initial=null, position=undefined) {
   const gen = ++generation;

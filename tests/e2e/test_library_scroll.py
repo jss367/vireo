@@ -181,6 +181,16 @@ def test_tall_window_loads_all_visible_groups_even_with_the_same_cover(live_serv
     expect(cards.filter(has_text="Field tag")).to_have_count(83)
     assert requests == [1, 2]
 
+    page.set_viewport_size({"width": 1000, "height": 700})
+    target = cards.filter(has_text="Field tag 42")
+    target.evaluate("el => el.scrollIntoView({block:'start'})")
+    top = target.bounding_box()["y"]
+    target.get_by_role("button", name="View photos").click()
+    expect(cards).to_have_count(1)
+    page.go_back()
+    expect(target).to_be_in_viewport()
+    assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
+
 
 def test_back_after_filter_restores_the_visible_row_between_batches(live_server, page, large_library):
     page.goto(live_server["url"] + "/library")
