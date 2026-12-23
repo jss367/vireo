@@ -1,7 +1,7 @@
 # RAW development
 
 Vireo's built-in editor develops supported RAW originals through its own
-high-precision pipeline. Darktable remains a separate optional integration.
+high-precision pipeline. No external RAW editor or converter is required.
 
 Desktop builds decode Nikon High Efficiency and High Efficiency* sensor data
 using the official November 2026 LibRaw snapshot. See
@@ -143,8 +143,11 @@ before tone edits, then reduces noise before sharpening at the output size.
   also adds contrast, so Exposure alone brings it close, not identical.
 - An unsupported RAW can still fall back to its embedded JPEG. Offline files
   can use a companion JPEG or working copy. Those sources retain their original
-  precision limits; their TIFF exports remain 8-bit. A pre-existing darktable
-  development continues to take precedence during export.
+  precision limits and their TIFF exports remain 8-bit.
+- Earlier versions could substitute a matching file from a `developed`
+  folder during export. Vireo now uses the selected photo and its saved edits.
+  To keep using a previous rendering, import the JPEG or TIFF as its own photo.
+  Moving an individual original leaves those separate files in place.
 - Preserving values above display white allows exposure recovery of retained
   data. Detail is not reconstructed where every channel saturated; such an
   area is rebuilt flat and neutral.

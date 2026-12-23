@@ -74,37 +74,3 @@ def test_windows_drive_unc_and_mixed_separators():
                     (paths[3], "mixed/nested")]
         for ending in ("", "/", "\\"):
             assert _folders_below(base + ending, paths) == expected
-
-
-def test_render_relocation_reconstructs_source_paths_without_filesystem():
-    namespace = _path_namespace()
-    method = _selected_function("move/folder_catalog.py", "relocate_developed_dirs")
-    # Supply only the fake module for the method's runtime relocation import.
-    calls = []
-
-    def fake_import(name, *args, **kwargs):
-        assert name == "export"
-        return SimpleNamespace(relocate_developed_dir=lambda *args: calls.append(args))
-
-    namespace["__builtins__"] = {"__import__": fake_import}
-    exec(compile(method, "relocate_developed_dirs", "exec"), namespace)
-    for src, dst, child, relative in (
-        ("/staging/tail\\", "/archive/tail\\", "/archive/tail\\/child", "child"),
-        ("/staging/tail\\", "/archive/tail\\", "/archive/tail\\/child\\name", "child\\name"),
-        ("C:\\Staging\\Tail", "D:\\Archive\\Tail", "D:\\Archive\\Tail\\child", "child"),
-        ("\\\\invented-server\\staging\\Tail", "\\\\invented-server\\archive\\Tail",
-         "\\\\invented-server\\archive\\Tail\\child", "child"),
-    ):
-        calls.clear()
-        for merge in (False, True):
-            calls.clear()
-            target = SimpleNamespace(merge_into_tracked=7 if merge else None,
-                                     merge_reconcile_base=dst, catalog_path="alias" if merge else dst)
-            repo = SimpleNamespace(folder_paths_below=lambda base, child=child, relative=relative, dst=dst:
-                                   [(child, relative)] if base == dst else [])
-            rewrite = SimpleNamespace(src_path=src, developed_dir="invented-render-root",
-                                      target=target, db=SimpleNamespace(moves_merge=repo))
-            namespace["relocate_developed_dirs"](rewrite)
-            sep = "/" if src.startswith("/") or "/" in src else "\\"
-            assert calls == [("invented-render-root", src, dst),
-                             ("invented-render-root", src + sep + relative, child)]

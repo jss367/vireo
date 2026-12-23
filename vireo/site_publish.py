@@ -19,7 +19,6 @@ from weakref import WeakValueDictionary
 
 from config import config_value
 from export import (
-    _DevelopedDirIndex,
     _get_photo_exif_data,
     load_export_image,
 )
@@ -108,7 +107,7 @@ def _rel_thumb_path(rel_image_path):
     return "images/thumbs/" + rel_image_path.rsplit("/", 1)[-1]
 
 
-def _export_image(vireo_dir, photo, rel_path, destination, options, folders, index,
+def _export_image(vireo_dir, photo, rel_path, destination, options, folders,
                   recipe, exif_data):
     """Write the photo and its thumbnail; ``(fields, None)`` or ``(None, error)``.
 
@@ -122,7 +121,6 @@ def _export_image(vireo_dir, photo, rel_path, destination, options, folders, ind
         img = load_export_image(
             photo, vireo_dir, folders, recipe=recipe, exif_data=exif_data,
             max_size=max_size, wc_max=int(config_value(options, "working_copy_max_size")),
-            developed_dir=options.get("developed_dir") or "", developed_index=index,
         )
         # Encode both JPEGs before touching staging. A codec can raise OSError
         # for one bad image. A write error affects the whole destination.
@@ -202,7 +200,7 @@ def publish_site(db, vireo_dir, destination, life_list, highlights=None, options
         destination: absolute output directory.
         life_list: payload matching ``/api/life-list``.
         highlights: payload matching ``/api/highlights``.
-        options: max_size, quality, working_copy_max_size, developed_dir,
+        options: max_size, quality, working_copy_max_size,
             include_locations, include_map, cover_id, include_pages (default true: write the HTML
             pages, scripts and stylesheet as well as the data) and site_title.
         progress_cb: optional callback(current, total, current_file).
@@ -285,7 +283,6 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
         recipes.setdefault(pid, recipe)
     exif_data = _get_photo_exif_data(db, photo_ids)
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
-    index = _DevelopedDirIndex()
     image_paths = []
     exported = 0
     errors = []
@@ -306,7 +303,7 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
         context = refs[photo_id][0][1]
         rel_path = _rel_image_path(db_photo, context)
         fields, err = _export_image(
-            vireo_dir, db_photo, rel_path, staging, options, folders, index,
+            vireo_dir, db_photo, rel_path, staging, options, folders,
             recipes.get(photo_id), exif_data.get(photo_id),
         )
         if fields:

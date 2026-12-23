@@ -90,7 +90,6 @@ export const buildOpenInEditorMenuItems = forward('buildOpenInEditorMenuItems');
 export const buildSpeciesHighlightMenuItems = forward('buildSpeciesHighlightMenuItems');
 export const buildSpeciesRepresentativeMenuItems = forward('buildSpeciesRepresentativeMenuItems');
 export const showRevealFeedback = forward('showRevealFeedback');
-export const developPhotos = forward('developPhotos');
 export const findSimilar = forward('findSimilar');
 export const openPipeline = forward('openPipeline');
 export const doUndo = forward('doUndo');

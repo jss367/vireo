@@ -23,7 +23,7 @@ def _run_cleanup(companion_stat, *, preserve=False, original_error=None, remove_
     item = SimpleNamespace(
         photo={"filename": "invented.raw"}, src_dir="/invented-source",
         src_file="/invented-source/invented.raw", companions=["invented.xmp"],
-        shared_sidecars={"invented.xmp"}, preserve_source_render=preserve,
+        shared_sidecars={"invented.xmp"}, preserve_source_sidecars=preserve,
     )
     calls = []
 

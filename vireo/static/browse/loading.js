@@ -455,7 +455,7 @@ function beginBrowseReload(/** @type {BrowseReloadOptions} */ options) {
   // Dataset is about to change; any prior selection (multi-select Set or
   // single-focus id) points at photos that may not exist in the new view.
   // Leaving them set would let updateBatchBar() keep showing "N selected"
-  // and arm batch actions (delete/export/develop) against stale ids.
+  // and arm batch actions (delete/export/edit) against stale ids.
   selection.clear();
   settleSidebarScopeForReload(reload.preserveCollection);
   var preservedCollectionId = reload.preserveCollection ? state.activeCollectionId : null;
@@ -672,7 +672,7 @@ async function restoreReloadSelection(/** @type {BrowseReload} */ reload, /** @t
     // The group did not survive the reload — Stacks switched off
     // mid-flight, or the frames no longer group. Hold the position
     // without inventing a single-photo selection the user never made:
-    // Delete/Export/Develop act on whatever is selected.
+    // Delete/Export/Edit act on whatever is selected.
     requestAnimationFrame(function() {
       if (!reload.isCurrent()) return;
       if (!anchorRestoreIsPending(anchor, reload.restoreEpoch)) return;

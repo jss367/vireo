@@ -936,7 +936,7 @@ def test_all_settings_text_field_saves_on_commit_not_per_keystroke(live_server, 
     )
 
     field = page.locator(
-        '#allSettingsCategories input[data-input-key="darktable_style"]'
+        '#allSettingsCategories input[data-input-key="ingest.folder_template"]'
     )
     expect(field).to_be_visible(timeout=10_000)
     field.click()
@@ -948,7 +948,7 @@ def test_all_settings_text_field_saves_on_commit_not_per_keystroke(live_server, 
     field.press_sequentially("-typed")
 
     row = page.locator(
-        '#allSettingsCategories .setting-row-card[data-key="darktable_style"]'
+        '#allSettingsCategories .setting-row-card[data-key="ingest.folder_template"]'
     )
     with page.expect_request(
         lambda r: r.method == "PATCH" and "/api/settings/global" in r.url
@@ -959,12 +959,12 @@ def test_all_settings_text_field_saves_on_commit_not_per_keystroke(live_server, 
 
     # The row was re-rendered with the saved value and focus stayed in it.
     refreshed = page.locator(
-        '#allSettingsCategories input[data-input-key="darktable_style"]'
+        '#allSettingsCategories input[data-input-key="ingest.folder_template"]'
     )
     expect(refreshed).to_have_value("half-typed")
     expect(refreshed).to_be_focused()
     values = page.request.get(f"{url}/api/settings/values").json()
-    assert values["global"]["darktable_style"] == "half-typed"
+    assert values["global"]["ingest.folder_template"] == "half-typed"
 
 
 @pytest.mark.parametrize("scope", ["global", "catalog"])

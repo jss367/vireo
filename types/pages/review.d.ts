@@ -43,7 +43,6 @@ interface Window {
   buildSpeciesRepresentativeMenuItems?(ids:number[],options:{showFetchFallback:boolean}):ReviewMenuItem[];
   buildOpenInEditorMenuItems?(ids:number[]):ReviewMenuItem[];
   submitToInat?(id:number):void;
-  developPhotos?(ids:number[]):void;
   openInBrowse(id:number):void;
   vireoEditNav?:{setList(ids:number[],current:number):void;setLastPhoto(id:number):void};
   checkPendingSync():void;

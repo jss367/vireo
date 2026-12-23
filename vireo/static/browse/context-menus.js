@@ -5,7 +5,7 @@ import { _noteColorLabelEdits, state } from './state.js';
 import {
   buildPhotoMenu, VireoFilter, VireoReleaseOriginals, VireoTime, buildOpenInEditorMenuItems,
   buildSpeciesHighlightMenuItems, buildSpeciesRepresentativeMenuItems, closeContextMenu, coerceSelectionOnContext,
-  confirmInPage, developPhotos, editNav, openLightbox, localFolders, openContextMenu, openPanoramaModal, pendingArchives, promptInPage,
+  confirmInPage, editNav, openLightbox, localFolders, openContextMenu, openPanoramaModal, pendingArchives, promptInPage,
   revealLabel,
   safeEventSource, safeFetch, setNativeMenuPhotoIdsOverride, showPendingArchiveForFolder, showRevealFeedback, showToast,
 } from './shared.js';
@@ -353,8 +353,6 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
         ? 'Already pasting edit settings'
         : 'Copy edit settings from a photo first',
       onClick: function() { pasteEditSettingsToSelection(); } },
-    { label: 'Develop in darktable…',
-      onClick: function() { developPhotos(photoIds); } },
   ]).concat(buildOpenInEditorMenuItems(photoIds)).concat(buildSpeciesHighlightMenuItems(photoIds, {
     showFetchFallback: true,
   })).concat(buildSpeciesRepresentativeMenuItems(photoIds, {

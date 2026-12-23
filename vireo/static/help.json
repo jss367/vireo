@@ -62,7 +62,7 @@
       "metadata",
       "lightroom"
     ],
-    "answer": "Use Sync to save ratings and keywords in XMP files next to your photos. Lightroom and darktable can read those files. Back up the Vireo catalog separately to keep your edits, collections, and history."
+    "answer": "Use Sync to save ratings and keywords in XMP files next to your photos. Other photo editors can read those files. Back up the Vireo catalog separately to keep your edits, collections, and history."
   },
   {
     "question": "Where are my photos stored?",
@@ -240,19 +240,13 @@
     "answer": "No. Vireo can run the models on your computer’s CPU. Processing a large folder can take a while. Speed depends on your hardware and which models you choose."
   },
   {
-    "question": "How do I use Vireo with Darktable?",
+    "question": "How do I open a photo in another editor?",
     "category": "Settings",
     "keywords": [
-      "darktable",
       "editor",
-      "external",
-      "develop",
-      "raw",
-      "processing",
-      "dng",
-      "nikon"
+      "external"
     ],
-    "answer": "Configure the Darktable binary path in Settings. You can then send photos to Darktable for editing, apply styles, and export processed versions. If you shoot Nikon High Efficiency NEFs, enable auto-convert to DNG and configure Adobe DNG Converter if Vireo cannot auto-detect it."
+    "answer": "Add an app under Settings → Editing → External Editors. Right-click a photo in Browse and choose the app. The desktop menu uses the first editor in the list. Vireo’s built-in editor can edit RAW files directly."
   },
   {
     "question": "Is Vireo free?",

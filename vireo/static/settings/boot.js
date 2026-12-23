@@ -12,7 +12,7 @@ import {
   validateInatToken,
 } from './config.js';
 import {
-  browseForDarktable, browseForDngConverter, browseForOutputDir, browseForWeights,
+  browseForWeights,
   setupSettingsNativeFilePickers, setupUpdateChannel,
 } from './desktop.js';
 import { bindSettingsRenderedMarkup } from './events.js';
@@ -30,7 +30,7 @@ import { addFilterShortcut, markShortcutLabelEdited, restoreDefaultFilterShortcu
 import { addRemoteTarget, setupSettingsFolderBrowser } from './remote-targets.js';
 import { openExternalLink, registerPageHooks } from './shared.js';
 import {
-  checkMcpConnection, copyMcpSnippet, loadDarktableStatus, loadLocationWriteStatus, loadMcpConnectInfo,
+  checkMcpConnection, copyMcpSnippet, loadLocationWriteStatus, loadMcpConnectInfo,
   loadSystemInfo, queueLocationWrites,
 } from './system-tools.js';
 import { setupUninstall } from './uninstall.js';
@@ -112,10 +112,6 @@ var SETTINGS_HANDLERS = {
   addToClaudeDesktop: function() { return addToClaudeDesktop(); },
   removeFromClaudeDesktop: function() { return removeFromClaudeDesktop(); },
   addExternalEditor: function() { addExternalEditor(); },
-  browseForDarktable: function() { return browseForDarktable(); },
-  browseForOutputDir: function() { return browseForOutputDir(); },
-  browseForDngConverter: function() { return browseForDngConverter(); },
-  loadDarktableStatus: function() { return loadDarktableStatus(); },
   openNasWizard: function() { openNasWizard(); },
   addRemoteTarget: function() { addRemoteTarget(); },
   exportComputationCache: function() { exportComputationCache(); },

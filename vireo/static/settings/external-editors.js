@@ -36,7 +36,7 @@ export function renderExternalEditors() {
 
     var pathInput = document.createElement('input');
     pathInput.type = 'text';
-    pathInput.placeholder = editorPathPlaceholder() || '/usr/bin/darktable';
+    pathInput.placeholder = editorPathPlaceholder() || '/usr/bin/gimp';
     pathInput.value = String(ed.path || '');
     pathInput.style.cssText = inputCss + 'flex:1;min-width:240px;font-family:monospace;';
     pathInput.addEventListener('input', function() {

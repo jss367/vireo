@@ -410,7 +410,6 @@ HEAVY_JOB_TYPES = {
     "classify",
     "precompute-embeddings",
     "cull",
-    "develop",
     "extract-masks",
     "regroup",
     "import",

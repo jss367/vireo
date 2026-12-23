@@ -15,7 +15,7 @@ import {
 } from './photo-actions.js';
 import { isScopedReviewView, photoIdsInReviewScope, scopedViewEditHint } from './scope.js';
 import {
-  buildPhotoMenu, canDevelopPhotos, developPhotos, hasContextMenu, nativeMenuPhotoIdsOverride,
+  buildPhotoMenu, hasContextMenu, nativeMenuPhotoIdsOverride,
   openContextMenu, openInBrowse, openInEditorMenuItems, setNativeMenuPhotoIdsOverride,
   speciesHighlightMenuItems, speciesRepresentativeMenuItems,
 } from './shared.js';
@@ -100,11 +100,6 @@ export function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupR
     items = items.concat(speciesHighlightMenuItems(photoIds), speciesRepresentativeMenuItems(photoIds));
   }
   items = items.concat(openInEditorMenuItems(photoIds));
-  if (canDevelopPhotos()) {
-    items.push({label: 'Develop in darktable', disabled: !!scopedWriteHint,
-      disabledHint: scopedWriteHint,
-      onClick: function() { developPhotos(photoIds); }});
-  }
   if (inGroupReview && grmState && grmState.allowRemove !== false) {
     items.push({separator: true});
     items.push({label: 'Remove from Group', onClick: function() { grmRemoveFromGroup(photoIds); }});

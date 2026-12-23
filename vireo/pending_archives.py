@@ -189,7 +189,6 @@ def send_pending_archive(db, archive, *, vireo_dir, guard_folder, progress_cb, c
         remote = move.build_remote_move_spec(target, "", rsync, ssh)
     result = move.move_folder(
         db, folder_id, destination, progress_cb=progress_cb,
-        developed_dir=db.get_effective_config(config.load()).get("darktable_output_dir", "") or "",
         merge=True, remote=remote, allow_tracked_merge=True,
         **({"verification_cb": verification_cb} if verification_cb else {}),
         thumb_cache_dir=os.path.join(vireo_dir, "thumbnails"),

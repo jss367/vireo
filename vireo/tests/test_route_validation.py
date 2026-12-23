@@ -283,8 +283,8 @@ def test_report_issue_config_keeps_only_identifier_strings(app_and_db):
     }]
     current["ingest"] = dict(current.get("ingest") or {})
     current["ingest"]["recent_destinations"] = ["/Volumes/Private/Birds"]
-    current["darktable_output_dir"] = "/Users/jsmith/Exports"
-    current["darktable_style"] = "My Secret Style"
+    current["rsync_bin"] = "/Users/jsmith/rsync"
+    current["ingest"]["folder_template"] = "My Secret Template"
     current["keyword_case"] = "title"
     cfg.save(current)
 
@@ -295,7 +295,7 @@ def test_report_issue_config_keeps_only_identifier_strings(app_and_db):
     serialized = json.dumps(diagnostics["config"])
     for private in (
         "nas.home.example", "jsmith", "Home NAS", "/volume1/photos",
-        "/Volumes/Private/Birds", "/Users/jsmith/Exports", "My Secret Style",
+        "/Volumes/Private/Birds", "/Users/jsmith/rsync", "My Secret Template",
     ):
         assert private not in serialized, private
 

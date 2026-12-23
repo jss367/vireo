@@ -571,24 +571,6 @@ def _empty_mask_details(photo_ids: Any, total: int) -> list[str]:
     return _list_details([{"photo_id": pid} for pid in photo_ids], heading + ":")
 
 
-def _develop(result: dict, config: dict) -> tuple[str, list[str]]:
-    developed = _int(result, "developed")
-    total = _int(result, "total")
-    errors = result.get("errors")
-    if total:
-        summary = f"{developed:,} of {_n(total, 'photo')} developed"
-    else:
-        summary = _n(developed, "photo") + " developed"
-    details = []
-    if isinstance(errors, list):
-        if errors:
-            summary += f", {_n(len(errors), 'error')}"
-        details = _error_details(result)
-    elif _int(result, "errors"):
-        summary += f", {_n(_int(result, 'errors'), 'error')}"
-    return summary, details
-
-
 def _ingest(result: dict, config: dict) -> tuple[str, list[str]]:
     copied = _int(result, "copied")
     dupes = _int(result, "skipped_duplicate")
@@ -662,28 +644,6 @@ def _download_megadetector(result: dict, config: dict) -> tuple[str, list[str]]:
     details = []
     if result.get("path"):
         details.append(f"Saved to {result['path']}")
-    return summary, details
-
-
-def _download_darktable(result: dict, config: dict) -> tuple[str, list[str]]:
-    version = result.get("version")
-    action = result.get("action")
-    summary = f"darktable {version} downloaded" if version else "darktable downloaded"
-    if action == "installed":
-        summary = f"darktable {version} installed" if version else "darktable installed"
-    elif action == "opened-installer":
-        summary += ", installer opened"
-    details = []
-    if result.get("bin_path"):
-        details.append(f"Vireo will use {result['bin_path']}")
-        if result.get("config_written"):
-            details.append("Saved as the darktable path in Settings")
-    elif result.get("downloaded_to"):
-        details.append(f"Saved to {result['downloaded_to']}")
-    if result.get("verified"):
-        details.append(str(result["verified"]))
-    if result.get("quarantined"):
-        details.append("macOS quarantine flag is set; approve it in System Settings if launch is blocked")
     return summary, details
 
 
@@ -1187,7 +1147,6 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "fetch-labels": _fetch_labels,
     "label-list-species-ids": _label_list_species_ids,
     "extract-masks": _extract_masks,
-    "develop": _develop,
     "ingest": _ingest,
     "capture-time": _capture_time,
     "publish-site": _publish_site,
@@ -1198,7 +1157,6 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "download-taxonomy": _download_taxonomy,
     "load-taxonomy": _load_taxonomy,
     "download-megadetector": _download_megadetector,
-    "download-darktable": _download_darktable,
     "precompute-embeddings": _precompute_embeddings,
     "scan": _scan,
     "sync": _sync,

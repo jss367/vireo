@@ -156,7 +156,7 @@ function fileRow(row, excluded) {
   const style = row.status === 'ready' || row.status === 'moved' ? 'archive-ready' :
     row.status === 'unchanged' ? '' : 'archive-warning';
   const details = row.files.length > 1 ? '<details><summary>' +
-    (row.files.length - 1) + ' companion or developed files</summary>' +
+    (row.files.length - 1) + (row.files.length === 2 ? ' companion file' : ' companion files') + '</summary>' +
     row.files.slice(1).map(f => '<div><code>' + esc(f.source) + ' → ' +
       esc(f.target || 'Unresolved') + '</code></div>').join('') + '</details>' : '';
   return '<div class="archive-item"><div><code>' + esc(row.source) + '</code>' +

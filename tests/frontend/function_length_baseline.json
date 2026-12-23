@@ -37,6 +37,5 @@
   "vireo/static/settings/all-settings.js:importSettingsFile": 110,
   "vireo/static/settings/models.js:loadModels": 101,
   "vireo/static/settings/nas-setup.js:_nwRunSshCheck": 105,
-  "vireo/static/settings/nas-setup.js:nwArchiveStep": 112,
-  "vireo/static/settings/system-tools.js:downloadDarktable": 170
+  "vireo/static/settings/nas-setup.js:nwArchiveStep": 112
 }

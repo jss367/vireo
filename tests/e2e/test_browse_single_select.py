@@ -166,11 +166,9 @@ def test_single_click_reveals_batch_bar(live_server, page):
     expect(bar).to_be_visible()
     expect(page.locator("#batchCount")).to_have_text("1 selected")
     expect(page.locator("#batchMoreBtn")).to_be_visible()
-    # Develop moved off the bar into the unified More menu; it must still be
-    # reachable for a single-photo selection.
     page.locator("#batchMoreBtn").click()
     expect(page.locator(".vireo-ctx-menu").get_by_text(
-        "Develop in darktable…", exact=True
+        "Open in external editor", exact=True
     )).to_be_visible()
     page.keyboard.press("Escape")
 

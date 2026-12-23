@@ -327,13 +327,7 @@ def create_folders_blueprint(
                     409,
                 )
 
-            # Capture the old path before the DB rewrite so we can rebase the
-            # corresponding darktable output subdir on disk. Developed outputs
-            # are nested under developed_folder_key(folder_path), so a path
-            # change invalidates the old key and would silently regress export
-            # to RAW until the user re-developed.
             old_row = db.folders.get(folder_id)
-            old_path = old_row["path"] if old_row else ""
 
             cascaded, relocate_error = relocate_folder(db, folder_id, new_path)
             if relocate_error is not None:
@@ -350,16 +344,6 @@ def create_folders_blueprint(
         # even though the originals just came back online at the new path.
         invalidate_missing_originals()
 
-        import config as cfg
-        from export import relocate_developed_dir
-        effective_cfg = db.get_effective_config(cfg.load())
-        developed_dir = effective_cfg.get("darktable_output_dir", "") or ""
-        if developed_dir and old_path:
-            relocate_developed_dir(developed_dir, old_path, new_path)
-            for child in cascaded:
-                relocate_developed_dir(
-                    developed_dir, child["old_path"], child["new_path"]
-                )
         return jsonify({
             "status": "ok",
             "cascaded": cascaded,

@@ -1848,10 +1848,6 @@ def create_photos_blueprint(
             if handoff_error:
                 return json_error(handoff_error, 500)
             file_paths.append(handoff_path)
-        if run.is_darktable_editor():
-            file_paths, error = run.darktable_paths(photo_paths, file_paths)
-            if error is not None:
-                return error
 
         try:
             error = run.launch(file_paths)
@@ -2563,9 +2559,8 @@ class _OpenExternal:
 
     ``api_photos_open_external`` validates the body, then calls the phases in
     order: collect the photos' original paths, pick the editor, resolve a
-    macOS ``.app`` bundle, render each photo's edit-recipe handoff, convert
-    Nikon HE NEFs for darktable, and launch. Each phase that can end the
-    request returns the error response, or None to continue.
+    macOS ``.app`` bundle, render each photo's edit-recipe handoff, and launch.
+    Each phase returns an error response or None to continue.
     """
 
     def __init__(self, db: Database, folders: dict[int, str], vireo_dir: str, json_error: JsonError) -> None:
@@ -2972,77 +2967,6 @@ class _OpenExternal:
                         500,
                     )
         return None
-
-    def is_darktable_editor(self) -> bool:
-        parts = [
-            self.selected_editor.get("name", "") if self.selected_editor else "",
-            self.editor_path,
-            self.app_bundle or "",
-        ]
-        return "darktable" in " ".join(parts).lower()
-
-    def darktable_paths(
-        self, photo_paths: list[tuple[Row, str]], file_paths: list[str],
-    ) -> tuple[list[str], ErrorResponse | None]:
-        from develop import convert_to_dng, is_nikon_high_efficiency_nef
-
-        converted_paths = []
-        for (photo, _original_path), input_path in zip(
-            photo_paths, file_paths, strict=True,
-        ):
-            try:
-                metadata = (
-                    json.loads(photo["exif_data"])
-                    if photo["exif_data"] else None
-                )
-            except (TypeError, json.JSONDecodeError):
-                metadata = None
-
-            if not is_nikon_high_efficiency_nef(input_path, metadata=metadata):
-                converted_paths.append(input_path)
-                continue
-
-            out_dir = os.path.join(self.vireo_dir, "external-dng", str(photo["id"]))
-            stem = os.path.splitext(os.path.basename(input_path))[0]
-            cached = os.path.join(out_dir, f"{stem}.dng")
-            cached_alt = os.path.join(out_dir, f"{stem}.DNG")
-            source_mtime = (
-                os.path.getmtime(input_path)
-                if os.path.exists(input_path) else 0
-            )
-            fresh_cached = None
-            for candidate in (cached, cached_alt):
-                if (
-                    os.path.isfile(candidate)
-                    and os.path.getmtime(candidate) >= source_mtime
-                ):
-                    log.info(
-                        "Using cached DNG for darktable external editor: %s",
-                        candidate,
-                    )
-                    fresh_cached = candidate
-                    break
-            if fresh_cached:
-                converted_paths.append(fresh_cached)
-                continue
-
-            log.info(
-                "Converting Nikon HE NEF for darktable external editor: %s",
-                input_path,
-            )
-            conversion = convert_to_dng(
-                cfg.get("dng_converter_bin") or "",
-                input_path,
-                out_dir,
-            )
-            if not conversion["success"]:
-                return [], self.json_error(
-                    "Nikon High Efficiency NEF detected, but DNG conversion failed: "
-                    f"{conversion['error']}",
-                    500,
-                )
-            converted_paths.append(conversion["output_path"])
-        return converted_paths, None
 
     def launch(self, file_paths: list[str]) -> ErrorResponse | None:
         import subprocess

@@ -7,7 +7,6 @@ from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 
-from export import developed_folder_key
 from move.contents import files_match
 from move.mounted_verify import _file_signature
 from move.paths import _unsafe_destination_directory
@@ -86,19 +85,11 @@ class Listing:
         return any(self.tracked.get(stem(n)) for n in names) or bool(self.related(names))
 
 
-def render_dirs(folder, developed):
-    paths = [os.path.join(folder, "developed")]
-    if developed:
-        paths.append(os.path.join(developed, developed_folder_key(folder)))
-    return paths
-
-
 class Inventory:
-    """Never infer ownership when two originals could share a sidecar or render."""
+    """Never infer ownership when two originals could share a sidecar."""
 
-    def __init__(self, db, developed):
+    def __init__(self, db):
         self.db = db
-        self.developed = developed
         self.listing = lru_cache(maxsize=128)(lambda path: Listing(db, path))
         self.validate_dir = lru_cache(maxsize=512)(safe_directory)
         self.root = lru_cache(maxsize=512)(guard_root)
@@ -125,28 +116,14 @@ class Inventory:
         return names
 
     def files(self, row):
-        """Each entry carries a stable source snapshot and a relative target suffix."""
-        source, name = row["path"], row["filename"]
-        names = self.originals(row)
-        entries = [(source, n, 0) for n in names]
-        for index, directory in enumerate(render_dirs(source, self.developed), 1):
-            self.validate_dir(directory)
-            listing = self.listing(directory)
-            for render in sorted(listing.by_stem.get(stem(name), ())):
-                if Path(render).suffix.lower() not in {".jpg", ".jpeg", ".tif", ".tiff", ".png", ".webp", ".avif"}:
-                    raise ValueError(f"Unrecognized developed file: {render}")
-                if listing.tracked.get(stem(name)):
-                    raise ValueError(f"Developed output is separately cataloged: {render}")
-                validate_name(render)
-                entries.append((directory, render, index))
+        """Snapshot each original and its companions."""
         result = []
-        for directory, filename, index in entries:
-            src = os.path.join(directory, filename)
-            result.append({"source": src, "signature": signature(src), "kind": index})
+        for filename in self.originals(row):
+            src = os.path.join(row["path"], filename)
+            result.append({"source": src, "signature": signature(src)})
         return result
 
     def destinations(self, row, files, directory, new_stem=None):
-        dirs = [directory, *render_dirs(directory, self.developed)]
         old_stem = os.path.splitext(row["filename"])[0]
         for item in files:
             name = os.path.basename(item["source"])
@@ -155,18 +132,16 @@ class Inventory:
                     raise ValueError("Cannot safely rename this companion.")
                 name = new_stem + name[len(old_stem):]
             validate_name(name)
-            item["target"] = os.path.join(dirs[item["kind"]], name)
+            item["target"] = os.path.join(directory, name)
         main = os.path.basename(files[0]["target"])
-        names = [os.path.basename(f["target"]) for f in files if not f["kind"]]
+        names = [os.path.basename(f["target"]) for f in files]
         if len({key(f["target"]) for f in files}) < len(files):
             raise ValueError("Two files would have the same name.")
-        for index, parent in enumerate(dirs):
-            self.validate_dir(parent)
-            if ((key(parent), stem(main)) in self.reserved or
-                    self.listing(parent).occupied([main] if index else names)):
-                return False
-        for parent in dirs:
-            self.reserved.add((key(parent), stem(main)))
+        self.validate_dir(directory)
+        target = (key(directory), stem(main))
+        if target in self.reserved or self.listing(directory).occupied(names):
+            return False
+        self.reserved.add(target)
         return True
 
     def place(self, row, record, directory, rename, desired=None):
@@ -180,7 +155,7 @@ class Inventory:
                     and files_match(main["source"], dest)):
                 return "identical", "Original bytes match. Review companions separately. Both copies kept."
             if not rename:
-                return "conflict", "A filename, companion, render or catalog entry conflicts."
+                return "conflict", "A filename, companion or catalog entry conflicts."
             base = os.path.splitext(row["filename"])[0]
             for number in range(2, 10002):
                 if self.destinations(row, files, directory, f"{base}-{number}"):

@@ -84,8 +84,6 @@ def test_known_shapes_from_history():
             "1,406 photos imported",
         ("capture-time", '{"updated": 1, "failed": 0, "failures": [], "shift_minutes": -180, "shifts_vary": false}'):
             "1 photo updated, capture time shifted -3 hours",
-        ("develop", '{"developed": 0, "errors": 1, "total": 1}'):
-            "0 of 1 photo developed, 1 error",
         ("duplicate-scan", '{"proposals": [{"status": "resolved"}, {"status": "pending"}]}'):
             "2 duplicate groups found, 1 resolved",
         ("duplicate-scan", '{"proposals": [{"status": "resolved"}], "same_shot_groups": [{}, {}, {"images_and_times_differ": true}]}'):
@@ -250,27 +248,6 @@ def test_non_model_downloads_keep_their_details():
                           {"status": "downloaded", "size": "233.4 MB", "path": "/m/md_v6.onnx"})
     assert out["summary"] == "MegaDetector downloaded (233.4 MB)"
     assert out["details"] == ["Saved to /m/md_v6.onnx"]
-
-    out = describe_result("download-darktable", {
-        "version": "5.2.1", "downloaded_to": "/tmp/darktable.dmg",
-        "verified": "SHA-256 matches the published checksum", "action": "installed",
-        "bin_path": "/Applications/darktable.app/Contents/MacOS/darktable-cli",
-        "config_written": True, "quarantined": False,
-    })
-    assert out["summary"] == "darktable 5.2.1 installed"
-    assert out["details"] == [
-        "Vireo will use /Applications/darktable.app/Contents/MacOS/darktable-cli",
-        "Saved as the darktable path in Settings",
-        "SHA-256 matches the published checksum",
-    ]
-
-    out = describe_result("download-darktable", {
-        "version": "5.2.1", "downloaded_to": "/Downloads/darktable.exe",
-        "verified": "ok", "action": "opened-installer", "bin_path": None,
-        "config_written": False, "quarantined": False,
-    })
-    assert out["summary"] == "darktable 5.2.1 downloaded, installer opened"
-    assert out["details"][0] == "Saved to /Downloads/darktable.exe"
 
     # Unknown download-* types without a model id keep their fields as details.
     out = describe_result("download-something",

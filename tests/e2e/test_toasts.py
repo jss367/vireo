@@ -1,8 +1,5 @@
 from playwright.sync_api import expect
 
-from e2e.browser_doubles import fulfill_sse, record_toasts, toasts
-from e2e.in_page_dialogs import answer_dialogs
-
 
 def test_toasts_use_semantic_colors_and_accessibility_roles(live_server, page):
     page.goto(f"{live_server['url']}/browse")
@@ -47,45 +44,6 @@ def test_toasts_use_semantic_colors_and_accessibility_roles(live_server, page):
     expect(default_toast).to_have_text("Neutral default")
     assert default_toast.get_attribute("data-type") == "info"
     assert default_toast.evaluate("el => getComputedStyle(el).backgroundColor") == expected["info"][0]
-
-
-def test_develop_completion_toast_reads_nested_job_result(live_server, page):
-    payloads = [
-        {
-            "status": "completed",
-            "result": {"developed": 2, "errors": 0, "total": 2},
-            "errors": [],
-        },
-        {
-            "status": "failed",
-            "result": {"developed": 1, "errors": 1, "total": 2},
-            "errors": ["robin.jpg: export failed"],
-        },
-    ]
-    page.route("**/api/darktable/status", lambda route: route.fulfill(json={"available": True}))
-    page.route("**/api/jobs/develop", lambda route: route.fulfill(json={"job_id": 42}))
-    page.route("**/api/jobs/42/stream", lambda route: fulfill_sse(route, "complete", payloads.pop(0)))
-    page.goto(f"{live_server['url']}/browse")
-    record_toasts(page)
-    answer_dialogs(page)
-
-    page.evaluate("developPhotos([1, 2])")
-    page.wait_for_function("window.__toasts.some(toast => toast.message.startsWith('Development'))")
-    page.evaluate("developPhotos([1, 2])")
-    page.wait_for_function(
-        "window.__toasts.filter(toast => toast.message.startsWith('Development')).length === 2"
-    )
-
-    assert toasts(page, "Development") == [
-        {
-            "message": "Development complete: 2 developed, 0 errors",
-            "type": "success",
-        },
-        {
-            "message": "Development failed: 1 developed, 1 errors",
-            "type": "error",
-        },
-    ]
 
 
 def test_partial_path_copy_uses_warning_with_counts(live_server, page):

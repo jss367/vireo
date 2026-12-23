@@ -137,7 +137,7 @@ class Planner:
         self.db = db
         self.options = options
         self.guard = guard
-        self.inventory = Inventory(db, options["developed"])
+        self.inventory = Inventory(db)
         self.aliases = catalog_folder_aliases(db)
         self.destinations = {}
         self.guards = {}

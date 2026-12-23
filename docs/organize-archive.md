@@ -16,7 +16,7 @@ Geographic layouts read Vireo’s location keywords. Choose whether the hierarch
 
 ## What moves together
 
-Vireo checks the original, its cataloged RAW/JPEG pair, matching XMP and Adobe Camera Raw sidecars, and supported matching developed images in the local or configured output directory. Vireo holds ambiguous groups, missing originals and occupied paths for review. It leaves both copies of a byte-identical original in place. Numbered names for collisions and modification dates for missing capture dates are opt-in. Unrelated files and empty directories stay where they are.
+Vireo checks the original, its cataloged RAW/JPEG pair, and matching XMP and Adobe Camera Raw sidecars. Vireo holds ambiguous groups, missing originals and occupied paths for review. It leaves both copies of a byte-identical original in place. Numbered names for collisions and modification dates for missing capture dates are opt-in. Unrelated files and empty directories stay where they are.
 
 Vireo rechecks the approved paths, copies and compares the files byte for byte, then updates its catalog and records a receipt before removing the verified originals. Other workspaces keep access to their photos. Lightroom and other external catalogs may need to reconnect to moved files.
 

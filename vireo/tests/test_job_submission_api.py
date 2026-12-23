@@ -313,16 +313,6 @@ def test_job_history_respects_limit(app_and_db, tmp_path):
     assert len(history) <= 1
 
 
-def test_job_develop_requires_photo_ids(app_and_db):
-    """POST /api/jobs/develop with empty json returns 400 with 'photo_ids' in error."""
-    app, _ = app_and_db
-    client = app.test_client()
-    resp = client.post("/api/jobs/develop", json={})
-    assert resp.status_code == 400
-    data = resp.get_json()
-    assert "photo_ids" in data["error"]
-
-
 def test_job_previews_returns_job_id(app_and_db):
     """POST /api/jobs/previews returns job_id starting with 'previews-'."""
     app, _ = app_and_db

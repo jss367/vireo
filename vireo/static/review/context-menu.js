@@ -10,7 +10,7 @@ import {
   copyReviewPhotoPath, openReviewLightbox, revealReviewPhoto, setReviewFlag, setReviewRating,
 } from './photo-actions.js';
 import {
-  buildPhotoMenu, developPhotos, hasContextMenu, openContextMenu, openInEditorMenuItems,
+  buildPhotoMenu, hasContextMenu, openContextMenu, openInEditorMenuItems,
   speciesHighlightMenuItems, speciesRepresentativeMenuItems,
 } from './shared.js';
 import { state } from './state.js';
@@ -84,7 +84,6 @@ function buildBurstGroupContextMenu(photoId, filename) {
     {separator: true},
   ];
   return moves.concat(reviewPhotoItems(photoId, filename, editList), openInEditorMenuItems([photoId]), [
-    {label: 'Develop in darktable', onClick: () => developPhotos([photoId])},
     {separator: true},
     {label: 'Remove from Group', onClick: grmRemoveFromGroup},
   ]);

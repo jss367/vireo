@@ -338,49 +338,6 @@ def test_publish_unedited_raw_uses_camera_render_for_photo_and_thumbnail(tmp_pat
     db.close()
 
 
-def test_publish_site_uses_developed_render_when_max_exceeds_original(tmp_path, monkeypatch):
-    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
-    client = app.test_client()
-    dest = tmp_path / "published"
-    developed_dir = tmp_path / "developed"
-
-    from export import developed_folder_key
-    from site_publish import publish_site
-
-    developed_subdir = developed_dir / developed_folder_key(str(meta["photos_dir"]))
-    developed_subdir.mkdir(parents=True)
-    Image.new("RGB", (1200, 800), (20, 210, 40)).save(
-        developed_subdir / "cardinal.jpg",
-        "JPEG",
-        quality=95,
-    )
-
-    life_list = client.get("/api/life-list").get_json()
-    highlights = client.get("/api/highlights?scope=workspace").get_json()
-    result = publish_site(
-        db=db,
-        vireo_dir=str(meta["vireo_dir"]),
-        destination=str(dest),
-        life_list=life_list,
-        highlights=highlights,
-        options={
-            "developed_dir": str(developed_dir),
-            "max_size": 2400,
-            "quality": 95,
-        },
-    )
-
-    assert result["errors"] == []
-    life = json.loads((dest / "data" / "life-list.json").read_text())
-    cardinal = next(e for e in life["species"] if e["species"] == "Northern Cardinal")
-    assert cardinal["locations"] == []
-    with Image.open(dest / cardinal["best"]["image"]) as out:
-        red, green, _blue = out.getpixel((0, 0))
-    assert green > red
-
-    db.close()
-
-
 def test_publish_site_job_rejects_relative_destination(app_and_db):
     app, _db = app_and_db
     resp = app.test_client().post("/api/jobs/publish-site", json={
@@ -523,25 +480,15 @@ def test_publish_preserves_previous_site_on_total_or_system_failure(tmp_path, mo
     db.close()
 
 
-@pytest.mark.parametrize("source", ["original", "default_developed", "custom_developed"])
 @pytest.mark.parametrize("cropped", [False, True])
-def test_publish_renders_saved_edits_and_developed_images(tmp_path, monkeypatch, source, cropped):
-    import config as cfg
-    from export import developed_folder_key
-
+def test_publish_renders_saved_edits_from_original(tmp_path, monkeypatch, cropped):
     app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
     if cropped:
         db.set_photo_edit_recipe(meta["p1"], {"crop": {"x": 0, "y": 0, "w": 0.5, "h": 1}})
         db.commit()
-    if source != "original":
-        if source == "custom_developed":
-            output = tmp_path / "custom-developed"
-            cfg.save({"darktable_output_dir": str(output)})
-            developed = output / developed_folder_key(str(meta["photos_dir"]))
-        else:
-            developed = meta["photos_dir"] / "developed"
-        developed.mkdir(parents=True)
-        Image.new("RGB", (1200, 800), (0, 0, 255)).save(developed / "cardinal.jpg")
+    developed = meta["photos_dir"] / "developed"
+    developed.mkdir(parents=True)
+    Image.new("RGB", (1200, 800), (0, 0, 255)).save(developed / "cardinal.jpg")
 
     client = app.test_client()
     destination = tmp_path / "published"
@@ -556,7 +503,7 @@ def test_publish_renders_saved_edits_and_developed_images(tmp_path, monkeypatch,
     with Image.open(destination / cardinal["best"]["image"]) as image:
         assert image.size == ((600, 800) if cropped else (800, 533))
         red, _, blue = image.getpixel((0, 0))
-        assert (red > blue) if source == "original" else (blue > red)
+        assert red > blue
     db.close()
 
 

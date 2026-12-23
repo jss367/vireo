@@ -1393,11 +1393,11 @@ class PhotoRepository:
         """Clear move provenance whose last same-stem source sibling was deleted."""
         # A moved RAW/JPEG sibling stores the source folder path as
         # provenance so another same-stem sibling can follow it to the
-        # destination without tripping the developed-render collision
+        # destination without tripping the sidecar collision
         # guard. Once delete_photos removes the last such sibling from
         # the source, that proof is no longer valid: a later unrelated
         # photo imported at the same path must not inherit the old
-        # render. Find source stems drained by this delete and expire
+        # sidecar. Find source stems drained by this delete and expire
         # their provenance in the same transaction.
         drained_stems_by_path = {}
         for folder_id, deleted_stems in deleted_stems_by_folder.items():

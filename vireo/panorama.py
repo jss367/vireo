@@ -95,7 +95,6 @@ def _load_images(db, vireo_dir, photos, folders, *, input_size, config, checkpoi
                 exif_data=exif.get(photo["id"]),
                 max_size=input_size or None,
                 wc_max=config_value(config, "working_copy_max_size"),
-                developed_dir=config.get("darktable_output_dir", "") or "",
             ) as img:
                 if input_size:
                     # The renderer may return a full-size developed image.

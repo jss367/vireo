@@ -57,12 +57,13 @@ def test_archive_review_run_and_reverse(archive):
     review = plan(client, dest)
     target = dest / "2026/2026-03-01"
     assert review["plan"]["summary"]["counts"] == {"ready": 1}
-    assert len(review["rows"][0]["files"]) == 5
+    assert len(review["rows"][0]["files"]) == 4
     assert not dest.exists()
     assert apply(client, review)["moved"] == 1
     assert not (src / "bird.NEF").exists()
     assert (target / "bird.NEF").read_bytes() == b"raw"
-    assert (target / "developed/bird.jpg").read_bytes() == b"render"
+    assert not (target / "developed").exists()
+    assert (src / "developed/bird.jpg").read_bytes() == b"render"
     assert db.photo_visibility.visible_photo_ids([pid]) == [pid]
     assert plan(client, dest)["plan"]["summary"]["counts"] == {"unchanged": 1}
     assert client.post("/api/archive/run", json={"plan_id": review["plan"]["id"], "count": 1}).status_code == 409

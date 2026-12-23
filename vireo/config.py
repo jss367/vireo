@@ -113,7 +113,6 @@ DEFAULTS = {
     # runs — see `_coerce_remote_target`. Custom settings UI (like
     # external_editors), so it's excluded from SCHEMA.
     "remote_targets": [],
-    "darktable_bin": "",
     # Legacy single-editor field. Kept for one-cycle migration: if
     # `external_editors` is empty and this is set, get_editors() synthesizes
     # a one-element list from it. Hidden from the schema-rendered settings.
@@ -129,11 +128,6 @@ DEFAULTS = {
     # export.normalize_export_preset_settings. Custom UI (the export modal),
     # so excluded from SCHEMA like remote_targets.
     "export_presets": [],
-    "darktable_style": "",
-    "darktable_output_format": "jpg",
-    "darktable_output_dir": "",
-    "darktable_auto_convert_dng": True,
-    "dng_converter_bin": "",
     # When true, the Tauri desktop wrapper opens this UI in the user's
     # default web browser on launch instead of creating its WKWebView
     # window. The Flask sidecar and tray icon still run as usual.
@@ -467,6 +461,9 @@ def migrate_keyboard_shortcuts(shortcuts):
 def _merge_saved_config(defaults, data):
     if isinstance(data, dict):
         data.pop("report_url", None)
+        for key in ("darktable_bin", "darktable_style", "darktable_output_format",
+                    "darktable_output_dir", "darktable_auto_convert_dng", "dng_converter_bin"):
+            data.pop(key, None)
         data.pop("move_keep_visible_in_other_workspaces", None)
         migrate_keyboard_shortcuts(data.get("keyboard_shortcuts"))
     return _deep_merge(defaults, data)

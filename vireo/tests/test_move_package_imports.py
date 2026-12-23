@@ -22,7 +22,6 @@ DEPENDENCIES = {
     "capture_time": ("_capture_datetime",),
     "ingest": ("build_destination_path",),
     "move_cleanup": ("finish_source",),
-    "export": ("developed_folder_key", "relocate_default_developed_file", "relocate_developed_file"),
 }
 
 
@@ -93,7 +92,7 @@ def test_package_imports_and_exports_use_only_stubbed_vireo_dependencies(mode, m
 @pytest.mark.parametrize("mode", ["move", "vireo.move"])
 def test_moved_runtime_imports_resolve_at_the_vireo_sibling_depth(mode, monkeypatch):
     _package, stubs = _load(mode, monkeypatch)
-    checked = 0
+    checked = set()
     for module in ["dates", "photos"]:
         tree = ast.parse((MOVE / (module + ".py")).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -101,7 +100,7 @@ def test_moved_runtime_imports_resolve_at_the_vireo_sibling_depth(mode, monkeypa
                 continue
             first = node.body[0]
             if not isinstance(first, ast.ImportFrom) or first.module not in {
-                "capture_time", "ingest", "move_cleanup", "export",
+                "capture_time", "ingest", "move_cleanup",
             }:
                 continue
             assert first.level == 2
@@ -114,5 +113,5 @@ def test_moved_runtime_imports_resolve_at_the_vireo_sibling_depth(mode, monkeypa
             exec(compile(imports, "<inert moved sibling imports>", "exec"), namespace)
             for alias in first.names:
                 assert namespace[alias.asname or alias.name] is getattr(stubs[first.module], alias.name)
-            checked += 1
-    assert checked == 6
+            checked.add(first.module)
+    assert checked == {"capture_time", "ingest", "move_cleanup"}

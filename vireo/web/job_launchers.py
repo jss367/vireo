@@ -3,7 +3,7 @@
 ``web.jobs`` holds job control and the launchers that need nothing beyond the
 standard blueprint arguments. The launchers here start scans, previews,
 ingest/move/offline-cache/full-resolution preparation, folder moves, XMP sync,
-classification, darktable develop, mask extraction, label fetching, embedding
+classification, mask extraction, label fetching, embedding
 precompute and the background batch delete. Their request handling leans on
 the app's scan, delete, move-folder and missing-originals services, whose
 bound methods ``create_app`` passes in. Standalone mask and preview processing live in
@@ -13,12 +13,10 @@ validates and launches those jobs.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import time
 from collections.abc import Callable
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Protocol, cast
 
 import volume_reachability
@@ -57,7 +55,6 @@ if TYPE_CHECKING:
     from sqlite3 import Row
     from threading import Lock
     from types import ModuleType
-    from typing import Never
 
     from flask import Flask
     from flask.typing import ResponseReturnValue
@@ -1000,10 +997,6 @@ def create_job_launchers_blueprint(
         if not os.path.isabs(destination):
             return json_error("destination must be an absolute path")
 
-        import config as cfg
-        effective_cfg = get_db().get_effective_config(cfg.load())
-        developed_dir = effective_cfg.get("darktable_output_dir", "") or ""
-
         def work(job: JobDict) -> JsonDict:
             from move import move_photos
 
@@ -1031,7 +1024,6 @@ def create_job_launchers_blueprint(
                 photo_ids=photo_ids,
                 destination=destination,
                 progress_cb=progress_cb,
-                developed_dir=developed_dir,
                 cancel_check=lambda: ctx.runner.cancellation_requested(job["id"]),
                 pause_requested=lambda: ctx.runner.pause_requested(job["id"]),
                 pause_callback=lambda: ctx.runner.is_cancelled(job["id"]),
@@ -1331,7 +1323,6 @@ def create_job_launchers_blueprint(
         except ValueError as exc:
             return json_error(str(exc))
         effective_cfg = request_db.get_effective_config(cfg.load())
-        developed_dir = effective_cfg.get("darktable_output_dir", "") or ""
 
         target, remote, destination, display_dest, err = _move_folder_destination(
             cfg, move_mod, effective_cfg,
@@ -1371,7 +1362,6 @@ def create_job_launchers_blueprint(
                 display_dest=display_dest,
                 resolved_destination=resolved_destination,
                 merge=merge,
-                developed_dir=developed_dir,
                 destination_name=destination_name,
                 remote=remote,
                 folder_template=folder_template,
@@ -1528,55 +1518,6 @@ def create_job_launchers_blueprint(
                 "model_name": params.model_name,
             },
             runtime_warning=runtime_warning,
-        )
-
-    @blueprint.route("/api/jobs/develop", methods=["POST"])
-    @background_job
-    def api_job_develop(ctx: JobLaunch) -> ResponseReturnValue:
-        body = request.get_json(silent=True) or {}
-        photo_ids = body.get("photo_ids", [])
-        if not photo_ids:
-            return json_error("photo_ids required")
-
-        import config as cfg
-        from develop import find_darktable
-
-        darktable_bin = cfg.get("darktable_bin")
-        binary = find_darktable(darktable_bin)
-        if not binary:
-            return json_error("darktable-cli not found. Configure the path in Settings.")
-
-        style = body.get("style") or cfg.get("darktable_style") or ""
-        output_format = body.get("output_format") or cfg.get("darktable_output_format") or "jpg"
-        output_dir = body.get("output_dir") or cfg.get("darktable_output_dir") or ""
-        auto_convert_dng = body.get("auto_convert_dng")
-        if auto_convert_dng is None:
-            auto_convert_dng = cfg.get("darktable_auto_convert_dng")
-        dng_converter_bin = body.get("dng_converter_bin") or cfg.get("dng_converter_bin") or ""
-        width = body.get("width")
-
-        settings = SimpleNamespace(
-            binary=binary,
-            style=style,
-            output_format=output_format,
-            output_dir=output_dir,
-            auto_convert_dng=auto_convert_dng,
-            dng_converter_bin=dng_converter_bin,
-            width=width,
-        )
-
-        def work(job: JobDict) -> dict[str, int]:
-            return _run_develop(ctx, job, photo_ids, settings)
-
-        return ctx.start(
-            "develop",
-            work,
-            pausable=True,
-            config={
-                "photo_ids": photo_ids,
-                "style": style,
-                "output_format": output_format,
-            },
         )
 
     @blueprint.route("/api/jobs/extract-masks", methods=["POST"])
@@ -2024,124 +1965,6 @@ class _FullResolutionPreparation:
             "bytes": self.copied_bytes,
             "errors": list(self.job["errors"]),
         }
-
-
-def _run_develop(ctx: JobLaunch, job: JobDict, photo_ids: list[int], settings: SimpleNamespace) -> dict[str, int]:
-    """The ``/api/jobs/develop`` work function.
-
-    ``settings`` carries the darktable binary and the request's resolved
-    style, output and conversion options.
-    """
-    from develop import develop_photo, output_path_for_photo
-    from export import developed_folder_key
-
-    thread_db = ctx.thread_db()
-
-    photos = []
-    for pid in photo_ids:
-        p = thread_db.photos.get(pid, verify_workspace=True)
-        if p:
-            photos.append(p)
-
-    if not photos:
-        return {"developed": 0, "errors": 0, "total": 0}
-
-    folders = {f["id"]: f["path"] for f in thread_db.folders.tree()}
-    total = len(photos)
-    developed = 0
-    errors = 0
-    job["_start_time"] = time.time()
-
-    for i, photo in enumerate(photos):
-        if ctx.runner.is_cancelled(job["id"]):
-            break
-        folder_path = folders.get(photo["folder_id"])
-        if not folder_path:
-            errors += 1
-            continue
-        input_path = os.path.join(folder_path, photo["filename"])
-
-        # Determine output directory. The per-folder "developed/" default
-        # is naturally disambiguated (one dir per source folder). The
-        # globally configured dir is flat, so nest each photo under a
-        # stable key derived from the source folder's path (not its row
-        # id — SQLite reuses those after deletion, which would silently
-        # cross-wire new folders onto stale developed files left on
-        # disk by a previously-deleted folder).
-        if settings.output_dir:
-            out_dir = os.path.join(settings.output_dir, developed_folder_key(folder_path))
-        else:
-            out_dir = os.path.join(folder_path, "developed")
-        out_path = output_path_for_photo(
-            photo["filename"], out_dir, settings.output_format,
-        )
-
-        try:
-            photo_metadata = json.loads(photo["exif_data"]) if photo["exif_data"] else None
-        except (TypeError, json.JSONDecodeError):
-            photo_metadata = None
-
-        result = develop_photo(
-            darktable_bin=settings.binary,
-            input_path=input_path,
-            output_path=out_path,
-            style=settings.style if settings.style else None,
-            width=settings.width,
-            auto_convert_dng=bool(settings.auto_convert_dng),
-            dng_converter_bin=settings.dng_converter_bin,
-            metadata=photo_metadata,
-        )
-
-        if result["success"]:
-            developed += 1
-        else:
-            errors += 1
-            job["errors"].append(f'{photo["filename"]}: {result["error"]}')
-            log.warning("Failed to develop %s: %s", photo["filename"], result["error"])
-
-        ctx.runner.push_event(
-            job["id"],
-            "progress",
-            {
-                "current": i + 1,
-                "total": total,
-                "current_file": photo["filename"],
-                "rate": round(
-                    (i + 1) / max(time.time() - job["_start_time"], 0.01), 1
-                ),
-                "phase": "Developing photos",
-            },
-        )
-
-    result = {"developed": developed, "errors": errors, "total": total}
-    if errors > 0:
-        _fail_develop_job(job, result, errors, total)
-    return result
-
-
-def _fail_develop_job(job: JobDict, result: JsonDict, errors: int, total: int) -> Never:
-    """Raise so a develop run with any per-photo failure ends "failed".
-
-    Rollup rule: if any per-photo develop failed, the overall
-    job is failed (not completed). Stash the counts on the job
-    so _persist_job (jobs.py ~L197-210) merges them with the
-    primary error message, then raise so _run_job records
-    status="failed".
-
-    Re-raise with an existing entry in job["errors"] so
-    _run_job's dedup guard (err_str not in job["errors"])
-    skips the append — otherwise a novel exception string
-    gets tacked on as a synthetic extra error, inflating
-    error_count by 1. Keep the nicer "N/M failed: <err>"
-    summary on job["_fatal_error"], which _persist_job
-    prefers over errors[0] when building the result row.
-    """
-    job["result"] = result
-    first_err = job["errors"][0]
-    job["_fatal_error"] = (
-        f"{errors}/{total} develop operations failed: {first_err}"
-    )
-    raise RuntimeError(first_err)
 
 
 def _run_offline_cache(ctx: JobLaunch, job: JobDict, photo_ids: list[int], vireo_dir: str) -> dict[str, int]:

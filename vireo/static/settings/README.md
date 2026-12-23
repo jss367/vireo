@@ -49,8 +49,7 @@ rows and field specs (`quick-filters.js`), the backup list and its watched job
 (`models.js`), the saved credentials (`config.js`), the override timer and its
 loaded flag (`workspace.js`), the Advanced scope, row statuses and save
 generations (`all-settings.js`), the save chains and generation counter
-(`autosave.js`), the open folder browser (`remote-targets.js`) and the
-darktable download offer (`system-tools.js`). Nothing the page declares is a
+(`autosave.js`) and the open folder browser (`remote-targets.js`). Nothing the page declares is a
 global.
 
 ## The shared-code boundary
@@ -96,7 +95,6 @@ needs no rebinding:
 | --- | --- | --- |
 | `#themePicker` | `data-theme-id` | Switch the theme and redraw the picker |
 | `#cfgCardFieldsContainer` | a checkbox's `change` | Save the global form |
-| `#darktableStatus` | `data-darktable-action` | Download darktable, or check its status again |
 | `#scanRootsContent` | `data-scan-root-index` | Remove that saved scan folder |
 | `#pipelineModelsContainer` | `data-pipeline-model-action`, `data-model-id`, `data-model-name` | Download or delete a processing model |
 | `#modelsContent` | `data-model-action`, `data-model-id` | Download, verify, activate, or remove a species model |
