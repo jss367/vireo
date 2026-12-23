@@ -350,7 +350,6 @@ def test_version_78_upgrade_preserves_visibility_and_old_destinations(tmp_path):
         assert _selection(db, {"saved_id": linked["id"]}) == {photo}
 
 
-
 @pytest.mark.parametrize("version", [79, 78])
 def test_unfinished_multiple_local_copies_are_untouched(earlier_catalog, version):
     path, owners, _ = earlier_catalog
@@ -405,3 +404,42 @@ def test_pending_edits_keep_the_latest_intent_and_genuine_rename_pairs(earlier_c
         assert {r[0] for r in db.conn.execute("SELECT change_token FROM pending_changes WHERE change_token IS NOT NULL")} == {
             "new", "add", "remove"}
         assert db.conn.execute("SELECT count(*) FROM library_history WHERE kind='pending_changes'").fetchone()[0] == 6
+
+
+def test_version_80_reconstructs_only_verified_library_imports_and_export_children(tmp_path):
+    path = str(tmp_path / "catalog.db")
+    parent = str(tmp_path / "drive")
+    protected = str(tmp_path / "exports")
+    child = str(tmp_path / "drive" / "site-export-today")
+    with Database(path) as db, db.transaction():
+        owner = db.catalog_key
+        pid = _folder(db, "new", [], "2026-12-21")
+        sibling = _folder(db, "other", [], "2026-12-21")
+        db.library.retain_photos([pid, sibling])
+        recorded = db.collections.add_import("Original", [pid])
+        changed = db.collections.add_import("Changed", [sibling])
+        db.library.register_output(parent)
+        db.library.register_output(protected)
+
+        def job(key, kind, config, result):
+            db.conn.execute(
+                "INSERT INTO job_history(id,type,status,config,result,workspace_id) VALUES(?,?,'completed',?,?,?)",
+                (key, kind, json.dumps(config), json.dumps(result), owner),
+            )
+
+        for cid in (recorded, changed):
+            job(str(cid), "import-in-place", {"library_source_id": 1}, {"collection_id": cid, "photo_ids": [pid]})
+        job("site", "export-site", {"destination": parent}, {"destination": child})
+        job("plain", "export", {"destination": protected}, {})
+        job("second", "export-site", {"destination": protected}, {"destination": protected + "/site-export-old"})
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE import_review_members DROP COLUMN library")
+        conn.execute("PRAGMA user_version=80")
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert db.catalog_key == owner
+        assert db.import_reviews.library_import(recorded) == {pid}
+        assert not db.import_reviews.library_import(changed)
+        assert {protected, child} <= set(db.library.outputs())
+        assert parent not in db.library.outputs()
+        assert "library" in {r[1] for r in db.conn.execute("PRAGMA table_info(import_review_members)")}

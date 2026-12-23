@@ -825,6 +825,91 @@ def test_review_export_projects_targets_into_worker(shared, tmp_path):
     assert db.photo_visibility.visible_photo_ids([remote]) == [remote]
 
 
+def _outside_photo_set(db, photo):
+    """Keep ``photo`` in the library without a grant, as an upgraded earlier import can."""
+    with db.transaction():
+        db.conn.execute("UPDATE library_photos SET independent=1 WHERE photo_id=?", (photo,))
+        db.conn.execute("DELETE FROM workspace_photos WHERE photo_id=?", (photo,))
+    assert db.library.contains(photo)
+    assert db.photo_visibility.visible_photo_ids([photo]) == []
+
+
+def _fixed(client, ids):
+    preview = client.post("/api/library/preview", json=dict(action="collection", view=view(), selection=ids))
+    assert preview.status_code == 200, preview.json
+    created = client.post(
+        "/api/library/working-set", json=dict(action="collection", token=preview.json["token"], name="Review these")
+    )
+    assert created.status_code == 200, created.json
+    return created.json["collection"], {"X-Vireo-Review": created.json["review"]}
+
+
+def test_mixed_collection_reopens_with_its_original_review_scope(shared):
+    client, db, _, remote, sibling = shared
+    _outside_photo_set(db, remote)
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='ok'")
+    cid, headers = _fixed(client, [2, remote])
+    params = dict(collection_id=cid)
+    first = client.get("/api/photos", query_string=params, headers=headers)
+    assert {p["id"] for p in first.json["photos"]} == {2, remote}
+    assert client.get(f"/api/photos/{sibling}", headers=headers).status_code == 404
+    assert client.get(f"/api/photos/{remote}").status_code == 404
+    options = client.get("/api/dashboard/options").json["collections"]
+    offered = [row for row in options if row["id"] == cid and not row["degraded"]]
+    reopened = client.get("/api/photos", query_string=params)
+    assert not offered
+    assert reopened.status_code == 409
+    assert db.collections.get_photo_ids(cid) == []
+    reviews = client.get("/api/library/views?reviews=1").json["reviews"]
+    review, = [r for r in reviews if r["collection"] == cid]
+    resumed = client.get("/api/photos", query_string=params, headers={"X-Vireo-Review": review["review"]})
+    assert {p["id"] for p in resumed.json["photos"]} == {2, remote}
+    assert client.get(f"/api/photos/{remote}").status_code == 404
+
+
+def test_review_counts_are_isolated_from_the_workspace_cache(shared):
+    client, db, _, remote, _ = shared
+    _outside_photo_set(db, remote)
+    _, headers = _fixed(client, [2])
+
+    def nav(h, section):
+        return client.post("/api/browse/navigation/" + section, headers=h, json={}).json["total"]
+
+    def summary(h):
+        return client.get("/api/browse/summary", headers=h).json["filtered_total"]
+
+    # Two separate sections exercise both orders without a catalog write between reads.
+    totals = {
+        "dates, review first": (nav(headers, "dates"), nav({}, "dates")),
+        "places, workspace first": (nav({}, "places"), nav(headers, "places")),
+        "summary, review first": (summary(headers), summary({})),
+    }
+    assert totals == {
+        "dates, review first": (1, 3),
+        "places, workspace first": (3, 1),
+        "summary, review first": (1, 3),
+    }
+
+
+def test_camera_count_agrees(app_and_db):
+    app, db = app_and_db
+    c = app.test_client()
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET camera_make=NULL,camera_model='EOS R5' WHERE id=1")
+        db.conn.execute("UPDATE photos SET camera_make='Canon',camera_model='EOS R5' WHERE id=2")
+        db.conn.execute("UPDATE photos SET camera_make='CANON',camera_model='EOS R6' WHERE id=3")
+    view = {"version": 1, "source": {"kind": "library"}}
+    data = c.post("/api/library/navigation", json=dict(section="cameras", view=view)).json
+    nums = []
+    for row in data["nodes"]:
+        new = dict(view, choices=dict(cameras={"id": row["id"], "op": "exact"}))
+        total = c.post("/api/library/resolve", json={"view": new}).json["total"]
+        nums.append((row["id"], row["count"], total))
+    assert nums
+    assert [(key, count, n) for key, count, n in nums if count != n] == []
+
+
 def test_library_select_all_follows_grants_and_filters_across_pages(shared):
     client, _, owner, photo, _ = shared
     assert set(post(client, view=view(), ids_only=True, page=2, size=1)["ids"]) == {1, 2, 3, photo}

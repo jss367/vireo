@@ -300,14 +300,18 @@ class LibraryRepository:
         columns = (
             "p.lens AS model, NULL AS maker"
             if section == "lenses"
-            else "p.camera_model AS model, p.camera_make AS maker"
+            else "coalesce(p.camera_model, '') AS model, coalesce(p.camera_make, '') AS maker"
         )
         return self.conn.execute(
             f"""
-            SELECT {columns}, count(*) AS total
-            FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
-            GROUP BY maker COLLATE NOCASE, model COLLATE NOCASE
-            HAVING trim(model) != '' OR trim(maker) != ''
+            WITH equipment AS (
+                SELECT {columns}, count(*) AS total
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
+                GROUP BY maker COLLATE NOCASE, model COLLATE NOCASE
+                HAVING trim(model) != '' OR trim(maker) != ''
+            )
+            SELECT min(maker) OVER (PARTITION BY maker COLLATE NOCASE) AS maker, model, total
+            FROM equipment
         """,
             rel.params,
         ).fetchall()
@@ -459,7 +463,7 @@ class LibraryRepository:
     def next_pin(self):
         return self.conn.execute("SELECT coalesce(max(pin_order), 0) + 1 FROM library_views").fetchone()[0]
 
-    def _tag_page(self, where, term, limit, offset):
+    def _tag_page(self, where, eligible, term, limit, offset):
         # Find represented identities first. An existence check can stop at
         # the first visible frame for each keyword. Keep aliases together and
         # rank photographs only for identities that made this page.
@@ -470,7 +474,7 @@ class LibraryRepository:
             WHERE EXISTS (
                 SELECT 1 FROM photo_keywords pk JOIN photos p ON p.id=pk.photo_id
                 JOIN folders f ON f.id=p.folder_id
-                WHERE pk.keyword_id=k.id AND {_VISIBLE} IS TRUE
+                WHERE pk.keyword_id=k.id AND {_VISIBLE} IS TRUE {eligible}
             ) {where}
             GROUP BY identity HAVING instr(lower(min({_TAG_LABEL})), lower(?))
             ORDER BY label COLLATE NOCASE, identity LIMIT ? OFFSET ?
@@ -488,8 +492,10 @@ class LibraryRepository:
             where += " AND t.rank = 'species'"
         params = list(rel.params)
         total = None
+        # Keep rejected-only groups out of the page count as well as the ranking.
+        eligible = "AND p.flag IS NOT 'rejected'" if tool == "highlights" else ""
         if rel.entire_library:
-            page = self._tag_page(where, term, limit, offset)
+            page = self._tag_page(where, eligible, term, limit, offset)
             if not page:
                 return {"groups": [], "card_total": 0}
             total = page[0]["groups_total"]
@@ -508,7 +514,7 @@ class LibraryRepository:
                 JOIN folders f ON f.id = p.folder_id
                 JOIN photo_keywords pk ON pk.photo_id = s.id JOIN keywords k ON k.id = pk.keyword_id
                 {_TAG_TAXON}
-                WHERE 1 {where}
+                WHERE 1 {where} {eligible}
             ), ranked AS (
                 SELECT *, row_number() OVER (PARTITION BY identity
                     ORDER BY rating DESC, quality_score DESC, timestamp DESC, id) AS pos
@@ -671,6 +677,13 @@ class LibraryRepository:
         self.conn.executemany("INSERT INTO library_review_members VALUES (?,?)",
                               ((collection, pid) for pid in ids))
 
+    def reviews(self, owner):
+        return [dict(row) for row in self.conn.execute("""
+            SELECT c.id AS collection, c.name, r.token AS review, c.import_recorded_at AS imported
+            FROM library_reviews r JOIN collections c ON c.id=r.collection_id
+            WHERE c.workspace_id=? ORDER BY c.id DESC
+        """, (owner,))]
+
     def bind_review(self, token):
         row = self.conn.execute("""
             SELECT c.workspace_id, r.collection_id FROM library_reviews r
@@ -686,6 +699,25 @@ class LibraryRepository:
             WHERE collection_id={collection}""")
         self._project_input()
         return owner
+
+    def bind_import_review(self, owner, review):
+        """Project the run on a private request or job connection for evidence readers."""
+        if not self.conn.execute("""
+            SELECT 1 FROM import_reviews r JOIN import_review_members m ON m.review_id=r.id
+            WHERE r.id=? AND r.workspace_id=? AND m.library=1 LIMIT 1
+        """, (review, owner)).fetchone():
+            return False
+        if self.conn.execute("SELECT 1 FROM sqlite_temp_master WHERE name='library_input'").fetchone():
+            raise ValueError("Open the import review in its own window.")
+        # The owner and review are numeric database keys. Main workspace
+        # membership still governs any ordinary imports in a mixed run.
+        self.conn.execute(f"""CREATE TEMP VIEW library_input AS
+            SELECT m.photo_id, {int(owner)} AS workspace_id FROM main.import_review_members m
+            WHERE m.review_id={int(review)} AND (m.library=1 OR EXISTS (
+                SELECT 1 FROM main.photo_workspace_visibility v
+                WHERE v.workspace_id={int(owner)} AND v.photo_id=m.photo_id))""")
+        self._project_input()
+        return True
 
     def _project_input(self):
         self.conn.execute("""CREATE TEMP VIEW photo_workspace_visibility AS
@@ -779,10 +811,12 @@ class LibraryRepository:
             UNION SELECT destination FROM library_previous_sites
             UNION SELECT path FROM library_outputs
             UNION SELECT staging_destination FROM pending_archives
+            UNION SELECT json_extract(result,'$.destination') FROM job_history
+                WHERE type='export-site' AND json_valid(result)
             UNION SELECT CASE WHEN json_extract(config,'$.export_to_subfolder')
                        THEN rtrim(json_extract(config,'$.destination'),'/') || '/' || json_extract(config,'$.subfolder_name')
                        ELSE json_extract(config,'$.destination') END
-                FROM job_history WHERE type IN ('export','export-site','publish-site') AND json_valid(config)
+                FROM job_history WHERE type IN ('export','publish-site') AND json_valid(config)
                 AND json_extract(config,'$.destination') != ''
         """) if row[0]]
 

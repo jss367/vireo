@@ -32,7 +32,7 @@ def _catalog_rules(node: Any) -> bool:
 
 
 def read_navigation(
-    db: Database, cache: CatalogReadCache, section: str, source: str, scope: JsonDict,
+    db: Database, cache: CatalogReadCache | None, section: str, source: str, scope: JsonDict,
     compute: Callable[[], JsonDict],
 ) -> JsonDict:
     """Bracket a new read snapshot with the observer's commit checks.
@@ -46,7 +46,7 @@ def read_navigation(
             return compute()
 
     view = scope.get("view", scope)
-    if (db.in_transaction or db._db_path == ":memory:" or scope.get("collection_id") is not None
+    if (cache is None or db.in_transaction or db._db_path == ":memory:" or scope.get("collection_id") is not None
             or "visual" in view or not _catalog_rules(view.get("rules") or [])):
         return read()
     key = ("navigation", source, section, digest(scope))

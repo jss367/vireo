@@ -50,6 +50,39 @@ function classicPath() {
   return '/' + tool;
 }
 el('leaveLibrary').addEventListener('click', openFullTool);
+
+/** @param {Data} row */
+function reviewQuery(row) {
+  return '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
+}
+async function reopenReview() {
+  const seq = panel('Reopen review');
+  const data = await request('library/views?reviews=1');
+  if (seq !== dialogGeneration) return;
+  if (data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
+  if (!data.reviews.length) modal.append(node('p','No fixed reviews in this library.'));
+  for (const row of data.reviews) {
+    const query = reviewQuery(row);
+    modal.append(node('h3',row.name));
+    const actions = node('div','','lv-tools');
+    for (const path of ['browse','cull','review']) {
+      actions.append(button(tools.get(path) || path,()=>location.assign('/' + path + query)));
+    }
+    if (row.imported) for (const task of ['quality','species']) {
+      actions.append(button(task === 'quality' ? 'Review quality' : 'Review species', async () => {
+        const run = await request('review/imports',{
+          expected_workspace_id:data.active,run_key:'library-import-' + row.collection + '-' + row.imported.replace(/\D/g,''),
+          collection_ids:[row.collection],tasks:['quality','species']
+        });
+        if (seq === dialogGeneration) location.assign('/import/reviews/queue?' + new URLSearchParams({
+          expected_workspace_id:String(data.active),run_key:run.run_key,task
+        }));
+      }));
+    }
+    modal.append(actions);
+  }
+}
+el('reopenReview').addEventListener('click',()=>reopenReview().catch(failure));
 /** @param {number} id */
 function chooseView(id) {
 
@@ -812,13 +845,21 @@ async function load(anchor=0, initial=null, position=undefined) {
   el('actionMenu').inert = el('saveView').inert = el('viewAxes').inert = true;
   toolbar();
   try {
-    const data = initial || await readPage(scope, page, anchor);
+    let data = initial || await readPage(scope, page, anchor);
     if (gen !== generation) return;
     if (checkSelection) {
       const {ids} = await request('library/resolve',{...scope,ids_only:true},cancel.signal);
       if (gen !== generation) return;
       const visible = new Set(ids);
       for (const id of selected) if (!visible.has(id)) selected.delete(id);
+    }
+    // A flag or rating can remove the last match on this page. Group queries
+    // may only know their full count when at least one card was returned.
+    while ((data.page || page) > 1 && (data.photos || data.groups)?.length === 0) {
+      page = Math.max(1, Math.min((data.page || page) - 1, Math.ceil((data.card_total ?? data.total) / size)));
+      remember();
+      data = await readPage(scope, page);
+      if (gen !== generation) return;
     }
     if (scope.collection_id) {
       scope = {view:data.view};
@@ -831,6 +872,7 @@ async function load(anchor=0, initial=null, position=undefined) {
     el('coverage').textContent = photoCount(data.total) + ' · ' + data.available.toLocaleString() + ' available · ' +
       data.offline.toLocaleString() + ' offline · ' + index;
     ready = true;
+    el('reopenReview').removeAttribute('disabled');
     render(position);
     for (const fn of reloadAxes.values()) fn();
     results.inert = false;
@@ -926,7 +968,7 @@ function createSet(data) {
       const created = await request('library/collections',{action:'collection',token:data.token,name:name.value});
       if (!submit.isConnected || !dialog.open) return;
       panel('Created ' + name.value);
-      const query = '?collection_id=' + created.collection + '&library_review=' + encodeURIComponent(created.review);
+      const query = reviewQuery(created);
       if (tool === 'review' || tool === 'cull') {
         modal.append(button('Open collection in ' + tools.get(tool),()=>location.assign('/' + tool + query),'lv-primary'));
       }

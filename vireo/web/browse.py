@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 import filter_shortcuts
 from config import config_value
 from filter_fields import SUGGEST_FIELDS, fields_for_api
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 from photo_payload import prepare_browse_photo_dicts
 from services import archive_changes, browse_queries, missing_originals, workspace_config
 from services.navigation import date_navigation, place_navigation, read_navigation
@@ -559,7 +559,7 @@ def create_browse_blueprint(
             summary = browse_queries.get_browse_summary(
                 db, folder_id=folder_id,
                 collection_id=collection_id,
-                rules=rules, cache=summary_cache if visual is None else None,
+                rules=rules, cache=summary_cache if visual is None and not g.get("library_review") else None,
             )
         except ValueError as e:
             return json_error(str(e), 400)
@@ -618,7 +618,8 @@ def create_browse_blueprint(
             key = dict(scope.as_json(), workspace_id=workspace_id)
             if body.get("visual") is not None:
                 key["visual"] = body["visual"]
-            return jsonify(read_navigation(db, summary_cache, section, "browse", key, compute))
+            cache = None if g.get("library_review") else summary_cache
+            return jsonify(read_navigation(db, cache, section, "browse", key, compute))
         except ValueError as exc:
             return json_error(str(exc), 400)
 

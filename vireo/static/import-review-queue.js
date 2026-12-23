@@ -3,7 +3,7 @@
   'use strict';
 
   /**
-   * @typedef {{number:number, key:string, status:string, photo_ids:number[], pending_ids:number[],
+   * @typedef {{number:number, key:string, thumbnail_url?:string, status:string, photo_ids:number[], pending_ids:number[],
    *   changed:Record<string,string[]>, missing_subject_ids:number[], offline_ids:number[],
    *   next_action:string, sidecar_pending_ids:number[], multiple_subject_ids:number[], grouped:boolean, partial:boolean}} Group
    * @typedef {{id:number, filename:string, pending:boolean, preview_url:string, original_focus_url:string,
@@ -88,7 +88,7 @@
       const thumb = add(section, 'img');
       thumb.alt = '';
       thumb.loading = 'lazy';
-      thumb.src = '/thumbnails/' + group.photo_ids[0] + '.jpg';
+      thumb.src = group.thumbnail_url || '/thumbnails/' + group.photo_ids[0] + '.jpg';
       const text = add(section, 'div');
       add(text, 'h3', 'Group ' + group.number + ' · ' + group.status.replace('_', ' '));
       add(text, 'small', group.pending_ids.length + ' open of ' + group.photo_ids.length + ' · ' +

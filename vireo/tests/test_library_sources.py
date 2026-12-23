@@ -137,3 +137,77 @@ def test_review_batch_fails_if_the_folder_was_paused_before_admission(app_and_db
     assert call("save", id=key, revision=1, path=str(root), mode="paused").status_code == 200
     with pytest.raises(ValueError, match="paused"):
         validate_batch(db, batch, app.config["THUMB_CACHE_DIR"])
+
+
+def test_folder_import_review_resumes_without_granting_workspace_access(app_and_db, tmp_path):
+    _, db = app_and_db
+    root, client, call = _setup(app_and_db, tmp_path)
+    key = call("save", path=str(root), exclusions=["Exports"]).json["id"]
+    receipt = call("add", id=key, token=call("check", id=key).json["token"]).json
+    job = wait_for_job_via_client(client, receipt["job"])
+    assert job["status"] == "completed", job
+    result = job["result"]
+    assert result["imported"] == 1
+    assert client.post("/api/library/resolve", json={"view":{"version":1,"source":{"kind":"library"}}}).json["total"] == 4
+    assert db.photo_visibility.visible_photo_ids(result["photo_ids"]) == []
+    response = client.post(
+        "/api/review/imports",
+        json=dict(
+            expected_workspace_id=db.catalog_key,
+            run_key="check",
+            collection_ids=[result["collection_id"]],
+            tasks=["quality", "species"],
+        ),
+    )
+    assert response.status_code == 200, response.json
+    pid, = result["photo_ids"]
+    scope = dict(expected_workspace_id=db.catalog_key, run_key="check")
+    assert client.get(f"/api/photos/{pid}").status_code == 404
+    for task in ("quality", "species"):
+        params = dict(scope, task=task)
+        queue = client.get("/api/review/imports/queue", query_string=params)
+        assert queue.status_code == 200 and not queue.json["unavailable"], queue.json
+        group, = queue.json["groups"]
+        assert group["photo_ids"] == [pid]
+        assert client.get(group["thumbnail_url"]).status_code == 200
+        details = client.get("/api/review/imports/queue", query_string=dict(params, group_key=group["key"]))
+        assert details.status_code == 200, details.json
+        frame, = details.json["evidence"]["frames"]
+        assert frame["id"] == pid
+        assert client.get(frame["preview_url"]).status_code == 200
+        assert client.get(frame["preview_url"].replace(f"/{pid}/", "/1/")).status_code == 404
+    report = dict(scope, task="quality", request_id="checked", actor="photographer", activity="decide",
+                  expected_revision=0, photo_ids=[pid])
+    assert client.post("/api/review/imports/activity", json=dict(report, photo_ids=[1])).status_code == 409
+    assert client.post("/api/review/imports/activity", json=report).status_code == 200
+    again = client.post("/api/review/imports", json=dict(scope, collection_ids=[result["collection_id"]],
+                                                        tasks=["quality","species"]))
+    assert again.json["revision"] == 1
+    assert db.photo_visibility.visible_photo_ids(result["photo_ids"]) == []
+
+
+def test_mixed_import_review_only_extends_access_for_the_recorded_library_members(app_and_db):
+    from services import photo_ingest, workspace_folders
+
+    app, db = app_and_db
+    client = app.test_client()
+    with db.transaction():
+        folder = workspace_folders.add_folder(db, "/separate", name="Separate", link_to_workspace=False)
+        approved, sibling = [
+            photo_ingest.add_photo(db, folder_id=folder, filename=name, extension=".jpg", file_size=100, file_mtime=1)
+            for name in ("approved.jpg", "sibling.jpg")
+        ]
+        db.library.retain_photos([approved, sibling])
+        cid = db.collections.add_import("Folder import", [approved])
+        db.library.save_review(cid, "original", [approved])
+        other = db.collections.add_import("One-time import", [1])
+        unrelated = db.collections.add_import("Unrelated", [sibling])
+    args = dict(expected_workspace_id=db.catalog_key, run_key="combined")
+    body = dict(args, tasks=["quality"], collection_ids=[cid, other])
+    assert client.post("/api/review/imports", json=dict(body, collection_ids=[cid, unrelated])).status_code == 409
+    assert client.post("/api/review/imports", json=body).json["photo_count"] == 2
+    with db.transaction():
+        db.collections.delete(cid)
+    queue = client.get("/api/review/imports/queue", query_string=dict(args, task="quality")).json
+    assert {pid for group in queue["groups"] for pid in group["photo_ids"]} == {1, approved}
+    assert db.photo_visibility.visible_photo_ids([approved, sibling]) == []

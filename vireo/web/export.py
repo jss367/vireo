@@ -855,20 +855,17 @@ def create_export_blueprint(
     @background_job
     def api_job_publish_site(ctx: JobLaunch) -> ResponseReturnValue:
         """Publish selected workspace website data and optimized photos."""
-        options, error = _parse_publish_site_options(
-            request.get_json(silent=True),
-            require_destination=True,
-        )
+        body = request.get_json(silent=True)
+        options, error = _parse_publish_site_options(body, require_destination=True)
         if error:
             return json_error(error)
+        assert isinstance(body, dict)
 
         destination = options["destination"]
         db = get_db()
-        body = request.get_json()
         try:
             _, members = site_source.resolve(db, body, launch=True)
-            if members is not None:
-                site_source.protect_destination(db, destination, body["library_source"])
+            site_source.protect_destination(db, destination, body.get("library_source"))
             library_sources.reserve_output(db, destination)
         except ValueError as exc:
             return json_error(str(exc))
@@ -896,6 +893,8 @@ def create_export_blueprint(
             if members is not None:
                 site_source.validate_publication(thread_db, body["library_source"], options,
                                                  members, photo_ids, bool(run))
+            else:
+                site_source.protect_destination(thread_db, destination, None)
             if run and (not photo_ids or (options["cover_id"] and options["cover_id"] not in photo_ids)):
                 reason = ("The selected cover is unavailable." if photo_ids else
                           "No photos ready. Review the selection in Highlights.")
@@ -917,6 +916,7 @@ def create_export_blueprint(
             progress_cb(0, len(photo_ids), "")
 
             def commit() -> bool:
+                site_source.protect_destination(thread_db, destination, body.get("library_source"))
                 if run:
                     run.validate(photo_ids)
                 return ctx.runner.begin_uncancellable(job["id"])
@@ -949,7 +949,9 @@ def create_export_blueprint(
             result["errors_total"] = len(result["errors"])
             return result
 
-        return ctx.start("publish-site", work, pausable=True, config=options)
+        # Persist the scope for replay, but require a new preview token.
+        job_config = {**options, "library_source": body["library_source"]} if members is not None else options
+        return ctx.start("publish-site", work, pausable=True, config=job_config)
 
     @blueprint.route("/api/jobs/<job_id>/published-site", methods=["POST"])
     def api_published_site_action(job_id: str) -> ResponseReturnValue:
@@ -1011,7 +1013,6 @@ def create_export_blueprint(
             return json_error("include_locations must be a boolean")
         try:
             _, members = site_source.resolve(get_db(), body, launch=True)
-            library_sources.reserve_output(get_db(), destination)
         except ValueError as exc:
             return json_error(str(exc))
         effective = get_db().get_effective_config(cfg.load())
@@ -1036,6 +1037,7 @@ def create_export_blueprint(
                 site_source.bind(thread_db, members, launch=body)
                 return export_site(
                     thread_db, vireo_dir, destination,
+                    reserve_output=lambda path: library_sources.reserve_output(thread_db, path),
                     build_life_list=build_life_list_payload,
                     resolve_visual=resolve_visual,
                     options={
@@ -1053,7 +1055,8 @@ def create_export_blueprint(
 
         return ctx.start(
             "export-site", work, pausable=True,
-            config={"destination": destination, "include_locations": include_locations},
+            config={"destination": destination, "include_locations": include_locations,
+                    **({"library_source": body["library_source"]} if members is not None else {})},
         )
 
     return blueprint

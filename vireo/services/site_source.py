@@ -7,8 +7,8 @@ import os
 import time
 from typing import TYPE_CHECKING
 
-from library_view import canonical
-from services.library_views import ResolvedView
+from library_view import canonical, digest
+from services.library_views import ResolvedView, saved_reference
 from services.visual_scope import VisualScope
 
 if TYPE_CHECKING:
@@ -22,8 +22,8 @@ def sites(db: Database) -> list[JsonDict]:
     for site in db.library.sites():
         settings = json.loads(site["settings"])
         settings.pop("published_photos", None)
-        profiles.append(dict(destination=site["destination"], source=_current(db, json.loads(site["source"])),
-                             settings=settings))
+        source = _current(db, json.loads(site["source"]), settings.pop("base_definition", None))
+        profiles.append(dict(destination=site["destination"], source=source, settings=settings))
     for row in db.library.previous_sites():
         view = {"version": 1, "source": {"kind": "imported", "id": row["origin"]}}
         profiles.append(dict(destination=row["destination"], previous=row["name"] or "Unavailable source",
@@ -32,18 +32,31 @@ def sites(db: Database) -> list[JsonDict]:
     return profiles
 
 
-def _current(db: Database, source: JsonDict) -> JsonDict:
-    # Renaming, pinning or regrouping a saved view bumps its revision. The
-    # saved site follows the view's latest revision; deleted views stay as
-    # stored so they still fail clearly.
-    if isinstance(source, dict) and "saved_id" in source and "revision" in source:
-        try:
-            saved = db.library.saved(source["saved_id"])
-        except (ValueError, TypeError):
-            return source
-        if not saved["deleted"]:
-            return {**source, "revision": saved["revision"]}
+def _reference(source: JsonDict, saved: JsonDict) -> JsonDict:
+    """Browse expands even an unmodified saved view for editing in the current tab."""
+    if isinstance(source.get("view"), dict):
+        def definition(raw: JsonDict) -> JsonDict:
+            return {**raw, "catalog": source["catalog"], "choices": raw.get("choices", {})}
+        if definition(source["view"]) == definition(json.loads(saved["definition"])):
+            return {k: v for k, v in source.items() if k != "view"}
     return source
+
+
+def _current(db: Database, source: JsonDict, base: str | None) -> JsonDict:
+    if "saved_id" not in source:
+        return source
+    try:
+        saved = db.library.saved(source["saved_id"])
+    except (ValueError, TypeError):
+        return source
+    if saved["deleted"]:
+        return source
+    source = _reference(source, saved)
+    # Temporary filters are an expanded definition. Never silently rebase them
+    # after a rule change, including old profiles without a recorded base.
+    if "view" in source and base != digest(saved["definition"]):
+        return source
+    return {**source, "revision": saved["revision"]}
 
 
 def _identity(source: JsonDict) -> JsonDict:
@@ -52,8 +65,15 @@ def _identity(source: JsonDict) -> JsonDict:
     return {k: v for k, v in source.items() if k != "revision"} if isinstance(source, dict) else source
 
 
-def protect_destination(db: Database, destination: str, source: JsonDict) -> None:
+def protect_destination(db: Database, destination: str, source: JsonDict | None) -> None:
     path = os.path.realpath(destination)
+    if source is None:
+        if any(os.path.realpath(row["destination"]) == path for row in db.library.sites()):
+            raise ValueError("Choose the saved site and preview its photo source before publishing.")
+        return
+    saved = saved_reference(db, source)
+    if saved:
+        source = _reference(source, saved)
     matches = [site for site in sites(db) if os.path.realpath(site["destination"]) == path]
     if matches and (len(matches) > 1 or _identity(source) != _identity(matches[0]["source"])):
         raise ValueError("This destination belongs to a different source. Choose its saved site or a new folder.")
@@ -78,6 +98,12 @@ def remember(db: Database, source: JsonDict | None, options: JsonDict, selected:
     if source is not None:
         with db.transaction():
             settings = {**options, "published_photos": sorted(selected)}
+            if "saved_id" in source:
+                saved = db.library.saved(source["saved_id"])
+                if saved["revision"] == source.get("revision"):
+                    source = _reference(source, saved)
+                    if "view" in source:
+                        settings["base_definition"] = digest(saved["definition"])
             db.library.save_site(options["destination"], canonical(source), canonical(settings), time.time())
 
 
@@ -99,6 +125,10 @@ def resolve(db: Database, body: JsonDict, *, launch: bool = False) -> tuple[Json
     source = body["library_source"]
     if not isinstance(source, dict) or source.get("catalog") != db.library.catalog():
         raise ValueError("Reopen this view in the current library.")
+    if source.get("invalidated"):
+        raise ValueError("A photo in this site was removed or merged. Choose a new source and folder.")
+    if "saved_id" in source and source.get("view") is not None and "revision" not in source:
+        raise ValueError("Refresh the saved view before publishing.")
     with db.transaction():
         db.hold_read_snapshot()
         view = ResolvedView(db, source, VisualScope())

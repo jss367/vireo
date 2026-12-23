@@ -42,9 +42,10 @@ def _ids(values: object, limit: int | None = None) -> list[int]:
     return sorted(values)
 
 
-def _import_scope(db: Database, collections: list[int]) -> set[int]:
+def _import_scope(db: Database, collections: list[int]) -> tuple[set[int], set[int]]:
     """Snapshot recorded imports, including offline originals and overlapping retries."""
     ids: set[int] = set()
+    library: set[int] = set()
     for cid in collections:
         collection = db.collections.get(cid)
         origin = db.collections.import_provenance(cid)
@@ -62,9 +63,11 @@ def _import_scope(db: Database, collections: list[int]) -> set[int]:
         if len(members) != origin["original_import_count"]:
             raise Conflict("The collection size no longer matches the recorded import")
         ids.update(members)
-    if len(db.photo_visibility.visible_photo_ids(ids)) != len(ids):
+        library.update(db.import_reviews.library_import(cid).intersection(members))
+    workspace = ids - library
+    if len(db.photo_visibility.visible_photo_ids(workspace)) != len(workspace):
         raise Conflict("Some imported photos are unavailable in the library")
-    return ids
+    return ids, library
 
 
 def start(
@@ -83,7 +86,8 @@ def start(
     repo = db.import_reviews
     run = repo.find(key)
     if run is None:
-        repo.start(key, scope, _import_scope(db, collections), version, build_commit)
+        ids, library = _import_scope(db, collections)
+        repo.start(key, scope, ids, version, build_commit, library)
         run = repo.find(key)
         assert run is not None
     elif run["scope"] != scope:

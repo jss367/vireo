@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 80
+SCHEMA_VERSION = 81
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -234,6 +234,7 @@ def create_import_reviews(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS import_review_members (
         review_id INTEGER NOT NULL REFERENCES import_reviews(id) ON DELETE CASCADE,
         photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+        library INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(review_id, photo_id)
     )""")
     conn.execute("""CREATE INDEX IF NOT EXISTS import_review_photo ON import_review_members(photo_id)""")

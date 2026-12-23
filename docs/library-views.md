@@ -43,6 +43,8 @@ Choose **Library folders → Add folder** in Browse or follow the **Library fold
 - **Automatically add new photos** checks while Vireo is running. The first check after launch catches up on changes made while it was closed. Vireo waits for two matching observations of each file and checks that it can decode the image before queuing it. Use **After import** to choose a saved process. The default only imports.
 - **Paused** suspends checks. **Stop checking** removes the folder from this list. Both choices preserve cataloged photos, edits and originals. A drive that looks different at the same path requires verification in **Settings**.
 
+To review an imported batch, open **Library tools → Reopen review** in the workspace that recorded it. Choose **Review quality** or **Review species**. Each queue follows the imported photos and remembers your progress. Other photos in the same folder stay outside the review.
+
 Adding a folder is optional. Existing imports stay visible and one-time imports remain available. Upgrading never schedules a new folder. Store exports separately from originals. Vireo skips known website and export destinations within watched folders.
 
 To make a view spanning multiple folders, expand **Folders**, select **Combine folders**, then click each folder to include. Select **Exclude subfolders** to omit branches. Choose **In this folder only** when you want files directly in the selected folders. Other filters apply to the combined set. Use **Save view** to keep it.
@@ -51,7 +53,7 @@ To make a view spanning multiple folders, expand **Folders**, select **Combine f
 
 Open **Website** from Browse. The photo view picker carries the current view and its temporary filters. Checking thumbnails in Browse does not change the source. The first count shows the size of the source. The publication summary shows which photos qualify for the chosen content. **Export view photos and metadata** uses the entire selected view.
 
-A successful publish saves the destination, source, cover, content and location choices together. Choose a destination from **Published sites** to reload it. Check the source and summary before publishing. A changed or deleted view may require choosing a view again. Use a fresh destination when switching sources or removing published photos. Older files at the previous destination could still be accessible by direct link. Adding photos never republishes a site.
+A successful publish saves the destination, source, cover, content and location choices together. Choose a destination from **Published sites** to reload it. Check the source and summary before publishing. Sites created from an unmodified saved view follow its current rules. If you added temporary filters before publishing and later changed the saved rules, reopen the view in Browse and check the filters again. If a photo in a saved site was deleted or merged, choose a new source and destination. Use a fresh destination when switching sources or removing published photos. Older files at the previous destination could still be accessible by direct link. Adding photos never republishes a site.
 
 ## Switch tools without losing your place
 
@@ -103,9 +105,9 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 ## Tool limits and edits
 
-Highlights and Life List show your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
+Highlights and Life List show your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. Highlights in All photos excludes rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
 
-Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count. Ratings and flags change shared photo metadata. The original settings context still holds undo history. For **By species** or **Identify**, choose **Prepare collection** to open a fixed selection in the full tool. The separate **Review** tab opens encounter review with its own history.
+Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count. Ratings and flags change shared photo metadata. The original settings context still holds undo history. For **By species** or **Identify**, choose **Prepare collection** to open a fixed selection in the full tool. Return to the same selection through **Library tools → Reopen review**. A collection spanning several earlier photo sets only appears in pickers that can show all its photos. The separate **Review** tab opens encounter review with its own history.
 
 Choose **Actions → Export** to preview the files before exporting. Export and Process identify offline skips. Review the export preset and destination or the saved process and stage plan. To export a named edit, open one photo and choose its version. A change in the targets, settings, version or source content can require a new preview. Follow progress and cancellation in Jobs.
 

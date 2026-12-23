@@ -1564,16 +1564,17 @@ def create_photos_blueprint(
     @blueprint.route("/api/photos/analysis-retry", methods=["POST"])
     @background_job
     def api_selected_analysis_retry(ctx: JobLaunch) -> ResponseReturnValue:
-        from services.analysis_retry import run_retry, selected_ids
+        from services.analysis_retry import requested_ids, run_retry, selected_ids
         db = get_db()
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             body = {}
         try:
-            ids = selected_ids(db, body.get("photo_ids"))
+            review = None
             if "import_review" in body:
                 from web.import_reviews import validate_retry
-                validate_retry(db, get_runner, body, ids)
+                review = validate_retry(db, get_runner, body, requested_ids(body.get("photo_ids")))
+            ids = selected_ids(db, body.get("photo_ids"))
         except LookupError as exc:
             return json_error(str(exc), 404)
         except ValueError as exc:
@@ -1594,7 +1595,8 @@ def create_photos_blueprint(
                                                progress=lambda data: ctx.runner.push_event(job["id"], "progress", data),
                                                results_dir=os.path.dirname(db_path),
                                                expected_primary_detection_id=expected_primary, expected_reviewer_revision=revision),
-                         config={"photo_ids": ids, "workspace_id": db.catalog_key},
+                         config={"photo_ids": ids, "workspace_id": db.catalog_key,
+                                 **({"library_review_id": review} if review is not None else {})},
                          extra={"photo_ids": ids, "workspace_id": db.catalog_key})
 
     @blueprint.route("/api/photos/species-evidence", methods=["POST"])

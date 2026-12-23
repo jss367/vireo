@@ -61,8 +61,8 @@ def from_collection(db: Database, body: JsonDict) -> JsonDict:
         raise ValueError("Choose a photo view")
     raw = dict(body["view"])
     row = db.collections.get(positive(body.get("collection_id")))
-    if not row:
-        raise ValueError("This collection is unavailable")
+    if not row or db.collections.needs_review_window(body["collection_id"]):
+        raise ValueError("This collection is unavailable here. Check Library tools → Reopen review.")
     base = _view_rules(json.loads(row["rules"]), db.catalog_key)
     if raw.get("rules"):
         existing = raw["rules"]

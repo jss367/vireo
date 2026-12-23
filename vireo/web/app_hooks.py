@@ -149,8 +149,15 @@ def start_after_first_request(app: Flask, kickoff: Callable[[], object]) -> None
         return response
 
 
+def _review_media() -> bool:
+    return request.method == "GET" and bool(re.fullmatch(
+        r"/(?:thumbnails/[0-9]+\.jpg|photos/[0-9]+/(?:preview|crop|focus-crop)|api/masks/[0-9]+/[^/]+\.png)",
+        request.path,
+    ))
+
+
 def _review_token() -> str | None:
-    if not has_request_context() or not request.path.startswith("/api/"):
+    if not has_request_context() or not (request.path.startswith("/api/") or _review_media()):
         return None
     token = request.headers.get("X-Vireo-Review")
     # Browser image elements cannot add custom headers. Only inherit a run
@@ -178,6 +185,11 @@ def get_request_db(db_path: str) -> Database:
             g.db.verify_catalog_key(owner)
             # Jobs open their own connection; they must re-project the targets.
             g.library_review = owner
+        elif has_request_context() and "import_review" in request.args and _review_media():
+            review = request.args.get("import_review", type=int)
+            if (not review or not 0 < review < 2**63 or not g.db.catalog_key
+                    or not g.db.library.bind_import_review(g.db.catalog_key, review)):
+                abort(404)
     return g.db
 
 

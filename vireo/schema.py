@@ -1004,6 +1004,63 @@ def _upgrade_library_sources(conn):
                     WHERE outcome='linked' AND view_id IN (SELECT id FROM library_views)""")
 
 
+def _restore_library_scopes(conn):
+    """Recover recorded imports and exact export children from completed jobs."""
+    import json
+    import secrets
+
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "import_review_members" in tables and not any(
+        r[1] == "library" for r in conn.execute("PRAGMA table_info(import_review_members)")
+    ):
+        conn.execute("ALTER TABLE import_review_members ADD COLUMN library INTEGER NOT NULL DEFAULT 0")
+    if not {"job_history", "collections", "library_reviews", "library_outputs"} <= tables:
+        return
+    # Only trust the original job's exact IDs, never a mutable collection alone.
+    for cid, rules, recorded, owner in conn.execute("""
+        SELECT c.id, c.rules, json_extract(j.result,'$.photo_ids'), c.workspace_id
+        FROM job_history j JOIN collections c ON c.workspace_id=j.workspace_id
+          AND c.id=CASE WHEN json_valid(j.result) THEN json_extract(j.result,'$.collection_id') END
+        WHERE j.type='import-in-place' AND j.status='completed' AND c.import_recorded_at IS NOT NULL
+          AND json_valid(c.rules) AND c.visual_json IS NULL
+          AND CASE WHEN json_valid(j.result) THEN json_type(j.result,'$.photo_ids') END='array'
+          AND CASE WHEN json_valid(j.config) THEN json_extract(j.config,'$.library_source_id') END IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM library_reviews WHERE collection_id=c.id)
+    """).fetchall():
+        if not recorded:
+            continue
+        ids = json.loads(recorded)
+        if (not ids or not all(type(pid) is int and 0 < pid < 2**63 for pid in ids)
+                or json.loads(rules) != [{"field": "photo_ids", "value": ids}]
+                or conn.execute("SELECT 1 FROM json_each(?) j LEFT JOIN photos p ON p.id=j.value "
+                                "WHERE p.id IS NULL LIMIT 1", (recorded,)).fetchone()):
+            continue
+        conn.execute("INSERT OR IGNORE INTO library_reviews VALUES (?,?)", (cid, secrets.token_urlsafe(24)))
+        conn.executemany("INSERT OR IGNORE INTO library_review_members VALUES (?,?)", ((cid, pid) for pid in ids))
+        conn.execute("""INSERT OR IGNORE INTO workspace_sync_only_photos (workspace_id,photo_id)
+                     SELECT ?,value FROM json_each(?) WHERE value NOT IN
+                       (SELECT photo_id FROM photo_workspace_visibility WHERE workspace_id=?)""",
+                     (owner, recorded, owner))
+    # An export creates a unique child. Keep parent reservations for other
+    # job types, publication destinations and ambiguous or missing results.
+    for parent, child in conn.execute("""
+        SELECT json_extract(config,'$.destination'), json_extract(result,'$.destination')
+        FROM job_history WHERE type='export-site' AND status='completed' AND json_valid(config) AND json_valid(result)
+    """).fetchall():
+        if (not isinstance(parent, str) or not isinstance(child, str)
+                or not os.path.isabs(parent) or os.path.dirname(child) != os.path.normpath(parent)
+                or not os.path.basename(child).startswith("site-export-")):
+            continue
+        conn.execute("""
+            UPDATE OR IGNORE library_outputs SET path=? WHERE path=?
+              AND NOT EXISTS (SELECT 1 FROM job_history WHERE type IN ('publish-site','export')
+                 AND CASE WHEN json_valid(config) THEN json_extract(config,'$.destination') END=?)
+              AND NOT EXISTS (SELECT 1 FROM library_sites WHERE destination=?)
+              AND NOT EXISTS (SELECT 1 FROM library_previous_sites WHERE destination=?)
+        """, (child, parent, parent, parent, parent))
+        conn.execute("INSERT OR IGNORE INTO library_outputs VALUES (?)", (child,))
+
+
 def _save_process_models(conn):
     """NULL follows the active model, [] selects the installed pair, a list pins IDs."""
     photos = {row[1] for row in conn.execute("PRAGMA table_info(photos)")}
@@ -1166,6 +1223,7 @@ MIGRATIONS = (
     Migration(78, "import_review_journal", create_import_review_journal),
     Migration(79, "library_sources", _upgrade_library_sources),
     Migration(80, "one_library", unify, deletes=ARCHIVED),
+    Migration(81, "library_review_scopes", _restore_library_scopes),
 )
 
 
