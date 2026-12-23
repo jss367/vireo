@@ -478,6 +478,14 @@ def test_prediction_only_highlight_via_photo_grant_can_carry_order(trips, inelig
     response = app.test_client().get(f"/api/photos/{last}")
     entry = next(e for e in response.get_json()["highlight_list"] if e["species"] == "Bald Eagle")
     assert entry["highlight_rank"] == (3 if eligible else 1)
+    # The Library card shows only confirmed photos but still chains through
+    # the prediction-only highlight, so it agrees with the order above.
+    view = {"view": {"version": 1, "catalog": db.library.catalog(), "source": {"kind": "library"}}}
+    resolved = app.test_client().post("/api/library/resolve", json={**view, "tool": "highlights"})
+    assert resolved.status_code == 200, resolved.json
+    card = next(g for g in resolved.json["groups"] if g["id"] in (first, last))
+    assert card["id"] == expected[0]
+    assert card["tied"] is not eligible
     assert db.species_curation.get_globally_eligible_representatives("Bald Eagle") == globally_chosen
 
 

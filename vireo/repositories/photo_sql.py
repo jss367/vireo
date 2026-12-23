@@ -154,6 +154,17 @@ LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE = """
 """
 
 
+# A stored species choice can be keyed by the root spelling while the
+# photo carries a differently named leaf of that same taxon.
+REPRESENTATIVE_KEYWORD_MATCH = """(
+    k.name = sr.species OR (k.taxon_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM keywords root
+        WHERE root.parent_id IS NULL AND (root.is_species = 1 OR root.type = 'taxonomy')
+          AND root.taxon_id = k.taxon_id AND root.name = sr.species
+    ))
+)"""
+
+
 def inclusive_date_to(date_to):
     """Pad a date_to bound so it includes sub-second timestamps.
 

@@ -26,6 +26,7 @@ No method here commits: the caller owns the transaction.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
@@ -68,9 +69,13 @@ class SpeciesChoiceRepository:
         """One species' comparisons, oldest choice first."""
         return self.comparisons_by_species(species).get(species, [])
 
-    def comparisons_by_species(self, species: str | None = None) -> dict[str, list[Comparison]]:
+    def comparisons_by_species(self, species: str | set[str] | None = None) -> dict[str, list[Comparison]]:
         """Read both sides of each choice in one query, keeping orders independent."""
-        where = "WHERE c.species = ?" if species is not None else ""
+        if isinstance(species, set):
+            where = "WHERE c.species IN (SELECT value FROM json_each(?))"
+            species = json.dumps(sorted(species))
+        else:
+            where = "WHERE c.species = ?" if species is not None else ""
         rows = self.conn.execute(
             f"""SELECT c.species, c.id, c.photo_id, l.photo_id
                 FROM species_choices c

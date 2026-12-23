@@ -446,6 +446,7 @@ POST         /api/library/folders
 POST         /api/library/navigation
 POST         /api/library/preview
 POST         /api/library/resolve
+POST         /api/library/species-highlights
 POST         /api/library/views
 POST         /api/location-review/gpx/<action>
 POST         /api/location-review/pins/<action>
