@@ -8,6 +8,19 @@ Scroll through the grid to load more photos. Checked photos stay selected as you
 
 Click a thumbnail to open the photo. Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. Choose **Full resolution** to request the full-size image immediately. If the drive is offline, Vireo uses a cached preview when available.
 
+Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **F** for fullscreen and **G** to return to the grid. **Escape** leaves fullscreen first, then closes the viewer. The last photo you viewed stays in focus.
+
+Press **Z** or double-click to switch between Fit and 1:1. Zoom with **+**, **−** or the scroll wheel, then drag to pan. **0** fits the photo to the window. Turn on **Keep zoom** to inspect the same area as you step through a sequence.
+
+## Select and review photos
+
+- Use the arrow keys to move through the grid. **Enter** or **E** opens the focused photo. **F** opens it in fullscreen. Adjust **Thumbnails** to change how many photos fit in a row.
+- Press **Space**, check a box or Command-click a thumbnail (Ctrl-click on Windows and Linux) to toggle its selection. Shift-click or hold **Shift** while using the arrows to extend a range. A checked stack includes all matching frames.
+- **Command+A** or **Ctrl+A** selects all matching photos, including those below the loaded grid. **Escape** clears the selection. Moving with an arrow key alone starts over with the newly focused card.
+- Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. In the grid, **0** clears the rating. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.
+
+**While a photo is open, a shortcut edits only that photo**, even when the grid has a selection. In the grid, shortcuts edit the checked photos or, if none are checked, the focused card. With neither a selection nor a focused card, rating and flag shortcuts do nothing.
+
 ## Add a photography folder
 
 Choose **Library folders → Add folder** in Browse or follow the **Library folders** link in Import. Choose the folder containing your originals. Leave **Include subfolders** checked to pick up new shoots. Add exclusions as relative paths, one per line. Choose **Review folder** to see the number of existing photos, new files and skipped folders before saving.

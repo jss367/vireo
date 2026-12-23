@@ -55,5 +55,9 @@ export function panel(title) {
   if (!dialog.open) dialog.showModal();
   return ++dialogGeneration;
 }
-dialog.addEventListener('close', () => { panelController.abort(); dialogGeneration++; });
+dialog.addEventListener('close', () => {
+  if (dialog.open) return;
+  panelController.abort();
+  dialogGeneration++;
+});
 el('closeViewDialog').addEventListener('click', () => dialog.close());

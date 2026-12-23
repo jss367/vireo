@@ -728,3 +728,27 @@ def test_review_export_projects_targets_into_worker(shared, tmp_path):
     assert not finished["errors"]
     assert {p.name for p in (tmp_path / "out").glob("*.jpg")} == {"bird1.jpg", "remote.jpg"}
     assert db.photo_visibility.visible_photo_ids([remote]) == []
+
+
+def test_library_select_all_follows_grants_and_filters_across_pages(shared):
+    client, _, owner, photo, _ = shared
+    assert set(post(client, view=view(), ids_only=True, page=2, size=1)["ids"]) == {1, 2, 3, photo}
+    restricted = view(source={"kind": "workspace", "id": owner})
+    assert set(post(client, view=restricted, ids_only=True)["ids"]) == {1, 2, 3}
+    narrowed = view(choices={"dates": {"op": "under", "id": "2026"}})
+    assert post(client, view=narrowed, ids_only=True) == {"ids": [photo]}
+
+
+@pytest.mark.parametrize("stacked", [False, True])
+def test_library_photo_orders_and_position_use_same_source(shared, stacked):
+    client, _, owner, photo, _ = shared
+    for order in ("name_desc", "sharpness", "sharpness_asc"):
+        data = post(client, view=view(), sort=order, stacks=stacked)
+        ids = [row["id"] for row in data["photos"]]
+        assert set(ids) == {1, 2, 3, photo}
+        assert post(client, view=view(), sort=order, stacks=stacked, size=1, anchor=ids[2])["page"] == 3
+    restricted = view(source={"kind": "workspace", "id": owner})
+    for order in ("prediction_confidence", "prediction_confidence_asc"):
+        assert client.post("/api/library/resolve", json=dict(view=view(), sort=order)).status_code == 400
+        rows = post(client, view=restricted, sort=order, stacks=stacked)["photos"]
+        assert {row["id"] for row in rows} == {1, 2, 3}

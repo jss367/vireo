@@ -1,0 +1,250 @@
+"""Basic grid and viewer interactions in Library."""
+
+import re
+
+from PIL import Image
+from playwright.sync_api import expect
+
+from e2e.stack_seed import seed_browse_stack
+
+
+def _open(live_server, page, count=5):
+    page.set_default_timeout(6000)
+    page.set_viewport_size({"width": 1040, "height": 780})
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(count)
+    return cards
+
+
+def test_grid_keys_and_range_selection(live_server, page):
+    cards = _open(live_server, page)
+    keys = page.keyboard
+    keys.press("ArrowRight")
+    expect(cards.first.locator("button")).to_be_focused()
+    keys.press("ArrowDown")
+    expect(cards.nth(3).locator("button")).to_be_focused()
+    keys.press("ArrowUp")
+    keys.press("Shift+ArrowRight")
+    keys.press("Shift+ArrowRight")
+    expect(page.locator(".lv-card input:checked")).to_have_count(3)
+    keys.press("Shift+ArrowLeft")
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    keys.press("Escape")
+    expect(page.locator(".lv-card input:checked")).to_have_count(0)
+    keys.press("Space")
+    expect(cards.nth(1).locator("input")).to_be_checked()
+    cards.nth(3).locator("img").click(modifiers=["Shift"])
+    expect(page.locator(".lv-card input:checked")).to_have_count(3)
+    cards.first.locator("img").click(modifiers=["Meta"])
+    cards.nth(1).locator("img").click(modifiers=["ControlOrMeta"])
+    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
+    expect(page.locator("#viewDialog")).not_to_be_visible()
+    keys.press("Enter")
+    expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
+    keys.press("ArrowRight")
+    expect(page.locator("#dialogBody h2")).to_have_text("hawk3.jpg")
+    keys.press("g")
+    expect(cards.nth(2).locator("button")).to_be_focused()
+    expect(page.locator(".lv-card input:checked")).to_have_count(3)
+
+
+def test_viewer_reviews_only_the_photo_on_screen_and_undo_keeps_it_open(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"]
+    cards = _open(live_server, page)
+    keys = page.keyboard
+    targets = []
+    page.on("request", lambda req: targets.append(req.post_data_json["selection"])
+            if req.url.endswith("/api/library/preview") else None)
+    keys.press("ControlOrMeta+a")
+    expect(page.locator(".lv-card input:checked")).to_have_count(5)
+    cards.first.locator("img").click()
+    marks = page.locator(".lv-marks")
+    expect(marks).to_have_count(1)
+    keys.press("5")
+    keys.press("ArrowRight")
+    keys.press("p")
+    expect(marks).to_have_text("Pick")
+    expect(cards.first.locator("small")).to_contain_text("★ 5")
+    assert targets == [[ids[-1]], [ids[-2]]]
+    assert [r[0] for r in db.conn.execute("SELECT id FROM photos WHERE rating=5")] == [ids[-1]]
+    assert [r[0] for r in db.conn.execute("SELECT id FROM photos WHERE flag='flagged'")] == [ids[-2]]
+    # Redo can arrive while undo is still refreshing this viewer.
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        keys.press("ControlOrMeta+z")
+    assert not db.conn.execute("SELECT id FROM photos WHERE flag='flagged'").fetchall()
+    keys.press("ControlOrMeta+Shift+z")
+    held.pop().continue_()
+    expect(marks).to_have_text("Pick")
+    keys.press("x")
+    expect(marks).to_have_text("Rejected")
+    keys.press("u")
+    expect(marks).to_have_text("")
+    keys.press("Escape")
+    expect(cards.nth(1).locator("button")).to_be_focused()
+
+
+def test_grid_shortcuts_require_a_target_and_respect_fields_and_custom_bindings(live_server, page):
+    cards = _open(live_server, page)
+    keys = page.keyboard
+    plans = []
+    page.on("request", lambda req: plans.append(req.post_data_json) if req.url.endswith("/api/library/preview") else None)
+    keys.press("5")
+    search = page.locator("#findPhotos")
+    search.focus()
+    keys.type("5px")
+    keys.press("ControlOrMeta+a")
+    keys.press("ArrowRight")
+    expect(search).to_be_focused()
+    expect(search).to_have_value("5px")
+    expect(page.locator(".lv-card input:checked")).to_have_count(0)
+    cards.first.locator("input").check()
+    cards.nth(2).locator("input").check()
+    page.evaluate("window._vireoShortcuts = {browse: {flag:'k',rate_2:''}}")
+    keys.press("2")
+    keys.press("p")
+    keys.press("k")
+    expect(page.locator(".lv-card small", has_text="Pick")).to_have_count(2)
+    assert [plan["action"] for plan in plans] == ["flag"]
+    assert len(plans[0]["selection"]) == 2
+    page.locator("#actionMenu").click()
+    keys.press("3")
+    page.get_by_role("button", name="Clear selection").click()
+    expect(page.locator(".lv-card input:checked")).to_have_count(0)
+    cards.first.locator("button").focus()
+    keys.press("3")
+    expect(page.locator(".lv-card small", has_text="★ 3")).to_have_count(1)
+    assert len(plans) == 2
+
+
+def test_zoom_pan_and_fullscreen(live_server, page, tmp_path):
+    original = tmp_path / "original.jpg"
+    Image.new("RGB", (3200, 2400)).save(original)
+    page.route("**/api/library/media/*/*/original", lambda route: route.fulfill(path=original))
+    cards = _open(live_server, page)
+    keys = page.keyboard
+    cards.first.locator("button").focus()
+    keys.press("f")
+    stage = page.locator(".lv-stage")
+    expect(stage).to_be_visible()
+    expect(page.get_by_role("button", name="Exit fullscreen")).to_be_visible()
+    keys.press("z")
+    image = stage.locator("img")
+    expect(image).to_have_attribute("src", re.compile("/original$"))
+    expect(stage).to_have_class(re.compile("lv-zoomed"))
+    rect = stage.bounding_box()
+    assert rect["width"] >= 1030
+    x = rect["x"] + rect["width"]/2
+    y = rect["y"] + rect["height"]/2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 100, y + 80, steps=4)
+    page.mouse.up()
+    expect(image).to_have_attribute("style", re.compile(r"translate\(100px, 80px\)"))
+    keys.press("0")
+    expect(stage).not_to_have_class(re.compile("lv-zoomed"))
+    page.mouse.wheel(0, -400)
+    expect(stage).to_have_class(re.compile("lv-zoomed"))
+    page.get_by_label("Keep zoom").check()
+    keys.press("ArrowRight")
+    expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
+    expect(stage).to_have_class(re.compile("lv-zoomed"))
+    expect(page.get_by_role("button", name="Exit fullscreen")).to_be_visible()
+    keys.press("f")
+    expect(page.get_by_role("button", name="Fullscreen", exact=True)).to_be_visible()
+    keys.press("Escape")
+    expect(cards.nth(1).locator("button")).to_be_focused()
+
+
+def test_stack_selection_and_individual_member_review(live_server, page):
+    ids = live_server["data"]["photos"]
+    seed_browse_stack(live_server["db"], ids[:3])
+    page.add_init_script("localStorage.setItem('vireo.library.viewStacks', 'true')")
+    cards = _open(live_server, page, count=3)
+    stack = cards.last
+    stack.locator("input").check()
+    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
+    stack.locator("img").click()
+    page.get_by_role("button", name=f"#{ids[1]}", exact=True).click()
+    expect(page.locator("#dialogBody h2")).to_have_text("hawk2.jpg")
+    page.keyboard.press("5")
+    expect(page.locator(".lv-marks")).to_have_text("★ 5")
+    assert [r[0] for r in live_server["db"].conn.execute("SELECT id FROM photos WHERE rating=5")] == [ids[1]]
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
+
+
+def test_cancel_select_all_ignores_late_response(live_server, page):
+    cards = _open(live_server, page)
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        page.keyboard.press("ControlOrMeta+a")
+    expect(page.locator("#actionMenu")).to_have_text("Selecting photos…")
+    page.keyboard.press("Escape")
+    expect(page.locator("#actionMenu")).to_have_text("Actions…")
+    cards.first.locator("input").check()
+    with page.expect_response("**/api/library/resolve"):
+        held.pop().continue_()
+    page.keyboard.press("p")
+    expect(cards.first.locator("small")).to_contain_text("Pick")
+    expect(page.locator(".lv-card input:checked")).to_have_count(1)
+    expect(page.locator(".lv-card small", has_text="Pick")).to_have_count(1)
+
+
+def test_review_reconciles_filtered_selection_and_undo_restores_last_photo(live_server, page):
+    cards = _open(live_server, page)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(cards).to_have_count(1)
+    cards.first.locator("input").check()
+    page.keyboard.press("0")
+    expect(page.locator("#viewResults")).to_contain_text("No matching photos")
+    expect(page.locator("#actionMenu")).to_have_text("Actions…")
+    page.keyboard.press("ControlOrMeta+z")
+    expect(cards).to_have_count(1)
+    expect(cards.first.locator("small")).to_contain_text("★ 4")
+
+
+def test_thumbnail_size_changes_columns_without_losing_checks(live_server, page):
+    cards = _open(live_server, page)
+    cards.first.locator("input").check()
+    size = page.get_by_role("slider", name="Thumbnail size")
+    initial = cards.first.bounding_box()["width"]
+    size.press("End")
+    expect(size).to_have_value("400")
+    assert cards.first.bounding_box()["width"] > initial
+    expect(cards.first.locator("input")).to_be_checked()
+    page.reload()
+    expect(size).to_have_value("400")
+    page.locator("#viewSort").select_option("name_desc")
+    expect(cards.first.locator("strong")).to_have_text("robin2.jpg")
+
+
+def test_review_shortcut_stops_on_mismatched_targets(live_server, page):
+    cards = _open(live_server, page)
+    writes = []
+    page.on("request", lambda req: writes.append(req.url) if "/api/batch/" in req.url else None)
+    page.route("**/api/library/preview", lambda route: route.fulfill(json={"token": "stale", "count": 5}))
+    cards.first.locator("img").click()
+    expect(page.locator("#dialogBody h2")).to_have_text("robin2.jpg")
+    page.keyboard.press("5")
+    expect(page.locator("#dialogError")).to_contain_text("Selection changed")
+    assert not writes
+    expect(page.locator(".lv-marks")).to_have_text("")
+
+
+def test_fullscreen_without_native_support_keeps_controls_and_keyboard(live_server, page):
+    page.add_init_script("Object.defineProperty(document, 'fullscreenEnabled', {value:false})")
+    cards = _open(live_server, page)
+    cards.first.locator("button").focus()
+    page.keyboard.press("f")
+    expect(page.get_by_role("button", name="Exit fullscreen")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="Fullscreen", exact=True)).to_be_visible()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
+    page.keyboard.press("Escape")
+    expect(cards.nth(1).locator("button")).to_be_focused()
