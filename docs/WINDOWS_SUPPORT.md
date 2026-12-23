@@ -28,8 +28,9 @@ Vireo detects standard Windows installation locations and also accepts an
 explicit executable path under Settings → Paths.
 
 - Darktable and `darktable-cli` are required only for Darktable development.
-- Adobe DNG Converter is required only for Nikon High Efficiency NEF
-  conversion.
+- Adobe DNG Converter is required only for developing Nikon High Efficiency
+  NEFs in Darktable. Vireo's desktop builds [decode these files
+  natively](nikon-high-efficiency.md) for the built-in editor.
 - Lightroom Classic is required only for Lightroom catalog workflows.
 - Remote import, archive, and move require both the Windows OpenSSH Client
   optional feature and a user-installed GNU rsync. Vireo tests both programs
