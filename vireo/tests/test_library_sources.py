@@ -139,6 +139,14 @@ def test_review_batch_fails_if_the_folder_was_paused_before_admission(app_and_db
         validate_batch(db, batch, app.config["THUMB_CACHE_DIR"])
 
 
+def _without_grant(db, photo_ids):
+    """Keep photos in the library without a grant, as an upgraded earlier import can."""
+    with db.transaction():
+        db.conn.executemany("DELETE FROM workspace_photos WHERE photo_id=?", [(pid,) for pid in photo_ids])
+    assert all(db.library.contains(pid) for pid in photo_ids)
+    assert db.photo_visibility.visible_photo_ids(photo_ids) == []
+
+
 def test_folder_import_review_resumes_without_granting_workspace_access(app_and_db, tmp_path):
     _, db = app_and_db
     root, client, call = _setup(app_and_db, tmp_path)
@@ -149,7 +157,8 @@ def test_folder_import_review_resumes_without_granting_workspace_access(app_and_
     result = job["result"]
     assert result["imported"] == 1
     assert client.post("/api/library/resolve", json={"view":{"version":1,"source":{"kind":"library"}}}).json["total"] == 4
-    assert db.photo_visibility.visible_photo_ids(result["photo_ids"]) == []
+    assert db.photo_visibility.visible_photo_ids(result["photo_ids"]) == result["photo_ids"]
+    _without_grant(db, result["photo_ids"])
     response = client.post(
         "/api/review/imports",
         json=dict(
@@ -198,6 +207,8 @@ def test_mixed_import_review_only_extends_access_for_the_recorded_library_member
             for name in ("approved.jpg", "sibling.jpg")
         ]
         db.library.retain_photos([approved, sibling])
+    _without_grant(db, [approved, sibling])
+    with db.transaction():
         cid = db.collections.add_import("Folder import", [approved])
         db.library.save_review(cid, "original", [approved])
         other = db.collections.add_import("One-time import", [1])

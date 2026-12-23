@@ -838,7 +838,7 @@ def _fixed(client, ids):
     preview = client.post("/api/library/preview", json=dict(action="collection", view=view(), selection=ids))
     assert preview.status_code == 200, preview.json
     created = client.post(
-        "/api/library/working-set", json=dict(action="collection", token=preview.json["token"], name="Review these")
+        "/api/library/collections", json=dict(action="collection", token=preview.json["token"], name="Review these")
     )
     assert created.status_code == 200, created.json
     return created.json["collection"], {"X-Vireo-Review": created.json["review"]}
