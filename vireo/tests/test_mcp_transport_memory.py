@@ -165,7 +165,7 @@ class Catalog:
         self.calls.append(("GET", path, params))
         if path == "/api/v1/version":
             return {"version": "invented", "token": "must-not-surface"}
-        if path == "/api/workspaces/active":
+        if path == "/api/catalog":
             return {"id": 7, "name": "invented"}
         if path == "/api/v1/photos":
             return {"total": 1}
@@ -183,7 +183,7 @@ def test_status_never_reads_a_default_instance_or_exposes_its_path():
     registry = ns["build_server"](Catalog())  # Inert registrar, not an SDK server.
     result = registry.tools["vireo_status"]()
     assert result == {"running": True, "version": "invented", "build_commit": None,
-                      "active_workspace": {"id": 7, "name": "invented"}, "photo_count": 1}
+                      "library": {"id": 7, "name": "invented"}, "photo_count": 1}
     assert "db_path" not in result and "token" not in result
 
 

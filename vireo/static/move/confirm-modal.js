@@ -65,7 +65,7 @@ export function appendConfirmNote(container, icon, title, detail, warning) {
 /** @param {HTMLElement} message */
 function explainFolderMove(message) {
   appendConfirmNote(message, '↗', 'This changes the path on disk.',
-    'Subfolders and companion files move too. Other workspaces that share these folders will use the new paths.', false);
+    'Subfolders and companion files move too.', false);
 }
 
 /** @param {MoveFolderDetails} details @param {() => unknown} callback */

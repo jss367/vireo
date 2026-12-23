@@ -31,7 +31,7 @@ _INITIAL = ((0.02, 1.0), (0.0, 0.5), (0.03, 0.45))
 def _history(db: Database) -> list[tuple[float, float, float]]:
     """Read only successful runs that recorded separate phase timings."""
     try:
-        rows = db.job_history.scan_timings(db.active_workspace_id)
+        rows = db.job_history.scan_timings(db.catalog_key)
     except sqlite3.Error:
         log.warning("Scan timing history is unavailable", exc_info=True)
         return []

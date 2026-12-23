@@ -105,8 +105,8 @@ def test_get_values_workspace_empty_when_no_overrides(app_and_db):
 
 def test_get_values_workspace_reflects_overrides(app_and_db):
     app, db = app_and_db
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"classification_threshold": 0.9},
     )
     db.commit()
@@ -132,8 +132,8 @@ def test_get_values_effective_falls_through_layers(app_and_db):
     assert values["global"]["similarity_threshold"] == 0.5
 
     # Override per-workspace — wins over global.
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"similarity_threshold": 0.95},
     )
     db.commit()
@@ -162,8 +162,8 @@ def test_get_values_workspace_layer_filters_global_only_keys(app_and_db):
     layer, so the values endpoint must not surface them as workspace-effective
     or the UI will mislead the user."""
     app, db = app_and_db
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={
             "hf_token": "leaked-from-bad-payload",          # scope=global
             "max_edit_history": 9999,                       # scope=global
@@ -184,8 +184,8 @@ def test_get_values_workspace_layer_filters_global_only_keys(app_and_db):
 def test_get_values_workspace_excludes_non_schema_keys(app_and_db):
     """Internal keys stored in config_overrides (e.g. active_labels) are not exposed."""
     app, db = app_and_db
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"active_labels": ["birds.txt"], "classification_threshold": 0.6},
     )
     db.commit()
@@ -366,7 +366,7 @@ def test_delete_global_rejects_unknown_key(app_and_db):
 
 
 # ---------------------------------------------------------------------------
-# PATCH /api/settings/workspace
+# PATCH /api/settings/catalog
 # ---------------------------------------------------------------------------
 
 
@@ -374,7 +374,7 @@ def _ws_overrides(db):
     """Return the active workspace's config_overrides as a dict."""
     import json as _json
 
-    ws = db.workspaces.get(db._active_workspace_id)
+    ws = db.catalog_settings.get(db.catalog_key)
     if not ws or not ws["config_overrides"]:
         return {}
     raw = ws["config_overrides"]
@@ -385,7 +385,7 @@ def test_patch_workspace_persists_value(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     resp = client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "classification_threshold", "value": 0.55},
     )
     assert resp.status_code == 200
@@ -397,7 +397,7 @@ def test_patch_workspace_writes_nested_key(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     resp = client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "pipeline.w_focus", "value": 0.7},
     )
     assert resp.status_code == 200
@@ -410,7 +410,7 @@ def test_patch_workspace_rejects_global_scope_key(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     resp = client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "hf_token", "value": "hf_xxx"},
     )
     assert resp.status_code == 400
@@ -421,7 +421,7 @@ def test_patch_workspace_rejects_unknown_key(app_and_db):
     app, _ = app_and_db
     client = app.test_client()
     resp = client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "no_such", "value": 1},
     )
     assert resp.status_code == 400
@@ -431,7 +431,7 @@ def test_patch_workspace_rejects_out_of_range(app_and_db):
     app, _ = app_and_db
     client = app.test_client()
     resp = client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "classification_threshold", "value": 99},
     )
     assert resp.status_code == 400
@@ -440,32 +440,19 @@ def test_patch_workspace_rejects_out_of_range(app_and_db):
 def test_patch_workspace_preserves_active_labels(app_and_db):
     """Existing non-schema keys (e.g. active_labels) survive a schema-driven write."""
     app, db = app_and_db
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"active_labels": ["birds.txt"]},
     )
     db.commit()
     client = app.test_client()
     client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "classification_threshold", "value": 0.55},
     )
     overrides = _ws_overrides(db)
     assert overrides.get("active_labels") == ["birds.txt"]
     assert overrides.get("classification_threshold") == 0.55
-
-
-def test_patch_workspace_does_not_affect_other_workspaces(app_and_db):
-    app, db = app_and_db
-    other_ws = db.create_workspace("other")
-    db.commit()
-    client = app.test_client()
-    client.patch(
-        "/api/settings/workspace",
-        json={"key": "classification_threshold", "value": 0.55},
-    )
-    other = db.workspaces.get(other_ws)
-    assert not other["config_overrides"]
 
 
 def test_patch_workspace_value_beats_global_in_effective(app_and_db):
@@ -475,7 +462,7 @@ def test_patch_workspace_value_beats_global_in_effective(app_and_db):
     cfg.set("classification_threshold", 0.5)  # global
     client = app.test_client()
     client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "classification_threshold", "value": 0.95},
     )
     values = client.get("/api/settings/values").get_json()
@@ -494,7 +481,7 @@ def test_patch_workspace_nullable_enum_accepts_null_for_import_only(app_and_db):
     client = app.test_client()
     for wire_value in ("", None):
         resp = client.patch(
-            "/api/settings/workspace",
+            "/api/settings/catalog",
             json={"key": "pipeline.default_process_id", "value": wire_value},
         )
         assert resp.status_code == 200, resp.get_json()
@@ -504,7 +491,7 @@ def test_patch_workspace_nullable_enum_accepts_null_for_import_only(app_and_db):
 
 
 # ---------------------------------------------------------------------------
-# DELETE /api/settings/workspace/<dotted-key>
+# DELETE /api/settings/catalog/<dotted-key>
 # ---------------------------------------------------------------------------
 
 
@@ -512,11 +499,11 @@ def test_delete_workspace_removes_override(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "classification_threshold", "value": 0.55},
     )
     assert "classification_threshold" in _ws_overrides(db)
-    resp = client.delete("/api/settings/workspace/classification_threshold")
+    resp = client.delete("/api/settings/catalog/classification_threshold")
     assert resp.status_code == 200
     assert "classification_threshold" not in _ws_overrides(db)
 
@@ -525,11 +512,11 @@ def test_delete_workspace_nested_key(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "pipeline.w_focus", "value": 0.99},
     )
     assert _ws_overrides(db).get("pipeline", {}).get("w_focus") == 0.99
-    resp = client.delete("/api/settings/workspace/pipeline.w_focus")
+    resp = client.delete("/api/settings/catalog/pipeline.w_focus")
     assert resp.status_code == 200
     assert "w_focus" not in _ws_overrides(db).get("pipeline", {})
 
@@ -537,14 +524,14 @@ def test_delete_workspace_nested_key(app_and_db):
 def test_delete_workspace_idempotent(app_and_db):
     app, _ = app_and_db
     client = app.test_client()
-    resp = client.delete("/api/settings/workspace/classification_threshold")
+    resp = client.delete("/api/settings/catalog/classification_threshold")
     assert resp.status_code == 200
 
 
 def test_delete_workspace_rejects_unknown_key(app_and_db):
     app, _ = app_and_db
     client = app.test_client()
-    resp = client.delete("/api/settings/workspace/no_such_key")
+    resp = client.delete("/api/settings/catalog/no_such_key")
     assert resp.status_code == 400
 
 
@@ -902,8 +889,8 @@ def test_import_passes_through_non_schema_keys(app_and_db):
 def test_import_preserves_workspace_overrides(app_and_db):
     """Workspace overrides survive a global-config import."""
     app, db = app_and_db
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"classification_threshold": 0.9},
     )
     db.commit()
@@ -1218,8 +1205,8 @@ def test_import_rejects_empty_object_at_nested_schema_leaf(app_and_db):
 
 def test_delete_workspace_preserves_active_labels(app_and_db):
     app, db = app_and_db
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={
             "active_labels": ["birds.txt"],
             "classification_threshold": 0.55,
@@ -1227,7 +1214,7 @@ def test_delete_workspace_preserves_active_labels(app_and_db):
     )
     db.commit()
     client = app.test_client()
-    resp = client.delete("/api/settings/workspace/classification_threshold")
+    resp = client.delete("/api/settings/catalog/classification_threshold")
     assert resp.status_code == 200
     overrides = _ws_overrides(db)
     assert overrides.get("active_labels") == ["birds.txt"]
@@ -1244,11 +1231,11 @@ def test_patch_workspace_recovers_from_non_dict_overrides(app_and_db):
     app, db = app_and_db
     # Simulate a malformed override row (e.g. from a hand-edited DB or a
     # legacy code path) by writing a non-object JSON value.
-    db.workspaces.update(db._active_workspace_id, config_overrides=5)
+    db.catalog_settings.update(db.catalog_key, config_overrides=5)
     db.commit()
     client = app.test_client()
     resp = client.patch(
-        "/api/settings/workspace",
+        "/api/settings/catalog",
         json={"key": "classification_threshold", "value": 0.55},
     )
     assert resp.status_code == 200
@@ -1259,10 +1246,10 @@ def test_patch_workspace_recovers_from_non_dict_overrides(app_and_db):
 def test_delete_workspace_recovers_from_non_dict_overrides(app_and_db):
     """A list payload in config_overrides must not crash the schema DELETE."""
     app, db = app_and_db
-    db.workspaces.update(db._active_workspace_id, config_overrides=["junk"])
+    db.catalog_settings.update(db.catalog_key, config_overrides=["junk"])
     db.commit()
     client = app.test_client()
-    resp = client.delete("/api/settings/workspace/classification_threshold")
+    resp = client.delete("/api/settings/catalog/classification_threshold")
     assert resp.status_code == 200
     # No prior key existed; nothing to remove. Override coerces to {} → cleared.
     assert _ws_overrides(db) == {}

@@ -46,7 +46,7 @@ _TEMPLATES = {
     "/pipeline": "pipeline.html",
     "/pipeline/review": "pipeline_review.html",
     "/pipeline/rapid-review": "pipeline_rapid_review.html",
-    "/workspace": "workspace.html",
+    "/library-tools": "workspace.html",
     "/id-conflicts": "id_conflicts.html",
     "/settings": "settings.html",
     "/system-health": "system_health.html",
@@ -124,6 +124,10 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
     @blueprint.get("/map")
     def map_page() -> ResponseReturnValue:
         return render_template("map.html", active_page="map")
+
+    @blueprint.get("/workspace")
+    def previous_tools() -> ResponseReturnValue:
+        return redirect("/library-tools")
 
     @blueprint.get("/stats")
     def legacy_stats() -> ResponseReturnValue:

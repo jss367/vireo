@@ -1,7 +1,7 @@
 """Tests for the classification inventory feature.
 
 Covers `stage_counts.get_classification_inventory()` (per-pair aggregates over the
-active workspace) and the `/api/workspace/classification-inventory` endpoint
+active workspace) and the `/api/catalog/classification-inventory` endpoint
 that builds the cross-product, identifies stale rows, and computes medians.
 """
 import json
@@ -56,13 +56,8 @@ def _add_prediction(db, detection_id, model_name, fingerprint, species, confiden
 
 
 def _seed_workspace(db, name="WS1", folder_path="/photos/ws1", n_photos=2):
-    """Create a workspace with N photos in one folder. Returns (ws_id, photo_ids)."""
-    ws_id = db.create_workspace(name) if hasattr(db, "create_workspace") else None
-    if ws_id is None:
-        cur = db.conn.execute("INSERT INTO workspaces (name) VALUES (?)", (name,))
-        ws_id = cur.lastrowid
-        db.conn.commit()
-    db.set_active_workspace(ws_id)
+    """Add a folder to the catalog and return its photo IDs."""
+    ws_id = db.catalog_key
     fid = workspace_folders.add_folder(db, folder_path, name=os.path.basename(folder_path))
     photo_ids = []
     for i in range(n_photos):
@@ -155,7 +150,7 @@ def test_full_image_detections_excluded(db):
     assert inv["pairs"][0]["classified_dets"] == 1
 
 
-def test_workspace_scoping_excludes_other_workspaces(db):
+def test_inventory_includes_all_library_folders(db):
     ws1_id, photos1 = _seed_workspace(db, name="WS1", folder_path="/photos/ws1", n_photos=1)
     det1 = _add_detection(db, photos1[0])
     _record_run(db, det1, "M", "fp")
@@ -164,14 +159,10 @@ def test_workspace_scoping_excludes_other_workspaces(db):
     det2 = _add_detection(db, photos2[0])
     _record_run(db, det2, "M", "fp")
 
-    # Inventory for ws1 should see only its own detection
-    inv1 = stage_counts.get_classification_inventory(db, ws1_id, min_conf=0.2)
-    assert inv1["total_real_detections"] == 1
-    assert inv1["pairs"][0]["classified_dets"] == 1
-
-    inv2 = stage_counts.get_classification_inventory(db, ws2_id, min_conf=0.2)
-    assert inv2["total_real_detections"] == 1
-    assert inv2["pairs"][0]["classified_dets"] == 1
+    assert ws1_id == ws2_id == db.catalog_key
+    inventory = stage_counts.get_classification_inventory(db, db.catalog_key, min_conf=0.2)
+    assert inventory["total_real_detections"] == 2
+    assert inventory["pairs"][0]["classified_dets"] == 2
 
 
 def test_photos_covered_dedupes(db):
@@ -250,7 +241,7 @@ def test_median_top1_uses_max_per_detection(db):
 
 
 # ---------------------------------------------------------------------------
-# Endpoint-level tests: /api/workspace/classification-inventory
+# Endpoint-level tests: /api/catalog/classification-inventory
 # ---------------------------------------------------------------------------
 
 def _setup_labels_dir(tmp_path, monkeypatch, sets):
@@ -307,19 +298,21 @@ def test_endpoint_shows_only_downloaded_or_workspace_models(
          "downloaded": False},
     ])
     _setup_labels_dir(tmp_path, monkeypatch, [("birds", ["Robin"])])
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     photo_id = db.conn.execute("SELECT id FROM photos LIMIT 1").fetchone()[0]
     det = _add_detection(db, photo_id)
     if history:
         if history == "other":
             _, photos = _seed_workspace(db, name="Other", folder_path="/photos/other", n_photos=1)
             det = _add_detection(db, photos[0])
-            db.set_active_workspace(ws_id)
+            # Keep the historical model run on a photo outside the library.
+            folder = db.folders.id_by_path("/photos/other")
+            workspace_folders.remove_workspace_folder_tree(db, ws_id, folder)
         fp = compute_fingerprint(["Robin"])
         _record_run(db, det, "BioCLIP", fp)
         _add_prediction(db, det, "BioCLIP", fp, "Robin", 0.9)
 
-    response = app.test_client().get("/api/workspace/classification-inventory")
+    response = app.test_client().get("/api/catalog/classification-inventory")
     assert response.status_code == 200
     body = response.get_json()
     visible = downloaded or history == "current"
@@ -340,7 +333,7 @@ def test_endpoint_cross_product_includes_never_run(app_and_db, tmp_path, monkeyp
     from labels_fingerprint import compute_fingerprint  # noqa: F401
     app, db = app_and_db
     # Seed a single detection in workspace's first photo
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     photo_row = db.conn.execute("SELECT id FROM photos LIMIT 1").fetchone()
     _add_detection(db, photo_row["id"])
 
@@ -351,7 +344,7 @@ def test_endpoint_cross_product_includes_never_run(app_and_db, tmp_path, monkeyp
     ])
 
     client = app.test_client()
-    resp = client.get("/api/workspace/classification-inventory")
+    resp = client.get("/api/catalog/classification-inventory")
     assert resp.status_code == 200
     body = resp.get_json()
 
@@ -379,7 +372,7 @@ def test_endpoint_identifies_stale(app_and_db, tmp_path, monkeypatch):
     _setup_labels_dir(tmp_path, monkeypatch, [("birds", ["Robin"])])
 
     client = app.test_client()
-    resp = client.get("/api/workspace/classification-inventory")
+    resp = client.get("/api/catalog/classification-inventory")
     body = resp.get_json()
     stale_fps = {s["fingerprint"] for s in body["stale"]}
     assert "obsolete_fp_xyz" in stale_fps
@@ -391,7 +384,7 @@ def test_endpoint_tol_only_for_supported_models(app_and_db, tmp_path, monkeypatc
     _setup_labels_dir(tmp_path, monkeypatch, [("birds", ["Robin"])])
 
     client = app.test_client()
-    resp = client.get("/api/workspace/classification-inventory")
+    resp = client.get("/api/catalog/classification-inventory")
     body = resp.get_json()
 
     for m in body["models"]:
@@ -421,7 +414,7 @@ def test_endpoint_supports_tol_uses_capability_not_files_manifest(
     _setup_labels_dir(tmp_path, monkeypatch, [("birds", ["Robin"])])
 
     client = app.test_client()
-    resp = client.get("/api/workspace/classification-inventory")
+    resp = client.get("/api/catalog/classification-inventory")
     body = resp.get_json()
 
     bioclip_2_5 = next(
@@ -453,7 +446,7 @@ def test_endpoint_legacy_model_grouped(app_and_db, tmp_path, monkeypatch):
     _setup_labels_dir(tmp_path, monkeypatch, [("birds", ["Robin"])])
 
     client = app.test_client()
-    resp = client.get("/api/workspace/classification-inventory")
+    resp = client.get("/api/catalog/classification-inventory")
     body = resp.get_json()
     legacy_models = [m for m in body["models"] if m.get("legacy")]
     legacy_names = {m["name"] for m in legacy_models}
@@ -470,7 +463,7 @@ def test_endpoint_grand_total(app_and_db, tmp_path, monkeypatch):
     _setup_labels_dir(tmp_path, monkeypatch, [("birds", ["Robin"])])
 
     client = app.test_client()
-    resp = client.get("/api/workspace/classification-inventory")
+    resp = client.get("/api/catalog/classification-inventory")
     body = resp.get_json()
     gt = body["grand_total"]
     assert gt["classified_dets"] >= 1
@@ -502,7 +495,7 @@ def test_endpoint_dedupes_label_files_with_same_fingerprint(
     _add_prediction(db, det, "BioCLIP-2.5", fp, "Robin", 0.9)
 
     client = app.test_client()
-    resp = client.get("/api/workspace/classification-inventory")
+    resp = client.get("/api/catalog/classification-inventory")
     body = resp.get_json()
 
     # For each non-legacy model, the duplicate fingerprint should appear only
@@ -551,7 +544,7 @@ def test_endpoint_excludes_a_label_set_with_no_usable_species(
         json.dump(meta, f)
 
     body = app.test_client().get(
-        "/api/workspace/classification-inventory"
+        "/api/catalog/classification-inventory"
     ).get_json()
 
     assert [u["name"] for u in body["unusable_label_sets"]] == ["ambiguous"]
@@ -603,7 +596,7 @@ def test_endpoint_merged_fingerprint_not_stale(app_and_db, tmp_path, monkeypatch
     db.commit()
 
     client = app.test_client()
-    resp = client.get("/api/workspace/classification-inventory")
+    resp = client.get("/api/catalog/classification-inventory")
     body = resp.get_json()
     stale_fps = {s["fingerprint"] for s in body["stale"]}
     assert merged_fp not in stale_fps
@@ -629,7 +622,7 @@ def test_endpoint_stale_count_uses_prediction_rows(app_and_db, tmp_path, monkeyp
     _setup_labels_dir(tmp_path, monkeypatch, [("birds", ["Robin"])])
 
     client = app.test_client()
-    resp = client.get("/api/workspace/classification-inventory")
+    resp = client.get("/api/catalog/classification-inventory")
     body = resp.get_json()
     stale = [s for s in body["stale"] if s["fingerprint"] == "obsolete_fp"]
     assert len(stale) == 1
@@ -659,7 +652,7 @@ def test_inventory_matches_source_identity_fingerprints(app_and_db, tmp_path, mo
     _add_prediction(db, detection_id, "BioCLIP-2.5", fingerprint, labels[0], .9)
     db.model_runs.upsert_labels_fingerprint(fingerprint, "Parrots", paths, len(labels))
     db.commit()
-    response = app.test_client().get("/api/workspace/classification-inventory")
+    response = app.test_client().get("/api/catalog/classification-inventory")
     assert response.status_code == 200
     inventory = response.get_json()
     assert fingerprint not in {row["fingerprint"] for row in inventory["stale"]}

@@ -549,7 +549,7 @@ def test_pipeline_local_processing_merges_into_subfolder_of_tracked_root(
             assert len(rows) == 1, (path, rows)
         # The tracked ancestor remains the single workspace root; the merged
         # subtree is NOT a second root.
-        ws = db._active_workspace_id
+        ws = db.catalog_key
         root_paths = {
             r["path"] for r in db.conn.execute(
                 """SELECT f.path FROM workspace_folders wf
@@ -774,7 +774,7 @@ def test_pipeline_merges_new_shoot_into_existing_archive(
 
         # The new leaf is linked to the active workspace; new photos are
         # queryable there.
-        ws = db._active_workspace_id
+        ws = db.catalog_key
         linked = db.conn.execute(
             "SELECT is_root FROM workspace_folders "
             "WHERE workspace_id = ? AND folder_id = ?",
@@ -955,8 +955,8 @@ def test_pipeline_local_processing_skips_archive_when_previews_fail(
     from pipeline import _results_cache_path
 
     seed_db = Database(db_path)
-    ws_id = seed_db._active_workspace_id
-    seed_db.workspaces.set_group_state(
+    ws_id = seed_db.catalog_key
+    seed_db.catalog_settings.set_group_state(
         ws_id, fingerprint="stale-group-fingerprint", when_ts=1714579200,
     )
     seed_db.commit()
@@ -1031,7 +1031,7 @@ def test_pipeline_local_processing_skips_archive_when_previews_fail(
     )
     ws_row = check_db.conn.execute(
         "SELECT last_grouped_at, last_group_fingerprint "
-        "FROM workspaces WHERE id = ?",
+        "FROM catalog_settings WHERE id = ?",
         (ws_id,),
     ).fetchone()
     assert ws_row["last_grouped_at"] is None
@@ -1695,7 +1695,7 @@ def test_pipeline_local_processing_preflight_filters_duplicates(
     seed_folder = tmp_path / "seed"
     seed_folder.mkdir()
     folder_id = workspace_folders.add_folder(db, str(seed_folder))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     workspace_folders.add_workspace_folder(db, ws_id, folder_id)
     photo_ingest.add_photo(
         db, folder_id=folder_id, filename="dup.jpg", extension=".jpg",
@@ -1779,7 +1779,7 @@ def test_pipeline_local_processing_plans_archive_credit_after_duplicate_filter(
     seed_folder = tmp_path / "seed-filtered-credit"
     seed_folder.mkdir()
     folder_id = workspace_folders.add_folder(db, str(seed_folder))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     workspace_folders.add_workspace_folder(db, ws_id, folder_id)
     photo_ingest.add_photo(
         db, folder_id=folder_id, filename="dup.jpg", extension=".jpg",
@@ -2087,7 +2087,7 @@ def test_pipeline_local_processing_recognises_indexed_archive_via_alias(
     from db import Database
     db = Database(db_path)
     folder_id = workspace_folders.add_folder(db, str(real_dest))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     workspace_folders.add_workspace_folder(db, ws_id, folder_id)
     photo_ingest.add_photo(
         db, folder_id=folder_id, filename="fresh.jpg", extension=".jpg",
@@ -2200,7 +2200,7 @@ def test_pipeline_local_processing_conflict_preflight_skips_known_duplicates(
     seed_folder = tmp_path / "seed"
     seed_folder.mkdir()
     folder_id = workspace_folders.add_folder(db, str(seed_folder))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     workspace_folders.add_workspace_folder(db, ws_id, folder_id)
     photo_ingest.add_photo(
         db, folder_id=folder_id, filename="dup.jpg", extension=".jpg",
@@ -3059,7 +3059,7 @@ def test_pipeline_rejects_source_snapshot_id(setup, tmp_path):
     img_path = folder / "IMG_001.JPG"
     Image.new("RGB", (1, 1), "white").save(str(img_path), "JPEG")
     workspace_folders.add_folder(db, str(folder))
-    snap_id = db.workspaces.create_new_images_snapshot([str(img_path)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(img_path)])
     db.commit()
     db.close()
 
@@ -3145,7 +3145,7 @@ def test_pipeline_rejects_snapshot_combined_with_stale_sources(setup, tmp_path):
     img_path = folder / "IMG_001.JPG"
     Image.new("RGB", (1, 1), "white").save(str(img_path), "JPEG")
     workspace_folders.add_folder(db, str(folder))
-    snap_id = db.workspaces.create_new_images_snapshot([str(img_path)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(img_path)])
     db.commit()
     db.close()
 
@@ -3177,7 +3177,7 @@ def test_pipeline_rejects_destination_with_snapshot(setup, tmp_path):
     img_path = folder / "IMG_001.JPG"
     Image.new("RGB", (1, 1), "white").save(str(img_path), "JPEG")
     workspace_folders.add_folder(db, str(folder))
-    snap_id = db.workspaces.create_new_images_snapshot([str(img_path)])
+    snap_id = db.catalog_settings.create_new_images_snapshot([str(img_path)])
     db.commit()
     db.close()
 
@@ -3257,7 +3257,7 @@ def _seed_workspace_with_masks(db_path):
     pipeline coverage endpoint has something to report."""
     from db import Database
     db = Database(db_path)
-    ws_id = db._active_workspace_id  # Default workspace, auto-created
+    ws_id = db.catalog_key  # Default workspace, auto-created
     fid = workspace_folders.add_folder(db, "/photos/seed", name="seed")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
     p1 = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
@@ -3280,7 +3280,7 @@ def _seed_workspace_with_masks(db_path):
 def _seed_workspace_with_large_only_masks(db_path):
     from db import Database
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     fid = workspace_folders.add_folder(db, "/photos/large-only", name="large-only")
     workspace_folders.add_workspace_folder(db, ws_id, fid)
     photo_ids = []
@@ -3374,7 +3374,7 @@ def _write_empty_review_cache(db_path):
 
     from db import Database
     db = Database(db_path)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     db.close()
     cache_path = os.path.join(
         os.path.dirname(db_path), f"pipeline_results_ws{ws}.json"
@@ -3461,7 +3461,7 @@ def test_pipeline_page_init_review_readiness_state_ready_when_cache_exists(setup
 
     from db import Database
     db = Database(db_path)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     db.close()
     cache_path = os.path.join(
         os.path.dirname(db_path), f"pipeline_results_ws{ws}.json"
@@ -3489,7 +3489,7 @@ def test_pipeline_page_init_reports_partial_review_cache(setup):
 
     from db import Database
     db = Database(db_path)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     db.close()
     cache_path = os.path.join(
         os.path.dirname(db_path), f"pipeline_results_ws{ws}.json"
@@ -3521,7 +3521,7 @@ def test_pipeline_regroup_live_view_scope_does_not_overwrite_cache(setup):
 
     from db import Database
     db = Database(db_path)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     db.close()
     cache_path = os.path.join(
         os.path.dirname(db_path), f"pipeline_results_ws{ws}.json"
@@ -3557,7 +3557,7 @@ def test_pipeline_regroup_live_default_persists_cache(setup):
 
     from db import Database
     db = Database(db_path)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     db.close()
     cache_path = os.path.join(
         os.path.dirname(db_path), f"pipeline_results_ws{ws}.json"
@@ -3597,7 +3597,7 @@ def test_pipeline_page_init_state_ready_folds_blocking_gaps_into_enhancing(setup
     # "insufficient" with missing_required=["masks"] before the route fixup.
     from db import Database
     db = Database(db_path)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     fid = workspace_folders.add_folder(db, "/photos/seed_no_masks", name="seed_no_masks")
     workspace_folders.add_workspace_folder(db, ws, fid)
     photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
@@ -3658,34 +3658,23 @@ def test_active_mask_variant_endpoint_switches_workspace_photos(setup):
             db.close()
 
 
-def test_active_mask_variant_endpoint_is_workspace_scoped(setup):
-    """Switching the active mask variant in workspace A must not affect
-    photos that live in workspace B. ``photo_masks`` and ``photos`` are
-    global tables — the endpoint relies on a workspace_folders join to
-    scope the UPDATE. Regression guard: a buggy version that drops the
-    join would silently flip every photo in the DB.
-    """
+def test_active_mask_variant_endpoint_is_library_scoped(setup):
+    """Changing the default mask must leave photos outside the library untouched."""
     app, db_path = setup
 
     from db import Database
     db = Database(db_path)
     try:
-        ws_a = db.create_workspace("A")
-        ws_b = db.create_workspace("B")
         db.commit()
 
         f_a = workspace_folders.add_folder(db, "/a", name="a")
-        f_b = workspace_folders.add_folder(db, "/b", name="b")
-        workspace_folders.add_workspace_folder(db, ws_a, f_a)
-        workspace_folders.add_workspace_folder(db, ws_b, f_b)
+        f_b = workspace_folders.add_folder(db, "/b", name="b", link_to_workspace=False)
 
         p_a = photo_ingest.add_photo(db, folder_id=f_a, filename="a.jpg",
                            extension=".jpg", file_size=1, file_mtime=1.0)
         p_b = photo_ingest.add_photo(db, folder_id=f_b, filename="b.jpg",
                            extension=".jpg", file_size=1, file_mtime=1.0)
 
-        # Seed the same variant in both workspaces so the only thing
-        # keeping ws_b out of the update is the workspace join.
         db.masks_features.upsert_mask(p_a, "sam2-small", "/m/a.small.png",
             detector_model="md", prompt=(0, 0, 0, 0),
             )
@@ -3694,12 +3683,6 @@ def test_active_mask_variant_endpoint_is_workspace_scoped(setup):
             )
         db.commit()
 
-        # Mark ws_a as the most-recently-opened so a fresh Database()
-        # inside _get_db() picks it as the active workspace.
-        db.workspaces.update(ws_b, last_opened_at="2026-01-01T00:00:00")
-        db.commit()
-        db.workspaces.update(ws_a, last_opened_at="2026-05-01T00:00:00")
-        db.commit()
     finally:
         db.close()
 
@@ -3711,7 +3694,6 @@ def test_active_mask_variant_endpoint_is_workspace_scoped(setup):
         assert resp.status_code == 200
         body = resp.get_json()
         assert body["ok"] is True
-        # Only the workspace-A photo should have been updated.
         assert body["updated"] == 1
 
     db = Database(db_path)
@@ -3722,8 +3704,6 @@ def test_active_mask_variant_endpoint_is_workspace_scoped(setup):
         ).fetchall()
         by_id = {r["id"]: r["active_mask_variant"] for r in rows}
         assert by_id[p_a] == "sam2-small"
-        # ws_b's photo MUST be untouched — it lives in a different
-        # workspace, even though it has the same variant in photo_masks.
         assert by_id[p_b] is None
     finally:
         db.close()
@@ -3745,7 +3725,7 @@ def test_live_burst_gap_preserves_encounter_continuity(setup, tmp_path, endpoint
 
     app, db_path = setup
     with Database(db_path) as db:
-        db.workspaces.update(db._ws_id(), config_overrides={
+        db.catalog_settings.update(db._ws_id(), config_overrides={
             "detector_confidence": 0.2,
             "pipeline": {"burst_time_gap": saved_gap, "weak_detection_confidence": 0.12,
                          "weak_detection_rescue_enabled": True},

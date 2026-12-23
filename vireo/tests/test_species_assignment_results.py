@@ -13,7 +13,7 @@ def seed(app, db, species=None):
     from pipeline import load_results_raw, save_results_raw
     ids, path = source_seed(app, db, species)
     cache_dir = str(Path(path).parent)
-    save_results_raw(load_results_raw(cache_dir, db.active_workspace_id), cache_dir, db.active_workspace_id)
+    save_results_raw(load_results_raw(cache_dir, db.catalog_key), cache_dir, db.catalog_key)
     return ids, path
 
 

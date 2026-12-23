@@ -102,43 +102,33 @@ def test_add_collection_commits_and_returns_id(db):
     assert dict(row) == {
         "name": "Best",
         "rules": '[{"field": "all"}]',
-        "workspace_id": db._active_workspace_id,
+        "workspace_id": db.catalog_key,
         "visual_json": '{"prompt": "x"}',
     }
 
 
-def test_get_collections_is_workspace_scoped_and_name_ordered(db):
+def test_get_collections_is_name_ordered(db):
     db.collections.add("b", "[]")
     db.commit()
     db.collections.add("a", "[]", "{}")
     db.commit()
-    other_ws = db.create_workspace("other")
-    db.commit()
-    db.set_active_workspace(other_ws)
-    db.collections.add("elsewhere", "[]")
-    db.commit()
-    db.set_active_workspace(1)
     rows = db.collections.list_all()
     assert [tuple(r.keys()) for r in rows] == [("id", "name", "rules", "visual_json")] * 2
     assert [(r["name"], r["visual_json"]) for r in rows] == [("a", "{}"), ("b", None)]
 
 
-def test_delete_collection_commits_and_ignores_other_workspace(db):
-    keep = db.collections.add("keep", "[]")
+def test_delete_collection_commits_and_ignores_missing_id(db):
+    target = db.collections.add("target", "[]")
     db.commit()
-    other_ws = db.create_workspace("other")
+    db.collections.add("keep", "[]")
     db.commit()
-    db.set_active_workspace(other_ws)
-    foreign = db.collections.add("foreign", "[]")
+    db.collections.delete(target)
     db.commit()
-    db.set_active_workspace(1)
-    db.collections.delete(keep)
-    db.commit()
-    db.collections.delete(foreign)
+    db.collections.delete(9999)
     db.commit()
     with _reader(db) as other:
         names = [r["name"] for r in other.execute("SELECT name FROM collections")]
-    assert names == ["foreign"]
+    assert names == ["keep"]
 
 
 def test_rename_collection_commits(db):
@@ -153,16 +143,10 @@ def test_rename_collection_commits(db):
         ).fetchone()["name"] == "new"
 
 
-def test_rename_collection_missing_or_foreign_raises(db):
-    other_ws = db.create_workspace("other")
+def test_rename_collection_missing_raises(db):
     db.commit()
-    db.set_active_workspace(other_ws)
     foreign = db.collections.add("foreign", "[]")
     db.commit()
-    db.set_active_workspace(1)
-    with pytest.raises(ValueError, match="^collection not found$"):
-        db.collections.rename(foreign, "stolen")
-        db.commit()
     with pytest.raises(ValueError, match="^collection not found$"):
         db.collections.rename(9999, "x")
         db.commit()
@@ -170,13 +154,6 @@ def test_rename_collection_missing_or_foreign_raises(db):
     assert db.conn.execute(
         "SELECT name FROM collections WHERE id = ?", (foreign,)
     ).fetchone()["name"] == "foreign"
-
-
-def test_rename_collection_needs_active_workspace(db):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.collections.rename(1, "x")
-        db.commit()
 
 
 def test_duplicate_collection_names_copies_incrementally(db):
@@ -214,38 +191,12 @@ def test_get_collections_for_picker_orders_case_insensitively_then_by_id(db):
     db.commit()
     lower_a = db.collections.add("a", "[]")
     db.commit()
-    other_ws = db.create_workspace("other")
-    db.commit()
-    db.set_active_workspace(other_ws)
-    db.collections.add("elsewhere", "[]")
-    db.commit()
-    db.set_active_workspace(1)
     rows = db.collections.list_for_picker()
     assert [tuple(r.keys()) for r in rows] == [("id", "name", "rules", "visual_json")] * 3
     # get_collections() would put "A" before "a" before "b" by binary order;
     # here "A"/"a" tie on NOCASE and fall back to id.
     assert [r["id"] for r in rows] == [upper_a, lower_a, b]
     assert rows[0]["visual_json"] == "{}"
-
-
-def test_get_collection_is_workspace_scoped(db):
-    cid = db.collections.add("Mine", '[{"field": "all"}]', '{"prompt": "owl"}')
-    db.commit()
-    other_ws = db.create_workspace("other")
-    db.commit()
-    db.set_active_workspace(other_ws)
-    foreign = db.collections.add("foreign", "[]")
-    db.commit()
-    db.set_active_workspace(1)
-    assert dict(db.collections.get(cid)) == {
-        "id": cid, "name": "Mine", "rules": '[{"field": "all"}]',
-        "visual_json": '{"prompt": "owl"}',
-    }
-    assert db.collections.get(foreign) is None
-    assert db.collections.get(9999) is None
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.collections.get(cid)
 
 
 def test_update_collection_writes_only_the_given_columns_and_commits(db):
@@ -285,26 +236,6 @@ def test_update_collection_with_nothing_runs_no_statement(db):
     finally:
         db.conn.set_trace_callback(None)
     assert statements == []
-
-
-def test_update_collection_ignores_other_workspace(db):
-    other_ws = db.create_workspace("other")
-    db.commit()
-    db.set_active_workspace(other_ws)
-    foreign = db.collections.add("foreign", "[]")
-    db.commit()
-    db.set_active_workspace(1)
-    db.collections.update(foreign, name="stolen", rules_json='[{"field": "all"}]')
-    db.commit()
-    with _reader(db) as other:
-        row = other.execute(
-            "SELECT name, rules FROM collections WHERE id = ?", (foreign,)
-        ).fetchone()
-    assert dict(row) == {"name": "foreign", "rules": "[]"}
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.collections.update(foreign, name="x")
-        db.commit()
 
 
 # -- Rules engine ------------------------------------------------------------
@@ -378,7 +309,7 @@ def test_photo_ids_rule_binds_non_integer_ids(db, folder):
     assert _ids(db, [{"field": "photo_ids", "value": [a, str(b)]}]) == [a, b]
     sql = db.collections.build_query_from_rules([{"field": "photo_ids", "value": [a, str(b)]}])
     assert sql[2].endswith(f" AND (((p.id IN ({a}) OR p.id IN (?))))")
-    assert sql[3] == [db._active_workspace_id, db._active_workspace_id, str(b)]
+    assert sql[3] == [db.catalog_key, db.catalog_key, str(b)]
 
 
 def test_empty_in_lists_become_constants(db, folder):
@@ -449,7 +380,6 @@ def test_active_mask_variant_contains_preserves_falsey_scalars(db, folder):
 def test_remap_collection_photo_ids_follows_chains_and_folds_duplicates(db):
     from repositories.collections import remap_collection_photo_ids
 
-    other_ws = db.create_workspace("Other")
     db.commit()
     rows = {
         "chain": [{"field": "photo_ids", "value": [1, "2", 9]}],
@@ -462,7 +392,7 @@ def test_remap_collection_photo_ids_follows_chains_and_folds_duplicates(db):
     for name, rules in rows.items():
         ids[name] = db.conn.execute(
             "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
-            (name, json.dumps(rules), other_ws),
+            (name, json.dumps(rules), db.catalog_key),
         ).lastrowid
     # 1 -> 2 -> 4, and 2 itself is gone into 4; 9 is deleted outright.
     assert remap_collection_photo_ids(db.conn, {1: 2, 2: 4, 9: None}) == 2
@@ -489,12 +419,11 @@ def test_remap_collection_photo_ids_normalizes_boolean_ids(db):
     """
     from repositories.collections import remap_collection_photo_ids
 
-    other_ws = db.create_workspace("Other")
     db.commit()
     rules = [{"field": "photo_ids", "value": [True, 1, False, 0, 2]}]
     cid = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
-        ("bools", json.dumps(rules), other_ws),
+        ("bools", json.dumps(rules), db.catalog_key),
     ).lastrowid
     assert remap_collection_photo_ids(db.conn, {1: 7, 0: None}) == 1
     stored = json.loads(db.conn.execute(
@@ -516,14 +445,13 @@ def test_remap_collection_photo_ids_normalizes_float_and_stringified_ids(db):
     """
     from repositories.collections import remap_collection_photo_ids
 
-    other_ws = db.create_workspace("Other")
     db.commit()
     rules = [
         {"field": "photo_ids", "value": [1, 1.0, "1", "1.0", "1e0", "2"]},
     ]
     cid = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
-        ("mixed", json.dumps(rules), other_ws),
+        ("mixed", json.dumps(rules), db.catalog_key),
     ).lastrowid
     assert remap_collection_photo_ids(db.conn, {1: 7, 2: None}) == 1
     stored = json.loads(db.conn.execute(
@@ -545,14 +473,13 @@ def test_remap_collection_photo_ids_leaves_unicode_whitespace_wrapped_ids_alone(
     """
     from repositories.collections import remap_collection_photo_ids
 
-    other_ws = db.create_workspace("Other")
     db.commit()
     rules = [
         {"field": "photo_ids", "value": [" 1 ", " 1 ", "1"]},
     ]
     cid = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
-        ("mixed-ws", json.dumps(rules), other_ws),
+        ("mixed-ws", json.dumps(rules), db.catalog_key),
     ).lastrowid
     assert remap_collection_photo_ids(db.conn, {1: 7}) == 1
     stored = json.loads(db.conn.execute(
@@ -639,13 +566,12 @@ def test_remap_collection_photo_ids_preserves_large_integer_string_ids(db):
     """
     from repositories.collections import remap_collection_photo_ids
 
-    other_ws = db.create_workspace("Other")
     db.commit()
     big = 9007199254740993
     rules = [{"field": "photo_ids", "value": [str(big), big + 2]}]
     cid = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
-        ("big", json.dumps(rules), other_ws),
+        ("big", json.dumps(rules), db.catalog_key),
     ).lastrowid
     # Remap the exact id; the neighbouring id must be left alone.
     assert remap_collection_photo_ids(db.conn, {big: 7, big + 1: None}) == 1
@@ -666,13 +592,12 @@ def test_remap_collection_photo_ids_handles_json_escaped_field_names(db):
     """
     from repositories.collections import remap_collection_photo_ids
 
-    other_ws = db.create_workspace("Other")
     db.commit()
     raw = '[{"field":"photo\\u005fids","value":[1]}]'
     assert "photo_ids" not in raw
     cid = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
-        ("escaped", raw, other_ws),
+        ("escaped", raw, db.catalog_key),
     ).lastrowid
     assert remap_collection_photo_ids(db.conn, {1: 7}) == 1
     stored = json.loads(db.conn.execute(
@@ -708,16 +633,6 @@ def test_active_mask_variant_is_not_and_contains(db, folder):
     assert _ids(db, [{"field": "active_mask_variant", "op": "contains", "value": "%"}]) == []
 
 
-def test_rules_engine_reads_workspace_lazily(db):
-    db.set_active_workspace(None)
-    # Validation errors surface before the workspace is resolved...
-    with pytest.raises(ValueError, match="rules must be a list or group object"):
-        db.collections.build_query_from_rules("nope")
-    # ...and a valid tree needs the active workspace for the folder join.
-    with pytest.raises(RuntimeError):
-        db.collections.build_query_from_rules([{"field": "all"}])
-
-
 def test_rules_engine_reads_effective_detector_floor_once(db, monkeypatch):
     import repositories.collections as collections_module
 
@@ -744,7 +659,7 @@ def test_has_subject_honors_patched_subject_types(db, monkeypatch):
         [{"field": "has_subject", "op": "is", "value": True}]
     )
     assert where == "WHERE (0)"
-    assert params == [db._active_workspace_id]
+    assert params == [db.catalog_key]
 
 
 def test_rules_engine_rejects_malformed_groups_and_metadata(db):
@@ -840,7 +755,7 @@ def test_private_helpers_stay_callable_on_the_facade(db, folder):
     assert params == [7, folder]
     ctes, params = db.collections._browse_stack_query_parts([])
     assert "keyed AS" in ctes
-    assert params[0] == db._active_workspace_id
+    assert params[0] == db.catalog_key
     ranked, ranked_params = db.collections._ranked_stack_query([], sort="name")
     assert ranked.startswith(ctes)
     assert ranked_params == params
@@ -887,7 +802,7 @@ def test_collection_queries_sql_shape(db, folder):
         db.collections.count_photos(cid)
     finally:
         db.conn.set_trace_callback(None)
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     assert [" ".join(s.split()) for s in statements] == [
         f"SELECT rules FROM collections WHERE id = {cid} AND workspace_id = {ws}",
         "SELECT COUNT(DISTINCT p.id) FROM photos p JOIN folders f ON f.id = p.folder_id "
@@ -974,24 +889,12 @@ def test_create_default_collections_commits(db):
         rows = {
             r["name"]: json.loads(r["rules"]) for r in other.execute(
                 "SELECT name, rules FROM collections WHERE workspace_id = ?",
-                (db._active_workspace_id,),
+                (db.catalog_key,),
             )
         }
     assert rows["Needs Identification"] == NEEDS_IDENTIFICATION_RULES
     assert rows["GPS Without Location Keyword"] == GPS_WITHOUT_LOCATION_KEYWORD_RULES
     assert len(rows) == 6
-
-
-def test_create_default_collections_for_explicit_workspace_skips_active(db):
-    other_ws = db.create_workspace("other")
-    db.commit()
-    db.set_active_workspace(None)
-    db.collections.create_defaults(workspace_id=other_ws)
-    db.commit()
-    count = db.conn.execute(
-        "SELECT COUNT(*) FROM collections WHERE workspace_id = ?", (other_ws,)
-    ).fetchone()[0]
-    assert count == 6
 
 
 # -- structure ----------------------------------------------------------------
@@ -1057,7 +960,7 @@ _COMPOSING_COLLECTION_FUNCTIONS = {
     ("browse_queries", "count_browse_stacks"): "browse_stack_totals",
     ("browse_queries", "get_collection_photo_ids_stacked"): "_stacked_photo_ids",
     ("browse_queries", "query_photo_ids_stacked"): "_stacked_photo_ids",
-    ("workspace_config", "create_default_collections_for_all_workspaces"): "create_defaults",
+    ("workspace_config", "create_default_collections_for_catalog"): "create_defaults",
 }
 
 
@@ -1178,11 +1081,8 @@ def test_collection_repository_wiring(db, monkeypatch):
     from repositories.folder_subtrees import escape_like
     from repositories.photo_sql import PHOTO_COLS
 
-    db.set_active_workspace(None)
     repo = db._collection_repository()  # resolves the workspace lazily
-    with pytest.raises(RuntimeError):
-        _ = repo.workspace_id
-    db.set_active_workspace(1)
+    db.verify_catalog_key(1)
     assert repo.workspace_id == 1
     assert repo.conn is db.conn
     # Settings and folder subtrees are read on the repository's own
@@ -1289,30 +1189,29 @@ def test_top_predicted_species_matches_summary(db, folder):
 # -- query shape ----------------------------------------------------------------
 
 
-def test_static_collection_holds_only_photos_the_workspace_can_see(db, folder, tmp_path):
+def test_static_collection_holds_only_visible_photos(db, folder, tmp_path):
     """A linked folder or a grant on the photo itself, exactly as the view decides."""
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     linked = _photo(db, folder, "linked.jpg", rating=5)
     granted = _photo(db, folder, "granted.jpg")
-    other = db.create_workspace("Other")
     db.commit()
     foreign = workspace_folders.add_folder(
         db, str(tmp_path / "foreign"), name="foreign", link_to_workspace=False,
     )
-    workspace_folders.add_workspace_folder(db, other, foreign)
     unseen = _photo(db, foreign, "unseen.jpg", rating=5)
-    db.photo_visibility.grant(other, [granted])
+    db.photo_visibility.grant(ws, [granted])
     db.commit()
     named = [{"field": "photo_ids", "value": [linked, granted, unseen, 10**9]}]
     rated = [*named, {"field": "rating", "op": ">=", "value": 5}]
     assert set(_ids(db, named)) == {linked, granted}
     assert _ids(db, rated) == [linked]
     assert db.collections.count_photos_for_rules(named, include_offline_folders=True) == 2
-    db.set_active_workspace(other)
+    workspace_folders.remove_workspace_folder(db, ws, folder)
+    db.photo_visibility.grant(ws, [granted])
+    workspace_folders.add_workspace_folder(db, ws, foreign)
     assert set(_ids(db, named)) == {granted, unseen}
     assert _ids(db, rated) == [unseen]
     assert db.collections.count_photos_for_rules(named, include_offline_folders=True) == 2
-    db.set_active_workspace(ws)
 
 
 def test_static_collection_never_builds_the_workspace_photo_set(db, folder):
@@ -1341,7 +1240,7 @@ def test_rules_that_range_over_the_workspace_start_from_its_photos(db, folder, r
     """Only a tree that every match must satisfy by id is read id by id."""
     folder_join, _join, _where, params = db.collections.build_query_from_rules(rules)
     assert "photo_workspace_visibility" in folder_join
-    assert params[0] == db.require_workspace_id()
+    assert params[0] == db.catalog_key
 
 
 @pytest.mark.parametrize("rule", [

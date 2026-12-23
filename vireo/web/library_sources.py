@@ -45,7 +45,6 @@ def register_sources(bp: Blueprint, get_db: GetDb, imports: ImportService) -> No
                         added = (job.get("result") or {}).get("imported", 0)
                         row["status"] = f"Added {added} photos"
             row.pop("identity")
-            row.pop("import_context")
         return jsonify(sources=rows, suggestions=db.library.previous_roots(), catalog=db.library.catalog())
 
     @bp.post("/api/library/folders")

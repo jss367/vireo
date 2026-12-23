@@ -235,7 +235,7 @@ class _LocationPicks:
             self._withheld = {}
             return
         shown = {prediction['detection_id'] for prediction in predictions}
-        self.stored = db.location_picks.for_detections(db.require_workspace_id(), shown)
+        self.stored = db.location_picks.for_detections(db.catalog_key, shown)
         self._undecided = {p['photo_id'] for p in predictions if p['detection_id'] not in self.stored}
 
     def ending(self, detection_id: int) -> str:

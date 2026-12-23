@@ -7,7 +7,6 @@ import { bindArchive } from './archive.js';
 import { bindMoveMarkup, bindMoveRenderedMarkup } from './events.js';
 import { browseTo } from './folder-browser.js';
 import { loadFolders } from './folders.js';
-import { loadMoveVisibilityPreference } from './move-visibility.js';
 import { updatePhotoSelectionUI } from './photo-move.js';
 import { updateQuickMoveBtn } from './quick-move-preview.js';
 import { loadRecentDestinations } from './recent-destinations.js';
@@ -24,7 +23,6 @@ document.addEventListener('DOMContentLoaded', function() {
   loadRemoteTargets();
   loadRules();
   loadRecentDestinations();
-  loadMoveVisibilityPreference();
 });
 
 /* ---------- Input listeners for button state ---------- */

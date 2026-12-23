@@ -46,7 +46,7 @@ def change_version(
         after = json.dumps({"id": key, "value": new})
         db.record_edit("photo_version", description, after,
                        [{"photo_id": photo_id, "old_value": before, "new_value": after}])
-        db.photo_versions.queue_sync(photo_id, db.require_workspace_id())
+        db.photo_versions.queue_sync(photo_id, db.catalog_key)
         return new
 
 

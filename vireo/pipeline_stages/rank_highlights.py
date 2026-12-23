@@ -52,7 +52,7 @@ def rank_highlights_stage(run: PipelineRun) -> None:
     try:
         db = run.database_factory(run.db_path)
         with closing(db):
-            db.set_active_workspace(run.workspace_id)
+            db.verify_catalog_key(run.workspace_id)
             outcome = highlight_rankings.refresh(db, retry_busy=True)
     except _STAGE_ERRORS as error:
         log.exception("Pipeline highlight-ranking stage failed")

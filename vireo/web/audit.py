@@ -44,7 +44,7 @@ _RESOLVE_ALL_BUTTONS = {"use_xmp": "Sync All from XMP", "use_db": "Sync All to X
 
 def _drift_token(db: Database, drifts: list[JsonDict]) -> str:
     """Identify the reviewed workspace, photos, differences and allowed repairs."""
-    snapshot = [db.active_workspace_id, sorted(drifts, key=lambda row: row["photo_id"])]
+    snapshot = [db.catalog_key, sorted(drifts, key=lambda row: row["photo_id"])]
     return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
 
 
@@ -442,7 +442,7 @@ def create_audit_blueprint(
             )
             conflict = local_copy_scan_conflict(
                 db, paths,
-                active_workspace_id=db.active_workspace_id,
+                active_workspace_id=db.catalog_key,
                 pending_stage_sources=pending_sources,
             )
             if conflict:

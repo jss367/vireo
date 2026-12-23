@@ -98,7 +98,7 @@ def test_library_full_resolution_setting_and_cached_offline_photo(live_server, p
     cached = previews / f"{offline}_2560.jpg"
     Image.new("RGB", (2560, 1600)).save(cached)
     with db.transaction():
-        db.workspaces.update(db.require_workspace_id(), config_overrides={"preview_max_size": 0})
+        db.catalog_settings.update(db.catalog_key, config_overrides={"preview_max_size": 0})
         db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
         db.caches.preview_insert(offline, 2560, cached.stat().st_size)
 
@@ -173,13 +173,13 @@ def test_highlights_stays_open_when_entering_and_leaving_library(live_server, pa
     expect(page).to_have_url(url + "/highlights")
     page.locator("#saveLibraryView").click()
     expect(page.locator("#viewDialog")).to_be_visible()
-    expect(page.locator("#toolSummary")).to_contain_text("workspace preferences")
+    expect(page.locator("#toolSummary")).to_contain_text("confirmed")
     page.keyboard.press("Escape")
     _enter_classic_tool(page)
     expect(page).to_have_url(url + "/highlights")
 
 
-def test_save_current_workspace_view(live_server, page):
+def test_save_current_browse_filters(live_server, page):
     page.set_default_timeout(4000)
     page.goto(live_server["url"] + "/browse")
     page.locator("#datesNavigation summary").click()
@@ -198,9 +198,8 @@ def test_save_current_workspace_view(live_server, page):
     expect(page.locator("#grid .grid-card")).to_have_count(3)
 
 
-def test_trip_tree_refinements_and_comparison(live_server, page):
+def test_trip_tree_refinements(live_server, page):
     db = live_server["db"]
-    db.create_workspace("Other")
     ids = live_server["data"]["photos"]
     db.conn.execute("UPDATE photos SET rating=0")
     db.conn.execute("UPDATE photos SET rating=5 WHERE id=?", (ids[0],))
@@ -221,11 +220,6 @@ def test_trip_tree_refinements_and_comparison(live_server, page):
     page.locator("#viewFilter").select_option(label="Five stars")
     expect(cards).to_have_count(1)
     expect(page.locator("#refinements")).to_contain_text("Five stars")
-    page.locator("#previousTools summary").click()
-    page.locator("#comparePrevious").click()
-    page.locator("#viewResults tbody button").first.click()
-    expect(page.locator("#dialogBody")).to_contain_text("Left out · 4")
-    page.keyboard.press("Escape")
     page.get_by_test_id("nav-browse").click()
     expect(cards.first).to_contain_text("hawk1.jpg")
     page.get_by_text("Five stars ×").click()
@@ -280,65 +274,18 @@ def test_open_fixed_selection_in_native_tool(live_server, page, tool, label, pic
     assert "?collection_id=" in page.url
 
 
-def test_library_home_imports_old_sets_and_restores_classic_tools(live_server, page):
-    import config
-    import schema
-
+def test_library_tools_do_not_offer_a_workspace_switcher(live_server, page):
     url = live_server["url"]
-    db = live_server["db"]
-    page.set_default_timeout(6000)
-    config.save({**config.load(), "setup_complete": True})
-    owner = db.require_workspace_id()
-    with db.transaction():
-        year = db.create_workspace("2024 Photos")
-        db.conn.execute(
-            "INSERT INTO workspace_folders(workspace_id,folder_id) SELECT ?,folder_id FROM workspace_folders WHERE workspace_id=?",
-            (year, owner),
-        )
-        picked = db.create_workspace("My favorites")
-        db.photo_visibility.grant(picked, live_server["data"]["photos"][:2])
-        schema._queue_library_transition(db.conn)
-
-    page.goto(url + "/")
-    expect(page).to_have_url(url + "/library")
-    expect(page.locator("#wsDropdown")).to_be_hidden()
+    page.goto(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.locator("#transitionNotice button").click()
-    expect(page.locator("#previousViews")).to_contain_text("2024 Photos")
-    expect(page.locator("#savedViews")).not_to_contain_text("2024 Photos")
-    page.locator("#previousViews button", has_text="2024 Photos").click()
-    expect(page.locator("#refinements")).to_contain_text("2024")
-    resolves = []
-    page.on("request", lambda req: resolves.append(req) if req.url.endswith("/api/library/resolve") else None)
-    page.locator("#savedViews .lv-grow", has_text="My favorites").click()
-    expect(page.locator(".lv-card")).to_have_count(2)
-    expect(page.locator("#navPhotoView option:checked")).to_have_text("My favorites")
-    assert len([r for r in resolves if r.post_data_json.get("saved_id")]) == 1
-    page.locator("#navPhotoView").select_option(label="All photos")
-    expect(page.locator(".lv-card")).to_have_count(5)
-    page.locator("#navPhotoView").select_option(label="My favorites")
-    expect(page.locator("#savedViews [aria-current=true]")).to_contain_text("My favorites")
-    expect(page.locator(".lv-card")).to_have_count(2)
-    page.reload()
-    expect(page.locator("#savedViews .lv-grow", has_text="My favorites")).to_have_count(1)
-    expect(page.locator("#transitionNotice")).to_be_hidden()
-    page.goto(url + "/highlights")
-    expect(page.locator("#coverage")).to_contain_text("2 photos")
-    page.goto(url + "/import")
-    expect(page.locator("#workspaceNew")).to_be_hidden()
-    expect(page.locator("#wsDropdown")).to_be_hidden()
-    page.locator("#navLibrary").click()
-    expect(page.locator(".lv-card")).to_have_count(2)
-    page.get_by_role("button", name="Show all photos", exact=True).click()
-    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(page.locator("#previousTools, #wsDropdown, #createWsModal")).to_have_count(0)
     page.locator("#libraryMaintenance summary").click()
-    page.locator("#libraryMaintenance").get_by_text("Rescan folders…").click()
-    expect(page.locator("#rescanModal")).to_be_visible()
-    page.locator("#rescanModal").get_by_text("Cancel", exact=True).click()
-    _enter_classic_tool(page)
-    expect(page.locator("#wsDropdown")).to_be_visible()
-    expect(page.locator("#grid .grid-card")).to_have_count(5)
-    assert db.workspaces.most_recently_opened_id() == owner
+    page.get_by_role("link", name="Folders, local copies and history").click()
+    expect(page).to_have_url(url + "/library-tools")
+    expect(page.locator("#wsFoldersContent")).to_contain_text("park")
+    expect(page.get_by_text("New Workspace")).to_have_count(0)
+    page.get_by_role("link", name="Manage library folders and automatic imports").click()
+    expect(page.get_by_role("button", name="Add folder", exact=True)).to_be_visible()
 
 
 @pytest.mark.parametrize("live_server", ["empty"], indirect=True)
@@ -348,10 +295,8 @@ def test_empty_library_starts_with_import(live_server, page):
     expect(page.locator("#previousTools")).to_be_hidden()
     page.get_by_role("link", name="Add photos", exact=True).click()
     expect(page).to_have_url(live_server["url"] + "/import")
-    expect(page.locator("#importOwnership")).not_to_have_attribute("open", "")
-    expect(page.locator("#workspaceCurrent")).to_be_checked()
-    page.locator("#importOwnership summary").click()
-    expect(page.locator("#workspaceNew")).to_be_visible()
+    expect(page.locator("#importOwnership, #workspaceCurrent, #workspaceNew")).to_have_count(0)
+    expect(page.locator("#sourceCard")).to_be_visible()
 
 
 def _save_live_view(page, name):
@@ -359,6 +304,30 @@ def _save_live_view(page, name):
     page.get_by_label("View name").fill(name)
     page.get_by_text("Save new live view").click()
     expect(page.locator("#navPhotoView option:checked")).to_have_text(name)
+
+
+def test_filter_saved_views_and_open_matching_photos(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    _save_live_view(page, "Entire trip")
+    page.locator("#navPhotoView").select_option(label="All photos")
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("All photos")
+    page.locator("#findPhotos").fill("hawk1")
+    page.locator("#findPhotos").press("Enter")
+    expect(cards).to_have_count(1)
+    _save_live_view(page, "My hawk")
+    search = page.locator("#findViews")
+    rows = page.locator("#savedViews button[data-view-id]")
+    search.fill(" TRIP ")
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("Entire trip")
+    rows.click()
+    expect(cards).to_have_count(5)
+    search.clear()
+    rows.filter(has_text="My hawk").click()
+    expect(cards).to_have_count(1)
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("My hawk")
 
 
 def test_picker_tabs_pages_and_shortcuts_share_one_view(live_server, page):

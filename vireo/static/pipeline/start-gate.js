@@ -74,7 +74,7 @@ export function updateStartButton() {
 
   btn.disabled = !hasPipelineSource();
   if (btn.disabled && actionStatus) {
-    actionStatus.textContent = 'Select workspace folders or a collection to start.';
+    actionStatus.textContent = 'Select library folders or a collection to start.';
   }
 
   // Snapshot whether the source is configured *before* the classify gates

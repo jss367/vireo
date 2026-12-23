@@ -38,7 +38,7 @@ def _trace(db):
 
 
 def _review(db, pred_id, ws=None):
-    ws = db._active_workspace_id if ws is None else ws
+    ws = db.catalog_key if ws is None else ws
     row = db.conn.execute(
         "SELECT status, individual, group_id, vote_count, total_votes "
         "FROM prediction_review WHERE prediction_id = ? AND workspace_id = ?",
@@ -69,7 +69,7 @@ def cat(db, tmp_path, monkeypatch):
     import config as cfg
 
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     fid = workspace_folders.add_folder(db, "/pred", name="pred")
     other_folder = workspace_folders.add_folder(db, "/elsewhere", name="elsewhere", link_to_workspace=False)
     photos = [photo_ingest.add_photo(db, fid, f"p{i}.jpg", ".jpg", 10 + i, float(i)) for i in range(4)]
@@ -108,16 +108,6 @@ def test_add_prediction_stores_normalized_output_and_commits(db, cat):
     db.predictions.add(det, "’", 0.1, "m1", labels_fingerprint="fp1")
     db.commit()
     assert _pred_id(db, det, "’")
-
-
-def test_add_prediction_pending_needs_no_workspace(db, cat):
-    det = _det(db, cat["p"][0])
-    db.set_active_workspace(None)
-    db.predictions.add(det, "Robin", 0.5, "m1")
-    db.commit()
-    with pytest.raises(RuntimeError):
-        db.predictions.add(det, "Robin", 0.5, "m1", status="accepted")
-        db.commit()
 
 
 def test_add_prediction_reuse_backfills_without_overwriting(db, cat):
@@ -394,7 +384,7 @@ def test_get_predictions_detector_floor_and_current_labels(db, cat, floor, scope
     pid = cat["p"][0]
     threshold = 0.2 if floor is None else floor
     if floor is not None:
-        db.workspaces.update(cat["ws"], config_overrides={"detector_confidence": floor})
+        db.catalog_settings.update(cat["ws"], config_overrides={"detector_confidence": floor})
         db.commit()
     high = _det(db, pid, conf=0.9, model="md-high")
     boundary = _det(db, pid, conf=threshold, model="md-boundary")
@@ -420,7 +410,7 @@ def test_get_predictions_detector_floor_and_current_labels(db, cat, floor, scope
     assert [r["species"] for r in db.predictions.get_rows(photo_ids=photo_ids)] == [
         "Full Image", "Boundary", "Current",
     ]
-    db.workspaces.update(cat["ws"], config_overrides={"detector_confidence": 0})
+    db.catalog_settings.update(cat["ws"], config_overrides={"detector_confidence": 0})
     db.commit()
     assert [r["species"] for r in db.predictions.get_rows(photo_ids=photo_ids)] == [
         "Hidden", "Full Image", "Boundary", "Current",
@@ -519,26 +509,7 @@ def test_get_predictions_rules_route_through_facade(db, cat, monkeypatch):
     assert calls[1][2] == {"row_scoped": True}
 
 
-def test_prediction_reads_require_workspace(db):
-    db.set_active_workspace(None)
-    for call in (
-        lambda: db.predictions.get_rows(),
-        lambda: db.predictions.get_group("g"),
-        lambda: db.predictions.get_existing_photo_ids("m1"),
-        lambda: db.predictions.get_top_for_photo(1),
-        lambda: db.predictions.get_for_photo(1, "m1"),
-        lambda: review_decisions.update_prediction_status(db, 1, "accepted"),
-        lambda: review_decisions.update_predictions_status_by_photo(db, 1, "accepted"),
-        lambda: review_decisions.ungroup_prediction(db, 1),
-        lambda: db.predictions.clear(),
-        lambda: db.predictions.clear_group_info(1, "m1"),
-        lambda: db.predictions.update_group_info(1, "m1", "g", 1, 1, None),
-        lambda: review_decisions.accept_subject_species(db, 1),
-        lambda: db.predictions.reconcile_match_review_state(1, "m1", "fp", "x", "new"),
-    ):
-        with pytest.raises(RuntimeError):
-            call()
-    # Empty inputs return before resolving the workspace.
+def test_prediction_reads_accept_empty_ids(db):
     assert db.predictions.get_states([]) == {}
     assert db.predictions.get_top_confidences([]) == {}
 
@@ -613,14 +584,11 @@ def test_top_unrejected_predictions_by_photo(db, cat):
     db.predictions.add(det, "Jay", 0.7, "m1", labels_fingerprint="new")
     db.predictions.add(det, "Wren", 0.8, "m1", labels_fingerprint="new")
     db.commit()
-    jay = _pred_id(db, det, "Jay", fp="new")
     wren = _pred_id(db, det, "Wren", fp="new")
+    jay = _pred_id(db, det, "Jay", fp="new")
     review_decisions.update_prediction_status(db, wren, "rejected")
     review_decisions.set_review_status(db, jay, cat["ws"], "reviewed", group_id="g")
-    # Another workspace's rejection does not hide a row here.
-    other = db.create_workspace("Other")
     db.commit()
-    review_decisions.set_review_status(db, jay, other, "rejected")
 
     tie = _det(db, p1)
     db.predictions.add(tie, "Hawk", 0.5, "m1")
@@ -633,7 +601,7 @@ def test_top_unrejected_predictions_by_photo(db, cat):
     db.commit()
     review_decisions.update_prediction_status(db, _pred_id(db, only_rejected, "Owl", fp="legacy"), "rejected")
 
-    # Not filtered by workspace visibility.
+    # Not filtered by library visibility.
     db.predictions.add(_det(db, cat["outside"]), "Crow", 0.4, "m1")
     db.commit()
 
@@ -698,13 +666,6 @@ def test_top_unrejected_predictions_by_detection_keeps_every_subject(db, cat):
     assert db.predictions.top_unrejected_by_detection([]) == {}
 
 
-def test_top_unrejected_predictions_by_photo_workspace_resolution(db, cat):
-    db.set_active_workspace(None)
-    assert db.predictions.top_unrejected_by_photo([]) == {}
-    with pytest.raises(RuntimeError):
-        db.predictions.top_unrejected_by_photo([cat["p"][0]])
-
-
 def test_prediction_for_photo(db, cat):
     p0 = cat["p"][0]
     det = _det(db, p0)
@@ -731,14 +692,11 @@ def test_inspector_predictions_for_photo(db, cat):
     db.commit()
     robin = _pred_id(db, high, "Robin", fp="fp-new")
     review_decisions.set_review_status(db, robin, ws, "accepted", individual="Bob", group_id="g1")
-    other_ws = db.create_workspace("Other")
     db.commit()
-    wren = _pred_id(db, high, "Wren", model="m2", fp="fp-x")
-    review_decisions.set_review_status(db, wren, other_ws, "rejected")
 
-    rows = db.predictions.inspector_rows_for_photo(p0, db.active_workspace_id, 0.5)
+    rows = db.predictions.inspector_rows_for_photo(p0, db.catalog_key, 0.5)
     # Latest label set per (detection, model), real detections at or above
-    # the floor, best first; review state comes from the active workspace.
+    # the floor, best first; review state comes from the library.
     assert [(r["species"], r["model"], r["status"]) for r in rows] == [
         ("Wren", "m2", "pending"), ("Robin", "m1", "accepted"),
     ]
@@ -748,12 +706,10 @@ def test_inspector_predictions_for_photo(db, cat):
     assert robin_row["detector_confidence"] == 0.9
     assert rows[0]["vote_count"] is None
 
-    assert [r["species"] for r in db.predictions.inspector_rows_for_photo(p0, db.active_workspace_id, 0.0)] == [
+    assert [r["species"] for r in db.predictions.inspector_rows_for_photo(p0, db.catalog_key, 0.0)] == [
         "Hawk", "Wren", "Robin",
     ]
-    db.set_active_workspace(None)
-    assert {r["status"] for r in db.predictions.inspector_rows_for_photo(p0, db.active_workspace_id, 0.5)} == {"pending"}
-    assert db.predictions.inspector_rows_for_photo(cat["p"][1], db.active_workspace_id, 0.0) == []
+    assert db.predictions.inspector_rows_for_photo(cat["p"][1], db.catalog_key, 0.0) == []
 
 
 # -- review mutators leave the commit to the caller ----------------------------------------
@@ -814,15 +770,14 @@ def test_review_status_get_and_set(db, cat):
     db.predictions.add(det, "Robin", 0.5, "m1")
     db.commit()
     pid = _pred_id(db, det, "Robin", fp="legacy")
-    other = db.create_workspace("Other")
+    ws = db.catalog_key
     db.commit()
     assert db.predictions.get_review_status(pid, cat["ws"]) == "pending"
-    review_decisions.set_review_status(db, pid, other, "accepted", individual="i", group_id="g")
+    review_decisions.set_review_status(db, pid, ws, "accepted", individual="i", group_id="g")
     assert db.conn.in_transaction  # the caller commits
-    review_decisions.set_review_status(db, pid, other, "rejected")
-    assert db.predictions.get_review_status(pid, other) == "rejected"
-    assert _review(db, pid, other) == ("rejected", "i", "g", None, None)
-    assert db.predictions.get_review_status(pid, cat["ws"]) == "pending"
+    review_decisions.set_review_status(db, pid, ws, "rejected")
+    assert db.predictions.get_review_status(pid, ws) == "rejected"
+    assert _review(db, pid, ws) == ("rejected", "i", "g", None, None)
 
 
 @pytest.mark.parametrize("fp", [None, "fp1"])
@@ -980,9 +935,7 @@ def _scope_preds(db, photo_id, species, model="m1", fp="fp1", x=0.1):
 
 def test_decision_row_and_status(db, cat):
     det, (pid,) = _scope_preds(db, cat["p"][0], ["Robin"])
-    other = db.create_workspace("Other")
     db.commit()
-    review_decisions.set_review_status(db, pid, other, "accepted", group_id="other-g")
 
     row = db.predictions.get_decision_row(pid)
     assert dict(row) == {
@@ -1035,9 +988,7 @@ def test_decided_and_superseded_prediction_ids(db, cat):
     review_decisions.update_prediction_status(db, old, "accepted")
     review_decisions.update_prediction_status(db, new, "alternative")
     review_decisions.update_prediction_status(db, jay, "reviewed")
-    other = db.create_workspace("Other")
     db.commit()
-    review_decisions.set_review_status(db, new, other, "rejected")
     assert db.predictions.decided_ids([old, new, jay]) == {old, jay}
     assert db.predictions.decided_ids([]) == set()
     assert db.predictions.superseded_ids([]) == set()
@@ -1170,9 +1121,6 @@ def test_count_workspace_predictions_counts_visible_photos_only(db, cat):
     _scope_preds(db, cat["p"][1], ["Robin"], model="m2")
     _scope_preds(db, cat["outside"], ["Robin"])
     assert db.predictions.count_in_workspace() == 3
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        db.predictions.count_in_workspace()
 
 
 # -- classify job (db.predictions) --------------------------------------------------------
@@ -1181,7 +1129,6 @@ def test_count_workspace_predictions_counts_visible_photos_only(db, cat):
 def test_replace_row_upserts_raw_output_without_committing(db, cat):
     det = _det(db, cat["p"][0])
     tax = {"kingdom": "K", "genus": "G", "scientific_name": "S", "taxon_id": 7}
-    db.set_active_workspace(None)  # catalog-wide: needs no workspace
     db.predictions.replace_row(det, "m1", "fp1", "Robin", 0.4, "new", tax, 1.5)
     assert db.in_transaction
     assert _visible(db, "SELECT COUNT(*) FROM predictions") == [(0,)]
@@ -1204,7 +1151,6 @@ def test_id_for_key_matches_the_full_cache_key(db, cat):
     db.predictions.add(det, "Robin", 0.5, "m1", labels_fingerprint="fp1")
     db.commit()
     pred = _pred_id(db, det, "Robin")
-    db.set_active_workspace(None)
     assert db.predictions.id_for_key(det, "m1", "fp1", "Robin") == pred
     assert db.predictions.id_for_key(det, "m2", "fp1", "Robin") is None
     assert db.predictions.id_for_key(det, "m1", "fp2", "Robin") is None
@@ -1220,13 +1166,7 @@ def test_predictions_is_a_fresh_repository_on_the_connection_per_access(db):
     assert first.conn is db.conn
     # It never commits, so it carries no commit helper.
     assert not hasattr(first, "commit_with_retry")
-    # The workspace is still resolved lazily, at each read.
-    db.set_active_workspace(None)
-    repo = db.predictions
-    with pytest.raises(RuntimeError, match="No active workspace"):
-        repo.workspace_id  # noqa: B018
-    db.set_active_workspace(cat_ws := db.create_workspace("Other"))
-    assert repo.workspace_id == cat_ws
+    assert first.workspace_id == db.catalog_key
 
 
 def test_predictions_accessor_hands_the_connection_to_the_factory_only():

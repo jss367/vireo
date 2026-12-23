@@ -144,7 +144,7 @@ def test_secondary_checks_result_and_mask_inventory_before_publish(tmp_path):
     dest.mkdir()
     (src / "catalog.db").write_bytes(b"catalog")
     (src / "backup.json").write_text('{"result_files": 1, "edit_masks": 1}')
-    with pytest.raises(catalog_backups.BackupError, match="workspace results"):
+    with pytest.raises(catalog_backups.BackupError, match="saved results"):
         secondary_backup.publish(src, dest, lambda: False, catalog_backups._check_secondary_contents)
     assert not list(dest.iterdir())
     (src / "pipeline_results_ws1.json").write_text("{}")

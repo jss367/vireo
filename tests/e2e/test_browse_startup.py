@@ -28,7 +28,7 @@ def test_browse_with_older_video_controls(live_server, page):
     photos = page.locator("#grid > .grid-card:visible")
     expect(photos).to_have_count(5)
     _select_media(page, "videos")
-    expect(page.locator("#noVideos")).to_contain_text("No videos in this workspace")
+    expect(page.locator("#noVideos")).to_contain_text("No videos in this library")
     _select_media(page, "photos")
     expect(photos).to_have_count(5)
     assert not errors

@@ -38,11 +38,9 @@ def _fixture(db, tmp_path, path):
 @pytest.mark.parametrize('drained', [False, True])
 def test_collapse_preserves_identity_tags_provenance_and_replay(db, tmp_path, path, status, drained):
     source, target, survivor, losing, target_path = _fixture(db, tmp_path, path)
-    ws = db.require_workspace_id()
-    sharing = db.create_workspace('Shared collapse')
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
-    workspace_folders.add_workspace_folder(db, sharing, source)
+    workspace_folders.add_workspace_folder(db, ws, source)
     note = db.keywords.add('Unrelated note')
     keyword_tagging.tag_photo(db, survivor, note, source='manual')
     db.commit()
@@ -85,11 +83,9 @@ def test_collapse_preserves_identity_tags_provenance_and_replay(db, tmp_path, pa
         db.commit()
         assert db.conn.execute('SELECT 1 FROM pending_changes WHERE change_token=?', (moved['change_token'],)).fetchone()
     for action in (None, 'undo', 'redo'):
-        db.set_active_workspace(ws)
         if action:
             result = undo_last_edit(db) if action == 'undo' else redo_last_undo(db)
             assert result['id'] == edited
-        db.set_active_workspace(sharing)
         assert sync_to_xmp(db)['failed'] == 0
         assert 'Unrelated note' in read_keywords(sidecar)
         expected = (status == 'resolved' and action != 'undo')
@@ -97,10 +93,8 @@ def test_collapse_preserves_identity_tags_provenance_and_replay(db, tmp_path, pa
         sync_from_xmp(db, [survivor])
         assert bool(db.identity_alternatives.candidate_links([survivor], ['Heron', 'Egret'])) == expected
         assert db.photos.get(survivor)['flag'] == 'rejected'
-    db.set_active_workspace(ws)
     assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
-    db.set_active_workspace(sharing)
-    assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == before
+
 
 
 @pytest.mark.parametrize('path', ['folder', 'companion'])
@@ -200,7 +194,7 @@ def test_staged_identity_intents_cannot_be_acknowledged_by_old_path_writer(db, t
     from services.pending_changes import clear_pending_by_token
     from test_db_moves_merge import _collision_tree
     tree = _collision_tree(db, tmp_path, same_hash=same_hash)
-    workspace_folders.add_workspace_folder(db, db.require_workspace_id(), tree['stage_root'])
+    workspace_folders.add_workspace_folder(db, db.catalog_key, tree['stage_root'])
     losing, survivor = (tree['staged'], tree['survivor']) if same_hash else (tree['survivor'], tree['staged'])
     with db.transaction():
         save_alternatives(db, [losing], ['Heron', 'Egret'], 'Moved decision', 'Bill')

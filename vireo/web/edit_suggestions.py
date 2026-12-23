@@ -105,7 +105,7 @@ def create_edit_suggestions_blueprint(
         for photo_id, entry in result["photos"].items():
             if entry["status"] == "open":
                 entry["image"] = f"/api/edit-suggestions/{photo_id}/image?revision={entry['revision']}"
-        result["job"] = _active_job(get_runner(), db.active_workspace_id)
+        result["job"] = _active_job(get_runner(), db.catalog_key)
         # How many leading photos of a species row are top candidates; the
         # page sends that many as ``top_ids``. 0: suggested edits are off.
         result["top_per_species"] = edit_suggestions.suggestions_per_species(db)
@@ -122,7 +122,7 @@ def create_edit_suggestions_blueprint(
         photo_ids = _photo_ids(body, "photo_ids")
         if not photo_ids:
             return json_error("photo_ids required")
-        job_id, joined = suggestion_jobs.start(get_db().require_workspace_id(), photo_ids)
+        job_id, joined = suggestion_jobs.start(get_db().catalog_key, photo_ids)
         return jsonify({"job_id": job_id, "joined": joined, "total": len(photo_ids)})
 
     @blueprint.route("/api/edit-suggestions/<int:photo_id>/image")

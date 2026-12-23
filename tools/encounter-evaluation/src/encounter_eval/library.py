@@ -77,6 +77,7 @@ class FeatureReader:
     def __init__(self, conn, workspace):
         self.conn = conn
         self.workspace = workspace
+        self.catalog_key = workspace
 
     def require_workspace_id(self):
         return self.workspace
@@ -339,6 +340,10 @@ def open_library(path):
 
         conn.create_function("vireo_focus_area", 1, focus_area_json, deterministic=True)
     conn.execute("BEGIN")
+    # Legacy evaluation snapshots and current catalog exports share the
+    # same read-only inventory queries. Never change the source catalog.
+    if conn.execute("PRAGMA main.table_info(catalog_settings)").fetchone():
+        conn.execute("CREATE TEMP VIEW workspaces AS SELECT * FROM main.catalog_settings")
     # New production loaders use source identities, and the detection floor
     # requires a NULL ``subject_verdict`` (a region the reviewer rejected as
     # background). Overlay legacy tables with connection-local views rather

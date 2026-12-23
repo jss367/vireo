@@ -185,7 +185,7 @@ def test_manual_review_exists_ignores_auto_match_reviews(catalog):
     db, detection = catalog["db"], catalog["detection"]
     repo = db.computation_cache
     prediction = db.conn.execute("SELECT id FROM predictions LIMIT 1").fetchone()["id"]
-    ws = db.active_workspace_id
+    ws = db.catalog_key
     db.conn.execute(
         "INSERT INTO prediction_review (prediction_id, workspace_id, status, individual) "
         "VALUES (?, ?, 'accepted', '__vireo_auto_match__')",

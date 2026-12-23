@@ -57,16 +57,10 @@ def test_complete_export_preserves_albums_metadata_and_workspace_scope(tmp_path,
                     'EXIF': {'UserComment': 'Morning walk'}}), pids[0],
     ))
     db.conn.commit()
-    original_ws = db._ws_id()
-    other_ws = db.create_workspace('Other site')
-    db.commit()
-    db.set_active_workspace(other_ws)
-    other_folder = workspace_folders.add_folder(db, str(tmp_path / 'other'), name='other')
+    other_folder = workspace_folders.add_folder(db, str(tmp_path / 'other'), name='other', link_to_workspace=False)
     foreign = photo_ingest.add_photo(db, folder_id=other_folder, filename='private.jpg', extension='.jpg',
                            file_size=1, file_mtime=1)
-    db.collections.add('Other album', '[]')
     db.commit()
-    db.set_active_workspace(original_ws)
 
     destination = tmp_path / 'exports'
     destination.mkdir()
@@ -437,11 +431,8 @@ def test_site_export_renders_preserved_photo_without_destination_siblings(tmp_pa
     from move import move_photos
 
     app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
-    b = db.create_workspace('Receiving')
-    db.commit()
+    b = db.catalog_key
     photo = meta['p1']
-    source = db.photos.get(photo)['folder_id']
-    workspace_folders.add_workspace_folder(db, b, source)
     destination = tmp_path / 'moved'
     destination.mkdir()
     Image.new('RGB', (16, 16)).save(destination / 'hidden.jpg')
@@ -449,9 +440,9 @@ def test_site_export_renders_preserved_photo_without_destination_siblings(tmp_pa
     hidden = photo_ingest.add_photo(db, folder_id=fid, filename='hidden.jpg', extension='.jpg', file_size=1, file_mtime=1)
     result = move_photos(db, [photo], str(destination))
     assert result['moved'] == 1, result
-    db.set_active_workspace(b)
-    client = app.test_client()
-    assert client.post(f'/api/workspaces/{b}/activate').status_code == 200
+    with db.transaction():
+        db.photo_visibility.grant(b, [photo])
+        db.conn.execute("DELETE FROM workspace_folders WHERE folder_id=?", (fid,))
     job = _run_export(app, tmp_path / 'exports')
     assert job['status'] == 'completed', job
     output = Path(job['result']['destination'])

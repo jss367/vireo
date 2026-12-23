@@ -24,7 +24,7 @@ export async function parseSource() {
   if (!token || !/^[a-zA-Z0-9-]+$/.test(token)) return null;
   try {
     /** @type {{id: number}} */
-    const workspace = await safeFetch('/api/workspaces/active?include_folders=0', {}, {toast: false});
+    const workspace = await safeFetch('/api/catalog?include_folders=0', {}, {toast: false});
     selectionKey = 'vireoLocationReview:' + workspace.id + ':' + token;
     const stored = JSON.parse(sessionStorage.getItem(selectionKey) || 'null');
     if (stored && Array.isArray(stored.photo_ids) && stored.photo_ids.length && stored.photo_ids.every(Number.isSafeInteger)) {

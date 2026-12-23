@@ -1,5 +1,4 @@
 import { requestRemoval } from './navbar-offline-removal.js';
-import { vireoWorkspaceSwitcher } from './navbar-workspace-switcher-init.js';
 import { vireoThumbnailUrl } from './lightbox/edits.js';
 import { safeFetch, showToast } from './navbar-shared-helpers.js';
 
@@ -440,7 +439,7 @@ checkMissingPhotos();
 
 /* ---------- New Images Banner ---------- */
 // Per-workspace dismissal: one sessionStorage key per workspace id so that
-// switching workspaces doesn't clobber other workspaces' dismissal state.
+// switching workspaces doesn't clobber other photo sets' dismissal state.
 // Storage value is just the dismissed count (string).
 //
 // Manual trace scenarios (keep in sync with the re-arm semantics below):
@@ -622,8 +621,8 @@ export async function checkNewImages(options) {
     // "Checking..." for the rest of the job — the user's explicit "look
     // now" click gets treated like an automatic poll.
     const url = _newImagesRecheckToken > 0
-      ? '/api/workspaces/active/new-images?manual_recheck=1'
-      : '/api/workspaces/active/new-images';
+      ? '/api/catalog/new-images?manual_recheck=1'
+      : '/api/catalog/new-images';
     const resp = await fetch(url);
     if (!resp.ok) {
       _failNewImagesRecheck(_newImagesAnswersRecheck(startInvalidated));
@@ -808,7 +807,7 @@ export async function recheckNewImages() {
   let invalidated;
   try {
     const resp = await fetch(
-      '/api/workspaces/active/new-images/recheck', {method: 'POST'},
+      '/api/catalog/new-images/recheck', {method: 'POST'},
     );
     invalidated = resp.ok;
   } catch (e) { invalidated = false; }
@@ -868,7 +867,7 @@ export async function reviewNewImagesImport(btn) {
   // the user on a frozen button, and never dump them on a blank wizard with
   // no explanation.
   try {
-    const r = await fetch('/api/workspaces/active/new-images/snapshot', {method: 'POST'});
+    const r = await fetch('/api/catalog/new-images/snapshot', {method: 'POST'});
     if (r.ok && r.status !== 202) {
       /** @type {{snapshot_id?: string}} */ const data = await r.json();
       if (data && data.snapshot_id != null) {
@@ -1123,13 +1122,13 @@ function showFolderCheckProgress(container, checkId) {
         /** @type {{checked: number, total: number, missing: number, path: string | null, seconds: number} | null} */
         const status = await response.json();
         if (status) {
-          summary.textContent = `Checked ${status.checked} of ${status.total} folders · ${status.missing} missing in this workspace`;
+          summary.textContent = `Checked ${status.checked} of ${status.total} folders · ${status.missing} missing in this library`;
           bar.max = Math.max(1, status.total);
           bar.value = status.checked;
           if (status.checked === status.total) {
             detail.textContent = 'Finishing check…';
           } else {
-            const folder = status.path || 'another workspace’s folder';
+            const folder = status.path || 'an unlinked folder';
             const wait = status.seconds >= 2 ? ` · waiting ${status.seconds} seconds` : '';
             detail.textContent = `Checking ${folder}${wait}`;
           }
@@ -1416,7 +1415,6 @@ export function closeMissingPhotosModal() {
 // dropdown is populated from the active workspace's root folders.
 export async function openRescanModal() {
   // Close the workspace dropdown if this was triggered from its menu.
-  vireoWorkspaceSwitcher.close();
   const wsRadio = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="rescanScope"][value="workspace"]'));
   const folderRadio = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="rescanScope"][value="folder"]'));
   if (wsRadio) { wsRadio.checked = true; wsRadio.disabled = false; }
@@ -1429,10 +1427,9 @@ export async function openRescanModal() {
   /** @type {HTMLButtonElement} */ (document.getElementById('rescanRunBtn')).disabled = false;
   /** @type {HTMLElement} */ (document.getElementById('rescanModal')).classList.add('open');
   try {
-    /** @type {{id: number}} */ const active = await safeFetch('/api/workspaces/active', {}, { toast: false });
-    /** @type {NavMissingFolder[]} */ const folders = await safeFetch('/api/workspaces/' + active.id + '/folders', {}, { toast: false });
+    /** @type {NavMissingFolder[]} */ const folders = await safeFetch('/api/catalog/folders', {}, { toast: false });
     if (!folders || folders.length === 0) {
-      emptyNote.textContent = 'This workspace has no folders yet. Open Import to add photos first.';
+      emptyNote.textContent = 'This library has no folders yet. Open Import to add photos first.';
       emptyNote.style.display = 'block';
       if (folderRadio) folderRadio.disabled = true;
       return;
@@ -1445,7 +1442,7 @@ export async function openRescanModal() {
       sel.appendChild(opt);
     });
   } catch (e) {
-    emptyNote.textContent = 'Could not load this workspace’s folders.';
+    emptyNote.textContent = 'Could not load this library’s folders.';
     emptyNote.style.display = 'block';
     if (folderRadio) folderRadio.disabled = true;
   }
@@ -1486,13 +1483,13 @@ export async function runRescan() {
       showToast('Rescanning “' + label + '” for new and changed photos…', 'info');
       await reviewDeletedAfterRescan(fid, label, scanRes && scanRes.job_id);
     } else {
-      /** @type {{job_id?: string; skipped?: string[]}} */ const res = await safeFetch('/api/jobs/scan-workspace', {
+      /** @type {{job_id?: string; skipped?: string[]}} */ const res = await safeFetch('/api/jobs/scan-library', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ incremental: true }),
       });
       closeRescanModal();
-      let msg = 'Rescanning the workspace for new and changed photos…';
+      let msg = 'Rescanning the library for new and changed photos…';
       if (res && res.skipped && res.skipped.length) {
         const n = res.skipped.length;
         msg += ' (' + n + ' offline folder' + (n === 1 ? '' : 's') + ' skipped)';
@@ -1967,7 +1964,7 @@ async function _deleteMissingPhotoIds(ids, deleteSidecars) {
   if (skipped > 0) {
     const noun = skipped === 1 ? 'photo' : 'photos';
     showToast(
-      `Skipped ${skipped} ${noun} no longer available in this workspace.`,
+      `Skipped ${skipped} ${noun} no longer available in this library.`,
       'warning',
     );
   }

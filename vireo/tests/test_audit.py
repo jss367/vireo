@@ -1046,9 +1046,9 @@ def test_remove_orphans_endpoint_unlinks_cached_thumbnail(
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     source_folder = tmp_path / "source"
     source_folder.mkdir()
     fid = workspace_folders.add_folder(db, str(source_folder), name="source")

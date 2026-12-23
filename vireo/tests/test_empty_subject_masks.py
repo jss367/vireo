@@ -79,7 +79,7 @@ def _photo(db, folder_id, name, second, quality, mask):
 def catalog(app_and_db, tmp_path):
     """Two photos of one species; the empty-mask one has the higher box score."""
     app, db = app_and_db
-    db.workspaces.update(db.require_workspace_id(), config_overrides={"detector_confidence": 0.2})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"detector_confidence": 0.2})
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "phoebes"))
     measured = _photo(db, folder_id, "measured.jpg", 0, 0.50, MEASURED)
     empty = _photo(db, folder_id, "empty.jpg", 1, 0.90, EMPTY)

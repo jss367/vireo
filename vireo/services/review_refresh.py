@@ -70,7 +70,7 @@ def refresh_pending(db: Database, data: JsonDict | None, results_dir: str,
     from pipeline import save_results_raw
     from services.saved_review import refresh_saved_suggestions, refresh_selected_suggestions
 
-    workspace_id = db.require_workspace_id()
+    workspace_id = db.catalog_key
     pending = pending_refresh(results_dir, workspace_id)
     if not pending:
         return []

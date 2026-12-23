@@ -173,7 +173,7 @@ class PhotoReviewRepository:
         ordinary invalidation trigger leaves this ranking write unattributed.
         """
         if self.workspace_id is None:
-            raise RuntimeError("No active workspace set")
+            raise RuntimeError("Catalog unavailable")
         changed = self.conn.execute(
             """UPDATE photos SET flag='flagged' WHERE id=? AND (flag='none' OR flag IS NULL)
                AND EXISTS (SELECT 1 FROM photo_workspace_visibility
@@ -192,7 +192,7 @@ class PhotoReviewRepository:
         ``RuntimeError`` when no workspace is active.
         """
         if self.workspace_id is None:
-            raise RuntimeError("No active workspace set")
+            raise RuntimeError("Catalog unavailable")
         states = {}
         for chunk in self._chunks(photo_ids):
             placeholders = ",".join("?" for _ in chunk)
@@ -247,7 +247,7 @@ class PhotoReviewRepository:
         different keeper per photo calls once per photo.
         """
         if self.workspace_id is None:
-            raise RuntimeError("No active workspace set")
+            raise RuntimeError("Catalog unavailable")
         if not self.conn.in_transaction:
             raise RuntimeError("Current flag attribution requires the flag write transaction")
         comparison_json = json.dumps(comparison) if comparison is not None else None
@@ -267,7 +267,7 @@ class PhotoReviewRepository:
         been deleted from the catalog.
         """
         if self.workspace_id is None:
-            raise RuntimeError("No active workspace set")
+            raise RuntimeError("Catalog unavailable")
         row = self.conn.execute(
             """SELECT a.flag, a.source, a.reason, a.description, a.created_at AS at,
                       a.keeper_photo_id, a.comparison, k.filename AS keeper_filename,
@@ -290,7 +290,7 @@ class PhotoReviewRepository:
         carries ``orphan_reason``: ``keeper_deleted`` or ``keeper_rejected``.
         """
         if self.workspace_id is None:
-            raise RuntimeError("No active workspace set")
+            raise RuntimeError("Catalog unavailable")
         rows = self.conn.execute(
             """SELECT a.photo_id, p.filename, a.keeper_photo_id, k.filename AS keeper_filename,
                       a.comparison, a.description, a.created_at AS at,
@@ -319,7 +319,7 @@ class PhotoReviewRepository:
         workspace (its thumbnail route answers 404 otherwise).
         """
         if self.workspace_id is None:
-            raise RuntimeError("No active workspace set")
+            raise RuntimeError("Catalog unavailable")
         result = {}
         for chunk in self._chunks(photo_ids):
             placeholders = ",".join("?" for _ in chunk)
@@ -437,7 +437,7 @@ class PhotoReviewRepository:
             """INSERT OR REPLACE INTO current_flag_attribution
                (photo_id,workspace_id,flag,source,reason,description,created_at,
                 keeper_photo_id,comparison,keeper_deleted_at)
-               SELECT p.id,(SELECT id FROM workspaces WHERE id=?),p.flag,?,?,?,?,?,?,? FROM photos p
+               SELECT p.id,(SELECT id FROM catalog_settings WHERE id=?),p.flag,?,?,?,?,?,?,? FROM photos p
                WHERE p.id=? AND p.flag IS ?""",
             (state["workspace_id"], state["source"], state["reason"], state["description"],
              state["created_at"], state.get("keeper_photo_id"), state.get("comparison"),
@@ -446,7 +446,7 @@ class PhotoReviewRepository:
 
     def _verify_photo(self, photo_id):
         if self.workspace_id is None:
-            raise RuntimeError("No active workspace set")
+            raise RuntimeError("Catalog unavailable")
         row = self.conn.execute(
             "SELECT 1 FROM photos p "
             "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id "
@@ -455,7 +455,7 @@ class PhotoReviewRepository:
         ).fetchone()
         if row is None:
             raise ValueError(
-                f"Photo {photo_id} does not belong to the active workspace"
+                f"Photo {photo_id} does not belong to the library"
             )
 
     def _chunks(self, values: Iterable[int]) -> Iterator[list[int]]:

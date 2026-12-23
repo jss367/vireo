@@ -56,7 +56,7 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
     def lookup(clip_id: int) -> Row:
         row = get_clip(get_db(), clip_id)
         if row is None or request.args.get("v") != row["digest"]:
-            raise VideoError("Clip unavailable in this workspace. Refresh the video list.")
+            raise VideoError("Clip unavailable in this library. Refresh the video list.")
         return row
 
     def resolve(clip_id: int) -> tuple[Row, Path]:
@@ -108,7 +108,7 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
     @bp.get("")
     def library() -> ResponseReturnValue:
         db = get_db()
-        return jsonify(clips=list_clips(db) if db.active_workspace_id else [])
+        return jsonify(clips=list_clips(db) if db.catalog_key else [])
 
     @bp.post("/scan")
     @background_job

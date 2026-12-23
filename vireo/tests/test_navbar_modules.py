@@ -55,7 +55,7 @@ def test_every_navbar_module_is_reached_from_the_entry():
 
 
 def test_markup_handlers_match_the_handler_table():
-    html = (TEMPLATES / "_navbar.html").read_text(encoding="utf-8")
+    html = "".join((TEMPLATES / page).read_text(encoding="utf-8") for page in ("_navbar.html", "library.html"))
     used = set()
     for spec in re.findall(r'data-navbar-on="([^"]+)"', html):
         for pair in spec.split():

@@ -32,7 +32,6 @@ def test_state_rows_reads_the_requested_roots_in_id_order(db):
     _local(db, c, "active", created_at=3.0, activated_at=4.0)
     _local(db, a, "staging", created_at=1.0)
     _local(db, d, "syncing", created_at=5.0, activated_at=6.0)
-    db.set_active_workspace(None)  # catalog-wide: no workspace needed
 
     rows = db.local_folders.state_rows([c, b, a])
     assert [dict(r) for r in rows] == [
@@ -77,7 +76,6 @@ def test_root_source_paths_lists_staged_roots_by_source_path(db):
          (a, child, "/src/a/child", "/l/a/child", 0)],
     )
     db.conn.commit()
-    db.set_active_workspace(None)  # catalog-wide: no workspace needed
 
     rows = db.local_folders.root_source_paths()
     assert [r["source_path"] for r in rows] == ["/src/a", "/src/z"]

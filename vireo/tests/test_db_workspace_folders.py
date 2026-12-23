@@ -253,17 +253,13 @@ def test_add_workspace_folder_exact_clears_removal_via_trigger(db, tree):
 
 def test_removed_workspace_folder_ids_returns_a_set_per_workspace(db, tree):
     ws, p, a, b, q = tree
-    other = db.create_workspace("Other")
     db.commit()
     assert db.workspace_folders.removed_ids(ws) == set()
     workspace_folders.add_workspace_folder(db, ws, p)
-    workspace_folders.add_workspace_folder(db, other, q)
     workspace_folders.remove_workspace_folder_tree(db, ws, a)
-    workspace_folders.remove_workspace_folder(db, other, q)
     removed = db.workspace_folders.removed_ids(ws)
     assert isinstance(removed, set)
     assert removed == {a, b}
-    assert db.workspace_folders.removed_ids(other) == {q}
 
 
 def test_folder_removal_root_ids_keeps_topmost_paths(db, tree):
@@ -421,9 +417,7 @@ def test_materialize_matches_backslash_paths_and_local_source_paths(db, cache):
 
 def test_materialize_ignores_other_workspaces(db, tree):
     ws, p, a, b, q = tree
-    other = db.create_workspace("Other")
     db.commit()
-    workspace_folders.add_workspace_folder(db, other, p)
     _folder(db, "/p/new", p)
     workspace_folders.materialize_workspace_descendants(db, ws)
     assert _links(db, ws) == {}
@@ -490,39 +484,15 @@ def test_get_workspace_folders_materializes_and_orders_by_path(db, tree):
     assert isinstance(rows[0], sqlite3.Row)
     assert set(rows[0].keys()) >= {"id", "path", "parent_id", "name", "photo_count", "status"}
     assert late in _links(db, ws)
-    assert workspace_folders.get_workspace_folders(db, db.create_workspace("Empty")) == []
-
-
-def test_get_folder_workspaces_direct_inherited_and_removed(db, tree):
-    ws, p, a, b, q = tree
-    zed = db.create_workspace("zed")
-    alpha = db.create_workspace("Alpha")
-    pinned = db.create_workspace("pinned")
-    db.commit()
-    db.workspaces.update(pinned, pinned_at="2026-01-01 00:00:00")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, ws, p)            # root covering b
-    workspace_folders.add_workspace_folder_exact(db, zed, b)     # direct non-root
-    workspace_folders.add_workspace_folder_exact(db, alpha, b, is_root=True)
-    _link_raw(db, pinned, p, 1)               # root without materialized b
-    rows = db.workspace_folders.list_workspaces_for_folder(b)
-    assert [(r["id"], r["is_root"]) for r in rows] == [
-        (pinned, 0), (alpha, 1), (ws, 0), (zed, 0),
-    ]
-    assert set(rows[0].keys()) == {"id", "name", "is_root"}
-    # Inspecting memberships does not materialize the inherited link.
-    assert b not in _links(db, pinned)
-    workspace_folders.remove_workspace_folder(db, pinned, b)
-    assert pinned not in {r["id"] for r in db.workspace_folders.list_workspaces_for_folder(b)}
+    assert workspace_folders.get_workspace_folders(db, db.catalog_key + 1) == []
 
 
 def test_get_folder_workspaces_non_root_links_do_not_cover_descendants(db, tree):
     ws, p, a, b, q = tree
-    other = db.create_workspace("Other")
     db.commit()
-    _link_raw(db, other, p, 0)
+    _link_raw(db, ws, p, 0)
     assert db.workspace_folders.list_workspaces_for_folder(b) == []
-    assert [r["id"] for r in db.workspace_folders.list_workspaces_for_folder(p)] == [other]
+    assert [r["id"] for r in db.workspace_folders.list_workspaces_for_folder(p)] == [ws]
     assert db.workspace_folders.list_workspaces_for_folder(999999) == []
 
 
@@ -550,16 +520,7 @@ def test_get_workspace_root_folder_ids_defaults_to_active_workspace(db, tree):
     db.commit()
     assert workspace_folders.get_workspace_root_folder_ids(db) == [p, b, q]
     assert all(isinstance(i, int) for i in workspace_folders.get_workspace_root_folder_ids(db))
-    assert workspace_folders.get_workspace_root_folder_ids(db, db.create_workspace("Empty")) == []
-
-
-def test_get_workspace_root_folder_ids_requires_workspace_only_by_default(db, tree):
-    ws, p, a, b, q = tree
-    workspace_folders.add_workspace_folder(db, ws, p)
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        workspace_folders.get_workspace_root_folder_ids(db)
-    assert workspace_folders.get_workspace_root_folder_ids(db, ws) == [p]
+    assert workspace_folders.get_workspace_root_folder_ids(db, db.catalog_key + 1) == []
 
 
 def test_get_workspace_root_folder_ids_materializes_descendants(db, tree):
@@ -572,11 +533,9 @@ def test_get_workspace_root_folder_ids_materializes_descendants(db, tree):
 
 def test_get_workspace_folder_roots_counts_linked_subtree_photos(db, tree):
     ws, p, a, b, q = tree
-    other = db.create_workspace("Other")
     db.commit()
     workspace_folders.add_workspace_folder(db, ws, p)
     workspace_folders.add_workspace_folder(db, ws, q)
-    workspace_folders.add_workspace_folder(db, other, a)
     _photo(db, p, "p1.jpg")
     _photo(db, a, "a1.jpg")
     _photo(db, b, "b1.jpg")
@@ -589,8 +548,6 @@ def test_get_workspace_folder_roots_counts_linked_subtree_photos(db, tree):
     assert [(r["path"], r["workspace_photo_count"]) for r in rows] == [("/p", 3), ("/q", 0)]
     assert {"status", "workspace_photo_count"} <= set(rows[0].keys())
     assert staged in _links(db, ws)  # materialized through the source path
-    other_rows = workspace_folders.get_workspace_folder_roots(db, other)
-    assert [(r["id"], r["workspace_photo_count"]) for r in other_rows] == [(a, 3)]
 
 
 def test_get_workspace_folder_roots_counts_a_photo_granted_on_its_own(db, tree):
@@ -637,7 +594,7 @@ def test_get_workspace_folder_roots_excludes_photo_only_grants(db, tree):
     """A workspace that reaches a folder only through a ``workspace_photos``
     grant must not see that folder as a scan root. Callers of
     ``get_workspace_folder_roots`` treat each row as a whole-directory
-    source — ``/api/jobs/scan-workspace`` scans every path (creating real
+    source — ``/api/jobs/scan-library`` scans every path (creating real
     ``workspace_folders`` links and exposing hidden sibling photos),
     ``services/local_workspace.py::_root_records`` copies every file under
     each root, and ``/api/jobs/repair-metadata`` rescans each one. A
@@ -647,12 +604,9 @@ def test_get_workspace_folder_roots_excludes_photo_only_grants(db, tree):
     synthesizes an ``is_root = 1`` row for every grant.
     """
     ws, p, a, b, q = tree
-    other = db.create_workspace("Other")
     db.commit()
     # Owner workspace links /p as a root; granted sibling and granted photo
     # sit in /p/a and /q respectively — neither folder is linked to ``ws``.
-    workspace_folders.add_workspace_folder(db, other, p)
-    workspace_folders.add_workspace_folder(db, other, q)
     granted_photo = _photo(db, a, "shared.jpg")
     _photo(db, a, "sibling.jpg")  # hidden sibling: must not be reachable
     _photo(db, q, "q1.jpg")
@@ -679,13 +633,11 @@ def test_get_workspace_folder_roots_excludes_photo_only_grants(db, tree):
 
 def test_get_workspace_extensions_distinct_lowercased_and_filtered(db, tree):
     ws, p, a, b, q = tree
-    other = db.create_workspace("Other")
     db.commit()
     gone = _folder(db, "/gone", status="missing")
     partial = _folder(db, "/partial", status="partial")
     for fid in (p, gone, partial):
         workspace_folders.add_workspace_folder(db, ws, fid)
-    workspace_folders.add_workspace_folder(db, other, q)
     _photo(db, p, "a.JPG", ".JPG")
     _photo(db, p, "b.jpg", ".jpg")
     _photo(db, p, "c.NEF", ".NEF")
@@ -695,53 +647,9 @@ def test_get_workspace_extensions_distinct_lowercased_and_filtered(db, tree):
     _photo(db, gone, "g.cr3", ".cr3")
     _photo(db, q, "h.png", ".png")
     assert workspace_folders.get_workspace_extensions(db) == [".jpg", ".nef", ".tif"]
-    db.set_active_workspace(other)
-    assert workspace_folders.get_workspace_extensions(db) == [".png"]
-
-
-def test_get_workspace_extensions_requires_active_workspace(db):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        workspace_folders.get_workspace_extensions(db)
 
 
 # -- move_folders_to_workspace ---------------------------------------------------
-
-
-@pytest.fixture
-def move_setup(db, tree):
-    ws, p, a, b, q = tree
-    target = db.create_workspace("Target")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, ws, p)
-    workspace_folders.add_workspace_folder(db, ws, q)
-    return ws, target, p, a, b, q
-
-
-def test_move_validation_errors(db, move_setup):
-    src, target, p, a, b, q = move_setup
-    with pytest.raises(ValueError, match="Source workspace 999 not found"):
-        workspace_folders.move_folders_to_workspace(db, 999, target, [p])
-    with pytest.raises(ValueError, match="Target workspace 998 not found"):
-        workspace_folders.move_folders_to_workspace(db, src, 998, [p])
-    with pytest.raises(ValueError, match="Source and target workspace are the same"):
-        workspace_folders.move_folders_to_workspace(db, src, src, [p])
-    with pytest.raises(ValueError, match="Folder 424242 does not belong to source workspace"):
-        workspace_folders.move_folders_to_workspace(db, src, target, [424242])
-    with pytest.raises(ValueError, match="covered by another source workspace folder"):
-        workspace_folders.move_folders_to_workspace(db, src, target, [a])
-
-
-def test_move_empty_folder_list_returns_zero_counts(db, move_setup, cache):
-    src, target, p, a, b, q = move_setup
-    cache.invalidated.clear()
-    assert workspace_folders.move_folders_to_workspace(db, src, target, []) == {
-        "folders_moved": 0,
-        "pending_changes_moved": 0,
-        "photo_preferences_moved": 0,
-    }
-    assert cache.invalidated == []
-    assert _links(db, target) == {}
 
 
 def _prediction(db, photo_id, species):
@@ -752,182 +660,6 @@ def _prediction(db, photo_id, species):
         "INSERT INTO predictions (detection_id, classifier_model, species) VALUES (?, 'm', ?)",
         (det, species),
     ).lastrowid
-
-
-def test_move_folders_carries_workspace_scoped_rows(db, move_setup, cache):
-    src, target, p, a, b, q = move_setup
-    pb = _photo(db, b, "b.jpg")
-    pp = _photo(db, p, "p.jpg")
-    pq = _photo(db, q, "q.jpg")
-    for photo in (pb, pp, pq):
-        db.conn.execute(
-            "INSERT INTO pending_changes (photo_id, change_type, value, workspace_id) "
-            "VALUES (?, 'rating', '3', ?)", (photo, src),
-        )
-    kept = _prediction(db, pb, "Robin")
-    fresh = _prediction(db, pp, "Wren")
-    stays = _prediction(db, pq, "Crow")
-    db.conn.executemany(
-        "INSERT INTO prediction_review (prediction_id, workspace_id, status, group_id, vote_count) "
-        "VALUES (?, ?, ?, ?, ?)",
-        [(kept, src, "accepted", "g1", 2), (kept, target, "rejected", None, None),
-         (fresh, src, "accepted", "g2", 5), (stays, src, "accepted", None, None)],
-    )
-    db.conn.executemany(
-        "INSERT INTO photo_preferences (workspace_id, purpose, species, photo_id) VALUES (?, ?, ?, ?)",
-        [(src, "life_list", "Robin", pb), (src, "highlights", "Wren", pp),
-         (target, "highlights", "Wren", pq), (src, "life_list", "Crow", pq)],
-    )
-    # Highlights are catalog-wide: the move neither rewrites nor counts them.
-    db.conn.executemany(
-        "INSERT INTO species_representatives (species, photo_id, selected_order) "
-        "VALUES (?, ?, ?)",
-        [("Robin", pb, 1), ("Robin", pp, 2), ("Crow", pq, 3)],
-    )
-    db.conn.commit()
-    cache.invalidated.clear()
-
-    result = workspace_folders.move_folders_to_workspace(db, src, target, [p])
-
-    assert result == {
-        "folders_moved": 1,
-        "pending_changes_moved": 2,
-        "photo_preferences_moved": 1,
-    }
-    assert _links(db, src) == {q: 1}
-    assert _links(db, target) == {p: 1, a: 0, b: 0}
-    pending = {
-        (r["photo_id"], r["workspace_id"])
-        for r in db.conn.execute("SELECT photo_id, workspace_id FROM pending_changes")
-    }
-    assert pending == {(pb, target), (pp, target), (pq, src)}
-    reviews = {
-        (r["prediction_id"], r["workspace_id"]): (r["status"], r["group_id"], r["vote_count"])
-        for r in db.conn.execute("SELECT * FROM prediction_review")
-    }
-    assert reviews == {
-        (kept, target): ("rejected", None, None),   # target's existing row wins
-        (fresh, target): ("accepted", "g2", 5),
-        (stays, src): ("accepted", None, None),
-    }
-    prefs = {
-        (r["workspace_id"], r["purpose"], r["species"]): r["photo_id"]
-        for r in db.conn.execute("SELECT * FROM photo_preferences")
-    }
-    assert prefs == {
-        (target, "life_list", "Robin"): pb,
-        (target, "highlights", "Wren"): pq,   # target's existing row wins
-        (src, "life_list", "Crow"): pq,
-    }
-    highlights = [
-        (r["species"], r["photo_id"], r["selected_order"])
-        for r in db.conn.execute("SELECT * FROM species_representatives")
-    ]
-    assert sorted(highlights) == sorted([
-        ("Robin", pb, 1), ("Robin", pp, 2), ("Crow", pq, 3),
-    ])
-    # Each workspace reads the highlights on the photos it now shows.
-    active = db.active_workspace_id
-    db.set_active_workspace(target)
-    assert db.species_curation.get_highlights() == {"Robin": [pp, pb]}
-    db.set_active_workspace(src)
-    assert db.species_curation.get_highlights() == {"Crow": [pq]}
-    db.set_active_workspace(active)
-    with _reader(db) as conn:
-        assert _links(db, target, conn) == {p: 1, a: 0, b: 0}
-    assert cache.invalidated == [(db._db_path, sorted([src, target]))]
-
-
-def test_move_folders_carries_color_labels(db, move_setup, cache):
-    src, target, p, a, b, q = move_setup
-    pb = _photo(db, b, "b.jpg")
-    pp = _photo(db, p, "p.jpg")
-    pq = _photo(db, q, "q.jpg")
-    db.conn.executemany(
-        "INSERT INTO photo_color_labels (photo_id, workspace_id, color) VALUES (?, ?, ?)",
-        [(pb, src, "red"), (pp, src, "green"), (pp, target, "blue"),
-         (pq, src, "yellow")],
-    )
-    db.conn.commit()
-
-    workspace_folders.move_folders_to_workspace(db, src, target, [p])
-
-    labels = {
-        (r["photo_id"], r["workspace_id"]): r["color"]
-        for r in db.conn.execute("SELECT * FROM photo_color_labels")
-    }
-    assert labels == {
-        (pb, target): "red",       # nested folder's label follows the photo
-        (pp, target): "blue",      # target's existing label wins
-        (pq, src): "yellow",       # unmoved folder untouched
-    }
-    db.set_active_workspace(target)
-    assert db.photo_labels.get(pb) == "red"
-
-
-def test_move_folders_marks_only_selected_folders_as_roots(db, cache):
-    src = db._ws_id()
-    target = db.create_workspace("Target")
-    db.commit()
-    x = _folder(db, "/x")
-    y = _folder(db, "/y")
-    y1 = _folder(db, "/y/1", y)
-    workspace_folders.add_workspace_folder(db, src, x)
-    workspace_folders.add_workspace_folder(db, src, y)
-    _link_raw(db, target, y1, 1)
-    result = workspace_folders.move_folders_to_workspace(db, src, target, [y, x])
-    assert result["folders_moved"] == 2
-    assert _links(db, src) == {}
-    # y/1 was already linked to the target as a root; INSERT OR IGNORE keeps it.
-    assert _links(db, target) == {x: 1, y: 1, y1: 1}
-
-
-def test_move_folders_rolls_back_on_failure(db, move_setup, cache):
-    src, target, p, a, b, q = move_setup
-    pb = _photo(db, b, "b.jpg")
-    db.conn.execute(
-        "INSERT INTO pending_changes (photo_id, change_type, value, workspace_id) "
-        "VALUES (?, 'rating', '3', ?)", (pb, src),
-    )
-    db.conn.execute(
-        "CREATE TEMP TRIGGER block_move BEFORE INSERT ON workspace_folders "
-        "BEGIN SELECT RAISE(ABORT, 'blocked move'); END"
-    )
-    db.conn.commit()
-    cache.invalidated.clear()
-    with pytest.raises(sqlite3.IntegrityError, match="blocked move"):
-        workspace_folders.move_folders_to_workspace(db, src, target, [p])
-    assert not db.conn.in_transaction
-    assert _links(db, src) == {p: 1, a: 0, b: 0, q: 1}
-    assert _links(db, target) == {}
-    assert db.conn.execute(
-        "SELECT workspace_id FROM pending_changes WHERE photo_id = ?", (pb,)
-    ).fetchone()[0] == src
-    assert cache.invalidated == []
-
-
-def test_move_folders_chunks_wide_subtrees(db, cache):
-    src = db._ws_id()
-    target = db.create_workspace("Target")
-    db.commit()
-    root = _folder(db, "/wide")
-    db.conn.executemany(
-        "INSERT INTO folders (path, name, parent_id) VALUES (?, ?, ?)",
-        [(f"/wide/s{i}", f"s{i}", root) for i in range(805)],
-    )
-    db.conn.commit()
-    workspace_folders.add_workspace_folder(db, src, root)
-    statements = []
-    db.conn.set_trace_callback(statements.append)
-    try:
-        result = workspace_folders.move_folders_to_workspace(db, src, target, [root])
-    finally:
-        db.conn.set_trace_callback(None)
-    assert result["folders_moved"] == 1
-    assert len({s for s in statements if s.strip().startswith("UPDATE pending_changes")}) == 2
-    assert len({s for s in statements if s.strip().startswith("DELETE FROM workspace_folders")}) == 2
-    links = _links(db, target)
-    assert len(links) == 806 and links[root] == 1 and sum(links.values()) == 1
 
 
 # -- merge helpers: root ancestry and pruning ---------------------------------
@@ -951,7 +683,7 @@ def test_root_ancestor_and_descendant_checks(db, tree):
     assert db.workspace_folders.root_descendant_exists(ws, "/p/a") is False
     assert db.workspace_folders.root_descendant_exists(ws, "/") is True  # "" + "/" prefix
     assert db.workspace_folders.root_descendant_exists(ws, "/q") is False
-    empty = db.create_workspace("Empty")
+    empty = db.catalog_key + 1
     db.commit()
     assert db.workspace_folders.root_ancestor_exists(empty, "/p") is False
     assert db.workspace_folders.root_descendant_exists(empty, "/") is False
@@ -1018,19 +750,10 @@ def test_workspace_unlinked_folder_count(db, tree):
     assert workspace_folders.workspace_unlinked_folder_count(
         db, ["/p", "/p/a", "/p/a/b", "/p/a", "/never", "", None]
     ) == 2
-    other = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(other)
-    assert workspace_folders.workspace_unlinked_folder_count(db, ["/p/a", "/q"]) == 2
 
 
 def test_workspace_unlinked_folder_count_empty_input_is_lazy(db):
-    db.set_active_workspace(None)
     assert workspace_folders.workspace_unlinked_folder_count(db, []) == 0
-    assert workspace_folders.workspace_unlinked_folder_count(db, None) == 0
-    # Non-empty input reads the active workspace before filtering blanks.
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        workspace_folders.workspace_unlinked_folder_count(db, ["", None])
 
 
 def test_workspace_unlinked_folder_count_all_blank_paths(db):
@@ -1060,36 +783,22 @@ def test_workspace_unlinked_folder_count_batches(db):
 
 
 def test_photo_in_workspace_follows_folder_membership(db):
-    active = db._active_workspace_id
-    other = db.create_workspace("Other")
+    active = db.catalog_key
     db.commit()
     linked = _folder(db, "/linked")
     unlinked = _folder(db, "/unlinked")
     workspace_folders.add_workspace_folder(db, active, linked)
-    workspace_folders.add_workspace_folder(db, other, unlinked)
     seen = _photo(db, linked, "seen.jpg")
     hidden = _photo(db, unlinked, "hidden.jpg")
 
-    assert db.workspace_folders.photo_in_workspace(seen, db.require_workspace_id()) is True
-    assert db.workspace_folders.photo_in_workspace(hidden, db.require_workspace_id()) is False
-    assert db.workspace_folders.photo_in_workspace(hidden + 999, db.require_workspace_id()) is False
-    db.set_active_workspace(other)
-    assert db.workspace_folders.photo_in_workspace(seen, db.require_workspace_id()) is False
-    assert db.workspace_folders.photo_in_workspace(hidden, db.require_workspace_id()) is True
-
-
-def test_photo_in_workspace_needs_an_active_workspace(db):
-    fid = _folder(db, "/linked")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
-    pid = _photo(db, fid, "a.jpg")
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id())
+    assert db.workspace_folders.photo_in_workspace(seen, db.catalog_key) is True
+    assert db.workspace_folders.photo_in_workspace(hidden, db.catalog_key) is False
+    assert db.workspace_folders.photo_in_workspace(hidden + 999, db.catalog_key) is False
 
 
 def test_verify_photo_in_workspace_goes_through_the_facade(db, monkeypatch):
     fid = _folder(db, "/linked")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid)
     pid = _photo(db, fid, "a.jpg")
     db._verify_photo_in_workspace(pid)
     monkeypatch.setattr(WorkspaceFolderRepository, "photo_in_workspace",
@@ -1103,10 +812,8 @@ def test_verify_photo_in_workspace_goes_through_the_facade(db, monkeypatch):
 
 def test_get_workspace_visible_folder_ids_links_grants_and_other_workspaces(db, tree):
     ws, p, a, b, q = tree
-    other = db.create_workspace("Other")
     db.commit()
     _link_raw(db, ws, p, 1)
-    workspace_folders.add_workspace_folder(db, other, q)
     granted = _photo(db, b, "granted.jpg")
     db.conn.execute(
         "INSERT INTO workspace_photos (workspace_id, photo_id) VALUES (?, ?)",
@@ -1116,16 +823,9 @@ def test_get_workspace_visible_folder_ids_links_grants_and_other_workspaces(db, 
     # /p is linked, /p/a/b is reached through a photo-only grant, /p/a is
     # unlinked (raw link without descendants) and /q belongs to another
     # workspace; an unknown id is simply absent.
-    assert db.workspace_folders.visible_ids(db.active_workspace_id, [p, a, b, q, 999999]) == {p, b}
-    assert db.workspace_folders.visible_ids(db.active_workspace_id, [a]) == set()
-    assert db.workspace_folders.visible_ids(db.active_workspace_id, []) == set()
-
-
-def test_get_workspace_visible_folder_ids_without_active_workspace_is_empty(db, tree):
-    ws, p, a, b, q = tree
-    _link_raw(db, ws, p, 1)
-    db.set_active_workspace(None)
-    assert db.workspace_folders.visible_ids(db.active_workspace_id, [p]) == set()
+    assert db.workspace_folders.visible_ids(db.catalog_key, [p, a, b, q, 999999]) == {p, b}
+    assert db.workspace_folders.visible_ids(db.catalog_key, [a]) == set()
+    assert db.workspace_folders.visible_ids(db.catalog_key, []) == set()
 
 
 def test_get_workspace_visible_folder_ids_chunks(db, tree, monkeypatch):
@@ -1137,7 +837,7 @@ def test_get_workspace_visible_folder_ids_chunks(db, tree, monkeypatch):
     monkeypatch.setattr(db_module, "_SQLITE_PARAM_CHUNK_SIZE", 2)
     statements = []
     db.conn.set_trace_callback(statements.append)
-    got = db.workspace_folders.visible_ids(db.active_workspace_id, [p, a, b, q, 999999])
+    got = db.workspace_folders.visible_ids(db.catalog_key, [p, a, b, q, 999999])
     db.conn.set_trace_callback(None)
     assert got == {p, q}
     assert len([s for s in statements if "FROM workspace_visible_folders" in s]) == 3
@@ -1152,22 +852,18 @@ def test_workspace_has_direct_folder_link_needs_the_folders_own_row(db, tree):
     # inherited link that ``workspace_has_folder_link`` honors does not count.
     _link_raw(db, ws, p, 1)
     _link_raw(db, ws, b, 0)
-    other = db.create_workspace("Direct-link other")
     db.commit()
-    _link_raw(db, other, q, 1)
     assert workspace_folders.workspace_has_folder_link(db, a, ws)
     assert db.workspace_folders.has_direct_link(ws, p)
     assert db.workspace_folders.has_direct_link(ws, b)
     assert not db.workspace_folders.has_direct_link(ws, a)
     assert not db.workspace_folders.has_direct_link(ws, q)
-    assert db.workspace_folders.has_direct_link(other, q)
     assert not db.workspace_folders.has_direct_link(ws, 999999)
 
 
 def test_workspace_has_direct_folder_link_takes_the_workspace_explicitly(db, tree):
     ws, p, a, b, q = tree
     _link_raw(db, ws, p, 1)
-    db.set_active_workspace(None)
     # No active-workspace fallback: a None workspace matches nothing.
     assert db.workspace_folders.has_direct_link(ws, p)
     assert not db.workspace_folders.has_direct_link(None, p)
@@ -1224,36 +920,17 @@ def test_unlink_exact_workspace_folders_deletes_only_those_rows_and_leaves_commi
     assert cache.invalidated == []
 
 
-def test_transfer_exact_workspace_folders_moves_links_as_non_roots_and_leaves_commit(db, tree, cache):
-    ws, p, a, b, q = tree
-    target = db.create_workspace("Target")
-    db.commit()
-    _link_raw(db, ws, a, 1)
-    _link_raw(db, ws, b, 0)
-    _link_raw(db, target, b, 1)  # already linked there: kept as it is
-    cache.invalidated.clear()  # create_workspace's own invalidation
-    db.workspace_folders.transfer_exact(ws, target, [a, b])
-    assert db.in_transaction
-    db.commit()
-    with _reader(db) as conn:
-        assert _links(db, ws, conn) == {}
-        assert _links(db, target, conn) == {a: 0, b: 1}
-    assert cache.invalidated == []
-
-
 # -- visible folder paths ------------------------------------------------------
 
 
 def test_visible_folder_paths_reads_the_visible_view(db):
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     linked = _folder(db, "/lib/linked", status="offline")
     _folder(db, "/lib/hidden")
     _link_raw(db, ws, linked, 1)
-    other = db.create_workspace("Other")
     db.commit()
 
     assert db.workspace_folders.visible_folder_paths(ws) == {linked: "/lib/linked"}
-    assert db.workspace_folders.visible_folder_paths(other) == {}
 
 
 # -- new-images walk reads ------------------------------------------------------
@@ -1265,9 +942,7 @@ def test_linked_folder_rows_carry_root_flag_and_filter_missing(db, tree):
     _link_raw(db, ws, p, 1)
     _link_raw(db, ws, a, 0)
     _link_raw(db, ws, gone, 1)
-    other = db.create_workspace("Other")
     db.commit()
-    _link_raw(db, other, q, 1)
 
     rows = db.workspace_folders.linked_folder_rows(ws, include_missing=False)
     assert sorted(tuple(r) for r in rows) == sorted([
@@ -1327,7 +1002,6 @@ _MOVED_METHODS = {
     "workspace_has_folder_link": "workspace_has_folder_link",
     "get_audit_root_paths": "get_audit_root_paths",
     "get_workspace_extensions": "get_workspace_extensions",
-    "move_folders_to_workspace": "move_folders_to_workspace",
     "workspace_unlinked_folder_count": "workspace_unlinked_folder_count",
 }
 
@@ -1387,7 +1061,6 @@ def test_workspace_folder_accessor_takes_workspaces_explicitly(db, tree):
     """Every accessor method names its workspace, so none needs one active."""
     ws, p, a, b, q = tree
     workspace_folders.add_workspace_folder(db, ws, p)
-    db.set_active_workspace(None)
     repo = db.workspace_folders
     assert [r["id"] for r in repo.list_workspaces_for_folder(a)] == [ws]
     assert repo.has_direct_link(ws, p)

@@ -194,7 +194,7 @@ class _ThumbPass:
         self.generate_thumbnail = generate_thumbnail
 
         self.thread_db = self.run.database_factory(self.run.db_path)
-        self.thread_db.set_active_workspace(self.run.workspace_id)
+        self.thread_db.verify_catalog_key(self.run.workspace_id)
 
         import config as cfg
         effective_cfg = self.thread_db.get_effective_config(cfg.load())
@@ -714,7 +714,7 @@ def previews_stage(
         import config as cfg
 
         thread_db = run.database_factory(run.db_path)
-        thread_db.set_active_workspace(run.workspace_id)
+        thread_db.verify_catalog_key(run.workspace_id)
 
         effective = thread_db.get_effective_config(cfg.load())
         raw_size = (

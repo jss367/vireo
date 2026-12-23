@@ -320,7 +320,7 @@ def create_caches_blueprint(
     def api_culling_results() -> ResponseReturnValue:
         """Return the most recent culling analysis results for the active workspace."""
         db = get_db()
-        cache_path = os.path.join(os.path.dirname(db_path), f"culling_results_ws{db.active_workspace_id}.json")
+        cache_path = os.path.join(os.path.dirname(db_path), f"culling_results_ws{db.catalog_key}.json")
         if not os.path.exists(cache_path):
             return json_error("No culling analysis found. Run one first.", 404)
 

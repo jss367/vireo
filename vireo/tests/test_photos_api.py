@@ -583,19 +583,12 @@ def test_dashboard_options_flags_visual_collections(app_and_db):
     assert client.get(f"/api/coverage?collection_id={plain}").status_code == 200
 
 
-def test_dashboard_scope_rejects_foreign_collection(app_and_db):
-    """Scope ids cannot cross workspace boundaries."""
-    app, db = app_and_db
-    other_workspace = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(other_workspace)
-    foreign_collection = db.collections.add("Foreign", "[]")
-    db.commit()
-    db.set_active_workspace(db.workspaces.list_all()[0]["id"])
-
+def test_dashboard_scope_rejects_unknown_collection(app_and_db):
+    app, _ = app_and_db
+    unknown_collection = 9999999
     client = app.test_client()
     for path in ("/api/stats", "/api/coverage", "/api/photos", "/api/photos/ids"):
-        response = client.get(f"{path}?collection_id={foreign_collection}")
+        response = client.get(f"{path}?collection_id={unknown_collection}")
         assert response.status_code == 400
 
 
@@ -774,7 +767,7 @@ def test_api_photos_detections_honor_workspace_threshold(app_and_db):
 
     # Lower the workspace threshold via a per-workspace config override —
     # no detection rows are rewritten, only the read-time filter changes.
-    db.workspaces.update(db._active_workspace_id,
+    db.catalog_settings.update(db.catalog_key,
                         config_overrides={"detector_confidence": 0.01})
     db.commit()
 
@@ -1075,8 +1068,8 @@ def test_api_photo_detail(app_and_db):
 def test_api_photo_detail_reports_full_resolution_preview_mode(app_and_db):
     """Photo detail tells the lightbox when /full already serves /original."""
     app, db = app_and_db
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"preview_max_size": 0},
     )
     db.commit()
@@ -1093,7 +1086,7 @@ def test_api_photo_detail_reports_full_resolution_preview_mode(app_and_db):
 def test_api_photo_detail_reports_workspace_preview_size(app_and_db, preview_size):
     """The lightbox receives the workspace override rather than the global cap."""
     app, db = app_and_db
-    db.workspaces.update(db._active_workspace_id, config_overrides={"preview_max_size": preview_size})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"preview_max_size": preview_size})
     db.commit()
     pid = db.photos.list_page()[0]['id']
 
@@ -1405,8 +1398,8 @@ def test_api_photos_companion_count_sees_photos_browse_never_loaded(app_and_db):
     ).status_code == 400
 
 
-def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
-    """Photos in folders another workspace owns do not count here.
+def test_api_photos_companion_count_scoped_to_library(app_and_db):
+    """Photos in unlinked folders do not count here.
 
     This endpoint sits next to ``/api/photos/by-ids``, which explicitly
     scopes its ids to the caller's workspace. Counting companions across
@@ -1414,11 +1407,8 @@ def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
     through an endpoint that never scoped the request. Codex P2 on PR #1672.
     """
     app, db = app_and_db
-    default_ws = db._active_workspace_id
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
-    other_fid = workspace_folders.add_folder(db, '/other/photos', name='other')
+    other_fid = workspace_folders.add_folder(db, '/other/photos', name='other', link_to_workspace=False)
     other_pid = photo_ingest.add_photo(
         db, folder_id=other_fid, filename='foreign.jpg', extension='.jpg',
         file_size=10, file_mtime=1.0,
@@ -1428,7 +1418,6 @@ def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
             "UPDATE photos SET companion_path = ? WHERE id = ?",
             ("foreign.nef", other_pid),
         )
-    db.set_active_workspace(default_ws)
 
     photos = db.photos.list_page(sort="name")
     by_name = {p["filename"]: p["id"] for p in photos}
@@ -1439,8 +1428,6 @@ def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
         )
     client = app.test_client()
 
-    # The other workspace's photo is not counted even though it carries a
-    # companion — the active workspace cannot see that folder.
     resp = client.post(
         "/api/photos/companion-count",
         json={"photo_ids": [by_name["bird1.jpg"], other_pid]},
@@ -1448,7 +1435,6 @@ def test_api_photos_companion_count_scoped_to_active_workspace(app_and_db):
     assert resp.status_code == 200
     assert resp.get_json() == {"count": 1}
 
-    # Requesting only the foreign id from this workspace returns 0.
     resp = client.post(
         "/api/photos/companion-count",
         json={"photo_ids": [other_pid]},
@@ -5878,8 +5864,8 @@ def test_full_redirect_forwards_prefetch_flag_to_original(client_with_photo):
     on screen — the exact contention this PR is designed to prevent.
     """
     app, db, photo_id = client_with_photo
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"preview_max_size": 0},
     )
     db.commit()
@@ -7453,9 +7439,9 @@ def test_eviction_removes_oldest_files_when_over_quota(tmp_path, monkeypatch):
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid1 = photo_ingest.add_photo(
         db, folder_id=fid, filename="a.jpg", extension=".jpg",
@@ -7492,9 +7478,9 @@ def test_reconcile_drops_ghost_rows_when_files_missing(tmp_path):
     vireo_dir.mkdir()
     (vireo_dir / "previews").mkdir()
     db = Database(str(vireo_dir / "vireo.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path / "src"), name="src")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
                        file_size=1, file_mtime=1.0)
@@ -7522,9 +7508,9 @@ def test_reconcile_keeps_live_rows(tmp_path):
     preview_dir = vireo_dir / "previews"
     preview_dir.mkdir()
     db = Database(str(vireo_dir / "vireo.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path / "src"), name="src")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
                        file_size=1, file_mtime=1.0)
@@ -7563,9 +7549,9 @@ def test_startup_reconciles_before_eviction(tmp_path, monkeypatch):
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path / "src"), name="src")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="a.jpg", extension=".jpg",
                        file_size=1, file_mtime=1.0)
@@ -7695,9 +7681,9 @@ def test_legacy_full_cache_files_are_migrated_at_startup(tmp_path, monkeypatch):
 
     # Set up a photo and a pre-existing legacy preview file.
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="test.jpg", extension=".jpg",
@@ -8262,9 +8248,9 @@ def test_startup_evicts_when_migration_pushes_over_quota(tmp_path, monkeypatch):
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="test.jpg", extension=".jpg",
@@ -8346,9 +8332,9 @@ def test_legacy_sized_preview_files_are_backfilled_at_startup(tmp_path, monkeypa
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid_kept = photo_ingest.add_photo(
         db, folder_id=fid, filename="test.jpg", extension=".jpg",
@@ -8407,9 +8393,9 @@ def test_legacy_sized_preview_backfill_skips_already_tracked(tmp_path, monkeypat
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="test.jpg", extension=".jpg",
@@ -8497,9 +8483,9 @@ def test_edit_math_version_bump_invalidates_edited_photo_caches(tmp_path, monkey
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid_edited = photo_ingest.add_photo(
         db, folder_id=fid, filename="edited.jpg", extension=".jpg",
@@ -8615,9 +8601,9 @@ def test_edit_math_version_migration_leaves_version_on_failed_purge(
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid_edited = photo_ingest.add_photo(
         db, folder_id=fid, filename="edited.jpg", extension=".jpg",
@@ -8680,9 +8666,9 @@ def test_edit_math_version_migration_survives_unreadable_preview_dir(
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="edited.jpg", extension=".jpg",
@@ -8788,9 +8774,9 @@ def test_edit_math_version_migration_scans_preview_dir_once(
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
 
     edited_pids = []
@@ -9048,9 +9034,9 @@ def test_storage_delete_files_chunks_large_thumb_id_list(
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
 
     # 1500 photos > 999 (legacy SQLITE_MAX_VARIABLE_NUMBER).
@@ -9242,8 +9228,8 @@ def test_full_respects_workspace_preview_max_size_override(client_with_photo):
     """
     app, db, photo_id = client_with_photo
     # Write a workspace override for preview_max_size.
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"preview_max_size": 2560},
     )
     db.commit()
@@ -9267,8 +9253,8 @@ def test_preview_precompute_respects_workspace_preview_max_size_override(client_
     import time
 
     app, db, photo_id = client_with_photo
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"preview_max_size": 2560},
     )
     db.commit()
@@ -9701,17 +9687,14 @@ def test_post_photo_location_returns_404_on_missing_photo(app_and_db, monkeypatc
     assert body["error"] == "photo_not_found"
     assert body["code"] == "not_found"
     assert body["message"] == (
-        "This photo is no longer available in the active workspace. Refresh "
+        "This photo is no longer available in the library. Refresh "
         "the page and try again."
     )
 
 
 def _add_out_of_workspace_photo(db):
-    active_ws = db._active_workspace_id
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
-    fid = workspace_folders.add_folder(db, "/photos/other", name="other")
+    fid = workspace_folders.add_folder(db, "/photos/other", name="other", link_to_workspace=False)
     pid = photo_ingest.add_photo(
         db, folder_id=fid,
         filename="outside.jpg",
@@ -9719,11 +9702,10 @@ def _add_out_of_workspace_photo(db):
         file_size=100,
         file_mtime=1.0,
     )
-    db.set_active_workspace(active_ws)
     return pid
 
 
-def test_post_photo_location_rejects_out_of_workspace_photo(app_and_db):
+def test_post_photo_location_rejects_unlinked_photo(app_and_db):
     """Location edits must not queue sync changes for hidden workspace photos."""
     app, db = app_and_db
     pid = _add_out_of_workspace_photo(db)
@@ -9737,7 +9719,7 @@ def test_post_photo_location_rejects_out_of_workspace_photo(app_and_db):
         },
     )
     assert resp.status_code == 403
-    assert "active workspace" in resp.get_json()["error"]
+    assert "the library" in resp.get_json()["error"]
 
     assert db.conn.execute(
         "SELECT 1 FROM photo_keywords WHERE photo_id = ?", (pid,),
@@ -9759,7 +9741,7 @@ def test_post_photo_location_text_returns_404_on_missing_photo(app_and_db):
     assert resp.get_json()["error"] == "photo_not_found"
 
 
-def test_post_photo_location_text_rejects_out_of_workspace_photo(app_and_db):
+def test_post_photo_location_text_rejects_unlinked_photo(app_and_db):
     app, db = app_and_db
     pid = _add_out_of_workspace_photo(db)
 
@@ -9769,7 +9751,7 @@ def test_post_photo_location_text_rejects_out_of_workspace_photo(app_and_db):
         json={"name": "the meadow"},
     )
     assert resp.status_code == 403
-    assert "active workspace" in resp.get_json()["error"]
+    assert "the library" in resp.get_json()["error"]
 
     assert db.conn.execute(
         "SELECT 1 FROM photo_keywords WHERE photo_id = ?", (pid,),
@@ -9872,13 +9854,10 @@ def test_delete_photo_location_returns_404_on_missing_photo(app_and_db):
     assert resp.get_json()["error"] == "photo_not_found"
 
 
-def test_delete_photo_location_rejects_out_of_workspace_photo(app_and_db):
+def test_delete_photo_location_rejects_unlinked_photo(app_and_db):
     app, db = app_and_db
-    active_ws = db._active_workspace_id
-    other_ws = db.create_workspace("Other")
     db.commit()
-    db.set_active_workspace(other_ws)
-    fid = workspace_folders.add_folder(db, "/photos/other", name="other")
+    fid = workspace_folders.add_folder(db, "/photos/other", name="other", link_to_workspace=False)
     pid = photo_ingest.add_photo(
         db, folder_id=fid,
         filename="outside.jpg",
@@ -9889,12 +9868,11 @@ def test_delete_photo_location_rejects_out_of_workspace_photo(app_and_db):
     leaf_id = db.upsert_place_chain(_central_park_details())
     db.set_photo_location(pid, leaf_id)
     db.commit()
-    db.set_active_workspace(active_ws)
 
     client = app.test_client()
     resp = client.delete(f"/api/photos/{pid}/location")
     assert resp.status_code == 403
-    assert "active workspace" in resp.get_json()["error"]
+    assert "the library" in resp.get_json()["error"]
 
     assert db.conn.execute(
         "SELECT 1 FROM photo_keywords WHERE photo_id = ?", (pid,),
@@ -11794,15 +11772,11 @@ def test_api_serve_mask_rejects_path_outside_masks_dir(app_and_db, tmp_path):
 
 
 def _add_other_workspace_photo(db):
-    """Create a photo whose folder is linked only to another workspace."""
-    default_ws = db._active_workspace_id
-    other_ws = db.create_workspace("Other")
+    """Create a retained photo in an unlinked folder."""
     db.commit()
-    db.set_active_workspace(other_ws)
-    fid = workspace_folders.add_folder(db, '/secret/other', name='secret-other')
+    fid = workspace_folders.add_folder(db, '/secret/other', name='secret-other', link_to_workspace=False)
     pid = photo_ingest.add_photo(db, folder_id=fid, filename='hidden.jpg', extension='.jpg',
                        file_size=10, file_mtime=1.0)
-    db.set_active_workspace(default_ws)
     return pid
 
 
@@ -12311,9 +12285,9 @@ def test_local_snapshot_root_matches_thumb_cache_dir(tmp_path, monkeypatch):
     db_path = str(db_root / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     photo_id = photo_ingest.add_photo(
         db, folder_id=fid, filename="test.jpg", extension=".jpg",
@@ -13141,7 +13115,7 @@ def test_api_photos_query_focus_holds_one_read_snapshot(app_and_db, monkeypatch)
         # A separate connection — a background scan committing mid-request.
         # Sorting ahead of everything pushes the target onto page 3.
         writer = Database(db_path)
-        writer.set_active_workspace(ws_id)
+        writer.verify_catalog_key(ws_id)
         inserted.append(photo_ingest.add_photo(
             writer, folder_id=folder,
             filename="aaa-landed-mid-request.jpg",
@@ -13208,7 +13182,7 @@ def test_api_photos_query_visual_focus_holds_one_read_snapshot(
         if not deleted:
             # A separate connection — a cull or a scan committing mid-request.
             writer = Database(db_path)
-            writer.set_active_workspace(ws_id)
+            writer.verify_catalog_key(ws_id)
             catalog_deletion.delete_photos(writer, [target])
             writer.close()
             deleted.append(target)
@@ -14143,7 +14117,7 @@ def test_api_browse_summary_analysis_honors_workspace_threshold(app_and_db):
 
     assert client.get('/api/browse/summary').get_json()["analysis"]["with_detection"] == 1
 
-    db.workspaces.update(db._active_workspace_id,
+    db.catalog_settings.update(db.catalog_key,
                          config_overrides={"detector_confidence": 0.01})
     db.commit()
 

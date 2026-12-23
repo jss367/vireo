@@ -6,6 +6,7 @@ clear flags on photos moved to candidates, and must add the consensus
 species keyword on picks while skipping photos that already have it.
 """
 
+from library_setup import unlink_library_folders
 from services import keyword_tagging
 
 
@@ -145,7 +146,7 @@ def test_apply_records_attribution_history_without_flag_transition(app_and_db):
     # Snapshot edit history count.
     before = db.conn.execute(
         "SELECT COUNT(*) AS n FROM edit_history WHERE workspace_id = ?",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchone()['n']
 
     resp = client.post('/api/pipeline/group/apply', json={
@@ -158,7 +159,7 @@ def test_apply_records_attribution_history_without_flag_transition(app_and_db):
 
     after = db.conn.execute(
         "SELECT COUNT(*) AS n FROM edit_history WHERE workspace_id = ?",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchone()['n']
     assert after == before + 1  # explicit confirmation records one row
 
@@ -193,7 +194,7 @@ def test_apply_skips_keyword_when_already_applied(app_and_db):
     pending = db.conn.execute(
         "SELECT COUNT(*) AS n FROM pending_changes "
         "WHERE photo_id = ? AND change_type = 'keyword_add' AND value = ? AND workspace_id = ?",
-        (pid, 'Coyote', db._active_workspace_id),
+        (pid, 'Coyote', db.catalog_key),
     ).fetchone()['n']
     assert pending == 0
 
@@ -221,7 +222,7 @@ def test_apply_does_not_touch_keyword_pending_changes(app_and_db):
     pending = db.conn.execute(
         "SELECT change_type FROM pending_changes "
         "WHERE photo_id = ? AND value = 'Coyote' AND workspace_id = ?",
-        (pid, db._active_workspace_id),
+        (pid, db.catalog_key),
     ).fetchall()
     types = {row['change_type'] for row in pending}
     # The remove is left untouched and no add is queued in its place.
@@ -248,7 +249,7 @@ def test_apply_records_edit_history_for_undo(app_and_db):
 
     rows = db.conn.execute(
         "SELECT action_type FROM edit_history WHERE workspace_id = ? ORDER BY id",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchall()
     actions = [r['action_type'] for r in rows]
     assert 'flag' in actions
@@ -292,7 +293,7 @@ def test_apply_rejects_non_integer_photo_ids(app_and_db):
     assert db.photos.get(pid)['flag'] == before_flag
     rows = db.conn.execute(
         "SELECT id FROM edit_history WHERE workspace_id = ?",
-        (db._active_workspace_id,),
+        (db.catalog_key,),
     ).fetchall()
     assert rows == []
 
@@ -315,19 +316,13 @@ def test_apply_dedupes_repeated_photo_ids_within_zone(app_and_db):
     assert db.photos.get(pid)['flag'] == 'flagged'
 
 
-def test_apply_rejects_photo_outside_workspace(app_and_db):
-    """Photo belonging to a folder not in the active workspace is rejected
-    with 403, matching the existing predictions/group/apply endpoint."""
+def test_apply_rejects_photo_in_unlinked_folder(app_and_db):
+    """Group edits require library access to each photo."""
     app, db = app_and_db
     photos_in_default = db.conn.execute("SELECT id FROM photos LIMIT 1").fetchone()
     pid = photos_in_default['id']
 
-    # Create a second workspace with no folders and bump its last_opened_at
-    # so the request-scoped Database picks it as the active workspace.
-    other_ws = db.create_workspace('Other')
-    db.commit()
-    db.workspaces.update(other_ws, last_opened_at='2099-01-01T00:00:00')
-    db.commit()
+    unlink_library_folders(db)
 
     client = app.test_client()
     resp = client.post('/api/pipeline/group/apply', json={
@@ -384,17 +379,13 @@ def test_state_endpoint_handles_unknown_species(app_and_db):
         assert data['photos'][str(pid)]['has_species_keyword'] is False
 
 
-def test_state_endpoint_scopes_to_active_workspace(app_and_db):
-    """The state endpoint must not leak flag/keyword status for photos that
-    don't belong to the active workspace, matching the apply endpoint guard."""
+def test_state_endpoint_excludes_unlinked_photos(app_and_db):
+    """State must not leak flags or keywords for inaccessible photos."""
     app, db = app_and_db
     photos_in_default = db.conn.execute("SELECT id FROM photos LIMIT 1").fetchone()
     pid = photos_in_default['id']
 
-    other_ws = db.create_workspace('Other')
-    db.commit()
-    db.workspaces.update(other_ws, last_opened_at='2099-01-01T00:00:00')
-    db.commit()
+    unlink_library_folders(db)
 
     client = app.test_client()
     resp = client.post('/api/pipeline/group/state', json={
@@ -403,7 +394,6 @@ def test_state_endpoint_scopes_to_active_workspace(app_and_db):
     })
     assert resp.status_code == 200
     data = resp.get_json()
-    # Photo from a different workspace must not appear in the response.
     assert str(pid) not in data['photos']
     assert pid not in data['photos']
 

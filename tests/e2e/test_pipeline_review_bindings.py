@@ -189,7 +189,7 @@ def test_inspector_closes_from_its_backdrop_and_filmstrip_opens_its_photo(live_s
     db = live_server["db"]
     ids = live_server["data"]["photos"][:4]
     _write_grouped_pipeline_cache(live_server, ids)
-    path = Path(db._db_path).parent / f"pipeline_results_ws{db.active_workspace_id}.json"
+    path = Path(db._db_path).parent / f"pipeline_results_ws{db.catalog_key}.json"
     cache = json.loads(path.read_text())
     # Without bursts a photo opens in the inspector, not in Group Review.
     cache["encounters"][0]["bursts"] = []

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 def _site_output_cost(db: Database, options: JsonDict) -> float | None:
     """Typical active seconds per requested placement, including site assembly."""
     try:
-        rows = db.job_history.publication_timings(db.active_workspace_id)
+        rows = db.job_history.publication_timings(db.catalog_key)
     except sqlite3.Error:
         logging.getLogger(__name__).warning("Site timing history unavailable", exc_info=True)
         return None
@@ -73,7 +73,7 @@ def _prepare_publication(
 
     run = Publication(db, media_dir, db.effective_config(), progress=comparing,
                       checkpoint=lambda: ctx.checkpoint(job),
-                      selections=SiteSelections(cache_dir, ctx.db_path, db.require_workspace_id()))
+                      selections=SiteSelections(cache_dir, ctx.db_path, db.catalog_key))
     prepare_site(run, life_list, highlights, options)
     return run
 
@@ -186,7 +186,7 @@ def _preflight_listing(
 
     return {
         "files": describe_export_files(db, preview["files"], fields, version_options.get("recipe_overrides")),
-        "skipped": [*({"photo_id": pid, "reason": "not visible in this workspace"} for pid in hidden),
+        "skipped": [*({"photo_id": pid, "reason": "not visible in this library"} for pid in hidden),
                     *preview["skipped"]],
     }
 
@@ -252,7 +252,7 @@ def create_export_blueprint(
         db = get_db()
         ids = options["photo_ids"]
         if set(db.photo_visibility.visible_photo_ids(ids)) != set(ids):
-            return json_error("Every selected photo must be available in the current workspace")
+            return json_error("Every selected photo must be available in the library")
         if options["destination"] and not os.path.isdir(options["destination"]):
             return json_error("Choose an existing destination folder")
         effective_cfg = db.get_effective_config(cfg.load())
@@ -779,8 +779,8 @@ def create_export_blueprint(
     @blueprint.get("/api/website/destination")
     def api_website_destination() -> ResponseReturnValue:
         db = get_db()
-        workspace_id = db.require_workspace_id()
-        destination = db.workspaces.get_ui_state(workspace_id).get("website_destination")
+        workspace_id = db.catalog_key
+        destination = db.catalog_settings.get_ui_state(workspace_id).get("website_destination")
         # An empty string is a deliberate clear. Only consult older jobs on first use.
         if not isinstance(destination, str):
             destination = db.job_history.last_publish_destination(workspace_id)
@@ -795,13 +795,13 @@ def create_export_blueprint(
         if destination and not os.path.isabs(destination):
             return json_error("destination must be an absolute path")
         db = get_db()
-        workspace_id = db.require_workspace_id()
+        workspace_id = db.catalog_key
         if type(body.get("workspace_id")) is not int or body["workspace_id"] != workspace_id:
-            return json_error("The active workspace changed. Reopen Website.", 409)
+            return json_error("The library changed. Reopen Website.", 409)
         with db.transaction(immediate=True):
-            state = db.workspaces.get_ui_state(workspace_id)
+            state = db.catalog_settings.get_ui_state(workspace_id)
             state["website_destination"] = destination
-            db.workspaces.update(workspace_id, ui_state=state)
+            db.catalog_settings.update(workspace_id, ui_state=state)
         return jsonify(ok=True)
 
     @blueprint.route("/api/jobs/publish-site/preflight", methods=["POST"])

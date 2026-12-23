@@ -34,7 +34,7 @@ def extra_rules(db: Database, view: LibraryView, skip: str) -> list[JsonDict]:
                 date.fromisoformat(stamp + ("-01" if len(stamp) == 7 else "-01-01"))
             else:
                 positive(ident)
-            rows = db.library.imports(view.workspace, key=(ident, stamp))
+            rows = db.library.imports(key=(ident, stamp))
             if not rows and ident is not None:
                 raise ValueError("This recorded import is unavailable")
             rules.append({"field": "photo_ids", "value": [r[0] for r in rows]})
@@ -77,20 +77,20 @@ def _equipment(db: Database, rel: Relation, section: str) -> list[JsonDict]:
     return list(nodes.values())
 
 
-def section_nodes(db: Database, workspace: int | None, rel: Relation, section: str) -> list[JsonDict]:
+def section_nodes(db: Database, rel: Relation, section: str) -> list[JsonDict]:
     if section in ("cameras", "lenses"):
         return _equipment(db, rel, section)
     if section == "imports":
         nodes: dict[str, JsonDict] = {}
         children = defaultdict(list)
-        for row in db.library.imports(workspace, rel=rel):
+        for row in db.library.imports(rel=rel):
             stamp = row["stamp"]
             key = canonical([row["id"], stamp])
             parent = None
             context = ""
             label = stamp
             if row["id"] is not None:
-                context = f"{stamp} · {row['workspace']}"
+                context = stamp
                 label = row["name"]
                 parent = canonical([None, stamp[:7]])
             elif len(stamp) == 7:

@@ -11,6 +11,7 @@ import os
 
 import numpy as np
 import pytest
+from library_setup import unlink_library_folders
 from PIL import Image
 from pipeline import load_photo_features, refresh_cache_predictions_for_photos
 from reviewer_helpers import original_frame_detections
@@ -148,10 +149,8 @@ def test_verdict_refuses_full_image_unknown_and_foreign_regions(db, scene, tmp_p
     history_count = len(db.edit_history.list_recent())
     assert subject_verdicts.set_subject_verdict(db, stump, "not_animal")["changed"] is False
     assert len(db.edit_history.list_recent()) == history_count
-    # A photo outside the active workspace is not reachable.
-    other = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(other)
+    # A photo outside the library is not reachable.
+    unlink_library_folders(db)
     with pytest.raises(subject_verdicts.SubjectVerdictError) as foreign:
         subject_verdicts.set_subject_verdict(db, bird, "not_animal")
     assert foreign.value.status == 404
@@ -286,7 +285,7 @@ def test_cache_refresh_recomputes_only_the_photos_evidence(db, scene, tmp_path):
     sibling_det = detection_store.write_detection_batch(db, sibling, "megadetector-v6", [STUMP])[0]
     db.predictions.add(sibling_det, "Mule Deer", .9, "bioclip")
     db.commit()
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     cache_dir = str(tmp_path / "cache")
     os.makedirs(cache_dir)
     photos = [dict(p) for p in load_photo_features(db, photo_ids=[photo_id, sibling])]
@@ -427,43 +426,29 @@ def _seed_cache(cache_dir, workspace_id, photos):
         json.dump(seed, f)
 
 
-def test_cache_refresh_rewrites_every_workspace_that_sees_the_photo(db, scene, tmp_path):
+def test_cache_refresh_uses_the_library_after_a_verdict(db, scene, tmp_path):
     photo_id, stump, bird, _ = scene
-    first_ws = db.require_workspace_id()
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    folder_id = db.photos.get(photo_id)["folder_id"]
-    db.set_active_workspace(first_ws)
-    workspace_folders.add_workspace_folder(db, other_ws, folder_id)
-    assert {first_ws, other_ws} <= db.photo_visibility.workspace_ids_for_photo(photo_id)
-
+    ws = db.catalog_key
     cache_dir = str(tmp_path / "cache")
     os.makedirs(cache_dir)
     photos = load_photo_features(db, photo_ids=[photo_id])
-    _seed_cache(cache_dir, first_ws, photos)
-    _seed_cache(cache_dir, other_ws, photos)
+    _seed_cache(cache_dir, ws, photos)
 
     subject_verdicts.set_subject_verdict(db, stump, "not_animal")
     db_path = os.path.join(cache_dir, "test.db")
     assert subject_verdicts.refresh_pipeline_cache(db, db_path, [photo_id]) is True
-    # The verdict is catalog-wide, so every workspace that lists the photo
-    # has its cached species rewritten with its own effective config.
-    for ws in (first_ws, other_ws):
-        with open(os.path.join(cache_dir, f"pipeline_results_ws{ws}.json")) as f:
-            cached = json.load(f)
-        by_id = {p["id"]: p for p in cached["photos"]}
-        assert [e[0] for e in by_id[photo_id]["species_top5"]] == ["Hairy Woodpecker"], (
-            f"workspace {ws} cache still names the rejected region's species"
-        )
-    # The active workspace is restored after the multi-workspace refresh.
-    assert db.active_workspace_id == first_ws
-
+    with open(os.path.join(cache_dir, f"pipeline_results_ws{ws}.json")) as f:
+        cached = json.load(f)
+    by_id = {p["id"]: p for p in cached["photos"]}
+    assert [e[0] for e in by_id[photo_id]["species_top5"]] == ["Hairy Woodpecker"], (
+        f"workspace {ws} cache still names the rejected region's species"
+    )
 
 def test_cache_refresh_holds_the_workspace_regroup_lock(db, scene, tmp_path, monkeypatch):
     photo_id, stump, _, _ = scene
     cache_dir = str(tmp_path / "cache")
     os.makedirs(cache_dir)
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     _seed_cache(cache_dir, ws, load_photo_features(db, photo_ids=[photo_id]))
 
     import pipeline

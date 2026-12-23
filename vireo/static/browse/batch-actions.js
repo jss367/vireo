@@ -725,7 +725,7 @@ export function reviewLocationsForCollection(/** @type {number} */ collectionId,
 export function reviewLocationsForSelection(/** @type {string} */ mode, /** @type {number[]} */ ids) {
   if (!ids.length) return;
   if (state.browseWorkspaceId == null) {
-    showToast('Wait for the workspace to load before starting location review.', 'error');
+    showToast('Wait for the library to load before starting location review.', 'error');
     return;
   }
   const token = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');

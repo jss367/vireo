@@ -362,7 +362,7 @@ def test_pipeline_collection_names_only_surviving_raw_ids(
     _shoot_pairs(card, ["IMG_001", "IMG_002", "IMG_003"])
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     result = _run_pipeline(tmp_path, db_path, ws_id, card)
 
@@ -390,7 +390,7 @@ def test_pipeline_scan_summary_counts_photos_not_files(tmp_path, monkeypatch):
     _shoot_pairs(card, ["IMG_001", "IMG_002", "IMG_003"])
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     runner = FakeRunner()
     params = PipelineParams(
@@ -428,7 +428,7 @@ def test_later_import_does_not_join_an_earlier_pipeline_collection(
     _shoot_pairs(card, ["IMG_001", "IMG_002"])
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     first = _run_pipeline(tmp_path, db_path, ws_id, card)
 
     later = tmp_path / "later"
@@ -438,7 +438,7 @@ def test_later_import_does_not_join_an_earlier_pipeline_collection(
 
     heron_id = _photo_ids_by_filename(db)["heron.jpg"]
     assert heron_id not in _collection_photo_ids(db, first["collection_id"])
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     first_photos = db.collections.get_photos(
         first["collection_id"], per_page=999999,
     )
@@ -548,7 +548,7 @@ def test_jpeg_cataloged_before_its_raw_follows_the_merge_in_pipeline(
     Image.new("RGB", (64, 48), "green").save(str(card / "IMG_001.jpg"))
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     _run_pipeline(tmp_path, db_path, ws_id, card)
 
     (card / "IMG_001.cr3").write_bytes(os.urandom(256))
@@ -917,7 +917,7 @@ def test_add_photo_losing_a_race_keeps_concurrent_collection_entry(
             # INSERT OR IGNORE fires.
             other = Database(self._db_path)
             try:
-                other.set_active_workspace(self.active_workspace_id)
+                other.verify_catalog_key(self.catalog_key)
                 with other.transaction():
                     cur = other.conn.execute(
                         "INSERT INTO photos (folder_id, filename, extension,"

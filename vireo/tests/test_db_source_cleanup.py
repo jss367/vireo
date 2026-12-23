@@ -15,20 +15,20 @@ from repositories.source_cleanup import SourceCleanupRepository
 from services import photo_ingest, workspace_folders
 
 
-def test_folder_has_photos_sees_photos_in_any_workspace(db):
+def test_folder_has_photos_includes_unlinked_folders(db):
     empty = workspace_folders.add_folder(db, "/library/empty")
     full = workspace_folders.add_folder(db, "/library/full")
     photo_ingest.add_photo(db, full, "a.jpg", ".jpg", 10, 1.0)
-    other = db.create_workspace("Other")
+    other = db.catalog_key
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
 
     assert db.source_cleanup.folder_has_photos(full) is True
     assert db.source_cleanup.folder_has_photos(empty) is False
 
 
 def test_local_copy_paths_unions_workspace_and_folder_copies(db):
-    ws = db.active_workspace_id
+    ws = db.catalog_key
     a = workspace_folders.add_folder(db, "/library/a")
     b = workspace_folders.add_folder(db, "/library/b")
     db.conn.execute(
@@ -46,20 +46,6 @@ def test_local_copy_paths_unions_workspace_and_folder_copies(db):
 
     rows = {(r["source_path"], r["local_path"]) for r in db.source_cleanup.local_copy_paths()}
     assert rows == {("/library/a", "/local/a"), ("/library/b", "/local/b")}
-
-
-def test_other_workspace_roots_excludes_the_given_workspace(db):
-    mine = db.active_workspace_id
-    other = db.create_workspace("Other")
-    db.commit()
-    root = workspace_folders.add_folder(db, "/library/root")
-    workspace_folders.add_workspace_folder(db, other, root)
-    workspace_folders.add_workspace_folder(db, mine, root)
-
-    rows = [(r["workspace_id"], r["path"]) for r in db.source_cleanup.other_workspace_roots(mine)]
-    assert rows == [(other, "/library/root")]
-    every = {(r["workspace_id"], r["path"]) for r in db.source_cleanup.other_workspace_roots(None)}
-    assert every == {(mine, "/library/root"), (other, "/library/root")}
 
 
 def test_folder_paths_lists_every_folder(db):

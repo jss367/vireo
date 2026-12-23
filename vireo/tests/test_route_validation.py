@@ -101,8 +101,8 @@ def test_stored_bad_workspace_override_inherits_global(app_and_db):
     import config as cfg
 
     app, db = app_and_db
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"detector_confidence": "abc"},
     )
     db.commit()
@@ -111,7 +111,7 @@ def test_stored_bad_workspace_override_inherits_global(app_and_db):
     assert app.test_client().get("/api/browse/init").status_code == 200
 
 
-# --- /api/workspaces/active/config -------------------------------------------
+# --- /api/catalog/config -------------------------------------------
 
 
 @pytest.mark.parametrize("body", [
@@ -122,9 +122,9 @@ def test_stored_bad_workspace_override_inherits_global(app_and_db):
 ])
 def test_workspace_config_rejects_unusable_values(app_and_db, body):
     app, db = app_and_db
-    resp = app.test_client().post("/api/workspaces/active/config", json=body)
+    resp = app.test_client().post("/api/catalog/config", json=body)
     assert resp.status_code == 400
-    ws = db.workspaces.get(db._active_workspace_id)
+    ws = db.catalog_settings.get(db.catalog_key)
     assert not ws["config_overrides"]
 
 
@@ -132,7 +132,7 @@ def test_workspace_config_accepts_valid_values_and_null_clears(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     resp = client.post(
-        "/api/workspaces/active/config",
+        "/api/catalog/config",
         json={"classification_threshold": 0.6, "review_min_confidence": 40},
     )
     assert resp.status_code == 200
@@ -140,7 +140,7 @@ def test_workspace_config_accepts_valid_values_and_null_clears(app_and_db):
         "classification_threshold": 0.6, "review_min_confidence": 40,
     }
     resp = client.post(
-        "/api/workspaces/active/config", json={"classification_threshold": None},
+        "/api/catalog/config", json={"classification_threshold": None},
     )
     assert resp.get_json()["overrides"] == {"review_min_confidence": 40}
 
@@ -151,13 +151,13 @@ def test_workspace_config_round_trips_a_previously_stored_value(app_and_db):
     A bad value stored before validation existed must not block that save.
     """
     app, db = app_and_db
-    db.workspaces.update(
-        db._active_workspace_id,
+    db.catalog_settings.update(
+        db.catalog_key,
         config_overrides={"classification_threshold": "abc"},
     )
     db.commit()
     resp = app.test_client().post(
-        "/api/workspaces/active/config",
+        "/api/catalog/config",
         json={"classification_threshold": "abc", "review_min_confidence": 30},
     )
     assert resp.status_code == 200
@@ -175,7 +175,7 @@ def test_pipeline_config_rejects_unusable_values(app_and_db, body):
     app, db = app_and_db
     resp = app.test_client().post("/api/pipeline/config", json=body)
     assert resp.status_code == 400
-    ws = db.workspaces.get(db._active_workspace_id)
+    ws = db.catalog_settings.get(db.catalog_key)
     assert not ws["config_overrides"]
 
 
@@ -183,50 +183,7 @@ def test_pipeline_config_rejects_unusable_values(app_and_db, body):
 
 
 def _workspace_count(db):
-    return db.conn.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0]
-
-
-def test_rename_workspace_to_taken_name_is_409(app_and_db):
-    app, db = app_and_db
-    other = db.create_workspace("Other")
-    db.commit()
-    client = app.test_client()
-    resp = client.put(f"/api/workspaces/{other}", json={"name": "Default"})
-    assert resp.status_code == 409
-    # Keeping its own name is not a conflict.
-    resp = client.put(f"/api/workspaces/{other}", json={"name": " Other "})
-    assert resp.status_code == 200
-    assert db.workspaces.get(other)["name"] == "Other"
-
-
-@pytest.mark.parametrize("name", ["", "   ", 5, None])
-def test_rename_workspace_rejects_blank_or_non_string(app_and_db, name):
-    app, db = app_and_db
-    ws_id = db._active_workspace_id
-    resp = app.test_client().put(f"/api/workspaces/{ws_id}", json={"name": name})
-    assert resp.status_code == 400
-    assert db.workspaces.get(ws_id)["name"] == "Default"
-
-
-def test_create_workspace_with_taken_name_is_409(app_and_db):
-    app, db = app_and_db
-    before = _workspace_count(db)
-    resp = app.test_client().post("/api/workspaces", json={"name": "Default"})
-    assert resp.status_code == 409
-    assert _workspace_count(db) == before
-
-
-@pytest.mark.parametrize("folder_ids", [[999999], ["1"], 7])
-def test_create_workspace_bad_folder_ids_creates_nothing(app_and_db, folder_ids):
-    app, db = app_and_db
-    before = _workspace_count(db)
-    client = app.test_client()
-    for _ in range(2):
-        resp = client.post(
-            "/api/workspaces", json={"name": "Trip", "folder_ids": folder_ids},
-        )
-        assert resp.status_code in (400, 404)
-    assert _workspace_count(db) == before
+    return db.conn.execute("SELECT COUNT(*) FROM catalog_settings").fetchone()[0]
 
 
 # --- non-object JSON bodies --------------------------------------------------
@@ -368,7 +325,7 @@ def test_report_issue_app_state_reports_the_active_workspace_and_counts(app_and_
         "/api/report-issue", json={"description": "state"},
     )
     state = resp.get_json()["diagnostics"]["app_state"]
-    assert state["workspace"] == db.workspaces.get(db.active_workspace_id)["name"]
+    assert state["workspace"] == db.catalog_settings.get(db.catalog_key)["name"]
     assert state["folders"] == db.folders.count_all()
     assert state["photos"] == db.photos.count_all()
     assert state["predictions"] == db.predictions.count_in_workspace()

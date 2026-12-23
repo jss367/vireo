@@ -51,7 +51,7 @@ export async function initialize() {
     showEmpty(
       'Choose a collection',
       sourceParams.get('source') === 'selection'
-        ? 'This selection has expired or is unavailable in this workspace. Return to Browse to select the photos again.'
+        ? 'This selection has expired or is unavailable in this library. Return to Browse to select the photos again.'
         : 'Select a collection or All available photos above. To add locations to photos without GPS, choose Missing GPS · group by time.'
     );
     return;

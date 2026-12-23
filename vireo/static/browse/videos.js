@@ -418,7 +418,7 @@ function openLinkedVideo() {
   linkedVideo = 0;
   const seconds = Number(params.get('seconds'));
   if (!clip || !Number.isFinite(seconds) || seconds < 0 || seconds >= (clip.duration || 0)) {
-    status.textContent = 'This moment is unavailable in the current workspace.';
+    status.textContent = 'This moment is unavailable in the library.';
     return;
   }
   openClip(clip);

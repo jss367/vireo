@@ -24,7 +24,7 @@ def merge_case(db, tmp_path, request):
         tree = _collision_tree(db, tmp_path, same_hash=same_hash)
         losing, survivor = ((tree["staged"], tree["survivor"]) if same_hash
                             else (tree["survivor"], tree["staged"]))
-        db.photo_visibility.grant(db.require_workspace_id(), [losing, survivor])
+        db.photo_visibility.grant(db.catalog_key, [losing, survivor])
     else:
         source, target, survivor, losing, target_path = _fixture(
             db, tmp_path, "companion" if path == "companion" else "folder",

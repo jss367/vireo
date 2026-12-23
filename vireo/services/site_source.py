@@ -25,7 +25,7 @@ def sites(db: Database) -> list[JsonDict]:
         profiles.append(dict(destination=site["destination"], source=_current(db, json.loads(site["source"])),
                              settings=settings))
     for row in db.library.previous_sites():
-        view = {"version": 1, "source": {"kind": "workspace", "id": row["origin"]}}
+        view = {"version": 1, "source": {"kind": "imported", "id": row["origin"]}}
         profiles.append(dict(destination=row["destination"], previous=row["name"] or "Unavailable source",
                              source={"catalog": db.library.catalog(), "view": view},
                              settings=json.loads(row["settings"])))
@@ -82,7 +82,7 @@ def remember(db: Database, source: JsonDict | None, options: JsonDict, selected:
 
 
 def _members(db: Database, source: JsonDict, relation: Relation | None) -> tuple[list[int], str]:
-    stamp = hashlib.sha256(canonical([source, db.effective_config(), db.require_workspace_id()]).encode())
+    stamp = hashlib.sha256(canonical([source, db.effective_config(), db.catalog_key]).encode())
     ids = []
     for row in db.library.publication_members(relation):
         ids.append(row[0])
@@ -91,9 +91,10 @@ def _members(db: Database, source: JsonDict, relation: Relation | None) -> tuple
 
 
 def resolve(db: Database, body: JsonDict, *, launch: bool = False) -> tuple[JsonDict, list[int] | None]:
-    # Older clients without a source keep their restricted access. A broken
-    # explicit source can never be interpreted as a request for everything.
+    # An old client cannot consent to widening a previous selection.
     if "library_source" not in body:
+        if db.library.origins():
+            raise ValueError("Choose a view or explicitly select the full library before publishing.")
         return {}, None
     source = body["library_source"]
     if not isinstance(source, dict) or source.get("catalog") != db.library.catalog():
@@ -111,7 +112,7 @@ def resolve(db: Database, body: JsonDict, *, launch: bool = False) -> tuple[Json
 def bind(db: Database, ids: list[int] | None, *, launch: JsonDict | None = None) -> None:
     if ids is not None:
         with db.transaction():
-            db.library.bind_targets(db.require_workspace_id(), ids)
+            db.library.bind_targets(db.catalog_key, ids)
             if launch is not None:
                 # Recheck only the frozen members. Later imports belong to the next run.
                 _, token = _members(db, launch["library_source"], None)

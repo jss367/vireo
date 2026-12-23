@@ -38,7 +38,7 @@ def _seed_burst_group(db, group_id="grp-test-1", model="BioCLIP-2"):
     if not rows:
         return 0
     total = len(rows)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     for i, row in enumerate(rows):
         db.conn.execute(
             """INSERT INTO prediction_review

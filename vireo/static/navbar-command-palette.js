@@ -10,7 +10,7 @@ import {
 /** @type {Record<string, {description: string, aliases: string[]}>} */
 const pageTasks = {
   pipeline: {description: 'Analyze photos and group encounters', aliases: ['classify', 'classification', 'pipeline']},
-  workspace: {description: 'Manage workspace folders', aliases: ['folders', 'folder']},
+  library_tools: {description: 'Manage folders and local copies', aliases: ['folders', 'folder']},
   location_review: {description: 'Assign places by coordinates or capture time', aliases: ['geotag', 'geotagging', 'GPS', 'GPX']},
   review: {description: 'Confirm or correct suggested species', aliases: ['review species', 'species predictions', 'correct species']},
   pipeline_review: {description: 'Organize encounters and bursts', aliases: ['encounters', 'bursts', 'classic review']},
@@ -59,7 +59,7 @@ function taskDescription(page) {
 }
 
 // Seed from the same hardcoded globals the navbar strip uses so the
-// palette is usable even when /api/workspace/tabs fails on initial
+// palette is usable even when /api/catalog/tabs fails on initial
 // load. refreshFromTabsState() replaces these with the workspace's
 // actual state on success.
 let allPages = palettePages(NAV_ALL_PAGES || []);
@@ -69,7 +69,7 @@ let searchPages = createPageSearch(allPages.concat(tasks));
 let selectedIndex = 0;
 
 function refreshFromTabsState() {
-  return fetch('/api/workspace/tabs').then(r => r.json()).then((/** @type {NavTabState} */ state) => {
+  return fetch('/api/catalog/tabs').then(r => r.json()).then((/** @type {NavTabState} */ state) => {
     if (Array.isArray(state.all_pages) && state.all_pages.length) {
       allPages = palettePages(state.all_pages);
     }
@@ -196,7 +196,7 @@ document.addEventListener('DOMContentLoaded', () => {
 export function openCommandPalette() {
   // Short-circuit before the tab-state refresh when a managed dialog is
   // active: revealCommandPalette's own hasActive() guard already refuses to reveal
-  // the inert overlay, so skip the useless /api/workspace/tabs round
+  // the inert overlay, so skip the useless /api/catalog/tabs round
   // trip and parallel the F1/openHelpModal no-op from help.js.
   if (window.VireoDialog && window.VireoDialog.hasActive && window.VireoDialog.hasActive()) return;
   selectedIndex = 0;

@@ -109,14 +109,6 @@ def test_record_unknown_photo_raises_integrity_error(db):
         db.commit()
 
 
-def test_record_needs_no_active_workspace(db):
-    pid = _photo(db)
-    db.set_active_workspace(None)
-    db.inat.record_submission(pid, 5, "https://inat/5")
-    db.commit()
-    assert db.inat.get_submissions([pid])[pid]["observation_id"] == 5
-
-
 # -- inat.get_submissions -----------------------------------------------------
 
 
@@ -129,19 +121,6 @@ def test_get_empty_input_returns_empty_dict_without_querying(db, empty):
     finally:
         db.conn.set_trace_callback(None)
     assert statements == []
-
-
-def test_get_empty_input_needs_no_active_workspace(db):
-    db.set_active_workspace(None)
-    assert db.inat.get_submissions([]) == {}
-
-
-def test_get_needs_no_active_workspace(db):
-    pid = _photo(db)
-    db.inat.record_submission(pid, 3, "https://inat/3")
-    db.commit()
-    db.set_active_workspace(None)
-    assert set(db.inat.get_submissions([pid])) == {pid}
 
 
 def test_get_return_shape(db):
@@ -259,7 +238,6 @@ def test_inat_is_a_fresh_repository_on_the_connection_per_access(db):
     assert first is not second
     assert first.conn is db.conn
     pid = _photo(db)
-    db.set_active_workspace(None)
     db.inat.record_submission(pid, 7, "https://inat/7")
     db.commit()
     assert db.inat.get_submissions([pid])[pid]["observation_id"] == 7

@@ -9,7 +9,7 @@ export async function loadClassificationInventory() {
   var summary = /** @type {HTMLElement} */ (document.getElementById('classInvSummary'));
   body.innerHTML = '<span style="color:var(--text-ghost);font-size:13px;">Loading...</span>';
   try {
-    var data = /** @type {DashboardInventory | null} */ (await safeFetch('/api/workspace/classification-inventory', {}, { toast: false }));
+    var data = /** @type {DashboardInventory | null} */ (await safeFetch('/api/catalog/classification-inventory', {}, { toast: false }));
     renderClassificationInventory(data);
     if (data && data.grand_total) {
       summary.textContent =
@@ -28,13 +28,13 @@ export function renderClassificationInventory(data) {
   var body = /** @type {HTMLElement} */ (document.getElementById('classInvBody'));
   if (!data || !data.models || data.models.length === 0) {
     body.innerHTML = '<div style="color:var(--text-ghost);font-size:13px;">' +
-      'No downloaded models or classification history in this workspace. ' +
+      'No downloaded models or classification history in this library. ' +
       '<a href="/settings?category=identification#manage-models" style="color:var(--accent);">Download a model in Settings</a></div>';
     return;
   }
   if (data.total_real_detections === 0) {
     body.innerHTML = '<div style="color:var(--text-ghost);font-size:13px;">' +
-      'No subject detections yet in this workspace. Run detection first.</div>';
+      'No subject detections yet in this library. Run detection first.</div>';
     return;
   }
 

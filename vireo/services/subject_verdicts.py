@@ -211,7 +211,7 @@ def _locked_region(db: Database, detection_id: int) -> tuple[sqlite3.Row, str | 
     """
     row = db.detections.row(detection_id)
     if row is None or db.photos.get(row["photo_id"], verify_workspace=True) is None:
-        raise SubjectVerdictError("Detection not found in the active workspace", 404)
+        raise SubjectVerdictError("Detection not found in the library", 404)
     if row["detector_model"] == "full-image":
         raise SubjectVerdictError("A full-image classification has no region to reject")
     if row["subject_verdict"]:
@@ -315,7 +315,7 @@ def refresh_pipeline_cache(db: Database, db_path: str, photo_ids: Sequence[int])
         for ws_id in db.photo_visibility.workspace_ids_for_photo(pid):
             photos_by_workspace.setdefault(ws_id, []).append(pid)
 
-    original_workspace = db.active_workspace_id
+    original_workspace = db.catalog_key
     ok = True
     try:
         for ws_id in sorted(photos_by_workspace):
@@ -324,7 +324,7 @@ def refresh_pipeline_cache(db: Database, db_path: str, photo_ids: Sequence[int])
                 # ``load_photo_features`` reads ``db.require_workspace_id``
                 # and the active workspace's effective config, so switch to
                 # each affected workspace before loading its features.
-                db.set_active_workspace(ws_id)
+                db.verify_catalog_key(ws_id)
                 queue_refresh(cache_dir, ws_id, ws_photos)
                 with acquire_workspace_regroup(ws_id):
                     refresh_cache_predictions_for_photos(
@@ -340,5 +340,5 @@ def refresh_pipeline_cache(db: Database, db_path: str, photo_ids: Sequence[int])
                 )
                 ok = False
     finally:
-        db.set_active_workspace(original_workspace)
+        db.verify_catalog_key(original_workspace)
     return ok

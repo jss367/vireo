@@ -13,6 +13,7 @@ import textwrap
 
 import pytest
 from db import Database
+from library_setup import unlink_library_folders
 from repositories.photo_visibility import (
     PhotoVisibilityRepository,
     photo_visible_in_workspace_sql,
@@ -28,21 +29,20 @@ def _photo(db, name="bird.jpg"):
     )
 
 
-def test_per_photo_visibility_test_matches_the_view_in_every_workspace(db):
+def test_per_photo_visibility_test_matches_the_view(db):
     """The per-row fragment and ``photo_workspace_visibility`` name the same photos.
 
     One photo per way of being visible: through a linked folder, through a
     photo grant alone, through both, and not at all.
     """
-    home = db.require_workspace_id()
-    other = db.create_workspace("Other")
+    home = db.catalog_key
     db.commit()
     _, by_folder = _photo(db, "folder.jpg")
     both_folder, by_both = _photo(db, "both.jpg")
-    _, by_grant = _photo(db, "grant.jpg")
+    grant_folder, by_grant = _photo(db, "grant.jpg")
     hidden_folder, _hidden = _photo(db, "hidden.jpg")
-    db.workspace_folders.add_exact(other, both_folder)
-    db.photo_visibility.grant(other, [by_both, by_grant])
+    db.workspace_folders.remove(home, grant_folder)
+    db.photo_visibility.grant(home, [by_both, by_grant])
     db.conn.execute(
         "DELETE FROM workspace_folders WHERE folder_id = ?", (hidden_folder,),
     )
@@ -61,9 +61,7 @@ def test_per_photo_visibility_test_matches_the_view_in_every_workspace(db):
         )}
 
     assert by_view(home) == {by_folder, by_both, by_grant}
-    assert by_view(other) == {by_both, by_grant}
-    for workspace_id in (home, other):
-        assert by_fragment(workspace_id) == by_view(workspace_id)
+    assert by_fragment(home) == by_view(home)
 
 
 @pytest.mark.parametrize("column", ["id", "p.id; DROP TABLE photos", "p.id = 1 OR p.id", ""])
@@ -78,65 +76,22 @@ def test_visible_photo_ids_keeps_order_drops_unknown_and_dedupes(db):
     assert db.photo_visibility.visible_photo_ids([b, 999_999_999, a, b]) == [b, a]
 
 
-def test_workspace_scoped_methods_raise_before_any_sql_without_a_workspace(db):
-    """The visibility filter and the move helpers need a workspace, as before.
-
-    The workspace is resolved lazily, so reaching ``db.photo_visibility`` with
-    none active is fine; the scoped call itself raises ``RuntimeError`` before
-    touching a table, as the wrappers' eager ``_ws_id()`` did.
-    """
+def test_individual_grant_and_revocation_after_folder_removal(db):
     _, pid = _photo(db)
-    db.set_active_workspace(None)
-    repo = db.photo_visibility
-    statements = []
-    db.conn.set_trace_callback(statements.append)
-    try:
-        for call in (
-            lambda: repo.visible_photo_ids([]),
-            lambda: repo.affected_workspaces([pid]),
-            lambda: repo.preserve_for_move(pid, True),
-        ):
-            with pytest.raises(RuntimeError, match="No active workspace set"):
-                call()
-    finally:
-        db.conn.set_trace_callback(None)
-    assert statements == []
-
-
-def test_grants_take_their_workspace_explicitly_and_need_none_active(db):
-    """The grant and revoke writes never resolve the active workspace."""
-    other = db.create_workspace("Other")
+    unlink_library_folders(db)
+    assert db.photo_visibility.visible_photo_ids([pid]) == []
+    db.photo_visibility.grant(db.catalog_key, [pid])
     db.commit()
-    _, pid = _photo(db)
-    db.set_active_workspace(None)
-    db.photo_visibility.grant(other, [pid])
-    db.commit()
-    db.set_active_workspace(other)
     assert db.photo_visibility.visible_photo_ids([pid]) == [pid]
-    db.set_active_workspace(None)
-    db.photo_visibility.revoke_grants(other, [pid])
+    db.photo_visibility.revoke_grants(db.catalog_key, [pid])
     db.commit()
-    db.set_active_workspace(other)
     assert db.photo_visibility.visible_photo_ids([pid]) == []
 
 
-def test_scoped_methods_read_the_workspace_active_at_the_call(db):
-    """A fresh repository per access, and each call reads the current workspace."""
-    home = db.require_workspace_id()
-    other = db.create_workspace("Other")
-    db.commit()
-    folder, pid = _photo(db)
-    workspace_folders.add_workspace_folder(db, other, folder)
-    db.set_active_workspace(home)
-    assert [w["id"] for w in db.photo_visibility.affected_workspaces([pid])] == [other]
-    db.set_active_workspace(other)
-    assert [w["id"] for w in db.photo_visibility.affected_workspaces([pid])] == [home]
-
-
-def test_name_size_matches_reads_the_given_workspace_in_path_order(db):
-    """Staging recovery's archive candidates: name and size, visible in the workspace."""
-    home = db.require_workspace_id()
-    other = db.create_workspace("Other")
+def test_name_size_matches_reads_visible_photos_in_path_order(db):
+    """Staging recovery's archive candidates: name and size, visible in the library."""
+    home = db.catalog_key
+    other = db.catalog_key + 1
     db.commit()
     _, b_pid = _photo(db, "b/bird.jpg")
     _, a_pid = _photo(db, "a/bird.jpg")
@@ -144,7 +99,6 @@ def test_name_size_matches_reads_the_given_workspace_in_path_order(db):
     db.conn.execute("UPDATE photos SET filename = 'bird.jpg'")
     db.conn.execute("UPDATE photos SET file_size = 999 WHERE id = ?", (resized,))
     db.commit()
-    db.set_active_workspace(None)
 
     rows = db.photo_visibility.name_size_matches(home, "bird.jpg", "1000")
     assert [(r["photo_id"], r["filename"], r["file_size"], r["folder_path"]) for r in rows] == [

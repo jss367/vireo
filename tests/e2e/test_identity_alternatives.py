@@ -4,7 +4,7 @@ import re
 
 import pytest
 from playwright.sync_api import expect
-from services import keyword_tagging, workspace_folders
+from services import keyword_tagging
 
 
 def test_workspace_count_waits_for_review_grid(live_server, page):
@@ -18,7 +18,7 @@ def test_workspace_count_waits_for_review_grid(live_server, page):
     }""")
     page.goto(live_server['url'] + '/review')
     count = page.locator('#identityAlternativesCount')
-    expect(count).to_have_text('(0 photos in this workspace)')
+    expect(count).to_have_text('(0 photos in this library)')
     expect(count).to_be_hidden()
     page.evaluate('window.releasePredictions()')
     expect(count).to_be_visible()
@@ -110,25 +110,6 @@ def test_failed_save_keeps_evidence_and_can_retry(live_server, page):
     expect(page.locator('#identityAlternativesGroups article')).to_have_count(1)
 
 
-def test_stale_create_form_cannot_edit_a_new_active_workspace(live_server, page):
-    ids = open_panel(live_server, page)
-    db = live_server['db']
-    kid = db.keywords.add('Tropical Kingbird', is_species=True)
-    keyword_tagging.tag_photo(db, ids[0], kid)
-    db.commit()
-    before = db.photo_species.get_species_for_photos(ids)
-    other = db.create_workspace('Another shared workspace')
-    db.commit()
-    workspace_folders.add_workspace_folder(db, other, db.photos.get(ids[0])['folder_id'])
-    db.workspaces.update(other, last_opened_at='2099-01-01T00:00:00')
-    db.commit()
-    page.locator('#identitySave').click()
-    expect(page.locator('#identityAlternativesStatus')).to_contain_text('The active workspace changed')
-    expect(page.locator('#identitySave')).to_be_disabled()
-    assert db.identity_alternatives.photo_ids() == set()
-    assert db.photo_species.get_species_for_photos(ids) == before
-
-
 def test_merged_single_candidate_stays_unconfirmed_until_explicit_resolution(live_server, page):
     ids = open_panel(live_server, page)
     db = live_server['db']
@@ -178,15 +159,11 @@ def test_retired_identity_conflict_refreshes_undo_tooltip_before_next_click(live
     page.locator('#identitySave').click()
     group = page.locator('#identityAlternativesGroups article')
     expect(group).to_have_count(1)
-    first = db.require_workspace_id()
-    second = db.create_workspace('Another reviewer')
-    db.commit()
-    db.photo_visibility.grant(second, ids)
-    db.commit()
-    db.set_active_workspace(second)
+    # A decision retained from a previous library supersedes our edit but
+    # has no entry on the current library's Undo stack.
     with db.transaction():
-        save_alternatives(db, ids, ['Tropical Kingbird', "Couch's Kingbird"], 'Newer shared review', 'An audio recording')
-    db.set_active_workspace(first)
+        newer = save_alternatives(db, ids, ['Tropical Kingbird', "Couch's Kingbird"], 'Newer shared review', 'An audio recording')
+        db.conn.execute("UPDATE edit_history SET workspace_id=NULL WHERE id=?", (newer,))
     page.evaluate("() => switchBpTab('history')")
     # Prime the actual row action before the conflict, including when its pane is hidden.
     expect(page.locator('#bpHistoryList .bp-history-row button')).to_have_count(1)

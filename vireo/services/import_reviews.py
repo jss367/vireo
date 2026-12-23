@@ -50,7 +50,7 @@ def _import_scope(db: Database, collections: list[int]) -> set[int]:
         origin = db.collections.import_provenance(cid)
         if (collection is None or origin is None or not origin["import_recorded_at"]
                 or collection["visual_json"] is not None):
-            raise Conflict("Select recorded imports in the active workspace")
+            raise Conflict("Select recorded imports in the library")
         try:
             rules = json.loads(collection["rules"])
         except (TypeError, ValueError) as exc:
@@ -63,7 +63,7 @@ def _import_scope(db: Database, collections: list[int]) -> set[int]:
             raise Conflict("The collection size no longer matches the recorded import")
         ids.update(members)
     if len(db.photo_visibility.visible_photo_ids(ids)) != len(ids):
-        raise Conflict("Some imported photos are unavailable in the active workspace")
+        raise Conflict("Some imported photos are unavailable in the library")
     return ids
 
 
@@ -99,7 +99,7 @@ def _metadata(run: Row) -> JsonDict:
 def lookup(db: Database, key: str) -> Row:
     run = db.import_reviews.find(_key(key))
     if run is None:
-        raise LookupError("Review run not found in this workspace")
+        raise LookupError("Review run not found in this library")
     return run
 
 

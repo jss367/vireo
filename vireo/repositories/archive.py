@@ -18,7 +18,7 @@ class ArchiveRepository:
         """, (workspace_id,)) if folders is None or r[1] in folders}
 
     def rows(self, workspace_id, ids=None):
-        """Only an explicit whole-catalog request may span workspaces."""
+        """Only an explicit whole-catalog request may include unlinked photos."""
         where, params = "", []
         if workspace_id is not None:
             where = " AND " + photo_visible_in_workspace_sql("p.id")
@@ -39,21 +39,6 @@ class ArchiveRepository:
             FROM folders f JOIN photos p ON p.folder_id=f.id
             WHERE f.path=?
         """, (path,)).fetchall()
-
-    def affected(self, ids, workspace):
-        """Count memberships in one pass, including photo-only grants."""
-        ids = set(ids)
-        if not ids:
-            return []
-        counts = {}
-        for row in self.conn.execute("""
-            SELECT v.photo_id, w.id, w.name FROM photo_workspace_visibility v
-            JOIN workspaces w ON w.id=v.workspace_id WHERE v.workspace_id != ?
-        """, (workspace,)):
-            if row["photo_id"] in ids:
-                key = (row["name"], row["id"])
-                counts[key] = counts.get(key, 0) + 1
-        return [{"id": wid, "name": name, "photo_count": n} for (name, wid), n in sorted(counts.items())]
 
     def memberships(self, photo_id):
         """Probe just this photo when checking each group inside a write transaction."""

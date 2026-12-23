@@ -164,7 +164,7 @@ class ProcessesRepository:
         # config resolves to "import only" instead of silently inheriting a
         # different global ``pipeline.default_process_id`` via _deep_merge.
         ws_rows = self.conn.execute(
-            "SELECT id, config_overrides FROM workspaces "
+            "SELECT id, config_overrides FROM catalog_settings "
             "WHERE config_overrides IS NOT NULL"
         ).fetchall()
         for row in ws_rows:
@@ -180,7 +180,7 @@ class ProcessesRepository:
             if pipeline_ov.get("default_process_id") == process_id:
                 pipeline_ov["default_process_id"] = None
                 self.conn.execute(
-                    "UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+                    "UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
                     (json.dumps(overrides), row["id"]),
                 )
         return True

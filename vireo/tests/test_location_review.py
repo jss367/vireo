@@ -1,6 +1,7 @@
 """Capture-time grouping and its workspace-scoped review API."""
 
 import pytest
+from library_setup import unlink_library_folders
 from location_review import time_review_groups
 from services import folder_merges, moves_merge, photo_ingest, workspace_folders
 from services.edit_history import undo_last_edit
@@ -105,13 +106,10 @@ def test_time_preview_skips_existing_locations_and_gps(app_and_db):
     assert db.conn.execute("SELECT latitude FROM photos WHERE id = ?", (p3,)).fetchone()[0] is None
 
 
-def test_all_photo_scope_respects_active_workspace(app_and_db):
+def test_all_photo_scope_respects_library_visibility(app_and_db):
     app, db = app_and_db
-    db.create_workspace("Empty workspace")
-    db.commit()
-    workspace = db.conn.execute("SELECT id FROM workspaces WHERE name = 'Empty workspace'").fetchone()[0]
+    unlink_library_folders(db)
     client = app.test_client()
-    assert client.post(f"/api/workspaces/{workspace}/activate").status_code == 200
     response = client.post("/api/location-review/preview", json={"scope": "all", "mode": "time"})
     assert response.status_code == 200
     assert response.get_json()["groups"] == []
@@ -308,12 +306,10 @@ def test_settings_and_pending_changes_are_respected(discrepancy_catalog):
     assert db.conn.execute('SELECT COUNT(*) FROM location_gps_reviews').fetchone()[0] == 0
 
 
-def test_discrepancy_scope_cannot_cross_workspaces(discrepancy_catalog):
+def test_discrepancy_scope_excludes_unlinked_photos(discrepancy_catalog):
     client, db, photo_ids, _, _ = discrepancy_catalog
     photos = discrepancy_preview(client)
-    other_ws = db.create_workspace('Another workspace')
-    db.commit()
-    assert client.post(f'/api/workspaces/{other_ws}/activate').status_code == 200
+    unlink_library_folders(db)
     assert discrepancy_preview(client) == []
     assert resolve(client, photos, 'assigned').status_code == 403
     response = client.post('/api/location-review/preview', json={

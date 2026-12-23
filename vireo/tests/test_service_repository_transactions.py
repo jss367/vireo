@@ -7,13 +7,14 @@ from services import photo_ingest, workspace_folders
 from services.pending_changes import queue_location_sync_if_enabled
 
 
-def test_location_sync_rejects_photo_outside_explicit_workspace(db, tmp_path):
+def test_location_sync_rejects_photo_outside_explicit_catalog_key(db, tmp_path):
     folder = workspace_folders.add_folder(db, str(tmp_path / "source"))
     photo = photo_ingest.add_photo(db, folder, "synthetic.jpg", ".jpg", 1, 1.0)
-    other_workspace = db.create_workspace("Other workspace")
+    other_workspace = db.catalog_key
     db.commit()
     db.pending_changes.queue(photo, "location", "existing", workspace_id=other_workspace)
     db.commit()
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, folder)
     before = [tuple(row) for row in db.conn.execute("SELECT * FROM pending_changes")]
 
     with db.transaction():
@@ -23,11 +24,10 @@ def test_location_sync_rejects_photo_outside_explicit_workspace(db, tmp_path):
 
 
 @pytest.mark.parametrize("commit", [False, True])
-def test_location_sync_uses_explicit_workspace_and_leaves_the_commit_to_its_unit(db, tmp_path, commit):
-    workspace = db.active_workspace_id
+def test_location_sync_uses_explicit_catalog_key_and_leaves_the_commit_to_its_unit(db, tmp_path, commit):
+    workspace = db.catalog_key
     folder = workspace_folders.add_folder(db, str(tmp_path / "source"))
     photo = photo_ingest.add_photo(db, folder, "synthetic.jpg", ".jpg", 1, 1.0)
-    db.set_active_workspace(db.create_workspace("Other workspace"))
     db.commit()
 
     query = "SELECT workspace_id, value FROM pending_changes WHERE photo_id=? AND change_type='location'"
@@ -55,27 +55,9 @@ def test_service_domain_accessors_are_fresh_on_the_live_connection(db, name):
     assert repo.conn is db.conn
 
 
-def test_collection_service_reads_resolve_workspace_at_use(db):
-    first = db.active_workspace_id
-    collection_id = db.collections.add("First workspace collection", "[]")
-    db.commit()
-    repo = db.collections
-    assert repo.get(collection_id)["id"] == collection_id
-    second = db.create_workspace("Second workspace")
-    db.commit()
-    db.set_active_workspace(second)
-    assert repo.get(collection_id) is None
-    assert repo.visual_source_row(collection_id) is None
-    db.set_active_workspace(first)
-    assert repo.visual_source_row(collection_id)["id"] == collection_id
-    db._active_workspace_id = None
-    with pytest.raises(RuntimeError):
-        repo.get(collection_id)
-
-
 @pytest.mark.parametrize("kind", ["folder", "workspace"])
 def test_local_copy_activation_can_be_rolled_back_as_one_transaction(db, tmp_path, kind):
-    workspace_id = db.active_workspace_id
+    workspace_id = db.catalog_key
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "source"))
     original_path = db.folders.get(folder_id)["path"]
     folder = {
@@ -114,15 +96,14 @@ def test_local_copy_activation_can_be_rolled_back_as_one_transaction(db, tmp_pat
     assert db.folders.get(folder_id)["path"] == original_path
 
 
-def test_explicit_local_workspace_ids_do_not_follow_the_active_workspace(db):
-    first = db.active_workspace_id
-    second = db.create_workspace("Other workspace")
+def test_staging_is_scoped_to_its_catalog_key(db):
+    first = db.catalog_key
+    retired_key = first + 1
     db.commit()
     repo = db.local_workspaces
-    db.set_active_workspace(second)
     repo.create_staging(first, 1.0)
     assert repo.get_state(first)["state"] == "staging"
-    assert repo.get_state(second) is None
+    assert repo.get_state(retired_key) is None
     db.rollback()
 
 

@@ -114,7 +114,6 @@ def run_trial(spec):
         db_path = str(root / 'catalog.db')
         photos = []
         with Database(db_path) as db:
-            db.set_active_workspace(db.ensure_default_workspace())
             for source in spec['sources']:
                 path = Path(source['path'])
                 stat = path.stat()

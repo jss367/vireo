@@ -31,9 +31,9 @@ def life_app(tmp_path, monkeypatch):
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos/2024", name="2024")
 
     # Cardinal: two keepers (p2 outscores p1) plus one rejected photo
@@ -417,18 +417,12 @@ def test_unscored_species_highlight_renders_as_highlighted(life_app):
     assert p3_card["highlight_rank"] == 1
 
 
-def test_representatives_are_global_but_filtered_to_workspace(life_app):
+def test_representatives_are_filtered_by_library_membership(life_app):
     app, db, _ = life_app
-    client = app.test_client()
-    jan_ws = db.create_workspace("January")
-    feb_ws = db.create_workspace("February")
-    year_ws = db.create_workspace("Whole Year")
-    db.commit()
     species = "Rollup Cardinal"
     kid = db.keywords.add(species, is_species=True)
     db.commit()
 
-    db.set_active_workspace(jan_ws)
     jan_fid = workspace_folders.add_folder(db, "/photos/january", name="january")
     jan_pid = photo_ingest.add_photo(
         db, folder_id=jan_fid, filename="jan-cardinal.jpg", extension=".jpg",
@@ -439,7 +433,6 @@ def test_representatives_are_global_but_filtered_to_workspace(life_app):
     db.set_species_representative(species, jan_pid)
     db.commit()
 
-    db.set_active_workspace(feb_ws)
     feb_fid = workspace_folders.add_folder(db, "/photos/february", name="february")
     feb_pid = photo_ingest.add_photo(
         db, folder_id=feb_fid, filename="feb-cardinal.jpg", extension=".jpg",
@@ -450,18 +443,14 @@ def test_representatives_are_global_but_filtered_to_workspace(life_app):
     db.set_species_representative(species, feb_pid)
     db.commit()
 
-    workspace_folders.add_workspace_folder(db, year_ws, jan_fid)
-    workspace_folders.add_workspace_folder(db, year_ws, feb_fid)
-
-    db.set_active_workspace(jan_ws)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, feb_fid)
     assert db.species_curation.get_representative_lists()[species] == [jan_pid]
-    db.set_active_workspace(feb_ws)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, feb_fid)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, jan_fid)
     assert db.species_curation.get_representative_lists()[species] == [feb_pid]
-    db.set_active_workspace(year_ws)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, jan_fid)
     assert db.species_curation.get_representative_lists()[species] == [feb_pid, jan_pid]
 
-    resp = client.post(f"/api/workspaces/{year_ws}/activate")
-    assert resp.status_code == 200
     data = _get_life_list(app)
     entry = _entry(data, species)
     assert entry["best"]["id"] == feb_pid
@@ -1305,7 +1294,7 @@ def test_matching_species_and_workspace_preview_during_transfer(life_app):
     app, db, _ = life_app
     client = app.test_client()
     entry = client.get("/api/life-list").get_json()["species"][0]
-    with app._job_runner.workspace_mutation(db._active_workspace_id, exclusive=True, label="send"):
+    with app._job_runner.workspace_mutation(db.catalog_key, exclusive=True, label="send"):
         assert client.post("/api/life-list/export", json={"entries": [entry]}).status_code == 200
         assert client.post("/api/jobs/export-site/preflight").status_code == 200
 
@@ -1553,9 +1542,9 @@ def test_life_list_bucket_survives_root_repair_spelling_drift(tmp_path, monkeypa
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     taxon_id = db.conn.execute(
         "INSERT INTO taxa (inat_id, name, common_name, rank, kingdom) "

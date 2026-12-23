@@ -1091,7 +1091,7 @@ def location_parent_components(components, leaf_name="", leaf_types=None):
 
 
 def _no_workspace():
-    raise RuntimeError("No active workspace set")
+    raise RuntimeError("Catalog unavailable")
 
 
 class KeywordProvenanceRepository:

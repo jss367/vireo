@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
 def _scoped_stats(db: Database) -> StatsRepository:
     """The stats repository, once a workspace is known to be active."""
-    db.require_workspace_id()
     return db.stats
 
 
@@ -553,12 +552,12 @@ def get_classification_inventory(
     and legacy combinations.
     """
     if min_conf is None:
-        saved_active = db.active_workspace_id
+        saved_active = db.catalog_key
         try:
-            db.set_active_workspace(workspace_id)
+            db.verify_catalog_key(workspace_id)
             min_conf = _detector_confidence(db, None)
         finally:
-            db.set_active_workspace(saved_active)
+            db.verify_catalog_key(saved_active)
 
     total_real_detections, pair_rows, pred_counts = (
         db.stats.classification_inventory_counts(workspace_id, min_conf)

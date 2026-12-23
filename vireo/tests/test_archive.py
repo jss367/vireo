@@ -133,43 +133,37 @@ def test_missing_dates_and_locations_need_review(archive):
 def test_quick_move_counts_only_changes(archive):
     client, db, src, _, pid = archive
     fid = db.folders.id_by_path(str(src))
-    other = db.create_workspace("Other")
     db.commit()
-    workspace_folders.add_workspace_folder(db, other, fid)
     body = {"folder_id": fid, "destination": str(src.parent), "folder_template": "source", "mode": "preview"}
     response = client.post("/api/move-folder/preflight", json=body).get_json()
     assert response["already_in_place"] == 1
-    assert response["workspaces"] == []
+    assert "workspaces" not in response
     body["folder_template"] = "%Y"
     response = client.post("/api/move-folder/preflight", json=body).get_json()
     assert response["already_in_place"] == 0
-    assert response["workspaces"] == [{"name": "Other", "id": other, "photo_count": 1}]
+    assert "workspaces" not in response
 
 
 def test_folder_scope_geo_and_visibility(archive):
     from services.keyword_tagging import tag_photo
 
     client, db, src, dest, pid = archive
-    other = db.create_workspace("Other")
     fid = db.folders.id_by_path(str(src))
     continent = db.keywords.add("South America", kw_type="location")
     country = db.keywords.add("Brazil", parent_id=continent, kw_type="location")
     place = db.keywords.add("Pantanal", parent_id=country, kw_type="location")
     tag_photo(db, pid, place)
     db.commit()
-    workspace_folders.add_workspace_folder(db, other, fid)
     review = plan(client, dest, scope="folders", folders=[fid, fid],
                   template="{continent}/{country}/%Y/{place}", country_level=2)
     assert review["total"] == 1
-    assert review["plan"]["summary"]["affected"][0]["id"] == other
+    assert "affected" not in review["plan"]["summary"]
     target = dest / "South America/Brazil/2026/Pantanal/bird.NEF"
     assert review["rows"][0]["target"] == str(target)
     assert apply(client, review)["moved"] == 1
     assert target.read_bytes() == b"raw"
-    assert other in db.photo_visibility.workspace_ids_for_photo(pid)
-    db.set_active_workspace(other)
-    with pytest.raises(ValueError):
-        db.archive_plans.get(review["plan"]["id"])
+    assert db.library.contains(pid)
+    assert db.archive_plans.get(review["plan"]["id"])
 
 
 def test_failed_second_photo_can_resume_without_replaying_first(archive, monkeypatch):
@@ -254,15 +248,32 @@ def test_archive_does_not_expand_access_through_an_existing_destination(archive)
     client, db, src, dest, pid = archive
     target = dest / "2026/2026-03-01"
     target.mkdir(parents=True)
-    other = db.create_workspace("Other")
-    fid = workspace_folders.add_folder(db, str(target), name=target.name)
-    workspace_folders.add_workspace_folder(db, other, fid)
+    folder = workspace_folders.add_folder(db, str(target), name=target.name, link_to_workspace=False)
+    hidden = photo_ingest.add_photo(db, folder, "hidden.jpg", ".jpg", 4, 1)
     db.commit()
+    assert not db.library.contains(hidden)
     review = plan(client, dest)
-    assert review["rows"][0]["status"] == "review"
-    assert "another workspace" in review["rows"][0]["detail"]
-    assert other not in db.photo_visibility.workspace_ids_for_photo(pid)
+    assert review["total"] == 1
+    assert not db.library.contains(hidden)
     assert (src / "bird.NEF").exists()
+    assert apply(client, review)["moved"] == 1
+    assert (target / "bird.NEF").read_bytes() == b"raw"
+    assert db.library.contains(pid)
+    assert not db.library.contains(hidden)
+
+
+def test_archive_rechecks_pre_upgrade_plans_with_separate_permissions(archive):
+    import json
+
+    client, db, src, dest, _ = archive
+    review = plan(client, dest)
+    saved = review["plan"]
+    saved["summary"]["affected"] = [{"id": 2, "name": "Old selection", "photo_count": 1}]
+    with db.transaction():
+        db.conn.execute("UPDATE archive_plans SET summary=? WHERE id=?", (json.dumps(saved["summary"]), saved["id"]))
+    apply(client, review, success=False)
+    assert (src / "bird.NEF").read_bytes() == b"raw"
+    assert not (dest / "2026/2026-03-01/bird.NEF").exists()
 
 
 def _local_copy_at(db, dest, monkeypatch):
@@ -297,18 +308,13 @@ def test_archive_run_refuses_a_destination_that_became_a_local_copy(archive, mon
     assert list(dest.iterdir()) == []
 
 
-def test_archive_collection_and_saved_plan_comparison_are_workspace_scoped(archive):
+def test_archive_collection_rejects_missing_comparison(archive):
     client, db, src, dest, pid = archive
     cid = db.collections.add("Cataloged", '[{"field":"all"}]')
     db.commit()
     review = plan(client, dest, scope="collection", collection=cid)
     assert review["plan"]["summary"]["counts"]["ready"] == 1
-    original = db.require_workspace_id()
-    other = db.create_workspace("Private")
-    db.set_active_workspace(other)
-    with db.transaction():
-        other_plan = db.archive_plans.save({}, [], {"folders": {}}, None)
-    db.set_active_workspace(original)
+    other_plan = "missing"
     url = "/api/archive/plans/" + review["plan"]["id"]
     assert client.get(url).status_code == 200
     assert client.get(url + "?compare=" + other_plan).status_code == 404

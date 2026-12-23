@@ -2,7 +2,7 @@
 
 def create_photo_visibility_schema(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS workspace_photos (
-        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
         photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
         PRIMARY KEY (workspace_id, photo_id)
     )""")

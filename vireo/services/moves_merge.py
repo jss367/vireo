@@ -67,7 +67,7 @@ def get_sync_only_photo_paths(db: Database, workspace_id: int | None = None) -> 
     which still joins on ``workspace_folders`` alone.
     """
     if workspace_id is None:
-        workspace_id = db.require_workspace_id()
+        workspace_id = db.catalog_key
     return db.moves_merge.sync_only_photo_paths(workspace_id)
 
 
@@ -177,7 +177,7 @@ def merge_staged_tree_into_archive(db: Database, staged_root_id: int, archive_pa
 
     prepared = db.moves_merge.prepare_staged_tree_merge(
         staged_root_id, archive_path,
-        workspace_id_fn=db.require_workspace_id,
+        workspace_id_fn=lambda: db.catalog_key,
         root_ancestor_exists=db.workspace_folders.root_ancestor_exists,
         root_descendant_exists=db.workspace_folders.root_descendant_exists,
         prune_nonroot_links_outside_roots=partial(prune_ws_nonroot_links_outside_roots, db),
@@ -222,7 +222,7 @@ def query_move_rule_matches(db: Database, criteria: Mapping[str, Any]) -> list[i
       rating_min, flag, species, folder_ids,
       has_predictions, imported_before
     """
-    workspace_id = db.require_workspace_id()
+    workspace_id = db.catalog_key
     move_min_conf = None
     if "has_predictions" in criteria:
         # Apply the workspace-effective detector_confidence floor so the

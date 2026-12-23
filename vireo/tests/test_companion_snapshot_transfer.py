@@ -216,7 +216,7 @@ def test_cleanup_preserves_masks_owned_by_recycled_companion_id(catalog, monkeyp
         # companion's id after the pairing committed and before cleanup.
         other = Database(catalog.db._db_path)
         try:
-            other.set_active_workspace(catalog.db.active_workspace_id)
+            other.verify_catalog_key(catalog.db.catalog_key)
             photo_id = photo_ingest.add_photo(
                 other, folder_id=catalog.folder_id, filename="new.jpg",
                 extension=".jpg", file_size=100, file_mtime=1.0,

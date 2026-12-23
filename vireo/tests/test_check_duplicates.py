@@ -23,9 +23,9 @@ def app_and_db(tmp_path, monkeypatch):
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(tmp_path / "library"), name="library")
 
     app = create_app(db_path=db_path, thumb_cache_dir=thumb_dir)

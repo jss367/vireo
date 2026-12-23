@@ -205,7 +205,7 @@ class ContactSheetRoutes:
             for position, photo_id in enumerate(photo_ids, start=1):
                 photo = db.photos.get(photo_id, verify_workspace=True)
                 if photo is None:
-                    return self._json_error(f"Photo {photo_id} does not belong to the active workspace", 403)
+                    return self._json_error(f"Photo {photo_id} does not belong to the library", 403)
                 cell, cell_facts = self._cell(db, position, photo, view)
                 cells.append(cell)
                 facts.append(cell_facts)

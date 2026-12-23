@@ -529,22 +529,6 @@ def test_confirm_history_preserves_cleared_override(app_and_db, undo_before_clea
     assert _load(db) == cleared
 
 
-def test_grouping_history_is_workspace_scoped(app_and_db):
-    app, db = app_and_db
-    client = app.test_client()
-    _seed(db)
-    _detach(client)
-    original_workspace = db._ws_id()
-    other = db.create_workspace('Another trip')
-    db.commit()
-    # The app's request connections follow the active workspace stored in meta.
-    assert client.post(f'/api/workspaces/{other}/activate', json={}).status_code == 200
-    assert client.get('/api/undo/status').json['available'] is False
-    assert client.post(f'/api/workspaces/{original_workspace}/activate', json={}).status_code == 200
-    assert client.get('/api/undo/status').json['available'] is True
-    assert client.post('/api/undo').status_code == 200
-
-
 @pytest.mark.parametrize('cache_only', [False, True])
 @pytest.mark.parametrize('auto_detach', [False, True])
 def test_species_confirmation_restores_cache_on_commit_failure(

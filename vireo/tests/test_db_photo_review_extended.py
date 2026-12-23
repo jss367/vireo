@@ -49,7 +49,7 @@ def _labels_table(db):
 
 def _raw_overrides(db, workspace_id, value):
     db.conn.execute(
-        "UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+        "UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
         (value, workspace_id),
     )
     db.conn.commit()
@@ -58,7 +58,7 @@ def _raw_overrides(db, workspace_id, value):
 def _stored_overrides(db, workspace_id):
     with _reader(db) as other:
         return other.execute(
-            "SELECT config_overrides FROM workspaces WHERE id = ?",
+            "SELECT config_overrides FROM catalog_settings WHERE id = ?",
             (workspace_id,),
         ).fetchone()[0]
 
@@ -85,14 +85,9 @@ def photos(db):
 
 @pytest.fixture
 def outsider(db):
-    """A photo in a folder the active workspace does not see."""
-    active = db._ws_id()
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    db.set_active_workspace(other_ws)
-    folder_id = workspace_folders.add_folder(db, "/elsewhere", name="elsewhere")
+    """A photo in a folder the library does not see."""
+    folder_id = workspace_folders.add_folder(db, "/elsewhere", link_to_workspace=False)
     (photo_id,) = _add_photos(db, folder_id, 1, prefix="out")
-    db.set_active_workspace(active)
     return photo_id
 
 
@@ -110,7 +105,7 @@ def test_update_photo_rating_writes_and_commits(db, photos):
 def test_update_photo_rating_rejects_photo_outside_workspace(db, outsider):
     with pytest.raises(
         ValueError,
-        match=f"Photo {outsider} does not belong to the active workspace",
+        match=f"Photo {outsider} does not belong to the library",
     ):
         db.photo_review.set_rating(outsider, 5)
         db.commit()
@@ -123,17 +118,6 @@ def test_update_photo_rating_skips_check_when_asked(db, outsider):
     assert _column(db, outsider, "rating") == 3
 
 
-def test_update_photo_rating_without_workspace(db, photos):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        db.photo_review.set_rating(photos[0], 2)
-        db.commit()
-    # The unverified path never needs the active workspace.
-    db.photo_review.set_rating(photos[0], 2, verify_workspace=False)
-    db.commit()
-    assert _column(db, photos[0], "rating") == 2
-
-
 def test_batch_update_photo_rating_writes_all_and_commits(db, photos):
     db.photo_review.set_ratings(photos[:2], 5)
     db.commit()
@@ -142,7 +126,6 @@ def test_batch_update_photo_rating_writes_all_and_commits(db, photos):
 
 
 def test_batch_update_photo_rating_empty_is_a_noop(db, photos):
-    db.set_active_workspace(None)
     db.photo_review.set_ratings([], 5)
     db.commit()
     assert not db.conn.in_transaction
@@ -150,7 +133,7 @@ def test_batch_update_photo_rating_empty_is_a_noop(db, photos):
 
 
 def test_batch_update_photo_rating_verifies_before_writing(db, photos, outsider):
-    with pytest.raises(ValueError, match="does not belong to the active workspace"):
+    with pytest.raises(ValueError, match="does not belong to the library"):
         db.photo_review.set_ratings([photos[0], outsider], 4)
         db.commit()
     assert _column(db, photos[0], "rating") == 0
@@ -203,7 +186,7 @@ def test_update_photo_flag_leaves_commit_to_caller(db, photos):
 
 
 def test_update_photo_flag_rejects_photo_outside_workspace(db, outsider):
-    with pytest.raises(ValueError, match="does not belong to the active workspace"):
+    with pytest.raises(ValueError, match="does not belong to the library"):
         db.photo_review.set_flag(outsider, "flagged")
         db.commit()
     assert _column(db, outsider, "flag") == "none"
@@ -222,7 +205,7 @@ def test_batch_update_photo_flag_writes_all_and_commits(db, photos):
 
 
 def test_batch_update_photo_flag_verifies_before_writing(db, photos, outsider):
-    with pytest.raises(ValueError, match="does not belong to the active workspace"):
+    with pytest.raises(ValueError, match="does not belong to the library"):
         db.photo_review.set_flags([photos[0], outsider], "flagged")
         db.commit()
     assert _column(db, photos[0], "flag") == "none"
@@ -258,7 +241,7 @@ def test_update_photo_wildlife_excluded_stores_a_bool(db, photos, value, stored)
 def test_update_photo_wildlife_excluded_rejects_photo_outside_workspace(db, outsider):
     with pytest.raises(
         ValueError,
-        match=f"Photo {outsider} does not belong to the active workspace",
+        match=f"Photo {outsider} does not belong to the library",
     ):
         db.update_photo_wildlife_excluded(outsider, True)
         db.commit()
@@ -266,17 +249,6 @@ def test_update_photo_wildlife_excluded_rejects_photo_outside_workspace(db, outs
     db.update_photo_wildlife_excluded(outsider, True, verify_workspace=False)
     db.commit()
     assert _column(db, outsider, "wildlife_excluded") == 1
-
-
-def test_update_photo_wildlife_excluded_without_workspace(db, photos):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        db.update_photo_wildlife_excluded(photos[0], True)
-        db.commit()
-    assert _column(db, photos[0], "wildlife_excluded") == 0
-    db.update_photo_wildlife_excluded(photos[0], True, verify_workspace=False)
-    db.commit()
-    assert _column(db, photos[0], "wildlife_excluded") == 1
 
 
 def test_update_photo_wildlife_excluded_verifies_through_the_scope_guard(
@@ -321,12 +293,6 @@ def test_get_wildlife_excluded_states_chunks(db, photos, monkeypatch):
     assert len([s for s in statements if "wildlife_excluded, 0)" in s]) == 2
 
 
-def test_get_wildlife_excluded_states_without_workspace(db, photos):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError, match="No active workspace set"):
-        db.photo_review.wildlife_excluded_states(photos)
-
-
 # -- color labels -------------------------------------------------------------
 
 
@@ -353,40 +319,6 @@ def test_set_color_label_rejects_unknown_color(db, photos):
         db.photo_labels.set(photos[0], "pink")
         db.commit()
     assert _labels_table(db) == []
-
-
-def test_color_labels_are_workspace_scoped(db, photos):
-    first = db._ws_id()
-    db.photo_labels.set(photos[0], "green")
-    db.commit()
-    second = db.create_workspace("Second")
-    db.commit()
-    db.set_active_workspace(second)
-    assert db.photo_labels.get(photos[0]) is None
-    assert db.photo_labels.get_for_photos(photos) == {}
-    db.photo_labels.set(photos[0], "purple")
-    db.commit()
-    db.photo_labels.remove(photos[0])
-    db.commit()
-    db.set_active_workspace(first)
-    assert db.photo_labels.get(photos[0]) == "green"
-
-
-def test_color_label_methods_require_active_workspace(db, photos):
-    db.set_active_workspace(None)
-    calls = [
-        lambda: db.photo_labels.set(photos[0], "red"),
-        lambda: db.photo_labels.remove(photos[0]),
-        lambda: db.photo_labels.get(photos[0]),
-        lambda: db.photo_labels.get_for_photos([]),
-        lambda: db.photo_visibility.visible_photo_ids([]),
-        lambda: db.photo_labels.set_many([], "red"),
-        lambda: db.photo_labels.get_descriptions(),
-        lambda: db.photo_labels.set_description("red", "x"),
-    ]
-    for call in calls:
-        with pytest.raises(RuntimeError, match="No active workspace set"):
-            call()
 
 
 def test_get_color_labels_for_photos(db, photos, monkeypatch):
@@ -429,19 +361,6 @@ def test_batch_set_color_label_sets_and_clears(db, photos, monkeypatch):
     db.commit()
     assert not db.conn.in_transaction
     assert _labels_table(db) == []
-
-
-def test_batch_set_color_label_clear_leaves_other_workspaces(db, photos):
-    first = db._ws_id()
-    db.photo_labels.set_many(photos, "blue")
-    db.commit()
-    second = db.create_workspace("Second")
-    db.commit()
-    db.set_active_workspace(second)
-    db.photo_labels.set_many(photos, None)
-    db.commit()
-    db.set_active_workspace(first)
-    assert db.photo_labels.get_for_photos(photos) == dict.fromkeys(photos, "blue")
 
 
 def test_batch_set_color_label_empty_and_invalid(db, photos):
@@ -496,10 +415,10 @@ def test_get_color_label_descriptions_filters_and_strips(db):
 
 
 def test_get_color_label_descriptions_missing_workspace_row(db):
-    ghost = db.create_workspace("Ghost")
+    ghost = db.catalog_key
     db.commit()
-    db.set_active_workspace(ghost)
-    db.conn.execute("DELETE FROM workspaces WHERE id = ?", (ghost,))
+    db.verify_catalog_key(ghost)
+    db.conn.execute("DELETE FROM catalog_settings WHERE id = ?", (ghost,))
     db.conn.commit()
     assert db.photo_labels.get_descriptions() == {}
 

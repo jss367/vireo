@@ -91,32 +91,6 @@ def create_moves_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
     """
     blueprint = Blueprint("moves", __name__)
 
-    @blueprint.route("/api/move-photos/visibility", methods=["POST"])
-    def api_photo_move_visibility() -> ResponseReturnValue:
-        from web.request_args import parse_selection_photo_ids
-
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            return json_error("request body must be a JSON object")
-        db = get_db()
-        if "folder_id" in body:
-            folder_id = body["folder_id"]
-            if isinstance(folder_id, bool) or not isinstance(folder_id, int):
-                return json_error("folder_id must be an integer")
-            # Date moves act on the physical subtree, including detached
-            # descendants. Validate the linked root, then preview that exact
-            # planner scope rather than filtering it through Browse membership.
-            if not db.workspace_folders.has_direct_link(db.active_workspace_id, folder_id):
-                return json_error("folder not found", 404)
-            from move import folder_date_move_photo_ids
-
-            photo_ids = folder_date_move_photo_ids(db, folder_id)
-            return jsonify({"workspaces": db.photo_visibility.affected_workspaces(photo_ids)})
-        photo_ids, err = parse_selection_photo_ids(db, body, json_error=json_error, limit=None)
-        if err is not None:
-            return err
-        return jsonify({"workspaces": db.photo_visibility.affected_workspaces(photo_ids)})
-
     @blueprint.route("/api/move-rules", methods=["GET"])
     def api_list_move_rules() -> ResponseReturnValue:
         db = get_db()
@@ -259,7 +233,7 @@ def create_moves_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
 
         if folder_template:
             return _date_organized_preflight_response(
-                get_db, json_error, folder_id, destination, folder_template, mode)
+                get_db, json_error, folder_id, destination, folder_template)
 
         return _local_preflight_response(
             folder, destination, destination_name, mode)
@@ -316,7 +290,7 @@ def _remote_preflight_response(get_db: GetDb, json_error: JsonError, folder: Row
 
 
 def _date_organized_preflight_response(get_db: GetDb, json_error: JsonError, folder_id: int,
-                                       destination: str, folder_template: str, mode: str) -> ErrorResponse | Response:
+                                       destination: str, folder_template: str) -> ErrorResponse | Response:
     """Answer the move-folder preflight for a capture-date organized move."""
     import move as move_mod
     from ingest import folder_template_samples
@@ -336,15 +310,9 @@ def _date_organized_preflight_response(get_db: GetDb, json_error: JsonError, fol
         }
         for item in plan
     ]
-    affected = []
-    if mode == "preview":
-        db = get_db()
-        affected = db.archive.affected(
-            [pid for item in plan for pid in item["changing_ids"]], db.require_workspace_id())
     return jsonify({
         "resolved_dest": destination,
         "date_organized": True,
-        "workspaces": affected,
         "already_in_place": sum(item["already_in_place"] for item in plan),
         "folder_template": folder_template,
         "destinations": destinations,

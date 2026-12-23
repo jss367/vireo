@@ -1,7 +1,7 @@
 // "What counts as identified?": the active workspace's subject types.
 // ES module.
 
-import { byId, fetchActiveWorkspace } from './state.js';
+import { byId } from './state.js';
 import { safeFetch } from './shared.js';
 
 function subjectTypeBoxes() {
@@ -14,7 +14,7 @@ export async function loadSubjectTypes() {
   // overrides-only with a hardcoded fallback would lie when the user has
   // customized only the global config.
   try {
-    var resp = /** @type {{types?: string[]} | null} */ (await safeFetch('/api/workspaces/active/subject-types', {}, { toast: false }));
+    var resp = /** @type {{types?: string[]} | null} */ (await safeFetch('/api/catalog/subject-types', {}, { toast: false }));
     var current = (resp && Array.isArray(resp.types)) ? resp.types : [];
     subjectTypeBoxes().forEach(function(cb) {
       cb.checked = current.indexOf(cb.dataset.subjectType || '') !== -1;
@@ -31,8 +31,7 @@ export async function saveSubjectTypes() {
   var status = byId('subjectTypesStatus');
   status.textContent = 'Saving...';
   try {
-    var ws = await fetchActiveWorkspace();
-    await safeFetch('/api/workspaces/' + ws.id + '/subject-types', {
+    await safeFetch('/api/catalog/subject-types', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ types: types }),

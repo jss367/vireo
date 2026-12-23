@@ -48,17 +48,17 @@ def test_check_endpoint_initializes_stdio_and_reads_only(served_catalog):
         reads.append((request.method, request.path))
 
     before = db.photos.list_page()
-    workspace = db.active_workspace_id
+    workspace = db.catalog_key
     response = app.test_client().post("/api/system/mcp-check", headers={"X-Vireo-Token": TOKEN})
     result = response.get_json()
     assert response.status_code == 200
     assert result["ok"], result
-    assert result["status"]["active_workspace"]["id"] == workspace
+    assert result["status"]["library"]["id"] == workspace
     assert result["status"]["photo_count"] == 3
     assert result["folders"]
     assert result["folders"][0]["path"]
     assert db.photos.list_page() == before
-    assert db.active_workspace_id == workspace
+    assert db.catalog_key == workspace
     assert all(method == "GET" for method, path in reads if path != "/api/system/mcp-check")
     assert "connected" not in result
     assert TOKEN not in json.dumps(result)
@@ -68,7 +68,7 @@ def test_check_endpoint_initializes_stdio_and_reads_only(served_catalog):
 def test_check_neither_reserves_nor_is_blocked_by_workspace_transfer(app_and_db, monkeypatch, transfer_running):
     app, db = app_and_db
     runner = app._job_runner
-    reservation = runner.workspace_mutation(db.active_workspace_id, exclusive=True, label="NAS transfer")
+    reservation = runner.workspace_mutation(db.catalog_key, exclusive=True, label="NAS transfer")
     calls = []
     reserve = runner.workspace_mutation
 

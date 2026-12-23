@@ -173,7 +173,7 @@ class DuplicatesRepository:
             rows = self.conn.execute(
                 f"SELECT DISTINCT v.photo_id, w.name "
                 f"FROM photo_workspace_visibility v "
-                f"JOIN workspaces w ON w.id = v.workspace_id "
+                f"JOIN catalog_settings w ON w.id = v.workspace_id "
                 f"WHERE v.photo_id IN ({placeholders}) "
                 f"ORDER BY w.name COLLATE NOCASE",
                 chunk,

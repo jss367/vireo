@@ -35,7 +35,7 @@ def form(scene, index, status="confirmed", **fields):
     target = "observation_id" if row["observation_id"] else "detection_id"
     if status == "confirmed":
         fields.setdefault("species", SPECIES)
-    return {"observed_workspace_id": db.require_workspace_id(), "review_version": row["review_version"],
+    return {"observed_workspace_id": db.catalog_key, "review_version": row["review_version"],
             target: row[target], "status": status, **fields}
 
 
@@ -61,7 +61,7 @@ def test_one_tag_per_species_only_last_confirmation_withdraws_it(scene):
     first = decide(scene, 0, provenance={"method": "direct_visual", "reviewer": "Jen", "reason": "Clear view"})
     assert first["changed"]
     assert read(client)[0]["details"]["provenance"]["reviewer"] == "Jen"
-    assert pending(db) == {("keyword_add", SPECIES, db.require_workspace_id())}
+    assert pending(db) == {("keyword_add", SPECIES, db.catalog_key)}
     second = decide(scene, 1)
     assert second["observation_id"] != first["observation_id"]
     assert not decide(scene, 1)["changed"]
@@ -70,8 +70,8 @@ def test_one_tag_per_species_only_last_confirmation_withdraws_it(scene):
     assert tags(db) == {SPECIES}
     decide(scene, 1, species=OTHER)
     assert tags(db) == {OTHER}
-    assert pending(db) == {("keyword_remove", SPECIES, db.require_workspace_id()),
-                           ("keyword_add", OTHER, db.require_workspace_id())}
+    assert pending(db) == {("keyword_remove", SPECIES, db.catalog_key),
+                           ("keyword_add", OTHER, db.catalog_key)}
     for _ in range(4):
         assert client.post("/api/undo").status_code == 200
     assert not tags(db)
@@ -139,7 +139,7 @@ def test_keyword_merge_preserves_independent_tags_only_on_the_photos_that_had_th
     db.commit()
     other, = subject_identifications.subjects(db, 2)
     subject_identifications.decide(db, 2, {
-        "observed_workspace_id": db.require_workspace_id(), "detection_id": other["detection_id"],
+        "observed_workspace_id": db.catalog_key, "detection_id": other["detection_id"],
         "review_version": other["review_version"], "status": "confirmed", "species": SPECIES,
     })
 
@@ -149,14 +149,14 @@ def test_keyword_merge_preserves_independent_tags_only_on_the_photos_that_had_th
     db.commit()
     decide(scene, 0, "unknown")
     assert tags(db) == {SPECIES}
-    assert ("keyword_remove", SPECIES, db.require_workspace_id()) not in pending(db)
+    assert ("keyword_remove", SPECIES, db.catalog_key) not in pending(db)
     assert client.post("/api/undo").status_code == 200
     assert client.post("/api/redo").status_code == 200
     assert tags(db) == {SPECIES}
 
     other, = subject_identifications.subjects(db, 2)
     subject_identifications.decide(db, 2, {
-        "observed_workspace_id": db.require_workspace_id(), "observation_id": other["observation_id"],
+        "observed_workspace_id": db.catalog_key, "observation_id": other["observation_id"],
         "review_version": other["review_version"], "status": "unknown",
     })
     assert db.species_provenance.state(2, destination) is None
@@ -174,7 +174,7 @@ def test_replacing_photo_keywords_cannot_remove_a_subject_confirmation(scene):
     assert "confirmed on a subject" in response.get_json()["error"]
     assert tags(db) == {SPECIES}
     assert read(client) == before
-    assert db.predictions.get_review_status(pid, db.require_workspace_id()) == "pending"
+    assert db.predictions.get_review_status(pid, db.catalog_key) == "pending"
 
 
 def test_reruns_reconnect_only_exact_unambiguous_verified_regions(scene):
@@ -238,25 +238,20 @@ def test_invalid_anchors_and_wrong_photo_refused(scene):
     assert not tags(db)
 
 
-def test_cross_workspace_stale_edit_and_history_conflict(scene):
+def test_superseded_edit_and_history_conflict(scene):
     client, db = scene
-    first = db.require_workspace_id()
-    other = db.create_workspace("Other")
-    db.photo_visibility.grant(other, [3])
-    db.commit()
-    def switch(ws, second):
-        db.workspaces.update(ws, last_opened_at=f"2099-01-01T00:00:{second:02}")
-        db.commit()
-        db.set_active_workspace(ws)
-    switch(first, 1)
+    first = db.catalog_key
     decide(scene, 0)
-    assert pending(db) == {("keyword_add", SPECIES, first), ("keyword_add", SPECIES, other)}
+    assert pending(db) == {("keyword_add", SPECIES, first)}
     stale = form(scene, 0, "unknown")
-    switch(other, 2)
+    stale["observed_workspace_id"] = first + 1
     assert read(client)[0]["status"] == "confirmed"
     assert client.put(URL, json=stale).status_code == 409
+    stale = form(scene, 0, "unknown")
     decide(scene, 0, species=OTHER)
-    switch(first, 3)
+    newer = db.edit_history.latest_undoable()["id"]
+    db.conn.execute("UPDATE edit_history SET workspace_id=NULL WHERE id=?", (newer,))
+    db.commit()
     assert client.put(URL, json=stale).status_code == 409
     assert client.post("/api/undo").status_code == 409
     assert client.post("/api/undo").status_code == 400
@@ -296,7 +291,7 @@ def test_photo_collapse_preserves_subject_decisions_and_ownership(db, tmp_path, 
         tree = _collision_tree(db, tmp_path, same_hash=same)
         losing, survivor = ((tree["staged"], tree["survivor"]) if same
                             else (tree["survivor"], tree["staged"]))
-        db.photo_visibility.grant(db.require_workspace_id(), [losing, survivor])
+        db.photo_visibility.grant(db.catalog_key, [losing, survivor])
     else:
         source, target, survivor, losing, folder = _fixture(db, tmp_path, path)
     if independent:
@@ -305,7 +300,7 @@ def test_photo_collapse_preserves_subject_decisions_and_ownership(db, tmp_path, 
     db.commit()
     row, = subject_identifications.subjects(db, losing)
     edit = subject_identifications.decide(db, losing, {
-        "observed_workspace_id": db.require_workspace_id(), "status": "confirmed", "species": SPECIES,
+        "observed_workspace_id": db.catalog_key, "status": "confirmed", "species": SPECIES,
         "review_version": row["review_version"], "detection_id": did,
     })
     with db.transaction():
@@ -349,7 +344,7 @@ def test_overlapping_merges_refuse_to_drop_either_decision(scene):
     db.commit()
     other_url = URL.replace("/3/", "/2/")
     row, = client.get(other_url).get_json()["subjects"]
-    response = client.put(other_url, json={"observed_workspace_id": db.require_workspace_id(),
+    response = client.put(other_url, json={"observed_workspace_id": db.catalog_key,
         "review_version": row["review_version"], "detection_id": row["detection_id"],
         "status": "tentative", "candidates": [OTHER]})
     assert response.status_code == 200
@@ -385,4 +380,4 @@ def test_round_trip_xmp_reread_is_not_an_independent_confirmation(scene):
     db.commit()
     decide(scene, 0, "unknown")
     assert not tags(db)
-    assert pending(db) == {("keyword_remove", SPECIES, db.require_workspace_id())}
+    assert pending(db) == {("keyword_remove", SPECIES, db.catalog_key)}

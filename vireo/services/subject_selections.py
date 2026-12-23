@@ -106,7 +106,7 @@ def set_selection(
     """Save one correction and its before/after history atomically; refuse busy photos."""
     with db.transaction(immediate=True), _photo_free_of_analysis(photo_id):
         if db.photos.get(photo_id, verify_workspace=True) is None:
-            raise SubjectVerdictError("Photo not found in the active workspace", 404)
+            raise SubjectVerdictError("Photo not found in the library", 404)
         if reviewer_box and "expected_subject_state" in body:
             from subjects import search_state
             if not body.get("frame_token") or body["expected_subject_state"] != search_state(db, photo_id):

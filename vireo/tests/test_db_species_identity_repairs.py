@@ -86,7 +86,7 @@ def test_stamp_record_retire_and_clear(db, det):
         "INSERT INTO classifier_runs (detection_id, classifier_model, labels_fingerprint, runtime_fingerprint) "
         "VALUES (?, 'BioCLIP-2.5', 'abc123', 'fresh')", (det,),
     )
-    db.conn.execute("UPDATE workspaces SET last_group_fingerprint = 'fp'")
+    db.conn.execute("UPDATE catalog_settings SET last_group_fingerprint = 'fp'")
     db.commit()
     repairs = db.species_identity_repairs
     planned = {k: row[k] for k in (
@@ -114,7 +114,7 @@ def test_stamp_record_retire_and_clear(db, det):
         "SELECT runtime_fingerprint FROM classifier_runs WHERE detection_id = ?", (det,),
     ).fetchone()[0] == "legacy"
     assert db.conn.execute(
-        "SELECT COUNT(*) FROM workspaces WHERE last_group_fingerprint IS NOT NULL"
+        "SELECT COUNT(*) FROM catalog_settings WHERE last_group_fingerprint IS NOT NULL"
     ).fetchone()[0] == 0
     db.rollback()
 

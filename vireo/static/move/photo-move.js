@@ -2,7 +2,6 @@
 
 import { state } from './state.js';
 import { showConfirm } from './confirm-modal.js';
-import { refreshMoveVisibility } from './move-visibility.js';
 import { escapeAttr, escapeHtml, safeFetch, showToast, thumbnailUrl } from './shared.js';
 
 /* ---------- Photo Move ---------- */
@@ -127,36 +126,30 @@ export function updatePhotoSelectionUI() {
   }
 
   var dest = /** @type {HTMLInputElement} */ (document.getElementById('photoDestInput')).value.trim();
-  btn.disabled = !(count > 0 && dest && state.moveVisibilityReady);
-  refreshMoveVisibility(Array.from(state.selectedPhotos)).catch(function() {});
+  btn.disabled = !(count > 0 && dest);
 }
 
 export async function startPhotoMove() {
   var ids = Array.from(state.selectedPhotos);
   var dest = /** @type {HTMLInputElement} */ (document.getElementById('photoDestInput')).value.trim();
-  if (ids.length === 0 || !dest || !state.moveVisibilityReady) return;
-  var names;
-  try { names = await refreshMoveVisibility(ids); } catch (e) { return; }
-  var keepVisible = /** @type {HTMLInputElement} */ (document.getElementById('moveKeepVisible')).checked;
-  var visibilityText = names.length ? ' Other workspaces: ' + names.join(', ') +
-    (keepVisible ? '. Keep moved photos visible there.' : '. Allow removal of their visibility there.') : '';
+  if (ids.length === 0 || !dest) return;
 
   showConfirm(
     'Move Photos',
-    'Move ' + ids.length + ' photo' + (ids.length !== 1 ? 's' : '') + ' to "' + dest + '"? Companion files will be included automatically.' + visibilityText,
+    'Move ' + ids.length + ' photo' + (ids.length !== 1 ? 's' : '') + ' to "' + dest + '"? Companion files will be included automatically.',
     function() {
-      executePhotoMove(ids, dest, keepVisible);
+      executePhotoMove(ids, dest);
     }
   );
 }
 
-/** @param {number[]} photoIds @param {string} destination @param {boolean} keepVisible */
-export async function executePhotoMove(photoIds, destination, keepVisible) {
+/** @param {number[]} photoIds @param {string} destination */
+export async function executePhotoMove(photoIds, destination) {
   try {
     var resp = await safeFetch('/api/jobs/move-photos', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({photo_ids: photoIds, destination: destination, keep_visible: keepVisible}),
+      body: JSON.stringify({photo_ids: photoIds, destination: destination}),
     });
     showToast('Move started (job ' + resp.job_id + ') — track progress in the bottom panel', 'info');
     // Clear selection after starting

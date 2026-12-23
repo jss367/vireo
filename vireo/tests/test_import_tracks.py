@@ -74,10 +74,10 @@ def test_import_originals_are_opt_in_and_versioned(app_and_db, tmp_path):
     cid = db.collections.add_import("Burst", ids)
     db.commit()
     pipeline.save_results_raw({"encounters": [{"photo_ids": ids, "bursts": [ids]}]},
-                              str(Path(db._db_path).parent), db.active_workspace_id)
+                              str(Path(db._db_path).parent), db.catalog_key)
     client = app.test_client()
     path = "/api/review/imports"
-    scope = {"expected_workspace_id": db.active_workspace_id, "run_key": "originals"}
+    scope = {"expected_workspace_id": db.catalog_key, "run_key": "originals"}
     client.post(path, json={**scope, "collection_ids": [cid], "tasks": ["quality", "species"]})
     params = {**scope, "task": "quality"}
     group, = client.get(path + "/queue", query_string=params).json["groups"]

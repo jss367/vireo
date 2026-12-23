@@ -22,11 +22,8 @@ from services.workspace_config import browse_stack_settings
 def check_database_api(db: Database) -> None:
     assert_type(db.closed, bool)
     assert_type(db.in_transaction, bool)
-    assert_type(db.active_workspace_id, int | None)
-    assert_type(db.require_workspace_id(), int)
-    db.set_active_workspace(None)
-    db.set_active_workspace(1)
-    assert_type(db.create_workspace("Birds"), int)
+    assert_type(db.catalog_key, int)
+    db.verify_catalog_key(db.catalog_key)
     assert_type(db.photos, PhotoRepository)
     assert_type(db.collections, CollectionRepository)
     assert_type(db.species_provenance, SpeciesProvenanceRepository)
@@ -57,7 +54,7 @@ def check_path_input(path: Path) -> None:
 
 
 def check_invalid_calls(db: Database) -> None:
-    db.set_active_workspace("1")  # pyright: ignore[reportArgumentType]
+    db.verify_catalog_key("1")  # pyright: ignore[reportArgumentType]
     db.keywords.add("Robin", parent_id="1")  # pyright: ignore[reportArgumentType]
     keyword_tagging.tag_photo(db, 1, None)  # pyright: ignore[reportArgumentType]
     db.commit()

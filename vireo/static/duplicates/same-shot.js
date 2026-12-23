@@ -115,7 +115,7 @@ export function renderSameShotGroup(group) {
 export function renderSameShotCard(photo, decision) {
   var thumb = thumbnailUrl(photo)
     .replace(/^\/thumbnails\//, '/thumbnails/duplicate/');
-  var workspaces = photo.workspaces && photo.workspaces.length ? 'In ' + photo.workspaces.join(', ') : 'Not in any workspace';
+  var workspaces = photo.workspaces && photo.workspaces.length ? 'In ' + photo.workspaces.join(', ') : 'Outside the library';
   return '<div class="dup-card" data-photo-id="' + photo.id + '">' +
     '<img class="thumb" loading="lazy" decoding="async" width="180" height="135" src="' + escapeHtml(thumb) +
     '" alt="' + escapeHtml(photo.filename || '') + '">' +

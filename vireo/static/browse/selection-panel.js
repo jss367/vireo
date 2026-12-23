@@ -358,7 +358,7 @@ async function renderSelectionWildlifeState(/** @type {number[]} */ ids) {
   // the panel never implies its counts cover the full user selection when
   // some photos are unavailable in the active workspace.
   if (missingCount > 0) {
-    var missingText = missingCount + ' unavailable in this workspace';
+    var missingText = missingCount + ' unavailable in this library';
     statusText = statusText ? statusText + ' · ' + missingText : missingText;
   }
   status.textContent = statusText;
@@ -403,7 +403,7 @@ export async function setSelectionWildlifeExcluded(/** @type {boolean} */ exclud
   var skipped = (data && data.skipped_count) || 0;
   if (skipped > 0) {
     showToast('Skipped ' + skipped + ' photo' + (skipped === 1 ? '' : 's') +
-              ' not accessible in this workspace.', 'warning');
+              ' not accessible in this library.', 'warning');
   }
   showUndoToast();
 }

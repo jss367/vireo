@@ -63,15 +63,13 @@ def _make_source_jpeg(folder_path, filename, photo_id):
 
 
 def browse_seed(db_path, thumb_dir, photos_root):
-    """Minimal seed: workspace, 3 folders, ~10 photos with keywords and ratings.
+    """Minimal seed: library, 3 folders, ~10 photos with keywords and ratings.
 
     Creates tiny placeholder thumbnails so the browse grid renders cards.
     """
     from db import Database
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
-    db.set_active_workspace(ws_id)
 
     # Use photos_root when available so validate_db_folders passes;
     # fall back to synthetic paths for headless CI.
@@ -161,8 +159,6 @@ def prediction_selection_seed(db_path, thumb_dir, photos_root):
     from db import Database
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
-    db.set_active_workspace(ws_id)
 
     # browse_seed tags its first five photos with species keywords, which
     # would make these predictions "already keyworded" and route them to
@@ -214,8 +210,6 @@ def misses_seed(db_path, thumb_dir, photos_root):
     from db import Database
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
-    db.set_active_workspace(ws_id)
 
     base = photos_root if photos_root else "/test/photos"
     folder_id = workspace_folders.add_folder(db, os.path.join(base, "misses_fixture"), name="misses_fixture")
@@ -274,8 +268,6 @@ def orphan_folder_seed(db_path, thumb_dir, photos_root):
     from db import Database
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
-    db.set_active_workspace(ws_id)
 
     base = photos_root if photos_root else "/test/photos"
 
@@ -289,7 +281,7 @@ def orphan_folder_seed(db_path, thumb_dir, photos_root):
     linked_root_id = workspace_folders.add_folder(db, os.path.join(base, "inbox"), name="inbox")
 
     # Unlink the parent so it's a "ghost" parent of the child.
-    workspace_folders.remove_workspace_folder(db, ws_id, parent_id)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, parent_id)
 
     # Give the orphan child one photo so the grid isn't empty when filtered.
     photos = []
@@ -325,8 +317,6 @@ def import_card_seed(db_path, thumb_dir, photos_root):
     from PIL import Image as _Image
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
-    db.set_active_workspace(ws_id)
     db.close()
 
     base = photos_root or "/tmp"

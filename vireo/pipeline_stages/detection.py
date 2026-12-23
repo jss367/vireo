@@ -150,7 +150,7 @@ class _DetectPass:
     def _load_collection(self) -> None:
         run = self.run
         thread_db = run.database_factory(run.db_path)
-        thread_db.set_active_workspace(run.workspace_id)
+        thread_db.verify_catalog_key(run.workspace_id)
         self.thread_db = thread_db
 
         photos = self.filter_excluded(

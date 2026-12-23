@@ -69,9 +69,9 @@
     }
   },
   {
-    "name": "workspace tab id type",
+    "name": "catalog tab id type",
     "method": "POST",
-    "path": "/api/workspace/tabs/pin",
+    "path": "/api/catalog/tabs/pin",
     "json": {},
     "status": 400,
     "error": {
@@ -80,9 +80,9 @@
     }
   },
   {
-    "name": "workspace tab id value",
+    "name": "catalog tab id value",
     "method": "POST",
-    "path": "/api/workspace/tabs/pin",
+    "path": "/api/catalog/tabs/pin",
     "json": {"nav_id": "retired-page"},
     "status": 400,
     "error": {
@@ -91,9 +91,9 @@
     }
   },
   {
-    "name": "workspace tab order type",
+    "name": "catalog tab order type",
     "method": "POST",
-    "path": "/api/workspace/tabs/reorder",
+    "path": "/api/catalog/tabs/reorder",
     "json": {},
     "status": 400,
     "error": {

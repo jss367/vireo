@@ -47,7 +47,7 @@ class Catalog:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript("""
-            CREATE TABLE workspaces(id INTEGER PRIMARY KEY);
+            CREATE TABLE catalog_settings(id INTEGER PRIMARY KEY);
             CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT, folder_id INTEGER);
             CREATE TABLE workspace_folders(folder_id INTEGER, workspace_id INTEGER, is_root INTEGER);
             CREATE TABLE edit_history(id INTEGER PRIMARY KEY, workspace_id INTEGER,
@@ -58,25 +58,25 @@ class Catalog:
                 photo_id INTEGER, old_value TEXT, new_value TEXT,
                 species_provenance TEXT);
             CREATE TABLE queued_flags(photo_id INTEGER, flag TEXT);
-            INSERT INTO workspaces VALUES(1),(2);
+            INSERT INTO catalog_settings VALUES(1),(2);
             INSERT INTO photos VALUES(7,'none','p7.jpg',1),(8,'none','p8.jpg',1);
             INSERT INTO workspace_folders VALUES(1,1,1);
         """)
         create_photo_visibility_schema(self.conn)
         self.conn.execute("INSERT INTO workspace_photos VALUES(2,7)")
         create_current_flag_attribution(self.conn)
-        self.active_workspace_id = 1
+        self.catalog_key = 1
         self.fail_history = False
         self._unit = UnitOfWork()
         self.history = EditHistoryRepository(
-            self.conn, lambda: self.active_workspace_id, non_undoable=[],
+            self.conn, lambda: self.catalog_key, non_undoable=[],
             restore_species_representative=lambda *args: None,
         )
         self.conn.commit()
 
     @property
     def photo_review(self):
-        return PhotoReviewRepository(self.conn, self.active_workspace_id)
+        return PhotoReviewRepository(self.conn, self.catalog_key)
 
     @property
     def in_transaction(self):
@@ -94,7 +94,7 @@ class Catalog:
         def get_by_ids(ids):
             return {row["id"]: dict(row) for row in self.conn.execute(
                 "SELECT p.id,p.flag FROM photos p JOIN photo_workspace_visibility v "
-                "ON v.photo_id=p.id WHERE v.workspace_id=?", (self.active_workspace_id,),
+                "ON v.photo_id=p.id WHERE v.workspace_id=?", (self.catalog_key,),
             ) if row["id"] in ids}
         return SimpleNamespace(get_by_ids=get_by_ids)
 
@@ -238,7 +238,7 @@ class CullingFlagConfirmationTests(unittest.TestCase):
     def test_visibility_scope_and_global_manual_decisions(self):
         self.service.set_flag(7, "flagged")
         self.service.set_flag(8, "flagged")
-        self.db.active_workspace_id = 2
+        self.db.catalog_key = 2
         states = self.db.photo_review.culling_flag_states([7, 8])
         self.assertEqual(set(states), {7})
         self.assertEqual(self.cull()[1]["label"], "KEEP")
@@ -278,7 +278,7 @@ class CullingCatalogIntegrationTests(unittest.TestCase):
         self.db_path = self.root / "catalog.db"
         self.db = Database(str(self.db_path))
         self.addCleanup(self.db.close)
-        self.db.set_active_workspace(self.db.ensure_default_workspace())
+        self.db.verify_catalog_key(self.db.catalog_key)
         folder = self.root / "photos"
         folder.mkdir()
         folder_id = workspace_folders.add_folder(self.db, str(folder), name="synthetic")
@@ -326,7 +326,7 @@ class CullingCatalogIntegrationTests(unittest.TestCase):
             lambda: self.db, lambda message, status: (jsonify(error=message), status), str(self.db_path), {},
             start_thumbnail_recheck=lambda: {},
         ))
-        cache = self.root / f"culling_results_ws{self.db.active_workspace_id}.json"
+        cache = self.root / f"culling_results_ws{self.db.catalog_key}.json"
         for group_key in ("scene_groups", "pose_groups"):
             with self.subTest(group_key=group_key):
                 cached = {"species_groups": [{group_key: [{"photos": [
@@ -449,41 +449,6 @@ class CullingCatalogIntegrationTests(unittest.TestCase):
         self.assertEqual(self.db.edit_history.list_recent(), history)
         self.assertFalse(self.db.conn.in_transaction)
 
-    def test_workspace_deletion_keeps_global_confirmation_and_replay(self):
-        from services import workspace_folders, workspace_lifecycle
-
-        origin = self.db.active_workspace_id
-        pid = self.ids[0]
-        self.service.set_flag(pid, "flagged")
-        other = self.db.create_workspace("Surviving workspace")
-        self.db.commit()
-        workspace_folders.add_workspace_folder(self.db, other, self.db.photos.get(pid)["folder_id"])
-        self.db.set_active_workspace(other)
-        workspace_lifecycle.delete_workspace(self.db, origin)
-        state = self.db.photo_review.culling_flag_states([pid])[pid]
-        self.assertEqual(state["confirmed_flag"], "flagged")
-        self.assertIsNone(self.db.photo_review.flag_attributions([pid])[pid]["workspace_id"])
-        self.service.set_flag(pid, "rejected")
-        undo_last_edit(self.db)
-        self.assertEqual(self.db.photo_review.culling_flag_states([pid])[pid]["confirmed_flag"], "flagged")
-        redo_last_undo(self.db)
-        self.assertEqual(self.db.photo_review.culling_flag_states([pid])[pid]["confirmed_flag"], "rejected")
-
-    def test_replay_of_snapshot_from_deleted_workspace_retains_confirmation(self):
-        from services import workspace_folders, workspace_lifecycle
-
-        origin = self.db.active_workspace_id
-        pid = self.ids[0]
-        self.service.set_flag(pid, "flagged")
-        other = self.db.create_workspace("Surviving workspace")
-        self.db.commit()
-        workspace_folders.add_workspace_folder(self.db, other, self.db.photos.get(pid)["folder_id"])
-        self.db.set_active_workspace(other)
-        self.service.set_flag(pid, "rejected")
-        workspace_lifecycle.delete_workspace(self.db, origin)
-        undo_last_edit(self.db)
-        self.assertEqual(self.db.photo_review.culling_flag_states([pid])[pid]["confirmed_flag"], "flagged")
-        self.assertIsNone(self.db.photo_review.flag_attributions([pid])[pid]["workspace_id"])
 
     def test_merge_carries_only_the_queue_winners_matching_attribution(self):
         from repositories.photo_row_deletion import photo_row_deletion
@@ -511,7 +476,7 @@ class CullingCatalogIntegrationTests(unittest.TestCase):
                     self.db.conn.execute(
                         "INSERT INTO pending_changes(photo_id,workspace_id,change_type,value,created_at) "
                         "VALUES (?,?,'flag',?,?)",
-                        (pid, self.db.active_workspace_id, winning_flag if pid == winner else "none",
+                        (pid, self.db.catalog_key, winning_flag if pid == winner else "none",
                          "2026-10-25" if pid == winner else "2026-10-24"),
                     )
                 self.db.conn.commit()
@@ -543,8 +508,8 @@ class CullingCatalogIntegrationTests(unittest.TestCase):
         self.db.conn.execute("DROP TRIGGER invalidate_current_flag_attribution")
         self.db.conn.execute("ALTER TABLE current_flag_attribution RENAME TO new_attribution")
         self.db.conn.execute(CURRENT_FLAG_ATTRIBUTION_OBJECTS[0].replace(
-            "workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL",
-            "workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE",
+            "workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE SET NULL",
+            "workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE",
         ))
         self.db.conn.execute("INSERT INTO current_flag_attribution SELECT * FROM new_attribution")
         self.db.conn.execute("DROP TABLE new_attribution")
@@ -554,7 +519,7 @@ class CullingCatalogIntegrationTests(unittest.TestCase):
         ensure_schema(str(self.db_path))
         self.assertEqual(self.db.conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
         self.assertEqual(self.db.photo_review.flag_attributions([pid]), before)
-        self.db.conn.execute("DELETE FROM workspaces WHERE id=?", (self.db.active_workspace_id,))
+        self.db.conn.execute("DELETE FROM catalog_settings WHERE id=?", (self.db.catalog_key,))
         self.db.conn.commit()
         self.assertIsNone(self.db.conn.execute(
             "SELECT workspace_id FROM current_flag_attribution WHERE photo_id=?", (pid,),
@@ -586,7 +551,7 @@ class CullingCatalogIntegrationTests(unittest.TestCase):
                     # transient resolver state may stand in for attribution.
                     reopened = Database(str(self.db_path))
                     try:
-                        reopened.set_active_workspace(self.db.active_workspace_id)
+                        reopened.verify_catalog_key(self.db.catalog_key)
                         states = reopened.photo_review.culling_flag_states(self.ids)
                         for pid, state in states.items():
                             expected = (original_flag or "none") if pid == winner else "rejected"
@@ -672,7 +637,7 @@ class CullingCatalogIntegrationTests(unittest.TestCase):
         ensure_schema(str(self.db_path))
         upgraded = Database(str(self.db_path))
         try:
-            upgraded.set_active_workspace(self.db.active_workspace_id)
+            upgraded.verify_catalog_key(self.db.catalog_key)
             self.assertEqual(upgraded.conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
             self.assertEqual(upgraded.photo_review.culling_flag_states([pid])[pid]["flag"], "flagged")
             self.assertIsNone(upgraded.photo_review.culling_flag_states([pid])[pid]["confirmed_flag"])

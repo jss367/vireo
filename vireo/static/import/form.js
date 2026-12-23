@@ -1,7 +1,7 @@
 // Import mode, file types, tags, validation, and the Start button gate.
 // ES module.
 
-import { updateAdvancedImportOptions, updateAfterMoveUI } from './after-import.js';
+import { updateAfterMoveUI } from './after-import.js';
 import {
   hideDestStructure, importIsAbsolutePath, importRemoteTarget, importRemoteTargetId, normalizeRemoteSubpath,
   onImportDestModeChange,
@@ -76,8 +76,8 @@ export function selectedImportMode() {
 // them to disagree.
 //
 // Copy mode only. The in-place path runs through do_scan(restrict_files=…),
-// which vireo/scanner/ honours only alongside restrict_dirs, and filling
-// restrict_dirs would change which directories get registered as workspace
+// which vireo/scanner/ honors only alongside restrict_dirs, and filling
+// restrict_dirs would change which directories get registered as library
 // roots — a core scanner change, deliberately deferred. The snapshot
 // (new-images) flow is a third state: it imports exactly one frozen list.
 export function importSelectionEnabled() {
@@ -139,7 +139,6 @@ export function updateImportMode() {
   updateImportSelectionUI();
   showError('');
   updateFileTypeControls();
-  updateWorkspaceMode();
   onImportDestModeChange();
   scheduleImportPreview();
   updateAfterMoveUI();
@@ -158,20 +157,6 @@ export function updateFileTypeControls() {
   const custom = /** @type {HTMLElement} */ (document.getElementById('customFileTypes'));
   if (!preset || !custom) return;
   custom.style.display = preset.value === 'custom' ? '' : 'none';
-}
-
-export function updateWorkspaceMode() {
-  const newMode = !!/** @type {HTMLInputElement} */ (document.getElementById('workspaceNew'))?.checked;
-  const row = /** @type {HTMLElement} */ (document.getElementById('newWorkspaceRow'));
-  if (row) row.style.display = newMode ? '' : 'none';
-  // Flipping between "current workspace" and "new workspace" changes
-  // which default (workspace-scoped vs global) the server will resolve
-  // after_import against, so the After Import display must resync.
-  updateAdvancedImportOptions();
-  // ...and the resync can change whether a process chains at all, which
-  // gates the "Then move to NAS" row.
-  updateAfterMoveUI();
-  updateStartGate();
 }
 
 export function importFormProblem() {
@@ -198,16 +183,6 @@ export function importFormProblem() {
       message: 'Repair ExifTool before importing, or use Advanced → Import without metadata.',
       target: /** @type {HTMLElement} */ (document.getElementById('exiftoolCard')),
     };
-  }
-  if (/** @type {HTMLInputElement} */ (document.getElementById('workspaceNew'))?.checked) {
-    const name =
-      (/** @type {HTMLInputElement} */ (document.getElementById('newWorkspaceName'))?.value || '').trim();
-    if (!name) {
-      return {
-        message: 'Enter a name for the new workspace.',
-        target: /** @type {HTMLInputElement} */ (document.getElementById('newWorkspaceName')),
-      };
-    }
   }
   const locationProblem = importLocationChoicesProblem();
   if (locationProblem) {

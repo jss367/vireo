@@ -123,7 +123,7 @@ def test_uncounted_identifications_are_reasoned_and_actionable(live_server, page
         "1 identification label in Birds isn't included in species totals."
     )
     expect(disclosures.nth(1)).to_contain_text(
-        "identification labels elsewhere in this workspace"
+        "identification labels elsewhere in this library"
     )
     expect(disclosures.nth(1)).to_contain_text("Mystery Hybrid")
     assert "Hummingbirds" not in " ".join(disclosures.all_inner_texts())

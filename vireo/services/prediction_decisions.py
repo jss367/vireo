@@ -169,7 +169,7 @@ def decision(
     with db.transaction():
         if prediction_ids and out_of_workspace_prediction_ids(db, prediction_ids):
             raise DecisionRefused(
-                json_error("Prediction does not belong to the active workspace", 404),
+                json_error("Prediction does not belong to the library", 404),
             )
         yield
 

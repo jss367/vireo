@@ -489,10 +489,10 @@ def test_calibrated_threshold_reaches_the_api(app_and_db):
 
     app, db = app_and_db
     db.conn.execute(
-        "UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+        "UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
         (_json.dumps({"match_thresholds": {
             "BioCLIP-2.5": {"threshold": 0.25, "score_kind": "cosine"},
-        }}), db._active_workspace_id),
+        }}), db.catalog_key),
     )
     db.conn.commit()
 
@@ -682,10 +682,10 @@ def test_pipeline_reports_superseded_runs_with_the_current_verdict(app_and_db):
 
     app, db = app_and_db
     db.conn.execute(
-        "UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+        "UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
         (_json.dumps({"match_thresholds": {
             "BioCLIP-2.5": {"threshold": 0.25, "score_kind": "cosine"},
-        }}), db._active_workspace_id),
+        }}), db.catalog_key),
     )
     db.conn.commit()
     photo_id = db.photos.list_page()[0]["id"]

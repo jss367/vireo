@@ -6,6 +6,7 @@ import os
 
 import numpy as np
 import pytest
+from library_setup import unlink_library_folders
 from PIL import Image
 from services import edit_suggestions
 from wait import wait_for_job_via_client
@@ -139,20 +140,20 @@ def test_discard_and_its_undo(pick):
     assert _status(client, pid)["photos"][str(pid)]["revision"] == revision
 
 
-def test_undo_of_a_discard_is_refused_from_a_workspace_that_cannot_see_the_photo(pick):
+def test_undo_of_a_discard_is_refused_after_a_photo_becomes_inaccessible(pick):
     app, db, pid = pick
     directory = _media_dir(app)
     edit_suggestions.prepare_photo(db, pid, directory)
     revision = db.edit_suggestions.get(pid)["revision"]
     discarded = edit_suggestions.discard(db, pid, revision)
 
-    home = db.active_workspace_id
-    elsewhere = db.create_workspace("Elsewhere")
+    home = db.catalog_key
     db.commit()
-    db.set_active_workspace(elsewhere)
+    unlink_library_folders(db)
     with pytest.raises(edit_suggestions.SuggestionConflict):
         edit_suggestions.restore(db, pid, revision, discarded["decided_at"], directory)
-    db.set_active_workspace(home)
+    db.photo_visibility.grant(home, [pid])
+    db.commit()
     assert db.edit_suggestions.get(pid)["status"] == "dismissed"
     assert edit_suggestions.restore(db, pid, revision, discarded["decided_at"], directory)["restored"]
 
@@ -226,7 +227,7 @@ def test_changed_focus_evidence_replaces_an_open_suggestion(pick):
     db.commit()
     assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
     first = db.edit_suggestions.get(pid)["revision"]
-    before = db.edit_suggestions.signatures([pid], db.require_workspace_id())[pid]
+    before = db.edit_suggestions.signatures([pid], db.catalog_key)[pid]
 
     smaller = db.conn.execute(
         "SELECT id FROM detections WHERE photo_id = ? ORDER BY box_w LIMIT 1", (pid,),
@@ -236,7 +237,7 @@ def test_changed_focus_evidence_replaces_an_open_suggestion(pick):
         (smaller,),
     )
     db.commit()
-    assert db.edit_suggestions.signatures([pid], db.require_workspace_id())[pid] != before
+    assert db.edit_suggestions.signatures([pid], db.catalog_key)[pid] != before
     assert _status(client, pid) == {"photos": {}, "missing": [pid], "job": None}
     assert client.post(f"/api/edit-suggestions/{pid}/accept", json={"revision": first}).status_code == 409
     assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
@@ -590,7 +591,7 @@ def _stage_run(app, db, *, abort=False, collection_id=1, exclude=None):
         pause_or_cancel_pending=lambda: False,
     )
     return PipelineRun(
-        job={"id": "job-1"}, runner=MagicMock(), db_path=db._db_path, workspace_id=db.active_workspace_id,
+        job={"id": "job-1"}, runner=MagicMock(), db_path=db._db_path, workspace_id=db.catalog_key,
         params=PipelineParams(exclude_photo_ids=exclude), abort=event,
         stages={"suggest_edits": {"status": "pending", "count": 0}}, result={"stages": {}}, errors=[],
         collection_id=collection_id, database_factory=Database,

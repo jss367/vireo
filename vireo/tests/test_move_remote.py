@@ -223,9 +223,9 @@ def test_coerce_remote_target_coerces_and_defaults():
 @pytest.fixture
 def remote_env(tmp_path, monkeypatch):
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     src = tmp_path / "src"
     src.mkdir()

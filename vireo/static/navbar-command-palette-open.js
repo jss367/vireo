@@ -61,7 +61,7 @@ export function bindCommandPaletteKeys() {
     // Keep the desktop's existing secondary navigation shortcuts available
     // when a menu item uses its single accelerator slot for a number.
     if (window.__TAURI_INTERNALS__ && mod && e.shiftKey && !e.altKey) {
-      /** @type {Record<string,string>} */ const paths = {j: '/jobs', d: '/dashboard', w: '/workspace', l: '/logs'};
+      /** @type {Record<string,string>} */ const paths = {j: '/jobs', d: '/dashboard', w: '/library-tools', l: '/logs'};
       const path = paths[e.key.toLowerCase()];
       if (path) {
         e.preventDefault();

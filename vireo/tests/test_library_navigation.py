@@ -16,7 +16,7 @@ def catalog(app_and_db):
     db.conn.execute("UPDATE photos SET timestamp = '2024-01-01T00:30:00+10:00' WHERE id = 1")
     db.conn.execute("UPDATE photos SET timestamp = NULL WHERE id = 3")
     db.commit()
-    return app.test_client(), db.require_workspace_id()
+    return app.test_client(), db.catalog_key
 
 
 def _rows(client, section, **query):

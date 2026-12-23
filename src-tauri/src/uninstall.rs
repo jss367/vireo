@@ -32,7 +32,7 @@ fn confirmation(selected: &[Category]) -> String {
             Category::Caches => "• Permanently delete thumbnails, previews and label embeddings.",
             Category::Logs => "• Permanently delete application logs.",
             Category::Shared => "• Delete shared Hugging Face downloads. Other apps may need to download them again.",
-            Category::Catalog => "• Move the catalog and settings to the Trash. You will lose access to catalog-only edits and workspaces. Back up first.",
+            Category::Catalog => "• Move the catalog and settings to the Trash. You will lose access to catalog-only edits and saved views. Back up first.",
         });
     }
     lines.join("\n\n")

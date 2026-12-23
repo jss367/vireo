@@ -62,9 +62,8 @@ export async function loadFolderScopeList() {
   var list = /** @type {HTMLElement} */ (document.getElementById('folderScopeList'));
   if (!list) return;
   try {
-    var ws = await safeFetch('/api/workspaces/active', {}, { toast: false });
     /** @type {PipelineFolder[]} */ var folders = await safeFetch(
-      '/api/workspaces/' + ws.id + '/folders', {}, { toast: false });
+      '/api/catalog/folders', {}, { toast: false });
     if (!Array.isArray(folders)) return;
     /** @type {Record<number,PipelineFolder>} */ var byId = {};
     folders.forEach(function(f) { byId[f.id] = f; });
@@ -91,7 +90,7 @@ export async function loadFolderScopeList() {
     }
     list.innerHTML = '';
     if (folders.length === 0) {
-      list.innerHTML = 'No photos are in this workspace yet. '
+      list.innerHTML = 'No photos are in this library yet. '
         + '<a href="/import" style="color:var(--accent);">Open Import to add photos</a>.';
       return;
     }
@@ -137,7 +136,7 @@ export async function loadFolderScopeList() {
       if (prefillRootIds.size) schedulePlanRefresh();
     }
   } catch (e) {
-    list.textContent = 'Could not load workspace folders.';
+    list.textContent = 'Could not load library folders.';
   }
 }
 

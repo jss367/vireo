@@ -24,7 +24,7 @@ def fixture_arguments(tmp_path):
     catalog = live / "catalog.db"
     conn = sqlite3.connect(catalog)
     CanonicalSchema(conn).create_tables()
-    conn.execute("INSERT INTO workspaces(id,name) VALUES(5,'Birds')")
+    conn.execute("INSERT INTO catalog_settings(id,name) VALUES(5,'Birds')")
     conn.execute("INSERT INTO folders(id,path,name) VALUES(1,?,'Originals')", (str(live),))
     conn.execute("INSERT INTO workspace_folders(workspace_id,folder_id,is_root) VALUES(5,1,1)")
     conn.execute("""INSERT INTO photos(id,folder_id,filename,extension,file_size,file_mtime,file_hash,flag,rating)
@@ -143,7 +143,8 @@ def test_check_detects_live_catalog_measurement_changes(tmp_path):
 def test_prepare_limits_prediction_reviews_to_copied_workspace(tmp_path):
     args = fixture_arguments(tmp_path)
     with sqlite3.connect(args.catalog) as conn:
-        conn.execute("INSERT INTO workspaces(id,name) VALUES(6,'Other workspace')")
+        # Simulate a stale source record pointing outside the catalog.
+        conn.execute("PRAGMA foreign_keys=OFF")
         conn.execute("""INSERT INTO detections(id,photo_id,detector_model,box_x,box_y,box_w,box_h,detector_confidence,category)
                         VALUES(20,7,'test-model',.1,.1,.5,.5,.9,'animal')""")
         conn.execute("""INSERT INTO predictions(id,detection_id,classifier_model,labels_fingerprint,species,confidence)
@@ -212,7 +213,8 @@ Path(sys.argv[3]).write_text('success')
 def test_prepare_scopes_flag_attribution_without_changing_decisions(tmp_path, attribution_workspace):
     args = fixture_arguments(tmp_path)
     with sqlite3.connect(args.catalog) as conn:
-        conn.execute("INSERT INTO workspaces(id,name) VALUES(6,'Other workspace')")
+        # Simulate a stale source record pointing outside the catalog.
+        conn.execute("PRAGMA foreign_keys=OFF")
         conn.execute("""INSERT INTO current_flag_attribution(photo_id,workspace_id,flag,source,description)
                         VALUES(7,?,'flagged','photographer','Existing decision')""", (attribution_workspace,))
     fixture.prepare(args)

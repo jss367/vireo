@@ -31,7 +31,7 @@ def transfer_env(tmp_path, monkeypatch):
     source = tmp_path / "originals"
     source.mkdir()
     with Database(db_path) as db:
-        workspace_id = db.require_workspace_id()
+        workspace_id = db.catalog_key
         folder_id = workspace_folders.add_folder(db, str(source))
         for name, content in (("a.jpg", b"first photo"), ("b.jpg", b"second photo")):
             path = source / name
@@ -54,7 +54,7 @@ def start_move(env, *, lock=None):
 
     def work(job):
         with Database(db_path) as db:
-            db.set_active_workspace(workspace_id)
+            db.verify_catalog_key(workspace_id)
             with SerializedWork(runner, job["id"], lock) as control:
                 result = move_folder(
                     db, folder_id, str(destination), control=control,
@@ -478,7 +478,7 @@ def test_folder_merge_rejects_symlink_conflicts_before_copying(transfer_env, mon
 
     monkeypatch.setattr(move.folder_transfer, "_run_rsync_streamed", must_not_copy)
     with Database(db_path) as db:
-        db.set_active_workspace(workspace_id)
+        db.verify_catalog_key(workspace_id)
         result = move.move_folder(db, folder_id, str(destination), merge=True)
         assert db.folders.get(folder_id)["path"] == str(source)
     assert any("Conflict" in error for error in result["errors"]), result
@@ -605,7 +605,7 @@ def test_fallback_merge_preserves_finder_named_file_symlinks(transfer_env, broke
     expected_target = os.readlink(source / ".DS_Store")
     (destination / source.name).mkdir()
     with Database(db_path) as db:
-        db.set_active_workspace(workspace_id)
+        db.verify_catalog_key(workspace_id)
         result = move_folder(db, folder_id, str(destination), merge=True)
     assert not result["errors"], result
     assert not source.exists()

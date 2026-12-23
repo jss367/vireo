@@ -1,11 +1,12 @@
-"""The library upgrade changes navigation without changing photo ownership."""
-
+"""Upgrade catalogs built before there was one library per database."""
+import json
 import sqlite3
 
 import pytest
 import schema
-from db import Database
-from services import library_transition
+from db import Database, IncompatibleDatabaseError
+from repositories import catalog_upgrade
+from services import site_source
 from services.library_views import ResolvedView
 from services.visual_scope import VisualScope
 
@@ -15,11 +16,9 @@ def _selection(db, body):
     return set(db.library.identities(resolved.rel))
 
 
-def _run(db):
-    key = db.library.catalog()
-    while library_transition.advance(db, key):
-        pass
-    return {item["id"]: item for item in library_transition.previous_views(db)}
+def _previous(db, name):
+    db.conn.execute("DROP INDEX IF EXISTS one_catalog")
+    return db.conn.execute("INSERT INTO catalog_settings(name) VALUES (?)", (name,)).lastrowid
 
 
 def _folder(db, path, owners, stamp, *, missing=False):
@@ -34,174 +33,251 @@ def _folder(db, path, owners, stamp, *, missing=False):
     ).lastrowid
 
 
-def _queue(db):
-    with db.transaction():
-        schema._queue_library_transition(db.conn)
 
-
-def test_upgrade_preserves_sets_and_resumes_after_restart(tmp_path):
-    path = str(tmp_path / "existing.db")
-    with Database(path) as db:
-        home = db.ensure_default_workspace()
-        year = db.create_workspace("2026 Photos")
-        country = db.create_workspace("Brazil")
-        trip = db.create_workspace("Brazil trip 2026", config_overrides={"similarity_threshold": 0.2})
-        picked = db.create_workspace("Keepers")
-        custom = db.create_workspace("Weekend")
-        empty = db.create_workspace("Scouting")
-        db.conn.execute("UPDATE workspaces SET pinned_at='2026-03-05' WHERE id=?", (trip,))
-        brazil = _folder(db, "Brazil", [home, year, country, trip], "2026-01-12", missing=True)
-        old = _folder(db, "earlier", [home, country, custom], "2025-10-05")
-        usa = _folder(db, "USA", [home, year], "2026-09-21")
-        db.photo_visibility.grant(picked, [brazil, usa])
-        db.conn.execute("INSERT INTO keywords(id,name,type,place_id) VALUES (712,'Brazil','location','br')")
-        db.conn.executemany("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,712)", [(brazil,), (old,)])
-        db.commit()
-        owners = [tuple(r) for r in db.workspaces.list_all()]
-        assert db.library.transitions() == []
-        catalog = db.library.catalog()
+@pytest.fixture
+def earlier_catalog(tmp_path):
+    path = str(tmp_path / "catalog.db")
+    with Database(path) as db, db.transaction():
+        first = db.catalog_key
+        db.conn.execute("UPDATE catalog_settings SET name='Default'")
+        other = _previous(db, "Travel")
+        db.conn.execute("UPDATE catalog_settings SET last_opened_at='2026-02-12' WHERE id=?", (other,))
+        db.catalog_settings.update(other, config_overrides={"detector_confidence": 0.3},
+                             ui_state={"website_destination": "/previous/site"})
+        photo = _folder(db, "offline", [first], "2020-05-09", missing=True)
+        second = _folder(db, "second", [first], "2020-05-10")
+        picked = _folder(db, "extras", [], "2026-04-17")
+        db.conn.execute("INSERT INTO photos(folder_id,filename) SELECT folder_id,'hidden.jpg' FROM photos WHERE id=?",
+                        (picked,))
+        db.photo_visibility.grant(other, [photo, picked])
+        db.conn.executemany("INSERT INTO photo_color_labels VALUES (?,?,?)", [(photo, first, "red"), (photo, other, "blue")])
+        db.conn.execute("INSERT INTO edit_history(workspace_id,action_type,description) VALUES (?,'rate','First edit')",
+                        (first,))
+        for owner in (first, other):
+            db.conn.execute("""INSERT INTO import_reviews(workspace_id,run_key,scope,photo_count,app_version)
+                VALUES (?,?,'{}',1,'old')""", (owner, "r" * 96))
+        db.conn.execute("""INSERT INTO pending_changes(photo_id,change_type,value,workspace_id)
+            VALUES (?,'rating','5',?)""", (photo, first))
+        db.conn.execute("""INSERT INTO job_history(id,type,status,workspace_id)
+            VALUES ('earlier-import','import-in-place','completed',?)""", (first,))
+        db.conn.execute("INSERT INTO library_previous_sites VALUES (?, '/outdated/site', '{}')", (other,))
+        source = json.dumps({"version": 1, "source": {"kind": "workspace", "id": other}})
+        db.library.create("Travel", source, 1)
+        db.collections.add("Earlier photos", "[]")
     with sqlite3.connect(path) as conn:
-        conn.execute("DROP TABLE library_transition")
-        conn.execute("PRAGMA user_version=74")
+        conn.execute("ALTER TABLE catalog_settings RENAME TO workspaces")
+        conn.execute("ALTER TABLE library_sources ADD COLUMN import_context INTEGER "
+                     "REFERENCES workspaces(id) ON DELETE SET NULL")
+        conn.execute("PRAGMA user_version=79")
+    return path, (first, other), (photo, second, picked)
+
+
+def test_upgrade_preserves_selections_imports_history_and_sites(earlier_catalog):
+    path, (first, other), (photo, second, picked) = earlier_catalog
+    schema.ensure_schema(path)
     schema.ensure_schema(path)
     with Database(path) as db:
-        assert len(db.library.transitions()) == len(owners)
-        assert not db.library.list_saved()
-        assert library_transition.advance(db, catalog)
-        assert len(db.library.list_saved()) == 1
-    schema.ensure_schema(path)
-    with Database(path) as db:
-        entries = _run(db)
-        assert [tuple(r) for r in db.workspaces.list_all()] == owners
-        assert entries[home]["outcome"] == "library"
-        assert entries[empty]["outcome"] == "empty"
-        assert entries[year]["outcome"] == "dates"
-        assert entries[country]["outcome"] == "places"
-        assert entries[trip]["outcome"] == "live"
-        assert entries[picked]["outcome"] == "snapshot"
-        assert entries[custom]["outcome"] == "live"
-        assert _selection(db, entries[year]) == {brazil, usa}
-        assert _selection(db, entries[country]) == {old, brazil}
-        assert [r["name"] for r in db.library.list_saved()] == ["Brazil trip 2026", "Keepers", "Weekend"]
-        assert db.library.saved(entries[trip]["view_id"])["pin_order"]
+        assert db.catalog_key == other
+        assert db.conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.conn.execute("SELECT count(*) FROM catalog_settings").fetchone()[0] == 1
+        assert db.effective_config()["detector_confidence"] == 0.3
+        assert not db.library.sources()
+        assert {r[0] for r in db.conn.execute("SELECT photo_id FROM photo_workspace_visibility")} == {photo, second, picked}
+        assert set(db.library.identities(db.library.relation([]))) == {photo, second, picked}
+        assert db.collections.get_photo_ids(1) == [second]
+        assert [tuple(r) for r in db.conn.execute("SELECT photo_id,workspace_id,value FROM pending_changes")] == [
+            (photo, other, "5")]
+        assert db.job_history.get("earlier-import")["workspace_id"] == other
+        reviews = db.conn.execute("SELECT workspace_id,run_key FROM import_reviews ORDER BY id").fetchall()
+        assert len(reviews) == 2
+        assert all(owner == other and len(key) <= 96 for owner, key in reviews)
+        assert reviews[0]["run_key"] != reviews[1]["run_key"] == "r" * 96
+        assert db.conn.execute("SELECT color FROM photo_color_labels").fetchone()[0] == "blue"
+        history = db.library.import_history(0)
+        assert {r["id"] for r in history["origins"]} == {first, other}
+        assert [r["reviews"] for r in history["origins"]] == [1, 1]
+        assert history["entries"][0] == {"title": "First edit", "detail": "Default"}
+        assert "red" in history["entries"][1]["detail"] and "blue" in history["entries"][1]["detail"]
+        assert db.conn.execute("SELECT workspace_id FROM edit_history").fetchone()[0] is None
+        selections = {row["name"]: _selection(db, {"saved_id": row["id"]}) for row in db.library.list_saved()}
+        assert selections == {"Default": {photo, second}, "Travel": {photo, picked}, "Travel (2)": {photo, picked}}
+        site, = site_source.sites(db)
+        assert site["destination"] == "/previous/site"
+        summary, members = site_source.resolve(db, {"library_source": site["source"]})
+        assert summary["source_count"] == 2 and set(members) == {photo, picked}
+        with pytest.raises(ValueError, match="Choose a view"):
+            site_source.resolve(db, {})
+        with pytest.raises(ValueError, match="Saved views"):
+            _selection(db, {"view": {"version": 1, "source": {"kind": "workspace", "id": first}}})
         with db.transaction():
-            more = _folder(db, "next", [home], "2026-10-02")
-            db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,712)", (more,))
-            db.photo_visibility.grant(picked, [more])
-        assert _selection(db, {"saved_id": entries[trip]["view_id"]}) == {brazil, more}
-        assert _selection(db, {"saved_id": entries[picked]["view_id"]}) == {brazil, usa}
-        assert _selection(db, {"saved_id": entries[custom]["view_id"]}) == {old}
-        assert _run(db) == entries
-        assert len(db.library.list_saved()) == 3
+            later = _folder(db, "later", [other], "2026-05-09")
+        assert db.library.contains(later)
+        assert _selection(db, site["source"]) == {photo, picked}
+        assert _selection(db, {"saved_id": 1}) == {photo, picked}
 
 
-def test_mismatched_ids_and_colliding_names_are_never_replaced(app_and_db):
-    app, db = app_and_db
-    home = db.require_workspace_id()
-    with db.transaction():
-        year = db.create_workspace("2026")
-        wrong = _folder(db, "misnamed", [year], "2025-10-01")
-        _folder(db, "correct", [home], "2026-06-09")
-        db.conn.execute("UPDATE photos SET timestamp=NULL WHERE id=?", (1,))
-        db.library.create("2026", '{"source":{"kind":"library"},"version":1}', 1)
-    _queue(db)
-    client = app.test_client()
-    response = client.post("/api/library/transition", json={"catalog": "elsewhere"})
-    assert response.status_code == 400
-    assert all(r["outcome"] == "pending" for r in db.library.transitions())
-    entries = _run(db)
-    assert entries[year]["outcome"] == "live"
-    key = entries[year]["view_id"]
-    assert db.library.saved(key)["name"] == "2026 (2)"
-    assert _selection(db, {"saved_id": key}) == {wrong}
-    with db.transaction():
-        db.create_workspace("New working set")
-        db.conn.execute("UPDATE library_views SET deleted=1 WHERE id=?", (key,))
-    assert _run(db) == entries
-    assert db.library.saved(key)["deleted"]
+def test_upgrade_keeps_folders_of_deleted_workspaces_paused(earlier_catalog):
+    path, (first, survivor), _ = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        removed = conn.execute("INSERT INTO workspaces(name) VALUES ('Removed')").lastrowid
+        conn.executemany("""
+            INSERT INTO library_sources(path,identity,mode,recursive,exclusions,import_context)
+            VALUES (?,?,?,1,'[]',?)
+        """, [
+            ("/orphan-auto", "a", "auto", removed),
+            ("/orphan-review", "b", "review", removed),
+            ("/already-paused", "c", "paused", removed),
+            ("/active", "d", "auto", first),
+            ("/review", "e", "review", survivor),
+        ])
+        conn.execute("DELETE FROM workspaces WHERE id=?", (removed,))
+        assert conn.execute("SELECT count(*) FROM library_sources WHERE import_context IS NULL").fetchone()[0] == 3
+
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        sources = db.library.sources()
+        assert all("import_context" not in row for row in sources)
+        assert {row["path"]: (row["mode"], row["revision"]) for row in sources} == {
+            "/orphan-auto": ("paused", 2),
+            "/orphan-review": ("paused", 2),
+            "/already-paused": ("paused", 1),
+            "/active": ("auto", 1),
+            "/review": ("review", 1),
+        }
 
 
-def test_transition_rolls_back_before_checkpoint_and_can_retry(app_and_db, monkeypatch):
-    _, db = app_and_db
-    with db.transaction():
-        db.create_workspace("Pinned")
-        db.conn.execute("UPDATE workspaces SET pinned_at='2026' WHERE name='Default'")
-    _queue(db)
-    with monkeypatch.context() as patch:
+def test_upgraded_color_filter_stays_within_the_original_selection(earlier_catalog):
+    path, (first, other), (_, outside, picked) = earlier_catalog
+    rules = [{"field": "color_label", "op": "is", "value": "red"}]
+    with sqlite3.connect(path) as conn:
+        conn.executemany(
+            "INSERT INTO photo_color_labels VALUES (?,?,?)", [(outside, first, "red"), (picked, other, "red")]
+        )
+        definition = {"version": 1, "source": {"kind": "workspace", "id": other}, "rules": rules}
+        conn.execute("UPDATE library_views SET definition=? WHERE id=1", (json.dumps(definition),))
 
-        def interrupt(*args):
-            raise RuntimeError("interrupted")
-
-        patch.setattr(type(db.library), "record_transition", interrupt)
-        with pytest.raises(RuntimeError, match="interrupted"):
-            library_transition.advance(db, db.library.catalog())
-    assert not db.library.list_saved()
-    assert all(row["outcome"] == "pending" for row in db.library.transitions())
-    _run(db)
-    assert len(db.library.list_saved()) == 1
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert _selection(db, {"saved_id": 1}) == {picked}
+        library = {**definition, "source": {"kind": "library"}}
+        assert _selection(db, {"view": library}) == {outside, picked}
 
 
-def test_two_windows_advancing_same_selection_only_create_one_view(tmp_path, monkeypatch):
-    path = str(tmp_path / "two-windows.db")
-    with Database(path) as first, Database(path) as second:
-        ws = first.create_workspace("Winter visitors")
-        with first.transaction():
-            _folder(first, "winter", [ws], "2026-01-04")
-            schema._queue_library_transition(first.conn)
-        catalog = first.library.catalog()
-        convert = library_transition._convert
-        raced = False
-
-        def race(db, row):
-            nonlocal raced
-            if not raced:
-                raced = True
-                library_transition.advance(second, catalog)
-            convert(db, row)
-
-        monkeypatch.setattr(library_transition, "_convert", race)
-        assert not library_transition.advance(first, catalog)
-        assert raced
-        assert [r["name"] for r in first.library.list_saved()] == ["Winter visitors"]
-        assert _run(second)[ws]["outcome"] == "live"
+def test_navigation_rules_in_earlier_collections_follow_the_catalog(earlier_catalog):
+    path, (first, other), (_, second, _) = earlier_catalog
+    rule = {"field": "capture_period", "op": "under", "value": "2020", "workspace_id": first}
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT workspace_id FROM collections WHERE id=1").fetchone()[0] == first
+        conn.execute("UPDATE collections SET rules=? WHERE id=1", (json.dumps([rule]),))
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert db.collections.get_photo_ids(1) == [second]
+        stored = json.loads(db.conn.execute("SELECT rules FROM collections WHERE id=1").fetchone()[0])
+        assert stored[0]["rules"][0]["workspace_id"] == other == db.catalog_key
 
 
-def test_thumbnail_writes_can_invalidate_multiple_startup_snapshots(tmp_path, monkeypatch):
-    path = str(tmp_path / "thumbnails.db")
-    with Database(path) as first, Database(path) as thumbnails:
-        ws = first.create_workspace("Winter visitors")
-        with first.transaction():
-            photo = _folder(first, "winter", [ws], "2026-01-04")
-            schema._queue_library_transition(first.conn)
-        convert = library_transition._convert
-        attempts = []
+def test_default_collections_stay_live_and_custom_ones_keep_their_history(earlier_catalog):
+    from datetime import datetime
 
-        def race(db, row):
-            if row["id"] != ws:
-                return convert(db, row)
-            attempts.append(row["id"])
-            if len(attempts) <= 2:
-                with thumbnails.transaction():
-                    thumbnails.conn.execute(
-                        "UPDATE photos SET thumb_path=? WHERE id=?", (f"preview-{len(attempts)}.jpg", photo)
-                    )
-            convert(db, row)
+    from repositories.collections import DEFAULT_COLLECTIONS
 
-        monkeypatch.setattr(library_transition, "_convert", race)
-        assert _run(first)[ws]["outcome"] == "live"
-        assert attempts == [ws, ws, ws]
-        assert [r["name"] for r in first.library.list_saved()] == ["Winter visitors"]
-        assert first.conn.execute("SELECT thumb_path FROM photos WHERE id=?", (photo,)).fetchone()[0] == "preview-2.jpg"
+    path, (first, other), (_, second, picked) = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.executemany("INSERT INTO collections(name,rules,workspace_id) VALUES (?,?,?)", [
+            (name, json.dumps(rules), owner) for owner in (first, other) for name, rules in DEFAULT_COLLECTIONS])
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        with db.transaction():
+            db.collections.create_defaults()
+        names = [r[0] for r in db.conn.execute("SELECT name FROM collections ORDER BY id")]
+        assert sorted(names) == sorted(["Earlier photos", *(name for name, _ in DEFAULT_COLLECTIONS)])
+        ids = {r["name"]: r["id"] for r in db.conn.execute("SELECT id,name FROM collections")}
+        assert set(db.collections.get_photo_ids(ids["All Photos"])) == {second, picked}
+        with db.transaction():
+            later = _folder(db, "later", [other], datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+        assert later in db.collections.get_photo_ids(ids["All Photos"])
+        assert later in db.collections.get_photo_ids(ids["Recent Import"])
+        assert db.collections.get_photo_ids(ids["Earlier photos"]) == [second]
+
+
+def test_default_named_collection_with_a_visual_filter_keeps_its_history(earlier_catalog):
+    from datetime import datetime
+
+    from repositories.collections import DEFAULT_COLLECTIONS
+
+    path, (first, other), (_, second, picked) = earlier_catalog
+    defaults = dict(DEFAULT_COLLECTIONS)
+    visual = json.dumps({"prompt": "owl", "strength": "balanced"})
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO collections(name,rules,workspace_id) VALUES ('All Photos',?,?)",
+                     (json.dumps(defaults["All Photos"]), other))
+        customized = conn.execute(
+            "INSERT INTO collections(name,rules,workspace_id,visual_json) VALUES ('All Photos',?,?,?)",
+            (json.dumps(defaults["All Photos"]), first, visual)).lastrowid
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        rows = db.conn.execute("SELECT id,rules,visual_json FROM collections WHERE name='All Photos'").fetchall()
+        assert len(rows) == 2
+        kept = next(r for r in rows if r["id"] == customized)
+        assert kept["visual_json"] == visual
+        assert {"field": "imported_set", "value": first} in json.loads(kept["rules"])
+        live, = [r for r in rows if r["id"] != customized]
+        assert live["visual_json"] is None
+        assert json.loads(live["rules"]) == defaults["All Photos"]
+        with db.transaction():
+            later = _folder(db, "later", [other], datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+        assert later in db.collections.get_photo_ids(live["id"])
+
+
+def test_surviving_visual_default_only_searches_its_original_photos(earlier_catalog):
+    from repositories.collections import DEFAULT_COLLECTIONS
+
+    path, (_, survivor), (shared, inherited, picked) = earlier_catalog
+    rules = dict(DEFAULT_COLLECTIONS)["All Photos"]
+    visual = json.dumps({"prompt": "owl", "strength": "balanced"})
+    with sqlite3.connect(path) as conn:
+        collection_id = conn.execute(
+            "INSERT INTO collections(name,rules,workspace_id,visual_json) VALUES ('All Photos',?,?,?)",
+            (json.dumps(rules), survivor, visual),
+        ).lastrowid
+
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert db.catalog_key == survivor
+        with db.transaction():
+            db.collections.create_defaults()
+            later = _folder(db, "later", [survivor], "2026-05-09")
+        assert db.collections.get(collection_id)["visual_json"] == visual
+        assert set(db.collections.query_photo_ids([], include_offline_folders=True)) == {
+            shared, inherited, picked, later,
+        }
+        candidates = db.collections.query_photo_ids([], collection_id=collection_id, include_offline_folders=True)
+        assert set(candidates) == {shared, picked}
+
+
+def test_conversion_failure_leaves_the_old_catalog_usable(earlier_catalog, monkeypatch):
+    path, _, _ = earlier_catalog
+    def fail(*args):
+        raise RuntimeError("injected failure")
+    with monkeypatch.context() as m:
+        m.setattr(catalog_upgrade, "_rekey", fail)
+        with pytest.raises(RuntimeError, match="injected failure"):
+            schema.ensure_schema(path)
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 79
+        assert conn.execute("SELECT count(*) FROM workspaces").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM photo_color_labels").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM library_views").fetchone()[0] == 1
+    schema.ensure_schema(path)
 
 
 def test_snapshot_queries_stay_in_sql_and_keep_current_visibility(app_and_db):
     app, db = app_and_db
     with db.transaction():
-        manual = db.create_workspace("Hand picked")
-        db.photo_visibility.grant(manual, [1, 3])
-        schema._queue_library_transition(db.conn)
-    item = _run(db)[manual]
-    saved_id = item["view_id"]
+        rel = db.library.relation([{"field": "photo_ids", "value": [1, 3]}])
+        saved = db.library.create("Hand picked", '{"version":1,"source":{"kind":"library"}}', 1, rel)
+    saved_id = saved["id"]
     view = ResolvedView(db, {"saved_id": saved_id}, VisualScope())
     assert "SELECT photo_id FROM library_snapshot_members" in view.rel.sql
     assert view.rel.params == [saved_id]
@@ -210,50 +286,21 @@ def test_snapshot_queries_stay_in_sql_and_keep_current_visibility(app_and_db):
     assert view.navigation("dates")["nodes"]
     narrowed = {"source": {"kind": "library"}, "version": 1, "rules": [{"field": "photo_ids", "value": [1, 2]}]}
     assert _selection(db, {"saved_id": saved_id, "view": narrowed}) == {1}
-    # An API filter cannot use the internal snapshot selector.
-    forged = {
-        **narrowed,
-        "source": {"kind": "workspace", "id": manual},
-        "rules": [{"field": "library_snapshot", "value": saved_id}],
-    }
+    forged = {**narrowed, "rules": [{"field": "library_snapshot", "value": saved_id}]}
     assert app.test_client().post("/api/library/resolve", json={"view": forged}).status_code == 400
-    with db.transaction():
-        db.conn.execute("DELETE FROM workspace_photos WHERE photo_id=3")
-        db.conn.execute("DELETE FROM workspace_folders")
-    assert _selection(db, {"saved_id": saved_id}) == {1}
 
 
-def test_exact_saved_match_is_reused_and_mixed_grants_become_library_rules(tmp_path):
-    with Database(str(tmp_path / "views.db")) as db:
-        with db.transaction():
-            pinned = db.create_workspace("2026")
-            mixed = db.create_workspace("Family")
-            duplicate = db.create_workspace("Winter")
-            db.conn.execute("UPDATE workspaces SET pinned_at='2026' WHERE id=?", (pinned,))
-            first = _folder(db, "winter", [pinned, mixed, duplicate], "2026-02-10")
-            second = _folder(db, "summer", [pinned], "2026-06-04")
-            db.photo_visibility.grant(mixed, [second])
-            existing = db.library.create(
-                "Winter",
-                '{"version":1,"source":{"kind":"workspace","id":%d},"choices":{}}' % duplicate,
-                1,
-                group="Favorites",
-            )
-            schema._queue_library_transition(db.conn)
-        entries = _run(db)
-        assert entries[duplicate]["view_id"] == existing["id"]
-        updated = db.library.saved(existing["id"])
-        assert updated["group_name"] == "Favorites"
-        assert updated["revision"] == existing["revision"] + 1
-        assert '"kind":"library"' in updated["definition"]
-        assert entries[pinned]["outcome"] == "live"
-        assert db.library.saved(entries[pinned]["view_id"])["pin_order"]
-        assert entries[mixed]["outcome"] == "live"
-        assert len(db.library.list_saved()) == 3
-        with db.transaction():
-            third = _folder(db, "fall", [mixed], "2026-10-08")
-        assert _selection(db, {"saved_id": entries[mixed]["view_id"]}) == {first, second}
-        assert _selection(db, {"saved_id": entries[pinned]["view_id"]}) == {first, second, third}
+def test_default_collection_rules_open_as_views(app_and_db):
+    from library_view import LibraryView
+    from repositories.collections import DEFAULT_COLLECTIONS
+
+    _, db = app_and_db
+    everything = set(db.library.identities(db.library.relation([])))
+    for _, rules in DEFAULT_COLLECTIONS:
+        for source in ({"kind": "library"}, {"kind": "imported", "id": 1}):
+            LibraryView.parse({"version": 1, "source": source, "rules": rules})
+    view = {"version": 1, "source": {"kind": "library"}, "rules": [{"field": "all"}]}
+    assert _selection(db, {"view": view}) == everything
 
 
 def test_version_78_upgrade_preserves_visibility_and_old_destinations(tmp_path):
@@ -263,60 +310,98 @@ def test_version_78_upgrade_preserves_visibility_and_old_destinations(tmp_path):
     folder = str(tmp_path / "published")
     with Database(path) as db:
         with db.transaction():
-            first = db.ensure_default_workspace()
-            other = db.create_workspace("Hand picked")
-            last = db.create_workspace("Cleared")
+            first = db.catalog_key
+            other = _previous(db, "Hand picked")
+            last = _previous(db, "Cleared")
             photo = _folder(db, "disconnected", [first], "2020-05-09", missing=True)
             picked = _folder(db, "individual", [], "2026-04-17")
             hidden = _folder(db, "unlinked", [], "2024-02-24")
             db.photo_visibility.grant(other, [picked, photo])
-            db.workspaces.update(other, ui_state={"website_destination": folder})
-            db.workspaces.update(last, ui_state={"website_destination": ""})
+            db.catalog_settings.update(other, ui_state={"website_destination": folder})
+            db.catalog_settings.update(last, ui_state={"website_destination": ""})
             linked = db.library.create("Archive", '{"version":1,"source":{"kind":"workspace","id":%d}}' % first, 1)
             db.conn.execute("INSERT INTO library_transition(workspace_id,outcome,view_id) VALUES (?, 'linked', ?)",
                             (first, linked["id"]))
             expected = {r[0] for r in db.conn.execute("SELECT photo_id FROM photo_workspace_visibility")}
     with sqlite3.connect(path) as conn:
+        conn.execute("DROP VIEW library_visible_folders")
         for table in ("library_folders", "library_photos"):
             for event in ("added", "removed", "changed"):
                 conn.execute(f"DROP TRIGGER {table}_{event}")
             conn.execute(f"DROP TABLE {table}")
         conn.execute("DROP TABLE library_previous_sites")
+        conn.execute("ALTER TABLE catalog_settings RENAME TO workspaces")
         conn.execute("PRAGMA user_version=78")
     schema.ensure_schema(path)
     with Database(path) as db:
         assert db.library.sources() == []
         assert expected == {photo, picked}
-        assert set(db.library.identities(db.library.relation(None, []))) == expected
+        assert set(db.library.identities(db.library.relation([]))) == expected
         assert not db.library.contains(hidden)
         assert len(sites(db)) == 1
         site = sites(db)[0]
         assert site["destination"] == folder and site["previous"] == "Hand picked"
         assert _selection(db, site["source"]) == {photo, picked}
-        converted = _run(db)
-        assert converted[first]["view_id"] == linked["id"]
         assert _selection(db, {"saved_id": linked["id"]}) == {photo}
-        assert _run(db) == converted
         with db.transaction():
             db.conn.execute("DELETE FROM workspace_photos")
             db.conn.execute("DELETE FROM workspace_folders")
-        assert set(db.library.identities(db.library.relation(None, []))) == expected
+        assert set(db.library.identities(db.library.relation([]))) == expected
         assert _selection(db, {"saved_id": linked["id"]}) == {photo}
 
 
-def test_complete_imported_branches_follow_new_subfolders_but_keep_holes(tmp_path):
-    with Database(str(tmp_path / "tree.db")) as db:
-        with db.transaction():
-            trip = db.create_workspace("Travel")
-            partial = db.create_workspace("Selected")
-            first = _folder(db, "travel", [trip, partial], "2026-01-01")
-            second = _folder(db, "travel/autumn", [trip], "2026-09-01")
-            db.conn.execute("UPDATE folders SET parent_id=1 WHERE path='/travel/autumn'")
-            schema._queue_library_transition(db.conn)
-        entries = _run(db)
-        with db.transaction():
-            third = _folder(db, "travel/winter", [], "2026-12-05")
-            db.conn.execute("UPDATE folders SET parent_id=1 WHERE path='/travel/winter'")
-            db.library.retain_photos([third])
-        assert _selection(db, {"saved_id": entries[trip]["view_id"]}) == {first, second, third}
-        assert _selection(db, {"saved_id": entries[partial]["view_id"]}) == {first}
+
+@pytest.mark.parametrize("version", [79, 78])
+def test_unfinished_multiple_local_copies_are_untouched(earlier_catalog, version):
+    path, owners, _ = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.executemany("INSERT INTO local_workspaces(workspace_id,state) VALUES (?,'active')",
+                         [(key,) for key in owners])
+        conn.execute(f"PRAGMA user_version={version}")
+    with pytest.raises(IncompatibleDatabaseError, match="local copies"):
+        schema.ensure_schema(path)
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == version
+        assert conn.execute("SELECT count(*) FROM workspaces").fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM local_workspaces").fetchone()[0] == 2
+
+
+def test_local_copy_of_an_earlier_set_keeps_its_identity(earlier_catalog):
+    path, (first, other), _ = earlier_catalog
+    # ``other`` was opened last and survives; ``first`` owns the local copy.
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO local_workspaces(workspace_id,state) VALUES (?,'active')", (first,))
+    with pytest.raises(IncompatibleDatabaseError, match="local copies"):
+        schema.ensure_schema(path)
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 79
+        assert conn.execute("SELECT count(*) FROM workspaces").fetchone()[0] == 2
+        assert conn.execute("SELECT workspace_id FROM local_workspaces").fetchall() == [(first,)]
+
+
+def test_local_copy_of_the_surviving_set_upgrades(earlier_catalog):
+    path, (_, other), _ = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO local_workspaces(workspace_id,state) VALUES (?,'active')", (other,))
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert [r[0] for r in db.conn.execute("SELECT workspace_id FROM local_workspaces")] == [other]
+
+
+def test_pending_edits_keep_the_latest_intent_and_genuine_rename_pairs(earlier_catalog):
+    path, (old, recent), (photo, second, _) = earlier_catalog
+    with sqlite3.connect(path) as conn:
+        conn.executemany("""INSERT INTO pending_changes
+            (workspace_id,photo_id,change_type,value,change_token,created_at)
+            VALUES (?,?,?,?,?,?)""", [
+                (old, photo, "keyword_remove", "Bird", "stale", "2026-01-01"),
+                (recent, photo, "keyword_add", "Bird", "new", "2026-01-02"),
+                (old, second, "keyword_add", "Dove", "add", "2026-01-02"),
+                (old, second, "keyword_remove", "Dove", "remove", "2026-01-03"),
+                (recent, second, "keyword_remove", "Dove", "older", "2026-01-01"),
+            ])
+    schema.ensure_schema(path)
+    with Database(path) as db:
+        assert {r[0] for r in db.conn.execute("SELECT change_token FROM pending_changes WHERE change_token IS NOT NULL")} == {
+            "new", "add", "remove"}
+        assert db.conn.execute("SELECT count(*) FROM library_history WHERE kind='pending_changes'").fetchone()[0] == 6

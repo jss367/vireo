@@ -32,7 +32,7 @@ pub mod ids {
     pub const NAV_DUPLICATES: &str = "nav_duplicates";
     pub const NAV_LIGHTROOM: &str = "nav_lightroom";
     pub const NAV_DASHBOARD: &str = "nav_dashboard";
-    pub const NAV_WORKSPACE: &str = "nav_workspace";
+    pub const NAV_LIBRARY_TOOLS: &str = "nav_library_tools";
     pub const UNINSTALL: &str = "uninstall";
     pub const NAV_SETTINGS: &str = "nav_settings";
     pub const NAV_LOGS: &str = "nav_logs";
@@ -42,8 +42,6 @@ pub mod ids {
     pub const OPEN_IN_BROWSER: &str = "open_in_browser_now";
     pub const VIEW_RELOAD: &str = "view_reload";
 
-    pub const FILE_NEW_WORKSPACE: &str = "file_new_workspace";
-    pub const FILE_OPEN_WORKSPACE: &str = "file_open_workspace";
     pub const FILE_IMPORT_PHOTOS: &str = "file_import_photos";
     pub const FILE_IMPORT_FOLDER: &str = "file_import_folder";
     pub const FILE_IMPORT_LIGHTROOM: &str = "file_import_lightroom";
@@ -123,7 +121,7 @@ pub fn route_for_id(id: &str) -> Option<&'static str> {
         ids::NAV_LIGHTROOM => Some("/lightroom"),
         ids::FILE_IMPORT_LIGHTROOM => Some("/lightroom"),
         ids::NAV_DASHBOARD => Some("/dashboard"),
-        ids::NAV_WORKSPACE => Some("/workspace"),
+        ids::NAV_LIBRARY_TOOLS => Some("/library-tools"),
         ids::NAV_SETTINGS => Some("/settings"),
         ids::NAV_LOGS => Some("/logs"),
         ids::HELP_KEYBOARD_SHORTCUTS => Some("/shortcuts"),
@@ -168,7 +166,7 @@ pub fn sync_navigation_shortcuts(app: &AppHandle, paths: &[String]) -> tauri::Re
             .or_else(|| match id {
                 ids::NAV_JOBS => Some("CmdOrCtrl+Shift+J".into()),
                 ids::NAV_DASHBOARD => Some("CmdOrCtrl+Shift+D".into()),
-                ids::NAV_WORKSPACE => Some("CmdOrCtrl+Shift+W".into()),
+                ids::NAV_LIBRARY_TOOLS => Some("CmdOrCtrl+Shift+W".into()),
                 ids::NAV_LOGS => Some("CmdOrCtrl+Shift+L".into()),
                 _ => None,
             });
@@ -180,8 +178,6 @@ pub fn sync_navigation_shortcuts(app: &AppHandle, paths: &[String]) -> tauri::Re
 /// Map a menu item ID to a shared browser-side command.
 pub fn command_for_id(id: &str) -> Option<&'static str> {
     match id {
-        ids::FILE_NEW_WORKSPACE => Some("new_workspace"),
-        ids::FILE_OPEN_WORKSPACE => Some("open_workspace"),
         ids::FILE_IMPORT_PHOTOS => Some("import_photos"),
         ids::FILE_IMPORT_FOLDER => Some("import_folder"),
         ids::FILE_EXPORT_SELECTED => Some("export_selected"),
@@ -274,13 +270,6 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
 
     // -- File menu --
     let file_builder = SubmenuBuilder::new(app, "File")
-        .item(
-            &MenuItemBuilder::with_id(ids::FILE_NEW_WORKSPACE, "New Workspace...")
-                .accelerator("CmdOrCtrl+Shift+N")
-                .build(app)?,
-        )
-        .item(&MenuItemBuilder::with_id(ids::FILE_OPEN_WORKSPACE, "Open Workspace...").build(app)?)
-        .separator()
         .item(
             &MenuItemBuilder::with_id(ids::FILE_IMPORT_PHOTOS, "Import Photos...")
                 .accelerator("CmdOrCtrl+I")
@@ -402,7 +391,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id(ids::NAV_WORKSPACE, "Workspace")
+            &MenuItemBuilder::with_id(ids::NAV_LIBRARY_TOOLS, "Library tools")
                 .accelerator("CmdOrCtrl+Shift+W")
                 .build(app)?,
         )

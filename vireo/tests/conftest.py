@@ -314,9 +314,9 @@ def app_and_db(tmp_path, monkeypatch, request):
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, '/photos/2024', name='2024')
     fid2 = workspace_folders.add_folder(db, '/photos/2024/January', name='January', parent_id=fid)
 
@@ -389,9 +389,9 @@ def client_with_photo(tmp_path, monkeypatch):
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="test.jpg", extension=".jpg",
