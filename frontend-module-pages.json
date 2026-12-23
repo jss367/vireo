@@ -329,7 +329,7 @@
     "sharedWrites": []
   },
   "workspace": {
-    "route": "/workspace",
+    "route": "/library-tools",
     "template": "workspace.html",
     "pageHooks": [
       "loadWsFolders"

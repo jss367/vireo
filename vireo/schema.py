@@ -45,6 +45,7 @@ from canonical_schema import (
     create_library_views,
     create_location_checklists,
     create_location_picks,
+    create_origin_tables,
     create_photo_versions,
     create_reviewed_gps,
     create_same_shot_reviews,
@@ -60,6 +61,7 @@ from canonical_schema import (
     job_history_columns,
 )
 from db import Database, IncompatibleDatabaseError
+from repositories.catalog_upgrade import ARCHIVED, local_copy_blocker, merge_library_records, remember_previous_sites
 from repositories.species_choices import SpeciesChoiceRepository
 from species_preference import Comparison, Preferences, split_contradictions
 
@@ -974,8 +976,8 @@ def _queue_library_transition(conn):
     # Capture only the upgrade cohort. Walk no photo rows during startup.
     # A fresh installation has no previous organization to bring across.
     create_library_transition(conn)
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
-        conn.execute("INSERT OR IGNORE INTO library_transition(workspace_id) SELECT id FROM workspaces")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_settings'").fetchone():
+        conn.execute("INSERT OR IGNORE INTO library_transition(workspace_id) SELECT id FROM catalog_settings")
 
 
 def _upgrade_library_sources(conn):
@@ -1071,6 +1073,28 @@ def _save_process_models(conn):
             "UPDATE saved_processes SET model_ids='[]' "
             "WHERE is_seed=1 AND sort_order=1 AND name='Full' AND skip_classify=0"
         )
+
+
+def unify(conn: sqlite3.Connection) -> None:
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
+        conn.execute("ALTER TABLE workspaces RENAME TO catalog_settings")
+    create_origin_tables(conn)
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='catalog_settings'").fetchone():
+        return
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='one_catalog'").fetchone():
+        return
+
+    if "import_context" in {c[1] for c in conn.execute("PRAGMA table_info(library_sources)")}:
+        # Deleting a workspace cleared its folders' context and stopped checks.
+        # Preserve that pause and invalidate any earlier approval to import.
+        conn.execute("""UPDATE library_sources SET mode='paused', revision=revision+1
+                        WHERE import_context IS NULL AND mode<>'paused'""")
+        conn.execute("ALTER TABLE library_sources DROP COLUMN import_context")
+
+    if conn.execute("SELECT 1 FROM catalog_settings").fetchone():
+        remember_previous_sites(conn)
+        merge_library_records(conn)
+    conn.execute("CREATE UNIQUE INDEX one_catalog ON catalog_settings((1))")
 
 
 MIGRATIONS = (
@@ -1198,7 +1222,8 @@ MIGRATIONS = (
     Migration(77, "import_review_checks", create_import_review_checks),
     Migration(78, "import_review_journal", create_import_review_journal),
     Migration(79, "library_sources", _upgrade_library_sources),
-    Migration(80, "library_review_scopes", _restore_library_scopes),
+    Migration(80, "one_library", unify, deletes=ARCHIVED),
+    Migration(81, "library_review_scopes", _restore_library_scopes),
 )
 
 
@@ -1341,9 +1366,25 @@ def ensure_schema(db_path):
                     "can be rekeyed into workspace_sync_only_photos"
                 ),
             )
+        if current is not None and current < 80:
+            # Canonical table setup commits the rename of ``workspaces``
+            # for catalogs older than 79, so refuse before changing anything.
+            with contextlib.closing(sqlite3.connect(db_path, timeout=30)) as conn:
+                blocker = local_copy_blocker(conn, "workspaces")
+            if blocker:
+                raise IncompatibleDatabaseError(db_path, cause=blocker)
         upgrading = current is not None and current < latest
         if upgrading:
             catalog_backups.snapshot(db_path, latest)
+        # Upgrade the last multi-set schema before canonical table setup,
+        # whose executescript commits DDL. The rename, data transfer and
+        # version stamp must all roll back together on a failed conversion.
+        if current == 79:
+            with contextlib.closing(sqlite3.connect(db_path, timeout=30)) as conn:
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
+                    conn.row_factory = sqlite3.Row
+                    conn.execute("PRAGMA foreign_keys=ON")
+                    _apply_pending(conn)
         with Database(db_path) as db:
             _apply_pending(db.conn)
         if upgrading and os.path.exists(catalog_backups.backup_path(db_path, latest)):

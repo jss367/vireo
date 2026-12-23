@@ -46,7 +46,7 @@ def validate_provenance(db: Database, photo_ids: list[int], value: Any, *,
     for pid in supporting:
         retained = pid in (existing_assignment or {}).get('supporting_photo_ids', [])
         if not retained and not db.photos.get(pid, verify_workspace=True):
-            raise ValueError('Supporting frames must be in the active workspace')
+            raise ValueError('Supporting frames must be in the library')
     result['supporting_photo_ids'] = list(dict.fromkeys(supporting))
     if result['method'] == 'adjacent_frames' and not (supporting or result['reason']):
         raise ValueError('Adjacent-frame inference requires supporting frames or an explanation')

@@ -534,7 +534,7 @@ def _attach_photo_file_fields(db: Database, photo: Row, result: JsonDict) -> Non
 def _attach_species_reviews(db: Database, photo_id: int, result: JsonDict) -> None:
     reviews = db.species_provenance.reviews(photo_id)
     result["assignment_reviews"] = list(reviews.values())
-    result["review_workspace_id"] = db.require_workspace_id()
+    result["review_workspace_id"] = db.catalog_key
     result["species_assignments"] = db.species_provenance.assignments(photo_id, reviews=reviews)
     names_by_keyword = {a["keyword_id"]: a for a in result["species_assignments"]}
     for keyword in result["keywords"]:
@@ -642,9 +642,9 @@ def create_photos_blueprint(
             return json_error("photo_ids must be a list")
 
         db = get_db()
-        ws_id = db.active_workspace_id
+        ws_id = db.catalog_key
         if ws_id is None:
-            return json_error("No active workspace", 400)
+            return json_error("Catalog unavailable", 400)
         # The same per-photo recheck as /api/photos/missing/remove: rows
         # outside the workspace, under an unreachable folder, or whose
         # original came back are skipped without touching their sidecars.
@@ -707,9 +707,9 @@ def create_photos_blueprint(
             return json_error(unconfirmed)
 
         db = get_db()
-        ws_id = db.active_workspace_id
+        ws_id = db.catalog_key
         if ws_id is None:
-            return json_error("No active workspace", 400)
+            return json_error("Catalog unavailable", 400)
         (
             confirmed_ids, restored_ids, folder_offline_ids, skipped,
             sidecar_targets,
@@ -1580,7 +1580,7 @@ def create_photos_blueprint(
         except ValueError as exc:
             return json_error(str(exc), 400)
         expected = body.get("expected_workspace_id")
-        if expected is not None and (type(expected) is not int or expected != db.active_workspace_id):
+        if expected is not None and (type(expected) is not int or expected != db.catalog_key):
             return json_error("Active workspace changed; preview the selection again", 409)
         expected_primary = body.get("expected_primary_detection_id")
         if expected_primary is not None and (type(expected_primary) is not int or expected_primary <= 0):
@@ -1595,9 +1595,9 @@ def create_photos_blueprint(
                                                progress=lambda data: ctx.runner.push_event(job["id"], "progress", data),
                                                results_dir=os.path.dirname(db_path),
                                                expected_primary_detection_id=expected_primary, expected_reviewer_revision=revision),
-                         config={"photo_ids": ids, "workspace_id": db.require_workspace_id(),
+                         config={"photo_ids": ids, "workspace_id": db.catalog_key,
                                  **({"library_review_id": review} if review is not None else {})},
-                         extra={"photo_ids": ids, "workspace_id": db.require_workspace_id()})
+                         extra={"photo_ids": ids, "workspace_id": db.catalog_key})
 
     @blueprint.route("/api/photos/species-evidence", methods=["POST"])
     def api_species_review_evidence() -> ResponseReturnValue:
@@ -1610,7 +1610,7 @@ def create_photos_blueprint(
             return json_error(str(exc), 400)
         db = get_db()
         if any(db.photos.get(pid, verify_workspace=True) is None for pid in ids):
-            return json_error("A selected photo is not visible in the active workspace", 404)
+            return json_error("A selected photo is not visible in the library", 404)
         return jsonify(build_species_evidence(db, ids))
 
     @blueprint.get("/api/photos/<int:photo_id>/mask-reviews/<int:review_id>.png")
@@ -1672,7 +1672,7 @@ def create_photos_blueprint(
         if not isinstance(body, dict) or body.get("mode") not in ("burst", "photo"):
             return json_error("Choose a burst or photo search")
         if type(body.get("workspace_id")) is not int or body["workspace_id"] != ctx.workspace_id:
-            return json_error("The workspace changed. Reload the photo.", 409)
+            return json_error("The library changed. Reload the photo.", 409)
         if get_db().photos.get(photo_id, verify_workspace=True) is None:
             return json_error("Photo not found", 404)
         options = {"photo_id": photo_id, "mode": body["mode"]}
@@ -1718,7 +1718,7 @@ def create_photos_blueprint(
                 ctx.checkpoint(job)
                 photo = thread_db.photos.get(photo_id, verify_workspace=True)
                 if photo is None:
-                    raise ValueError("Photo is no longer in this workspace")
+                    raise ValueError("Photo is no longer in this library")
                 folders = {f["id"]: f["path"] for f in thread_db.folders.tree()}
                 path = subject_box_image_path(photo, vireo_dir, folders)
                 job["progress"]["current_file"] = photo["filename"]

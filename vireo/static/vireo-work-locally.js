@@ -114,7 +114,7 @@
     // already be blocked in SMB I/O. Notify the server so it stops walking as
     // soon as that filesystem call returns. A later preflight also supersedes
     // the earlier one server-side if this best-effort request cannot arrive.
-    Vireo.api.fetch('/api/workspaces/active/local-folders/preflight/cancel', {
+    Vireo.api.fetch('/api/catalog/local-folders/preflight/cancel', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -181,7 +181,7 @@
     if (!data) return;
     try {
       /** @type {WorkLocalBlockerData} */ var payload = await Vireo.api.json(
-        '/api/workspaces/active/local-folders/blocker', {}, {toast: false}
+        '/api/catalog/local-folders/blocker', {}, {toast: false}
       );
       var previous = blockerSignature(data);
       var next = blockerSignature(payload);
@@ -418,7 +418,7 @@
       capacity.innerHTML = '<span class="btn-spinner" style="display:inline-block;margin-right:6px;"></span>Calculating folder sizes and available space...';
     }
     try {
-      /** @type {WorkLocalPreflight} */ var result = await Vireo.api.json('/api/workspaces/active/local-folders/preflight', {
+      /** @type {WorkLocalPreflight} */ var result = await Vireo.api.json('/api/catalog/local-folders/preflight', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(Object.assign({}, request.body, {
@@ -562,7 +562,7 @@
     var disabledAttrs = blocked ? ' disabled style="opacity:.5;"' : '';
     if (legacy.state === 'staging') {
       container.innerHTML =
-        '<div style="font-size:13px;color:var(--warning);margin-bottom:10px;">An older workspace copy was interrupted before activation.</div>' +
+        '<div style="font-size:13px;color:var(--warning);margin-bottom:10px;">An older local copy was interrupted before activation.</div>' +
         blockerHtml +
         '<button class="btn btn-secondary" data-legacy-action="discard"' + disabledAttrs + '>Clean Up Incomplete Copy</button>';
       return;
@@ -571,7 +571,7 @@
     var recovery = legacy.state === 'recovery';
     container.innerHTML =
       '<div style="font-size:13px;color:var(--warning);margin-bottom:8px;">' +
-        (recovery ? 'Finish the local session created by the previous Vireo version.' : 'This workspace is using a local copy created by the previous Vireo version.') +
+        (recovery ? 'Finish the local session created by the previous Vireo version.' : 'This library is using a local copy created by the previous Vireo version.') +
       '</div>' +
       '<div style="font-size:11px;color:var(--text-dim);margin-bottom:12px;">' +
         changes.created + ' new · ' + changes.modified + ' modified · ' + changes.deleted + ' deleted</div>' +
@@ -787,11 +787,11 @@
     var generation = ++loadGeneration;
     try {
       /** @type {WorkLocalData} */ var nextData = await Vireo.api.json(
-        '/api/workspaces/active/local-folders', {}, {toast: false}
+        '/api/catalog/local-folders', {}, {toast: false}
       );
       if (nextData.legacy_workspace_session) {
         nextData.legacy = await Vireo.api.json(
-          '/api/workspaces/active/local-workspace', {}, {toast: false}
+          '/api/catalog/local-copy', {}, {toast: false}
         );
       }
       // Multiple callers can overlap (notably rapid folder-health events).
@@ -854,7 +854,7 @@
     if (button) button.disabled = true;
     if (error) error.textContent = '';
     try {
-      /** @type {WorkLocalStarted} */ var result = await Vireo.api.json('/api/workspaces/active/local-folders/stage', {
+      /** @type {WorkLocalStarted} */ var result = await Vireo.api.json('/api/catalog/local-folders/stage', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(request.body)
@@ -894,7 +894,7 @@
     if (!result.folders) {
       if (!data.legacy) return null;
       return {
-        url: '/api/workspaces/active/local-workspace/sync',
+        url: '/api/catalog/local-copy/sync',
         body: {
           confirm_deletions: true,
           confirmed_deletion_count: Number(((data.legacy.changes || {}).deleted) || 0),
@@ -919,7 +919,7 @@
     });
     if (!folderIds.length) return null;
     return {
-      url: '/api/workspaces/active/local-folders/sync',
+      url: '/api/catalog/local-folders/sync',
       body: {
         folder_ids: folderIds,
         confirmed_deletion_counts: counts,
@@ -1014,7 +1014,7 @@
     if (actionInFlight || activeJob) return;
     actionInFlight = true;
     try {
-      /** @type {WorkLocalStarted} */ var result = await Vireo.api.json('/api/workspaces/active/local-folders/sync', {
+      /** @type {WorkLocalStarted} */ var result = await Vireo.api.json('/api/catalog/local-folders/sync', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
@@ -1058,7 +1058,7 @@
     if (actionInFlight || activeJob) return;
     actionInFlight = true;
     try {
-      /** @type {WorkLocalStarted} */ var result = await Vireo.api.json('/api/workspaces/active/local-folders/discard', {
+      /** @type {WorkLocalStarted} */ var result = await Vireo.api.json('/api/catalog/local-folders/discard', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
@@ -1125,7 +1125,7 @@
     if (action === 'sync') {
       var deleted = Number(((legacy.changes || {}).deleted) || 0);
       if (!(await Vireo.confirm({
-        title: 'Sync the older local workspace back to source storage?',
+        title: 'Sync the older local copy back to source storage?',
         message: 'Vireo copies your local changes to source storage, then removes the local copy.' +
           (deleted ? '\n\n' + sourceDeletionWarning(deleted) : ''),
         confirmLabel: syncConfirmLabel(deleted),
@@ -1148,7 +1148,7 @@
     if (actionInFlight || activeJob) return;
     actionInFlight = true;
     try {
-      /** @type {WorkLocalStarted} */ var result = await Vireo.api.json('/api/workspaces/active/local-workspace/' + endpoint, {
+      /** @type {WorkLocalStarted} */ var result = await Vireo.api.json('/api/catalog/local-copy/' + endpoint, {
         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
       });
       watchJob(result.job_id);
@@ -1238,12 +1238,12 @@
   /** @param {number} folderId */ async function stageFromAnywhere(folderId) {
     if (!data) await load();
     if (activeJob || (data && data.legacy_workspace_session)) {
-      window.location.href = '/workspace#work-locally';
+      window.location.href = '/library-tools#work-locally';
       return false;
     }
     var item = statusFor(Number(folderId));
     if (!item || item.state !== 'remote') {
-      window.location.href = '/workspace#work-locally';
+      window.location.href = '/library-tools#work-locally';
       return false;
     }
     openStageDialog([Number(folderId)]);

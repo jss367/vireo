@@ -94,17 +94,15 @@ def test_pending_identity_remap_bounds_scans_for_empty_and_duplicate_alias_names
     db, photos, aliases, _, state = _setup(tmp_path, 2)
     try:
         alias = db.keywords.name_of(aliases[0])
-        for index in range(3):
-            workspace = db.require_workspace_id() if index == 0 else db.create_workspace(f'Pending alias {index}')
-            db.pending_changes.queue(photos[0], 'keyword_add', alias, workspace_id=workspace)
-            db.commit()
+        db.pending_changes.queue(photos[0], 'keyword_add', alias)
+        db.commit()
         before = [dict(row) for row in db.conn.execute('SELECT * FROM pending_changes')]
         scans = []
         db.conn.set_trace_callback(lambda sql: scans.append(sql) if sql.startswith('SELECT k.name,') and 'AS identity FROM keywords k' in sql else None)
         moved = remap_identity_keyword_intents(db.conn, *photos, [] if empty else json.loads(state['candidates'])[:1])
         db.conn.set_trace_callback(None)
         assert len(scans) == (0 if empty else 2)
-        assert len(moved) == (0 if empty else 3)
+        assert len(moved) == (0 if empty else 1)
         for row in before:
             current = db.conn.execute('SELECT * FROM pending_changes WHERE id=?', (row['id'],)).fetchone()
             assert current['photo_id'] == photos[0 if empty else 1]

@@ -17,7 +17,7 @@ def test_scan_calls_photo_callback_per_photo(tmp_path):
         img.save(str(tmp_path / name))
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     callbacks = []
     scan(tmp_path, db, hooks=ScanHooks(photo=lambda pid, path: callbacks.append((pid, path))))
@@ -35,7 +35,7 @@ def test_scan_works_without_photo_callback(tmp_path):
     img.save(str(tmp_path / "test.jpg"))
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     # Should not raise
     scan(tmp_path, db)
@@ -48,7 +48,7 @@ def test_scan_photo_callback_fires_for_incremental_skip(tmp_path):
         img.save(str(tmp_path / name))
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     # First scan: no callback, just populate the DB
     scan(tmp_path, db, options=ScanOptions(incremental=False))
@@ -83,7 +83,7 @@ def test_incremental_scan_reprocesses_photos_missing_metadata(tmp_path):
     img.save(str(tmp_path / "bird.jpg"))
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     # First scan populates the photo
     scan(tmp_path, db, options=ScanOptions(incremental=False))
@@ -122,7 +122,7 @@ def test_incremental_scan_skips_photos_with_exif_data_but_no_timestamp(tmp_path)
     img.save(str(tmp_path / "screenshot.jpg"))
 
     db = Database(str(tmp_path / "test.db"))
-    db.set_active_workspace(db._active_workspace_id)
+    db.verify_catalog_key(db.catalog_key)
 
     scan(tmp_path, db, options=ScanOptions(incremental=False))
     photos = db.photos.list_page(per_page=999)

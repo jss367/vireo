@@ -246,21 +246,16 @@ def test_compute_misses_groups_by_burst_and_writes_flags(tmp_path):
     assert miss["miss_computed_at"] is not None
 
 
-def test_compute_misses_scoped_to_active_workspace(tmp_path):
-    """Photos in folders linked only to workspace A must not be touched when
-    compute runs with workspace B active."""
+def test_compute_misses_only_updates_library_photos(tmp_path):
+    """Photos retained outside the library must keep their previous assessment."""
     import config as cfg
     from db import Database
     from misses import compute_misses_for_workspace
 
     db = Database(str(tmp_path / "m.db"))
-    ws_a = db._active_workspace_id
-    ws_b = db.create_workspace("Other")
     db.commit()
 
-    # Folder linked to A only — add it while A is active.
-    db.set_active_workspace(ws_a)
-    fa = workspace_folders.add_folder(db, "/tmp/a", name="a")
+    fa = workspace_folders.add_folder(db, "/tmp/a", name="a", link_to_workspace=False)
     p_a = photo_ingest.add_photo(
         db, fa, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0,
         timestamp="2026-04-22T10:00:00",
@@ -278,8 +273,6 @@ def test_compute_misses_scoped_to_active_workspace(tmp_path):
     )
     db.commit()
 
-    # Folder linked to B — add while B is active.
-    db.set_active_workspace(ws_b)
     fb = workspace_folders.add_folder(db, "/tmp/b", name="b")
     p_b = photo_ingest.add_photo(
         db, fb, "b.jpg", extension=".jpg", file_size=100, file_mtime=2.0,
@@ -299,7 +292,6 @@ def test_compute_misses_scoped_to_active_workspace(tmp_path):
     db.commit()
     db.conn.commit()
 
-    # B is active; compute must only touch B's photo.
     compute_misses_for_workspace(db, cfg.DEFAULTS["pipeline"])
 
     row_a = dict(db.conn.execute(

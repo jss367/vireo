@@ -115,7 +115,6 @@ const classicSharedGlobals = {
   exposureSummaryParts: 'readonly',
   VireoViewPreferences: 'readonly',
   VireoTextSearch: 'readonly',
-  // keymap.js, vireo-color-labels.js, vireo-workspace-switcher.js, help.js
   Keymap: 'readonly',
   VireoColorLabels: 'readonly',
   VireoWorkspaceSwitcher: 'readonly',

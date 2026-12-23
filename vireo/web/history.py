@@ -154,7 +154,7 @@ def create_history_blueprint(
             # their recorded snapshots), and a plain keyword edit never
             # changed them.
             refresh_cache_species_for_photos(
-                cache_dir, db.active_workspace_id, species_by_photo,
+                cache_dir, db.catalog_key, species_by_photo,
                 photos_only=True, identities_by_photo=identities,
             )
         except Exception:  # broad: the undo already committed; a stale pipeline cache must not fail it

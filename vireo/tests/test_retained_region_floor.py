@@ -68,9 +68,9 @@ def db(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     database = Database(str(tmp_path / "test.db"))
-    ws = database.ensure_default_workspace()
+    ws = database.catalog_key
     database.commit()
-    database.set_active_workspace(ws)
+    database.verify_catalog_key(ws)
     database.folder_id = workspace_folders.add_folder(database, str(tmp_path), name="p")
     yield database
     database.close()
@@ -343,9 +343,9 @@ def test_an_older_catalog_gains_the_column_and_marks_its_kept_regions(tmp_path, 
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     db_path = str(tmp_path / "vireo.db")
     with Database(db_path) as db:
-        ws = db.ensure_default_workspace()
+        ws = db.catalog_key
         db.commit()
-        db.set_active_workspace(ws)
+        db.verify_catalog_key(ws)
         db.folder_id = workspace_folders.add_folder(db, str(tmp_path), name="p")
         kept = _kept_region(db, _photo(db, "duck.jpg"))
         rejected = _kept_region(db, _photo(db, "stump.jpg"))

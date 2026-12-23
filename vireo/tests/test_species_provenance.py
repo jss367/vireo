@@ -636,7 +636,7 @@ def test_assignment_review_lifecycle(app_and_db, action):
     original = assignments(client)
     falcon = original['Falcon']
     path = f"/api/photos/1/species/{falcon['keyword_id']}/review"
-    body = {'action': 'report', 'observed_workspace_id': db.require_workspace_id(),
+    body = {'action': 'report', 'observed_workspace_id': db.catalog_key,
             'review_version': falcon['review_version'], 'reviewer': 'First reviewer',
             'reason': 'Bird not identifiable', 'evidence_source': 'Native frame 1'}
     assert client.post(path, json=body).status_code == 200
@@ -678,7 +678,7 @@ def test_concurrent_species_evidence_refuses_stale_resolution_and_undo(app_and_d
     assignment = assignments(client)['Falcon']
     kid = assignment['keyword_id']
     path = f'/api/photos/1/species/{kid}/review'
-    body = {'action': 'report', 'observed_workspace_id': db.require_workspace_id(),
+    body = {'action': 'report', 'observed_workspace_id': db.catalog_key,
             'review_version': assignment['review_version'], 'reviewer': 'Reviewer',
             'reason': 'Unclear', 'evidence_source': 'Native frame'}
     assert client.post(path, json=body).status_code == 200
@@ -703,7 +703,7 @@ def test_two_reviewers_resolving_same_version_only_commit_once(app_and_db):
     confirm(client, 'Robin')
     assignment = assignments(client)['Robin']
     path = f"/api/photos/1/species/{assignment['keyword_id']}/review"
-    body = {'observed_workspace_id': db.require_workspace_id(), 'review_version': assignment['review_version'],
+    body = {'observed_workspace_id': db.catalog_key, 'review_version': assignment['review_version'],
             'action': 'report', 'reason': 'Identification uncertain', 'reviewer': 'Observer', 'evidence_source': 'RAW'}
     assert client.post(path, json=body).status_code == 200
     body['review_version'] = assignments(client)['Robin']['review_version']

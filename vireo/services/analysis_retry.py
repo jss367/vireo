@@ -56,11 +56,11 @@ def requested_ids(values: object) -> list[int]:
 
 def selected_ids(db: Database, values: object) -> list[int]:
     ids = requested_ids(values)
-    if db.active_workspace_id is None:
+    if db.catalog_key is None:
         raise ValueError("Choose an active workspace before retrying analysis")
-    visible = db.pipeline_features.present_workspace_photo_ids(db.require_workspace_id(), ids)
+    visible = db.pipeline_features.present_workspace_photo_ids(db.catalog_key, ids)
     if set(ids) != visible:
-        raise ValueError("Every selected photo must be visible in the active workspace")
+        raise ValueError("Every selected photo must be visible in the library")
     return ids
 
 
@@ -73,7 +73,7 @@ def _current(db: Database, ids: list[int], effective: JsonDict) -> list[JsonDict
 def _current_photo(db: Database, pid: int, effective: JsonDict) -> JsonDict:
     photos = _current(db, [pid], effective)
     if not photos:
-        raise ValueError("Photo is no longer visible in this workspace")
+        raise ValueError("Photo is no longer visible in this library")
     return photos[0]
 
 
@@ -129,14 +129,14 @@ def explain_selected(db: Database, photo_ids: object, effective: JsonDict) -> Js
         photos.append({"photo_id": photo["id"], "filename": photo["filename"], **readiness,
                        "explanation": explanation, "required_stages": required_stages(photo),
                        "last_attempt": attempt, "provenance": photo.get("analysis_provenance", {})})
-    return {"workspace_id": db.require_workspace_id(), "photos": photos,
+    return {"workspace_id": db.catalog_key, "photos": photos,
             "count": len(photos), "max_selected_photos": MAX_READINESS_IDS}
 
 
 def _last_attempts(db: Database, ids: list[int]) -> dict[int, JsonDict]:
     requested = set(ids)
     attempts = {}
-    for row in db.job_history.analysis_retry_results(db.require_workspace_id()):
+    for row in db.job_history.analysis_retry_results(db.catalog_key):
         try:
             result = json.loads(row["result"] or "{}")
         except (json.JSONDecodeError, TypeError):
@@ -152,7 +152,7 @@ def _source(db: Database, pid: int) -> tuple[JsonDict, str, tuple[int, int]]:
     from subject_ranking import source_path
     photo = db.photos.get(pid, verify_workspace=True)
     if photo is None:
-        raise ValueError("Photo is no longer visible in this workspace")
+        raise ValueError("Photo is no longer visible in this library")
     path = source_path(db, photo)
     stat = os.stat(path)
     return dict(photo), path, (stat.st_size, stat.st_mtime_ns)
@@ -287,7 +287,7 @@ def _refresh_box_analysis(db: Database, pid: int, detection_id: int, cache_dir: 
 
     photo = db.photos.get(pid, verify_workspace=True)
     if photo is None:
-        raise ValueError("Photo is no longer visible in this workspace")
+        raise ValueError("Photo is no longer visible in this library")
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
     def validate_primary() -> None:
         current, _ = resolve_subject(db, pid, SubjectComparison())
@@ -431,7 +431,7 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
         ctx.check_cancelled(job)
     try:
         review = (job.get("config") or {}).get("library_review_id")
-        if review is not None and not db.library.bind_import_review(db.require_workspace_id(), review):
+        if review is not None and not db.library.bind_import_review(db.catalog_key, review):
             raise ValueError("Import review unavailable. Refresh the queue.")
         selected_ids(db, photo_ids)
         for index, pid in enumerate(photo_ids):
@@ -492,7 +492,7 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
             raise
         refreshed = True
         result["review_refresh"] = {"status": "complete", "photo_ids": photo_ids}
-        visible = db.pipeline_features.present_workspace_photo_ids(db.require_workspace_id(), photo_ids)
+        visible = db.pipeline_features.present_workspace_photo_ids(db.catalog_key, photo_ids)
         remaining = [pid for pid in photo_ids if pid in visible]
         result["readiness"] = explain_selected(db, remaining, effective) if remaining else {"photos": [], "count": 0}
         return result
@@ -513,18 +513,18 @@ def _refresh_interrupted(db: Database, effective: JsonDict, results_dir: str,
     state: JsonDict = {"status": "pending", "photo_ids": photo_ids}
     result["review_refresh"] = state  # visible even if durable marker publication fails
     try:
-        queue_refresh(results_dir, db.require_workspace_id(), photo_ids)
+        queue_refresh(results_dir, db.catalog_key, photo_ids)
     except (OSError, ValueError, RuntimeError) as error:
         state.update(status="failed", error=str(error))
         result["ok"] = False
         log.exception("Could not persist interrupted analysis review refresh")
         return
-    lock = acquire_workspace_regroup(db.require_workspace_id())
+    lock = acquire_workspace_regroup(db.catalog_key)
     if not lock.acquire(blocking=False):
         state["status"] = "deferred"
         return
     try:
-        data = load_results_raw(results_dir, db.require_workspace_id())
+        data = load_results_raw(results_dir, db.catalog_key)
         db.begin_immediate()
         try:
             refresh_pending(db, data, results_dir, effective)
@@ -546,17 +546,17 @@ def _refresh_review(db: Database, effective: JsonDict, results_dir: str, photo_i
     from pipeline_locks import acquire_workspace_regroup
     from services.saved_review import refresh_selected_suggestions
 
-    lock = acquire_workspace_regroup(db.require_workspace_id())
+    lock = acquire_workspace_regroup(db.catalog_key)
     while not lock.acquire(timeout=.2):
         checkpoint()
     try:
         checkpoint()
-        data = load_results_raw(results_dir, db.require_workspace_id())
+        data = load_results_raw(results_dir, db.catalog_key)
         if data is not None:
             db.begin_immediate()
             try:
                 refresh_selected_suggestions(db, data, photo_ids, effective)
-                save_results_raw(data, results_dir, db.require_workspace_id())
+                save_results_raw(data, results_dir, db.catalog_key)
                 db.commit()
             finally:
                 if db.in_transaction:

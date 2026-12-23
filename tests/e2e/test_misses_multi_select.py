@@ -1194,14 +1194,11 @@ def test_misses_distinguishes_no_analysis_partial_complete_and_filtered(live_ser
     expect(empty).to_contain_text("No eligible photos were checked during this run")
 
 
-def test_misses_offers_import_only_in_an_empty_workspace(live_server, page):
-    db = live_server["db"]
-    workspace_id = db.create_workspace("Empty")
-    db.commit()
-    assert page.request.post(f"{live_server['url']}/api/workspaces/{workspace_id}/activate").ok
+@pytest.mark.parametrize("live_server", ["empty"], indirect=True)
+def test_misses_offers_import_only_in_an_empty_library(live_server, page):
     page.goto(live_server["url"] + "/misses")
     empty = page.locator(".misses-empty-page")
-    expect(empty).to_contain_text("No photos in this workspace")
+    expect(empty).to_contain_text("No photos in this library")
     expect(empty.get_by_role("link", name="Import photos")).to_have_attribute("href", "/import")
     expect(empty).not_to_contain_text("No misses found")
 
@@ -1226,7 +1223,7 @@ def test_recompute_after_disabling_detection_preserves_saved_misses(live_server,
     page.goto(live_server["url"] + "/misses")
     cards = page.locator("[data-testid^='miss-card-no_subject-']")
     expect(cards).to_have_count(5)
-    db.workspaces.update(db.require_workspace_id(), config_overrides={"pipeline": {"miss_enabled": False}})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"pipeline": {"miss_enabled": False}})
     db.commit()
     page.locator("#missesTuning summary").click()
     page.locator("#missRecomputeBtn").click()

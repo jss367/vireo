@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from library_setup import unlink_library_folders
 from services.preview_workers import PreviewWorkers, parse_request
 from testing.waits import synchronization_timeout
 
@@ -254,7 +255,7 @@ def test_bad_request_identity_is_rejected(session, sequence):
         parse_request(session, sequence)
 
 
-def test_real_worker_endpoint_preserves_pixels_and_checks_workspace(client_with_photo):
+def test_real_worker_endpoint_preserves_pixels_and_checks_visibility(client_with_photo):
     app, db, photo_id = client_with_photo
     client = app.test_client()
     url = f'/photos/{photo_id}/edit-preview?size=512&recipe={{"adjustments":{{"shadows":15}}}}'
@@ -270,9 +271,7 @@ def test_real_worker_endpoint_preserves_pixels_and_checks_workspace(client_with_
     assert client.get(url + f'&preview_session={session}&preview_seq=2').status_code == 409
     assert client.get(url + '&preview_session=invalid').status_code == 400
     assert client.post('/api/edit-preview/cancel', json=['invalid']).status_code == 400
-    other = db.create_workspace('Other')
-    db.commit()
-    assert client.post(f'/api/workspaces/{other}/activate').status_code == 200
+    unlink_library_folders(db)
     assert client.get(url).status_code == 404
 
 

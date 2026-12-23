@@ -552,7 +552,7 @@ class LocationRepository:
             )
             if missing_id is not None:
                 raise ValueError(
-                    f"Photo {missing_id} does not belong to the active workspace"
+                    f"Photo {missing_id} does not belong to the library"
                 )
         return result
 

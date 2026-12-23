@@ -121,7 +121,7 @@ def cropped_image(path: str, crop: dict[str, float]) -> bytes:
 def fingerprints(db: Database, photo_ids: Iterable[int]) -> dict[int, str]:
     """``{photo_id: fingerprint}`` of the catalog values a suggestion reads."""
     floor = config_value(db.effective_config(), "detector_confidence")
-    signatures = db.edit_suggestions.signatures(photo_ids, db.require_workspace_id())
+    signatures = db.edit_suggestions.signatures(photo_ids, db.catalog_key)
     return {
         photo_id: hashlib.sha1(
             f"{rules.RULES_VERSION}|{floor}|{signature}".encode(), usedforsecurity=False,
@@ -133,7 +133,7 @@ def fingerprints(db: Database, photo_ids: Iterable[int]) -> dict[int, str]:
 def _wanted_ids(db: Database, photo_ids: Sequence[int], top_ids: Iterable[int]) -> set[int]:
     """The photos that should have a suggestion: unedited, not rejected, and
     a pick, a highlight or one of the caller's top candidates."""
-    visible = db.edit_suggestions.photo_states(photo_ids, db.require_workspace_id())
+    visible = db.edit_suggestions.photo_states(photo_ids, db.catalog_key)
     edited = db.edit_suggestions.photos_with_recipe_row(photo_ids)
     highlights = {
         photo_id
@@ -175,7 +175,7 @@ def states(
     """
     photo_ids = list(dict.fromkeys(int(photo_id) for photo_id in photo_ids))
     rows = db.edit_suggestions.get_many(photo_ids)
-    visible = db.edit_suggestions.photo_states(photo_ids, db.require_workspace_id())
+    visible = db.edit_suggestions.photo_states(photo_ids, db.catalog_key)
     edited = db.edit_suggestions.photos_with_recipe_row(photo_ids)
     current = fingerprints(db, [photo_id for photo_id in rows if photo_id in visible])
     photos: dict[str, JsonDict] = {}
@@ -355,7 +355,7 @@ def publication_recipe(
 def _still_needed(db: Database, photo_id: int, fingerprint: str | None, media_dir: str) -> bool:
     """Whether the photo should get a new suggestion: visible, not rejected,
     unedited, undecided, and without a current one."""
-    workspace_id = db.require_workspace_id()
+    workspace_id = db.catalog_key
     photo = db.edit_suggestions.photo_states([photo_id], workspace_id).get(photo_id)
     if fingerprint is None or photo is None or photo["flag"] == "rejected":
         return False
@@ -626,7 +626,7 @@ class SuggestionJobs:
         if not photo_ids or suggestions_per_species(db) <= 0:
             return
         try:
-            self.start(db.require_workspace_id(), photo_ids, lineage=JobLineage.system(reason))
+            self.start(db.catalog_key, photo_ids, lineage=JobLineage.system(reason))
         except RuntimeError:
             log.warning("Could not start suggested edits for %s", photo_ids, exc_info=True)
 
@@ -634,7 +634,7 @@ class SuggestionJobs:
         from db import Database
 
         db = Database(self._db_path)
-        db.set_active_workspace(workspace_id)
+        db.verify_catalog_key(workspace_id)
         return db
 
     def _take(self, workspace_id: int) -> list[int]:
@@ -715,10 +715,10 @@ def prepare_recorded(db: Database, photo_id: int, media_dir: str, errors: list[J
 
 def _open_row(db: Database, photo_id: int, revision: str) -> dict[str, Any]:
     """The photo's open proposal ``revision``, checked against the catalog."""
-    workspace_id = db.require_workspace_id()
+    workspace_id = db.catalog_key
     photo = db.edit_suggestions.photo_states([photo_id], workspace_id).get(photo_id)
     if photo is None:
-        raise SuggestionConflict("This photo is no longer in this workspace.")
+        raise SuggestionConflict("This photo is no longer in this library.")
     if photo["flag"] == "rejected":
         raise SuggestionConflict("This photo is now rejected.")
     if db.edit_suggestions.photos_with_recipe_row([photo_id]):
@@ -773,8 +773,8 @@ def restore(db: Database, photo_id: int, revision: str, decided_at: str, media_d
     """Undo one dismissal. A proposal that went stale meanwhile is forgotten
     so it is prepared again; ``restored`` says which happened."""
     with db.transaction(immediate=True):
-        if db.edit_suggestions.photo_states([photo_id], db.require_workspace_id()).get(photo_id) is None:
-            raise SuggestionConflict("This photo is no longer in this workspace.")
+        if db.edit_suggestions.photo_states([photo_id], db.catalog_key).get(photo_id) is None:
+            raise SuggestionConflict("This photo is no longer in this library.")
         if not db.edit_suggestions.reopen(photo_id, revision, decided_at):
             raise SuggestionConflict("This suggestion was already changed.")
         row = db.edit_suggestions.get(photo_id) or {}

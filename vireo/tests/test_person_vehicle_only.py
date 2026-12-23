@@ -37,9 +37,9 @@ def db(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     database = Database(str(tmp_path / "test.db"))
-    ws = database.ensure_default_workspace()
+    ws = database.catalog_key
     database.commit()
-    database.set_active_workspace(ws)
+    database.verify_catalog_key(ws)
     database.folder_id = workspace_folders.add_folder(database, str(tmp_path), name="p")
     return database
 
@@ -399,7 +399,7 @@ def test_taking_a_keep_back_removes_the_predictions_nobody_reviewed(db, scene):
     photo_id, region = scene["unchecked"], scene["unchecked_region"]
     subject_verdicts.set_subject_verdict(db, region, "animal")
     ids = _classify(db, region)
-    db.predictions.set_review_status(ids["Wood Duck"], db.require_workspace_id(), "accepted")
+    db.predictions.set_review_status(ids["Wood Duck"], db.catalog_key, "accepted")
     db.commit()
     assert stage_counts.count_classify_pending_pairs(db, "BioCLIP", "fp1", [photo_id], FLOOR) == 0
 
@@ -439,7 +439,7 @@ def test_a_matched_species_the_user_rejected_stays(db, scene):
         status="accepted", individual=AUTO_MATCH_REVIEW_MARKER,
     )
     wood_duck = db.predictions.id_for_key(region, "BioCLIP", "fp1", "Wood Duck")
-    db.predictions.set_review_status(wood_duck, db.require_workspace_id(), "rejected")
+    db.predictions.set_review_status(wood_duck, db.catalog_key, "rejected")
     db.commit()
 
     back = subject_verdicts.set_subject_verdict(db, region, None)

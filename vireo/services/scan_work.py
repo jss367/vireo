@@ -493,7 +493,7 @@ def build_scan_work(
         from scanner import scan as do_scan
 
         thread_db = Database(db_path)
-        thread_db.set_active_workspace(active_ws)
+        thread_db.verify_catalog_key(active_ws)
         # Check folder health before scanning to prevent duplicate imports
         if workspace_folders.check_folder_health(thread_db):
             invalidate_missing_originals()

@@ -180,7 +180,7 @@ def test_upgrade_reopens_original_catalog_even_if_native_catalog_exists(fresh_ho
     old = fresh_home / ".vireo/vireo.db"
     old.parent.mkdir()
     db = Database(str(old))
-    workspace = db.create_workspace("Original catalog")
+    original = db.library.catalog()
     db.commit()
     db.close()
     monkeypatch.setattr(sys, "argv", ["vireo"])
@@ -189,7 +189,7 @@ def test_upgrade_reopens_original_catalog_even_if_native_catalog_exists(fresh_ho
     initialize_layout()
     reopened = Database(args.db)
     try:
-        assert reopened.workspaces.get(workspace)["name"] == "Original catalog"
+        assert reopened.library.catalog() == original
     finally:
         reopened.close()
     assert native.read_bytes() == b"unrelated native file"

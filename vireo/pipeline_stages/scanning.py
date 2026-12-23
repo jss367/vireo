@@ -398,7 +398,7 @@ class _ScanPass:
         self.scan_cancelled = scan_cancelled
 
         thread_db = run.database_factory(run.db_path)
-        thread_db.set_active_workspace(run.workspace_id)
+        thread_db.verify_catalog_key(run.workspace_id)
         self.thread_db = thread_db
 
         self.effective_cfg = thread_db.get_effective_config(cfg.load())
@@ -1781,7 +1781,7 @@ def _collection_stage_body(
         # the same backslash separators. The lookup leaves a transaction
         # open on its connection, so this throwaway one is closed here.
         with run.database_factory(run.db_path) as resolver_db:
-            resolver_db.set_active_workspace(run.workspace_id)
+            resolver_db.verify_catalog_key(run.workspace_id)
             snapshot_photo_ids = set(
                 resolver_db.photos.ids_at_paths(snapshot_paths)
             )
@@ -1806,7 +1806,7 @@ def _collection_stage_body(
         return
 
     thread_db = run.database_factory(run.db_path)
-    thread_db.set_active_workspace(run.workspace_id)
+    thread_db.verify_catalog_key(run.workspace_id)
     from datetime import datetime as dt
 
     name = "Pipeline " + dt.now().strftime("%Y-%m-%d %H:%M")

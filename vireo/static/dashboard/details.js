@@ -10,7 +10,7 @@ import { state } from './state.js';
 
 export async function startDashboardSync() {
   if (!(await confirmInPage({
-    title: 'Write all pending metadata changes in this workspace to XMP?',
+    title: 'Write all pending metadata changes in this library to XMP?',
     confirmLabel: 'Write to XMP',
   }))) return;
   try {

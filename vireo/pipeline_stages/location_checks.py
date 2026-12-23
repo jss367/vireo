@@ -105,7 +105,7 @@ def location_checks_stage(run: PipelineRun) -> None:
         return
     try:
         db = run.database_factory(run.db_path)
-        db.set_active_workspace(run.workspace_id)
+        db.verify_catalog_key(run.workspace_id)
     except (sqlite3.Error, OSError, RuntimeError) as error:
         log.exception("Pipeline location-check stage could not open the catalog")
         run.errors.append(f"[{STAGE}] Fatal: {error}")

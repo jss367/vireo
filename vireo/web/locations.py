@@ -331,7 +331,7 @@ def create_locations_blueprint(
         def review() -> ResponseReturnValue:
             result = photo_pins.preview(db, ids)
             if result is None:
-                return json_error("Some photos are no longer available in this workspace.", 404)
+                return json_error("Some photos are no longer available in this library.", 404)
             if action == "preview":
                 return jsonify(result)
             if body.get("token") != result["token"]:
@@ -383,7 +383,7 @@ def create_locations_blueprint(
                     return error
                 ids = ids or []
             rows = db.photos.gpx_capture_rows(ids, include_assigned=include_assigned)
-            result = gpx.preview(rows, track, gap, fallback, db.require_workspace_id(), shift=shift,
+            result = gpx.preview(rows, track, gap, fallback, db.catalog_key, shift=shift,
                                  get_places=db.locations.get_photo_leaves, get_cameras=db.photos.gpx_camera_rows)
             if action == "preview":
                 return jsonify(**result, paths=track.paths(gap), track_range=track.time_range)

@@ -1129,7 +1129,7 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
     def _active_workspace_sync(db: Database) -> JsonDict | None:
         for job in get_runner().list_jobs():
             if (job.get("type") == "sync"
-                    and job.get("workspace_id") == db.require_workspace_id()
+                    and job.get("workspace_id") == db.catalog_key
                     and job.get("status") in ("queued", "running", "pausing", "paused")):
                 return {key: job[key] for key in ("id", "status", "progress")}
         return None
@@ -1208,7 +1208,7 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
 
         requested_revision = request.args.get("revision")
         snapshot = _sync_preview_get_snapshot(
-            db, db.require_workspace_id(), requested_revision,
+            db, db.catalog_key, requested_revision,
         )
         revision = snapshot["revision"]
         if requested_revision and requested_revision != revision:
@@ -1262,7 +1262,7 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
         # progressive review on this existing conflict response.
         if (
             not has_more
-            and _sync_preview_pending_fingerprint(db, db.require_workspace_id())
+            and _sync_preview_pending_fingerprint(db, db.catalog_key)
             != snapshot["fingerprint"]
         ):
             return json_error(
@@ -1283,7 +1283,7 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
             if not isinstance(revision, str) or not revision:
                 return json_error("revision required for discard_all")
 
-            ws_id = db.require_workspace_id()
+            ws_id = db.catalog_key
 
             def discard_all() -> ResponseReturnValue:
                 snapshot = _sync_preview_get_snapshot(db, ws_id, revision)

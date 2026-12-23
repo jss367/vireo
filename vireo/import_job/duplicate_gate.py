@@ -130,7 +130,7 @@ def _grant_twin_visibility(
     try:
         # ``run_import_job`` activates the workspace before any batch runs.
         new_grants, promoted = db.photo_visibility.grant_verified_twins_tracked(
-            cast("int", db.active_workspace_id), rows,
+            cast("int", db.catalog_key), rows,
         )
         db.commit()
     except Exception as exc:  # broad: per-file boundary; the failure is rolled back and recorded for this file

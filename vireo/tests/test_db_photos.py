@@ -85,21 +85,19 @@ def cache(db, monkeypatch):
 
 @pytest.fixture
 def lib(db, tmp_path):
-    """A workspace with two visible folders and one foreign folder."""
+    """A library with two visible folders and one unlinked folder."""
     root = workspace_folders.add_folder(db, str(tmp_path / "lib"), name="lib")
     child = workspace_folders.add_folder(db, str(tmp_path / "lib" / "c"), name="c", parent_id=root)
-    other_ws = db.create_workspace("Other")
     db.commit()
     foreign = workspace_folders.add_folder(
         db, str(tmp_path / "foreign"), name="foreign", link_to_workspace=False,
     )
-    workspace_folders.add_workspace_folder(db, other_ws, foreign)
     a = _photo(db, root, "a.jpg", timestamp="2024-01-05T10:00:00")
     b = _photo(db, root, "b.jpg", timestamp="2024-03-07T10:00:00")
     c = _photo(db, child, "c.jpg", timestamp="2023-06-01T10:00:00")
     f = _photo(db, foreign, "f.jpg", timestamp="2022-01-01T10:00:00")
     return {
-        "root": root, "child": child, "foreign": foreign, "other_ws": other_ws,
+        "root": root, "child": child, "foreign": foreign,
         "a": a, "b": b, "c": c, "f": f,
     }
 
@@ -205,7 +203,7 @@ def test_get_photo_sql_is_byte_identical(db, lib):
         f"""SELECT {detail} FROM photos
                     WHERE id = {lib['a']} AND id IN (
                         SELECT photo_id FROM photo_workspace_visibility
-                        WHERE workspace_id = {db._active_workspace_id})""",
+                        WHERE workspace_id = {db.catalog_key})""",
     ]
 
 
@@ -213,13 +211,6 @@ def test_get_photo_verify_workspace_scopes_to_active_workspace(db, lib):
     assert db.photos.get(lib["f"])["filename"] == "f.jpg"
     assert db.photos.get(lib["f"], verify_workspace=True) is None
     assert db.photos.get(lib["a"], verify_workspace=True)["filename"] == "a.jpg"
-
-
-def test_get_photo_needs_workspace_only_when_verifying(db, lib):
-    db.set_active_workspace(None)
-    assert db.photos.get(lib["a"])["filename"] == "a.jpg"
-    with pytest.raises(RuntimeError):
-        db.photos.get(lib["a"], verify_workspace=True)
 
 
 # -- id lookups ------------------------------------------------------------------
@@ -302,18 +293,16 @@ def test_get_photo_with_folder_path(db, lib, tmp_path):
 
 
 def test_get_photo_file_in_workspace(db, lib, tmp_path):
-    ws = db.active_workspace_id
+    ws = db.catalog_key
     row = db.photos.file_in_workspace(lib["c"], ws)
     assert dict(row) == {
         "filename": "c.jpg", "folder_path": str(tmp_path / "lib" / "c"),
     }
     # The workspace is the argument, not the active one.
     assert db.photos.file_in_workspace(lib["f"], ws) is None
-    assert db.photos.file_in_workspace(lib["f"], lib["other_ws"])["filename"] == "f.jpg"
     assert db.photos.file_in_workspace(999999, ws) is None
     # None matches nothing instead of raising, with or without an active one.
     assert db.photos.file_in_workspace(lib["a"], None) is None
-    db.set_active_workspace(None)
     assert db.photos.file_in_workspace(lib["a"], ws)["filename"] == "a.jpg"
 
 
@@ -329,7 +318,7 @@ def test_get_best_batch_rows_by_ids(db, lib):
         "id", "folder_id", "filename", "extension", "timestamp",
         "flag", "rating", "quality_score", "sharpness",
     )}
-    # c sits in a missing folder, f in another workspace's folder.
+    # c sits in a missing folder, f in an unlinked folder.
     by_id = {r["id"]: dict(r) for r in rows}
     assert set(by_id) == {lib["a"], lib["b"]}
     assert by_id[lib["a"]] == {
@@ -340,9 +329,6 @@ def test_get_best_batch_rows_by_ids(db, lib):
     db.conn.execute("UPDATE folders SET status = 'partial' WHERE id = ?", (lib["child"],))
     assert {r["id"] for r in db.photos.best_batch_rows_by_ids([lib["c"]])} == {lib["c"]}
     db.conn.rollback()
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        db.photos.best_batch_rows_by_ids([lib["a"]])
 
 
 def test_get_photo_flags_ratings_and_eyes(db, lib):
@@ -374,9 +360,9 @@ def test_get_photo_flags_ratings_and_eyes_chunks(db, lib):
 
 
 def test_get_workspace_photos_in_folders(db, lib):
-    assert db.photos.in_workspace_folders([], db.active_workspace_id) == []
+    assert db.photos.in_workspace_folders([], db.catalog_key) == []
     rows = db.photos.in_workspace_folders(
-        [lib["root"], lib["child"], lib["foreign"]], db.active_workspace_id,
+        [lib["root"], lib["child"], lib["foreign"]], db.catalog_key,
     )
     got = {(r["id"], r["folder_id"], r["filename"]) for r in rows}
     # The foreign folder's photo is in another workspace.
@@ -388,21 +374,16 @@ def test_get_workspace_photos_in_folders(db, lib):
     # A photo-only grant makes that one photo visible, not its siblings.
     db.conn.execute(
         "INSERT INTO workspace_photos (workspace_id, photo_id) VALUES (?, ?)",
-        (db.active_workspace_id, lib["f"]),
+        (db.catalog_key, lib["f"]),
     )
-    rows = db.photos.in_workspace_folders([lib["foreign"]], db.active_workspace_id)
+    rows = db.photos.in_workspace_folders([lib["foreign"]], db.catalog_key)
     assert [r["id"] for r in rows] == [lib["f"]]
-
-
-def test_get_workspace_photos_in_folders_without_workspace_is_empty(db, lib):
-    db.set_active_workspace(None)
-    assert db.photos.in_workspace_folders([lib["root"]], db.active_workspace_id) == []
 
 
 def test_get_workspace_photos_in_folders_chunks(db, lib):
     ids = [lib["root"]] + list(range(10**6, 10**6 + _SQLITE_PARAM_CHUNK_SIZE))
     statements = _trace(db)
-    rows = db.photos.in_workspace_folders(ids, db.active_workspace_id)
+    rows = db.photos.in_workspace_folders(ids, db.catalog_key)
     db.conn.set_trace_callback(None)
     assert sorted(r["id"] for r in rows) == sorted([lib["a"], lib["b"]])
     assert len(_sql(statements, "JOIN photo_workspace_visibility pv")) == 2
@@ -423,13 +404,6 @@ def test_count_photos_excludes_missing_folders_and_other_workspaces(db, lib):
         "UPDATE folders SET status = 'partial' WHERE id = ?", (lib["child"],),
     )
     assert db.photos.count() == 3
-
-
-def test_counts_require_active_workspace(db, lib):
-    db.set_active_workspace(None)
-    for fn in (db.photos.count, db.photos.count_in_workspace):
-        with pytest.raises(RuntimeError):
-            fn()
 
 
 # -- photos_by_paths --------------------------------------------------------
@@ -520,7 +494,6 @@ def test_filter_out_wildlife_excluded(db, lib):
     ids = [lib["c"], lib["b"], lib["a"], lib["c"]]
     assert db.photos.filter_out_wildlife_excluded(ids) == [lib["c"], lib["a"], lib["c"]]
     # Accepts any iterable; never needs an active workspace.
-    db.set_active_workspace(None)
     assert db.photos.filter_out_wildlife_excluded(iter([lib["b"], lib["a"]])) == [lib["a"]]
 
 
@@ -600,7 +573,7 @@ def test_listing_keyword_uses_distinct_and_color_join_param_order(db, lib):
     assert "SELECT DISTINCT p.id" in selects[0]
     assert "SELECT DISTINCT p.id FROM photos p" in selects[1]
     assert "DISTINCT" not in selects[2].split("FROM")[0]
-    ws = db._active_workspace_id
+    ws = db.catalog_key
     assert f"pcl.workspace_id = {ws}" in selects[2]
 
 
@@ -640,21 +613,6 @@ def _listing(db, method):
 def test_listing_missing_collection_raises(db, lib, method, args):
     with pytest.raises(ValueError, match="collection not found in active workspace"):
         _listing(db, method)(*args, collection_id=987654)
-
-
-@pytest.mark.parametrize("method,args", [
-    ("list_page", ()),
-    ("get_ids", ()),
-    ("count_filtered", ()),
-    ("get_position", (1,)),
-    ("get_browse_summary", ()),
-    ("get_calendar_data", (2024,)),
-    ("count_with_companions", ([1],)),
-])
-def test_listing_requires_active_workspace(db, lib, method, args):
-    db.set_active_workspace(None)
-    with pytest.raises(RuntimeError):
-        _listing(db, method)(*args)
 
 
 def test_listing_routes_through_facade_helpers(db, lib, monkeypatch):
@@ -766,7 +724,7 @@ def test_get_browse_summary(db, lib, isolated_config):
     _detect(db, lib["f"], 0.9, "Crane")
     db.conn.execute(
         "INSERT INTO prediction_review (prediction_id, workspace_id, status) "
-        "VALUES (?, ?, 'rejected')", (rejected, db._active_workspace_id),
+        "VALUES (?, ?, 'rejected')", (rejected, db.catalog_key),
     )
     db.conn.commit()
     summary = browse_queries.get_browse_summary(db)
@@ -1002,11 +960,11 @@ def test_delete_photos_cleans_collection_photo_id_rules(db, lib):
         "other", json.dumps([{"field": "photo_ids", "value": [lib["c"]]}]),
     )
     db.commit()
-    # Photos are global, so a collection in another workspace is cleaned too.
+    # Photos are global, so a second collection is cleaned too.
     foreign = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
         ("foreign", json.dumps([{"field": "photo_ids", "value": [lib["a"], lib["f"]]}]),
-         lib["other_ws"]),
+         db.catalog_key),
     ).lastrowid
     db.conn.commit()
 
@@ -1033,14 +991,13 @@ def test_delete_photos_cleans_collection_photo_id_rules(db, lib):
 
 def test_deleted_photo_id_reused_by_sqlite_does_not_join_foreign_collection(db, lib):
     # ``photos.id`` has no AUTOINCREMENT, so SQLite hands the highest freed
-    # id to the next insert. A static collection in another workspace that
+    # id to the next insert. A static collection that
     # still named the deleted id would silently gain the new photo.
     doomed = _photo(db, lib["root"], "doomed.jpg")
-    workspace_folders.add_workspace_folder(db, lib["other_ws"], lib["root"])
     foreign = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
         ("foreign", json.dumps([{"field": "photo_ids", "value": [doomed]}]),
-         lib["other_ws"]),
+         db.catalog_key),
     ).lastrowid
     db.conn.commit()
 
@@ -1048,7 +1005,6 @@ def test_deleted_photo_id_reused_by_sqlite_does_not_join_foreign_collection(db, 
     reused = _photo(db, lib["root"], "unrelated.jpg")
 
     assert reused == doomed
-    db.set_active_workspace(lib["other_ws"])
     assert db.collections.get_photo_ids(foreign) == []
 
 
@@ -1134,15 +1090,14 @@ def test_delete_photos_error_inside_a_unit_rolls_back_only_its_savepoint(db, lib
     assert len(cache.invalidated) == 1
 
 
-def test_delete_photos_resolves_workspace_mid_transaction(db, lib, cache):
-    """The active workspace is read after the dependent-row deletes, so a
-    missing workspace fails inside the transaction and rolls it back."""
+def test_delete_photos_rolls_back_if_photo_delete_fails(db, lib, cache):
+    db.conn.execute("""CREATE TRIGGER block_delete BEFORE DELETE ON photos
+                       BEGIN SELECT RAISE(ABORT, 'cannot delete photo'); END""")
     kid = db.keywords.add("Heron")
     keyword_tagging.tag_photo(db, lib["a"], kid)
     db.commit()
-    db.set_active_workspace(None)
     statements = _trace(db)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(sqlite3.IntegrityError, match="cannot delete photo"):
         catalog_deletion.delete_photos(db, [lib["a"]])
     db.conn.set_trace_callback(None)
     stmts = [s.strip() for s in statements]
@@ -1150,7 +1105,6 @@ def test_delete_photos_resolves_workspace_mid_transaction(db, lib, cache):
         i for i, s in enumerate(stmts) if s.startswith("DELETE FROM photo_keywords")
     )
     assert "ROLLBACK" in stmts[first_delete:]
-    assert not any("FROM collections" in s for s in stmts)
     assert db.conn.execute(
         "SELECT COUNT(*) FROM photo_keywords WHERE photo_id = ?", (lib["a"],),
     ).fetchone()[0] == 1
@@ -1232,9 +1186,8 @@ def test_prune_pipeline_cache_for_ids(db, monkeypatch):
     assert calls == []
     catalog_deletion.prune_pipeline_cache_for_ids(db, [1, 2])
     import os
-    workspace_ids = [workspace["id"] for workspace in db.workspaces.list_all()]
+    workspace_ids = [db.catalog_key]
     assert calls == [(os.path.dirname(db._db_path), [1, 2], workspace_ids)]
-    db.set_active_workspace(None)
     catalog_deletion.prune_pipeline_cache_for_ids(db, [3])
     assert calls[-1] == (os.path.dirname(db._db_path), [3], workspace_ids)
 
@@ -1406,10 +1359,9 @@ def test_clear_photo_thumb_paths_clears_only_named_photos_in_chunks_of_900(db, l
     assert paths[lib["b"]] == f"{lib['b']}.jpg"
 
 
-def test_count_catalog_photos_spans_every_workspace(db, lib):
+def test_count_catalog_photos_includes_unlinked_folders(db, lib):
     assert db.photos.count_all() == 4
     assert db.photos.count_in_workspace() == 3
-    db.set_active_workspace(None)
     assert db.photos.count_all() == 4
 
 
@@ -1526,10 +1478,7 @@ def test_photos_has_no_forwarding_wrappers_on_database():
 
 
 def test_photos_is_a_fresh_repository_per_access(db):
-    """A new repository each time, with the workspace passed uncalled.
-
-    Catalog-wide reads work with no active workspace; scoped ones raise.
-    """
+    """Fresh repositories share the database connection and catalog key resolver."""
     from repositories.photos import PhotoRepository
 
     first, second = db.photos, db.photos
@@ -1537,10 +1486,8 @@ def test_photos_is_a_fresh_repository_per_access(db):
     assert first is not second
     assert first.conn is db.conn
     assert first._resolve_workspace_id == db._ws_id
-    db.set_active_workspace(None)
     assert db.photos.count_all() == 0
-    with pytest.raises(RuntimeError):
-        db.photos.count()
+    assert db.photos.count() == 0
 
 
 def test_composition_stays_on_the_facade():
@@ -1549,7 +1496,7 @@ def test_composition_stays_on_the_facade():
     is built, so monkeypatches of these Database methods keep applying."""
     deletion = textwrap.dedent(inspect.getsource(catalog_deletion.delete_photos))
     for call in ("db.invalidate_new_images_cache_for_folders",
-                 "prune_pipeline_cache_for_ids(db", "db.require_workspace_id"):
+                 "prune_pipeline_cache_for_ids(db", "db.catalog_key"):
         assert call in deletion
     summary = textwrap.dedent(inspect.getsource(browse_queries.get_browse_summary))
     assert "db.get_effective_config" in summary and "db.photos.get_browse_summary" in summary

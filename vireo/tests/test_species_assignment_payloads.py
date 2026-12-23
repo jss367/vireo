@@ -23,7 +23,7 @@ def representative_cache(app, db):
             'trace': [{'decision': 'Synthetic grouping evidence. ' * 15, 'score': .8} for _ in range(20)],
         })
     results = {'photos': photos, 'encounters': encounters, 'summary': {}}
-    save_results_raw(results, str(Path(app.config['DB_PATH']).parent), db.active_workspace_id)
+    save_results_raw(results, str(Path(app.config['DB_PATH']).parent), db.catalog_key)
     return [photo['id'] for photo in photos[:30]]
 
 

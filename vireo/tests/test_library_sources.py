@@ -86,8 +86,8 @@ def test_preview_is_read_only_and_approved_batch_never_grants_hidden_siblings(ap
     status = wait_for_job_via_client(client, job["job"])
     assert status["status"] == "completed", status
     assert not db.library.contains(hidden)
-    assert db.photo_visibility.visible_photo_ids(status["result"]["photo_ids"]) == []
-    assert status["result"]["collection_id"] in [row["id"] for row in db.library.imports(None)]
+    assert db.photo_visibility.visible_photo_ids(status["result"]["photo_ids"]) == status["result"]["photo_ids"]
+    assert status["result"]["collection_id"] in [row["id"] for row in db.library.imports()]
     assert call("preview", id=source, revision=1, **draft).json["existing"] == 1
     result = client.post("/api/library/navigation", json=dict(
         section="folders", view={"version":1, "source":{"kind":"library"}})).json
@@ -153,7 +153,7 @@ def test_folder_import_review_resumes_without_granting_workspace_access(app_and_
     response = client.post(
         "/api/review/imports",
         json=dict(
-            expected_workspace_id=db.require_workspace_id(),
+            expected_workspace_id=db.catalog_key,
             run_key="check",
             collection_ids=[result["collection_id"]],
             tasks=["quality", "species"],
@@ -161,7 +161,7 @@ def test_folder_import_review_resumes_without_granting_workspace_access(app_and_
     )
     assert response.status_code == 200, response.json
     pid, = result["photo_ids"]
-    scope = dict(expected_workspace_id=db.require_workspace_id(), run_key="check")
+    scope = dict(expected_workspace_id=db.catalog_key, run_key="check")
     assert client.get(f"/api/photos/{pid}").status_code == 404
     for task in ("quality", "species"):
         params = dict(scope, task=task)
@@ -202,7 +202,7 @@ def test_mixed_import_review_only_extends_access_for_the_recorded_library_member
         db.library.save_review(cid, "original", [approved])
         other = db.collections.add_import("One-time import", [1])
         unrelated = db.collections.add_import("Unrelated", [sibling])
-    args = dict(expected_workspace_id=db.require_workspace_id(), run_key="combined")
+    args = dict(expected_workspace_id=db.catalog_key, run_key="combined")
     body = dict(args, tasks=["quality"], collection_ids=[cid, other])
     assert client.post("/api/review/imports", json=dict(body, collection_ids=[cid, unrelated])).status_code == 409
     assert client.post("/api/review/imports", json=body).json["photo_count"] == 2

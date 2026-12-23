@@ -47,7 +47,7 @@ def run_import_job(job: JobDict, runner: JobRunner, db_path: str, workspace_id: 
     from scanner import scan
 
     db = Database(db_path)
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
 
     # Normalized destination + mount baseline + guards. See
     # ``_build_destination_context`` — the ordering inside it

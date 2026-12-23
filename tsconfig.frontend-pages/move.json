@@ -9,7 +9,6 @@
     "../vireo/static/move/events.js",
     "../vireo/static/move/folder-browser.js",
     "../vireo/static/move/folders.js",
-    "../vireo/static/move/move-visibility.js",
     "../vireo/static/move/photo-move.js",
     "../vireo/static/move/quick-move-form.js",
     "../vireo/static/move/quick-move-preflight.js",

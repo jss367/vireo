@@ -61,7 +61,7 @@ export function applyJobSearch() {
   const clear = jobsElement('jobsSince', HTMLButtonElement);
   clear.hidden = false;
   clear.textContent = 'Since ' + new Date(since).toLocaleString() + ' ×';
-  clear.title = 'Remove the launch time and active workspace filters';
+  clear.title = 'Remove the launch time and library filters';
   clear.addEventListener('click', clearJobSearch);
 }
 

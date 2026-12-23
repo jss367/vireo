@@ -127,8 +127,8 @@ def test_species_refresh_persists_current_catalog_analysis_without_catalog_write
              "encounters": [group([pid], "Mandarin Duck")], "summary": {}}
     before = list(db.conn.iterdump())
     refresh_selected_suggestions(db, saved, [pid], {})
-    save_results_raw(saved, str(tmp_path), db.require_workspace_id())
-    reopened = load_results_raw(str(tmp_path), db.require_workspace_id())
+    save_results_raw(saved, str(tmp_path), db.catalog_key)
+    reopened = load_results_raw(str(tmp_path), db.catalog_key)
     refreshed = reopened["photos"][0]
     assert refreshed["mask_path"] is None
     assert refreshed["analysis_status"] == "complete"

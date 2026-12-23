@@ -78,9 +78,9 @@ def main(argv=None):
             conn = open_library(args.db)
             try:
                 rows = [dict(r) for r in conn.execute("""SELECT w.id, w.name,
-                    COUNT(DISTINCT p.id) AS photos, COUNT(DISTINCT f.id) AS folders
-                    FROM workspaces w LEFT JOIN workspace_folders wf ON wf.workspace_id = w.id
-                    LEFT JOIN folders f ON f.id = wf.folder_id LEFT JOIN photos p ON p.folder_id = f.id
+                    COUNT(DISTINCT p.photo_id) AS photos, COUNT(DISTINCT f.id) AS folders
+                    FROM workspaces w LEFT JOIN photo_workspace_visibility p ON p.workspace_id=w.id
+                    LEFT JOIN folders f ON f.id=p.folder_id
                     GROUP BY w.id ORDER BY w.id""")]
                 print(json.dumps(rows, indent=2))
             finally:

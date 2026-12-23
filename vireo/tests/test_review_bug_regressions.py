@@ -40,7 +40,7 @@ def test_selective_discard_blocks_row_replacement(app_and_db, monkeypatch):
                 writer.execute(
                     """INSERT INTO pending_changes (photo_id, change_type, value, change_token, workspace_id)
                        VALUES (?, 'flag', 'rejected', 'replacement', ?)""",
-                    (pid, db.active_workspace_id),
+                    (pid, db.catalog_key),
                 )
                 writer.commit()
             except sqlite3.OperationalError as exc:
@@ -60,11 +60,10 @@ def test_selective_discard_blocks_row_replacement(app_and_db, monkeypatch):
 def test_selective_discard_rolls_back_when_history_fails(app_and_db, monkeypatch):
     app, db = app_and_db
     pid = db.photos.list_page()[0]["id"]
-    ws2 = db.create_workspace("Sibling")
     db.commit()
     db.pending_changes.queue(pid, "keyword_remove_flat", "Wildlife")
     db.commit()
-    db.pending_changes.queue(pid, "keyword_remove_flat", "Wildlife", workspace_id=ws2)
+    db.pending_changes.queue(pid, "rating", "3")
     db.commit()
     change_id = db.pending_changes.list_all()[0]["id"]
 
@@ -242,17 +241,6 @@ def test_collection_update_reports_concurrent_deletion(app_and_db, monkeypatch):
     monkeypatch.setattr(CollectionRepository, "update", delete_then_update)
     response = app.test_client().put(f"/api/collections/{cid}", json={"name": "Wildlife"})
     assert response.status_code == 404
-
-
-@pytest.mark.parametrize("endpoint", ["remove", "delete-sidecars"])
-def test_missing_originals_requires_active_workspace(app_and_db, monkeypatch, endpoint):
-    app, db = app_and_db
-    pid = db.photos.list_page()[0]["id"]
-    monkeypatch.setattr(Database, "active_workspace_id", property(lambda self: None))
-    response = app.test_client().post(f"/api/photos/missing/{endpoint}", json={"photo_ids": [pid]})
-    assert response.status_code == 400
-    assert "workspace" in response.get_json()["error"].lower()
-    assert db.photos.get(pid) is not None
 
 
 def test_prediction_suggestions_count_all_keywords_for_same_identity(app_and_db):

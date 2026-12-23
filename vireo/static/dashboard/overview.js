@@ -96,7 +96,7 @@ export function renderAttention(attention, total) {
   var metadata = attentionCard('Metadata sync', attention.pending_sync || 0,
     'Pending metadata changes waiting to be written to XMP.', 'Sync workspace',
     'sync', {done: 'XMP metadata is up to date.', disabledReason: dashboardScopeIsActive()
-      ? 'Metadata sync runs workspace-wide. Reset the Dashboard scope to sync safely from this card.' : ''});
+      ? 'Metadata sync runs library-wide. Reset the Dashboard scope to sync safely from this card.' : ''});
   var grid = /** @type {HTMLElement} */ (document.getElementById('attentionGrid'));
   if (!total) {
     var scoped = dashboardScopeIsActive();
@@ -116,7 +116,7 @@ export function renderAttention(attention, total) {
     ? 'Preview generation is disabled.' : 'Preview cache covers this scope.';
   var processBlocked = processScopeBlockedReason();
   var duplicatesBlocked = dashboardScopeIsActive()
-    ? 'Duplicate review is workspace-wide. Reset the Dashboard scope to review the same groups counted here.'
+    ? 'Duplicate review is library-wide. Reset the Dashboard scope to review the same groups counted here.'
     : '';
   var html = '';
   html += attentionCard('Classification', attention.unclassified || 0,

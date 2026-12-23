@@ -182,7 +182,7 @@ def grouped_keywords(db):
     # Count the union of each member's subtree, preserving the management
     # page's existing parent counts without summing overlapping photos.
     counts = {r['identity']: r for r in db.keyword_merges.identity_photo_counts(
-        db.require_workspace_id(),
+        db.catalog_key,
     )}
     aliases = defaultdict(list)
     for row in db.keyword_merges.alias_paths():
@@ -935,7 +935,7 @@ def preview_keyword_merge(db, keyword_ids, target_id, overrides=None):
     selected = set(keyword_ids)
     visible = {r['id'] for r in db.keyword_tree.get_tree()}
     if not selected <= visible:
-        raise ValueError('A selected keyword is no longer available in this workspace. Refresh the list.')
+        raise ValueError('A selected keyword is no longer available in this library. Refresh the list.')
     rows = [dict(r) for r in db.keyword_merges.all_rows()]
     by_id = {r['id']: r for r in rows}
     paths = keyword_paths(rows)
@@ -1193,7 +1193,7 @@ def _queue_merge_keyword_add(db, photo_id, workspace_id, keyword_id, name, keywo
                 # A failed config read must not silently transfer ownership.
                 # The surrounding merge transaction rolls back on failure.
                 settings['global'] = cfg.load_strict()
-            workspace = db.workspaces.get(workspace_id)
+            workspace = db.catalog_settings.get(workspace_id)
             overrides = json.loads(workspace['config_overrides'] or '{}') if workspace else {}
             if not isinstance(overrides, dict):
                 overrides = {}

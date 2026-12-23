@@ -727,7 +727,7 @@ function _reportSkippedAccepts(/** @type {BrowsePredictionMutation | null} */ da
   // refresh drops the photo from view.
   if (data.skipped_out_of_workspace) {
     parts.push(data.skipped_out_of_workspace +
-      ' no longer in this workspace');
+      ' no longer in this library');
   }
   // Another tab ungrouped or edited the row, so its current consensus
   // species is not the one this button labelled. Reported so the gap between
@@ -786,7 +786,7 @@ function _reportSkippedRejects(/** @type {BrowsePredictionMutation | null} */ da
   // did nothing, and the user hunting for a broken button.
   if (data.skipped_out_of_workspace) {
     parts.push(data.skipped_out_of_workspace +
-      ' no longer in this workspace');
+      ' no longer in this library');
   }
   if (!parts.length) return;
   var rejected = data.rejected || 0;
@@ -1071,7 +1071,7 @@ export async function showSelectionPredictionPhotos(/** @type {number} */ idx, /
   }
   if (!panelIsCurrent() || !request.isCurrent()) return;
   if (!fetched.length) {
-    showToast('Could not open those photos — they are no longer in this workspace.', 'warning');
+    showToast('Could not open those photos — they are no longer in this library.', 'warning');
     return;
   }
   // by-ids drops photos that left the workspace between the panel's render
@@ -1079,7 +1079,7 @@ export async function showSelectionPredictionPhotos(/** @type {number} */ idx, /
   // quietly reads "1 / 1" under a button that promised 2.
   if (fetched.length < ids.length) {
     showToast('Showing ' + fetched.length + ' of ' + ids.length +
-      ' photos — the rest are no longer in this workspace.', 'warning');
+      ' photos — the rest are no longer in this library.', 'warning');
   }
   var first = fetched[0]; if (first) openLightbox(first.id, first.filename || '', fetched);
 }

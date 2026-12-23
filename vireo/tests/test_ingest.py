@@ -1217,7 +1217,7 @@ def test_ingest_duplicate_folders_only_under_destination(tmp_path):
     the current destination, returning that out-of-tree path causes the
     pipeline to feed scanner.scan() restrict_dirs that aren't descendants
     of its root, making scanner._ensure_folder() recurse parents all the
-    way up to '/' — polluting the active workspace with folders from an
+    way up to '/' — polluting the library with folders from an
     unrelated library.
     """
     src = tmp_path / "sd_card"
@@ -1480,7 +1480,7 @@ def test_ingest_duplicate_folders_tracks_all_destination_matches(tmp_path):
     (``if fh in known_hash_folder: continue``). In the all-duplicates
     pipeline path, that reduced list was used as restrict_dirs, so the
     other matching folders were never scanned and therefore never linked
-    into the active workspace. The user would see one of the duplicate's
+    into the library. The user would see one of the duplicate's
     locations but not the others.
     """
     import shutil

@@ -215,7 +215,7 @@ def _wait_for_settings_idle(page):
     """Let the initial config load (and any migration autosave) settle.
 
     Waits for the explicit ready marker the page flips on after both
-    /api/config and /api/workspaces/active/config have been fetched and
+    /api/config and /api/catalog/config have been fetched and
     applied, otherwise an interaction can beat loadConfig() to a field
     (and see its value overwritten) or trigger saveWsConfig() before
     _wsOverridesLoaded flips on (a silent no-op that skips the POST the
@@ -375,14 +375,14 @@ def test_settings_workspace_override_autosave_shows_saved(live_server, page):
     checkbox = page.locator("#wsOverride_classification_threshold")
     expect(checkbox).to_be_visible()
     with page.expect_request(
-        lambda r: r.url.endswith("/api/workspaces/active/config") and r.method == "POST"
+        lambda r: r.url.endswith("/api/catalog/config") and r.method == "POST"
     ):
         checkbox.check()
         expect(status).to_have_attribute("data-state", "saving")
 
     expect(status).to_have_attribute("data-state", "saved", timeout=10_000)
     expect(status).to_contain_text("Saved ✓")
-    overrides = page.request.get(f"{url}/api/workspaces/active/config").json()
+    overrides = page.request.get(f"{url}/api/catalog/config").json()
     assert "classification_threshold" in overrides
 
 
@@ -398,7 +398,7 @@ def test_settings_cleared_override_is_not_reported_as_saved(live_server, page):
     value = page.locator("#wsVal_grouping_window_seconds")
     expect(value).to_have_value("10")
 
-    assert page.request.post(f"{url}/api/workspaces/active/config", data={"grouping_window_seconds": 20}).ok
+    assert page.request.post(f"{url}/api/catalog/config", data={"grouping_window_seconds": 20}).ok
     # Hold the resync GET so we can observe that "Saved" waits for it.
     held = []
 
@@ -408,7 +408,7 @@ def test_settings_cleared_override_is_not_reported_as_saved(live_server, page):
         else:
             route.continue_()
 
-    page.route("**/api/workspaces/active/config", _hold_get)
+    page.route("**/api/catalog/config", _hold_get)
     value.fill("")
     value.blur()
     expect(status).to_have_attribute("data-state", "saving")
@@ -422,14 +422,14 @@ def test_settings_cleared_override_is_not_reported_as_saved(live_server, page):
 
     for route in held:
         route.continue_()
-    page.unroute("**/api/workspaces/active/config", _hold_get)
+    page.unroute("**/api/catalog/config", _hold_get)
     expect(status).to_have_attribute("data-state", "saved", timeout=10_000)
     # The restored server value becomes the baseline for the next edit.
     expect(value).to_have_value("20")
-    with page.expect_response(lambda r: r.url.endswith("/api/workspaces/active/config") and r.request.method == "POST"):
+    with page.expect_response(lambda r: r.url.endswith("/api/catalog/config") and r.request.method == "POST"):
         value.fill("10")
         value.blur()
-    overrides = page.request.get(f"{url}/api/workspaces/active/config").json()
+    overrides = page.request.get(f"{url}/api/catalog/config").json()
     assert overrides["grouping_window_seconds"] == 10
 
 
@@ -597,7 +597,7 @@ def test_settings_import_preserves_queued_workspace_override_save(live_server, p
     """A queued workspace-override save must not be canceled by an import.
 
     The import only replaces global config and preserves workspace overrides;
-    a queued /api/workspaces/active/config POST behind an in-flight one
+    a queued /api/catalog/config POST behind an in-flight one
     should still fire and land server-side, otherwise the UI would keep
     showing the newer value while the server retained the older one.
     """
@@ -615,7 +615,7 @@ def test_settings_import_preserves_queued_workspace_override_save(live_server, p
     page.on(
         "request",
         lambda r: ws_posts.append(r)
-        if r.url.endswith("/api/workspaces/active/config") and r.method == "POST"
+        if r.url.endswith("/api/catalog/config") and r.method == "POST"
         else None,
     )
 
@@ -629,7 +629,7 @@ def test_settings_import_preserves_queued_workspace_override_save(live_server, p
             return
         route.continue_()
 
-    page.route("**/api/workspaces/active/config", _hold_first_ws_post)
+    page.route("**/api/catalog/config", _hold_first_ws_post)
 
     checkbox.check()
     for _ in range(60):
@@ -665,15 +665,15 @@ def test_settings_import_preserves_queued_workspace_override_save(live_server, p
     # Release the first workspace POST — the queued 55 snapshot must fire
     # (the import must not have discarded it).
     with page.expect_response(
-        lambda r: r.url.endswith("/api/workspaces/active/config")
+        lambda r: r.url.endswith("/api/catalog/config")
         and r.request.method == "POST"
     ):
         held_ws[0].continue_()
 
-    page.unroute("**/api/workspaces/active/config", _hold_first_ws_post)
+    page.unroute("**/api/catalog/config", _hold_first_ws_post)
     overrides = None
     for _ in range(80):
-        overrides = page.request.get(f"{url}/api/workspaces/active/config").json()
+        overrides = page.request.get(f"{url}/api/catalog/config").json()
         if overrides.get("grouping_window_seconds") == 55:
             break
         page.wait_for_timeout(50)
@@ -807,7 +807,7 @@ def test_settings_override_edit_during_resync_survives(live_server, page):
         else:
             route.continue_()
 
-    page.route("**/api/workspaces/active/config", _hold_get)
+    page.route("**/api/catalog/config", _hold_get)
     value.fill("")
     value.dispatch_event("change")
     expect(status).to_have_attribute("data-state", "saving")
@@ -826,14 +826,14 @@ def test_settings_override_edit_during_resync_survives(live_server, page):
 
     for route in held:
         route.continue_()
-    page.unroute("**/api/workspaces/active/config", _hold_get)
+    page.unroute("**/api/catalog/config", _hold_get)
 
     # The queued save for the new edit fires after the resync settles;
     # wait for it so any resync-induced reset would have had time to hit.
     expect(status).to_have_attribute("data-state", "saved", timeout=10_000)
     expect(other_checkbox).to_be_checked()
     expect(other_value).to_have_value("77")
-    overrides = page.request.get(f"{url}/api/workspaces/active/config").json()
+    overrides = page.request.get(f"{url}/api/catalog/config").json()
     assert "similarity_threshold" in overrides
 
 
@@ -1111,7 +1111,7 @@ def test_retry_only_saves_its_scope(live_server, page):
         else:
             route.continue_()
 
-    for endpoint in ["**/api/config", "**/api/workspaces/active/config"]:
+    for endpoint in ["**/api/config", "**/api/catalog/config"]:
         page.route(endpoint, fail_writes)
     page.select_option("#cfgKeywordCase", "title")
     page.locator("#wsOverride_classification_threshold").check()
@@ -1125,11 +1125,11 @@ def test_retry_only_saves_its_scope(live_server, page):
     expect(global_retry).to_have_count(0)
     expect(ws_retry).to_be_enabled()
     assert page.request.get(url + "/api/config").json()["keyword_case"] == "title"
-    assert "classification_threshold" not in page.request.get(url + "/api/workspaces/active/config").json()
-    page.unroute("**/api/workspaces/active/config", fail_writes)
+    assert "classification_threshold" not in page.request.get(url + "/api/catalog/config").json()
+    page.unroute("**/api/catalog/config", fail_writes)
     ws_retry.click()
     expect(ws_retry).to_have_count(0)
-    assert "classification_threshold" in page.request.get(url + "/api/workspaces/active/config").json()
+    assert "classification_threshold" in page.request.get(url + "/api/catalog/config").json()
 
 
 def test_settings_search_covers_schema_and_curated_controls(live_server, page):
@@ -1261,7 +1261,7 @@ def test_nearby_species_setting_discloses_the_request_and_overrides_per_workspac
     page.locator('.scope-tab[data-scope="workspace"]').click()
     checkbox = row.locator(f'input[data-input-key="{key}"]')
     with page.expect_response(
-        lambda r: r.request.method == "PATCH" and "/api/settings/workspace" in r.url
+        lambda r: r.request.method == "PATCH" and "/api/settings/catalog" in r.url
     ) as saved:
         checkbox.uncheck()
     assert saved.value.json()["ok"] is True

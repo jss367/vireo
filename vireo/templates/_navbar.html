@@ -15,20 +15,6 @@
   <select id="navPhotoView" aria-label="Photo view" hidden>
     <option disabled>Loading photos…</option>
   </select>
-  <div class="ws-dropdown" id="wsDropdown">
-    <button class="ws-current" id="wsCurrentBtn" data-testid="workspace-dropdown" data-navbar-on="click:toggleWorkspaceMenu">
-      <span id="wsCurrentName">Workspace</span>
-      <span class="ws-arrow">&#9662;</span>
-    </button>
-    <div class="ws-menu" id="wsMenu">
-      <input type="search" class="ws-menu-search" id="wsMenuSearch" placeholder="Find a workspace…" aria-label="Find a workspace" hidden>
-      <div id="wsMenuList"></div>
-      <div class="ws-menu-divider"></div>
-      <button class="ws-menu-action" data-navbar-on="click:showCreateWorkspace">+ New Workspace</button>
-      <button class="ws-menu-action" data-navbar-on="click:openRescanModal">⟳ Rescan folders…</button>
-      <button class="ws-menu-action" data-navbar-on="click:manageVideos"><span aria-hidden="true">▷</span> Manage videos…</button>
-    </div>
-  </div>
   <span class="nav-cmd-hint" title="Open command palette (⌘K)" data-navbar-on="click:openCommandPalette">⌘K</span>
   <span id="navTabStrip" class="nav-tab-strip"></span>
   <div class="nav-pages">
@@ -166,7 +152,7 @@
            placeholder="For example, Reptiles">
     <div class="color-label-description-count" id="colorLabelDescriptionCount">0 / 120</div>
     <div class="modal-hint">
-      Shown in color-label tooltips in this workspace. Leave blank to remove it.
+      Shown in color-label tooltips in this library. Leave blank to remove it.
     </div>
     <div class="modal-error" id="colorLabelDescriptionError" role="alert"></div>
     <div class="modal-actions">
@@ -237,7 +223,7 @@
     <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
         <input type="radio" name="rescanScope" value="workspace" checked data-navbar-on="change:changeRescanScope">
-        <span>Entire workspace <span style="color:var(--text-secondary);">— every folder in this workspace</span></span>
+        <span>Entire library <span style="color:var(--text-secondary);">— every folder in this library</span></span>
       </label>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
         <input type="radio" name="rescanScope" value="folder" data-navbar-on="change:changeRescanScope">
@@ -246,7 +232,7 @@
       <select id="rescanFolderSelect" style="margin-left:26px;max-width:100%;padding:6px 8px;" disabled></select>
     </div>
     <div id="rescanEmptyNote" style="display:none;color:var(--text-secondary);font-size:13px;margin-bottom:10px;">
-      This workspace has no folders yet. Open Import to add photos first.
+      This library has no folders yet. Open Import to add photos first.
     </div>
     <div class="modal-actions">
       <button class="modal-btn" id="rescanRunBtn" data-navbar-on="click:runRescan">Rescan</button>
@@ -282,22 +268,6 @@
   </div>
 </div>
 
-<!-- Create Workspace Modal -->
-<div class="modal-overlay" id="createWsModal">
-  <div class="modal">
-    <h3>New Workspace</h3>
-    <div style="margin-bottom:12px;">
-      <label class="modal-label">Name</label>
-      <input class="modal-input" id="newWsName" placeholder="e.g. Kenya 2025">
-    </div>
-    <div class="modal-actions">
-      <button class="modal-btn modal-btn-primary" data-navbar-on="click:createWorkspace">Create</button>
-      <button class="modal-btn modal-btn-cancel" data-navbar-on="click:hideCreateWorkspace">Cancel</button>
-    </div>
-    <div class="modal-error" id="newWsError"></div>
-  </div>
-</div>
-
 <!-- Shortcuts Cheat Sheet Overlay -->
 <div class="shortcuts-overlay" id="shortcutsCheatSheet" data-navbar-on="click:closeShortcutsSheetOnBackdrop">
   <div class="shortcuts-sheet">
@@ -308,7 +278,6 @@
 </div>
 
 
-<script src="/static/vireo-workspace-switcher.js"></script>
 
 <!-- Lightbox -->
 <div class="lightbox-overlay" id="lightboxOverlay" data-navbar-on="click:closeLightbox">

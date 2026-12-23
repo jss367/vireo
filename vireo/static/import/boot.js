@@ -10,7 +10,6 @@ import {
 import { browseForDestination, browseForSource, createImportFolderBrowser } from './folder-browser.js';
 import {
   addImportTagFromInput, handleImportTagKeydown, updateFileTypeControls, updateImportMode, updateStartGate,
-  updateWorkspaceMode,
 } from './form.js';
 import { bindImportRecoveryRefresh, retryFailedImport, startImport } from './jobs.js';
 import { initImportPage } from './loading.js';
@@ -39,7 +38,6 @@ const IMPORT_HANDLERS = {
   addSource: () => addSource(),
   refreshSourceCounts: () => refreshSourceCounts(),
   fileTypePresetChange: () => { updateFileTypeControls(); refreshSourceCounts(); },
-  updateWorkspaceMode: () => updateWorkspaceMode(),
   handleImportTagKeydown: (event) => handleImportTagKeydown(/** @type {KeyboardEvent} */ (event)),
   addImportTagFromInput: () => addImportTagFromInput(),
   updateStartGate: () => updateStartGate(),

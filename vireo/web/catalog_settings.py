@@ -1,11 +1,4 @@
-"""Workspaces: CRUD, activation, folder membership, config and new-images.
-
-Every ``/api/workspaces/*`` endpoint owned by the core app lives here, plus the
-``/api/workspace/tabs/*`` navigation endpoints and the
-``/api/workspace/classification-inventory`` coverage panel. The local-workspace and
-local-folder staging routes under ``/api/workspaces/active/...`` have their own
-blueprints (``web.local_workspace`` / ``web.local_folder``).
-"""
+"""Library folders, catalog settings, navigation and new photo discovery."""
 
 from __future__ import annotations
 
@@ -20,14 +13,13 @@ from config import config_value, settings_write_lock
 from db import ALL_NAV_IDS, DEFAULT_TABS
 from flask import Blueprint, abort, jsonify, request
 from job_runner.lineage import JobLineage
-from services import stage_counts, workspace_folders, workspace_lifecycle
+from services import stage_counts, workspace_folders
 from services.local_folder import (
     affected_workspace_ids as local_folder_workspace_ids,
 )
 from services.local_folder import (
     local_root_for_folder,
     local_roots_under_folder,
-    workspace_local_root_ids,
 )
 from services.local_workspace import (
     folder_has_local_workspace,
@@ -320,7 +312,7 @@ def _new_images_walk_compute(db_path: str, ws_id: int, walk_result: JsonDict, wa
                 # A transfer can rebase catalog paths. Restart the whole
                 # pass with a fresh connection, root list, and known paths.
                 with Database(db_path) as wdb:
-                    wdb.set_active_workspace(ws_id)
+                    wdb.verify_catalog_key(ws_id)
                     result = count_new_images_for_workspace(
                         wdb, ws_id, sample_limit=None,
                         progress_callback=progress_callback,
@@ -404,67 +396,7 @@ def _new_images_walk_progress_callback(runner: JobRunner, job_id: str, progress_
     return progress_callback
 
 
-def _move_folders_local_copy_guard(
-    db: Database, ws_id: int, folder_ids: list[int],
-) -> tuple[dict[int, list[int]], str | None]:
-    """Refuse a move that would abandon a local session; map descendant roots.
-
-    Returns ``(descendant_root_ids_by_folder, error message)``.
-    """
-    # Match the folder-unlink route: block moves that would abandon a
-    # local session and, for the ancestor case, remember descendant
-    # roots so we can sweep their rebased workspace_folders rows over
-    # to the target after the move. move_folders_to_workspace uses a
-    # folders.path subtree walk, so a rebased descendant hides from
-    # it and would otherwise be orphaned on the source workspace.
-    descendant_root_ids_by_folder: dict[int, list[int]] = {}
-    for fid in folder_ids:
-        local_root_id = local_root_for_folder(db, fid)
-        if local_root_id is not None:
-            linked_workspaces = local_folder_workspace_ids(db, local_root_id)
-            if linked_workspaces == [ws_id]:
-                return {}, (
-                    "This is the last workspace linked to a local folder. "
-                    "Sync or discard its local copy before moving it."
-                )
-        descendant_ids = local_roots_under_folder(db, fid)
-        descendant_root_ids_by_folder[fid] = descendant_ids
-        for descendant_id in descendant_ids:
-            linked_workspaces = local_folder_workspace_ids(db, descendant_id)
-            if linked_workspaces == [ws_id]:
-                return {}, (
-                    "This workspace is the last one linked to a subfolder's "
-                    "local copy. Sync or discard the local copy before "
-                    "moving this folder."
-                )
-    return descendant_root_ids_by_folder, None
-
-
-def _new_workspace_move_error(db: Database, ws_id: int, folder_ids: list[int]) -> str | None:
-    """Why the selected folders cannot seed a new workspace, or None."""
-    if not db.workspaces.get(ws_id):
-        return f"Source workspace {ws_id} not found"
-    source_folder_ids = {f["id"] for f in workspace_folders.get_workspace_folders(db, ws_id)}
-    for fid in folder_ids:
-        if fid not in source_folder_ids:
-            return f"Folder {fid} does not belong to source workspace {ws_id}"
-    from db import _path_for_subtree_match
-
-    source_folders = workspace_folders.get_workspace_folders(db, ws_id)
-    selected = set(folder_ids)
-    remaining_paths = [_path_for_subtree_match(f["path"]) for f in source_folders
-                       if f["id"] not in selected and f["path"]]
-    if any(_path_for_subtree_match(f["path"]).startswith(parent + "/")
-           for f in source_folders if f["id"] in selected and f["path"]
-           for parent in remaining_paths):
-        return (
-            "Cannot move a folder that is covered by another source workspace folder; "
-            "move the covering folder or remove it first"
-        )
-    return None
-
-
-def create_workspace_blueprint(
+def create_catalog_blueprint(
     get_db: GetDb,
     json_error: JsonError,
     all_pages: list[dict[str, str]],
@@ -480,7 +412,7 @@ def create_workspace_blueprint(
     - ``get_runner``: returns the app's ``JobRunner`` (new-images walks are
       recorded jobs, and walks defer while storage moves or heavy jobs run).
     - ``invalidate_missing_originals``: drops cached Missing Originals payloads
-      when workspace membership changes or a workspace id is created/deleted.
+      when library membership changes.
     - ``new_images_walk_progress``: the ``app._new_images_walk_progress`` dict,
       so pending new-images responses report live walk totals.
 
@@ -489,7 +421,7 @@ def create_workspace_blueprint(
     settings autosave; automatic background walks defer on the Missing
     Originals scan's heavy job types.
     """
-    blueprint = Blueprint("workspaces", __name__)
+    blueprint = Blueprint("catalog_settings", __name__)
 
     def _nav_id() -> tuple[str, ErrorResponse | None]:
         """``(nav_id, None)``, or ``("", error)``."""
@@ -501,7 +433,7 @@ def create_workspace_blueprint(
             return "", json_error("nav_id is not a known page", 400)
         return nav_id, None
 
-    @blueprint.post("/api/workspace/tabs/pin")
+    @blueprint.post("/api/catalog/tabs/pin")
     def pin_tab() -> ResponseReturnValue:
         nav_id, error = _nav_id()
         if error:
@@ -509,20 +441,20 @@ def create_workspace_blueprint(
         db = get_db()
         # Read-modify-write of the tab list: hold the lock across both.
         with db.transaction(immediate=True):
-            tabs = db.workspaces.pin_tab(nav_id)
+            tabs = db.catalog_settings.pin_tab(nav_id)
         return jsonify({"ok": True, "tabs": tabs})
 
-    @blueprint.post("/api/workspace/tabs/unpin")
+    @blueprint.post("/api/catalog/tabs/unpin")
     def unpin_tab() -> ResponseReturnValue:
         nav_id, error = _nav_id()
         if error:
             return error
         db = get_db()
         with db.transaction(immediate=True):
-            tabs = db.workspaces.unpin_tab(nav_id)
+            tabs = db.catalog_settings.unpin_tab(nav_id)
         return jsonify({"ok": True, "tabs": tabs})
 
-    @blueprint.post("/api/workspace/tabs/reorder")
+    @blueprint.post("/api/catalog/tabs/reorder")
     def reorder_tabs() -> ResponseReturnValue:
         body = request.get_json(silent=True) or {}
         tabs = body.get("tabs")
@@ -531,36 +463,30 @@ def create_workspace_blueprint(
         db = get_db()
         try:
             with db.transaction():
-                result = db.workspaces.set_tabs(tabs)
+                result = db.catalog_settings.set_tabs(tabs)
         except ValueError as exc:
             return json_error(str(exc), 400)
         return jsonify({"ok": True, "tabs": result})
 
-    @blueprint.get("/api/workspace/tabs")
+    @blueprint.get("/api/catalog/tabs")
     def get_tabs() -> ResponseReturnValue:
         db = get_db()
         try:
-            tabs = db.workspaces.get_tabs()
+            tabs = db.catalog_settings.get_tabs()
         except (sqlite3.Error, RuntimeError):
-            log.warning("Could not read workspace tabs; showing defaults", exc_info=True)
+            log.warning("Could not read library tabs; showing defaults", exc_info=True)
             tabs = list(DEFAULT_TABS)
-        return jsonify({"workspace_id": db.active_workspace_id, "tabs": tabs, "all_pages": all_pages})
+        return jsonify({"workspace_id": db.catalog_key, "tabs": tabs, "all_pages": all_pages})
 
-    @blueprint.route("/api/workspaces")
-    def api_get_workspaces() -> ResponseReturnValue:
+    @blueprint.route("/api/catalog")
+    def api_get_catalog() -> ResponseReturnValue:
         db = get_db()
-        workspaces = db.workspaces.list_all()
-        return jsonify([dict(w) for w in workspaces])
-
-    @blueprint.route("/api/workspaces/active")
-    def api_get_active_workspace() -> ResponseReturnValue:
-        db = get_db()
-        ws = db.workspaces.get(db.active_workspace_id)
+        ws = db.catalog_settings.get(db.catalog_key)
         if not ws:
-            return json_error("No active workspace", 404)
+            return json_error("Catalog is unavailable", 404)
         result = dict(ws)
-        # Navigation only needs workspace identity. Folder photo counts can
-        # take seconds on large libraries and must not delay the switcher.
+        # Navigation only needs catalog identity. Folder photo counts can
+        # take seconds on large libraries and must not delay navigation.
         if request.args.get("include_folders") != "0":
             result["folders"] = [dict(f) for f in workspace_folders.get_workspace_folder_roots(db, ws["id"])]
         return jsonify(result)
@@ -569,11 +495,7 @@ def create_workspace_blueprint(
         """Validate ``config_overrides`` before persist. Returns an error
         response (from ``json_error``) on rejection, or None on success.
 
-        Shared by POST /api/workspaces and PUT /api/workspaces/<id> so a
-        workspace created with a bogus ``pipeline.default_process_id`` can't
-        later feed the import/process settings or chaining hook a nonexistent
-        process — the update path already rejects it and the create path
-        must too, otherwise the create endpoint becomes a validation bypass.
+        Check saved process references before applying settings.
         """
         # Anything else would be persisted as-is and crash the labels
         # accessors that expect a JSON object (or NULL) in this column.
@@ -642,111 +564,15 @@ def create_workspace_blueprint(
                 return json_error(f"unknown process id: {pid}")
         return None
 
-    def _workspace_name_error(db: Database, name: object, *, ws_id: int | None = None) -> ErrorResponse | None:
-        """Why ``name`` can't name a workspace, or None when it can.
-
-        ``workspaces.name`` is UNIQUE, so a taken name would otherwise
-        surface as a 500 from the IntegrityError; ``ws_id`` is the workspace
-        being renamed, which may keep its own name.
-        """
-        if not isinstance(name, str) or not name.strip():
-            return json_error("Name is required")
-        taken_id = db.workspaces.id_for_name(name.strip())
-        if taken_id is not None and taken_id != ws_id:
-            return json_error(
-                f"A workspace named {name.strip()!r} already exists", 409,
-            )
-        return None
-
-    @blueprint.route("/api/workspaces", methods=["POST"])
-    def api_create_workspace() -> ResponseReturnValue:
+    @blueprint.route("/api/catalog", methods=["PUT"])
+    def api_update_catalog() -> ResponseReturnValue:
+        ws_id = get_db().catalog_key
         db = get_db()
-        body = request.get_json(silent=True) or {}
-        name = body.get("name", "")
-        err = _workspace_name_error(db, name)
-        if err is not None:
-            return err
-        name = name.strip()
-        config_overrides = body.get("config_overrides")
-        err = _validate_workspace_config_overrides(config_overrides, db)
-        if err is not None:
-            return err
-        folder_ids = body.get("folder_ids", [])
-        # Check every id before creating anything: a bad id failing halfway
-        # through linking, after the workspace row is committed, would leave
-        # another workspace behind on each retry of the same request.
-        if not isinstance(folder_ids, list) or any(
-            not isinstance(fid, int) or isinstance(fid, bool)
-            for fid in folder_ids
-        ):
-            return json_error("folder_ids must be a list of integers")
-        unknown = [
-            fid for fid in dict.fromkeys(folder_ids)
-            if db.folders.get(fid) is None
-        ]
-        if unknown:
-            return json_error(f"Unknown folder ids: {unknown}", 404)
-        # A folder already covered by another workspace's
-        # local_workspace_folders row points at that workspace's managed local
-        # copy, not the original NAS path. Silently linking it into a
-        # brand-new workspace would make imports and edits here share the
-        # managed copy, so the owning workspace's later sync could publish
-        # them or discard could delete them. This mirrors the same check that
-        # POST /api/workspaces/<id>/folders already runs; without it, an API
-        # client can bypass the guard by supplying folder_ids at create time.
-        # The check + create + link run under stage_boundary_lock so a stage
-        # claim cannot slip between "guard says free" and add_workspace_folder.
-        try:
-            with stage_boundary_lock():
-                for folder_id in folder_ids:
-                    staged_by, owner_ws = folder_has_local_workspace(db, folder_id)
-                    if staged_by:
-                        return json_error(
-                            f"Folder is staged locally by workspace {owner_ws}. "
-                            "Sync or discard that workspace's local copy before linking the folder here.",
-                            409,
-                        )
-                with db.transaction():
-                    ws_id = db.create_workspace(name, config_overrides=config_overrides)
-                # SQLite can reuse the rowid of a deleted workspace here, so a
-                # ready Missing Originals payload cached under the old
-                # workspace could otherwise be served to this fresh workspace
-                # until its own scan overwrites the entry — mirroring the
-                # new-images cache guard in db.create_workspace.
-                invalidate_missing_originals(workspace_ids=[ws_id])
-                # Seed the standard smart collections (All Photos, Flagged, etc.).
-                # Startup only seeds the active workspace, so without this a
-                # workspace created via the API never gets defaults until it's
-                # active during a future Vireo restart — which is how a
-                # workspace in the wild ended up with zero defaults and broke
-                # "All Photos" in the pipeline collection picker.
-                with db.transaction():
-                    db.collections.create_defaults(workspace_id=ws_id)
-                # Link selected folders if provided
-                with db.transaction():
-                    for folder_id in folder_ids:
-                        workspace_folders.add_workspace_folder(db, ws_id, folder_id)
-                    db.workspace_folders.mark_roots(ws_id, folder_ids)
-                ws = db.workspaces.get(ws_id)
-            # The workspace this request just created.
-            return jsonify(dict(cast("Row", ws)))
-        except Exception as e:  # broad: creation failures (duplicate name, bad overrides) answer with the reason
-            log.warning("Workspace creation failed", exc_info=True)
-            return json_error(str(e))
-
-    @blueprint.route("/api/workspaces/<int:ws_id>", methods=["PUT"])
-    def api_update_workspace(ws_id: int) -> ResponseReturnValue:
-        db = get_db()
-        existing_ws = db.workspaces.get(ws_id)
+        existing_ws = db.catalog_settings.get(ws_id)
         if not existing_ws:
-            return json_error("Workspace not found", 404)
+            return json_error("Catalog is unavailable", 404)
         body = request.get_json(silent=True) or {}
         kwargs = {}
-        if "name" in body:
-            err = _workspace_name_error(db, body["name"], ws_id=ws_id)
-            if err is not None:
-                return err
-            kwargs["name"] = body["name"].strip()
         overrides_changing = "config_overrides" in body
         if overrides_changing:
             overrides = body["config_overrides"]
@@ -771,17 +597,9 @@ def create_workspace_blueprint(
                 global_cfg,
                 LOCATION_KEYWORDS_SETTING,
             )
-        try:
-            with db.transaction():
-                db.workspaces.update(ws_id, **kwargs)
-        except sqlite3.IntegrityError:
-            # A concurrent rename took the name after the check above.
-            db.rollback()
-            return json_error(
-                f"A workspace named {kwargs.get('name')!r} already exists", 409,
-            )
-        # The workspace this request just updated.
-        ws = cast("Row", db.workspaces.get(ws_id))
+        with db.transaction():
+            db.catalog_settings.update(ws_id, **kwargs)
+        ws = cast("Row", db.catalog_settings.get(ws_id))
         warning = None
         if overrides_changing and prev_effective_location_keywords:
             new_effective = workspace_effective_setting(
@@ -793,113 +611,16 @@ def create_workspace_blueprint(
                 warning = queue_location_keyword_cleanup_reporting(db, ws_id)
         return jsonify(_with_warning(dict(ws), warning))
 
-    @blueprint.route("/api/workspaces/<int:ws_id>", methods=["DELETE"])
-    def api_delete_workspace(ws_id: int) -> ResponseReturnValue:
-        db = get_db()
-        # Prevent deleting the last workspace
-        workspaces = db.workspaces.list_all()
-        if len(workspaces) <= 1:
-            return json_error("Cannot delete the only workspace")
-        # Prevent deleting the active workspace
-        if ws_id == db.active_workspace_id:
-            return json_error("Cannot delete the active workspace. Switch first.")
-        # Guard and delete run under stage_boundary_lock so a stage claim
-        # cannot commit between the check and the workspace DELETE.
-        with stage_boundary_lock():
-            if has_local_workspace(db, ws_id):
-                return json_error(
-                    "Cannot delete a workspace with local work. Switch to it and sync or discard the local copy first.",
-                    409,
-                )
-            # Only block when this workspace is the last remaining link to a
-            # local root. If other workspaces still share the local copy,
-            # deleting this workspace is equivalent to unlinking one non-final
-            # workspace_folders row — which the folder-unlink route already
-            # permits and delete_workspace cascades the same way.
-            for root_id in workspace_local_root_ids(db, ws_id):
-                if local_folder_workspace_ids(db, root_id) == [ws_id]:
-                    return json_error(
-                        "This workspace is the last one linked to a local folder. "
-                        "Sync or discard its local copy before deleting the workspace.",
-                        409,
-                    )
-            try:
-                cleanup_errors = workspace_lifecycle.delete_workspace(db, ws_id)
-            except ValueError as e:
-                return json_error(str(e), 409)
-        # Drop this workspace's cached Missing Originals payload so a
-        # later workspace that reuses this SQLite rowid can't be served
-        # the deleted workspace's ghost photos / folder paths.
-        invalidate_missing_originals(workspace_ids=[ws_id])
-        return jsonify({"ok": True, "cleanup_errors": cleanup_errors})
-
-    @blueprint.route("/api/workspaces/<int:ws_id>/activate", methods=["POST"])
-    def api_activate_workspace(ws_id: int) -> ResponseReturnValue:
-        db = get_db()
-        ws = db.workspaces.get(ws_id)
-        if not ws:
-            return json_error("Workspace not found", 404)
-        from datetime import datetime
-
-        # Save current page path to the outgoing workspace's ui_state
-        body = request.get_json(silent=True) or {}
-        current_path = body.get("current_path")
-        if current_path and db.active_workspace_id:
-            old_ws = db.workspaces.get(db.active_workspace_id)
-            if old_ws:
-                try:
-                    ui = json.loads(old_ws["ui_state"]) if old_ws["ui_state"] else {}
-                except (json.JSONDecodeError, TypeError):
-                    ui = {}
-                ui["last_path"] = current_path
-                with db.transaction():
-                    db.workspaces.update(db.active_workspace_id, ui_state=ui)
-
-        # Activate the new workspace
-        db.set_active_workspace(ws_id)
-        with db.transaction():
-            db.collections.create_defaults(workspace_id=ws_id)
-        with db.transaction():
-            db.workspaces.update(ws_id, last_opened_at=datetime.now().isoformat())
-
-        # Return the target workspace's saved page path
-        restore_path = None
-        if ws["ui_state"]:
-            try:
-                ui = json.loads(ws["ui_state"]) if isinstance(ws["ui_state"], str) else ws["ui_state"]
-                restore_path = ui.get("last_path")
-            except (json.JSONDecodeError, TypeError):
-                pass
-
-        return jsonify({"ok": True, "workspace": dict(ws), "restore_path": restore_path})
-
-    @blueprint.route("/api/workspaces/<int:ws_id>/pin", methods=["POST"])
-    def api_pin_workspace(ws_id: int) -> ResponseReturnValue:
-        db = get_db()
-        ws = db.workspaces.get(ws_id)
-        if not ws:
-            return json_error("Workspace not found", 404)
-        body = request.get_json(silent=True) or {}
-        pinned = body.get("pinned", True)
-        if not isinstance(pinned, bool):
-            return json_error("`pinned` must be a boolean")
-        from datetime import datetime
-        with db.transaction():
-            db.workspaces.update(
-                ws_id,
-                pinned_at=datetime.now().isoformat() if pinned else None,
-            )
-        # update() above refused an unknown workspace.
-        return jsonify(dict(cast("Row", db.workspaces.get(ws_id))))
-
-    @blueprint.route("/api/workspaces/<int:ws_id>/folders", methods=["GET"])
-    def api_workspace_folders(ws_id: int) -> ResponseReturnValue:
+    @blueprint.route("/api/catalog/folders", methods=["GET"])
+    def api_workspace_folders() -> ResponseReturnValue:
+        ws_id = get_db().catalog_key
         db = get_db()
         folders = workspace_folders.get_workspace_folder_roots(db, ws_id)
         return jsonify([dict(f) for f in folders])
 
-    @blueprint.route("/api/workspaces/<int:ws_id>/folders", methods=["POST"])
-    def api_add_workspace_folder(ws_id: int) -> ResponseReturnValue:
+    @blueprint.route("/api/catalog/folders", methods=["POST"])
+    def api_add_workspace_folder() -> ResponseReturnValue:
+        ws_id = get_db().catalog_key
         db = get_db()
         body = request.get_json(silent=True) or {}
         folder_id = body.get("folder_id")
@@ -907,8 +628,8 @@ def create_workspace_blueprint(
             return json_error("folder_id is required")
         # Pre-check both sides of the link — an unknown id would otherwise
         # hit the workspace_folders FK and 500.
-        if not db.workspaces.get(ws_id):
-            return json_error("Workspace not found", 404)
+        if not db.catalog_settings.get(ws_id):
+            return json_error("Catalog is unavailable", 404)
         if not db.folders.get(folder_id):
             return json_error("Folder not found", 404)
         # A workspace with active local state has folder paths rebased into
@@ -924,18 +645,11 @@ def create_workspace_blueprint(
                     "Cannot change folder membership while working locally. Sync or discard the local copy first.",
                     409,
                 )
-            # A folder already covered by another workspace's
-            # local_workspace_folders points at that workspace's managed copy,
-            # not the original NAS path. Linking it into a second workspace
-            # would silently make edits or imports there share the managed
-            # copy, so the owning workspace's later sync could publish them
-            # to the source and discard could delete them. Refuse until the
-            # owning workspace's local copy is resolved.
-            staged_by, owner_ws = folder_has_local_workspace(db, folder_id)
-            if staged_by:
+            # A staged folder points at its managed copy until sync or discard.
+            staged, _ = folder_has_local_workspace(db, folder_id)
+            if staged:
                 return json_error(
-                    f"Folder is staged locally by workspace {owner_ws}. "
-                    "Sync or discard that workspace's local copy before linking the folder here.",
+                    "This folder is staged locally. Sync or discard its local copy before linking it.",
                     409,
                 )
             workspace_folders.add_workspace_folder(db, ws_id, folder_id)
@@ -946,13 +660,14 @@ def create_workspace_blueprint(
         invalidate_missing_originals()
         return jsonify({"ok": True})
 
-    @blueprint.route("/api/workspaces/<int:ws_id>/folders/<int:folder_id>", methods=["DELETE"])
-    def api_remove_workspace_folder(ws_id: int, folder_id: int) -> ResponseReturnValue:
+    @blueprint.route("/api/catalog/folders/<int:folder_id>", methods=["DELETE"])
+    def api_remove_workspace_folder(folder_id: int) -> ResponseReturnValue:
+        ws_id = get_db().catalog_key
         db = get_db()
         # Pre-check the workspace — an unknown id would otherwise hit the
         # workspace_folder_removals FK when we record the tombstone and 500.
-        if not db.workspaces.get(ws_id):
-            return json_error("Workspace not found", 404)
+        if not db.catalog_settings.get(ws_id):
+            return json_error("Catalog is unavailable", 404)
         # Removing a staged root while local work is active would leave
         # local_workspace_folders and the manifest covering paths the UI no
         # longer shows, so a later sync could publish/delete files for a
@@ -970,8 +685,7 @@ def create_workspace_blueprint(
                 linked_workspaces = local_folder_workspace_ids(db, local_root_id)
                 if linked_workspaces == [ws_id]:
                     return json_error(
-                        "This is the last workspace linked to a local folder. "
-                        "Sync or discard its local copy before removing it.",
+                        "Sync or discard the local copy before removing this folder.",
                         409,
                     )
             # Ancestor case: the folder being unlinked is not itself a staged
@@ -988,9 +702,7 @@ def create_workspace_blueprint(
                 linked_workspaces = local_folder_workspace_ids(db, descendant_id)
                 if linked_workspaces == [ws_id]:
                     return json_error(
-                        "This workspace is the last one linked to a subfolder's "
-                        "local copy. Sync or discard the local copy before "
-                        "removing this folder.",
+                        "Sync or discard the subfolder's local copy before removing this folder.",
                         409,
                     )
             workspace_folders.remove_workspace_folder_tree(db, ws_id, folder_id)
@@ -1006,93 +718,11 @@ def create_workspace_blueprint(
         invalidate_missing_originals()
         return jsonify({"ok": True})
 
-    @blueprint.route("/api/workspaces/<int:ws_id>/move-folders", methods=["POST"])
-    def api_move_workspace_folders(ws_id: int) -> ResponseReturnValue:
-        db = get_db()
-        body = request.get_json(silent=True) or {}
-        folder_ids = body.get("folder_ids", [])
-        target_ws_id = body.get("target_workspace_id")
-        new_ws_name = (body.get("new_workspace_name") or "").strip()
-
-        if not folder_ids:
-            return json_error("folder_ids is required")
-        if not target_ws_id and not new_ws_name:
-            return json_error("Provide target_workspace_id or new_workspace_name")
-        if target_ws_id and new_ws_name:
-            return json_error("Provide target_workspace_id or new_workspace_name, not both")
-
-        # Block folder-membership mutation while either side is working
-        # locally: moving a folder off a staged workspace would leave its
-        # manifest covering a folder the UI no longer shows, and moving one
-        # onto a workspace whose paths are rebased would leave the new folder
-        # untracked by the manifest. Guards and mutation run under
-        # stage_boundary_lock so a stage claim on either side cannot commit
-        # between check and write.
-        with stage_boundary_lock():
-            if has_local_workspace(db, ws_id):
-                return json_error(
-                    "Cannot move folders out of a workspace working locally. Sync or discard the local copy first.",
-                    409,
-                )
-            if target_ws_id and has_local_workspace(db, target_ws_id):
-                return json_error(
-                    "Cannot move folders into a workspace working locally. Sync or discard the local copy first.",
-                    409,
-                )
-
-            descendant_root_ids_by_folder, guard_error = (
-                _move_folders_local_copy_guard(db, ws_id, folder_ids)
-            )
-            if guard_error is not None:
-                return json_error(guard_error, 409)
-
-            # Validate source workspace and folder ownership before creating a
-            # new workspace to avoid orphans if the move would fail.
-            if new_ws_name:
-                move_error = _new_workspace_move_error(db, ws_id, folder_ids)
-                if move_error is not None:
-                    return json_error(move_error)
-                try:
-                    with db.transaction():
-                        target_ws_id = db.create_workspace(new_ws_name)
-                except Exception as e:  # broad: creation failures are answered with the reason
-                    log.warning("Workspace creation for folder move failed", exc_info=True)
-                    return json_error(f"Failed to create workspace: {e}")
-
-            # Given in the body, or created just above.
-            target_ws_id = cast(int, target_ws_id)
-            try:
-                result = workspace_folders.move_folders_to_workspace(db, ws_id, target_ws_id, folder_ids)
-                result["target_workspace_id"] = target_ws_id
-                # Transfer the rebased descendant rows the subtree walk missed
-                # so the target workspace can reach the shared local session
-                # through its new ancestor root and the source no longer keeps
-                # a hidden link to it.
-                swept = False
-                for descendant_ids in descendant_root_ids_by_folder.values():
-                    for descendant_id in descendant_ids:
-                        mapped_ids = db.workspace_folders.local_session_folder_ids(descendant_id)
-                        db.photo_visibility.revoke_for_folders(ws_id, mapped_ids)
-                        db.workspace_folders.transfer_exact(
-                            ws_id, target_ws_id, mapped_ids,
-                        )
-                        if mapped_ids:
-                            swept = True
-                if swept:
-                    db.commit()
-                # Moving folders changes membership on both source and target
-                # workspaces, so any cached missing-originals payloads for either
-                # side would go stale.
-                invalidate_missing_originals()
-                return jsonify(result)
-            except ValueError as e:
-                return json_error(str(e))
-
-    @blueprint.route("/api/workspaces/active/config")
+    @blueprint.route("/api/catalog/config")
     def api_workspace_config() -> ResponseReturnValue:
         """Get the active workspace's config overrides."""
         db = get_db()
-        ws = db.workspaces.get(db.active_workspace_id)
+        ws = db.catalog_settings.get(db.catalog_key)
         if not ws:
             return jsonify({})
         overrides = {}
@@ -1103,11 +733,13 @@ def create_workspace_blueprint(
                 log.warning("Workspace %s has unreadable config overrides", ws["id"], exc_info=True)
         return jsonify(overrides)
 
-    @blueprint.route("/api/workspaces/active/config", methods=["POST"])
+    @blueprint.route("/api/catalog/config", methods=["POST"])
     def api_set_workspace_config() -> ResponseReturnValue:
-        """Set config overrides for the active workspace."""
+        """Set config overrides for the open catalog."""
         db = get_db()
-        body = request.get_json(silent=True) or {}
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected a JSON object with catalog settings")
         # Only allow workspace-overridable keys
         allowed = {"classification_threshold", "grouping_window_seconds", "similarity_threshold", "detector_confidence", "review_min_confidence"}
         import math
@@ -1139,7 +771,7 @@ def create_workspace_blueprint(
         # All-settings region can't race with a curated workspace-form save
         # and silently drop a recent override.
         with settings_write_lock:
-            ws = db.workspaces.get(db.active_workspace_id)
+            ws = db.catalog_settings.get(db.catalog_key)
             existing = {}
             if ws and ws["config_overrides"]:
                 try:
@@ -1175,10 +807,10 @@ def create_workspace_blueprint(
                 else:
                     existing[k] = v
             with db.transaction():
-                db.workspaces.update(db.require_workspace_id(), config_overrides=existing if existing else None)
+                db.catalog_settings.update(db.catalog_key, config_overrides=existing if existing else None)
         return jsonify({"ok": True, "overrides": existing})
 
-    @blueprint.route("/api/workspaces/active/subject-types", methods=["GET"])
+    @blueprint.route("/api/catalog/subject-types", methods=["GET"])
     def api_get_active_subject_types() -> ResponseReturnValue:
         """Return the active workspace's effective subject_types — global
         defaults merged with workspace overrides. The workspace settings UI
@@ -1189,8 +821,9 @@ def create_workspace_blueprint(
         types = sorted(db.get_subject_types())
         return jsonify({"types": types})
 
-    @blueprint.route("/api/workspaces/<int:ws_id>/subject-types", methods=["PUT"])
-    def api_set_subject_types(ws_id: int) -> ResponseReturnValue:
+    @blueprint.route("/api/catalog/subject-types", methods=["PUT"])
+    def api_set_subject_types() -> ResponseReturnValue:
+        ws_id = get_db().catalog_key
         """Set the subject_types config override for a workspace.
 
         Unknown type values are dropped (logged). An empty list is allowed
@@ -1219,9 +852,9 @@ def create_workspace_blueprint(
         # autosave on the same workspace can't read this same overrides
         # snapshot and overwrite our subject_types change with stale data.
         with settings_write_lock:
-            ws = db.workspaces.get(ws_id)
+            ws = db.catalog_settings.get(ws_id)
             if not ws:
-                return json_error("workspace not found", 404)
+                return json_error("Catalog is unavailable", 404)
             existing = {}
             if ws["config_overrides"]:
                 try:
@@ -1232,14 +865,14 @@ def create_workspace_blueprint(
                         ws_id, exc_info=True,
                     )
                     existing = {}
-            # `config_overrides` is JSON, so a previous PUT /api/workspaces/<id>
+            # `config_overrides` is JSON, so a previous PUT /api/catalog
             # could have stored a list/string/number. Coerce to {} before key
             # assignment to keep this endpoint from 500-ing on malformed state.
             if not isinstance(existing, dict):
                 existing = {}
             existing["subject_types"] = cleaned
             with db.transaction():
-                db.workspaces.update(ws_id, config_overrides=existing)
+                db.catalog_settings.update(ws_id, config_overrides=existing)
         return jsonify({"types": cleaned})
 
     def _new_images_walk_fns(db: Database, ws_id: int, *, requested: bool) -> tuple[Callable[..., JsonDict], Callable[..., Callable[..., None]], Callable[[], bool]]:
@@ -1297,7 +930,7 @@ def create_workspace_blueprint(
         # ``on_spawn`` only fires when this kickoff actually starts a new
         # worker (cache truly cold) — cache hits and reuse of an in-flight
         # walk skip job creation, so navbar polls don't clutter the list.
-        ws_row = db.workspaces.get(ws_id)
+        ws_row = db.catalog_settings.get(ws_id)
         ws_name = ws_row["name"] if ws_row else f"workspace #{ws_id}"
         runner = get_runner()
 
@@ -1329,7 +962,7 @@ def create_workspace_blueprint(
                 workspace_id=ws_id,
                 config={"workspace_name": ws_name},
                 lineage=None if requested else JobLineage.system(
-                    "Regular check of your workspace folders for photos not "
+                    "Regular check of your library folders for photos not "
                     "yet in Vireo"
                 ),
             )
@@ -1369,10 +1002,10 @@ def create_workspace_blueprint(
                 return "foreground_job_active"
         return None
 
-    @blueprint.route("/api/workspaces/active/new-images")
+    @blueprint.route("/api/catalog/new-images")
     def api_workspace_new_images() -> ResponseReturnValue:
         db = get_db()
-        ws_id = db.active_workspace_id
+        ws_id = db.catalog_key
         if ws_id is None:
             return jsonify({"workspace_id": None, "new_count": 0, "per_root": [], "sample": []})
 
@@ -1461,7 +1094,7 @@ def create_workspace_blueprint(
             **_new_images_walk_progress_fields(db_path, ws_id),
         })
 
-    @blueprint.route("/api/workspaces/active/new-images/recheck", methods=["POST"])
+    @blueprint.route("/api/catalog/new-images/recheck", methods=["POST"])
     def api_workspace_new_images_recheck() -> ResponseReturnValue:
         """User-initiated "Check again" from the offline banner.
 
@@ -1479,7 +1112,7 @@ def create_workspace_blueprint(
         import volume_reachability
 
         db = get_db()
-        ws_id = db.active_workspace_id
+        ws_id = db.catalog_key
         if ws_id is None:
             return jsonify({"workspace_id": None, "rechecked": False})
         volume_reachability.invalidate_caches()
@@ -1494,19 +1127,19 @@ def create_workspace_blueprint(
         db.invalidate_new_images_cache_for_workspace(ws_id)
         return jsonify({"workspace_id": ws_id, "rechecked": True})
 
-    @blueprint.route("/api/workspaces/active/new-images/snapshot", methods=["POST"])
+    @blueprint.route("/api/catalog/new-images/snapshot", methods=["POST"])
     def api_workspace_new_images_snapshot_create() -> ResponseReturnValue:
         db = get_db()
-        ws_id = db.active_workspace_id
+        ws_id = db.catalog_key
         if ws_id is None:
-            return jsonify({"error": "no active workspace"}), 400
+            return jsonify({"error": "catalog unavailable"}), 400
         cache = db._new_images_cache
         db_path = db._db_path
 
         def create_snapshot_from_result(result: JsonDict) -> Response:
             file_paths = list(result.get("sample") or [])
             with db.transaction():
-                snap_id = db.workspaces.create_new_images_snapshot(file_paths)
+                snap_id = db.catalog_settings.create_new_images_snapshot(file_paths)
             folders = sorted({os.path.dirname(p) for p in file_paths})
             return jsonify({
                 "snapshot_id": snap_id,
@@ -1566,14 +1199,14 @@ def create_workspace_blueprint(
         }), 202
 
     @blueprint.route(
-        "/api/workspaces/active/new-images/snapshot/<int:snapshot_id>",
+        "/api/catalog/new-images/snapshot/<int:snapshot_id>",
         methods=["GET"],
     )
     def api_workspace_new_images_snapshot_get(snapshot_id: int) -> ResponseReturnValue:
         db = get_db()
-        if db.active_workspace_id is None:
+        if db.catalog_key is None:
             abort(404)
-        snap = db.workspaces.get_new_images_snapshot(snapshot_id)
+        snap = db.catalog_settings.get_new_images_snapshot(snapshot_id)
         if snap is None:
             abort(404)
         from new_images import snapshot_folder_counts
@@ -1589,7 +1222,7 @@ def create_workspace_blueprint(
         })
 
 
-    @blueprint.route("/api/workspace/classification-inventory")
+    @blueprint.route("/api/catalog/classification-inventory")
     def api_workspace_classification_inventory() -> ResponseReturnValue:
         """Per-(model × label-set) classification coverage for the active workspace.
 
@@ -1605,10 +1238,10 @@ def create_workspace_blueprint(
         from models import get_models
 
         db = get_db()
-        ws_id = db.active_workspace_id
+        ws_id = db.catalog_key
         if not ws_id:
-            return json_error("No active workspace", status=400)
-        ws = db.workspaces.get(ws_id)
+            return json_error("Catalog is unavailable", status=400)
+        ws = db.catalog_settings.get(ws_id)
         min_conf = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
 
         db_inv = stage_counts.get_classification_inventory(db, ws_id, min_conf=min_conf)

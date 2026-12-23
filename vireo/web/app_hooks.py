@@ -62,7 +62,7 @@ log = logging.getLogger(__name__)
 # every aliased endpoint listed here, so headless clients get the same
 # exemptions.
 RESERVATION_EXEMPT_ENDPOINTS = frozenset({
-    "imports.api_send_pending_archive", "workspaces.api_activate_workspace",
+    "imports.api_send_pending_archive",
     "system.api_shutdown", "system.api_v1_shutdown",
     "jobs.api_job_cancel", "jobs.api_job_pause", "jobs.api_job_resume",
     "jobs.api_jobs_cancel_queued",
@@ -182,13 +182,13 @@ def get_request_db(db_path: str) -> Database:
                 owner = g.db.library.bind_review(token)
             if owner is None:
                 abort(409, "Review unavailable. Reopen the view in Browse.")
-            g.db.set_active_workspace(owner)
+            g.db.verify_catalog_key(owner)
             # Jobs open their own connection; they must re-project the targets.
             g.library_review = owner
         elif has_request_context() and "import_review" in request.args and _review_media():
             review = request.args.get("import_review", type=int)
-            if (not review or not 0 < review < 2**63 or not g.db.active_workspace_id
-                    or not g.db.library.bind_import_review(g.db.active_workspace_id, review)):
+            if (not review or not 0 < review < 2**63 or not g.db.catalog_key
+                    or not g.db.library.bind_import_review(g.db.catalog_key, review)):
                 abort(404)
     return g.db
 
@@ -552,36 +552,14 @@ def register_app_hooks(
         if request.endpoint in reservation_exempt_endpoints or _read_only_burst_evidence_request():
             return None
         g.nas_transfer_active = False
-        target_ws = (request.view_args or {}).get("ws_id")
-        # A request with no active workspace and no explicit target has no
-        # workspace to reserve; endpoints that handle "no active workspace"
-        # themselves (e.g. the offline-banner recheck no-op) must still reach
-        # their view function instead of 500ing out of the before_request.
-        # Background-job routes that capture ``ctx.workspace_id`` here and
-        # hand it to a worker (scan, import-full, import-photos,
-        # import-in-place) must reject the no-workspace case themselves so
-        # they do not commit catalog rows invisible to every workspace.
-        active_ws = get_db().active_workspace_id
-        workspaces = set()
-        if active_ws is not None:
-            workspaces.add(active_ws)
-        if target_ws is not None:
-            workspaces.add(target_ws)
-        if not workspaces:
-            return None
         with contextlib.ExitStack() as reservation:
-            for workspace_id in sorted(workspaces):
-                transferring = reservation.enter_context(get_runner().workspace_mutation(
-                    workspace_id,
-                    exclusive=(
-                        request.endpoint == "workspaces.api_delete_workspace"
-                        and workspace_id == target_ws
-                    ),
+            transferring = reservation.enter_context(get_runner().workspace_mutation(
+                    get_db().catalog_key,
                     label=_mutation_label(),
                     defer_transfer_check=request.endpoint in TRANSFER_SCOPED_ENDPOINTS,
                 ))
-                if transferring:
-                    g.nas_transfer_active = True
+            if transferring:
+                g.nas_transfer_active = True
             g.nas_workspace_mutation = reservation.pop_all()
         return None
 

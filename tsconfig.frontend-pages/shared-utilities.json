@@ -26,7 +26,6 @@
     "../vireo/static/vireo-search.js",
     "../tests/frontend/shared-type-contracts.ts",
     "../vireo/static/vireo-rsync-help.js",
-    "../vireo/static/vireo-workspace-switcher.js",
     "../vireo/static/vireo-folder-browser.js",
     "../vireo/static/vireo-export-collisions.js",
     "../vireo/static/vireo-pending-archives.js",

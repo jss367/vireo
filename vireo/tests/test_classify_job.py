@@ -382,11 +382,10 @@ class _StubDB:
         )
         self._row = {"config_overrides": overrides}
 
-    def require_workspace_id(self):
-        return 1
+    catalog_key = 1
 
     @property
-    def workspaces(self):
+    def catalog_settings(self):
         return self
 
     def get(self, workspace_id):
@@ -1006,11 +1005,10 @@ def test_detect_batch_does_not_pass_threshold_to_detector(tmp_path, monkeypatch)
 
     # Real DB with a workspace that overrides detector_confidence
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.create_workspace(
-        "Birds", config_overrides={"detector_confidence": 0.05}
-    )
+    ws_id = db.catalog_key
+    db.catalog_settings.update(ws_id, config_overrides={"detector_confidence": 0.05})
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     # Isolate global config so we don't read ~/.vireo/config.json
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
@@ -1202,9 +1200,9 @@ def test_detect_batch_skips_empty_photo_on_rerun(tmp_path, monkeypatch):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "empty.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -1249,9 +1247,9 @@ def test_detect_batch_does_not_cache_failed_detector_runs(tmp_path, monkeypatch)
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "broken.jpg", extension=".jpg",
@@ -1309,9 +1307,9 @@ def test_detect_batch_skips_quality_score_when_primary_below_threshold(
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "noise.jpg", extension=".jpg",
@@ -1383,9 +1381,9 @@ def test_detect_batch_scores_normally_when_primary_at_threshold(
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "bird.jpg", extension=".jpg",
@@ -1436,9 +1434,9 @@ def test_detect_batch_retries_cached_box_analysis_when_original_reconnects(tmp_p
     source_dir.mkdir()
     Image.new("RGB", (400, 300), "blue").save(source_dir / "bird.jpg")
     folder_id = workspace_folders.add_folder(db, str(source_dir))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
 
     working_copy = tmp_path / "working" / "bird.jpg"
@@ -1624,9 +1622,9 @@ def test_reclassify_preserves_cache_on_model_load_failure(tmp_path, monkeypatch)
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -1672,7 +1670,7 @@ def test_reclassify_preserves_cache_on_model_load_failure(tmp_path, monkeypatch)
 
     # Re-open the DB to read post-job state
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
+    db2.verify_catalog_key(ws)
     preds_after = db2.conn.execute(
         "SELECT COUNT(*) AS n FROM predictions WHERE detection_id=?",
         (det_id,),
@@ -1707,9 +1705,9 @@ def test_reclassify_skips_purge_when_cancelled_during_model_load(tmp_path, monke
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -1787,7 +1785,7 @@ def test_reclassify_skips_purge_when_cancelled_during_model_load(tmp_path, monke
     # And — the whole point of the gate — cached predictions and
     # detections survive the cancelled run intact.
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
+    db2.verify_catalog_key(ws)
     preds_after = db2.conn.execute(
         "SELECT COUNT(*) AS n FROM predictions WHERE detection_id=?",
         (det_id,),
@@ -1831,9 +1829,9 @@ def test_reclassify_finalizes_steps_on_resource_wait_cancel_during_load(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -1916,7 +1914,7 @@ def test_reclassify_finalizes_steps_on_resource_wait_cancel_during_load(
     # Preservation semantics from the ClassificationCancelled path
     # apply here too: the reclassify purge must not have run.
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
+    db2.verify_catalog_key(ws)
     preds_after = db2.conn.execute(
         "SELECT COUNT(*) AS n FROM predictions WHERE detection_id=?",
         (det_id,),
@@ -1946,9 +1944,9 @@ def test_classify_factory_cancel_check_uses_pure_cancel_probe(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -2211,9 +2209,9 @@ def test_classify_photos_reuses_full_image_detection_on_rerun(tmp_path, monkeypa
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -2270,9 +2268,9 @@ def test_store_grouped_predictions_writes_active_fingerprint(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -2325,9 +2323,9 @@ def _one_detection_catalog(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -2533,9 +2531,9 @@ def test_store_grouped_predictions_persists_match_for_cache(tmp_path, monkeypatc
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -2602,9 +2600,9 @@ def test_store_grouped_predictions_persists_group_match_for_cache(tmp_path, monk
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_ids = [
         photo_ingest.add_photo(
@@ -2686,9 +2684,9 @@ def test_group_match_drops_per_frame_alternatives(tmp_path, monkeypatch):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_ids = [
         photo_ingest.add_photo(
@@ -2786,9 +2784,9 @@ def test_match_then_unmatch_reenters_pending_on_reuse(tmp_path, monkeypatch):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -2869,9 +2867,9 @@ def test_match_becoming_multispecies_clears_stale_auto_accept(tmp_path, monkeypa
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -2943,9 +2941,9 @@ def test_multi_species_xmp_does_not_auto_accept_detection_match(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -3022,9 +3020,9 @@ def test_hierarchy_keyword_still_auto_accepts_single_species_match(
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -3100,9 +3098,9 @@ def test_multiple_distinct_descendants_stay_pending(tmp_path, monkeypatch):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -3198,9 +3196,9 @@ def test_single_descendant_still_auto_accepts_match(tmp_path, monkeypatch):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -3268,9 +3266,9 @@ def test_match_flip_preserves_manual_review_on_reuse(
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -3338,9 +3336,9 @@ def test_group_match_then_unmatch_reenters_pending_on_reuse(tmp_path, monkeypatc
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_ids = [
         photo_ingest.add_photo(
@@ -3423,9 +3421,9 @@ def test_mixed_group_match_then_unmatch_reenters_pending_for_dissenters(
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_ids = [
         photo_ingest.add_photo(
@@ -3529,9 +3527,9 @@ def test_mixed_burst_never_groups_so_displayed_species_is_accepted_species(
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_ids = [
         photo_ingest.add_photo(
@@ -3622,9 +3620,9 @@ def test_grouped_burst_consensus_equals_each_row_species(tmp_path, monkeypatch):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_ids = [
         photo_ingest.add_photo(
@@ -3701,9 +3699,9 @@ def test_ungrouped_burst_clears_stale_group_id_on_reuse(
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, str(tmp_path))
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_ids = [
         photo_ingest.add_photo(
@@ -3802,9 +3800,9 @@ def test_stored_prediction_species_folds_curly_apostrophe(tmp_path):
     db = Database(str(tmp_path / "test.db"))
     try:
         folder_id = workspace_folders.add_folder(db, "/tmp/p")
-        ws = db.create_workspace("A")
+        ws = db.catalog_key
         db.commit()
-        db._active_workspace_id = ws
+        db.verify_catalog_key(ws)
         workspace_folders.add_workspace_folder(db, ws, folder_id)
         photo_id = photo_ingest.add_photo(
             db, folder_id, "a.jpg", extension=".jpg", file_size=100,
@@ -3848,9 +3846,9 @@ def test_stored_prediction_species_preserves_okina(tmp_path):
     db = Database(str(tmp_path / "test.db"))
     try:
         folder_id = workspace_folders.add_folder(db, "/tmp/p")
-        ws = db.create_workspace("A")
+        ws = db.catalog_key
         db.commit()
-        db._active_workspace_id = ws
+        db.verify_catalog_key(ws)
         workspace_folders.add_workspace_folder(db, ws, folder_id)
         photo_id = photo_ingest.add_photo(
             db, folder_id, "a.jpg", extension=".jpg", file_size=100,
@@ -3886,9 +3884,9 @@ def test_classifier_skipped_when_run_already_recorded(tmp_path, monkeypatch):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -3933,9 +3931,9 @@ def test_classify_detection_gated_does_not_cache_zero_count(tmp_path, monkeypatc
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -3971,9 +3969,9 @@ def test_record_batch_classifier_runs_skips_zero_count(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -4031,9 +4029,9 @@ def test_publish_classifier_runs_promotes_after_predictions_persist(tmp_path):
     photo_hash = "1" * 64
     db = Database(str(tmp_path / "src.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/photos")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100,
@@ -4186,9 +4184,9 @@ def test_all_photos_cache_satisfied_requires_matching_predictions_row(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -4231,9 +4229,9 @@ def test_classifier_fingerprint_upserted(tmp_path, monkeypatch):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -4726,9 +4724,9 @@ def test_store_grouped_predictions_saves_alternatives(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
                        file_size=1000, file_mtime=1.0, timestamp="2024-01-15T10:00:00")
@@ -5051,7 +5049,7 @@ def test_classify_cleanup_reports_closed_and_releases_owned_handle(tmp_path, mon
     monkeypatch.setenv("HOME", str(tmp_path))
     db_path = str(tmp_path / "classifier-lifecycle.db")
     owned = Database(db_path)
-    workspace = owned.ensure_default_workspace()
+    workspace = owned.catalog_key
     owned.commit()
     connection = owned.conn
     released = Mock()
@@ -5383,9 +5381,9 @@ def _setup_two_photo_classify_workspace(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "photos"), name="photos")
     workspace_folders.add_workspace_folder(db, ws, folder_id)
@@ -5614,7 +5612,7 @@ def test_classify_job_always_skips_wildlife_excluded_photos(tmp_path):
 
     db_path, ws, col_id, p1, p2 = _setup_two_photo_classify_workspace(tmp_path)
     db = Database(db_path)
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     db.update_photo_wildlife_excluded(p2, True)
     db.commit()
     db.close()
@@ -5643,9 +5641,9 @@ def test_classify_job_short_circuits_when_all_photos_skipped(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "photos"), name="photos")
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     p1 = photo_ingest.add_photo(
@@ -5723,9 +5721,9 @@ def test_classify_job_zero_photos_skips_model_resolution(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "photos"), name="photos")
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     p1 = photo_ingest.add_photo(
@@ -5783,9 +5781,9 @@ def test_run_classifier_retries_on_database_is_locked(tmp_path):
 
     db = Database(str(tmp_path / "test.db"))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    ws = db.create_workspace("A")
+    ws = db.catalog_key
     db.commit()
-    db._active_workspace_id = ws
+    db.verify_catalog_key(ws)
     workspace_folders.add_workspace_folder(db, ws, folder_id)
     photo_id = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg", file_size=100, file_mtime=1.0
@@ -5921,9 +5919,9 @@ def test_detect_subjects_reclassify_preserves_unprocessed_photos_on_cancel(tmp_p
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, str(tmp_path), name="p")
 
     pid_first = photo_ingest.add_photo(
@@ -5992,7 +5990,7 @@ def test_detect_subjects_reclassify_preserves_unprocessed_photos_on_cancel(tmp_p
     # The second photo's cached prediction and detection must survive
     # intact: it was never reached, so the per-photo clear never ran.
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
+    db2.verify_catalog_key(ws)
     preds_second = db2.conn.execute(
         "SELECT COUNT(*) AS n FROM predictions WHERE detection_id = ?",
         (det_second,),
@@ -6033,9 +6031,9 @@ def test_detect_subjects_reclassify_keeps_state_when_detect_returns_none(tmp_pat
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, str(tmp_path), name="p")
 
     pid = photo_ingest.add_photo(
@@ -6368,9 +6366,9 @@ def test_classify_photos_reclassify_preserves_unclassified_tail_on_cancel(tmp_pa
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, str(tmp_path), name="p")
 
     pid_first = photo_ingest.add_photo(
@@ -6453,7 +6451,7 @@ def test_classify_photos_reclassify_preserves_unclassified_tail_on_cancel(tmp_pa
     # The second photo's cached prediction must survive intact: its
     # iteration never started, so the per-photo clear never ran.
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
+    db2.verify_catalog_key(ws)
     preds_second = db2.conn.execute(
         "SELECT COUNT(*) AS n FROM predictions WHERE detection_id = ?",
         (det_second,),
@@ -6487,9 +6485,9 @@ def test_classify_photos_full_image_fallback_replaces_stale_predictions_on_recla
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, str(tmp_path), name="p")
 
     pid = photo_ingest.add_photo(
@@ -6539,7 +6537,7 @@ def test_classify_photos_full_image_fallback_replaces_stale_predictions_on_recla
         )
 
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
+    db2.verify_catalog_key(ws)
     # Stale BioCLIP prediction on the old megadetector detection must
     # be gone. The fallback classifier wrote a new prediction on the
     # synthetic full-image detection.
@@ -6586,9 +6584,9 @@ def test_classify_photos_full_image_fallback_clears_stale_predictions_across_fin
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, str(tmp_path), name="p")
 
     pid = photo_ingest.add_photo(
@@ -6637,7 +6635,7 @@ def test_classify_photos_full_image_fallback_clears_stale_predictions_across_fin
         )
 
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
+    db2.verify_catalog_key(ws)
     stale_preds = db2.conn.execute(
         "SELECT COUNT(*) AS n FROM predictions "
         "WHERE detection_id = ? AND classifier_model = ?",
@@ -6680,9 +6678,9 @@ def test_classify_photos_reclassify_flushes_pending_batch_on_cancel(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, str(tmp_path), name="p")
 
     pid_a = photo_ingest.add_photo(
@@ -7589,9 +7587,9 @@ def test_empty_collection_finalizes_all_step_rows(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     coll_id = db.collections.add("empty", "[]")
     db.commit()
 
@@ -7629,9 +7627,9 @@ def test_precancelled_job_finalizes_all_step_rows(tmp_path):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -7688,9 +7686,9 @@ def test_store_pending_alt_that_folds_to_primary_does_not_hide_top1(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
                        file_size=1000, file_mtime=1.0,
@@ -7757,9 +7755,9 @@ def test_store_match_alt_that_folds_to_primary_preserves_auto_accept(tmp_path):
     from db import AUTO_MATCH_REVIEW_MARKER, Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
                        file_size=1000, file_mtime=1.0)
@@ -7813,9 +7811,9 @@ def test_store_match_alt_that_only_differs_in_case_preserves_auto_accept(
     from db import AUTO_MATCH_REVIEW_MARKER, Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
                        file_size=1000, file_mtime=1.0)
@@ -7864,9 +7862,9 @@ def test_store_match_alt_non_ascii_case_preserves_both_predictions(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, "/photos", name="photos")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="bird.jpg", extension=".jpg",
                        file_size=1000, file_mtime=1.0)
@@ -7971,9 +7969,9 @@ def test_all_photos_cache_satisfied_requires_every_photo_covered(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     covered = photo_ingest.add_photo(
         db, folder_id, "covered.jpg", extension=".jpg",
@@ -8019,9 +8017,9 @@ def test_all_photos_cache_satisfied_requires_common_identity_when_either_unresol
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -8117,9 +8115,9 @@ def test_all_photos_cache_satisfied_rejects_stale_classifier_runtime(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -8252,9 +8250,9 @@ def test_all_photos_cache_satisfied_rejects_pre_synonym_classifier_runtime(
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -8365,11 +8363,10 @@ def test_finalize_cached_only_respects_workspace_detector_threshold(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     # A workspace whose effective threshold hides everything below 0.5.
-    ws = db.create_workspace(
-        "Strict", config_overrides={"detector_confidence": 0.5},
-    )
+    ws = db.catalog_key
+    db.catalog_settings.update(ws, config_overrides={"detector_confidence": 0.5})
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -8439,9 +8436,9 @@ def test_cached_only_shortcut_rearms_timm_label_desc_heal(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -8556,9 +8553,9 @@ def test_finalize_cached_only_includes_zero_confidence_full_image_anchor(
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "empty.jpg", extension=".jpg",
@@ -8611,9 +8608,9 @@ def test_finalize_cached_only_treats_null_category_as_animal(
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    workspace_id = db.ensure_default_workspace()
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     photo_id = photo_ingest.add_photo(
         db, folder_id, "legacy.jpg", extension=".jpg",
@@ -8685,9 +8682,9 @@ def test_cached_only_path_publishes_label_source_on_classify_step(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -8801,9 +8798,9 @@ def test_cached_only_path_publishes_source_when_peek_fails(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -8892,9 +8889,9 @@ def test_cached_only_path_names_source_of_a_run_that_matched_nothing(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -8973,9 +8970,9 @@ def test_describe_cached_label_source_ignores_runs_coverage_ignores(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -9033,9 +9030,9 @@ def test_describe_cached_label_source_falls_back_when_no_sidecar(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -9080,9 +9077,9 @@ def test_describe_cached_label_source_skips_ineligible_runs(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -9176,9 +9173,9 @@ def test_run_classify_job_short_circuits_when_cache_covers_every_photo(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -9226,7 +9223,7 @@ def test_run_classify_job_short_circuits_when_cache_covers_every_photo(
     # updates review state / grouping in place but must not double up
     # the ``predictions`` row for a reused detection.
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
+    db2.verify_catalog_key(ws)
     assert db2.conn.execute(
         "SELECT COUNT(*) AS n FROM predictions WHERE detection_id = ?",
         (det_id,),
@@ -9247,9 +9244,9 @@ def test_run_classify_job_rejects_unknown_model_id_before_cache_shortcut(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -9314,9 +9311,9 @@ def test_run_classify_job_reconciles_group_metadata_on_reuse(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     # Two photos captured within a burst window — imported cache carries
     # matching predictions for each so grouping/consensus should apply.
@@ -9373,7 +9370,7 @@ def test_run_classify_job_reconciles_group_metadata_on_reuse(
     # species belong in one reviewable group. Old code returned early
     # and left prediction_review.group_id NULL on the reused rows.
     db2 = Database(db_path)
-    db2.set_active_workspace(ws)
+    db2.verify_catalog_key(ws)
     rows = db2.conn.execute(
         """SELECT pr_rev.group_id AS group_id
              FROM predictions pr
@@ -9415,9 +9412,9 @@ def test_pre_heal_classifier_run_does_not_satisfy_cache(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -9538,9 +9535,9 @@ def test_all_photos_cache_satisfied_excludes_unreviewed_legacy_timm_after_heal(
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -9666,9 +9663,9 @@ def test_all_photos_cache_satisfied_still_grandfathers_legacy_bioclip(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",
@@ -9797,9 +9794,9 @@ def test_classify_factory_pause_parks_outside_load_lock_then_retries(
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, "/tmp/p", name="p")
     pid = photo_ingest.add_photo(
         db, folder_id, "a.jpg", extension=".jpg",

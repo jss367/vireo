@@ -56,7 +56,7 @@ def merge(frames, **overrides):
 
 @pytest.fixture
 def stack_env(db, tmp_path):
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     folder = tmp_path / "photos"
     folder.mkdir()
     fid = workspace_folders.add_folder(db, str(folder))

@@ -36,7 +36,7 @@ export function navigateToPage(path) {
 }
 
 // Hardcoded fallbacks so the strip has something to render even when
-// /api/workspace/tabs fails (network error, 5xx, invalid JSON). Without
+// /api/catalog/tabs fails (network error, 5xx, invalid JSON). Without
 // these, a transient fetch failure on first load leaves the navbar
 // empty and breaks tab-based keyboard flows (cmd+1..9, Ctrl+Tab,
 // drag/close). Templates are Jinja-free by policy, so we mirror the
@@ -84,7 +84,7 @@ export var NAV_ALL_PAGES = [
   {id: 'id_conflicts',    label: 'ID Conflicts',    href: '/id-conflicts',
    keywords: 'compare conflict prediction model disagreement species keyword classify review'},
   {id: 'settings',        label: 'Settings',        href: '/settings'},
-  {id: 'workspace',       label: 'Workspace',       href: '/workspace'},
+  {id: 'library_tools',   label: 'Library tools',   href: '/library-tools'},
   {id: 'lightroom',       label: 'Lightroom',       href: '/lightroom'},
   {id: 'shortcuts',       label: 'Shortcuts',       href: '/shortcuts'},
   {id: 'keywords',        label: 'Keywords',        href: '/keywords'},
@@ -459,7 +459,7 @@ function adjacentTabId(navId) {
 function unpinTab(navId) {
   const isOnTab = currentNavId() === navId;
   const nextId = isOnTab ? adjacentTabId(navId) : null;
-  postJSON('/api/workspace/tabs/unpin', {nav_id: navId}).then(() => {
+  postJSON('/api/catalog/tabs/unpin', {nav_id: navId}).then(() => {
     if (isOnTab) {
       navigateToPage(
         (nextId && pageById[nextId]?.href) || '/browse'
@@ -481,12 +481,12 @@ function clearEphemeral() {
 }
 
 /** @type {NavbarApi['pinTab']} */ function pinTab(navId) {
-  return postJSON('/api/workspace/tabs/pin', {nav_id: navId})
+  return postJSON('/api/catalog/tabs/pin', {nav_id: navId})
     .then(() => fetchAndRender());
 }
 
 function fetchAndRender() {
-  return fetch('/api/workspace/tabs')
+  return fetch('/api/catalog/tabs')
     .then(r => r.json())
     .then((/** @type {NavTabState} */ state) => {
       TABS = (state && state.tabs) || [];
@@ -501,7 +501,7 @@ function fetchAndRender() {
       // first load, or the last successful fetch afterward) so the
       // strip still renders. Without this, a transient failure makes
       // the navbar disappear and breaks cmd+1..9 / Ctrl+Tab.
-      console.warn('[nav] /api/workspace/tabs failed; keeping current state', err);
+      console.warn('[nav] /api/catalog/tabs failed; keeping current state', err);
       renderStrip();
     });
 }
@@ -516,7 +516,7 @@ export var _navTabs = {
   getTabs: () => TABS.slice(),
   getAllPages: () => ALL_PAGES.slice(),
   setTabs: (newOrder) => {
-    return postJSON('/api/workspace/tabs/reorder', {tabs: newOrder})
+    return postJSON('/api/catalog/tabs/reorder', {tabs: newOrder})
       .then(() => fetchAndRender());
   },
 };

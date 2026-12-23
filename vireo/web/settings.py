@@ -46,16 +46,9 @@ LOCATION_KEYWORDS_SETTING = "write_location_keywords_to_xmp"
 
 
 def queue_location_keyword_cleanup_for_workspace(db: Database, workspace_id: int) -> bool:
-    """Queue ``location`` changes for every located photo in one workspace.
-
-    Runs the workspace-scoped backfill under an explicit active-workspace
-    switch so the caller's active workspace is left untouched. Returns
-    ``False`` when the changes could not be queued: the setting is saved
-    either way, so the caller reports the failure instead of undoing it.
-    """
-    saved_active = db.active_workspace_id
+    """Queue cleanup after a saved setting changes."""
+    db.verify_catalog_key(workspace_id)
     try:
-        db.set_active_workspace(int(workspace_id))
         photo_locations.queue_location_changes_for_tagged_photos(db)
         return True
     except Exception:  # broad: a saved setting must not be undone by its cleanup side effect
@@ -64,54 +57,21 @@ def queue_location_keyword_cleanup_for_workspace(db: Database, workspace_id: int
             workspace_id, exc_info=True,
         )
         return False
-    finally:
-        db.set_active_workspace(saved_active)
 
 
-def location_keyword_cleanup_warning(workspace_names: list[str] | None) -> str:
-    """The save-response warning for a location-keyword cleanup that failed.
-
-    ``workspace_names`` lists the workspaces whose cleanup could not be
-    queued, or is ``None`` when the workspaces could not even be listed.
-    The setting is saved; what the user needs to know is that the keywords
-    Vireo already wrote stay in the sidecars, and how to queue their
-    removal by hand (the Location metadata backfill button, which queues
-    for the active workspace only).
-    """
-    if workspace_names is None:
-        where = "in any workspace"
-        retry = "In each workspace with located photos, click"
-    else:
-        quoted = ", ".join(f'"{name}"' for name in workspace_names)
-        noun = "workspace" if len(workspace_names) == 1 else "workspaces"
-        where = f"in {noun} {quoted}"
-        retry = (
-            f"To retry, in workspace {quoted} click" if len(workspace_names) == 1
-            else "To retry, in each of those workspaces click"
-        )
+def location_keyword_cleanup_warning() -> str:
     return (
-        "Setting saved, but Vireo could not queue removal of the location "
-        f"keywords it wrote to XMP sidecars {where}. Those keywords stay in "
-        f"the sidecars. {retry} \"Queue location writes\" under Location "
-        "metadata in XMP, then run Sync to XMP."
+        "Setting saved. Vireo could not queue removal of the location keywords it wrote "
+        "to XMP sidecars. To retry, click “Queue location writes” under Location metadata "
+        "in XMP, then run Sync to XMP."
     )
 
 
 def queue_location_keyword_cleanup_reporting(db: Database, workspace_id: int) -> str | None:
-    """Queue one workspace's cleanup; return a warning if it failed, else None."""
+    """Keep a successful settings change even when the backfill fails."""
     if queue_location_keyword_cleanup_for_workspace(db, workspace_id):
         return None
-    try:
-        ws = db.workspaces.get(int(workspace_id))
-    except sqlite3.Error:
-        # A display name must not turn an already-saved setting into an error.
-        log.warning(
-            "Failed to read workspace %s for location cleanup warning",
-            workspace_id, exc_info=True,
-        )
-        ws = None
-    name = ws["name"] if ws else f"#{workspace_id}"
-    return location_keyword_cleanup_warning([name])
+    return location_keyword_cleanup_warning()
 
 
 def workspace_effective_setting(raw_override: str | None, global_cfg: JsonDict, key: str) -> bool:
@@ -165,18 +125,18 @@ def queue_location_keyword_cleanup_on_global_off(
     if prev_global_val == cur_global_val:
         return None
     try:
-        workspaces = db.workspaces.list_all()
+        ws = db.catalog_settings.get(db.catalog_key)
     except sqlite3.Error:
         log.warning(
-            "Failed to enumerate workspaces for %s cleanup check",
+            "Failed to load library settings for %s cleanup check",
             key, exc_info=True,
         )
         # Only a True → False flip has anything to clean up.
         if prev_global_val and not cur_global_val:
-            return location_keyword_cleanup_warning(None)
+            return location_keyword_cleanup_warning()
         return None
     failed = []
-    for ws in workspaces:
+    if ws:
         override = None
         raw_override = ws["config_overrides"]
         if raw_override:
@@ -200,7 +160,7 @@ def queue_location_keyword_cleanup_on_global_off(
             and not queue_location_keyword_cleanup_for_workspace(db, ws["id"])
         ):
             failed.append(ws["name"])
-    return location_keyword_cleanup_warning(failed) if failed else None
+    return location_keyword_cleanup_warning() if failed else None
 
 
 def _with_warning(payload: JsonDict, warning: str | None) -> JsonDict:
@@ -220,7 +180,7 @@ def read_workspace_overrides(db: Database) -> JsonDict:
     create/update APIs) to ``{}`` so dotted-key mutation in the schema
     write paths can't crash on a malformed override.
     """
-    ws = db.workspaces.get(db.active_workspace_id)
+    ws = db.catalog_settings.get(db.catalog_key)
     if not ws or not ws["config_overrides"]:
         return {}
     try:
@@ -232,8 +192,8 @@ def read_workspace_overrides(db: Database) -> JsonDict:
 
 def write_workspace_overrides(db: Database, overrides: JsonDict) -> None:
     with db.transaction():
-        db.workspaces.update(
-            db.require_workspace_id(),
+        db.catalog_settings.update(
+            db.catalog_key,
             config_overrides=overrides if overrides else None,
         )
 
@@ -1016,7 +976,7 @@ def create_settings_blueprint(
         # Workspace layer: parse config_overrides for the active workspace.
         workspace_layer = {}
         db = get_db()
-        ws = db.workspaces.get(db.active_workspace_id)
+        ws = db.catalog_settings.get(db.catalog_key)
         if ws and ws["config_overrides"]:
             try:
                 overrides = (
@@ -1054,7 +1014,7 @@ def create_settings_blueprint(
             "default": default_layer,
             "global": global_layer,
             "workspace": workspace_layer,
-            "workspace_id": db.active_workspace_id,
+            "workspace_id": db.catalog_key,
             "effective": effective_layer,
         })
 
@@ -1132,7 +1092,7 @@ def create_settings_blueprint(
             warning = _settings_post_save_side_effects(cfg.load(), previous)
         return jsonify(_with_warning({"ok": True, "key": key}, warning))
 
-    @blueprint.route("/api/settings/workspace", methods=["PATCH"])
+    @blueprint.route("/api/settings/catalog", methods=["PATCH"])
     def api_settings_workspace_patch() -> ResponseReturnValue:
         """Set a single per-workspace override (validated against SCHEMA)."""
         import config_schema as schema
@@ -1143,7 +1103,7 @@ def create_settings_blueprint(
             return json_error(f"unknown setting {key!r}", status=400)
         if schema.SCHEMA[key].get("scope") == "global":
             return json_error(
-                f"{key!r} is global-only and cannot be overridden per workspace",
+                f"{key!r} is global-only and cannot be overridden for this library",
                 status=400,
             )
         try:
@@ -1179,11 +1139,11 @@ def create_settings_blueprint(
                 )
                 if prev_effective_val and not new_effective_val:
                     warning = queue_location_keyword_cleanup_reporting(
-                        db, db.require_workspace_id(),
+                        db, db.catalog_key,
                     )
         return jsonify(_with_warning({"ok": True, "key": key, "value": value}, warning))
 
-    @blueprint.route("/api/settings/workspace/<path:key>", methods=["DELETE"])
+    @blueprint.route("/api/settings/catalog/<path:key>", methods=["DELETE"])
     def api_settings_workspace_delete(key: str) -> ResponseReturnValue:
         """Remove a per-workspace override (the key falls back to global/default)."""
         import config_schema as schema
@@ -1208,7 +1168,7 @@ def create_settings_blueprint(
                 )
                 if prev_effective_val and not new_effective_val:
                     warning = queue_location_keyword_cleanup_reporting(
-                        db, db.require_workspace_id(),
+                        db, db.catalog_key,
                     )
         return jsonify(_with_warning({"ok": True, "key": key}, warning))
 

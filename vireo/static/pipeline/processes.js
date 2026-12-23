@@ -269,7 +269,7 @@ function openProcessDialog(mode) {
   } else {
     title.textContent = 'Delete process';
     description.textContent = 'Delete “' + (cur ? cur.name : '') +
-      '”? Any workspace using it as the default will fall back to import only.';
+      '”? If this is the default, future imports will use Import only.';
     nameField.style.display = 'none';
     input.value = '';
     submit.textContent = 'Delete';

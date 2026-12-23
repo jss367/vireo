@@ -8,10 +8,6 @@ the API to ensure `flag='rejected'` landed on the right photo.
 """
 
 
-def _accept_next_dialog(page):
-    page.once("dialog", lambda d: d.accept())
-
-
 def run(session):
     # -- Initial state: /misses shows three sections, each with 1 photo --
     session.goto("/misses")
@@ -46,9 +42,11 @@ def run(session):
     # against a seed with a workable photos_root.
 
     # -- Bulk-reject the clipped category --
-    _accept_next_dialog(session.page)
     session.click('[data-testid="miss-reject-clipped"]')
-    session.page.wait_for_timeout(600)
+    session.click('#vireoConfirmDialog [data-vireo-confirm="accept"]')
+    session.page.wait_for_function(
+        """document.querySelector('[data-testid="miss-count-clipped"]').textContent.includes('(0)')"""
+    )
     session.screenshot("misses-after-reject")
 
     # The clipped section should now be empty; no_subject and oof remain.

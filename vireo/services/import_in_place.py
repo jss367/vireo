@@ -77,13 +77,13 @@ class _InPlaceSources:
 
 @dataclass(frozen=True)
 class _InPlaceOptions:
-    """The request's import options, validated before the workspace switch."""
+    """The request's import options, validated before admission."""
 
     import_tags: list[str]
     location_choices: list[JsonDict]
     explicit_after_import: bool
     """Whether the request named ``after_import``; when it did not, the
-    import workspace's default process is resolved after the switch."""
+    library's default process is resolved at admission."""
 
     after_import: int | None
     """The explicitly requested after-import process."""
@@ -109,10 +109,8 @@ def restart_import_in_place(service: ImportService, db: Database, job_id: str) -
         status = live["status"] if live else parent["status"]
         if status not in ("failed", "cancelled"):
             return ImportFailure("Only failed or cancelled imports can be restarted", 409)
-        if parent["workspace_id"] != db.active_workspace_id:
-            return ImportFailure("Switch to the import's original workspace to restart it", 409)
-        if db.workspaces.get(parent["workspace_id"]) is None:
-            return ImportFailure("The import's original workspace is no longer available", 409)
+        if parent["workspace_id"] != db.catalog_key:
+            return ImportFailure("This import belongs to a different catalog. Choose a new source.", 409)
         child = next((job for job in service.get_runner().list_jobs()
                       if job.get("type") == "import-in-place"
                       and (job.get("config") or {}).get("restarted_from") == job_id), None)
@@ -163,12 +161,12 @@ def enqueue_import_in_place(
     """Import existing folders or a new-images snapshot without copying.
 
     This is the in-place companion to ``/api/jobs/import-photos``: scan
-    selected source folders into the active workspace, leave originals at
+    selected source folders into the library, leave originals at
     their current paths, and optionally enqueue the same after-import
     processing strategy used by archive-copy imports. Snapshot mode is the
     catalog-admission boundary for files discovered below registered roots:
     it scans only the frozen paths and never promotes their leaf folders to
-    additional workspace roots.
+    additional library roots.
     """
     source_snapshot_id = body.get("source_snapshot_id")
     copy_only_error = _copy_only_option_error(body)
@@ -203,21 +201,14 @@ def enqueue_import_in_place(
             recursive=recursive,
             conflict_paths=cast("list[str]", _conflict_paths),
         )
-    # Preflight an explicit after_import before creating a workspace so
-    # a bad value doesn't leave an orphan Card Import behind. The
-    # omitted branch has to wait until AFTER the workspace switch — see
-    # below.
     explicit_after_import, after_import, err = _explicit_after_import(
         service, db, body, restart_config,
     )
     if err is not None:
         return err
 
-    active_ws, created_workspace, previous_active_ws, workspace_err = (
-        service._prepare_import_workspace(db, body)
-    )
-    if workspace_err is not None:
-        return workspace_err
+    if "new_workspace_name" in body:
+        return ImportFailure("Import into the library, then save a view to organize your photos.")
 
     # Each check above returned on its error, so the casts below hold.
     options = _InPlaceOptions(
@@ -228,23 +219,11 @@ def enqueue_import_in_place(
         restart_config=restart_config,
     )
 
-    # Everything from here to ``runner.start`` runs inside
-    # ``_admit_into_import_workspace``: a ``new_workspace_name`` request
-    # has already committed the workspace and switched active to it, so
-    # any failure, returned or raised, must undo both. Add new checks
-    # before ``_prepare_import_workspace`` or inside ``_admit_in_place_job``.
-    def admit() -> str | ImportFailure:
-        return _admit_in_place_job(
-            service, db, body,
-            active_ws=cast("int", active_ws),
-            created_workspace=created_workspace,
-            in_place_sources=in_place_sources,
-            options=options,
-        )
-
-    return service._admit_into_import_workspace(
-        db, created_workspace, previous_active_ws, admit,
+    outcome = _admit_in_place_job(
+        service, db, body, active_ws=db.catalog_key,
+        in_place_sources=in_place_sources, options=options,
     )
+    return outcome if isinstance(outcome, ImportFailure) else {"job_id": outcome}
 
 
 def _snapshot_sources(
@@ -350,41 +329,33 @@ def enqueue_library_batch(service: ImportService, db: Database, source: JsonDict
     from services.library_sources import validate_batch
 
     validate_batch(db, batch, service.config["THUMB_CACHE_DIR"])
-    original = db.active_workspace_id
-    try:
-        db.set_active_workspace(source["import_context"])
-        process = source["process_id"]
-        error = service._validate_import_metadata_dependency({}) or service._validate_after_import(process, db)
-        if error:
-            return error
-        root = source["path"]
-        paths = list(batch["files"])
-        return _admit_in_place_job(
-            service, db, {}, active_ws=db.require_workspace_id(), created_workspace=None,
-            in_place_sources=_InPlaceSources(
-                sources=[root], recursive=bool(source["recursive"]), conflict_paths=paths,
-                snapshot_paths=paths, snapshot_paths_by_root={root: paths}, library_batch=batch,
-            ),
-            options=_InPlaceOptions(import_tags=[], location_choices=[], explicit_after_import=True,
-                                    after_import=process),
-        )
-    finally:
-        db.set_active_workspace(original)
+    process = source["process_id"]
+    error = service._validate_import_metadata_dependency({}) or service._validate_after_import(process, db)
+    if error:
+        return error
+    root = source["path"]
+    paths = list(batch["files"])
+    return _admit_in_place_job(
+        service, db, {}, active_ws=db.catalog_key,
+        in_place_sources=_InPlaceSources(
+            sources=[root], recursive=bool(source["recursive"]), conflict_paths=paths,
+            snapshot_paths=paths, snapshot_paths_by_root={root: paths}, library_batch=batch,
+        ),
+        options=_InPlaceOptions(import_tags=[], location_choices=[], explicit_after_import=True,
+                                after_import=process),
+    )
 
 
 def _admit_in_place_job(
     service: ImportService, db: Database, body: JsonDict, *, active_ws: int,
-    created_workspace: JsonDict | None, in_place_sources: _InPlaceSources,
+    in_place_sources: _InPlaceSources,
     options: _InPlaceOptions,
 ) -> str | ImportFailure:
-    """The admission steps after the workspace switch; returns a job id or
+    """Admit an import to the library. Return a job id or
     an ``ImportFailure``. ``runner.start`` must stay the last step."""
     after_import = options.after_import
     restart_config = options.restart_config
     source_snapshot_id = in_place_sources.source_snapshot_id
-    # Resolve the omitted-default AFTER the workspace switch. Reading
-    # pipeline.default_process_id off the previously-active workspace
-    # would leak that workspace's override into a new-workspace import.
     if not options.explicit_after_import:
         after_import, err = _default_after_import(service, db)
         if err is not None:
@@ -431,7 +402,7 @@ def _admit_in_place_job(
         snapshot_import_lock=snapshot_import_lock,
         library_batch=in_place_sources.library_batch,
     )
-    job_config = import_job.job_config(body, created_workspace)
+    job_config = import_job.job_config(body)
     if in_place_sources.library_batch:
         job_config["library_source_id"] = in_place_sources.library_batch["id"]
     if restart_config:
@@ -569,7 +540,7 @@ def _local_copy_conflict(db: Database, runner: JobRunner | None, paths: Sequence
     )
     return local_copy_scan_conflict(
         db, paths,
-        active_workspace_id=db.active_workspace_id,
+        active_workspace_id=db.catalog_key,
         pending_stage_sources=pending_sources,
     )
 
@@ -599,7 +570,7 @@ def _resolve_snapshot_paths(
     """
     from new_images import exclude_snapshot_folders
 
-    snap = db.workspaces.get_new_images_snapshot(source_snapshot_id)
+    snap = db.catalog_settings.get_new_images_snapshot(source_snapshot_id)
     if snap is None:
         return None, None, None, ImportFailure(
             f"source_snapshot_id {source_snapshot_id} not found",
@@ -630,7 +601,7 @@ def _resolve_snapshot_paths(
         (
             (os.path.normpath(r["path"]), r["path"])
             for r in _mapped_new_image_roots(
-                db, db.active_workspace_id, include_missing=True,
+                db, db.catalog_key, include_missing=True,
             )
         ),
         key=lambda item: len(item[0]),
@@ -703,7 +674,7 @@ class _InPlaceImportJob:
     snapshot_import_lock: threading.Lock | None
     library_batch: JsonDict | None = None
 
-    def job_config(self, body: JsonDict, created_workspace: JsonDict | None) -> JsonDict:
+    def job_config(self, body: JsonDict) -> JsonDict:
         exclusion = self.snapshot_exclusion
         return {
             "sources": self.sources,
@@ -720,7 +691,6 @@ class _InPlaceImportJob:
             ),
             "mode": "in_place",
             "workspace_id": self.active_ws,
-            "created_workspace": created_workspace,
         }
 
     def work(self, job: JobDict) -> JsonDict:
@@ -940,7 +910,7 @@ class _InPlaceImportRun:
 
     def _start(self, cfg: ModuleType) -> None:
         thread_db = self.thread_db
-        thread_db.set_active_workspace(self.plan.active_ws)
+        thread_db.verify_catalog_key(self.plan.active_ws)
         if self.plan.library_batch:
             from services.library_sources import validate_batch
 

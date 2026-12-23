@@ -235,29 +235,11 @@ def test_storage_retention_limits_apply_to_global_settings(live_server, page):
     page.locator("#retainedCacheAge").fill("45")
     page.locator("#groupingHistoryLimit").fill("64")
     page.get_by_role("button", name="Apply retention limits").click()
-    expect(page.locator("#retainedActionDescription")).to_contain_text("every workspace")
+    expect(page.locator("#retainedActionDescription")).to_contain_text("library")
     page.locator("#retainedActionConfirm").click()
     expect(page.locator("#retainedStorageStatus")).to_contain_text("completed")
     result = page.evaluate("safeFetch('/api/storage/retained')")
     assert result["policy"] == {"retained_cache_max_mb": 2048, "retained_cache_max_age_days": 45, "grouping_history_max_mb": 64}
-
-
-def test_workspace_delete_explains_shared_analysis_and_removes_saved_results(live_server, page):
-    db = live_server["db"]
-    workspace = db.workspaces.id_for_name('Field Work')
-    result = Path(db._db_path).parent / f"culling_results_ws{workspace}.json"
-    result.write_text('{}')
-    page.goto(f"{live_server['url']}/workspace")
-    row = page.locator('#workspacesContent .setting-row').filter(
-        has=page.locator('input[value="Field Work"]'),
-    )
-    expect(row).to_have_count(1)
-    row.get_by_role('button', name='Delete', exact=True).click()
-    expect(page.locator('#workspaceDeleteDialog')).to_contain_text('Shared photos, keywords, and photo analysis remain')
-    page.locator('#workspaceDeleteConfirm').click()
-    expect(page.locator('#workspaceDeleteDialog')).to_have_count(0)
-    expect(row).to_have_count(0)
-    assert not result.exists()
 
 
 def test_storage_sort_preserves_load_errors_and_recovers(live_server, page):
@@ -310,7 +292,7 @@ def test_storage_can_recheck_thumbnail_records(live_server, page):
     page.goto(f"{live_server['url']}/storage")
     button = page.get_by_role('button', name='Recheck thumbnails', exact=True)
     expect(button).to_be_visible()
-    expect(page.get_by_text('Check cached thumbnail presence across all workspaces', exact=False)).to_be_visible()
+    expect(page.get_by_text('Check cached thumbnail presence across all views', exact=False)).to_be_visible()
     with page.expect_response('**/api/thumbnail-cache/recheck') as response:
         button.click()
     assert response.value.status == 202
@@ -394,7 +376,7 @@ def test_review_cleanup_and_apply_policy(live_server, page):
 
 def test_backup_controls_and_settings_filters(live_server, page, tmp_path):
     url = live_server["url"]
-    assert page.request.patch(url + "/api/settings/workspace", data={"key":"classification_threshold", "value":0.6}).ok
+    assert page.request.patch(url + "/api/settings/catalog", data={"key":"classification_threshold", "value":0.6}).ok
     page.goto(url + "/settings#catalogBackupsSection")
     expect(page.locator("#cfgBackupKeep")).to_have_value("3")
     expect(page.locator("#secondaryStatus")).to_contain_text("off")

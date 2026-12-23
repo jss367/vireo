@@ -77,7 +77,7 @@ def create_encounters_blueprint(get_db: GetDb, json_error: JsonError, db_path: s
 
         db = get_db()
         cache_restore = _CacheRestore()
-        with acquire_workspace_regroup(db.require_workspace_id()), cache_restore:
+        with acquire_workspace_regroup(db.catalog_key), cache_restore:
             return prediction_decisions.under_prediction_decision_lock(
                 db, lambda: _confirm_encounter_species(db, cache_restore),
                 json_error=json_error,
@@ -174,7 +174,7 @@ def create_encounters_blueprint(get_db: GetDb, json_error: JsonError, db_path: s
         from pipeline_locks import acquire_workspace_regroup
         db = get_db()
         cache_restore = _CacheRestore()
-        with acquire_workspace_regroup(db.require_workspace_id()), cache_restore:
+        with acquire_workspace_regroup(db.catalog_key), cache_restore:
             return prediction_decisions.under_prediction_decision_lock(
                 db, lambda: _bulk_species(db, request.get_json(silent=True), db_path, json_error, cache_restore),
                 json_error=json_error,
@@ -194,7 +194,7 @@ def _apply_confirmation(
     confirmation: _SpeciesConfirmation, low_confidence_photo_ids: list[int], response_mode: str,
 ) -> tuple[JsonDict, JsonDict | None]:
     """Stage an individual confirmation without committing or saving the cache."""
-    ws_id = confirmation.db.require_workspace_id()
+    ws_id = confirmation.db.catalog_key
     confirmation.resolve_target_keyword()
     confirmation.untag_previous_species(ws_id)
     confirmation.tag_new_species(ws_id)
@@ -238,8 +238,8 @@ def _commit_species_edit(
     from pipeline import save_results_raw
     result, cached = work()
     if cached and cached != before_cached:
-        cache_restore.restore = lambda: save_results_raw(before_cached, cache_dir, db.active_workspace_id)
-        save_results_raw(cached, cache_dir, db.active_workspace_id)
+        cache_restore.restore = lambda: save_results_raw(before_cached, cache_dir, db.catalog_key)
+        save_results_raw(cached, cache_dir, db.catalog_key)
     if cached:
         result["summary"] = cached.get("summary", {})
     return jsonify(result)
@@ -278,7 +278,7 @@ def _bulk_species(
     from pipeline import load_results_raw
     from services.bulk_species_assignments import apply_assignments
     cache_dir = os.path.dirname(db_path)
-    cached = load_results_raw(cache_dir, db.active_workspace_id)
+    cached = load_results_raw(cache_dir, db.catalog_key)
     before = copy.deepcopy(cached)
     return _commit_species_edit(
         db, before, cache_dir, lambda: (apply_assignments(db, cached, validated, before=before), cached),
@@ -566,7 +566,7 @@ class _SpeciesConfirmation:
     def load_cache(self, load_results_raw: Callable[[str, int | None], JsonDict | None]) -> None:
         """Load the pipeline results and find the encounter holding the photos."""
         self.cached = load_results_raw(
-            self.cache_dir, self.db.active_workspace_id,
+            self.cache_dir, self.db.catalog_key,
         )
         self.before_cached = copy.deepcopy(self.cached)
         if self.cached:

@@ -81,7 +81,7 @@ def test_every_scope_describes_the_same_photos(app_and_db, one_model):
     assert {run["photo_digest"] for run in runs} == {process_runs.photo_digest(ids)}
     assert runs[0]["photo_count"] == len(ids)
     assert runs[0]["models"] == [{"id": "m1", "name": "Test model"}]
-    assert runs[0]["workspace_id"] == db.active_workspace_id
+    assert runs[0]["workspace_id"] == db.catalog_key
 
 
 def test_exclusions_leave_the_description(app_and_db, one_model):
@@ -142,7 +142,7 @@ def _prediction(db, photo_id, status, detector="megadetector-v6", species="Robin
 def _review(db, prediction, status):
     db.conn.execute(
         "INSERT OR REPLACE INTO prediction_review (prediction_id, workspace_id, status) VALUES (?, ?, ?)",
-        (prediction, db.active_workspace_id, status),
+        (prediction, db.catalog_key, status),
     )
     db.commit()
 
@@ -206,7 +206,7 @@ def test_a_run_that_changes_in_the_queue_fails_before_its_first_stage(
 
     def change_then_confirm(*args, **kwargs):
         worker = Database(str(app.config["DB_PATH"]))
-        worker.set_active_workspace(db.active_workspace_id)
+        worker.verify_catalog_key(db.catalog_key)
         if change == "review":
             _review(worker, prediction, "accepted")
         elif change == "species list":
@@ -227,7 +227,7 @@ def test_a_run_that_changes_in_the_queue_fails_before_its_first_stage(
                 "other setting": {"pipeline": {"burst_time_gap": 9}},
                 "root setting": {"similarity_threshold": 0.31},
             }[change]
-            worker.conn.execute("UPDATE workspaces SET config_overrides = ?", (json.dumps(overrides),))
+            worker.conn.execute("UPDATE catalog_settings SET config_overrides = ?", (json.dumps(overrides),))
             worker.commit()
         worker.close()
         return confirm(*args, **kwargs)
@@ -306,7 +306,7 @@ def test_every_option_is_part_of_the_run_described(app_and_db, one_model, starte
 def test_the_default_process_is_not_a_stage_setting(app_and_db, one_model):
     app, db = app_and_db
     before = _run_of(app.test_client(), photo_ids=_ids(db))
-    db.conn.execute("UPDATE workspaces SET config_overrides = ?", (json.dumps({"pipeline": {"default_process_id": 2}}),))
+    db.conn.execute("UPDATE catalog_settings SET config_overrides = ?", (json.dumps({"pipeline": {"default_process_id": 2}}),))
     db.commit()
     assert _run_of(app.test_client(), photo_ids=_ids(db)) == before
 
@@ -315,7 +315,7 @@ def test_settings_no_stage_reads_do_not_change_the_run(app_and_db, one_model):
     app, db = app_and_db
     before = _run_of(app.test_client(), photo_ids=_ids(db))
     overrides = {"photos_per_page": 7, "browse_stack_time_gap": 9, "inat_token": "x", "unknown_record": 1}
-    db.conn.execute("UPDATE workspaces SET config_overrides = ?", (json.dumps(overrides),))
+    db.conn.execute("UPDATE catalog_settings SET config_overrides = ?", (json.dumps(overrides),))
     db.commit()
     assert _run_of(app.test_client(), photo_ids=_ids(db)) == before
 
@@ -396,7 +396,7 @@ def test_a_changed_scope_starts_nothing(app_and_db, one_model, started):
     response = _start(client, run, collection_id=album)
     assert response.status_code == 409 and "(the photos in scope)" in response.get_json()["error"]
     other = _start(client, {**_run_of(client, photo_ids=ids), "workspace_id": 999}, photo_ids=ids)
-    assert other.status_code == 409 and "(the active workspace)" in other.get_json()["error"]
+    assert other.status_code == 409 and "(the library)" in other.get_json()["error"]
     assert started == [] and _collection_ids(db, "Process ") == []
 
 
@@ -411,7 +411,7 @@ def test_a_malformed_expected_run_is_refused(app_and_db, started, expected):
     ({"photo_ids": []}, 400, "photo_ids required"),
     ({"photo_ids": ["1"]}, 400, "integers"),
     ({"photo_ids": [2**63]}, 400, "64-bit"),
-    ({"photo_ids": [999]}, 403, "active workspace"),
+    ({"photo_ids": [999]}, 403, "does not belong to the library"),
     ({"photo_ids": [1], "folder_ids": [1]}, 400, "cannot be combined with folder_ids"),
     ({"photo_ids": [1], "collection_id": 1}, 400, "cannot be combined with collection_id"),
     ({"photo_ids": [1], "exclude_photo_ids": [1]}, 400, "cannot be combined with exclude_photo_ids"),

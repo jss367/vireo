@@ -37,16 +37,6 @@ export function localFolders() {
   return window.vireoLocalFolders || null;
 }
 
-/** Open the navbar workspace switcher's New Workspace form. */
-export function showCreateWorkspace() {
-  window.vireoWorkspaceSwitcher.showCreate();
-}
-
-/** Forget the edit-navigation cursors scoped to the workspace being left. */
-export function clearWorkspaceScopedCursors() {
-  if (window.vireoEditNav) window.vireoEditNav.clearWorkspaceScopedCursors();
-}
-
 /**
  * Hand the page hooks shared code calls to the page-hook registry
  * (vireo-page-hooks.js). `test_module_pages.py` holds the names registered

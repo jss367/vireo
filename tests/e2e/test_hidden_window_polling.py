@@ -12,18 +12,18 @@ from playwright.sync_api import expect
 
 # Polls that must go quiet while hidden.
 _BACKGROUND_POLLS = {
-    '/api/workspaces/active/new-images',
+    '/api/catalog/new-images',
     '/api/photos/missing',
     '/api/photos/missing/check',
     '/api/folders/missing',
     '/api/duplicates/disk-cleanup-summary',
     '/api/jobs',
-    '/api/workspaces/active/local-folders/blocker',
+    '/api/catalog/local-folders/blocker',
 }
 
 # Everything that came due while hidden and must run as soon as it is shown.
 _OVERDUE_ON_SHOW = {
-    '/api/workspaces/active/new-images',
+    '/api/catalog/new-images',
     '/api/photos/missing/check',
     '/api/folders/missing',
     '/api/duplicates/disk-cleanup-summary',

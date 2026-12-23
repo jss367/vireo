@@ -52,7 +52,6 @@ def test_last_completed_with_result_picks_newest_completed_result(db, history):
 
 def test_last_completed_with_result_is_catalog_wide(db, history):
     history("j", "duplicate-scan", "completed", "2026-01-02T00:00:00", {"n": 1})
-    db.set_active_workspace(None)
     assert db.job_history.last_completed_with_result("duplicate-scan")["id"] == "j"
 
 
@@ -83,7 +82,7 @@ def _committed_result(db, job_id):
 
 def test_get_returns_every_column(history_db):
     db = history_db
-    ws = db.active_workspace_id
+    ws = db.catalog_key
     _insert(db, "job-a", workspace_id=ws, result='{"moved": 2}')
     row = db.job_history.get("job-a")
     assert isinstance(row, sqlite3.Row)
@@ -97,12 +96,9 @@ def test_get_returns_every_column(history_db):
 
 def test_get_is_exact_and_unscoped(history_db):
     db = history_db
-    other = db.create_workspace("History other")
-    db.commit()
-    _insert(db, "job-b", workspace_id=other)
-    db.set_active_workspace(None)
-    # Any workspace's record: the caller compares ``workspace_id`` itself.
-    assert db.job_history.get("job-b")["workspace_id"] == other
+    # Archived jobs retain their IDs even after their old key is cleared.
+    _insert(db, "job-b", workspace_id=None)
+    assert db.job_history.get("job-b")["workspace_id"] is None
     assert db.job_history.get("job-") is None
     assert db.job_history.get("JOB-B") is None
     assert db.job_history.get("missing") is None
@@ -167,7 +163,7 @@ def test_unfinished_and_mark_interrupted_leave_the_commit_to_the_sweep(history_d
 
 def test_terminal_is_newest_first_and_scoped_only_when_asked(history_db):
     db = history_db
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     for job_id, status, started, workspace in (
         ("a", "completed", "2026-01-01", ws),
         ("b", "failed", "2026-01-03", ws),
@@ -213,7 +209,7 @@ def test_terminal_limit_is_a_total_cap_and_origin_reads_one_window(history_db):
     older retained user rows, global rows included.
     """
     db = history_db
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     for i in range(10):
         _insert(db, f"sys{i}", status="completed", workspace_id=ws if i % 2 else None)
         db.conn.execute(

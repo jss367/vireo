@@ -2,6 +2,7 @@
 
 import pytest
 from labels_fingerprint import compute_fingerprint
+from library_setup import unlink_library_folders
 from services import workspace_config
 
 
@@ -128,9 +129,7 @@ def test_missing_or_hidden_photo_fails_the_whole_selection(app_and_db):
     app, db = app_and_db
     client = app.test_client()
     assert client.post("/api/photos/species-evidence", json={"photo_ids": [1, 999]}).status_code == 404
-    other = db.create_workspace("Empty workspace")
-    db.commit()
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
+    unlink_library_folders(db)
     assert client.post("/api/photos/species-evidence", json={"photo_ids": [1]}).status_code == 404
 
 

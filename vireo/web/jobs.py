@@ -99,8 +99,6 @@ def create_jobs_blueprint(
         except JobHistoryUnavailable as exc:
             history = []
             history_error = str(exc)
-        ws_rows = db.workspaces.list_all()
-        ws_names = {w["id"]: w["name"] for w in ws_rows}
         payload = {
             "active": active,
             "history": history,
@@ -112,8 +110,8 @@ def create_jobs_blueprint(
             "workload_metrics": {
                 "embedding_cache": get_embedding_cache_diagnostics(),
             },
-            "active_workspace_id": db.active_workspace_id,
-            "workspace_names": ws_names,
+            "active_workspace_id": db.catalog_key,
+            "workspace_names": {db.catalog_key: "Library"},
         }
         if history_error is not None:
             payload["history_error"] = history_error
@@ -280,7 +278,7 @@ def create_jobs_blueprint(
             if isinstance(ws_id, bool) or not isinstance(ws_id, int):
                 return json_error("workspace_id must be an integer", 400)
         else:
-            ws_id = db.active_workspace_id
+            ws_id = db.catalog_key
             if ws_id is None:
                 return json_error("workspace_id is required", 400)
 
@@ -1028,14 +1026,14 @@ def _stamp_regroup_state(
         snapshot_photo_ids=snapshot_photo_ids,
     ):
         with thread_db.transaction():
-            thread_db.workspaces.set_group_state(
+            thread_db.catalog_settings.set_group_state(
                 workspace_id=workspace_id,
                 fingerprint=pipeline_fns.compute_group_fingerprint(effective_cfg),
                 when_ts=int(time.time()),
             )
     else:
         with thread_db.transaction():
-            thread_db.workspaces.set_group_state(
+            thread_db.catalog_settings.set_group_state(
                 workspace_id=workspace_id,
                 fingerprint=None,
                 when_ts=None,

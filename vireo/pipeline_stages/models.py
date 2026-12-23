@@ -607,7 +607,7 @@ def model_loader_stage(
     try:
 
         thread_db = run.database_factory(run.db_path)
-        thread_db.set_active_workspace(run.workspace_id)
+        thread_db.verify_catalog_key(run.workspace_id)
 
         if run.collection_id and _skip_when_no_wildlife(
             run, thread_db, run.collection_id, _filter_excluded, models_ready,

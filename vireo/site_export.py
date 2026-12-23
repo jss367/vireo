@@ -143,7 +143,7 @@ def _capture_metadata(db, build_life_list, resolve_visual, include_locations,
     life_list = copy.deepcopy(build_life_list(db, photos_per_species=None))
     # The Browse tree omits offline folders. Keep their real paths here so
     # missing sources are reported (or a developed/working copy can be used).
-    folders = db.workspace_folders.visible_folder_paths(db.require_workspace_id())
+    folders = db.workspace_folders.visible_folder_paths(db.catalog_key)
     for offset in range(0, total, 200):
         progress(offset, total, "", "Reading photo metadata")
         batch = photo_ids[offset:offset + 200]
@@ -202,7 +202,7 @@ def export_site(db, vireo_dir, destination, *, build_life_list, resolve_visual,
             progress_cb(current, total, name, phase)
 
     progress(0, 0, "", "Preparing site export")
-    workspace_id = db.require_workspace_id()
+    workspace_id = db.catalog_key
     with TemporaryFile(mode="w+t", encoding="utf-8") as snapshot:
         db.begin()
         try:

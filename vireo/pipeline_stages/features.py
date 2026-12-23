@@ -426,7 +426,7 @@ class _MaskPass:
         self.frame_size = frame_size
 
         self.thread_db = self.run.database_factory(self.run.db_path)
-        self.thread_db.set_active_workspace(self.run.workspace_id)
+        self.thread_db.verify_catalog_key(self.run.workspace_id)
 
         self.effective_cfg = self.thread_db.get_effective_config(cfg.load())
         self.pipeline_cfg = self.effective_cfg.get("pipeline", {})
@@ -2023,7 +2023,7 @@ class _EyeKeypointPass:
         self.eye_keypoint_stage_preflight = eye_keypoint_stage_preflight
 
         self.thread_db = self.run.database_factory(self.run.db_path)
-        self.thread_db.set_active_workspace(self.run.workspace_id)
+        self.thread_db.verify_catalog_key(self.run.workspace_id)
         effective_cfg = self.thread_db.get_effective_config(cfg.load())
         self.pipeline_cfg = dict(effective_cfg.get("pipeline", {}))
 

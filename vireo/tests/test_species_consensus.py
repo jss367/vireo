@@ -90,7 +90,7 @@ def test_review_explains_agreement_and_abstains_on_low_support(app_and_db, other
     assert suggestion["review_required"] and suggestion["species"] == answer
     assert app.test_client().post(f"/api/detections/{det}/evidence-review", json={
         "decision": "not_enough_evidence", "observed_revision": 0,
-        "observed_workspace_id": db.require_workspace_id(),
+        "observed_workspace_id": db.catalog_key,
     }).status_code == 200
     assert _evidence(app, det) is None
 

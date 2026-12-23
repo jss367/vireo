@@ -116,7 +116,7 @@ def decide(db: Database, photo_ids: Iterable[int]) -> int:
     config = db.effective_config()
     if not picks_in_force(config):
         return 0
-    workspace_id = db.require_workspace_id()
+    workspace_id = db.catalog_key
     floor = min_score(config)
     detector_floor = float(config_value(config, "detector_confidence"))
     decided_at = datetime.now(UTC).isoformat(timespec="seconds")
@@ -221,7 +221,7 @@ def assess(
     floor = min_score(config)
     withheld: dict[int, JsonDict] = {}
     regions = _regions(
-        db, db.require_workspace_id(), photo_ids, float(config_value(config, "detector_confidence")),
+        db, db.catalog_key, photo_ids, float(config_value(config, "detector_confidence")),
         nearby, resolver,
     )
     for detection_id, region in regions.items():

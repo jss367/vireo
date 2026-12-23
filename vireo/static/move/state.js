@@ -1,6 +1,6 @@
 // Move page state: folders, the photo grid and its selection, the folder
 // browser, recent destinations, the confirm callback, the rule editor, remote
-// targets, the Quick Move preflight and the keep-visible check. ES module: the
+// targets and the Quick Move preflight. ES module: the
 // page's other modules import `state` and read and write its fields; nothing
 // here is a global.
 
@@ -28,8 +28,6 @@
  * @property {boolean} quickRsyncAvailable
  * @property {number} quickPreflightSeq
  * @property {ReturnType<typeof setTimeout> | null} quickPreflightTimer
- * @property {number} moveVisibilityRequest
- * @property {boolean} moveVisibilityReady
  * @property {MoveRule[]} rulesList
  */
 
@@ -53,7 +51,5 @@ export const state = {
   quickRsyncAvailable: false,
   quickPreflightSeq: 0,
   quickPreflightTimer: null,
-  moveVisibilityRequest: 0,
-  moveVisibilityReady: false,
   rulesList: [],
 };

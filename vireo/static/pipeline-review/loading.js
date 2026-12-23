@@ -158,7 +158,7 @@ function loadPipelinePageInit() {
     if (!data.results) {
       // The empty state is the readiness counts, so it waits for them.
       return readinessRequest.then(function(readiness) {
-        if (!readiness) throw new Error('Workspace readiness is unavailable.');
+        if (!readiness) throw new Error('Library readiness is unavailable.');
         renderEmptyState(readiness);
       });
     }

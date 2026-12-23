@@ -593,9 +593,9 @@ def create_batch_blueprint(
             return json_error("keyword not found", 404)
 
         for pid in clean_ids:
-            if not db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id()):
+            if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
                 return json_error(
-                    f"Photo {pid} does not belong to the active workspace", 403
+                    f"Photo {pid} does not belong to the library", 403
                 )
 
         tagged_set = db.photo_keywords.photo_ids_tagged_with(keyword_id, clean_ids)

@@ -66,11 +66,11 @@ function hints() {
   el('Folders').hidden = scope !== 'folders';
   el('Collection').hidden = scope !== 'collection';
   el('ScopeHint').textContent = ({
-    folders: 'Includes cataloged photos in this workspace. Overlapping selections count once.',
+    folders: 'Includes cataloged photos in this library. Overlapping selections count once.',
     collection: 'Albums and filters without a visual search are available.',
     selection: quantity(state.selectedPhotos.size) + ' selected. Select photos in Photo Move first.',
-    catalog: 'Includes photos outside this workspace. Check all affected workspaces before moving.',
-    workspace: 'Includes every cataloged photo visible in this workspace.',
+    catalog: 'Includes all cataloged photos.',
+    workspace: 'Includes every cataloged photo visible in this library.',
   })[scope] || '';
   el('CustomBox').hidden = select('Layout').value !== 'custom';
   el('Geo').hidden = !/\{(place|country|continent)\}/.test(layout());

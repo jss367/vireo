@@ -285,10 +285,15 @@ def _describe_db(path: str, hooks: BackupHooks | None = None) -> JsonDict:
                 raise BackupError(f"The copy failed SQLite's integrity check: {problems}")
             conn.set_progress_handler(None, 0)
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        # The manifest key predates the single-library schema. A backup can
+        # still contain an older catalog, which is upgraded only after restore.
+        settings = "catalog_settings" if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_settings'"
+        ).fetchone() else "workspaces"
         return {
             "schema_version": version,
             "photos": _count(conn, "photos"),
-            "workspaces": _count(conn, "workspaces"),
+            "workspaces": _count(conn, settings),
         }
 
 
@@ -465,7 +470,7 @@ def _check_secondary_contents(staging: Path) -> None:
     if not manifest or not _file_size(str(staging / BACKUP_DB)):
         raise BackupError("The backup is incomplete.")
     if "result_files" in manifest and len(result_files(str(staging))) != manifest["result_files"]:
-        raise BackupError("The backup is missing workspace results.")
+        raise BackupError("The backup is missing saved results.")
     masks = staging / EDIT_MASKS_SUBDIR
     if "edit_masks" in manifest:
         entries = masks.iterdir() if masks.is_dir() else ()
@@ -575,7 +580,7 @@ def create_backup(
             _stop_if_cancelled(hooks)
             _vacuum_into(db_path, os.path.join(partial, BACKUP_DB), hooks)
             _stop_if_cancelled(hooks)
-            hooks.progress("Copying workspace results", 0, 0)
+            hooks.progress("Copying saved results", 0, 0)
             results = _copy_results(catalog_dir, partial)
             facts = _describe_db(os.path.join(partial, BACKUP_DB), hooks)
             _stop_if_cancelled(hooks)

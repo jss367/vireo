@@ -197,9 +197,9 @@ def create_misses_blueprint(
         return values, pipeline, values["detector_confidence"]
 
     def _save_miss_threshold_overrides(db: Database, values: JsonDict, pipeline: JsonDict) -> None:
-        ws_id = db.require_workspace_id()
+        ws_id = db.catalog_key
         with settings_write_lock:
-            ws = db.workspaces.get(ws_id)
+            ws = db.catalog_settings.get(ws_id)
             overrides = {}
             if ws and ws["config_overrides"]:
                 try:
@@ -228,7 +228,7 @@ def create_misses_blueprint(
             overrides["pipeline"] = existing_pipeline
             overrides["detector_confidence"] = values["detector_confidence"]
             with db.transaction():
-                db.workspaces.update(ws_id, config_overrides=overrides)
+                db.catalog_settings.update(ws_id, config_overrides=overrides)
 
     @blueprint.route("/api/misses/config")
     def api_misses_config() -> ResponseReturnValue:

@@ -195,7 +195,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
   if (workspaceTab) {
     if (hasWs) {
       dotClass = 'dot-workspace';
-      dotTitle = 'Set for this workspace';
+      dotTitle = 'Set for this library';
     } else if (globalOnly) {
       dotClass = hasGlobal ? 'dot-global' : 'dot-default';
       dotTitle = hasGlobal ? 'Global setting (not workspace-overridable)' : 'Global default';
@@ -234,7 +234,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
   var resetBtn = '';
   if (hasOverride) {
     var resetTitle = workspaceTab
-      ? 'Remove workspace override (inherit global / default)'
+      ? 'Remove library override (inherit global / default)'
       : 'Reset to default: ' + formatSettingValue(defaultVal, spec, true);
     resetBtn = '<button type="button" data-setting-reset="' + escapeAttr(key) + '" '
              +    'title="' + escapeAttr(resetTitle) + '" '
@@ -389,7 +389,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
 }
 
 /** @param {string} scope */ function _settingsScopeBaseFor(scope) {
-  return (scope === 'workspace') ? '/api/settings/workspace' : '/api/settings/global';
+  return (scope === 'workspace') ? '/api/settings/catalog' : '/api/settings/global';
 }
 
 /** @param {SettingsQuotaError} data */ function confirmWorkingCopyQuotaReduction(data) {
@@ -649,9 +649,9 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
     settingWarningToken('write_location_keywords_to_xmp', 'global'));
   var warning = ownsWarning && data ? data.warning : '';
   if (warning) {
-    alertInPage({title: 'Settings imported with a warning', message: 'Workspace overrides preserved.\n\n' + warning});
+    alertInPage({title: 'Settings imported with a warning', message: 'Library overrides preserved.\n\n' + warning});
   } else {
-    showToast('Settings imported. Workspace overrides preserved.', 'success');
+    showToast('Settings imported. Library overrides preserved.', 'success');
   }
 }
 
@@ -671,7 +671,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
   if (!file) return;
   if (!(await confirmInPage({
     title: 'Replace your global Vireo config?',
-    message: '"' + file.name + '" will replace your global Vireo config.\n\nWorkspace overrides are not affected.',
+    message: '"' + file.name + '" will replace your global Vireo config.\n\nLibrary overrides are not affected.',
     confirmLabel: 'Replace config',
     danger: true,
   }))) return;
@@ -683,7 +683,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
     return;
   }
   // Cancel any queued debounced autosaves first — a PATCH or a curated
-  // /api/config / /api/workspaces/active/config snapshot save that fires
+  // /api/config / /api/catalog/config snapshot save that fires
   // mid-import would clobber part of the just-restored config.
   Object.keys(ALL_SETTINGS_DEBOUNCE).forEach(function(token) {
     if (ALL_SETTINGS_DEBOUNCE[token]) {

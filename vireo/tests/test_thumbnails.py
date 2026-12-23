@@ -3,6 +3,8 @@ import os
 import sys
 from unittest.mock import MagicMock
 
+from library_setup import unlink_library_folders
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from PIL import Image
@@ -710,9 +712,9 @@ def _make_app_with_real_photo(tmp_path, monkeypatch, filename="bird.jpg"):
     db_path = str(vireo_dir / "vireo.db")
 
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(photos_dir), name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename=filename,
@@ -1541,7 +1543,7 @@ def test_serve_thumbnail_resolves_when_folder_status_is_missing(tmp_path, monkey
     assert os.path.exists(os.path.join(thumb_dir, f"{pid}.jpg"))
 
 
-def test_serve_thumbnail_does_not_unlink_cross_workspace_cache(
+def test_serve_thumbnail_retains_cache_for_unlinked_photo(
     tmp_path, monkeypatch,
 ):
     """The stale-cache guard fires before any workspace check, so a
@@ -1566,33 +1568,22 @@ def test_serve_thumbnail_does_not_unlink_cross_workspace_cache(
     stale_mtime = photo_mtime - 86400
     os.utime(thumb_file, (stale_mtime, stale_mtime))
 
-    # Switch to a workspace that doesn't have the photo's folder linked.
-    other_ws = db.create_workspace("Other")
+    # Retain the catalog row and cached thumbnail after unlinking.
+    unlink_library_folders(db)
     db.commit()
-    db.workspaces.update(other_ws, last_opened_at="2030-01-01T00:00:00Z")
-    db.commit()
-    db.set_active_workspace(other_ws)
 
     client = app.test_client()
     resp = client.get(f"/thumbnails/{pid}.jpg")
     assert resp.status_code == 404
-    # The other workspace's cached thumbnail must survive the request.
+    # The hidden photo's cached thumbnail must survive the request.
     assert os.path.exists(thumb_file), (
         "cross-workspace request unlinked another workspace's cached "
         "thumbnail; the staleness guard must not mutate cache files "
-        "for photos the active workspace cannot see"
+        "for photos the library cannot see"
     )
 
 
-def _switch_to_workspace_without_photo(db):
-    other_ws = db.create_workspace("Other")
-    db.commit()
-    db.workspaces.update(other_ws, last_opened_at="2030-01-01T00:00:00Z")
-    db.commit()
-    db.set_active_workspace(other_ws)
-
-
-def test_duplicate_thumbnail_serves_group_member_outside_active_workspace(
+def test_duplicate_thumbnail_serves_group_member_outside_library(
     tmp_path, monkeypatch,
 ):
     """The duplicate scan is library-wide, so the Duplicates page shows
@@ -1611,7 +1602,7 @@ def test_duplicate_thumbnail_serves_group_member_outside_active_workspace(
         "UPDATE photos SET file_hash='HDUP' WHERE id IN (?, ?)", (pid, twin),
     )
     db.conn.commit()
-    _switch_to_workspace_without_photo(db)
+    unlink_library_folders(db)
 
     client = app.test_client()
     assert client.get(f"/thumbnails/{pid}.jpg").status_code == 404
@@ -1633,7 +1624,7 @@ def test_duplicate_thumbnail_refuses_photo_outside_any_duplicate_group(
     app, db, pid, thumb_dir = _make_app_with_real_photo(tmp_path, monkeypatch)
     db.conn.execute("UPDATE photos SET file_hash='HSOLO' WHERE id=?", (pid,))
     db.conn.commit()
-    _switch_to_workspace_without_photo(db)
+    unlink_library_folders(db)
 
     client = app.test_client()
     assert client.get(f"/thumbnails/duplicate/{pid}.jpg").status_code == 404
@@ -1701,34 +1692,17 @@ def test_serve_thumbnail_does_not_pin_stale_when_unlink_fails(
     )
 
 
-def test_serve_thumbnail_404s_for_photo_outside_active_workspace(tmp_path, monkeypatch):
-    """The route must 404 when the photo exists in the DB but its folder
-    isn't linked to the active workspace. Without workspace scoping,
-    ``get_canonical_image_path`` would receive an empty folders dict
-    (``folders.tree`` is workspace-scoped) and fall back to a CWD-
-    relative path — which could read or persist a thumbnail derived from
-    an unrelated same-named file on the server. Same-filename collision
-    across workspaces is not exotic: every Lightroom export produces
-    files like ``DSC_0001.jpg``."""
+def test_serve_thumbnail_404s_for_photo_outside_library(tmp_path, monkeypatch):
+    """An unlinked photo must never resolve to a same-named file in the working directory."""
     app, db, pid, _thumb_dir = _make_app_with_real_photo(tmp_path, monkeypatch)
 
-    # Spin up a second workspace that does NOT have the photo's folder
-    # linked, and make it the active one. The photo row still exists,
-    # but it is invisible from this workspace. Persisting
-    # ``last_opened_at`` is what the per-request ``Database`` instance
-    # uses to pick the active workspace on init, so the route inherits
-    # the switch.
-    other_ws = db.create_workspace("Other")
+    unlink_library_folders(db)
     db.commit()
-    db.workspaces.update(other_ws, last_opened_at="2030-01-01T00:00:00Z")
-    db.commit()
-    db.set_active_workspace(other_ws)
 
     client = app.test_client()
     resp = client.get(f"/thumbnails/{pid}.jpg")
     assert resp.status_code == 404, (
-        "thumbnail self-heal must not serve a photo that the active "
-        "workspace cannot see"
+        "thumbnail self-heal must not serve an unlinked photo"
     )
 
 

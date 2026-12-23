@@ -38,7 +38,7 @@ def test_in_place_replay_preserves_legacy_gps_intent(legacy: bool | None) -> Non
               'workspace_id': 12, 'config': json.dumps(config)}
     history = SimpleNamespace(get=lambda _: parent, in_place_restart=lambda _: None,
                               chained_job_row=lambda _: None)
-    db = SimpleNamespace(job_history=history, active_workspace_id=12,
+    db = SimpleNamespace(job_history=history, catalog_key=12,
                          workspaces=SimpleNamespace(get=lambda _: {'id': 12}))
     runner = SimpleNamespace(get=lambda _: None, list_jobs=lambda: [])
     service = SimpleNamespace(in_place_restart_lock=contextlib.nullcontext(), get_runner=lambda: runner)

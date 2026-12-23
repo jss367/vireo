@@ -1,7 +1,8 @@
 """Upgrade discovery uses unfiltered legacy predictions in visible folders."""
 
 import pytest
-from services import detection_store, moves_merge, photo_ingest, workspace_folders
+from library_setup import unlink_library_folders
+from services import detection_store, photo_ingest, workspace_folders
 
 
 def _predict(db, photo_id, *, fingerprint="legacy", model="old-model", runtime="legacy"):
@@ -38,25 +39,17 @@ def test_legacy_folders_count_photos_once_without_visibility_filters(app_and_db)
     assert app.test_client().get("/api/pipeline/legacy-detections").json == {"folders": []}
 
 
-def test_legacy_folders_follow_active_workspace(app_and_db):
+def test_legacy_folders_exclude_unlinked_photos(app_and_db):
     app, db = app_and_db
-    original_ws = db.active_workspace_id
     first = db.conn.execute("SELECT id, folder_id FROM photos ORDER BY id LIMIT 1").fetchone()
     _predict(db, first["id"])
-    other_ws = db.create_workspace("Separate library")
     db.commit()
-    db.set_active_workspace(other_ws)
-    folder = workspace_folders.add_folder(db, "/other/legacy")
+    folder = workspace_folders.add_folder(db, "/other/legacy", link_to_workspace=False)
     photo = photo_ingest.add_photo(db, folder, "other.jpg", ".jpg", 10, 1.0)
     _predict(db, photo)
-    db.set_active_workspace(original_ws)
 
     client = app.test_client()
-    assert client.post(f"/api/workspaces/{other_ws}/activate").status_code == 200
-    assert client.get("/api/pipeline/legacy-detections").json == {"folders": [{
-        "id": folder, "path": "/other/legacy", "photo_count": 1,
-    }]}
-    assert client.post(f"/api/workspaces/{original_ws}/activate").status_code == 200
+    assert len(client.get("/api/pipeline/legacy-detections").json["folders"]) == 1
     assert client.get("/api/pipeline/legacy-detections").json["folders"][0]["id"] == first["folder_id"]
 
 
@@ -65,32 +58,17 @@ def test_fresh_library_has_no_legacy_folders(app_and_db):
     assert app.test_client().get("/api/pipeline/legacy-detections").json == {"folders": []}
 
 
-def test_legacy_scan_keeps_moved_photo_only_grants_without_exposing_siblings(db):
-    owner = db.active_workspace_id
-    sharing = db.create_workspace("Sharing")
-    empty = db.create_workspace("Empty")
+def test_legacy_scan_respects_photo_grants_without_exposing_siblings(db):
+    sharing = db.catalog_key
     db.commit()
-    db.set_active_workspace(owner)
-    archive = workspace_folders.add_folder(db, "/archive")
+    archive = workspace_folders.add_folder(db, "/archive", link_to_workspace=False)
     sibling = photo_ingest.add_photo(db, archive, "sibling.jpg", ".jpg", 10, 1.0)
-    stage = workspace_folders.add_folder(db, "/stage")
-    moved = photo_ingest.add_photo(db, stage, "moved.jpg", ".jpg", 10, 1.0)
-    workspace_folders.add_workspace_folder(db, sharing, stage)
+    granted = photo_ingest.add_photo(db, archive, "granted.jpg", ".jpg", 10, 1.0)
     _predict(db, sibling)
-    _predict(db, moved)
-    _predict(db, moved, model="another-model")
-
-    moves_merge.merge_staged_tree_into_archive(db, stage, "/archive")
-    assert db.conn.execute(
-        "SELECT 1 FROM workspace_photos WHERE workspace_id = ? AND photo_id = ?",
-        (sharing, moved),
-    ).fetchone() is not None
-    assert db.conn.execute(
-        "SELECT 1 FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?",
-        (sharing, archive),
-    ).fetchone() is None
-
-    db.set_active_workspace(sharing)
+    _predict(db, granted)
+    _predict(db, granted, model="another-model")
+    db.photo_visibility.grant(sharing, [granted])
+    db.commit()
     assert db.predictions.legacy_detection_folders() == [{
         "id": archive, "path": "/archive", "photo_count": 1,
     }]
@@ -99,7 +77,7 @@ def test_legacy_scan_keeps_moved_photo_only_grants_without_exposing_siblings(db)
     assert db.predictions.legacy_detection_folders() == [{
         "id": archive, "path": "/archive", "photo_count": 2,
     }]
-    db.set_active_workspace(empty)
+    unlink_library_folders(db)
     assert db.predictions.legacy_detection_folders() == []
 
 
@@ -203,8 +181,8 @@ def test_legacy_sentinel_discovery_is_independent_of_workspace_reviews(db, statu
     db.predictions.add(anchor, "Robin", 0.01, "old-model")
     db.commit()
     prediction = db.predictions.id_for_key(anchor, "old-model", "legacy", "Robin")
-    db.predictions.set_review_status(prediction, db.active_workspace_id, status)
-    other = db.create_workspace("Other reviews")
+    db.predictions.set_review_status(prediction, db.catalog_key, status)
+    other = db.catalog_key
     db.commit()
     db.predictions.set_review_status(prediction, other, "rejected" if status != "rejected" else "accepted")
     assert db.predictions.legacy_detection_folders() == [{

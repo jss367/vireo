@@ -23,11 +23,8 @@ def page(browser, page):
 
 
 def seed_same_shot_review(db, tmp_path, count=2):
-    active = db.active_workspace_id
     photos = []
     for index, date in enumerate(("2023-01-01T01:02:03", "2026-04-03T01:02:03", "2026-04-03T01:02:04")[:count]):
-        if index:
-            db.set_active_workspace(db.create_workspace("Corrected dates" if index == 1 else "Other version"))
         folder = tmp_path / ("Original camera date", "Corrected capture date", "Other version")[index]
         folder.mkdir()
         path = folder / "DSC_0386.jpg"
@@ -47,7 +44,6 @@ def seed_same_shot_review(db, tmp_path, count=2):
         db.conn.execute("UPDATE photos SET exif_data=?, phash='123456789abcdef0' WHERE id=?",
                         (json.dumps(metadata), pid))
         photos.append(pid)
-    db.set_active_workspace(active)
     db.commit()
     result = run_duplicate_scan({}, db)
     db.conn.execute(
@@ -71,7 +67,8 @@ def test_same_shot_review_has_no_cleanup_actions_and_respects_filters(live_serve
     expect(section).to_contain_text("Stored visual hashes also match")
     expect(section).to_contain_text("2023-01-01 01:02:03")
     expect(section).to_contain_text("2026-04-03 01:02:03")
-    expect(section).to_contain_text("Corrected dates")
+    expect(section).to_contain_text("Corrected capture date")
+    expect(section.locator(".dup-card")).to_contain_text(["In Library", "In Library"])
     expect(section.locator("input, .trash-btn")).to_have_count(0)
     expect(page.locator("#applyBar")).to_be_hidden()
     for image in section.locator("img").all():
@@ -80,7 +77,7 @@ def test_same_shot_review_has_no_cleanup_actions_and_respects_filters(live_serve
     if screenshot := os.environ.get("VIREO_REVIEW_SCREENSHOT"):
         Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=screenshot, full_page=True)
-    # Matching one member must show the complete group, including other workspaces.
+    # Matching one member must show the complete group.
     page.evaluate("id => { duplicatesState.filterMatchedIds = new Set([id]); pageModules.results.renderResults(duplicatesState.lastScanResult); }", a)
     expect(section.locator(".dup-card")).to_have_count(2)
     page.evaluate("duplicatesState.filterMatchedIds = new Set(); pageModules.results.renderResults(duplicatesState.lastScanResult)")

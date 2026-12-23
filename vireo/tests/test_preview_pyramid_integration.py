@@ -47,9 +47,9 @@ def test_full_pyramid_cycle(tmp_path, monkeypatch):
 
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     fid = workspace_folders.add_folder(db, str(folder), name="photos")
     pid_big = photo_ingest.add_photo(
         db, folder_id=fid, filename="big.jpg", extension=".jpg",

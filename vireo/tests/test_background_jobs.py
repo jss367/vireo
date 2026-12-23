@@ -17,20 +17,17 @@ class FakeRunner:
 class FakeDb:
     def __init__(self, db_path):
         self.db_path = db_path
-        self._active_workspace_id = None
+        self.catalog_key = None
 
-    def set_active_workspace(self, workspace_id):
-        self._active_workspace_id = workspace_id
+    def verify_catalog_key(self, workspace_id):
+        self.catalog_key = workspace_id
 
-    @property
-    def active_workspace_id(self):
-        return self._active_workspace_id
 
 
 def _make_app(runner, workspace_id=7, db_factory=FakeDb):
     app = Flask(__name__)
     request_db = FakeDb("request")
-    request_db._active_workspace_id = workspace_id
+    request_db.verify_catalog_key(workspace_id)
     background_job = make_background_job(
         lambda: runner, lambda: request_db, "/tmp/x.db", db_factory
     )
@@ -118,18 +115,18 @@ def test_thread_db_opens_worker_connection_bound_to_workspace():
     ctx = JobLaunch(FakeRunner(), 11, "/tmp/x.db", FakeDb)
     db = ctx.thread_db()
     assert db.db_path == "/tmp/x.db"
-    assert db._active_workspace_id == 11
+    assert db.catalog_key == 11
 
 
 def test_thread_db_leaves_workspace_unset_when_request_had_none():
     ctx = JobLaunch(FakeRunner(), None, "/tmp/x.db", FakeDb)
-    assert ctx.thread_db()._active_workspace_id is None
+    assert ctx.thread_db().catalog_key is None
 
 
 def test_thread_db_with_real_database(tmp_path):
     db_path = str(tmp_path / "t.db")
     request_db = Database(db_path)
-    ws_id = request_db._active_workspace_id
+    ws_id = request_db.catalog_key
     request_db.close()
 
     ctx = JobLaunch(FakeRunner(), ws_id, db_path, Database)

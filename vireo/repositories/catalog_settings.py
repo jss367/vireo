@@ -1,20 +1,4 @@
-"""Persistence for workspaces: rows, config overrides, tabs, and snapshots.
-
-``Database`` owns the active-workspace state and the process-wide new-images
-cache; this repository owns the SQL. Methods that act on the active
-workspace (tabs, new-images snapshots) resolve it through
-``workspace_id_fn`` (``Database._ws_id``) before they validate anything or
-run any SQL, so with no workspace active they raise ``RuntimeError`` having
-touched nothing. Building the repository never resolves it. Catalog-wide
-methods take the workspace id as an argument and work with none active.
-
-Callers reach it as ``db.workspaces`` (a fresh repository per access, see
-``Database.workspaces``); there are no forwarding wrappers on ``Database``.
-``create_workspace``, ``delete_workspace`` and ``ensure_default_workspace``
-stay on ``Database`` because they also maintain the new-images cache (or
-create the row through ``create_workspace``); call those rather than
-:meth:`create` / :meth:`delete`.
-"""
+"""Catalog settings and library folder membership."""
 
 import json
 import sqlite3
@@ -24,7 +8,7 @@ from typing import Any
 from repositories import UNSET
 
 
-class WorkspaceRepository:
+class CatalogSettingsRepository:
     def __init__(
         self,
         conn: sqlite3.Connection,
@@ -47,26 +31,9 @@ class WorkspaceRepository:
 
     # -- workspace rows ------------------------------------------------------
 
-    def most_recently_opened_id(self) -> int | None:
-        """Return the id of the last-opened workspace, or None if none exist."""
-        last = self.conn.execute(
-            "SELECT id FROM workspaces ORDER BY CASE WHEN last_opened_at IS NULL THEN 0 ELSE 1 END DESC, last_opened_at DESC, id ASC LIMIT 1"
-        ).fetchone()
-        return None if last is None else last[0]
-
-    def default_id(self) -> int | None:
-        """Return the id of the workspace named 'Default', or None."""
-        row = self.conn.execute(
-            "SELECT id FROM workspaces WHERE name = 'Default'"
-        ).fetchone()
+    def catalog_key(self) -> int | None:
+        row = self.conn.execute("SELECT id FROM catalog_settings LIMIT 1").fetchone()
         return row[0] if row else None
-
-    def id_for_name(self, name: str) -> int | None:
-        """Return the id of the workspace named exactly ``name``, or None."""
-        row = self.conn.execute(
-            "SELECT id FROM workspaces WHERE name = ?", (name,),
-        ).fetchone()
-        return None if row is None else row["id"]
 
     def ids_for_folders(self, folder_ids: Iterable[int]) -> set[int]:
         """Return the set of workspace ids linked to any of ``folder_ids``."""
@@ -88,16 +55,8 @@ class WorkspaceRepository:
             ws_ids.update(r["workspace_id"] for r in rows)
         return ws_ids
 
-    def create(self, name: str, config_overrides: dict | None = None,
-               ui_state: dict | None = None, *, id_floor: int = 0) -> int:
-        """Insert a workspace with the default tabs (no commit). Returns its id.
-
-        Call ``Database.create_workspace`` instead: it also clears any stale
-        new-images cache entry for a reused rowid. The caller's unit of work
-        keeps the id high-water bump and the insert together.
-        """
-        # Keep ownership stable even when Windows refuses to unlink a
-        # deleted workspace's result files or old browser state survives.
+    def initialize(self, *, id_floor: int) -> None:
+        """Seed the library's settings once, avoiding old result-file identities."""
         self._remember_id_floor(id_floor)
         self.conn.execute(
             "UPDATE db_meta SET value = CAST(value AS INTEGER) + 1 "
@@ -107,20 +66,15 @@ class WorkspaceRepository:
             "SELECT value FROM db_meta WHERE key = 'workspace_id_high_water'"
         ).fetchone()[0])
         self.conn.execute(
-            """INSERT INTO workspaces (id, name, config_overrides, ui_state, tabs)
-               VALUES (?, ?, ?, ?, ?)""",
-            (workspace_id, name,
-             json.dumps(config_overrides) if config_overrides else None,
-             json.dumps(ui_state) if ui_state else None,
-             json.dumps(self.default_tabs)),
+            "INSERT INTO catalog_settings (id, name, tabs) VALUES (?, 'Library', ?)",
+            (workspace_id, json.dumps(self.default_tabs)),
         )
-        return workspace_id
 
     def _remember_id_floor(self, id_floor=0):
         self.conn.execute(
             """INSERT INTO db_meta (key, value)
                VALUES ('workspace_id_high_water',
-                       MAX(?, (SELECT COALESCE(MAX(id), 0) FROM workspaces)))
+                       MAX(?, (SELECT COALESCE(MAX(id), 0) FROM catalog_settings)))
                ON CONFLICT(key) DO UPDATE SET value =
                    MAX(CAST(db_meta.value AS INTEGER), CAST(excluded.value AS INTEGER))""",
             (id_floor,),
@@ -135,9 +89,9 @@ class WorkspaceRepository:
             )
 
     def get(self, workspace_id: int | None) -> sqlite3.Row | None:
-        """Return a single workspace by id, or None."""
+        """Return settings only for the current catalog key."""
         return self.conn.execute(
-            "SELECT * FROM workspaces WHERE id = ?", (workspace_id,)
+            "SELECT * FROM catalog_settings WHERE id = ?", (workspace_id,)
         ).fetchone()
 
     def get_ui_state(self, workspace_id: int) -> dict[str, Any]:
@@ -153,70 +107,22 @@ class WorkspaceRepository:
             return {}
         return state if isinstance(state, dict) else {}
 
-    def list_all(self) -> list[sqlite3.Row]:
-        """Return all workspaces, pinned first then alphabetical."""
-        return self.conn.execute(
-            "SELECT * FROM workspaces "
-            "ORDER BY (pinned_at IS NULL), LOWER(name)"
-        ).fetchall()
-
-    def update(self, workspace_id: int, name: str | None = None,
-               config_overrides: Any = UNSET, ui_state: Any = UNSET,
-               last_opened_at: str | None = None, pinned_at: Any = UNSET) -> None:
-        """Update the provided fields (no commit); nothing given, nothing written.
-
-        For ``config_overrides``, ``ui_state`` and ``pinned_at``, pass None to
-        clear the column (set it NULL), or omit the argument to leave it
-        unchanged.
-        """
+    def update(self, workspace_id: int, config_overrides: Any = UNSET, ui_state: Any = UNSET) -> None:
+        """Update provided settings, using None to clear a value."""
         updates = []
         params = []
-        if name is not None:
-            updates.append("name = ?")
-            params.append(name)
         if config_overrides is not UNSET:
             updates.append("config_overrides = ?")
             params.append(json.dumps(config_overrides) if config_overrides is not None else None)
         if ui_state is not UNSET:
             updates.append("ui_state = ?")
             params.append(json.dumps(ui_state) if ui_state is not None else None)
-        if last_opened_at is not None:
-            updates.append("last_opened_at = ?")
-            params.append(last_opened_at)
-        if pinned_at is not UNSET:
-            updates.append("pinned_at = ?")
-            params.append(pinned_at)
         if not updates:
             return
         params.append(workspace_id)
         self.conn.execute(
-            f"UPDATE workspaces SET {', '.join(updates)} WHERE id = ?", params
+            f"UPDATE catalog_settings SET {', '.join(updates)} WHERE id = ?", params
         )
-
-    def delete(self, workspace_id: int) -> None:
-        """Delete a workspace (cascading its scoped rows); no commit.
-
-        Call ``services.workspace_lifecycle.delete_workspace`` instead: it also drops the
-        workspace's cached new-images payload.
-
-        A pending NAS transfer blocks the delete through a trigger; that
-        refusal is raised as ``ValueError`` so routes can show it.
-        """
-        try:
-            self._remember_id_floor()
-            self.conn.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
-            # job_history predates workspace ownership and is created
-            # lazily by JobRunner. Keep deletion atomic when it exists.
-            if self.conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE name='job_history' AND type='table'"
-            ).fetchone():
-                self.conn.execute(
-                    "DELETE FROM job_history WHERE workspace_id = ?", (workspace_id,)
-                )
-        except sqlite3.IntegrityError as e:
-            if "Send pending photos to NAS" in str(e):
-                raise ValueError(str(e)) from e
-            raise
 
     def set_group_state(self, workspace_id: int, fingerprint: str | None,
                         when_ts: int | None) -> None:
@@ -226,7 +132,7 @@ class WorkspaceRepository:
         pending.
         """
         self.conn.execute(
-            "UPDATE workspaces SET last_grouped_at = ?, last_group_fingerprint = ? "
+            "UPDATE catalog_settings SET last_grouped_at = ?, last_group_fingerprint = ? "
             "WHERE id = ?",
             (when_ts, fingerprint, workspace_id),
         )
@@ -234,16 +140,13 @@ class WorkspaceRepository:
     # -- config overrides ----------------------------------------------------
 
     def forget_label_file(self, labels_file: str) -> int:
-        """Drop ``labels_file`` from every workspace's active_labels override.
+        """Clear the catalog label selection when Settings deletes a file.
 
-        Deleting a set in Settings removes the file and the global active
-        list, but a workspace override pointing at it used to survive: a
-        selection naming a file that no longer exists, which no checkbox can
-        clear because the UI only lists files it can find. Returns the number
-        of workspaces changed; does not commit.
+        The picker only lists files on disk, so it cannot clear an absent
+        label file. Return the number of changed rows without committing.
         """
         rows = self.conn.execute(
-            "SELECT id, config_overrides FROM workspaces "
+            "SELECT id, config_overrides FROM catalog_settings "
             "WHERE config_overrides IS NOT NULL"
         ).fetchall()
         changed = 0
@@ -261,7 +164,7 @@ class WorkspaceRepository:
                 path for path in active if path != labels_file
             ]
             self.conn.execute(
-                "UPDATE workspaces SET config_overrides = ? WHERE id = ?",
+                "UPDATE catalog_settings SET config_overrides = ? WHERE id = ?",
                 (json.dumps(overrides), row["id"]),
             )
             changed += 1
@@ -280,6 +183,7 @@ class WorkspaceRepository:
             (ws_id, len(unique_paths)),
         )
         snap_id = cur.lastrowid
+        assert snap_id is not None
         if unique_paths:
             self.conn.executemany(
                 "INSERT INTO new_image_snapshot_files (snapshot_id, file_path) VALUES (?, ?)",
@@ -341,7 +245,7 @@ class WorkspaceRepository:
 
     def _read_tabs(self, workspace_id):
         row = self.conn.execute(
-            "SELECT tabs FROM workspaces WHERE id=?", (workspace_id,),
+            "SELECT tabs FROM catalog_settings WHERE id=?", (workspace_id,),
         ).fetchone()
         if not row or not row["tabs"]:
             return list(self.default_tabs)
@@ -426,7 +330,7 @@ class WorkspaceRepository:
 
     def _write(self, workspace_id, tabs):
         self.conn.execute(
-            "UPDATE workspaces SET tabs=? WHERE id=?",
+            "UPDATE catalog_settings SET tabs=? WHERE id=?",
             (json.dumps(tabs), workspace_id),
         )
 
@@ -440,6 +344,6 @@ class WorkspaceRepository:
     def summaries_for_ids(self, workspace_ids: Sequence[int]) -> list[sqlite3.Row]:
         placeholders = ",".join("?" for _ in workspace_ids)
         return self.conn.execute(
-            f"SELECT id, name FROM workspaces WHERE id IN ({placeholders})",
+            f"SELECT id, name FROM catalog_settings WHERE id IN ({placeholders})",
             tuple(workspace_ids),
         ).fetchall()

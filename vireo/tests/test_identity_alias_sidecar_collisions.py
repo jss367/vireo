@@ -65,19 +65,15 @@ def _alias(db, kind):
 @pytest.mark.parametrize('alias_kind', ['scientific', 'alternate_common', 'source_only', 'local_only'])
 def test_drained_alias_confirmation_survives_collision_sync_reimport_and_history(tmp_path, monkeypatch, mode, alias_kind):
     with Database(str(tmp_path / 'aliases.db')) as db:
-        first = db.require_workspace_id()
+        first = db.catalog_key
         losing, survivor, destination, collapse = _collision(db, tmp_path, mode, monkeypatch)
         source = _path(db, losing)
         for path in (source, destination):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'bytes')
             write_sidecar(str(path.with_suffix('.xmp')), flat_keywords={'Unrelated note', 'Higher family'}, hierarchical_keywords=set())
-        second = db.create_workspace('Shared alias repair')
-        hidden = db.create_workspace('Unrelated hidden scope')
         db.commit()
-        db.set_active_workspace(first)
         db.photo_visibility.grant(first, [losing, survivor])
-        db.photo_visibility.grant(second, [losing, survivor])
         candidate, alias = _alias(db, alias_kind)
         db.conn.execute("INSERT INTO taxa(id,name,rank) VALUES (88002,'Higher family','family')")
         higher = db.keywords.add('Higher family', kw_type='taxonomy')
@@ -96,27 +92,21 @@ def test_drained_alias_confirmation_survives_collision_sync_reimport_and_history
             edit = resolve_alternatives(db, [losing], candidate)
         alias_name = db.keywords.name_of(alias)
         state = db.identity_alternatives.for_photos([losing], include_resolved=True)[losing]
-        for workspace in (first, second):
-            db.set_active_workspace(workspace)
-            changes = [row['id'] for row in db.conn.execute('SELECT id FROM pending_changes WHERE photo_id=? AND workspace_id=?', (losing, workspace))]
-            assert sync_to_xmp(db, change_ids=changes)['failed'] == 0
+        changes = [row['id'] for row in db.conn.execute('SELECT id FROM pending_changes WHERE photo_id=? AND workspace_id=?', (losing, first))]
+        assert sync_to_xmp(db, change_ids=changes)['failed'] == 0
         assert alias_name in read_keywords(str(source.with_suffix('.xmp')))
         assert not db.conn.execute('SELECT 1 FROM pending_changes WHERE photo_id=?', (losing,)).fetchone()
         # The arrival's sidecar can lack a previously synced source alias.
         write_sidecar(str(destination.with_suffix('.xmp')), flat_keywords={'Unrelated note', 'Higher family'}, hierarchical_keywords=set())
-        db.set_active_workspace(first)
         collapse()
         assert db.photos.get(losing) is None
         assert db.identity_alternatives.for_photos([survivor], include_resolved=True)[survivor] == state
         additions = {row['workspace_id'] for row in db.conn.execute("SELECT workspace_id FROM pending_changes WHERE photo_id=? AND change_type='keyword_add' AND value=?", (survivor, alias_name))}
-        assert additions == {first, second}
-        assert hidden not in additions
+        assert additions == {first}
         for action in (None, 'undo', 'redo'):
-            db.set_active_workspace(first)
             if action:
                 result = undo_last_edit(db) if action == 'undo' else redo_last_undo(db)
                 assert result['id'] == edit
-            db.set_active_workspace(second)
             assert sync_to_xmp(db)['failed'] == 0
             assert {alias_name, 'Unrelated note', 'Higher family'} <= read_keywords(str(destination.with_suffix('.xmp')))
             sync_from_xmp(db, [survivor])

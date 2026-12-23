@@ -1015,7 +1015,7 @@ def test_workspace_regroup_lock_does_not_block_other_workspaces():
         assert first_holding.wait(timeout=synchronization_timeout(1.0))
         t2.start()
         t2.join(timeout=synchronization_timeout(1.0))
-        assert not t2.is_alive(), "second thread should not be blocked by a different workspace"
+        assert not t2.is_alive(), "second thread should not be blocked by a different catalog"
         assert "second-in" in held, "different workspace must not be blocked"
         assert "first-out" not in held, "first lock released before checking independence"
     finally:

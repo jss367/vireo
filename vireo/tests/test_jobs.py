@@ -234,7 +234,7 @@ def test_move_declares_the_tree_it_writes(tmp_path, folder_template, expected_le
     request = FolderMoveRequest(
         folder_id=1, source_path=str(source), destination=str(destination),
         display_dest=str(destination), resolved_destination=str(destination / "day"),
-        merge=False, developed_dir="", keep_visible=False, folder_template=folder_template,
+        merge=False, developed_dir="", folder_template=folder_template,
     )
     moves = FolderMoves(get_runner=lambda: None, get_db=lambda: None, db_path="",
                         config={}, invalidate_missing_originals=lambda *a, **k: None)
@@ -1638,9 +1638,9 @@ def test_job_records_resource_wait_timing_in_snapshot_and_history(tmp_path):
     from jobs import JobRunner
 
     db = Database(str(tmp_path / "test.db"))
-    workspace_id = db.ensure_default_workspace()
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     runner = JobRunner(db=db)
     ledger = resource_ledger.ResourceLedger(cpu_capacity=1)
     previous = resource_ledger._set_resource_ledger_for_tests(ledger)
@@ -1876,9 +1876,9 @@ def test_job_history_persists_steps_tree(tmp_path):
     from jobs import JobRunner
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     runner = JobRunner(db=db)
 
     def work(job):
@@ -1916,9 +1916,9 @@ def test_job_history_prunes_to_100(tmp_path):
     from jobs import JobRunner
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     runner = JobRunner(db=db)
 
     for i in range(101):
@@ -1953,9 +1953,9 @@ def test_system_history_does_not_evict_user_jobs(tmp_path):
     from jobs import JobLineage, JobRunner
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     runner = JobRunner(db=db)
     for job_type in ("pipeline", "new_images_walk", "missing_originals_scan"):
         origin = "user" if job_type == "pipeline" else "system"
@@ -2546,7 +2546,7 @@ def test_startup_sweep_keeps_checkpointed_work_on_interrupted_rows(tmp_path):
         assert "never_started" not in json.loads(rows["scan-blind"]["result"])
 
         # The history API hands the parsed progress and tree to the page.
-        db.set_active_workspace(1)
+        db.verify_catalog_key(1)
         history = {h["id"]: h for h in runner.get_history(db, limit=10)}
         assert history["pipeline-crashed"]["progress"]["current"] == 40
         assert history["pipeline-crashed"]["tree"][0]["status"] == "completed"

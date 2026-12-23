@@ -15,9 +15,9 @@ from wait import wait_for_job_via_client
 
 def _db_with_active_ws(tmp_path):
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     return db
 
 
@@ -142,7 +142,7 @@ def test_get_missing_photos_scope_includes_legacy_null_parent_descendants(tmp_pa
     db.close()
 
 
-# ---- App layer: /api/photos/missing?folder_id= and /api/jobs/scan-workspace
+# ---- App layer: /api/photos/missing?folder_id= and /api/jobs/scan-library
 
 @pytest.fixture
 def app_with_real_folders(tmp_path, monkeypatch):
@@ -161,9 +161,9 @@ def app_with_real_folders(tmp_path, monkeypatch):
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
 
     a = tmp_path / "A"
     a.mkdir()
@@ -207,7 +207,7 @@ def test_missing_endpoint_rejects_unknown_folder(app_with_real_folders):
 def test_scan_workspace_queues_job(app_with_real_folders):
     app, _db, _ids = app_with_real_folders
     client = app.test_client()
-    resp = client.post("/api/jobs/scan-workspace", json={})
+    resp = client.post("/api/jobs/scan-library", json={})
     assert resp.status_code == 200
     data = resp.get_json()
     assert data["job_id"]
@@ -230,11 +230,11 @@ def test_scan_workspace_empty_workspace(tmp_path, monkeypatch):
     thumb_dir = str(tmp_path / "thumbs")
     os.makedirs(thumb_dir)
     db = Database(db_path)
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     app = create_app(db_path=db_path, thumb_cache_dir=thumb_dir, api_token="t")
 
-    resp = app.test_client().post("/api/jobs/scan-workspace", json={})
+    resp = app.test_client().post("/api/jobs/scan-library", json={})
     assert resp.status_code == 400
     db.close()

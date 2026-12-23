@@ -35,7 +35,7 @@ def _seed(db):
 
 
 def _body(db, ids):
-    return {'review_prediction_ids': ids, 'observed_workspace_id': db.require_workspace_id()}
+    return {'review_prediction_ids': ids, 'observed_workspace_id': db.catalog_key}
 
 
 def _statuses(db, ids):
@@ -516,7 +516,7 @@ def test_submitting_both_subjects_as_one_card_is_refused(app_and_db, decision, g
 def test_visibility_loss_refuses_every_member(app_and_db, decision):
     app, db = app_and_db
     _, _, ids = _seed(db)
-    db.conn.execute('DELETE FROM workspace_folders WHERE workspace_id=?', (db.require_workspace_id(),))
+    db.conn.execute('DELETE FROM workspace_folders WHERE workspace_id=?', (db.catalog_key,))
     db.commit()
     response = app.test_client().post(f'/api/predictions/{ids[0]}/{decision}', json=_body(db, ids))
     assert response.status_code == 409

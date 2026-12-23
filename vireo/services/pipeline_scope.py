@@ -16,7 +16,7 @@ def folder_photo_ids(
     excluded_photo_ids: Set[int] = frozenset(),
 ) -> list[int] | None:
     """Resolve visible subtree photos, or None if a selected root is unavailable."""
-    workspace = db.active_workspace_id
+    workspace = db.catalog_key
     descendants: set[int] = set()
     for fid in folder_ids:
         if not db.workspace_folders.visible_ids(workspace, [fid]):

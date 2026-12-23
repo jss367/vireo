@@ -160,12 +160,12 @@ def queue(
     if task not in tasks:
         raise ValueError("Choose a task in this review")
     # Queue evidence and proposal readers share this request's connection.
-    library = db.library.bind_import_review(db.require_workspace_id(), run["id"])
+    library = db.library.bind_import_review(db.catalog_key, run["id"])
     catalog = import_reviews.catalog(db, run["id"])
     ids = list(catalog)
     saved = review_groups.saved_groups(db, ids, exact=True)
     subjects = _subjects(db, ids)
-    workspace = db.require_workspace_id()
+    workspace = db.catalog_key
     regrouping = review_groups.grouping_jobs(jobs, workspace)
     bursts = _bursts(saved, set(ids))
     groups = [_summarize(b, task, tasks[task], catalog, subjects) for b in bursts]
@@ -211,7 +211,7 @@ def recovery(db: Database, collections: list[int], jobs: list[JobDict], ids: set
     imports = {row["id"] for row in attempts}
     active = []
     for job in jobs:
-        if (job.get("workspace_id") != db.active_workspace_id
+        if (job.get("workspace_id") != db.catalog_key
                 or job["status"] not in ("queued", "running", "pausing", "paused")):
             continue
         config = job.get("config") or {}

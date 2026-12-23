@@ -209,12 +209,12 @@ def test_pipeline_folders_source_dims_collection(live_server, page):
 
 
 def test_pipeline_folder_selection_posts_folder_ids(live_server, page):
-    """Switching back from collection mode and checking a workspace folder
+    """Switching back from collection mode and checking a library folder
     must make Start POST `folder_ids` — not the previously selected
     collection scope."""
     url = live_server["url"]
     page.route(
-        re.compile(r"/api/workspaces/\d+/folders$"),
+        re.compile(r"/api/catalog/folders$"),
         lambda route: route.fulfill(
             status=200,
             content_type="application/json",
@@ -245,7 +245,7 @@ def test_pipeline_folder_selection_posts_folder_ids(live_server, page):
     page.click("[data-testid='source-collection']")
     assert page.evaluate("processState.sourceMode") == "collection"
 
-    # Return to folders scope, then check a workspace folder.
+    # Return to folders scope, then check a library folder.
     page.click("[data-testid='source-folders-option']")
     assert page.evaluate("processState.sourceMode") == "folders"
     folder_cb = page.locator("#folderScopeList input[type='checkbox']").first
@@ -537,7 +537,7 @@ def test_pipeline_plan_summary_says_what_it_will_ask_inaturalist(live_server, pa
         "locations, each rounded to a half-degree grid: 1 location to check (birds)."
     )
 
-    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.catalog_settings.update(db.catalog_key, config_overrides={"species_location_checks": False})
     db.commit()
     page.reload()
     page.locator("#folderScopeList input[type=checkbox]").first.check()
@@ -1239,9 +1239,7 @@ def test_pipeline_common_names_note_is_not_a_skip(live_server, page):
 def test_return_to_process_shows_launched_job_and_stage(live_server, page):
     url = live_server["url"]
     db = live_server["db"]
-    workspace = db.active_workspace_id
-    other = db.create_workspace("Another Process workspace")
-    db.commit()
+    workspace = db.catalog_key
     job_id = "pipeline-test-return"
     page.route("**/api/jobs/pipeline", lambda route: route.fulfill(json={"job_id": job_id, "workspace_id": workspace}))
     page.route("**/api/pipeline/slots?job=*", lambda route: route.fulfill(json={
@@ -1259,13 +1257,6 @@ def test_return_to_process_shows_launched_job_and_stage(live_server, page):
     page.goto(f"{url}/pipeline")
     expect(link).to_have_text("View your last Process run · Extract features")
     expect(link).to_have_attribute("href", f"/jobs?job={job_id}")
-    assert page.request.post(f"{url}/api/workspaces/{other}/activate").ok
-    page.reload()
-    page.wait_for_function("!processState.pageInitPending")
-    expect(link).to_be_hidden()
-    assert page.request.post(f"{url}/api/workspaces/{workspace}/activate").ok
-    page.reload()
-    expect(link).to_have_text("View your last Process run · Extract features")
 
 
 def test_pipeline_controls_are_bound_without_inline_handlers(live_server, page):
@@ -1348,7 +1339,7 @@ def test_pipeline_start_button_stops_the_run_it_started(live_server, page):
 
     def start(route):
         starts.append(route.request.post_data_json)
-        route.fulfill(json={"job_id": job_id, "workspace_id": live_server["db"].active_workspace_id})
+        route.fulfill(json={"job_id": job_id, "workspace_id": live_server["db"].catalog_key})
 
     def cancel(route):
         cancels.append(route.request.method)

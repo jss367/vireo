@@ -1040,7 +1040,7 @@ window.VireoReviewReadiness = {
   async missing() {
     /** @type {{review_readiness?: {state: string}}} */
     const data = await safeFetch('/api/pipeline/page-init?include=readiness', this.readOptions(), {toast: false});
-    if (!data?.review_readiness) throw new Error('Workspace readiness is unavailable.');
+    if (!data?.review_readiness) throw new Error('Library readiness is unavailable.');
     return data.review_readiness;
   },
   show(host, readiness, error) {
@@ -1050,7 +1050,7 @@ window.VireoReviewReadiness = {
       const link = document.createElement('a');
       let message;
       if (state === 'empty') {
-        message = 'No photos in this workspace.';
+        message = 'No photos in this library.';
         link.href = '/import';
         link.textContent = 'Import photos';
       } else if (state === 'insufficient') {

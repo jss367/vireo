@@ -62,7 +62,7 @@ async function checkSubjects() {
   const button = /** @type {HTMLButtonElement} */ (byId('btnSubjects'));
   button.disabled = true;
   const status = byId('subjectStatus');
-  status.textContent = 'Checking workspace subject evidence…';
+  status.textContent = 'Checking library subject evidence…';
   status.style.color = '';
   const content = byId('subjectContent');
   content.replaceChildren();

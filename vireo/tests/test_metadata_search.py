@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from db import Database
+from library_setup import unlink_library_folders
 from services import browse_queries, keyword_tagging, photo_ingest, review_decisions, workspace_folders
 
 
@@ -33,7 +34,6 @@ def catalog(tmp_path, monkeypatch):
     import config
     monkeypatch.setattr(config, "load", lambda: {"detector_confidence": 0.2})
     db = Database(str(tmp_path / "search.db"))
-    db.set_active_workspace(db.ensure_default_workspace())
     folder = workspace_folders.add_folder(db, "/photos/Wetlands", name="Lake visit")
     ids = {}
     for name in ("hawk", "owl", "robin", "empty"):
@@ -224,9 +224,7 @@ def test_metadata_search_sees_edits_and_scopes(catalog):
     collection = db.collections.add("Resting birds", json.dumps(rules))
     db.commit()
     assert db.collections.count_photos_for_rules([], collection_id=collection) == 1
-    other_ws = db.create_workspace("Other workspace")
-    db.commit()
-    db.set_active_workspace(other_ws)
+    unlink_library_folders(db)
     assert db.collections.query_photo_ids(rules) == []
 
 
@@ -317,21 +315,6 @@ def test_metadata_search_ignores_predictions_on_identified_photos(catalog):
     assert search("Tachybaptus") == unidentified
     assert ids["owl"] in search("Least Grebe", op="not_contains")
     assert search("Barn Owl") == [ids["owl"]]
-
-
-def test_color_search_is_workspace_scoped_for_shared_photos(catalog):
-    db, ids = catalog
-    original_ws = db._ws_id()
-    other_ws = db.create_workspace("Shared photos")
-    db.commit()
-    folder = db.conn.execute("SELECT folder_id FROM photos WHERE id=?", (ids["robin"],)).fetchone()[0]
-    workspace_folders.add_workspace_folder(db, other_ws, folder)
-    rule = [{"field": "metadata", "op": "contains", "value": "purple"}]
-    assert db.collections.query_photo_ids(rule) == [ids["robin"]]
-    db.set_active_workspace(other_ws)
-    assert db.collections.query_photo_ids(rule) == []
-    db.set_active_workspace(original_ws)
-    assert db.collections.query_photo_ids(rule) == [ids["robin"]]
 
 
 @pytest.mark.parametrize("raw_exif, term", [

@@ -10,10 +10,8 @@ import { selectedImportMode } from './form.js';
 import { rsyncInstallHint } from './shared.js';
 import { state } from './state.js';
 
-// Populate the After Import dropdown from the saved-process library. Keeps
-// the two static options (hidden default + None) and appends one option per
-// saved process, value = its id.
-export async function loadAfterImportProcesses() {
+// Keep the import-only option and append the saved processes.
+async function loadAfterImportProcesses() {
   const sel = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
   if (!sel) return;
   try {
@@ -32,6 +30,19 @@ export async function loadAfterImportProcesses() {
       sel.appendChild(opt);
     });
   } catch (e) { /* leave with just "None — import only" */ }
+}
+
+/** @param {string | number | null | undefined} defaultId @param {boolean} configLoaded */
+export async function initAfterImportProcess(defaultId, configLoaded) {
+  await loadAfterImportProcesses();
+  const select = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
+  select.value = configLoaded && defaultId != null ? String(defaultId) : '__none__';
+  if (select.selectedIndex === -1) select.value = '__none__';
+  state.afterImportResolved = configLoaded;
+  select.addEventListener('change', () => {
+    state.afterImportResolved = true;
+    updateAfterMoveUI();
+  });
 }
 
 let importClassifierMissing = false;
@@ -53,9 +64,7 @@ async function refreshImportClassifier() {
 
 function updateImportClassifierWarning() {
   const select = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
-  const option = select.selectedOptions[0];
-  const processId = option?.dataset.maskedValue ?? select.value;
-  const process = Array.from(select.options).find(o => o.value === processId);
+  const process = select.selectedOptions[0];
   const warning = /** @type {HTMLElement} */ (document.getElementById('importClassifierWarning'));
   /** @type {string[]} */
   const ids = JSON.parse(process?.dataset.modelIds || '[]');
@@ -65,26 +74,9 @@ function updateImportClassifierWarning() {
 
 export function selectedAfterImport() {
   const v = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect')).value;
-  // __hidden_default__ is a display-only placeholder — the request path
-  // omits after_import in that state, so callers never read this value.
-  if (v === '__none__' || v === '__hidden_default__') return null;
+  if (v === '__none__') return null;
   const n = parseInt(v, 10);
   return Number.isNaN(n) ? null : n;
-}
-
-// True when a Start Import would chain a processing run — either the user
-// (or the workspace default prefill) has a real process selected, or the
-// "New workspace default" placeholder is masking a real global default the
-// server will apply after creating the workspace. The chained NAS move
-// fires from that processing run, so this gates the "Then move to NAS" row.
-function afterImportChainsProcess() {
-  const sel = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
-  if (!sel) return false;
-  if (sel.value === '__hidden_default__') {
-    const placeholder = /** @type {HTMLOptionElement} */ (document.getElementById('afterImportHiddenDefault'));
-    return !!(placeholder && placeholder.dataset.maskedValue);
-  }
-  return selectedAfterImport() !== null;
 }
 
 // Normalize a path for display and prefix math: forward slashes, no
@@ -256,7 +248,7 @@ function refreshAfterMoveTargets() {
 
 let _afterMoveNotice = '';
 function localProcessingAvailable() {
-  if (selectedImportMode() !== 'copy' || !afterImportChainsProcess()) return false;
+  if (selectedImportMode() !== 'copy' || selectedAfterImport() === null) return false;
   if (importRemoteTargetId()) return true;
   const destination = (/** @type {HTMLInputElement} */ (document.getElementById('destInput'))?.value || '').trim();
   return state.importRemoteTargets.some((t) => t.mount_path
@@ -290,7 +282,7 @@ export function updateAfterMoveUI() {
   };
   // Only local archive copies with a chained process offer a NAS move.
   if (localAvailable || selectedImportMode() !== 'copy' || importRemoteTargetId()
-      || !afterImportChainsProcess()) {
+      || selectedAfterImport() === null) {
     hideAll();
     return;
   }
@@ -422,85 +414,6 @@ export function afterMoveRequest() {
     ? {remote_target_id: sel.value} : null;
 }
 
-/** @param {HTMLSelectElement} sel */
-export function retireHiddenDefaultOption(sel) {
-  const placeholder = /** @type {HTMLOptionElement} */ (document.getElementById('afterImportHiddenDefault'));
-  if (!placeholder) return;
-  placeholder.hidden = true;
-  placeholder.disabled = true;
-  placeholder.textContent = '';
-  delete placeholder.dataset.maskedValue;
-  if (sel && sel.value === '__hidden_default__') sel.value = '__none__';
-}
-
-/** @param {string | number | null} processId */
-function afterImportOptionLabel(processId) {
-  const sel = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
-  const value = processId == null ? '__none__' : String(processId);
-  const fallback = processId == null ? 'None — import only' : String(processId);
-  if (!sel) return fallback;
-  const opt = Array.from(sel.options).find(
-    (o) => o.value === value && o.id !== 'afterImportHiddenDefault');
-  return opt ? (opt.textContent || '').trim() : fallback;
-}
-
-// Keep the After Import display honest about what a Start Import will do.
-// (Named for the advanced-mode listener it's still wired to; saved processes
-// no longer have an "advanced" tier, so there's nothing to hide/show — the
-// only remaining job is the new-workspace default placeholder.)
-export function updateAdvancedImportOptions() {
-  const sel = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
-  if (!sel) return;
-  const placeholder = /** @type {HTMLOptionElement} */ (document.getElementById('afterImportHiddenDefault'));
-  if (!placeholder) return;
-
-  // Once the user actively picks an option, that pick is authoritative
-  // and no placeholder mode should override it.
-  if (state.afterImportUserTouched) {
-    retireHiddenDefaultOption(sel);
-    state.afterImportHidingDefault = false;
-    return;
-  }
-
-  const newMode = !!/** @type {HTMLInputElement} */ (document.getElementById('workspaceNew'))?.checked;
-
-  // "New workspace" untouched: startImport() omits after_import so the
-  // server resolves it against the freshly-created workspace (which
-  // inherits the GLOBAL default, since a brand-new workspace has no
-  // overrides yet). The visible dropdown, prefilled from the currently-
-  // active workspace's default, would otherwise lie about what the
-  // server is going to do — show a placeholder that names the real target.
-  if (newMode && state.afterImportConfigLoaded) {
-    const label = afterImportOptionLabel(state.globalDefaultProcessId);
-    placeholder.textContent =
-      'New workspace default: ' + label + ' (applied to the new workspace)';
-    placeholder.dataset.maskedValue =
-      state.globalDefaultProcessId == null ? '' : String(state.globalDefaultProcessId);
-    placeholder.hidden = false;
-    placeholder.disabled = false;
-    state.afterImportHidingDefault = true;
-    sel.value = '__hidden_default__';
-    return;
-  }
-
-  // Not new-workspace mode: track the workspace's own default (or the HTML
-  // fallback if config didn't load). Re-derive it every call so switching
-  // workspaceNew off restores the workspace default rather than sticking on
-  // whatever placeholder we were showing.
-  const wsDef = state.afterImportConfigLoaded
-    ? (state.workspaceDefaultProcessId == null
-        ? '__none__' : String(state.workspaceDefaultProcessId))
-    : '__none__';
-  sel.value = wsDef;
-  if (sel.selectedIndex === -1) sel.value = '__none__';
-  retireHiddenDefaultOption(sel);
-  state.afterImportHidingDefault = false;
-}
-
-// Combined into one listener per event (rather than registering
-// updateAdvancedImportOptions then updateAfterMoveUI separately) so the
-// move row always re-evaluates against the already-updated After Import
-// selection, without depending on listener registration order.
 // The hint sends the user to Settings or Finder and back. Coming back is
 // itself the signal to re-check: nothing else on the form changes, so
 // without this the last (unchanged) refresh would be the final word until
@@ -520,6 +433,6 @@ export function bindAfterImportEvents() {
   window.addEventListener('focus', _afterMoveOnReturn);
   window.addEventListener('pageshow', _afterMoveOnReturn);
   document.addEventListener('visibilitychange', _afterMoveOnReturn);
-  window.addEventListener('advancedmodechange', () => { updateAdvancedImportOptions(); updateAfterMoveUI(); });
-  window.addEventListener('devmodechange', () => { updateAdvancedImportOptions(); updateAfterMoveUI(); });
+  window.addEventListener('advancedmodechange', updateAfterMoveUI);
+  window.addEventListener('devmodechange', updateAfterMoveUI);
 }

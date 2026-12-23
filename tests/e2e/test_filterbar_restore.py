@@ -25,7 +25,7 @@ def start_filter_bar(page, delayed_endpoint, stored_scope=None):
         let data = {};
         if (url === '/api/filters/fields') data = {fields: []};
         if (url === '/api/filters/shortcuts') data = {shortcuts: [], groups: []};
-        if (url === '/api/workspaces/active') {
+        if (url === '/api/catalog') {
           data = {id: 5, ui_state: {universal_filters: {browse: window.savedFilter}}};
         }
         if (options.method === 'PUT') {
@@ -51,7 +51,7 @@ def start_filter_bar(page, delayed_endpoint, stored_scope=None):
     return page.locator('.vf-search input')
 
 
-@pytest.mark.parametrize('delayed_endpoint', ['/api/filters/fields', '/api/workspaces/active'])
+@pytest.mark.parametrize('delayed_endpoint', ['/api/filters/fields', '/api/catalog'])
 @pytest.mark.parametrize('query', ['kes', '', 'kes OR ('])
 def test_new_search_survives_delayed_startup(page, delayed_endpoint, query):
     search = start_filter_bar(page, delayed_endpoint)
@@ -81,7 +81,7 @@ def test_new_search_survives_delayed_startup(page, delayed_endpoint, query):
 
 
 def test_applied_search_survives_delayed_restore(page):
-    search = start_filter_bar(page, '/api/workspaces/active')
+    search = start_filter_bar(page, '/api/catalog')
     search.fill('kes')
     page.wait_for_function('VireoFilter.getUserRules().rules[0]?._qs_text === "kes"')
     search.press('Tab')
@@ -95,7 +95,7 @@ def test_applied_search_survives_delayed_restore(page):
 
 
 def test_untouched_search_restores_saved_filters(page):
-    search = start_filter_bar(page, '/api/workspaces/active')
+    search = start_filter_bar(page, '/api/catalog')
     page.evaluate('''async () => {
       window.releaseStartup();
       await window.filterInit;
@@ -105,7 +105,7 @@ def test_untouched_search_restores_saved_filters(page):
 
 
 @pytest.mark.parametrize('delayed_endpoint', [
-    '/api/filters/fields', '/api/filters/shortcuts', '/api/workspaces/active',
+    '/api/filters/fields', '/api/filters/shortcuts', '/api/catalog',
 ])
 @pytest.mark.parametrize('stored_scope', ['all', 'keyword'])
 def test_scope_toggle_survives_delayed_restore_with_empty_search(
@@ -157,7 +157,7 @@ def test_scope_toggle_survives_delayed_restore_with_empty_search(
 @pytest.mark.parametrize('saved_scope', ['all', 'keyword'])
 def test_focused_input_restores_saved_scope_without_replacing_text(page, saved_scope):
     search = start_filter_bar(
-        page, '/api/workspaces/active',
+        page, '/api/catalog',
         stored_scope='all' if saved_scope == 'keyword' else 'keyword',
     )
     page.evaluate("""scope => {

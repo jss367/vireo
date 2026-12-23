@@ -1,12 +1,41 @@
 """Unit tests for harness internals that don't need a real Flask server."""
 
+from types import SimpleNamespace
+
 import pytest
 from testing.userfirst.harness import (
+    VireoSession,
     _free_port,
     _new_run_id,
     _prune_runs,
     _relative_url_same_origin,
 )
+from testing.userfirst.report import Report
+
+
+@pytest.mark.parametrize("event, failure, is_bug", [
+    ("progress", "net::ERR_ABORTED", True),
+    ("complete", "net::ERR_ABORTED", False),
+    ("complete", "net::ERR_CONNECTION_RESET", True),
+])
+def test_only_completed_job_streams_can_be_closed_by_the_client(tmp_path, event, failure, is_bug):
+    network_events, page_events = {}, {}
+    network = SimpleNamespace(send=lambda _: None, on=network_events.__setitem__)
+    page = SimpleNamespace(
+        context=SimpleNamespace(new_cdp_session=lambda _: network), on=page_events.__setitem__,
+    )
+    report = Report("import")
+    origin = "http://localhost:8000"
+    VireoSession(origin, page, report, tmp_path)
+    url = origin + "/api/jobs/import-1/stream"
+    network_events["Network.responseReceived"]({
+        "type": "EventSource", "requestId": "1", "response": {"url": url},
+    })
+    network_events["Network.eventSourceMessageReceived"]({"requestId": "1", "eventName": event})
+    page_events["requestfailed"](SimpleNamespace(
+        url=url, method="GET", resource_type="eventsource", failure=failure,
+    ))
+    assert report.has_bugs() is is_bug
 
 
 def test_free_port_returns_integer():

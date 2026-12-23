@@ -148,20 +148,20 @@ def test_keywords_scenario(userfirst_env):
         pytest.fail(f"keywords scenario reported bugs:\n{msg}")
 
 
-def test_workspaces_scenario(userfirst_env):
+def test_library_tools_scenario(userfirst_env):
     from vireo.testing.userfirst.harness import vireo_session
-    from vireo.testing.userfirst.scenarios import workspaces
+    from vireo.testing.userfirst.scenarios import library_tools
     from vireo.testing.userfirst.seeds import browse_seed
 
-    with vireo_session(name="workspaces", seed=browse_seed) as session:
-        workspaces.run(session)
+    with vireo_session(name="library_tools", seed=browse_seed) as session:
+        library_tools.run(session)
 
     report = session.report
     if report.has_bugs():
         msg = "\n".join(
             f"  [{f.kind}] {f.message} {f.context}" for f in report.findings
         )
-        pytest.fail(f"workspaces scenario reported bugs:\n{msg}")
+        pytest.fail(f"library_tools scenario reported bugs:\n{msg}")
 
 
 def test_duplicates_scenario(userfirst_env):

@@ -77,24 +77,16 @@ def enqueue_import_photos(service: ImportService, db: Database, body: dict) -> d
     if body.get("include_videos") and (request.local_processing or body.get("remote_target_id")
                                        or request.move_target_snapshot):
         return ImportFailure("Video copy requires a direct destination without a chained move.")
-    failure = request.prepare_workspace()
-    if failure is not None:
-        return failure
-    # Everything from here to ``runner.start`` runs inside
-    # ``_admit_into_import_workspace``: a ``new_workspace_name`` request
-    # has already committed the workspace and switched active to it, so
-    # any failure, returned or raised, must undo both. Add new checks
-    # before ``prepare_workspace`` or inside ``_admit_import_job``.
-    return service._admit_into_import_workspace(
-        db, request.created_workspace, request.previous_active_ws,
-        lambda: _admit_import_job(service, db, request),
-    )
+    if "new_workspace_name" in body:
+        return ImportFailure("Import into the library, then save a view to organize your photos.")
+    outcome = _admit_import_job(service, db, request)
+    return outcome if isinstance(outcome, ImportFailure) else {"job_id": outcome}
 
 
 def _admit_import_job(service: ImportService, db: Database, request: _ImportPhotosRequest) -> str | ImportFailure:
-    """The admission steps after the workspace switch; returns a job id or
+    """Admit an import to the library. Return a job id or
     an ``ImportFailure``. ``runner.start`` must stay the last step."""
-    # The usable classifiers depend on the target workspace's species lists.
+    # The usable classifiers depend on the library's species lists.
     failure = request.snapshot_after_import_process()
     if failure is not None:
         return failure
@@ -155,7 +147,7 @@ def _local_copy_conflict(
     )
     return local_copy_scan_conflict(
         db, paths,
-        active_workspace_id=db.active_workspace_id,
+        active_workspace_id=db.catalog_key,
         pending_stage_sources=pending_sources,
         share_root=share_root,
     )
@@ -225,6 +217,7 @@ class _ImportPhotosRequest:
     ) -> None:
         self.service = service
         self.db = db
+        self.active_ws = db.catalog_key
         self.body = body
         self.is_excluded_scan_path = is_excluded_scan_path
         self.is_unsafe_path = is_unsafe_path
@@ -497,10 +490,6 @@ class _ImportPhotosRequest:
         explicit_after_import = "after_import" in body
         if explicit_after_import:
             after_import = body.get("after_import")
-        elif "new_workspace_name" in body:
-            after_import = (
-                cfg.load().get("pipeline", {}).get("default_process_id")
-            )
         else:
             effective_cfg = self.db.get_effective_config(cfg.load())
             after_import = (
@@ -552,11 +541,7 @@ class _ImportPhotosRequest:
                     "parent_import_job_id must be a non-empty string"
                 )
             if "new_workspace_name" in self.body:
-                return ImportFailure(
-                    "A recovery retry cannot create a new workspace; "
-                    "retry in the original import's workspace or start "
-                    "a new import instead."
-                )
+                return ImportFailure("Retry the original import in this library.")
             (
                 self.parent_config,
                 self.parent_allowed_ids,
@@ -565,7 +550,7 @@ class _ImportPhotosRequest:
                 self.parent_resume,
                 parent_err,
             ) = self.service._validate_parent_import_job(
-                parent_id_raw.strip(), self.db.active_workspace_id, self.db,
+                parent_id_raw.strip(), self.db.catalog_key, self.db,
                 snapshot_out=self.parent_takeover_snapshot,
             )
             if parent_err is not None:
@@ -964,12 +949,6 @@ class _ImportPhotosRequest:
                 return ImportFailure("These photos have already been sent to NAS. Start a new import instead of retrying.")
         return None
 
-    def prepare_workspace(self) -> ImportFailure | None:
-        self.active_ws, self.created_workspace, self.previous_active_ws, workspace_err = (
-            self.service._prepare_import_workspace(self.db, self.body)
-        )
-        return workspace_err
-
     def workspace_paths(self) -> list[str]:
         """The trees this import reads and writes, for NAS-transfer admission.
 
@@ -1068,7 +1047,6 @@ class _ImportPhotosRequest:
                 self.remote_archive_config,
             ),
             "workspace_id": self.active_ws,
-            "created_workspace": self.created_workspace,
         }
         job_config.update(self._recovery_job_config())
         if include_paths is not None:
@@ -1571,7 +1549,7 @@ class _ImportPhotosJob:
         # the photo verification verdict to the combined selection.
         result["safe_to_format"] = False
         with Database(self.service.db_path) as video_db:
-            video_db.set_active_workspace(self.active_ws)
+            video_db.verify_catalog_key(self.active_ws)
             try:
                 if not self.video_archive or self.video_archive.path != os.path.realpath(import_destination):
                     raise VideoError("The video destination changed. Reconnect the original drive and retry.")
@@ -1612,7 +1590,7 @@ class _ImportPhotosJob:
             self.runner.flush_partial_result(job)
         db = Database(self.service.db_path)
         try:
-            db.set_active_workspace(self.active_ws)
+            db.verify_catalog_key(self.active_ws)
             try:
                 error = checks.run(job, self.runner, db)
             except _RetryCheckStopped:
@@ -1654,7 +1632,7 @@ class _ImportPhotosJob:
             if self.pending_archive_id:
                 from pending_archives import register_pending_archive
                 with Database(self.service.db_path) as pending_db:
-                    pending_db.set_active_workspace(self.active_ws)
+                    pending_db.verify_catalog_key(self.active_ws)
                     register_pending_archive(
                         pending_db, self.pending_archive_id, self.destination, import_destination,
                         self.move_target_snapshot,

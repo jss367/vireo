@@ -36,11 +36,11 @@ def test_storage_releases_all_cached_originals(live_server, page, cached_photo):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(f"{live_server['url']}/storage")
-    button = page.get_by_role("button", name="Release cached originals across all workspaces…")
+    button = page.get_by_role("button", name="Release cached originals across the library…")
     expect(button).to_be_visible()
     expect(page.locator("#storageGrid")).to_contain_text("Release when done")
     button.click()
-    assert "every workspace" in accept_dialog(page)
+    assert "all cached photos in the library" in accept_dialog(page)
     expect(page.locator("#toastContainer")).to_contain_text("1 cached original released")
     expect(page.locator("#storageGrid")).not_to_contain_text("Offline Originals")
     assert cached_photo["source"].is_file()
@@ -74,7 +74,7 @@ def test_release_asks_before_removing_cached_originals_in_the_desktop_app(live_s
             if request.url.endswith("/api/jobs/release-local-originals") else None)
     page.add_init_script(DESKTOP_NATIVE_DIALOGS)
     page.goto(f"{live_server['url']}/storage")
-    button = page.get_by_role("button", name="Release cached originals across all workspaces…")
+    button = page.get_by_role("button", name="Release cached originals across the library…")
 
     button.click()
     expect(page.locator(f"{DIALOG} h3")).to_contain_text("Release cached originals for")

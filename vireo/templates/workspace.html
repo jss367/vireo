@@ -6,7 +6,7 @@
 <link rel="icon" type="image/png" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
-<title>Vireo - Workspace</title>
+<title>Vireo - Library tools</title>
 <style>
   body { padding-bottom: 36px; }
   .content { max-width: 800px; }
@@ -67,13 +67,8 @@
 
 <div class="content">
 
-  <!-- Active Workspace -->
-  <div class="section">
-    <div class="section-title" style="display:flex;align-items:center;justify-content:space-between;">
-      <span id="wsPageName">Default</span>
-    </div>
-  </div>
-
+  <h1>Library tools</h1>
+  <p><a href="/library?folders">Manage library folders and automatic imports</a></p>
   <!-- Folders -->
   <div class="section">
     <div class="section-title">Folders</div>
@@ -108,44 +103,24 @@
   </div>
 
   <!-- Recent Jobs -->
+  <div class="section" id="importedHistory" hidden>
+    <div class="section-title">Imported history</div>
+    <p id="originCounts"></p>
+    <div id="previousEdits" hidden>
+      <p>Previous edits and conflicting decisions are kept here for reference. Undo applies to new edits.</p>
+      <table class="data-table-sm">
+        <thead><tr><th>Change</th><th>Original selection and decision</th></tr></thead>
+        <tbody id="historyRows"></tbody>
+      </table>
+      <button type="button" id="moreHistory" class="btn" hidden>Show more</button>
+    </div>
+  </div>
+
   <div class="section">
     <div class="section-title">Recent Jobs</div>
     <div id="historyContent"><span style="color:var(--text-ghost);font-size:13px;">Loading...</span></div>
   </div>
 
-  <!-- All Workspaces -->
-  <div class="section">
-    <div class="section-title">All Workspaces</div>
-    <div id="workspacesContent"><span style="color:var(--text-ghost);font-size:13px;">Loading...</span></div>
-    <div style="margin-top:12px; border-top:1px solid var(--border-primary); padding-top:12px;">
-      <button type="button" id="newWorkspaceBtn" style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;font-weight:500;">+ New Workspace</button>
-    </div>
-  </div>
-
-</div>
-
-<!-- Move Folders Modal -->
-<div class="modal-overlay" id="moveFoldersModal">
-  <div class="modal">
-    <h3 style="margin:0 0 16px 0;font-size:16px;">Move folders to another workspace</h3>
-    <p>These folders, detections and pending changes will move from this workspace to the destination. Files stay in place. Other workspaces keep their access.</p>
-    <div style="margin-bottom:12px;">
-      <label class="modal-label">Existing Workspace</label>
-      <select class="modal-input" id="moveTargetWs">
-        <option value="">-- Select --</option>
-      </select>
-    </div>
-    <div style="margin-bottom:12px;text-align:center;color:var(--text-dim);font-size:12px;">or</div>
-    <div style="margin-bottom:12px;">
-      <label class="modal-label">New Workspace Name</label>
-      <input class="modal-input" id="moveNewWsName" placeholder="e.g. Kenya 2025">
-    </div>
-    <div class="modal-actions">
-      <button type="button" class="modal-btn modal-btn-primary" id="moveFoldersConfirmBtn">Move to workspace</button>
-      <button type="button" class="modal-btn" id="moveFoldersCancelBtn">Cancel</button>
-    </div>
-    <div class="modal-error" id="moveFoldersError"></div>
-  </div>
 </div>
 
 {% include '_work_locally_stage_modal.html' %}
@@ -155,7 +130,7 @@
   <div class="modal">
     <h3 style="margin:0 0 8px 0;font-size:16px;">Finish Local Work</h3>
     <div style="font-size:12px;color:var(--text-secondary);line-height:1.5;margin-bottom:14px;">
-      Choose which local folders to act on. Shared folders affect every linked workspace.
+      Choose which local folders to act on.
     </div>
     <div id="localFoldersModalItems"></div>
     <div class="modal-actions" style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">

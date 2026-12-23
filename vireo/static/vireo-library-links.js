@@ -21,7 +21,7 @@ function libraryToolForPath(path) {
     }
     if (tool && (location.search || location.hash)) sessionStorage.removeItem('vireo.library.active');
     if (location.pathname === '/library' ||
-        (location.pathname !== '/workspace' && sessionStorage.getItem('vireo.library.active'))) {
+        sessionStorage.getItem('vireo.library.active')) {
       document.documentElement.dataset.libraryMode = 'true';
     }
   } catch { /* Storage can be disabled in a private window. */ }

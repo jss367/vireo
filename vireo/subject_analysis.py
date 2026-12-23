@@ -21,7 +21,7 @@ def measure_eye(db, photo_id, detection, image, mask, effective_cfg):
     if not settings.get("eye_detect_enabled", False):
         return result
     result["eye_status"] = "identity_unavailable"
-    predictions = [dict(p) for p in db.subjects.visible_predictions(db.require_workspace_id(), photo_id, 0)
+    predictions = [dict(p) for p in db.subjects.visible_predictions(db.catalog_key, photo_id, 0)
                    if p["detection_id"] == detection["id"]]
     prediction = next((p for p in predictions if p["status"] == "accepted"), predictions[0] if predictions else None)
     if prediction is None or prediction["confidence"] < config_value(settings, "eye_classifier_conf_gate", section="pipeline"):
@@ -144,7 +144,7 @@ def publish_analysis(db, photo, detection, analysis, effective_cfg):
     from subject_ranking import SubjectComparison
     current_photo = db.photos.get(photo["id"], verify_workspace=True)
     if current_photo is None:
-        raise ValueError("Photo is no longer visible in this workspace")
+        raise ValueError("Photo is no longer visible in this library")
     current, _ = resolve_subject(db, photo["id"], SubjectComparison(subject_overrides={photo["id"]: detection["id"]}))
     key = analysis["source_key"]
     if current is None or analysis_key(source_path(db, current_photo), current, effective_cfg) != key:

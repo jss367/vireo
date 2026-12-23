@@ -96,7 +96,7 @@ async function review(apply) {
   button('clearSafeCachesBtn').disabled = true;
   el('cleanupReview').hidden = false;
   el('cleanupPlan').hidden = true;
-  progress.textContent = 'Checking files across all workspaces. Follow or cancel in Jobs.';
+  progress.textContent = 'Checking files across the library. Follow or cancel in Jobs.';
   el('cleanupReview').scrollIntoView({block:'nearest'});
   try {
     const result = await runReview(apply ? {selection,confirm:true} : {});
@@ -135,7 +135,7 @@ function describePolicy() {
   const impact = policy
     ? policy.preview+' GB of previews, '+policy.working+' GB of working copies and '+policy.generated+' GB of retained renders and imported results for up to '+policy.days+' days. '
     : 'Adjust storage and retention limits individually below. ';
-  el('policyImpact').textContent = impact+'Limits apply to all workspaces. To take original photos offline, use Work Locally in Browse.';
+  el('policyImpact').textContent = impact+'Limits apply to the library. To take original photos offline, use Work Locally in Browse.';
 }
 
 async function loadPolicy() {
@@ -168,7 +168,7 @@ async function applyPolicy() {
     const over = Math.max(0,usage.working_copies.size-policy.working*1024**3);
     const previewOver = Math.max(0,usage.previews.size-policy.preview*1024**3);
     const agreed = await confirmInPage({
-      title:'Apply this policy to every workspace?',
+      title:'Apply this policy to the library?',
       message:impact+' Currently over the proposed limits by '+bytes(over)+' of working copies and '+bytes(previewOver)+' of previews. Lower limits can remove older working copies and previews immediately. Maintenance can remove older renders and imported results. Offline access can change. Originals and photo edits stay.',
       confirmLabel:'Apply storage policy',danger:true,
     });

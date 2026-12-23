@@ -528,71 +528,6 @@ async function copyFolderPath(/** @type {number} */ fid) {
   }
 }
 
-var folderWorkspacesRequestSeq = 0;
-
-export function hideFolderWorkspaces() {
-  folderWorkspacesRequestSeq += 1;
-  /** @type {HTMLElement} */ (document.getElementById('folderWorkspacesModal')).classList.remove('open');
-}
-
-export async function showFolderWorkspaces(/** @type {number} */ fid) {
-  var requestSeq = ++folderWorkspacesRequestSeq;
-  var modal = /** @type {HTMLElement} */ (document.getElementById('folderWorkspacesModal'));
-  var path = /** @type {HTMLElement} */ (document.getElementById('folderWorkspacesPath'));
-  var list = /** @type {HTMLElement} */ (document.getElementById('folderWorkspacesList'));
-  path.textContent = '';
-  list.textContent = '';
-  var loading = document.createElement('div');
-  loading.style.cssText = 'color:var(--text-secondary);font-size:13px;';
-  loading.textContent = 'Loading workspaces…';
-  list.appendChild(loading);
-  modal.classList.add('open');
-
-  try {
-    var data = await safeFetch('/api/folders/' + fid + '/workspaces', {}, { toast: false });
-    if (requestSeq !== folderWorkspacesRequestSeq) return;
-    path.textContent = data.folder && data.folder.path ? data.folder.path : '';
-    list.textContent = '';
-    (data.workspaces || []).forEach(function(/** @type {{name: string, is_root?: boolean, is_active?: boolean}} */ workspace) {
-      var row = document.createElement('div');
-      row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--bg-tertiary);border:1px solid var(--border-secondary);border-radius:5px;font-size:13px;';
-
-      var name = document.createElement('span');
-      name.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-      name.textContent = workspace.name;
-      name.title = workspace.name;
-      row.appendChild(name);
-
-      if (workspace.is_root) {
-        var rootBadge = document.createElement('span');
-        rootBadge.style.cssText = 'font-size:10px;color:var(--text-faint);';
-        rootBadge.textContent = 'Root';
-        row.appendChild(rootBadge);
-      }
-      if (workspace.is_active) {
-        var activeBadge = document.createElement('span');
-        activeBadge.style.cssText = 'font-size:10px;color:var(--accent);font-weight:600;';
-        activeBadge.textContent = 'Current';
-        row.appendChild(activeBadge);
-      }
-      list.appendChild(row);
-    });
-    if (!list.children.length) {
-      var empty = document.createElement('div');
-      empty.style.cssText = 'color:var(--text-secondary);font-size:13px;';
-      empty.textContent = 'This folder is not associated with any workspace.';
-      list.appendChild(empty);
-    }
-  } catch (err) {
-    if (requestSeq !== folderWorkspacesRequestSeq) return;
-    list.textContent = '';
-    var error = document.createElement('div');
-    error.style.cssText = 'color:var(--danger);font-size:13px;';
-    error.textContent = (err instanceof Error ? err.message : '') || 'Could not load associated workspaces.';
-    list.appendChild(error);
-  }
-}
-
 function moveFolder(/** @type {number} */ fid) {
   window.location.href = '/move?folder_id=' + encodeURIComponent(fid);
 }
@@ -630,8 +565,8 @@ function localFolderAction(fid) {
   var hasCopy = status || (item && item.state !== 'remote');
   if (hasCopy || !local || !item || local.busy()) {
     return {
-      label: hasCopy ? 'Manage local copy…' : 'View local storage in Workspace…',
-      onClick: function() { window.location.href = '/workspace#work-locally'; },
+      label: hasCopy ? 'Manage local copy…' : 'View local storage in Library tools…',
+      onClick: function() { window.location.href = '/library-tools#work-locally'; },
     };
   }
   var blocker = local.blockingJobFor(fid);
@@ -749,14 +684,14 @@ async function removeWorkspaceRootFromBrowse(/** @type {number} */ fid) {
   if (!folder || !folder.is_workspace_root) return;
 
   // Bind the DELETE to the workspace this tree was rendered against, not
-  // whatever ``/api/workspaces/active`` returns at click time. Workspace
+  // whatever ``/api/catalog`` returns at click time. Workspace
   // activation is persisted globally, so another tab switching workspaces
   // after render would otherwise redirect the destructive call at the
   // wrong workspace.
   var wsId = state.browseWorkspaceId;
   if (wsId == null) {
     showToast(
-      'Cannot remove the folder yet — the workspace context is still loading. Try again in a moment.',
+      'Cannot remove the folder yet — the library context is still loading. Try again in a moment.',
       'error'
     );
     return;
@@ -764,8 +699,8 @@ async function removeWorkspaceRootFromBrowse(/** @type {number} */ fid) {
 
   var path = folder.path || folder.name || 'this folder';
   if (!(await confirmInPage({
-    title: 'Remove this folder from this workspace?',
-    message: 'Photos in this folder and its subfolders will no longer appear in this workspace, ' +
+    title: 'Remove this folder from this library?',
+    message: 'Photos in this folder and its subfolders will no longer appear in this library, ' +
       'and predictions, collections, and pending changes referencing them will be hidden here too.\n\n' +
       'Photos and folders are not deleted. You can re-add the folder later to restore visibility.',
     details: [path],
@@ -789,18 +724,18 @@ async function removeWorkspaceRootFromBrowse(/** @type {number} */ fid) {
     // view (deleted folder gone from workspace A but the rest of the page
     // still showing A's data while the app is globally on B).
     var active = await safeFetch(
-      '/api/workspaces/active', {}, { toast: false }
+      '/api/catalog', {}, { toast: false }
     );
     if (active && Number(active.id) !== Number(wsId)) {
       showToast(
-        'The active workspace changed in another window. Reloading to sync.',
+        'The library changed in another window. Reloading to sync.',
         'info'
       );
       window.location.reload();
       return;
     }
 
-    await safeFetch('/api/workspaces/' + wsId + '/folders/' + fid, {
+    await safeFetch('/api/catalog/folders/' + fid, {
       method: 'DELETE',
     });
     stripRemovedFolderFromUrl(removedSubtreeIds);
@@ -907,7 +842,7 @@ async function reloadBrowseAfterRootRemoval() {
   loadCollectionCounts();
   loadSummary();
   if (state.timelineMode) loadCalendarData();
-  showToast('Folder removed from this workspace.', 'success');
+  showToast('Folder removed from this library.', 'success');
 }
 
 document.addEventListener('contextmenu', function(e) {
@@ -923,7 +858,6 @@ document.addEventListener('contextmenu', function(e) {
     { separator: true },
     { label: revealLabel(), onClick: function() { revealFolder(fid); } },
     { label: 'Copy Path', onClick: function() { copyFolderPath(fid); } },
-    { label: 'Show Associated Workspaces…', onClick: function() { showFolderWorkspaces(fid); } },
     { separator: true },
     archiveFolderAction(fid) || localFolderAction(fid),
     { label: 'Release cached originals in this folder and subfolders…', disabled: VireoReleaseOriginals.isRunning(),
@@ -936,7 +870,7 @@ document.addEventListener('contextmenu', function(e) {
   if (ti.dataset.workspaceRoot === '1') {
     items.push({ separator: true });
     items.push({
-      label: 'Remove from This Workspace\u2026',
+      label: 'Remove from Library\u2026',
       onClick: function() { removeWorkspaceRootFromBrowse(fid); },
     });
   }

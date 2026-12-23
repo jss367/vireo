@@ -569,9 +569,9 @@ def test_legacy_history_summaries_are_recomputed(tmp_path):
     from jobs import JobRunner
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     runner = JobRunner(db=db)
 
     rows = [
@@ -613,9 +613,9 @@ def test_failed_snapshot_with_partial_result_carries_fatal_error(tmp_path):
     from tests.test_jobs import wait_for_job_via_runner
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     runner = JobRunner(db=db)
 
     def work(job):
@@ -645,9 +645,9 @@ def test_runner_history_and_snapshot_carry_prose(tmp_path):
     from tests.test_jobs import wait_for_job_via_runner
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     runner = JobRunner(db=db)
 
     def work(job):

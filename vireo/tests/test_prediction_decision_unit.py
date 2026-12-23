@@ -85,7 +85,7 @@ def test_prediction_ids_are_revalidated_inside_the_lock(db, monkeypatch):
         db, lambda: ran.append(True), json_error=_json_error, prediction_ids=[7],
     )
     assert ran == []
-    assert result == ({"error": "Prediction does not belong to the active workspace"}, 404)
+    assert result == ({"error": "Prediction does not belong to the library"}, 404)
 
 
 def test_an_error_response_rolls_back_whatever_was_written(db):

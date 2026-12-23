@@ -9,20 +9,16 @@ from test_db_locations import _kw, _link, _photo
 def locations(app_and_db, tmp_path):
     app, db = app_and_db
     baseline_missing = db.locations.count_photos_without_coordinates()
-    workspace = db.require_workspace_id()
     root = workspace_folders.add_folder(db, str(tmp_path / "visible"))
     child = workspace_folders.add_folder(db, str(tmp_path / "visible" / "child"), parent_id=root)
     offline = workspace_folders.add_folder(db, str(tmp_path / "offline"))
     hidden = workspace_folders.add_folder(db, str(tmp_path / "hidden"), link_to_workspace=False)
-    elsewhere = db.create_workspace("Synthetic other workspace")
-    db.set_active_workspace(workspace)
     ids = {name: _photo(db, root, name + ".jpg") for name in (
         "reviewed", "raw", "assigned", "none", "partial_raw", "text_only", "reviewed_raw", "reviewed_assigned",
     )}
     ids["reviewed_child"] = _photo(db, child, "reviewed-child.jpg")
     ids["offline"] = _photo(db, offline, "offline.jpg")
     ids["hidden"] = _photo(db, hidden, "hidden.jpg")
-    db.photo_visibility.grant(elsewhere, [ids["hidden"]])
     db.conn.execute("UPDATE photos SET latitude = 0, longitude = 0 WHERE id = ?", (ids["raw"],))
     db.conn.execute("UPDATE photos SET latitude = 3, longitude = 4 WHERE id = ?", (ids["reviewed_raw"],))
     db.conn.execute("UPDATE photos SET latitude = 1 WHERE id IN (?, ?)", (ids["partial_raw"], ids["reviewed_child"]))
@@ -34,11 +30,11 @@ def locations(app_and_db, tmp_path):
         db.audit.apply_gps_review([ids[key]], "Synthetic correction", .1, .2)
     db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (offline,))
     db.commit()
-    return app, db, ids, root, child, elsewhere, baseline_missing
+    return app, db, ids, root, child, baseline_missing
 
 
 def test_marker_status_count_and_plottable_ids_agree_for_reviewed_gps(locations):
-    _app, db, ids, root, child, _elsewhere, baseline_missing = locations
+    _app, db, ids, root, child, baseline_missing = locations
     expected = {ids[name] for name in ("reviewed", "raw", "assigned", "reviewed_raw", "reviewed_assigned", "reviewed_child")}
     markers = db.locations.get_geolocated_photos(folder_id=root)
     assert {row["id"] for row in markers} == expected
@@ -57,18 +53,19 @@ def test_marker_status_count_and_plottable_ids_agree_for_reviewed_gps(locations)
     assert not set(db.locations.get_plottable_photo_ids()) & {ids["offline"], ids["hidden"]}
 
 
-def test_reviewed_locations_stay_scoped_to_the_active_workspace(locations):
-    _app, db, ids, _root, _child, elsewhere, _baseline = locations
-    db.set_active_workspace(elsewhere)
-    assert db.locations.get_plottable_photo_ids() == [ids["hidden"]]
-    assert [row["id"] for row in db.locations.get_geolocated_photos()] == [ids["hidden"]]
-    assert db.locations.count_photos_without_coordinates() == 0
+def test_reviewed_locations_respect_individual_library_grants(locations):
+    _app, db, ids, _root, _child, _baseline = locations
+    assert ids["hidden"] not in db.locations.get_plottable_photo_ids()
+    db.photo_visibility.grant(db.catalog_key, [ids["hidden"]])
+    assert ids["hidden"] in db.locations.get_plottable_photo_ids()
+    assert ids["hidden"] in {row["id"] for row in db.locations.get_geolocated_photos()}
+    assert db.locations.count_photos_without_coordinates() == _baseline + 3
 
 
 @pytest.mark.parametrize("name,expected", [("reviewed", "none"), ("reviewed_raw", "exif"),
                                           ("reviewed_assigned", "assigned"), ("reviewed_child", "none")])
 def test_removing_a_review_restores_the_existing_coordinate_source(locations, name, expected):
-    _app, db, ids, root, _child, _elsewhere, baseline = locations
+    _app, db, ids, root, _child, baseline = locations
     db.audit.remove_gps_review([ids[name]], "Synthetic correction")
     db.commit()
     assert db.locations.get_photo_statuses([ids[name]]) == {ids[name]: expected}
@@ -77,7 +74,7 @@ def test_removing_a_review_restores_the_existing_coordinate_source(locations, na
 
 
 def test_map_selection_summary_partitions_reviewed_only_photos(locations):
-    app, _db, ids, _root, _child, _elsewhere, _baseline = locations
+    app, _db, ids, _root, _child, _baseline = locations
     response = app.test_client().post("/api/photos/geo", json={
         "photo_ids": [ids[name] for name in ("reviewed", "none", "offline", "hidden")],
     })
@@ -93,7 +90,7 @@ def test_map_selection_summary_partitions_reviewed_only_photos(locations):
     ("exif", ["raw"]), ("assigned", ["assigned"]), ("none", ["none", "partial_raw", "text_only"]),
 ])
 def test_browse_status_and_id_filters_use_the_reported_coordinate_source(locations, status, names):
-    app, _db, ids, root, _child, _elsewhere, _baseline = locations
+    app, _db, ids, root, _child, _baseline = locations
     client = app.test_client()
     response = client.get(f"/api/photos?folder_id={root}&location_status={status}")
     assert response.status_code == 200
@@ -105,7 +102,7 @@ def test_browse_status_and_id_filters_use_the_reported_coordinate_source(locatio
 
 
 def test_numeric_gps_rules_still_read_raw_coordinates(locations):
-    app, _db, ids, root, _child, _elsewhere, _baseline = locations
+    app, _db, ids, root, _child, _baseline = locations
     response = app.test_client().post(f"/api/photos/geo?folder_id={root}", json={
         "photo_ids": [ids["reviewed"], ids["reviewed_raw"]],
         "rules": [{"field": "gps_lat", "op": ">", "value": 2}],
@@ -121,7 +118,7 @@ def test_visual_map_candidates_include_reviewed_only_locations(locations, monkey
 
     from services.visual_scope import VisualScope
 
-    app, _db, ids, root, _child, _elsewhere, _baseline = locations
+    app, _db, ids, root, _child, _baseline = locations
     seen = []
 
     def visual(_self, _db, rules, _visual, **kwargs):
@@ -141,7 +138,7 @@ def test_visual_map_candidates_include_reviewed_only_locations(locations, monkey
 def test_merged_loser_only_review_is_located_on_raw_empty_survivor(locations):
     from repositories.photo_row_deletion import photo_row_deletion
 
-    _app, db, ids, root, _child, _elsewhere, baseline = locations
+    _app, db, ids, root, _child, baseline = locations
     losing = _photo(db, root, "loser-with-correction.jpg")
     db.audit.apply_gps_review([losing], "Synthetic losing correction", .3, .4)
     db.commit()

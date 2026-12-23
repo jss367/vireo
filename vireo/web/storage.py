@@ -225,17 +225,14 @@ def create_storage_blueprint(
                                      db, settings, lambda: ctx.check_cancelled(job),
                                      read_checkpoint=lambda: ctx.checkpoint(job)),
                                  checkpoint=lambda: ctx.checkpoint(job), progress=retained_progress(ctx, job))
-                workspaces = db.workspaces.list_all()
-                for index, workspace in enumerate(workspaces, 1):
-                    ctx.checkpoint(job)
-                    db.set_active_workspace(workspace["id"])
-                    with db.transaction(immediate=True):
-                        retired = db.prune_edit_history()
-                    ctx.runner.push_event(job["id"], "progress", {
-                        "phase": "Pruning edit history", "current": index, "total": len(workspaces), "current_file": "",
-                    })
-                    for key, count in retired.items():
-                        result[key] = result.get(key, 0) + count
+                ctx.checkpoint(job)
+                with db.transaction(immediate=True):
+                    retired = db.prune_edit_history()
+                ctx.runner.push_event(job["id"], "progress", {
+                    "phase": "Pruning edit history", "current": 1, "total": 1, "current_file": "",
+                })
+                for key, count in retired.items():
+                    result[key] = result.get(key, 0) + count
                 return result
         return ctx.start("retained-cache-maintenance", work, config=values)
 
@@ -292,9 +289,7 @@ def create_storage_blueprint(
         """Build the shared mask-storage payload once per storage refresh."""
         import config as cfg
 
-        # This is a global view, so use the most permissive confidence floor
-        # across workspaces. The stale set must not change with active workspace.
-        min_detector_conf = workspace_config.min_detector_confidence_across_workspaces(
+        min_detector_conf = workspace_config.catalog_detector_confidence(
             db, cfg.load()
         )
         variants = db.masks_features.variants_summary()
@@ -526,13 +521,8 @@ def create_storage_blueprint(
         import config as cfg
 
         db = get_db()
-        # Mirror /api/storage/masks: the deletion set must be a function
-        # of the data, not of which workspace happens to be active.
-        # Using the cross-workspace minimum keeps the count and the
-        # delete in sync and prevents deleting masks that another
-        # workspace's lower detector_confidence would still consider
-        # fresh.
-        min_detector_conf = workspace_config.min_detector_confidence_across_workspaces(
+        # Use the same catalog threshold as the stale count above.
+        min_detector_conf = workspace_config.catalog_detector_confidence(
             db, cfg.load()
         )
         n = subject_masks.delete_stale_masks(db, detector_confidence=min_detector_conf)

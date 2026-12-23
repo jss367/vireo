@@ -846,27 +846,24 @@ def test_catalog_cleanup_cannot_trash_last_surviving_copy(app_and_db, tmp_path):
     assert db.photos.get(rejected) is not None
 
 
-def test_catalog_cleanup_shows_copies_from_other_workspaces(app_and_db):
+def test_catalog_cleanup_shows_copies_outside_the_library(app_and_db):
     app, db = app_and_db
-    original_ws = db.active_workspace_id
-    other_ws = db.create_workspace("Archive")
     db.commit()
-    db.set_active_workspace(other_ws)
     fid = workspace_folders.add_folder(db, "/archive/cleanup")
     kept, rejected = _seed_pair(db, "HARCHIVE", fid)
     db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (rejected,))
     db.conn.commit()
     db.set_photo_edit_recipe(rejected, {"rotation": 90})
     db.commit()
-    db.set_active_workspace(original_ws)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, fid)
     assert db.photos.get(rejected, verify_workspace=True) is None
 
     result = app.test_client().get("/api/duplicates/cleanup").get_json()
     proposal, = result["proposals"]
     assert proposal["winner"]["id"] == kept
-    assert proposal["winner"]["workspaces"] == ["Archive"]
+    assert proposal["winner"]["workspaces"] == []
     assert proposal["losers"][0]["id"] == rejected
-    assert proposal["losers"][0]["workspaces"] == ["Archive"]
+    assert proposal["losers"][0]["workspaces"] == []
     assert proposal["losers"][0]["edit_recipe"]["rotation"] == 90
 
 
@@ -905,9 +902,8 @@ def test_last_scan_returns_completed_scan_result(app_and_db):
     assert "HLAST" in hashes
 
 
-def test_scan_and_last_scan_name_each_copys_workspaces(app_and_db):
-    """The scan is library-wide, so each card says which workspaces show
-    that copy; a restored scan reflects membership as it is now."""
+def test_last_scan_reflects_current_library_membership(app_and_db):
+    """Membership displayed for each duplicate follows subsequent folder removal."""
     app, db = app_and_db
     fid = workspace_folders.add_folder(db, "/tmp/dupscanws")
     _seed_pair(db, "HWS", fid)
@@ -917,17 +913,14 @@ def test_scan_and_last_scan_name_each_copys_workspaces(app_and_db):
     data = wait_for_job_via_client(client, job_id, wait_for_history=True)
     (proposal,) = [p for p in data["result"]["proposals"] if p["file_hash"] == "HWS"]
     for entry in [proposal["winner"]] + proposal["losers"]:
-        assert entry["workspaces"] == ["Default"]
+        assert entry["workspaces"] == ["Library"]
 
-    zeta = db.create_workspace("Zeta")
-    db.commit()
-    workspace_folders.add_workspace_folder(db, zeta, fid)
-    workspace_folders.remove_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, fid)
 
     body = client.get("/api/duplicates/last-scan").get_json()
     (proposal,) = [p for p in body["result"]["proposals"] if p["file_hash"] == "HWS"]
     for entry in [proposal["winner"]] + proposal["losers"]:
-        assert entry["workspaces"] == ["Zeta"]
+        assert entry["workspaces"] == []
 
 
 def test_last_scan_picks_most_recent_completed(app_and_db):

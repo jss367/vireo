@@ -54,6 +54,6 @@ def create_photo_versions_blueprint(get_db: GetDb, json_error: JsonError, config
         db = get_db()
         if not db.photos.get(photo_id, verify_workspace=True) or not db.photo_versions.get(photo_id, version_id):
             return json_error("Version not found", 404)
-        return jsonify({"history": db.photo_versions.history(photo_id, version_id, db.require_workspace_id())})
+        return jsonify({"history": db.photo_versions.history(photo_id, version_id, db.catalog_key)})
 
     return blueprint

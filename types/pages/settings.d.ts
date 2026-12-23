@@ -69,7 +69,6 @@ interface Window {
 }
 
 interface SettingsConfig {
-  move_keep_visible_in_other_workspaces?: boolean;
   classification_threshold?: number;
   match_thresholds?: Record<string,SettingsValue>;
   grouping_window_seconds?: number;

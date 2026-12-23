@@ -39,8 +39,8 @@ def valid_id(value: object) -> bool:
 def require_workspace(db: Database, expected: int, ids: list[int]) -> None:
     if not valid_id(expected):
         raise ReviewConflict("Expected a positive workspace ID", "invalid_workspace", ids, 400)
-    if expected != db.active_workspace_id or expected != db.workspaces.most_recently_opened_id():
-        raise ReviewConflict("The active workspace changed", "workspace_changed", ids)
+    if expected != db.catalog_key or expected != db.catalog_key:
+        raise ReviewConflict("The library changed", "workspace_changed", ids)
 
 
 def collection_ids(db: Database, collection: int) -> list[int]:
@@ -48,7 +48,7 @@ def collection_ids(db: Database, collection: int) -> list[int]:
         raise ReviewConflict("Expected a positive collection ID", "invalid_collection", [], 400)
     row = db.collections.get(collection)
     if row is None or row["visual_json"] is not None:
-        raise ReviewConflict("Collection unavailable in this workspace", "collection_changed", [])
+        raise ReviewConflict("Collection unavailable in this library", "collection_changed", [])
     try:
         return db.collections.get_photo_ids(collection)
     except ValueError as exc:

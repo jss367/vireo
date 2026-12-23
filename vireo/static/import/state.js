@@ -96,49 +96,7 @@ export const state = {
   lastFinishedImportJob: null,
   importRecoveryGeneration: 0,
 
-  // True once initImportPage() has resolved the workspace's after-import
-  // default into the select. Until then, the select still shows its HTML
-  // initial value (__none__), which selectedAfterImport() would surface as
-  // an explicit null. Posting `after_import: null` tells the import
-  // endpoint to run import-only and skip the workspace's
-  // pipeline.default_process_id. Guarding the body key with this flag makes
-  // an unresolved default
-  // fall back to the endpoint's "key omitted → apply workspace default"
-  // branch, which is what the user actually expects.
-  afterImportConfigLoaded: false,
-  // True when updateAdvancedImportOptions() has visually reset the select
-  // to __none__ solely because the workspace's stored default is an
-  // advanced-only strategy (full / cull_ready) and advanced mode is off.
-  // In that state the __none__ display is a UI artifact, not a user
-  // choice, so startImport() must omit the after_import key and let the
-  // server apply the workspace default rather than posting an explicit
-  // null (which would run import-only). Cleared as soon as the user
-  // actively changes the select.
-  afterImportHidingDefault: false,
-  // True once the user actively picks something in the After Import
-  // dropdown. Until then the visible selection is whatever
-  // initImportPage() prefilled from the CURRENTLY-active workspace's
-  // default — which is the wrong basis for a new-workspace import, where
-  // the server should apply the new workspace's (or global) default
-  // instead. startImport() omits the after_import key for new-workspace
-  // imports that this flag hasn't been set on, so the resolution happens
-  // server-side after the workspace switch. An explicit user pick
-  // (including "None — import only") flips this flag and gets forwarded
-  // verbatim.
-  afterImportUserTouched: false,
-  // The unscoped global pipeline.default_process_id from /api/config, captured
-  // during initImportPage. A brand-new workspace has no config_overrides yet,
-  // so this is the strategy the server will apply when the new-workspace
-  // import path omits `after_import`. It fills the honest "New
-  // workspace default: X" placeholder so the visible dropdown selection
-  // isn't misled by whatever was prefilled from the currently-active
-  // workspace's (possibly-overridden) default.
-  globalDefaultProcessId: null,
-  // The effective pipeline.default_process_id for the CURRENTLY-active
-  // workspace (global config merged with the workspace's overrides). Used
-  // so updateAdvancedImportOptions() can re-derive the visible dropdown
-  // selection when the user toggles "New workspace" off without touching
-  // the dropdown — the underlying target reverts to the current workspace's
-  // default rather than sticking on whatever placeholder was showing.
-  workspaceDefaultProcessId: null,
+  // Until the default resolves or the user chooses a process, omit
+  // after_import so the server can apply the library default.
+  afterImportResolved: false,
 };

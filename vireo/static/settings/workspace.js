@@ -13,12 +13,12 @@ import { state } from './state.js';
 var _wsOverridesLoaded = false;
 export async function loadWsOverrides() {
   try {
-    var ws = await safeFetch('/api/workspaces/active', {}, { toast: false });
+    var ws = await safeFetch('/api/catalog', {}, { toast: false });
     if (ws && ws.name) {
       state.workspaceName = ws.name;
       document.querySelectorAll(/** @type {'div'} */ ('.ws-override-name')).forEach(function(el) { el.textContent = String(ws.name); });
     }
-    var overrides = await safeFetch('/api/workspaces/active/config', {}, { toast: false });
+    var overrides = await safeFetch('/api/catalog/config', {}, { toast: false });
     const prior = state.failures.workspace ? readWorkspaceForm([]) : {};
     ['classification_threshold', 'grouping_window_seconds', 'similarity_threshold', 'detector_confidence'].forEach(function(key) {
       _applyWsOverrideField(key, overrides);
@@ -138,12 +138,12 @@ function readWorkspaceForm(invalidKeys) {
 
 /** @param {number} gen */
 async function _postWsOverrides(gen) {
-    if (!state.baseline.workspace) throw new Error('Reload workspace settings before saving.');
+    if (!state.baseline.workspace) throw new Error('Reload library settings before saving.');
     /** @type {string[]} */ const invalidKeys = [];
     const overrides = settingsChanges('workspace', readWorkspaceForm(invalidKeys));
     _saveStatusMark('workspace', 'inflight', gen);
     try {
-      if (Object.keys(overrides).length) await safeFetch('/api/workspaces/active/config', {
+      if (Object.keys(overrides).length) await safeFetch('/api/catalog/config', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(overrides)
@@ -163,7 +163,7 @@ async function _postWsOverrides(gen) {
       // false confirmation.
       /** @type {Record<string,number|null>} */ var current;
       try {
-        current = await safeFetch('/api/workspaces/active/config', {}, { toast: false });
+        current = await safeFetch('/api/catalog/config', {}, { toast: false });
       } catch (e) {
         recordSettingsFailure('workspace', Object.fromEntries(invalidKeys.map(key => [key,null])));
         _saveStatusMark('workspace', 'error', gen);

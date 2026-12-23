@@ -203,7 +203,7 @@ def build_species_evidence(db: Database, ids: list[int]) -> JsonDict:
     stored = [row for row in db.model_runs.get_labels_fingerprints() if row["fingerprint"] in fingerprints]
     models = Counter(p["classifier_model"] for row in raw_photos
                      for subject in row["subjects"] for p in subject["predictions"])
-    return {"workspace_id": db.require_workspace_id(), "photo_ids": ids, "photo_count": len(ids),
+    return {"workspace_id": db.catalog_key, "photo_ids": ids, "photo_count": len(ids),
         "scope_method": "explicit_photo_selection", "photos": photos,
         "current_label_selection": selection, "stored_label_sets": stored,
         "stored_classifier_models": [{"name": name, "prediction_count": count}

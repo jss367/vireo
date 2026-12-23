@@ -13,13 +13,13 @@ def index_clip(db, path, digest, stat, metadata, review):
             analysis = CASE WHEN digest = excluded.digest THEN analysis END,
             digest = excluded.digest, size = excluded.size, modified_ns = excluded.modified_ns,
             metadata = excluded.metadata, review = excluded.review
-    """, (db.require_workspace_id(), str(path), digest, stat.st_size, stat.st_mtime_ns,
+    """, (db.catalog_key, str(path), digest, stat.st_size, stat.st_mtime_ns,
           json.dumps(metadata), json.dumps(review)))
 
 
 def get_clip(db, clip_id):
     return db.conn.execute(
-        "SELECT * FROM videos WHERE workspace_id=? AND id=?", (db.require_workspace_id(), clip_id)
+        "SELECT * FROM videos WHERE workspace_id=? AND id=?", (db.catalog_key, clip_id)
     ).fetchone()
 
 
@@ -27,7 +27,7 @@ def list_clips(db):
     sightings = clip_sightings(db)
     rows = db.conn.execute(
         "SELECT id,path,metadata,review,digest FROM videos WHERE workspace_id=? ORDER BY id DESC",
-        (db.require_workspace_id(),),
+        (db.catalog_key,),
     )
     return [{"id": row["id"], "name": Path(row["path"]).name, "path": row["path"],
              "sightings": sightings.get(row["id"], []), "version": row["digest"],
@@ -37,13 +37,13 @@ def list_clips(db):
 
 def update_review(db, row, review):
     db.conn.execute("UPDATE videos SET review=? WHERE workspace_id=? AND id=? AND digest=?",
-                    (json.dumps(review), db.require_workspace_id(), row["id"], row["digest"]))
+                    (json.dumps(review), db.catalog_key, row["id"], row["digest"]))
 
 
 def publish_analysis(db, row, evidence):
     cursor = db.conn.execute(
         "UPDATE videos SET analysis=? WHERE workspace_id=? AND id=? AND digest=?",
-        (json.dumps(evidence, allow_nan=False), db.require_workspace_id(), row["id"], row["digest"]),
+        (json.dumps(evidence, allow_nan=False), db.catalog_key, row["id"], row["digest"]),
     )
     if cursor.rowcount != 1:
         raise ValueError("This clip changed during analysis. Scan again.")
@@ -58,7 +58,7 @@ def sighting_rows(db, clip_id=None, *, accepted_only=False):
         WHERE v.workspace_id=? AND (? IS NULL OR v.id=?)
           AND (?=0 OR COALESCE(json_extract(v.review, '$.flag'), 'none') != 'rejected')
         ORDER BY v.id, s.offset_us, s.id
-    """, (db.require_workspace_id(), clip_id, clip_id, accepted_only)).fetchall()
+    """, (db.catalog_key, clip_id, clip_id, accepted_only)).fetchall()
 
 
 def confirm_sighting(db, row, species, offset_us):
@@ -66,7 +66,7 @@ def confirm_sighting(db, row, species, offset_us):
         INSERT INTO video_sightings(video_id, digest, offset_us, species, species_key)
         SELECT id, digest, ?, ?, ? FROM videos WHERE workspace_id=? AND id=? AND digest=?
         ON CONFLICT(video_id, digest, offset_us, species_key) DO NOTHING
-    """, (offset_us, species, species.casefold(), db.require_workspace_id(), row["id"], row["digest"]))
+    """, (offset_us, species, species.casefold(), db.catalog_key, row["id"], row["digest"]))
     return cursor.rowcount
 
 
@@ -75,7 +75,7 @@ def remove_sighting(db, row, sighting_id):
         DELETE FROM video_sightings WHERE id=? AND video_id=? AND digest=?
         AND EXISTS (SELECT 1 FROM videos v WHERE v.id=video_sightings.video_id
                     AND v.digest=video_sightings.digest AND v.workspace_id=?)
-    """, (sighting_id, row["id"], row["digest"], db.require_workspace_id())).rowcount
+    """, (sighting_id, row["id"], row["digest"], db.catalog_key)).rowcount
 
 
 def clip_sightings(db, clip_id=None):

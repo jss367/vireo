@@ -64,8 +64,7 @@ INSTRUCTIONS = """\
 Vireo is the user's wildlife photo catalog. Use list_photo_views and
 browse_photo_view to read the library or a saved view. The user's temporary
 Browse filters belong to their window. list_library_folders shows discovery
-settings. Older search, editing and processing tools use the active workspace
-and can see a different set. Never switch it to approximate a view. Photo IDs
+settings. Search, editing and processing share the same catalog. Photo IDs
 are stable. Folder, collection and keyword IDs come from the list and search tools.
 
 Judging photos: never judge focus or sharpness from a thumbnail or a preview.
@@ -146,7 +145,7 @@ with the unchanged selection, provenance and returned token. Preserve existing
 identifications; model confidence is not a probability of correct identification.
 
 Best photos: best_of_each_species lists one photo per species for a folder, a
-collection, a date range or the whole workspace. Each species has a decision
+collection, a date range or the whole library. Each species has a decision
 saying why its first photo leads: highlight (it is a highlight of the species
 and no other highlight there beats it), tie (several highlights nobody has
 compared, listed in tied_photo_ids; the newest is shown meanwhile), pick (a
@@ -629,7 +628,9 @@ def photo_detail(photo, include_exif=False, readiness=None):
             _pick(note, ("flag", "source", "reason", "description", "at"))
             if isinstance(note, dict) else None
         )
-    out.update(_pick(photo, ("species_assignments", "review_workspace_id", "assignment_reviews")))
+    out.update(_pick(photo, ("species_assignments", "assignment_reviews")))
+    if "review_workspace_id" in photo:
+        out["review_catalog_id"] = photo["review_workspace_id"]
     out["keywords"] = [
         _pick(k, ("id", "name", "type", "display_name", "synonyms", "taxon_id",
                   "source_taxon_id", "scientific_name")) for k in photo.get("keywords") or []
@@ -755,7 +756,7 @@ def _register_library_tools(server, client):
                           page: int = 1, per_page: int = 30) -> dict:
         """Read one page of a saved view. Supply its ID and revision from list_photo_views.
         Use view_id=0 without a revision to explicitly request All photos.
-        No workspace changes. Offline photos are included.
+        No library changes. Offline photos are included.
         """
         if view_id < 0 or (view_id == 0) != (revision is None):
             raise VireoError("Choose All photos or provide a saved view ID and revision.")
@@ -778,46 +779,27 @@ def _register_library_tools(server, client):
 
 
 def _register_catalog_tools(server, client):
-    """Status, workspaces, folders and collections."""
+    """Status, library folders and collections."""
 
     @server.tool()
     def vireo_status() -> dict:
         """Whether Vireo is running, its app version and build commit,
-        the active workspace and how many photos it holds."""
+        the library and how many photos it holds."""
         version = client.get_json("/api/v1/version")
-        workspace = client.get_json("/api/workspaces/active", {"include_folders": "0"})
+        library = client.get_json("/api/catalog", {"include_folders": "0"})
         photos = client.get_json("/api/v1/photos", {"per_page": 1})
         out = {
             "running": True,
             "version": version.get("version"),
             "build_commit": version.get("build_commit"),
-            "active_workspace": _pick(workspace, ("id", "name")),
+            "library": _pick(library, ("id", "name")),
             "photo_count": photos.get("total"),
         }
         return out
 
     @server.tool()
-    def list_workspaces() -> dict:
-        """Earlier workspaces and the one used by classic tools."""
-        active = client.get_json("/api/workspaces/active", {"include_folders": "0"})
-        rows = client.get_json("/api/v1/workspaces")
-        return {
-            "workspaces": [
-                {**_pick(ws, ("id", "name")), "active": ws.get("id") == active.get("id")}
-                for ws in rows
-            ]
-        }
-
-    @server.tool()
-    def activate_workspace(workspace_id: int) -> dict:
-        """Switch the active workspace (the Vireo window follows)."""
-        client.post_json(f"/api/v1/workspaces/{workspace_id}/activate")
-        active = client.get_json("/api/workspaces/active", {"include_folders": "0"})
-        return {"active_workspace": _pick(active, ("id", "name"))}
-
-    @server.tool()
     def list_folders(query: str | None = None) -> dict:
-        """Folders in the active workspace with their ids, paths and photo
+        """Folders in the library with their ids, paths and photo
         counts. ``query`` keeps only folders whose path contains it
         (case-insensitive)."""
         rows = client.get_json("/api/folders")
@@ -830,7 +812,7 @@ def _register_catalog_tools(server, client):
 
     @server.tool()
     def list_collections() -> dict:
-        """Collections (saved filters and albums) in the active workspace."""
+        """Collections (saved filters and albums) in the library."""
         rows = client.get_json("/api/v1/collections")
         collections = []
         for row in rows:
@@ -851,7 +833,7 @@ def _register_search_tools(server, client):
     def search_keywords(query: str = "", keyword_type: str | None = None, limit: int = 50) -> dict:
         """Find keywords (species, places, people, anything tagged) by a
         case-insensitive substring of the name, among the keywords used by
-        photos in the active workspace and their ancestors. Returns each
+        photos in the library and their ancestors. Returns each
         with its ancestor ``path``. An empty query lists the top-level ones.
         ``keyword_type`` narrows to one keyword type (e.g. ``taxonomy``,
         ``location``, ``general``)."""
@@ -879,7 +861,7 @@ def _register_search_tools(server, client):
         page: int = 1,
         per_page: int = DEFAULT_PAGE_SIZE,
     ) -> dict:
-        """Photos in the active workspace matching the Browse filters.
+        """Photos in the library matching the Browse filters.
         ``keyword`` matches a keyword name substring (a species name works);
         ``flag`` is ``none``, ``flagged`` or ``rejected``; dates are ISO
         (``2024-05-01``). Paged: ``total`` is the full match count."""
@@ -995,7 +977,7 @@ def _list_bursts(client, folder_id, reasons, unflagged_only, offset, limit):
         data = client.get_json(path, {"offset": start, "limit": MAX_BURST_PAGE})
         current = _pick(data, ("workspace_id", "folder", "photo_count", "coverage", "burst_count", "photos_in_bursts"))
         if summary is not None and summary != current:
-            raise VireoError("The workspace or folder changed during burst listing. List the bursts again.")
+            raise VireoError("The library or folder changed during burst listing. List the bursts again.")
         summary = current
         for item in data["bursts"]:
             codes = _burst_reasons(item)
@@ -1228,7 +1210,7 @@ def _register_import_review_tools(server, client):
     path = "/api/v1/review/imports"
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
-    def start_import_review(expected_workspace_id: int, run_key: str, collection_ids: list[int],
+    def start_import_review(expected_catalog_id: int, run_key: str, collection_ids: list[int],
                             tasks: list[str]) -> dict:
         """Start or resume local effort tracking for recorded imports, without editing photos.
 
@@ -1236,11 +1218,11 @@ def _register_import_review_tools(server, client):
         Include all recovery collection IDs on the first call. The union is frozen.
         Reuse this key and scope after interruption. Save the returned revision.
         """
-        return client.post_json(path, dict(expected_workspace_id=expected_workspace_id, run_key=run_key,
+        return client.post_json(path, dict(expected_workspace_id=expected_catalog_id, run_key=run_key,
                                            collection_ids=collection_ids, tasks=tasks))
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
-    def report_import_review(expected_workspace_id: int, run_key: str, expected_revision: int,
+    def report_import_review(expected_catalog_id: int, run_key: str, expected_revision: int,
                              request_id: str, task: str, activity: str, photo_ids: list[int]) -> dict:
         """Report agent work on 1–500 photos for quality or species. No photo edits.
 
@@ -1253,24 +1235,24 @@ def _register_import_review_tools(server, client):
         Save the returned revision. On a conflict read the latest report and reconcile.
         """
         return client.post_json(path + "/activity", dict(
-            expected_workspace_id=expected_workspace_id, run_key=run_key, expected_revision=expected_revision,
+            expected_workspace_id=expected_catalog_id, run_key=run_key, expected_revision=expected_revision,
             request_id=request_id, task=task, actor="agent", activity=activity, photo_ids=photo_ids,
         ))
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
-    def get_import_review(expected_workspace_id: int, run_key: str | None = None,
+    def get_import_review(expected_catalog_id: int, run_key: str | None = None,
                           before: int | None = None) -> dict:
-        """Read reported review effort for one run or recent runs in this workspace.
+        """Read reported review effort for one run or recent runs in this library.
 
         Omit run_key for history. Pass next_before as before for older runs.
         Counts are explicit reports, including no-change judgments. Missing work
         remains pending. Compare rates only at similar coverage and task scope.
         """
-        return client.get_json(path, dict(expected_workspace_id=expected_workspace_id,
+        return client.get_json(path, dict(expected_workspace_id=expected_catalog_id,
                                           run_key=run_key, before=before))
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
-    def get_import_review_queue(expected_workspace_id: int, run_key: str, task: str,
+    def get_import_review_queue(expected_catalog_id: int, run_key: str, task: str,
                                 show: str = "open", limit: int = 10, cursor: str | None = None,
                                 group_key: str | None = None, proposals: bool = False) -> dict:
         """Resume quality or species review without reimporting or reporting inspections.
@@ -1284,7 +1266,7 @@ def _register_import_review_tools(server, client):
         Track members are provisional. Never transfer labels solely from a track.
         Suggestions always require review. Never infer absence from a missing subject.
         """
-        params = dict(expected_workspace_id=expected_workspace_id, run_key=run_key, task=task)
+        params = dict(expected_workspace_id=expected_catalog_id, run_key=run_key, task=task)
         if group_key is not None:
             params.update(group_key=group_key, proposals=int(proposals))
         else:
@@ -1297,7 +1279,7 @@ def _register_import_review_tools(server, client):
 def _register_import_proposals(server, client, path):
     """Import policy, review receipts and targeted analysis recovery."""
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
-    def prepare_import_proposal(expected_workspace_id: int, run_key: str, action: str, group_key: str,
+    def prepare_import_proposal(expected_catalog_id: int, run_key: str, action: str, group_key: str,
                                 blind: bool = True) -> dict:
         """Freeze a species, pick or reject proposal before reviewing a complete group.
 
@@ -1306,11 +1288,11 @@ def _register_import_proposals(server, client, path):
         No edits or review credit. Empty changes require individual review.
         """
         return client.post_json(path + "/proposals", dict(
-            expected_workspace_id=expected_workspace_id, run_key=run_key, action=action,
+            expected_workspace_id=expected_catalog_id, run_key=run_key, action=action,
             group_key=group_key, operation="observe" if blind else "preview"))
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
-    def inspect_import_proposal(expected_workspace_id: int, run_key: str, token: str,
+    def inspect_import_proposal(expected_catalog_id: int, run_key: str, token: str,
                                 photo_id: int | None = None, result: str | None = None,
                                 expected_revision: int | None = None) -> dict:
         """Reveal a saved proposal after review, or record a real audit inspection.
@@ -1319,25 +1301,25 @@ def _register_import_proposals(server, client, path):
         wrong_subject, lost_keeper or uncertain. Problems pause the action and reopen
         the photo. Use the ordinary guarded undo separately to revert an edit.
         """
-        body = dict(expected_workspace_id=expected_workspace_id, run_key=run_key, token=token, operation="reveal")
+        body = dict(expected_workspace_id=expected_catalog_id, run_key=run_key, token=token, operation="reveal")
         if any(v is not None for v in (photo_id, result, expected_revision)):
             body.update(operation="audit", actor="agent", photo_id=photo_id, result=result,
                         expected_revision=expected_revision)
         return client.post_json(path + "/proposals", body)
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
-    def apply_import_proposal(expected_workspace_id: int, run_key: str, token: str, mode: str) -> dict:
+    def apply_import_proposal(expected_catalog_id: int, run_key: str, token: str, mode: str) -> dict:
         """Apply the exact preview of eligible species additions in assist or automatic mode.
 
         Requires authorization for the shown batch or an active photographer policy.
         Retry the same token after interruption. Never submit a second activity report.
         Verify pending sidecars and inspect audit samples. No flag changes.
         """
-        return client.post_json(path + "/apply", dict(expected_workspace_id=expected_workspace_id,
+        return client.post_json(path + "/apply", dict(expected_workspace_id=expected_catalog_id,
                                 run_key=run_key, token=token, mode=mode, actor="agent"))
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
-    def retry_import_review_analysis(expected_workspace_id: int, run_key: str, task: str, group_key: str,
+    def retry_import_review_analysis(expected_catalog_id: int, run_key: str, task: str, group_key: str,
                                       evidence_version: str, photo_ids: list[int]) -> dict:
         """With authorization, retry missing analysis on 1–200 selected retryable IDs.
 
@@ -1347,7 +1329,7 @@ def _register_import_proposals(server, client, path):
         another attempt.
         """
         return client.post_json("/api/v1/photos/analysis-retry", dict(
-            expected_workspace_id=expected_workspace_id, photo_ids=photo_ids,
+            expected_workspace_id=expected_catalog_id, photo_ids=photo_ids,
             import_review=dict(run_key=run_key, task=task, group_key=group_key, evidence_version=evidence_version),
         ))
 
@@ -1369,21 +1351,21 @@ def _register_species_tools(server, client):
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
     def list_assignment_conflicts() -> dict:
-        """List saved species assignments with outstanding conflicts in the active workspace."""
+        """List saved species assignments with outstanding conflicts in the library."""
         return client.get_json("/api/species/assignment-conflicts")
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=True))
-    def review_species_assignment(photo_id: int, keyword_id: int, observed_workspace_id: int,
+    def review_species_assignment(photo_id: int, keyword_id: int, observed_catalog_id: int,
                                   review_version: str, action: str, reviewer: str, reason: str,
                                   evidence_source: str, species: str | None = None) -> dict:
         """Report or resolve conflicting evidence on one saved assignment, with Undo.
 
-        Use the review_workspace_id and assignment review_version from get_photo.
+        Use the review_catalog_id and assignment review_version from get_photo.
         Report with action='report'. Resolve with 'retain', 'remove', or 'amend'
         and a replacement species. Attribute the decision to the actual reviewer.
         """
         return client.post_json(f"/api/photos/{photo_id}/species/{keyword_id}/review", {
-            "observed_workspace_id": observed_workspace_id, "review_version": review_version,
+            "observed_workspace_id": observed_catalog_id, "review_version": review_version,
             "action": action, "reviewer": reviewer, "reason": reason, "evidence_source": evidence_source,
             "species": species,
         })
@@ -1431,7 +1413,7 @@ def _register_region_tools(server, client):
         detection_id=...) and the frame and found to hold no animal (a
         stump, branch or rock the detector boxed and the classifier then
         ranked species inside). The region's predictions stop counting as
-        evidence in every workspace, review and grouping; nothing is
+        evidence in every library, review and grouping; nothing is
         deleted, the photo's next box becomes primary, and Vireo records
         one Undo step with your ``reason`` (required) and ``source``.
         This neither tags a species nor touches any other photo.
@@ -1504,7 +1486,7 @@ def _register_best_tools(server, client):
     ) -> dict:
         """The best photos of each species in a folder (a trip), a
         collection, an ISO date range (``2025-01-01`` to ``2025-12-31`` for a
-        year) or, with no scope, the whole workspace; scopes combine.
+        year) or, with no scope, the whole library; scopes combine.
 
         Each species lists ``per_species`` photos, best first, and a
         ``decision`` for the first one: ``kind`` (``highlight``, ``tie``,
@@ -1560,7 +1542,7 @@ def _register_best_tools(server, client):
         The photo becomes a highlight of the species, ahead of the photos
         named. ``over`` lists the photo ids it beat. Without ``over``, it
         goes ahead of every other highlight of the species in the scope given
-        (folder, collection, dates; none means the whole workspace). Send
+        (folder, collection, dates; none means the whole library). Send
         ``over`` or a scope, not both. The photo must already carry the
         species as a confirmed identification. ``reason`` (required, up to
         300 characters) says what made it the best and ``source`` (up to 60)
@@ -1761,8 +1743,8 @@ def _preflight_export(client, body):
     data = client.post_json("/api/jobs/export/preflight", body)
     if "files" not in data:
         raise VireoError(OUTDATED_APP_MESSAGE.format(what="list an export's files"))
-    workspace = client.get_json("/api/workspaces/active", {"include_folders": "0"}).get("id")
-    state = json.dumps([workspace, body, data], sort_keys=True)
+    library = client.get_json("/api/catalog", {"include_folders": "0"}).get("id")
+    state = json.dumps([library, body, data], sort_keys=True)
     return data, hashlib.sha256(state.encode()).hexdigest()
 
 
@@ -1834,7 +1816,7 @@ def _register_export_tools(server, client):
     def start_export(token: str) -> dict:
         """Run exactly the export a preview_export described. Refused when
         anything it depends on changed since (an edit, the metadata it would
-        write, the source file, the workspace, a file in the way); preview
+        write, the source file, the library, a file in the way); preview
         again then. A change while the job is starting fails the job with
         nothing written. During the run, a photo whose source changes or
         whose file name is taken fails and is not written. Photos the preview skipped are left out. A token
@@ -1946,7 +1928,7 @@ def _process_preview(client, body, plan, token):
     replaces = []
     if plan["stages"].get("Group", {}).get("state") == "will-run":
         # Said even when there are none yet: another run can write them first.
-        replaces.append("the workspace's latest review results, if it has any by then")
+        replaces.append("the library's latest review results, if it has any by then")
     if body["reclassify"] and run["models"]:
         replaces.append(
             "the photos' detected boxes and these models' predictions, with up to "
@@ -1976,7 +1958,7 @@ def _register_process_tools(server, client):
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
     def list_processes() -> dict:
         """The user's saved processes and the stages each runs, and the
-        workspace's default (null when none is set)."""
+        library's default (null when none is set)."""
         default = client.get_json("/api/pipeline/config").get("default_process_id")
         return {
             "default_process_id": default,
@@ -2002,7 +1984,7 @@ def _register_process_tools(server, client):
         skipped until a folder check finds it again (null when there are none).
 
         ``replaces`` lists what the run overwrites. Grouping replaces the
-        workspace's latest review results, even for a few photos. ``reclassify``
+        library's latest review results, even for a few photos. ``reclassify``
         detects and classifies again instead of reusing earlier results; use it
         when the user asks, or when a run reports boxes that need it.
         ``unfinished_jobs`` lists imports and runs already under way; do not
@@ -2041,7 +2023,7 @@ def _register_process_tools(server, client):
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=True))
     def start_process(token: str) -> dict:
         """Run exactly the Process run a preview_process described, when the
-        user asked for it. Refused when the workspace, the photos in scope, the
+        user asked for it. Refused when the library, the photos in scope, the
         models, the species lists, the settings or the reviewed predictions it
         would replace changed since; preview again then. A run that changes
         while it waits behind another fails without running. A review made
