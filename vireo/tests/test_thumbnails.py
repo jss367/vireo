@@ -984,6 +984,27 @@ def test_serve_thumbnail_regenerates_on_cache_miss(tmp_path, monkeypatch):
     assert row["thumb_path"] == f"{pid}.jpg"
 
 
+def test_grid_render_limit_spares_viewer_and_cache_hits(tmp_path, monkeypatch):
+    import threading
+
+    from web import media_thumbnails
+
+    app, db, pid, thumb_dir = _make_app_with_real_photo(tmp_path, monkeypatch)
+    client = app.test_client()
+    url = f"/api/library/media/{db.library.catalog()}/{pid}/thumbnail"
+    queued = {"X-Vireo-Thumbnail-Queue": "1"}
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(media_thumbnails, "_grid_renders", slots)
+    with slots:
+        assert client.get(url, headers=queued).status_code == 429
+        assert not os.path.exists(os.path.join(thumb_dir, f"{pid}.jpg"))
+        # Opening the photo directly can still render it. Once cached,
+        # even the queued request can serve it with no free render slots.
+        direct = client.get(url)
+        assert direct.status_code == 200
+        assert client.get(url, headers=queued).data == direct.data
+
+
 def test_serve_thumbnail_serves_cached_without_regenerating(tmp_path, monkeypatch):
     """When the file is already on disk, the route must not re-decode the
     source — that would burn CPU on every encounter-grid scroll."""
