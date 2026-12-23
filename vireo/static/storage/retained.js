@@ -108,7 +108,7 @@ function renderGroupingHistory(history) {
   });
   if (history.truncated) {
     var more = document.createElement('p');
-    more.textContent = 'Showing the newest ' + history.entries.length + ' snapshots; totals include all workspaces.';
+    more.textContent = 'Showing the newest ' + history.entries.length + ' snapshots; totals include the library.';
     historyDetails.appendChild(more);
   }
   return historyDetails;
@@ -117,8 +117,8 @@ function renderGroupingHistory(history) {
 /** @param {string} type @param {string} name @param {HTMLButtonElement} button */
 export async function clearRetainedStorage(type, name, button) {
   var message = type === 'grouping-history'
-    ? 'Remove grouping undo and redo snapshots from every workspace? Current grouping and ordinary photo edits remain. Removed grouping history cannot be restored.'
-    : 'Clear ' + name.toLowerCase() + ' shared by every workspace? Cached renditions may be your only available offline copy. Confirm that sources or backups are available before clearing. Imported computation objects must be reimported or recomputed. Original photos, external editor files, and exports remain.';
+    ? 'Remove grouping undo and redo snapshots from this library? Current grouping and ordinary photo edits remain. Removed grouping history cannot be restored.'
+    : 'Clear ' + name.toLowerCase() + ' for the library? Cached renditions may be your only available offline copy. Confirm that sources or backups are available before clearing. Imported computation objects must be reimported or recomputed. Original photos, external editor files, and exports remain.';
   if (!await confirmRetainedStorage(message)) return;
   button.disabled = true;
   try {
@@ -142,7 +142,7 @@ export async function saveRetainedStoragePolicy(button) {
     retained_cache_max_age_days: Number(/** @type {HTMLInputElement} */ (document.getElementById('retainedCacheAge')).value),
     grouping_history_max_mb: Number(/** @type {HTMLInputElement} */ (document.getElementById('groupingHistoryLimit')).value),
   };
-  if (!await confirmRetainedStorage('Apply these limits to every workspace? Maintenance removes older generated files and completed grouping undo above their limits. Snapshots awaiting redo and ordinary photo edits are retained. Newly written files have a one-hour grace period.')) return;
+  if (!await confirmRetainedStorage('Apply these limits to the library? Maintenance removes older generated files and completed grouping undo above their limits. Snapshots awaiting redo and ordinary photo edits are retained. Newly written files have a one-hour grace period.')) return;
   button.disabled = true;
   try {
     /** @type {{job_id:string}} */ var response = await safeFetch('/api/storage/retention', {

@@ -91,7 +91,7 @@ def _review(db, prediction_id, status, individual=None):
 
 
 def _set_floor(db, value):
-    db.workspaces.update(
+    db.catalog_settings.update(
         db._ws_id(), config_overrides={"detector_confidence": value},
     )
     db.commit()
@@ -1351,7 +1351,6 @@ def test_model_runs_is_a_fresh_repository_on_the_connection_per_access(db):
     assert first is not second
     assert first.conn is db.conn
     assert first.auto_match_review_marker == AUTO_MATCH_REVIEW_MARKER
-    db.set_active_workspace(None)
     assert db.model_runs.get_global_detection_stats() == {"photo_count": 0, "model_count": 0}
 
 

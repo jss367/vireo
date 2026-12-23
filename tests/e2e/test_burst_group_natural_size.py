@@ -47,7 +47,7 @@ def _seed_burst_with_real_photos(db, thumb_dir, group_id="grp-natural-1",
     if not rows:
         return 0
     total = len(rows)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     for i, row in enumerate(rows):
         db.conn.execute(
             """INSERT INTO prediction_review

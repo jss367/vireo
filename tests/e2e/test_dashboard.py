@@ -237,7 +237,7 @@ def test_species_chart_points_to_the_next_step(live_server, page):
     page.goto(live_server["url"] + "/dashboard")
     chart = page.locator("#speciesChart")
     expect(chart.locator('a[href="/import"]')).to_be_visible()
-    expect(chart.locator('a[href="/workspace"]')).to_be_visible()
+    expect(chart.locator('a[href="/library-tools"]')).to_be_visible()
     grid = page.locator("#attentionGrid")
     expect(grid.locator('a[href="/import"]')).to_be_visible()
     expect(grid.locator(".attention-card.ok")).to_have_count(1)

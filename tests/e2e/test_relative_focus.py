@@ -24,7 +24,7 @@ def test_focus_evidence_is_visible_in_group_and_legacy_inspectors(live_server, p
     db = live_server["db"]
     ids = live_server["data"]["photos"][:4]
     _write_grouped_pipeline_cache(live_server, ids)
-    path = Path(db._db_path).parent / f"pipeline_results_ws{db.active_workspace_id}.json"
+    path = Path(db._db_path).parent / f"pipeline_results_ws{db.catalog_key}.json"
     cache = json.loads(path.read_text())
     for photo in cache["photos"]:
         photo.update(focus_score=.125, eye_tenengrad=1229.57, subject_tenengrad=32813.38,

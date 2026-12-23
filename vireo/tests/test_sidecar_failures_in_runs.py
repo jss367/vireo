@@ -59,7 +59,7 @@ def test_process_scan_stage_names_the_photo_and_runs_on(tmp_path, no_metadata_wa
     root = tmp_path / "photos"
     xmp = _folder_with_corrupt_sidecar(root)
     db_path = str(tmp_path / "test.db")
-    ws_id = Database(db_path)._active_workspace_id
+    ws_id = Database(db_path).catalog_key
     runner = FakeRunner()
     job = _make_job()
 
@@ -94,7 +94,7 @@ def test_process_without_sidecar_failures_reports_nothing(tmp_path, no_metadata_
     root.mkdir()
     Image.new("RGB", (60, 40), "blue").save(root / "heron.jpg")
     db_path = str(tmp_path / "test.db")
-    ws_id = Database(db_path)._active_workspace_id
+    ws_id = Database(db_path).catalog_key
     runner = FakeRunner()
     job = _make_job()
 

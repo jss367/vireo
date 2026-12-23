@@ -70,7 +70,7 @@ def expected_after_upgrade(before):
         photos[filename] = {**photo, "active_mask": active}
     return {
         "schema_version": SCHEMA_VERSION,
-        "folder_workspaces": before["folder_workspaces"],
+        "folder_workspaces": ["Library"],
         "photos": photos,
     }
 
@@ -134,6 +134,7 @@ def test_release_catalog_written_by_its_release_holds_the_whole_dataset():
     for release in RELEASES:
         snapshot = json.loads((FIXTURE_DIR / f"{release}.json").read_text())
         assert snapshot["release"] == release
+        assert snapshot["folder_workspaces"], release
         assert sorted(snapshot["photos"]) == sorted(p["filename"] for p in writer.PHOTOS)
         assert any(p["masks"] for p in snapshot["photos"].values()), release
         assert any(p["keywords"] for p in snapshot["photos"].values()), release

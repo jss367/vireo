@@ -8,6 +8,5 @@
   "repositories/photo_labels.py": {"used_to": 1},
   "repositories/photos.py": {"used_to": 1},
   "repositories/predictions.py": {"review_id": 2, "used_to": 3},
-  "repositories/species_curation.py": {"moved_verbatim": 1},
-  "repositories/workspaces.py": {"used_to": 1}
+  "repositories/species_curation.py": {"moved_verbatim": 1}
 }

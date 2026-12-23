@@ -23,7 +23,7 @@ def _history(db: Database) -> JsonDict:
         raise ReviewConflict("Invalid review history cursor", "invalid_cursor", [], 400)
     runs = db.import_reviews.recent(int(before), 11)
     return {
-        "workspace_id": db.active_workspace_id,
+        "workspace_id": db.catalog_key,
         "runs": [import_proposals.scorecard(db, row) for row in runs[:10]],
         "next_before": runs[9]["id"] if len(runs) > 10 else None,
     }

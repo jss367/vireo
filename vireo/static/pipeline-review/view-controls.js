@@ -548,11 +548,11 @@ export function setMinConfidence(val) {
   if (state.speciesFilter) renderResults();
   clearTimeout(_confTimer || undefined);
   _confTimer = setTimeout(function() {
-    fetch('/api/workspaces/active/config')
+    fetch('/api/catalog/config')
       .then(function(r) { return r.json(); })
       .then(function(existing) {
         existing.review_min_confidence = state.minConfidence;
-        return fetch('/api/workspaces/active/config', {
+        return fetch('/api/catalog/config', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(existing)

@@ -42,7 +42,7 @@ def local_workspace_env(tmp_path):
     vireo_dir = tmp_path / "vireo"
     vireo_dir.mkdir()
     db = Database(str(vireo_dir / "vireo.db"))
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     root_id = workspace_folders.add_folder(db, str(source), name="photos")
     child_id = workspace_folders.add_folder(
         db, str(child),
@@ -1499,71 +1499,6 @@ def test_stage_cancel_via_begin_commit_cleans_up(local_workspace_env):
     assert status(env["db"], env["workspace_id"], str(env["vireo_dir"]))["state"] == "remote"
 
 
-def test_stage_rejects_folders_shared_with_another_workspace(local_workspace_env):
-    env = local_workspace_env
-    other_workspace = env["db"].create_workspace("Shared")
-    env['db'].commit()
-    workspace_folders.add_workspace_folder(env["db"], other_workspace, env["root_id"])
-
-    with pytest.raises(LocalWorkspaceError, match="also used by another workspace"):
-        stage_workspace(env["db"], env["workspace_id"], str(env["vireo_dir"]))
-
-
-def test_stage_rejects_folder_covered_by_another_workspace_root(tmp_path):
-    source_root = tmp_path / "nas" / "photos"
-    source_root.mkdir(parents=True)
-    db = Database(str(tmp_path / "vireo.db"))
-    first_workspace = db._active_workspace_id
-    db.set_active_workspace(None)
-    root_id = workspace_folders.add_folder(db, str(source_root), name="photos")
-    db.set_active_workspace(first_workspace)
-    workspace_folders.add_workspace_folder(db, first_workspace, root_id)
-
-    nested = source_root / "2026"
-    nested.mkdir()
-    (nested / "bird.jpg").write_bytes(b"bird")
-    second_workspace = db.create_workspace("Nested")
-    db.commit()
-    db.set_active_workspace(second_workspace)
-    nested_id = workspace_folders.add_folder(db, str(nested), name="2026")
-
-    # The ancestor workspace was linked before the nested folder existed, so
-    # it has no exact workspace_folders row for nested_id.
-    exact_link = db.conn.execute(
-        "SELECT 1 FROM workspace_folders WHERE workspace_id=? AND folder_id=?",
-        (first_workspace, nested_id),
-    ).fetchone()
-    assert exact_link is None
-
-    with pytest.raises(LocalWorkspaceError, match="overlaps a root used by another workspace"):
-        stage_workspace(db, second_workspace, str(tmp_path / "local-data"))
-    db.close()
-
-
-def test_stage_rejects_source_root_from_active_local_workspace(tmp_path):
-    source_root = tmp_path / "nas" / "photos"
-    source_root.mkdir(parents=True)
-    (source_root / "bird.jpg").write_bytes(b"bird")
-    vireo_dir = tmp_path / "vireo"
-    vireo_dir.mkdir()
-    db = Database(str(vireo_dir / "vireo.db"))
-    first_workspace = db._active_workspace_id
-    workspace_folders.add_folder(db, str(source_root), name="photos")
-    stage_workspace(db, first_workspace, str(vireo_dir))
-
-    nested = source_root / "2026"
-    nested.mkdir()
-    (nested / "new.jpg").write_bytes(b"new")
-    second_workspace = db.create_workspace("Nested")
-    db.commit()
-    db.set_active_workspace(second_workspace)
-    workspace_folders.add_folder(db, str(nested), name="2026")
-
-    with pytest.raises(LocalWorkspaceError, match="overlaps a root used by another workspace"):
-        stage_workspace(db, second_workspace, str(vireo_dir))
-    db.close()
-
-
 def test_stage_reports_overlap_when_roots_share_normalized_key(tmp_path, monkeypatch):
     # Two workspace roots that normalize to the same key (e.g. case-only
     # variants on a case-insensitive filesystem) used to raise TypeError from
@@ -1575,7 +1510,7 @@ def test_stage_reports_overlap_when_roots_share_normalized_key(tmp_path, monkeyp
     (source_root / "bird.jpg").write_bytes(b"bird")
     (other_root / "bug.jpg").write_bytes(b"bug")
     db = Database(str(tmp_path / "vireo.db"))
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     workspace_folders.add_folder(db, str(source_root), name="photos")
     workspace_folders.add_folder(db, str(other_root), name="extras")
 
@@ -1583,38 +1518,6 @@ def test_stage_reports_overlap_when_roots_share_normalized_key(tmp_path, monkeyp
 
     with pytest.raises(LocalWorkspaceError, match="Workspace roots overlap"):
         stage_workspace(db, workspace_id, str(tmp_path / "local-data"))
-    db.close()
-
-
-def test_shared_folder_check_handles_more_than_sqlite_variable_limit(tmp_path):
-    source_root = tmp_path / "nas" / "photos"
-    source_root.mkdir(parents=True)
-    vireo_dir = tmp_path / "vireo"
-    vireo_dir.mkdir()
-    db = Database(str(vireo_dir / "vireo.db"))
-    workspace_id = db._active_workspace_id
-    root_id = workspace_folders.add_folder(db, str(source_root), name="photos")
-    other_workspace = db.create_workspace("Shared descendant")
-    db.commit()
-
-    rows = [(folder_id, str(source_root / f"folder-{folder_id}"), root_id) for folder_id in range(1000, 2105)]
-    db.conn.executemany(
-        "INSERT INTO folders (id, path, name, parent_id) VALUES (?, ?, '', ?)",
-        rows,
-    )
-    db.conn.executemany(
-        "INSERT INTO workspace_folders (workspace_id, folder_id, is_root) VALUES (?, ?, 0)",
-        [(workspace_id, folder_id) for folder_id, _path, _parent in rows],
-    )
-    shared_id = rows[-1][0]
-    db.conn.execute(
-        "INSERT INTO workspace_folders (workspace_id, folder_id, is_root) VALUES (?, ?, 0)",
-        (other_workspace, shared_id),
-    )
-    db.conn.commit()
-
-    with pytest.raises(LocalWorkspaceError, match="also used by another workspace"):
-        stage_workspace(db, workspace_id, str(vireo_dir))
     db.close()
 
 
@@ -1632,13 +1535,13 @@ def test_work_locally_http_job_flow(tmp_path, monkeypatch):
 
     db = Database(db_path)
     folder_id = workspace_folders.add_folder(db, str(source), name="photos")
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        assert client.get("/api/workspaces/active/local-workspace").get_json()["state"] == "remote"
+        assert client.get("/api/catalog/local-copy").get_json()["state"] == "remote"
 
         # Hold the first request inside runner.start while a second request
         # arrives. The transition lock must let only one job register.
@@ -1662,7 +1565,7 @@ def test_work_locally_http_job_flow(tmp_path, monkeypatch):
 
         def submit_stage():
             with app.test_client() as thread_client:
-                response = thread_client.post("/api/workspaces/active/local-workspace/stage", json={})
+                response = thread_client.post("/api/catalog/local-copy/stage", json={})
                 responses.append((response.status_code, response.get_json()))
 
         with monkeypatch.context() as patcher:
@@ -1680,28 +1583,19 @@ def test_work_locally_http_job_flow(tmp_path, monkeypatch):
             job_id = next(body["job_id"] for code, body in responses if code == 202)
             # A fresh status read while the job runs must report the live
             # job, so other tabs render progress instead of recovery UI.
-            during = client.get("/api/workspaces/active/local-workspace").get_json()
+            during = client.get("/api/catalog/local-copy").get_json()
             assert during["job"] == {"id": job_id, "type": "work-locally-stage"}
             allow_job.set()
             assert wait_for_job_via_client(client, job_id)["status"] == "completed"
 
-        response = client.post("/api/workspaces/active/local-workspace/stage", json={})
+        response = client.post("/api/catalog/local-copy/stage", json={})
         assert response.status_code == 202
         stage_job = wait_for_job_via_client(client, response.get_json()["job_id"])
         assert stage_job["status"] == "completed"
 
-        local_status = client.get("/api/workspaces/active/local-workspace").get_json()
+        local_status = client.get("/api/catalog/local-copy").get_json()
         assert local_status["state"] == "active"
-        other_workspace = client.post("/api/workspaces", json={"name": "Other"}).get_json()["id"]
-        assert client.post(f"/api/workspaces/{other_workspace}/activate").status_code == 200
-        blocked_delete = client.delete(f"/api/workspaces/{workspace_id}")
-        # A workspace with local work is a resolvable conflict (409), matching
-        # every other "blocked because of local work" guard on this PR — a
-        # plain 400 would misclassify it as a bad request and clients that
-        # branch on 409 to show "resolve local work first" would miss it.
-        assert blocked_delete.status_code == 409
-        assert "sync or discard" in blocked_delete.get_json()["error"]
-        assert client.post(f"/api/workspaces/{workspace_id}/activate").status_code == 200
+        assert client.delete(f"/api/catalog/folders/{folder_id}").status_code == 409
 
         check_db = Database(db_path)
         local_path = _folder_path(check_db, folder_id)
@@ -1709,18 +1603,18 @@ def test_work_locally_http_job_flow(tmp_path, monkeypatch):
         Path(local_path, "bird.jpg").write_bytes(b"edited")
 
         response = client.post(
-            "/api/workspaces/active/local-workspace/sync",
+            "/api/catalog/local-copy/sync",
             json={"confirm_deletions": False},
         )
         assert response.status_code == 202
         sync_job = wait_for_job_via_client(client, response.get_json()["job_id"])
         assert sync_job["status"] == "completed"
         assert (source / "bird.jpg").read_bytes() == b"edited"
-        assert client.get("/api/workspaces/active/local-workspace").get_json()["state"] == "remote"
+        assert client.get("/api/catalog/local-copy").get_json()["state"] == "remote"
 
     final_db = Database(db_path)
     assert _folder_path(final_db, folder_id) == str(source)
-    assert final_db._active_workspace_id == workspace_id
+    assert final_db.catalog_key == workspace_id
     final_db.close()
 
 
@@ -1748,7 +1642,7 @@ def test_sync_http_rejects_confirm_deletions_without_count(tmp_path, monkeypatch
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        response = client.post("/api/workspaces/active/local-workspace/stage", json={})
+        response = client.post("/api/catalog/local-copy/stage", json={})
         assert response.status_code == 202
         assert wait_for_job_via_client(client, response.get_json()["job_id"])["status"] == "completed"
 
@@ -1759,7 +1653,7 @@ def test_sync_http_rejects_confirm_deletions_without_count(tmp_path, monkeypatch
         os.unlink(Path(local_path, "extra.jpg"))
 
         rejected = client.post(
-            "/api/workspaces/active/local-workspace/sync",
+            "/api/catalog/local-copy/sync",
             json={"confirm_deletions": True},
         )
         assert rejected.status_code == 400
@@ -1770,7 +1664,7 @@ def test_sync_http_rejects_confirm_deletions_without_count(tmp_path, monkeypatch
 
         # A properly bound confirmation still succeeds.
         accepted = client.post(
-            "/api/workspaces/active/local-workspace/sync",
+            "/api/catalog/local-copy/sync",
             json={"confirm_deletions": True, "confirmed_deletion_count": 2},
         )
         assert accepted.status_code == 202
@@ -1799,26 +1693,26 @@ def test_discard_http_flow_guards_stale_page_state(tmp_path, monkeypatch):
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
     app.config["TESTING"] = True
     with app.test_client() as client:
-        response = client.post("/api/workspaces/active/local-workspace/stage", json={})
+        response = client.post("/api/catalog/local-copy/stage", json={})
         assert response.status_code == 202
         assert wait_for_job_via_client(client, response.get_json()["job_id"])["status"] == "completed"
 
         # A stale page that rendered 'Clean Up Incomplete Copy' before the
         # stage finished must not discard the now-healthy workspace.
         stale = client.post(
-            "/api/workspaces/active/local-workspace/discard",
+            "/api/catalog/local-copy/discard",
             json={"confirm": True, "expected_state": "staging"},
         )
         assert stale.status_code == 409
         assert "changed since this page loaded" in stale.get_json()["error"]
 
         response = client.post(
-            "/api/workspaces/active/local-workspace/discard",
+            "/api/catalog/local-copy/discard",
             json={"confirm": True, "expected_state": "active"},
         )
         assert response.status_code == 202
         assert wait_for_job_via_client(client, response.get_json()["job_id"])["status"] == "completed"
-        assert client.get("/api/workspaces/active/local-workspace").get_json()["state"] == "remote"
+        assert client.get("/api/catalog/local-copy").get_json()["state"] == "remote"
 
     final_db = Database(db_path)
     assert _folder_path(final_db, folder_id) == str(source)
@@ -1854,7 +1748,7 @@ def test_legacy_stage_refuses_when_folder_session_is_active(tmp_path, monkeypatc
     app.config["TESTING"] = True
     with app.test_client() as client:
         blocked = client.post(
-            "/api/workspaces/active/local-workspace/stage", json={}
+            "/api/catalog/local-copy/stage", json={}
         )
         assert blocked.status_code == 409
         assert "folder-scoped" in blocked.get_json()["error"]
@@ -2016,7 +1910,7 @@ def test_status_endpoint_does_not_surface_unrelated_workspace_jobs(tmp_path, mon
 
     db = Database(db_path)
     workspace_folders.add_folder(db, str(source), name="photos")
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -2039,7 +1933,7 @@ def test_status_endpoint_does_not_surface_unrelated_workspace_jobs(tmp_path, mon
         )
         try:
             assert started.wait(timeout=synchronization_timeout(5))
-            payload = client.get("/api/workspaces/active/local-workspace").get_json()
+            payload = client.get("/api/catalog/local-copy").get_json()
             # No "job" key: the scan is not a Work Locally transfer, so the
             # panel must not report it as one.
             assert "job" not in payload
@@ -2052,10 +1946,10 @@ def test_status_endpoint_does_not_surface_unrelated_workspace_jobs(tmp_path, mon
         wait_for_job_via_client(client, job_id)
 
         # Sanity-check the whitelist: a real transfer job still surfaces.
-        stage_response = client.post("/api/workspaces/active/local-workspace/stage", json={})
+        stage_response = client.post("/api/catalog/local-copy/stage", json={})
         assert stage_response.status_code == 202
         stage_job_id = stage_response.get_json()["job_id"]
-        during = client.get("/api/workspaces/active/local-workspace").get_json()
+        during = client.get("/api/catalog/local-copy").get_json()
         # The status endpoint may race with the job completing on very fast
         # runners; either state (surfaced or already finished) is acceptable
         # as long as the type check whitelisted the transfer job.
@@ -2320,7 +2214,7 @@ def test_sync_route_reports_kept_files_and_finishes_only_on_a_confirmed_permanen
     db_path = str(vireo_dir / "vireo.db")
     db = Database(db_path)
     folder_id = workspace_folders.add_folder(db, str(source), name="photos")
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     stage_workspace(db, workspace_id, str(vireo_dir))
     local_root = Path(db.folders.get(folder_id)["path"])
     db.close()
@@ -2329,7 +2223,7 @@ def test_sync_route_reports_kept_files_and_finishes_only_on_a_confirmed_permanen
     trash = _refusing_trash("culled.jpg", reason="Network volume Trash operation failed")
     app = create_app(db_path, thumb_cache_dir=str(thumbs), trash=trash)
     app.config["TESTING"] = True
-    sync_url = "/api/workspaces/active/local-workspace/sync"
+    sync_url = "/api/catalog/local-copy/sync"
     confirmed = {"confirm_deletions": True, "confirmed_deletion_count": 1}
     with app.test_client() as client:
         response = client.post(sync_url, json=confirmed)
@@ -2390,7 +2284,7 @@ def _trash_that_crashes_after_moving():
 
 
 def test_scan_endpoint_refuses_while_working_locally(tmp_path, monkeypatch):
-    """``POST /api/jobs/scan`` must refuse while the active workspace is staged.
+    """``POST /api/jobs/scan`` must refuse while the library is staged.
 
     ``scanner.scan()`` calls ``db.add_folder(link_to_workspace=True)`` for
     every discovered folder, so a scan started against a new root while
@@ -2416,7 +2310,6 @@ def test_scan_endpoint_refuses_while_working_locally(tmp_path, monkeypatch):
 
     db = Database(db_path)
     workspace_folders.add_folder(db, str(source), name="photos")
-    workspace_id = db._active_workspace_id
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -2431,7 +2324,7 @@ def test_scan_endpoint_refuses_while_working_locally(tmp_path, monkeypatch):
 
         # Stage the workspace locally, then attempt to scan a new root.
         stage_response = client.post(
-            "/api/workspaces/active/local-workspace/stage", json={}
+            "/api/catalog/local-copy/stage", json={}
         )
         assert stage_response.status_code == 202
         wait_for_job_via_client(client, stage_response.get_json()["job_id"])
@@ -2445,7 +2338,7 @@ def test_scan_endpoint_refuses_while_working_locally(tmp_path, monkeypatch):
 
         # After discarding the local copy, the scan is allowed again.
         discarded = client.post(
-            "/api/workspaces/active/local-workspace/discard",
+            "/api/catalog/local-copy/discard",
             json={"confirm": True},
         )
         assert discarded.status_code == 202
@@ -2479,7 +2372,7 @@ def test_scan_endpoint_refuses_while_transition_job_is_pending(tmp_path, monkeyp
 
     db = Database(db_path)
     workspace_folders.add_folder(db, str(source), name="photos")
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -2538,7 +2431,7 @@ def test_move_folder_endpoint_refuses_while_transition_job_is_pending(tmp_path, 
 
     db = Database(db_path)
     folder_id = workspace_folders.add_folder(db, str(source), name="photos")
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -2599,7 +2492,7 @@ def test_stage_endpoint_refuses_while_scan_is_paused(tmp_path, monkeypatch):
 
     db = Database(db_path)
     workspace_folders.add_folder(db, str(source), name="photos")
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     db.close()
 
     app = create_app(db_path, thumb_cache_dir=str(thumbs))
@@ -2626,7 +2519,7 @@ def test_stage_endpoint_refuses_while_scan_is_paused(tmp_path, monkeypatch):
             assert runner.get(job_id)["status"] == "paused"
 
             blocked = client.post(
-                "/api/workspaces/active/local-workspace/stage", json={}
+                "/api/catalog/local-copy/stage", json={}
             )
             assert blocked.status_code == 409
             body = blocked.get_json()["error"].lower()
@@ -2652,7 +2545,7 @@ def test_workspace_sync_proceeds_while_observational_job_runs(
 
     db = Database(db_path)
     folder_id = workspace_folders.add_folder(db, str(source), name="photos")
-    workspace_id = db._active_workspace_id
+    workspace_id = db.catalog_key
     stage_workspace(db, workspace_id, str(vireo_dir))
     local_path = Path(db.folders.get(folder_id)["path"])
     (local_path / "bird.jpg").write_bytes(b"edited")
@@ -2679,7 +2572,7 @@ def test_workspace_sync_proceeds_while_observational_job_runs(
             assert started.wait(timeout=synchronization_timeout(2))
             assert app._job_runner.get(probe_id)["status"] == "running"
             response = client.post(
-                "/api/workspaces/active/local-workspace/sync",
+                "/api/catalog/local-copy/sync",
                 json={"confirm_deletions": False},
             )
             assert response.status_code == 202, response.get_json()

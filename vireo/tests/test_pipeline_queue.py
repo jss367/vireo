@@ -96,7 +96,7 @@ def test_enqueue_pipeline_persists_queued_row(tmp_path):
     cross-connection (different sqlite handle).
     """
     runner, db = _make_runner_with_db(tmp_path)
-    workspace_id = db.create_workspace("Queued pipeline")
+    workspace_id = db.catalog_key
     db.commit()
     # Fill every slot with blocking pipelines so the next enqueue
     # lands in 'queued'. Without this the trivial lambda would run
@@ -594,7 +594,6 @@ def test_promoting_pipeline_remains_visible_and_cancellable(tmp_path):
 def test_cancel_promoting_queued_pipeline_retries_next_candidate(tmp_path):
     """Cancelling a promoting queued job must not strand later queued work."""
     runner, db = _make_runner_with_db(tmp_path)
-    assert db.create_workspace("Next pipeline") == 2
     cancelled_id = "pipeline-1700000000001"
     next_id = "pipeline-1700000000002"
     next_started = threading.Event()
@@ -603,7 +602,7 @@ def test_cancel_promoting_queued_pipeline_retries_next_candidate(tmp_path):
         "error_count) VALUES (?, 'pipeline', 'queued', ?, ?, 0)",
         [
             (cancelled_id, "2026-05-26T00:00:00", 1),
-            (next_id, "2026-05-26T00:00:01", 2),
+            (next_id, "2026-05-26T00:00:01", 1),
         ],
     )
     db.conn.commit()
@@ -619,12 +618,12 @@ def test_cancel_promoting_queued_pipeline_retries_next_candidate(tmp_path):
         runner._queue.queued[next_id] = {
             "work_fn": lambda job: next_started.set(),
             "config": {},
-            "workspace_id": 2,
+            "workspace_id": 1,
             "runtime_warning": None,
             "started_at": "2026-05-26T00:00:01",
         }
 
-    assert runner.cancel_queued_jobs(workspace_id=1) == [cancelled_id]
+    assert runner.cancel_job(cancelled_id, expected_status="queued") is True
 
     _wait_for_event(next_started, "next queued promotion")
     next_final = wait_for_job_via_runner(
@@ -1064,7 +1063,7 @@ def test_retention_does_not_prune_queued_row_under_load(tmp_path):
     """
     runner, db = _make_runner_with_db(tmp_path)
     try:
-        ws = db._active_workspace_id
+        ws = db.catalog_key
 
         # Long-running pipelines fill every slot so the next enqueue
         # lands in 'queued'.
@@ -1141,7 +1140,7 @@ def test_get_history_excludes_queued_rows(tmp_path):
     """
     runner, db = _make_runner_with_db(tmp_path)
     try:
-        ws = db._active_workspace_id
+        ws = db.catalog_key
 
         filler_ids, blocker = _fill_slots(runner, workspace_id=ws)
         queued_id = runner.enqueue_pipeline(

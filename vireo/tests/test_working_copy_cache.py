@@ -8,9 +8,9 @@ def _seed_working_copies(tmp_path, sizes):
     from db import Database
 
     db = Database(str(tmp_path / "vireo.db"))
-    workspace_id = db.ensure_default_workspace()
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "photos"), name="photos")
     working_dir = tmp_path / "working"
     working_dir.mkdir()

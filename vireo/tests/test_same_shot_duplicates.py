@@ -316,11 +316,10 @@ def test_same_shot_api_restore_media_and_cleanup_guards(app_and_db, tmp_path, mo
     from wait import wait_for_job_via_client
 
     app, db = app_and_db
-    active = db.active_workspace_id
+    active = db.catalog_key
     a = seed(db, tmp_path / "a", "a.jpg", "a")
-    db.set_active_workspace(db.create_workspace("Other workspace"))
     b = seed(db, tmp_path / "b", "b.jpg", "b")
-    db.set_active_workspace(active)
+    workspace_folders.remove_workspace_folder(db, active, db.photos.get(b)["folder_id"])
     client = app.test_client()
     job = client.post("/api/duplicates/scan").get_json()["job_id"]
     data = wait_for_job_via_client(client, job, wait_for_history=True)
@@ -328,7 +327,7 @@ def test_same_shot_api_restore_media_and_cleanup_guards(app_and_db, tmp_path, mo
     group, = data["result"]["same_shot_groups"]
     assert {p["id"] for p in group["photos"]} == {a, b}
     restored = client.get("/api/duplicates/last-scan").get_json()["result"]
-    assert restored["same_shot_groups"][0]["photos"][1]["workspaces"] == ["Other workspace"]
+    assert restored["same_shot_groups"][0]["photos"][1]["workspaces"] == []
     monkeypatch.setattr(media, "_serve_photo_thumbnail", lambda *args: ("thumbnail", 200))
     assert client.get(f"/thumbnails/{b}.jpg").status_code == 404
     assert client.get(f"/thumbnails/duplicate/{b}.jpg").status_code == 200
@@ -395,9 +394,9 @@ def test_review_persists_library_wide_without_changing_photos(app_and_db, tmp_pa
     client = app.test_client()
     before = [tuple(row) for row in db.conn.execute("SELECT * FROM photos ORDER BY id")]
     assert client.post("/api/duplicates/same-shot/review", json=review_body(group)).status_code == 200
-    other = db.create_workspace("Another review workspace")
+    other = db.catalog_key
     db.commit()
-    db.set_active_workspace(other)
+    db.verify_catalog_key(other)
     db.commit()
     restored = client.get("/api/duplicates/last-scan").get_json()["result"]["same_shot_groups"][0]
     assert restored["review_decision"] == "keep_all"

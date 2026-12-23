@@ -29,7 +29,7 @@ The compositions with no SQL of their own (``rules_resolvable``,
 ``query_photo_position``, ``query_browse_stack_position``,
 ``count_browse_stacks``, the ``*_stacked`` id lists) live in
 ``services/browse_queries.py`` and
-``create_default_collections_for_all_workspaces`` in
+``create_default_collections_for_catalog`` in
 ``services/workspace_config.py``.
 """
 
@@ -144,6 +144,18 @@ NEEDS_IDENTIFICATION_RULES = [
 GPS_WITHOUT_LOCATION_KEYWORD_RULES = [
     {"field": "location_keyword_missing", "op": "equals", "value": 1},
 ]
+
+
+# Smart collections every catalog gets, by name. The catalog upgrade also
+# uses this to recognise unmodified defaults that must stay live.
+DEFAULT_COLLECTIONS = (
+    ("All Photos", [{"field": "all"}]),
+    ("Needs Identification", NEEDS_IDENTIFICATION_RULES),
+    ("Untagged", [{"field": "keyword_count", "op": "equals", "value": 0}]),
+    ("Flagged", [{"field": "flag", "op": "equals", "value": "flagged"}]),
+    ("Recent Import", [{"field": "timestamp", "op": "recent_days", "value": 30}]),
+    ("GPS Without Location Keyword", GPS_WITHOUT_LOCATION_KEYWORD_RULES),
+)
 
 
 def rule_upper_bound(value):
@@ -396,6 +408,11 @@ class CollectionRepository:
         """The active workspace id, resolved at each read (raises if none)."""
         return self._resolve_workspace_id()
 
+    def _owns_navigation_rule(self, owner):
+        """Whether a navigation rule recorded for ``owner`` belongs to this scope."""
+        ws = self.workspace_id
+        return type(owner) is type(ws) and owner == ws
+
     def effective_config(self):
         """The global settings with the active workspace's overrides applied."""
         return active_effective_config(self.conn, self._resolve_workspace_id)
@@ -518,7 +535,7 @@ class CollectionRepository:
     def rename(self, collection_id, new_name):
         """Rename a collection within the active workspace.
 
-        Raises ``ValueError`` if the collection isn't in the active workspace.
+        Raises ``ValueError`` if the collection isn't in the library.
         """
         ws = self.workspace_id
         cur = self.conn.execute(
@@ -2084,24 +2101,7 @@ class CollectionRepository:
             ).fetchall()
         }
 
-        defaults = [
-            ("All Photos", [{"field": "all"}]),
-            (
-                "Needs Identification",
-                NEEDS_IDENTIFICATION_RULES,
-            ),
-            ("Untagged", [{"field": "keyword_count", "op": "equals", "value": 0}]),
-            ("Flagged", [{"field": "flag", "op": "equals", "value": "flagged"}]),
-            (
-                "Recent Import",
-                [{"field": "timestamp", "op": "recent_days", "value": 30}],
-            ),
-            (
-                "GPS Without Location Keyword",
-                GPS_WITHOUT_LOCATION_KEYWORD_RULES,
-            ),
-        ]
-        for name, rules in defaults:
+        for name, rules in DEFAULT_COLLECTIONS:
             if name not in existing_names:
                 self.conn.execute(
                     "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
@@ -2917,9 +2917,8 @@ class _RuleQueryBuilder:
         return (f"NOT {condition}" if op == "not_contains" else condition), params
 
     def _navigation_rule(self, field, op, value, rule):
-        if ("workspace_id" not in rule or type(rule["workspace_id"]) is not type(self._repo.workspace_id)
-                or rule["workspace_id"] != self._repo.workspace_id):
-            raise ValueError("Selection belongs to a different workspace")
+        if "workspace_id" not in rule or not self._repo._owns_navigation_rule(rule["workspace_id"]):
+            raise ValueError("Selection belongs to a different catalog")
         condition = {"species_branch": species_condition, "place_branch": place_condition,
                      "capture_period": date_condition, "direct_folder": folder_condition}[field]
         return condition(op, value)
@@ -2939,6 +2938,11 @@ class _RuleQueryBuilder:
         so the workspace-folder join alone determines matches.
         """
         return None, []
+
+    def _imported_set_rule(self, field, op, value, rule):
+        if type(value) is not int or not 0 < value < 2**63:
+            raise ValueError("Invalid imported set identifier")
+        return "p.id IN (SELECT photo_id FROM library_origin_members WHERE origin=?)", [value]
 
     def _photo_ids_rule(self, field, op, value, rule):
         ids = value if isinstance(value, list) else []
@@ -3624,6 +3628,7 @@ _LEAF_RULE_BUILDERS = {
     "direct_folder": _RuleQueryBuilder._navigation_rule,
     "keyword_identity": _RuleQueryBuilder._keyword_identity_rule,
     "all": _RuleQueryBuilder._all_rule,
+    "imported_set": _RuleQueryBuilder._imported_set_rule,
     "photo_ids": _RuleQueryBuilder._photo_ids_rule,
     "life_list_uncounted": _RuleQueryBuilder._life_list_uncounted_rule,
     **dict.fromkeys(_NUMERIC_RULE_COLUMNS, _RuleQueryBuilder._numeric_column_rule),
@@ -3663,3 +3668,7 @@ _LEAF_RULE_BUILDERS = {
     "has_visual_index": _RuleQueryBuilder._has_visual_index_rule,
     "species": _RuleQueryBuilder._species_rule,
 }
+
+# Saved views reuse collection expressions. Keep internal SnapshotMembers
+# outside the JSON rule registry so clients cannot forge snapshot membership.
+COLLECTION_RULE_FIELDS = frozenset(_LEAF_RULE_BUILDERS)

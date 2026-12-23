@@ -71,7 +71,7 @@ def _insert_terminal_row(db, *, job_id, tree_json):
         " result, error_count, config, workspace_id, tree, summary) "
         "VALUES (?, 'scan', 'completed', '2026-01-01T00:00:00', "
         " '2026-01-01T00:00:01', 1.0, ?, 0, '{}', ?, ?, '')",
-        (job_id, json.dumps({"ok": True}), db.active_workspace_id, tree_json),
+        (job_id, json.dumps({"ok": True}), db.catalog_key, tree_json),
     )
     db.commit()
 
@@ -140,7 +140,7 @@ def test_status_recovers_chained_jobs(app_and_db, restart, monkeypatch):
     app, db = app_and_db
     client = app.test_client()
     runner = app._job_runner
-    ws = db.active_workspace_id
+    ws = db.catalog_key
 
     def process_work(job):
         job["steps"] = [{"id": "scan", "status": "completed", "summary": "Scanned 3 photos"}]
@@ -192,7 +192,7 @@ def test_import_chain_survives_a_long_review(app_and_db):
 
     app, db = app_and_db
     runner = app._job_runner
-    ws = db.active_workspace_id
+    ws = db.catalog_key
     client = app.test_client()
 
     def run(kind, result, parent=None):
@@ -251,8 +251,7 @@ def test_historical_detail_limits_lookup_to_visible_terminal_rows(app_and_db):
     client = app.test_client()
     _insert_terminal_row(db, job_id="other-workspace", tree_json="[]")
     _insert_terminal_row(db, job_id="unfinished", tree_json="[]")
-    other = db.create_workspace("Other workspace")
-    db.conn.execute("UPDATE job_history SET workspace_id=? WHERE id='other-workspace'", (other,))
+    db.conn.execute("UPDATE job_history SET workspace_id=? WHERE id='other-workspace'", (db.catalog_key + 1,))
     db.conn.execute("UPDATE job_history SET status='running' WHERE id='unfinished'")
     db.commit()
     for job_id in ("other-workspace", "unfinished", "unknown"):

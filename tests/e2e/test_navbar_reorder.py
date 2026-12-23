@@ -10,22 +10,17 @@ def _nav_ids(page):
     )
 
 
-def _open_browse(page, url):
-    """Open Browse and wait for the navbar tabs to reach their final place.
-
-    The workspace button shows a placeholder until the workspace's name
-    loads, and the tabs shift sideways when it does. A drag aimed at where a
-    tab was before that lands on its close button and never starts.
-    """
-    page.goto(f"{url}/browse")
+def _open_library(page, url):
+    """Wait until tabs and the view picker have settled before dragging."""
+    page.goto(f"{url}/library")
     page.wait_for_selector(".nav-tab[data-nav-id='review']")
-    expect(page.locator("#wsCurrentName")).not_to_have_text("Workspace")
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("All photos")
 
 
 def test_drag_reorder_persists_with_real_mouse(live_server, page):
     """A real native drag moves the tab and persists across reload."""
     url = live_server["url"]
-    _open_browse(page, url)
+    _open_library(page, url)
 
     before = _nav_ids(page)
     assert before[0] == "import"
@@ -45,7 +40,7 @@ def test_drag_reorder_persists_with_real_mouse(live_server, page):
     page.mouse.up()
 
     page.wait_for_timeout(300)
-    assert page.url.endswith("/browse"), "drag release unexpectedly followed the tab link"
+    assert page.url.endswith("/library"), "drag release unexpectedly followed the tab link"
     page.reload()
     page.wait_for_selector(".nav-tab[data-nav-id='review']")
     after = _nav_ids(page)
@@ -65,7 +60,7 @@ def test_reorder_uses_pointer_release_without_html_drop(live_server, page):
     proves the reorder happens purely through the pointer-event path.
     """
     url = live_server["url"]
-    _open_browse(page, url)
+    _open_library(page, url)
 
     before = _nav_ids(page)
 
@@ -115,7 +110,7 @@ def test_drag_release_click_never_reaches_document_capture(live_server, page):
     the drag's click reaches it, a reorder opens the departure prompt.
     """
     url = live_server["url"]
-    _open_browse(page, url)
+    _open_library(page, url)
 
     page.evaluate("""() => {
         window.__docCaptureTabClicks = 0;
@@ -135,14 +130,14 @@ def test_drag_release_click_never_reaches_document_capture(live_server, page):
     page.mouse.up()
 
     page.wait_for_timeout(300)
-    assert page.url.endswith("/browse")
+    assert page.url.endswith("/library")
     assert page.evaluate("window.__docCaptureTabClicks") == 0
 
 
 def test_aborted_drag_outside_strip_does_not_reorder(live_server, page):
     """Releasing outside the navbar must not persist the last inside position."""
     url = live_server["url"]
-    _open_browse(page, url)
+    _open_library(page, url)
 
     before = _nav_ids(page)
     src = page.query_selector(".nav-tab[data-nav-id='review']")

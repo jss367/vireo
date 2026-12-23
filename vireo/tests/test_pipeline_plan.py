@@ -11,6 +11,7 @@ import os
 import sys
 
 import pytest
+from library_setup import unlink_library_folders
 from repositories.masks_features import PipelineFeatures
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -22,9 +23,8 @@ def _make_db(tmp_path, name="test.db"):
     from db import Database
     db = Database(str(tmp_path / name))
     folder_id = workspace_folders.add_folder(db, "/tmp/p")
-    db._active_workspace_id = db.create_workspace("WS")
     db.commit()
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, folder_id)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, folder_id)
     return db, folder_id
 
 
@@ -106,62 +106,31 @@ def test_photos_by_paths_handles_empty_input(tmp_path):
     assert db.photos.by_paths([]) == {}
 
 
-def test_photos_by_paths_ignores_workspace_membership(tmp_path):
-    """Photos are global; the lookup must find a known photo even when
-    its folder is not in the active workspace. Otherwise re-importing
-    into a different workspace would mis-classify already-imported
-    files as 'new'.
-    """
+def test_photos_by_paths_finds_photos_in_unlinked_folders(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
     fid = workspace_folders.add_folder(db, "/cards/a")
     pid = photo_ingest.add_photo(db, folder_id=fid, filename="x.jpg",
                        extension=".jpg", file_size=1, file_mtime=1.0)
-    # Active workspace has no folders (the import target is a fresh ws).
-    db._active_workspace_id = db.create_workspace("Other")
-    db.commit()
+    unlink_library_folders(db)
 
     assert db.photos.by_paths(["/cards/a/x.jpg"]) == {"/cards/a/x.jpg": pid}
 
 
-def test_workspace_unlinked_folder_count_counts_unlinked(tmp_path):
-    """The helper must report folders not linked to the active workspace.
-
-    Three cases must all count as "unlinked":
-      - folder row exists but is linked only to a different workspace,
-      - folder row exists and is linked to no workspace,
-      - folder row does not exist at all (a brand-new directory).
-    """
+def test_unlinked_folder_count_includes_detached_and_unknown_folders(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    ws_other = db.create_workspace("Other")
-    ws_active = db.create_workspace("Active")
-    db.commit()
-
-    fid_other = workspace_folders.add_folder(db, "/cards/other-ws-only")
-    workspace_folders.add_workspace_folder(db, ws_other, fid_other)
-    workspace_folders.add_folder(db, "/cards/orphan")  # no workspace link at all
-    fid_shared = workspace_folders.add_folder(db, "/cards/shared")
-    workspace_folders.add_workspace_folder(db, ws_other, fid_shared)
-    workspace_folders.add_workspace_folder(db, ws_active, fid_shared)
-
-    db._active_workspace_id = ws_active
-
+    workspace_folders.add_folder(db, "/cards/detached", link_to_workspace=False)
+    workspace_folders.add_folder(db, "/cards/linked")
     assert workspace_folders.workspace_unlinked_folder_count(db, [
-        "/cards/other-ws-only",  # linked only to Other
-        "/cards/orphan",         # linked to nothing
-        "/cards/shared",         # linked to Active
-        "/cards/never-seen",     # no folder row at all
-    ]) == 3
+        "/cards/detached", "/cards/linked", "/cards/never-seen",
+    ]) == 2
 
 
-def test_workspace_unlinked_folder_count_dedupes_and_handles_empty(tmp_path):
+def test_unlinked_folder_count_dedupes_and_handles_empty(tmp_path):
     from db import Database
     db = Database(str(tmp_path / "test.db"))
-    db._active_workspace_id = db.create_workspace("Active")
-    db.commit()
-    fid = workspace_folders.add_folder(db, "/cards/a")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid)
+    workspace_folders.add_folder(db, "/cards/a")
 
     assert workspace_folders.workspace_unlinked_folder_count(db, []) == 0
     assert workspace_folders.workspace_unlinked_folder_count(db, ["/cards/a", "/cards/a"]) == 0
@@ -3126,7 +3095,7 @@ def test_regroup_plan_done_prior_when_cache_exists_and_no_upstream_work(tmp_path
     db.commit()
 
     cache_path = os.path.join(
-        str(tmp_path), f"pipeline_results_ws{db._active_workspace_id}.json",
+        str(tmp_path), f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(cache_path, "w") as f:
         f.write('{"photos": []}')
@@ -3138,8 +3107,8 @@ def test_regroup_plan_done_prior_when_cache_exists_and_no_upstream_work(tmp_path
     import config as cfg
     from pipeline import compute_group_fingerprint
     effective = db.get_effective_config(cfg.load())
-    db.workspaces.set_group_state(
-        db._active_workspace_id,
+    db.catalog_settings.set_group_state(
+        db.catalog_key,
         fingerprint=compute_group_fingerprint(effective),
         when_ts=1714579200,
     )
@@ -3173,7 +3142,7 @@ def test_regroup_plan_will_run_when_upstream_has_work(tmp_path):
     _add_photo_with_detection(db, folder_id, "todo.jpg")
 
     cache_path = os.path.join(
-        str(tmp_path), f"pipeline_results_ws{db._active_workspace_id}.json",
+        str(tmp_path), f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(cache_path, "w") as f:
         f.write('{"photos": []}')
@@ -3198,14 +3167,14 @@ def test_regroup_plan_will_run_when_workspace_fingerprint_outdated(tmp_path, mon
     db.commit()
 
     cache_path = os.path.join(
-        str(tmp_path), f"pipeline_results_ws{db._active_workspace_id}.json",
+        str(tmp_path), f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(cache_path, "w") as f:
         f.write('{"photos": []}')
 
     # Stamp a deliberately mismatched fingerprint.
-    db.workspaces.set_group_state(
-        db._active_workspace_id,
+    db.catalog_settings.set_group_state(
+        db.catalog_key,
         fingerprint="old-fingerprint-from-prior-settings",
         when_ts=1714579200,
     )
@@ -3251,7 +3220,7 @@ def test_regroup_plan_will_run_when_eye_detect_override_differs_from_workspace(
     db.commit()
 
     cache_path = os.path.join(
-        str(tmp_path), f"pipeline_results_ws{db._active_workspace_id}.json",
+        str(tmp_path), f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(cache_path, "w") as f:
         f.write('{"photos": []}')
@@ -3261,8 +3230,8 @@ def test_regroup_plan_will_run_when_eye_detect_override_differs_from_workspace(
     import config as cfg
     from pipeline import compute_group_fingerprint
     effective = db.get_effective_config(cfg.load())
-    db.workspaces.set_group_state(
-        db._active_workspace_id,
+    db.catalog_settings.set_group_state(
+        db.catalog_key,
         fingerprint=compute_group_fingerprint(effective),
         when_ts=1714579200,
     )
@@ -3326,7 +3295,7 @@ def test_regroup_plan_will_run_when_cache_exists_but_fingerprint_invalidated(
 
     # Cache file from a prior partial regroup write.
     cache_path = os.path.join(
-        str(tmp_path), f"pipeline_results_ws{db._active_workspace_id}.json",
+        str(tmp_path), f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(cache_path, "w") as f:
         f.write('{"photos": []}')
@@ -3334,8 +3303,8 @@ def test_regroup_plan_will_run_when_cache_exists_but_fingerprint_invalidated(
     # Workspace fingerprint is NULL (invalidated by the partial run).
     # Default state is already NULL — assert and proceed.
     row = db.conn.execute(
-        "SELECT last_group_fingerprint FROM workspaces WHERE id=?",
-        (db._active_workspace_id,),
+        "SELECT last_group_fingerprint FROM catalog_settings WHERE id=?",
+        (db.catalog_key,),
     ).fetchone()
     assert row["last_group_fingerprint"] is None
 
@@ -3806,7 +3775,7 @@ def test_import_plan_known_files_with_pending_masks_combine(tmp_path):
     from pipeline_plan import compute_plan
     db, _folder = _make_db(tmp_path)
     fid_card = workspace_folders.add_folder(db, "/cards/A")
-    workspace_folders.add_workspace_folder(db, db._active_workspace_id, fid_card)
+    workspace_folders.add_workspace_folder(db, db.catalog_key, fid_card)
     pid_known, _ = _add_photo_with_detection(db, fid_card, "IMG_001.NEF")
     # IMG_001.NEF: known, has detection, no mask → eligible=1, pending=1.
     paths = ["/cards/A/IMG_001.NEF", "/cards/A/IMG_002.NEF"]
@@ -3825,7 +3794,7 @@ def test_import_plan_known_files_with_pending_masks_combine(tmp_path):
 def test_import_plan_does_not_leak_active_workspace_state(tmp_path):
     """The headline bug: active workspace has tons of "done" work, and
     the user starts an import. Without source_paths the plan describes
-    the active workspace (→ "Already done"). With source_paths the plan
+    the library (→ "Already done"). With source_paths the plan
     describes the import — every per-photo stage flips to will-run.
 
     This is the regression guard for the user-reported bug.
@@ -4097,34 +4066,17 @@ def test_import_plan_all_known_scan_is_done_prior(tmp_path):
     assert scan["detail"]["unlinked_folders"] == 0
 
 
-def test_import_plan_all_known_but_folder_unlinked_to_active_workspace(tmp_path):
-    """Files known globally but whose folder is not yet linked to the
-    active workspace must NOT report Scan as done-prior.
-
-    Re-importing files that were indexed in another workspace lands in
-    this branch. ``scanner.scan`` calls ``_ensure_folder`` for every
-    walked directory, and ``add_folder`` auto-links to the active
-    workspace via ``workspace_folders`` — so the next pipeline run will
-    mutate workspace state by attaching the folder (and thereby making
-    those photos visible here). Claiming "Already done" hides that work
-    from the user, exactly the misleading-pill failure
-    CORE_PHILOSOPHY.md prohibits.
-    """
+def test_import_plan_all_known_but_folder_unlinked_from_library(tmp_path):
+    """Scanning known photos still has work to do when the folder needs relinking."""
     from db import Database
     from pipeline_plan import compute_plan
     db = Database(str(tmp_path / "test.db"))
 
-    # Photos imported under workspace A.
-    ws_a = db.create_workspace("WorkspaceA")
-    db.commit()
-    db._active_workspace_id = ws_a
-    fid = workspace_folders.add_folder(db, "/cards/A")  # auto-linked to WorkspaceA
+    fid = workspace_folders.add_folder(db, "/cards/A")
     photo_ingest.add_photo(db, folder_id=fid, filename="IMG_001.NEF",
                  extension=".nef", file_size=1, file_mtime=1.0)
 
-    # Switch active workspace to a fresh B that has no link to /cards/A.
-    db._active_workspace_id = db.create_workspace("WorkspaceB")
-    db.commit()
+    unlink_library_folders(db)
 
     plan = compute_plan(
         db,
@@ -4493,7 +4445,7 @@ def test_import_plan_hash_duplicate_does_not_link_source_folder(tmp_path, monkey
     BUT: scan is still not a no-op. The post-ingest scan walks the
     destination folders that hold the existing copies (and walks the
     entire destination root if those copies live elsewhere), which can
-    link previously-unseen destination folders to the active workspace.
+    link previously-unseen destination folders to the library.
     The plan must report will-run with a summary that names this
     destination-side work — claiming "done-prior" would lie about real
     state changes the user is about to trigger.
@@ -4501,16 +4453,10 @@ def test_import_plan_hash_duplicate_does_not_link_source_folder(tmp_path, monkey
     from db import Database
     from pipeline_plan import compute_plan
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.create_workspace("WorkspaceA")
-    db.commit()
-    db._active_workspace_id = ws_a
-    # Photo lives at /library/2025 in WorkspaceA. Folder /cards/SD has
-    # never been seen by the DB, so it would normally count as "unlinked".
     fid = workspace_folders.add_folder(db, "/library/2025")
     photo_ingest.add_photo(db, folder_id=fid, filename="dest.NEF",
                  extension=".nef", file_size=1, file_mtime=1.0)
-    db._active_workspace_id = db.create_workspace("WorkspaceB")
-    db.commit()
+    unlink_library_folders(db)
 
     plan = compute_plan(
         db,
@@ -4536,23 +4482,17 @@ def test_import_plan_hash_duplicate_does_not_link_source_folder(tmp_path, monkey
 def test_import_plan_hash_duplicate_with_unlinked_source_folder(tmp_path, monkeypatch):
     """Mixed signal: some import paths are hash dups (copy mode skips them
     + walks destination), and one path resolves to an existing photo whose
-    source folder isn't linked to the active workspace yet (scan will link
+    source folder isn't linked to the library yet (scan will link
     it). The plan must surface BOTH reasons in the summary so the user
     sees what mutates and isn't told a misleading "Already done".
     """
     from db import Database
     from pipeline_plan import compute_plan
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.create_workspace("WorkspaceA")
-    db.commit()
-    db._active_workspace_id = ws_a
-    # Existing photo at /cards/A/IMG_OLD.NEF — its folder is in WorkspaceA
-    # only. Re-importing into WorkspaceB will link /cards/A here.
     fid_a = workspace_folders.add_folder(db, "/cards/A")
     photo_ingest.add_photo(db, folder_id=fid_a, filename="IMG_OLD.NEF",
                  extension=".nef", file_size=1, file_mtime=1.0)
-    db._active_workspace_id = db.create_workspace("WorkspaceB")
-    db.commit()
+    unlink_library_folders(db)
 
     plan = compute_plan(
         db,

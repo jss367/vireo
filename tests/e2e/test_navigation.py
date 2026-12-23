@@ -136,135 +136,6 @@ def test_numbered_navigation_mode_can_switch_in_settings(live_server, page):
     assert page.request.get(f"{url}/api/config").json()["numbered_navigation_mode"] == "tab_order"
 
 
-def test_workspace_dropdown_shows_current(live_server, page):
-    """Workspace dropdown displays the current workspace name."""
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-    dropdown = page.locator("[data-testid='workspace-dropdown']")
-    expect(dropdown).to_contain_text("Default")
-
-
-def test_workspace_dropdown_scrolls_long_list(live_server, page):
-    """Long lists stay inside the window, with footer actions always reachable."""
-    for index in range(40):
-        live_server["db"].create_workspace(f"Workspace {index:02d}")
-        live_server["db"].commit()
-
-    page.set_viewport_size({"width": 1280, "height": 720})
-    page.goto(f"{live_server['url']}/browse")
-    page.click("[data-testid='workspace-dropdown']")
-    expect(page.locator(".ws-menu-item")).to_have_count(42)
-    expect(page.locator(".ws-menu-item.active")).to_contain_text("Default")
-
-    # Resizing an open menu must preserve access to both its list and actions.
-    for height in (720, 320):
-        page.set_viewport_size({"width": 1280, "height": height})
-        menu_box = page.locator("#wsMenu").bounding_box()
-        assert menu_box["y"] + menu_box["height"] <= height - 8
-        for action in page.locator(".ws-menu-action").all():
-            expect(action).to_be_in_viewport(ratio=1)
-
-        page.locator("#wsMenuList").hover()
-        page.mouse.wheel(0, 5000)
-        last_workspace = page.locator(".ws-menu-item", has_text="Workspace 39")
-        expect(last_workspace).to_be_in_viewport(ratio=1)
-
-    last_workspace.click()
-    expect(page.locator("#wsCurrentName")).to_have_text("Workspace 39")
-
-
-def test_workspace_dropdown_does_not_wait_for_active_workspace(live_server, page):
-    """Workspace names remain usable even when the identity lookup is pending."""
-    url = live_server["url"]
-    held_active_requests = []
-
-    def hold_active_request(route):
-        held_active_requests.append(route)
-
-    page.route("**/api/workspaces/active?include_folders=0", hold_active_request)
-    page.goto(f"{url}/browse")
-    expect(page.locator("#wsCurrentName")).to_have_text("Workspace")
-    page.click("[data-testid='workspace-dropdown']")
-
-    # The active-workspace response is still paused, but the lightweight
-    # workspace list should already be usable.
-    expect(page.locator(".ws-menu-item", has_text="Field Work")).to_be_visible(
-        timeout=1500
-    )
-    assert held_active_requests
-
-    for route in held_active_requests:
-        route.abort()
-
-
-def test_classic_tabs_stay_in_place_when_workspace_name_arrives(live_server, page):
-    # A moving strip can put the tab's close button under the pointer.
-    pending = []
-    page.route("**/api/workspaces/active?include_folders=0", lambda route: pending.append(route))
-    page.goto(live_server["url"] + "/browse")
-    browse = page.get_by_test_id("nav-browse")
-    expect(browse).to_be_visible()
-    expect(page.locator("#wsCurrentName")).to_have_text("Workspace")
-    before = browse.bounding_box()
-    assert pending
-    for route in pending:
-        route.continue_()
-    expect(page.locator("#wsCurrentName")).to_have_text("Default")
-    assert browse.bounding_box()["x"] == before["x"]
-
-
-def test_workspace_name_and_switch_skip_slow_folder_counts(live_server, page):
-    """Slow full-workspace requests cannot leave navigation saying Default."""
-    url = live_server["url"]
-    db = live_server["db"]
-    field_id = next(ws["id"] for ws in db.workspaces.list_all() if ws["name"] == "Field Work")
-    assert page.request.post(f"{url}/api/workspaces/{field_id}/activate").ok
-    held_requests = []
-    page.route("**/api/workspaces/active", lambda route: held_requests.append(route))
-
-    try:
-        page.goto(f"{url}/browse")
-        expect(page.locator("#wsCurrentName")).to_have_text("Field Work", timeout=1500)
-        page.click("[data-testid='workspace-dropdown']")
-        expect(page.locator(".ws-menu-item.active")).to_contain_text("Field Work", timeout=1500)
-        with page.expect_navigation():
-            page.locator(".ws-menu-item", has_text="Default").click()
-        expect(page.locator("#wsCurrentName")).to_have_text("Default", timeout=1500)
-        page.goto(f"{url}/pipeline")
-        expect(page.locator("#wsCurrentName")).to_have_text("Default", timeout=1500)
-    finally:
-        for route in held_requests:
-            route.abort()
-
-
-def test_workspace_switch(live_server, page):
-    """Switching workspace updates the dropdown to show the new workspace."""
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-    page.click("[data-testid='workspace-dropdown']")
-    # Wait for workspace menu items to load (fetched via JS)
-    page.locator(".ws-menu-item", has_text="Field Work").wait_for(state="visible")
-    page.locator(".ws-menu-item", has_text="Field Work").click()
-    page.wait_for_load_state("networkidle")
-    dropdown = page.locator("[data-testid='workspace-dropdown']")
-    expect(dropdown).to_contain_text("Field Work")
-
-
-def test_workspace_persists_across_navigation(live_server, page):
-    """After switching workspace, navigating to another page keeps the workspace."""
-    url = live_server["url"]
-    page.goto(f"{url}/browse")
-    page.click("[data-testid='workspace-dropdown']")
-    # Wait for workspace menu items to load (fetched via JS)
-    page.locator(".ws-menu-item", has_text="Field Work").wait_for(state="visible")
-    page.locator(".ws-menu-item", has_text="Field Work").click()
-    page.wait_for_load_state("networkidle")
-    page.click("[data-testid='nav-pipeline']")
-    page.wait_for_load_state("networkidle")
-    dropdown = page.locator("[data-testid='workspace-dropdown']")
-    expect(dropdown).to_contain_text("Field Work")
-
-
 def test_navbar_renders_default_tabs_dynamically(live_server, page):
     """The default tabs render as <a class='nav-tab'> dynamically — no
     static linger-page anchors, no '+ Tools' button."""
@@ -293,7 +164,7 @@ def test_pinning_a_tab_via_api_makes_it_appear_in_strip(live_server, page):
     # Initially no `logs` tab
     assert page.query_selector(".nav-tab[data-nav-id='logs']") is None
     page.evaluate("""async () => {
-        await fetch('/api/workspace/tabs/pin',
+        await fetch('/api/catalog/tabs/pin',
                     {method:'POST', headers:{'Content-Type':'application/json'},
                      body: JSON.stringify({nav_id:'logs'})});
     }""")
@@ -333,7 +204,7 @@ def test_tab_close_button_does_not_change_tab_width_on_hover(live_server, page):
     page.goto(f"{url}/browse")
     # Pin a known tab so it's in the strip
     page.evaluate("""async () => {
-        await fetch('/api/workspace/tabs/pin',
+        await fetch('/api/catalog/tabs/pin',
                     {method:'POST', headers:{'Content-Type':'application/json'},
                      body: JSON.stringify({nav_id:'logs'})});
     }""")
@@ -662,28 +533,6 @@ def test_settings_label_at_the_pages_boundary(live_server, page):
     expect(settings).to_have_css("opacity", "1")
 
 
-def test_tab_scroll_position_is_scoped_to_workspace(live_server, page):
-    page.set_viewport_size({"width": 900, "height": 800})
-    page.goto(f"{live_server['url']}/browse")
-    strip = page.locator("#navTabStrip")
-    for current, target, start, end in [
-        ("Default", "Field Work", 0, 120),
-        ("Field Work", "Default", 0, 60),
-        ("Default", "Field Work", 120, 100),
-    ]:
-        expect(page.locator("#wsCurrentName")).to_have_text(current)
-        expect(strip.locator(".nav-tab.active")).to_be_visible()
-        assert strip.evaluate("el => el.scrollLeft") == start
-        strip.evaluate("(el, offset) => { el.scrollLeft = offset; }", end)
-        page.click("[data-testid='workspace-dropdown']")
-        # Browse can replace its URL while the switch request is pending.
-        # Wait for the new document before reading the restored strip position.
-        with page.expect_event("load"):
-            page.locator(".ws-menu-item", has_text=target).click()
-    expect(strip.locator(".nav-tab.active")).to_be_visible()
-    assert strip.evaluate("el => el.scrollLeft") == 60
-
-
 def test_pages_menu_exposes_destinations(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/review")
@@ -758,12 +607,12 @@ def test_pages_menu_enter_opens_first_search_result(live_server, page):
 
 
 def test_palette_seeded_from_fallback_when_tabs_api_fails(live_server, page):
-    """If /api/workspace/tabs fails on initial load, the command palette must
+    """If /api/catalog/tabs fails on initial load, the command palette must
     still open with navigable rows seeded from NAV_ALL_PAGES/NAV_DEFAULT_TABS."""
     url = live_server["url"]
     # Block the tabs endpoint before navigation so the palette IIFE's seed-time
     # fetch is rejected.
-    page.route("**/api/workspace/tabs", lambda route: route.abort())
+    page.route("**/api/catalog/tabs", lambda route: route.abort())
     page.goto(f"{url}/browse")
     page.keyboard.press("ControlOrMeta+K")
     page.wait_for_selector("#commandPalette:not([hidden])", timeout=2000)
@@ -827,7 +676,7 @@ def test_command_palette_prioritizes_tasks_and_exact_page_names(live_server, pag
     for query, result in {
         "compare": "compare", "compare species predictions": "id_conflicts",
         "export": "export", "video": "videos", "backup": "backups", "sync": "sync",
-        "geotag": "location_review", "folders": "workspace", "classify": "pipeline",
+        "geotag": "location_review", "folders": "library_tools", "classify": "pipeline",
         "Identify": "review", "Review": "pipeline_review", "Review queues": "pipeline_rapid_review",
         "Best Batch": "rank", "Website": "website", "ID Conflicts": "id_conflicts",
     }.items():

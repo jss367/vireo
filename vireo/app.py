@@ -54,6 +54,7 @@ from web.caches import create_caches_blueprint
 from web.capture_time import create_capture_time_blueprint
 from web.card_cleanup import create_card_cleanup_blueprint
 from web.catalog_backups import create_catalog_backups_blueprint
+from web.catalog_settings import create_catalog_blueprint
 from web.collections import create_collections_blueprint
 from web.dashboard import create_dashboard_blueprint
 from web.duplicates import create_duplicates_blueprint
@@ -101,7 +102,6 @@ from web.storage import create_storage_blueprint
 from web.sync import create_sync_blueprint
 from web.system import _application_version, create_system_blueprint
 from web.videos import create_videos_blueprint
-from web.workspaces import create_workspace_blueprint
 from working_copy_cache import (
     evict_if_over_quota as evict_working_copy_cache_if_over_quota,
 )
@@ -158,7 +158,7 @@ ALL_PAGES = [
     {"id": "id_conflicts",    "label": "ID Conflicts",    "href": "/id-conflicts",
      "keywords": "compare conflict prediction model disagreement species keyword classify review"},
     {"id": "settings",        "label": "Settings",        "href": "/settings"},
-    {"id": "workspace",       "label": "Workspace",       "href": "/workspace"},
+    {"id": "library_tools",   "label": "Library tools",   "href": "/library-tools"},
     {"id": "lightroom",       "label": "Lightroom",       "href": "/lightroom"},
     {"id": "shortcuts",       "label": "Shortcuts",       "href": "/shortcuts"},
     {"id": "keywords",        "label": "Keywords",        "href": "/keywords"},
@@ -841,8 +841,7 @@ def _start_app_runtime(app, db_path):
         db_path,
         initialize_schema=(db_path == ":memory:"),
     )
-    log.info("Database init took %.2fs (workspace: %s)", time.time() - _t0,
-             init_db.workspaces.get(init_db.active_workspace_id)["name"])
+    log.info("Database init took %.2fs", time.time() - _t0)
     # Startup/maintenance passes; the per-app instance caches the startup
     # taxonomy parse so overlapping one-time migrations and the immediate
     # background species pass do not each parse taxonomy.json.
@@ -1218,7 +1217,7 @@ def _register_library_blueprints(app, w):
         _get_db, json_error, catalog_backups=app._catalog_backups,
     ))
     app.register_blueprint(
-        create_workspace_blueprint(
+        create_catalog_blueprint(
             _get_db,
             json_error,
             ALL_PAGES,
@@ -1499,9 +1498,6 @@ _V1_ALIASES = [
     ("/api/v1/collections", "collections.api_collections", ["GET"]),
     ("/api/v1/collections/<int:collection_id>/photos",
      "collections.api_collection_photos", ["GET"]),
-    ("/api/v1/workspaces", "workspaces.api_get_workspaces", ["GET"]),
-    ("/api/v1/workspaces/<int:ws_id>/activate",
-     "workspaces.api_activate_workspace", ["POST"]),
     ("/api/v1/keywords", "keywords.api_keywords", ["GET"]),
     ("/api/v1/photos/analysis-readiness", "photos.api_selected_analysis_readiness", ["POST"]),
     ("/api/v1/photos/analysis-retry", "photos.api_selected_analysis_retry", ["POST"]),

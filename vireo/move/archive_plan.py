@@ -42,7 +42,7 @@ def ids(values):
 
 def scope(db, options):
     kind = options.get("scope")
-    workspace = db.require_workspace_id()
+    workspace = db.catalog_key
     if kind == "catalog":
         return None, None, None
     if kind == "workspace":
@@ -50,7 +50,7 @@ def scope(db, options):
     if kind == "folders":
         roots = ids(options.get("folders"))
         if db.workspace_folders.visible_ids(workspace, roots) != roots:
-            raise ValueError("Select folders in this workspace.")
+            raise ValueError("Select folders in this library.")
         folders = {fid for root in roots for fid in db.folders.subtree_ids(root)}
         return workspace, None, folders
     if kind == "selection":
@@ -59,7 +59,7 @@ def scope(db, options):
         cid = options.get("collection")
         collection = db.collections.get(cid) if type(cid) is int else None
         if not collection or collection["visual_json"]:
-            raise ValueError("Select a nonvisual collection in this workspace.")
+            raise ValueError("Select a nonvisual collection in this library.")
         return workspace, set(db.collections.get_photo_ids(cid)), None
     raise ValueError("Choose an archive scope.")
 
@@ -183,7 +183,7 @@ class Planner:
             return "unchanged", "Already in place"
         self.check_folder(row["folder_id"])
         if self.linked[directory] and self.linked[directory] - self.db.archive.memberships(row["id"]):
-            raise ValueError("This folder would share the photo with another workspace. Choose another destination.")
+            raise ValueError("Moving this photo here would add it to the library. Choose another destination.")
         desired = os.path.splitext(target)[0] if target != name else None
         status, detail = self.inventory.place(
             row, record, directory, not prior and self.options.get("rename") is True, desired)
@@ -221,21 +221,18 @@ def check_saved(record, prior, reverse):
         raise ValueError("Source, destination or companions changed since the saved plan.")
 
 
-def summarize(db, records, root):
+def summarize(records, root):
     counts = Counter()
     folders = defaultdict(Counter)
-    ready = []
     size = 0
     for r in records:
         counts[r["status"]] += 1
         if r["target"]:
             folders[os.path.dirname(r["target"])][r["status"]] += 1
         if r["status"] == "ready":
-            ready.append(r["id"])
             size += sum(item["signature"][2] for item in r["files"])
     return {"total": len(records), "counts": counts, "folders": dict(folders),
-            "bytes": size, "free": shutil.disk_usage(root[0]).free,
-            "affected": db.archive.affected(ready, db.require_workspace_id())}
+            "bytes": size, "free": shutil.disk_usage(root[0]).free}
 
 
 def build(db, store, options, guard, progress, *, parent=None, reverse=False, exclude=None):
@@ -255,7 +252,7 @@ def build(db, store, options, guard, progress, *, parent=None, reverse=False, ex
             prior = {pid: item for pid, item in prior.items() if pid not in omitted}
         if not prior:
             raise ValueError("No eligible photos in this plan.")
-        workspace = None if options["scope"] == "catalog" else db.require_workspace_id()
+        workspace = None if options["scope"] == "catalog" else db.catalog_key
         selected, folders = set(prior), None
     else:
         workspace, selected, folders = scope(db, options)
@@ -272,7 +269,7 @@ def build(db, store, options, guard, progress, *, parent=None, reverse=False, ex
     if len(records) != len(selected):
         raise ValueError("The catalog selection changed. Review a new plan.")
     progress(len(records), len(records), "Saving review")
-    summary = summarize(db, records, options["root"])
+    summary = summarize(records, options["root"])
     action = "reverse" if reverse else "resume" if parent else "organize"
     if exclude or (parent and not reverse and options["action"] == "reverse"):
         action = options["action"]

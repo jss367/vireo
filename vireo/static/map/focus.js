@@ -23,7 +23,7 @@ export function describeUnplottableFocus(focus) {
   if (!focus || focus.reason === 'not_found') {
     return {
       title: 'Photo not found',
-      detail: 'This photo is not in the active workspace, so the map has nothing to show for it.',
+      detail: 'This photo is not in the library, so the map has nothing to show for it.',
       actions: [],
     };
   }

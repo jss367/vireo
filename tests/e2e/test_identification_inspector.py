@@ -145,7 +145,7 @@ def test_a_stale_tab_cannot_overwrite_a_newer_subject_decision(live_server, tmp_
     expect(panel.get_by_text('Confirm ID')).to_be_visible()
     row = subject_identifications.subjects(db, photo)[0]
     subject_identifications.decide(db, photo, {
-        'observed_workspace_id': db.require_workspace_id(), 'review_version': row['review_version'],
+        'observed_workspace_id': db.catalog_key, 'review_version': row['review_version'],
         'detection_id': row['detection_id'], 'status': 'unknown',
     })
     _click(panel, 'Confirm ID')
@@ -160,7 +160,7 @@ def test_detached_decision_uses_saved_region_and_can_be_cleared(live_server, tmp
     photo = _scene(live_server, tmp_path)
     row = subject_identifications.subjects(db, photo)[1]
     saved = subject_identifications.decide(db, photo, {
-        'observed_workspace_id': db.require_workspace_id(), 'review_version': row['review_version'],
+        'observed_workspace_id': db.catalog_key, 'review_version': row['review_version'],
         'detection_id': row['detection_id'], 'status': 'confirmed', 'species': 'Little Bee-eater',
     })
     db.detections.clear(photo)

@@ -133,7 +133,6 @@ RAW_READS = {
     'repositories/stats.py:StatsRepository.get_coverage': 1,
     'repositories/stats.py:StatsRepository.get_folder_coverage': 1,
     'repositories/stats.py:StatsRepository.sampled_top1_medians': 1,
-    'repositories/workspace_folders.py:WorkspaceFolderRepository._move_prediction_reviews': 2,
 }
 
 

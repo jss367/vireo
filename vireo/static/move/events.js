@@ -8,7 +8,6 @@ import {
   browseTo, closeBrowser, createNewFolder, openBrowser, selectBrowserFolder,
 } from './folder-browser.js';
 import { switchTab } from './folders.js';
-import { rememberMoveVisibility } from './move-visibility.js';
 import { clearPhotoSelection, handlePhotoClick, loadPhotosForFolder, startPhotoMove } from './photo-move.js';
 import {
   onQuickFolderChange, onQuickFolderModeChange, resetQuickFolderName,
@@ -37,7 +36,6 @@ var MOVE_HANDLERS = {
   openBrowser: function(el) { openBrowser(el.dataset.moveArg || ''); },
   resetQuickFolderName: function() { resetQuickFolderName(); },
   startQuickMove: function() { return startQuickMove(); },
-  rememberMoveVisibility: function() { return rememberMoveVisibility(); },
   loadPhotosForFolder: function() { return loadPhotosForFolder(); },
   clearPhotoSelection: function() { clearPhotoSelection(); },
   startPhotoMove: function() { return startPhotoMove(); },

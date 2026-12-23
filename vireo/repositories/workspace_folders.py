@@ -204,27 +204,6 @@ class WorkspaceFolderRepository:
                 (workspace_id, folder_id),
             )
 
-    def transfer_exact(
-        self, source_workspace_id: int, target_workspace_id: int, folder_ids: Iterable[int],
-    ) -> None:
-        """Move exactly these folder links to another workspace (no commit).
-
-        For each folder in turn, its ``source_workspace_id`` row is deleted
-        and a non-root ``target_workspace_id`` row inserted unless one is
-        already there. No subtree walk.
-        """
-        for folder_id in folder_ids:
-            self.conn.execute(
-                "DELETE FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?",
-                (source_workspace_id, folder_id),
-            )
-            self.conn.execute(
-                """INSERT OR IGNORE INTO workspace_folders
-                       (workspace_id, folder_id, is_root)
-                   VALUES (?, ?, 0)""",
-                (target_workspace_id, folder_id),
-            )
-
     def remove_tree(self, workspace_id: int, folder_ids: Sequence[int]) -> None:
         """Unlink ``folder_ids`` (a folder's subtree); no commit."""
         for chunk in self._chunks(folder_ids):
@@ -323,7 +302,7 @@ class WorkspaceFolderRepository:
                             WHEN wf.folder_id = target.id AND wf.is_root = 1
                             THEN 1 ELSE 0
                           END) AS is_root
-               FROM workspaces w
+               FROM catalog_settings w
                JOIN workspace_folders wf ON wf.workspace_id = w.id
                JOIN folders root ON root.id = wf.folder_id
                JOIN folders target ON target.id = ?
@@ -354,7 +333,7 @@ class WorkspaceFolderRepository:
                GROUP BY w.id, w.name, w.pinned_at
                )
                SELECT w.id, w.name, MAX(m.is_root) AS is_root
-               FROM workspaces w JOIN (
+               FROM catalog_settings w JOIN (
                    SELECT id, is_root FROM folder_links
                    UNION ALL
                    SELECT wp.workspace_id, 0 FROM workspace_photos wp
@@ -624,205 +603,6 @@ class WorkspaceFolderRepository:
         return len(unique) - len(linked)
 
     # -- moving folders between workspaces ---------------------------------------
-
-    def _move_pending_changes(
-        self, source_ws_id: int, target_ws_id: int,
-        moved_folder_ids: Sequence[int],
-    ) -> int:
-        """Retarget the moved photos' pending sidecar changes."""
-        # Move pending_changes
-        pending_changes_moved = 0
-        for chunk in self._chunks(moved_folder_ids):
-            placeholders = ",".join("?" for _ in chunk)
-            cur = self.conn.execute(
-                f"""UPDATE pending_changes SET workspace_id = ?
-                        WHERE workspace_id = ?
-                        AND photo_id IN (SELECT id FROM photos WHERE folder_id IN ({placeholders}))""",
-                [target_ws_id, source_ws_id] + chunk,
-            )
-            pending_changes_moved += cur.rowcount
-        return pending_changes_moved
-
-    def _move_prediction_reviews(
-        self, source_ws_id: int, target_ws_id: int,
-        moved_folder_ids: Sequence[int],
-    ) -> None:
-        """Carry the moved photos' review decisions to the target."""
-        # Move prediction_review rows for predictions whose photo is in
-        # the moved folders. Without this the accepted/rejected/group
-        # metadata stays attached to the source workspace_id and the
-        # target reads all predictions as 'pending' — silently dropping
-        # the user's review decisions during a folder move.
-        #
-        # INSERT OR IGNORE into the target first, then DELETE from the
-        # source. That way if the target already has a review row for
-        # the same (prediction_id), we keep the target's value rather
-        # than overwriting it.
-        for chunk in self._chunks(moved_folder_ids):
-            placeholders = ",".join("?" for _ in chunk)
-            self.conn.execute(
-                f"""INSERT OR IGNORE INTO prediction_review
-                          (prediction_id, workspace_id, status, reviewed_at,
-                           individual, group_id, vote_count, total_votes)
-                        SELECT pr_rev.prediction_id, ?, pr_rev.status,
-                               pr_rev.reviewed_at, pr_rev.individual,
-                               pr_rev.group_id, pr_rev.vote_count,
-                               pr_rev.total_votes
-                        FROM prediction_review pr_rev
-                        JOIN predictions p ON p.id = pr_rev.prediction_id
-                        JOIN detections d ON d.id = p.detection_id
-                        WHERE pr_rev.workspace_id = ?
-                          AND d.photo_id IN (
-                              SELECT id FROM photos WHERE folder_id IN ({placeholders})
-                          )""",
-                [target_ws_id, source_ws_id] + chunk,
-            )
-            self.conn.execute(
-                f"""DELETE FROM prediction_review
-                        WHERE workspace_id = ?
-                          AND prediction_id IN (
-                              SELECT pr_rev.prediction_id
-                              FROM prediction_review pr_rev
-                              JOIN predictions p ON p.id = pr_rev.prediction_id
-                              JOIN detections d ON d.id = p.detection_id
-                              WHERE pr_rev.workspace_id = ?
-                                AND d.photo_id IN (
-                                    SELECT id FROM photos WHERE folder_id IN ({placeholders})
-                                )
-                          )""",
-                [source_ws_id, source_ws_id] + chunk,
-            )
-
-    def _move_color_labels(
-        self, source_ws_id: int, target_ws_id: int,
-        moved_folder_ids: Sequence[int],
-    ) -> None:
-        """Carry the moved photos' color labels to the target."""
-        # Move color labels, which are per (photo, workspace) like the
-        # review rows above. A label the target already holds for the
-        # photo wins; the source row is dropped either way, since the
-        # source can no longer see the photo.
-        for chunk in self._chunks(moved_folder_ids):
-            placeholders = ",".join("?" for _ in chunk)
-            self.conn.execute(
-                f"""INSERT OR IGNORE INTO photo_color_labels
-                          (photo_id, workspace_id, color)
-                        SELECT photo_id, ?, color
-                        FROM photo_color_labels
-                        WHERE workspace_id = ?
-                          AND photo_id IN (
-                              SELECT id FROM photos WHERE folder_id IN ({placeholders})
-                          )""",
-                [target_ws_id, source_ws_id] + chunk,
-            )
-            self.conn.execute(
-                f"""DELETE FROM photo_color_labels
-                        WHERE workspace_id = ?
-                          AND photo_id IN (
-                              SELECT id FROM photos WHERE folder_id IN ({placeholders})
-                          )""",
-                [source_ws_id] + chunk,
-            )
-
-    def _move_preferences(
-        self, source_ws_id: int, target_ws_id: int,
-        moved_folder_ids: Sequence[int],
-    ) -> int:
-        """Carry the workspace's preference rows to the target.
-
-        Highlights need no move: they are catalog-wide, so the target
-        workspace sees them as soon as it shows the folder.
-        """
-        # If the target already has a preference for the same (purpose,
-        # species), keep the target value and drop the now-stale source row.
-        photo_preferences_moved = 0
-        for chunk in self._chunks(moved_folder_ids):
-            placeholders = ",".join("?" for _ in chunk)
-            cur = self.conn.execute(
-                f"""INSERT OR IGNORE INTO photo_preferences
-                          (workspace_id, purpose, species, photo_id,
-                           created_at, updated_at)
-                        SELECT ?, purpose, species, photo_id,
-                               created_at, updated_at
-                        FROM photo_preferences
-                        WHERE workspace_id = ?
-                          AND photo_id IN (
-                              SELECT id FROM photos WHERE folder_id IN ({placeholders})
-                          )""",
-                [target_ws_id, source_ws_id] + chunk,
-            )
-            photo_preferences_moved += cur.rowcount
-            self.conn.execute(
-                f"""DELETE FROM photo_preferences
-                        WHERE workspace_id = ?
-                          AND photo_id IN (
-                              SELECT id FROM photos WHERE folder_id IN ({placeholders})
-                          )""",
-                [source_ws_id] + chunk,
-            )
-        return photo_preferences_moved
-
-    def _move_folder_membership(
-        self, source_ws_id: int, target_ws_id: int, folder_ids: Iterable[int],
-        moved_folder_ids: Sequence[int],
-    ) -> None:
-        """Unlink the folders from the source and link them in the target."""
-        # Move workspace_folders: remove from source, add to target
-        for chunk in self._chunks(moved_folder_ids):
-            placeholders = ",".join("?" for _ in chunk)
-            # Moving ownership removes both kinds of source membership.
-            # Other workspaces' grants and all target sharing stay intact.
-            self.conn.execute(
-                f"DELETE FROM workspace_photos WHERE workspace_id = ? AND photo_id IN "
-                f"(SELECT id FROM photos WHERE folder_id IN ({placeholders}))",
-                [source_ws_id] + chunk,
-            )
-            self.conn.execute(
-                f"""DELETE FROM workspace_folders
-                        WHERE workspace_id = ? AND folder_id IN ({placeholders})""",
-                [source_ws_id] + chunk,
-            )
-        self.conn.executemany(
-            """INSERT OR IGNORE INTO workspace_folders
-                   (workspace_id, folder_id, is_root) VALUES (?, ?, 0)""",
-            [(target_ws_id, fid) for fid in moved_folder_ids],
-        )
-        for chunk in self._chunks(folder_ids):
-            selected_placeholders = ",".join("?" for _ in chunk)
-            self.conn.execute(
-                f"""UPDATE workspace_folders
-                        SET is_root = 1
-                        WHERE workspace_id = ?
-                          AND folder_id IN ({selected_placeholders})""",
-                [target_ws_id] + chunk,
-            )
-
-    def move_folders(
-        self, source_ws_id: int, target_ws_id: int, folder_ids: Iterable[int],
-        moved_folder_ids: Sequence[int],
-    ) -> tuple[int, int]:
-        """Move ``moved_folder_ids`` and their workspace-scoped rows (no commit).
-
-        ``folder_ids`` are the user-selected folders (they become roots in
-        the target); ``moved_folder_ids`` are those plus their linked
-        descendants. The caller's unit of work makes the move atomic. Returns
-        ``(pending_changes_moved, photo_preferences_moved)``.
-        """
-        pending_changes_moved = self._move_pending_changes(
-            source_ws_id, target_ws_id, moved_folder_ids,
-        )
-        self._move_prediction_reviews(source_ws_id, target_ws_id, moved_folder_ids)
-        self._move_color_labels(source_ws_id, target_ws_id, moved_folder_ids)
-        photo_preferences_moved = self._move_preferences(
-            source_ws_id, target_ws_id, moved_folder_ids,
-        )
-        self._move_folder_membership(
-            source_ws_id, target_ws_id, folder_ids, moved_folder_ids,
-        )
-
-        return pending_changes_moved, photo_preferences_moved
-
-    # -- merge helpers: root ancestry and pruning --------------------------------
 
     def root_ancestor_exists(self, workspace_id: int, path: str) -> bool:
         """True if the workspace has a root equal to or above ``path``.

@@ -77,7 +77,7 @@ def _write_predictionless_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -88,7 +88,7 @@ def _write_multi_subject_pipeline_cache(live_server, photo_ids):
     db = live_server["db"]
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path) as f:
         cache = json.load(f)
@@ -187,7 +187,7 @@ def _write_confirmation_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -259,7 +259,7 @@ def _write_species_conflict_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -365,7 +365,7 @@ def test_pipeline_review_encounter_time_range_includes_capture_date(
     db = live_server["db"]
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path) as f:
         cache = json.load(f)
@@ -413,7 +413,7 @@ def test_pipeline_review_can_hide_encounters_without_species_suggestions(
     db = live_server["db"]
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path) as f:
         cache = json.load(f)
@@ -541,7 +541,7 @@ def _write_low_confidence_consensus_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -639,7 +639,7 @@ def _write_unconfirmed_burst_override_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -727,7 +727,7 @@ def _write_confirmed_burst_override_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -810,7 +810,7 @@ def _write_mixed_confirmed_burst_pipeline_cache(live_server, hawk_id, robin_id):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -954,7 +954,7 @@ def _write_aggregate_from_confirmed_burst_pipeline_cache(
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -1081,7 +1081,7 @@ def _write_mixed_encounter_prior_label_pipeline_cache(
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -1217,7 +1217,7 @@ def _write_visible_burst_below_threshold_pipeline_cache(
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -1342,7 +1342,7 @@ def _write_legacy_raw_burst_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -1465,7 +1465,7 @@ def _write_mixed_legacy_and_object_burst_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -1589,7 +1589,7 @@ def _write_mixed_shape_hidden_object_burst_pipeline_cache(
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -1724,7 +1724,7 @@ def _write_cross_field_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)
@@ -1982,7 +1982,7 @@ def test_pipeline_review_scope_guard_blocks_writes_to_hidden_photos(live_server,
     db = live_server["db"]
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path) as f:
         cache = json.load(f)
@@ -2277,7 +2277,7 @@ def _write_confirmed_burst_conflict_pipeline_cache(live_server, photo_ids):
     }
     path = os.path.join(
         os.path.dirname(db._db_path),
-        f"pipeline_results_ws{db._active_workspace_id}.json",
+        f"pipeline_results_ws{db.catalog_key}.json",
     )
     with open(path, "w") as f:
         json.dump(cache, f)

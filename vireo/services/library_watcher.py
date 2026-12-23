@@ -50,9 +50,8 @@ class LibrarySources:
                     for source in db.library.sources():
                         if self.stopped.is_set():
                             return
-                        if source["mode"] == "paused" or not source["import_context"]:
+                        if source["mode"] == "paused":
                             continue
-                        db.set_active_workspace(source["import_context"])
                         try:
                             result = self.check(db, source["id"], automatic=True)
                             if result.get("waiting"):
@@ -67,7 +66,7 @@ class LibrarySources:
             raise ValueError("Another folder check is running")
         try:
             source = db.library.source_by_id(key)
-            if source["mode"] == "paused" or not source["import_context"]:
+            if source["mode"] == "paused":
                 raise ValueError("Resume this folder before checking it")
             if source["job"]:
                 job = self.service.get_runner().get(source["job"])
@@ -134,7 +133,7 @@ class LibrarySources:
             raise ValueError("A different folder is mounted here. Relink the original folder.")
         skip = exclusions(db, source, self.service.config["THUMB_CACHE_DIR"])
         scan = count_new_images_for_workspace(
-            db, source["import_context"], sample_limit=None,
+            db, db.catalog_key, sample_limit=None,
             library_root={**source, "exclusions": skip}, manual=not automatic,
             listing_cache=dir_listing_cache.get_shared() if automatic else None,
         )

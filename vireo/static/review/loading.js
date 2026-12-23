@@ -16,7 +16,7 @@ import { state } from './state.js';
 // With no collection, filter or photo chosen, the request returns every
 // prediction in the workspace, which takes from seconds to minutes on a large
 // catalog; a collection returns only its own.
-var REVIEW_WORKSPACE_LOAD_HINT = 'All collections loads every prediction in this workspace. '
+var REVIEW_WORKSPACE_LOAD_HINT = 'All collections loads every prediction in this library. '
   + 'A single collection loads faster.';
 
 /** @type {VireoLoadingStatusHandle | null} */
@@ -57,7 +57,7 @@ async function fetchReviewScope(params, epoch) {
   /** @type {{predictions?:ReviewPrediction[];visual?:unknown;next_photo?:number|null;workspace_id?:number}} */
   var predData = await safeFetch('/api/predictions' + (qs ? '?' + qs : ''), {}, {toast: false});
   if (paged && reviewQueue.workspace != null && predData.workspace_id !== reviewQueue.workspace) {
-    throw new Error('Workspace changed. Reload Identify.');
+    throw new Error('Library changed. Reload Identify.');
   }
   if (paged && predData.next_photo != null) await readRemainingWorkspacePages(params, epoch, predData);
   var linkedPhoto = null;
@@ -100,7 +100,7 @@ async function readRemainingWorkspacePages(params, epoch, data) {
     /** @type {typeof data} */
     var page = await safeFetch('/api/predictions?' + params, {}, {toast: false});
     if (_predictionEpochStale(epoch)) return;
-    if (page.workspace_id !== data.workspace_id) throw new Error('Workspace changed. Reload Identify.');
+    if (page.workspace_id !== data.workspace_id) throw new Error('Library changed. Reload Identify.');
     if (page.next_photo != null && page.next_photo <= cursor) throw new Error('Prediction page did not advance.');
     for (var prediction of page.predictions || []) rows.push(prediction);
     cursor = page.next_photo;

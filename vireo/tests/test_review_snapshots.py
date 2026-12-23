@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pipeline
 import pytest
+from library_setup import unlink_library_folders
 from pipeline_locks import acquire_workspace_regroup
 from services.review_groups import grouping_jobs
 
@@ -18,13 +19,13 @@ def review(app_and_db):
     ids = sorted(p["id"] for p in db.photos.list_page())
     collection = db.collections.add_import("Batch", ids[:2])
     db.commit()
-    scope = {"expected_workspace_id": db.active_workspace_id, "collection_id": collection}
+    scope = {"expected_workspace_id": db.catalog_key, "collection_id": collection}
     return app.test_client(), db, ids, scope
 
 
 def snapshot(client, db, ids):
     response = client.post(PHOTOS, headers=TOKEN, json={
-        "expected_workspace_id": db.active_workspace_id, "photo_ids": ids, "include": ["subject", "quality"]})
+        "expected_workspace_id": db.catalog_key, "photo_ids": ids, "include": ["subject", "quality"]})
     assert response.status_code == 200, response.data
     assert response.cache_control.no_store
     return response.get_json()
@@ -38,7 +39,7 @@ def guard(response, kind="flag"):
 
 def save(db, ids, bursts):
     pipeline.save_results_raw({"encounters": [{"photo_ids": ids, "bursts": [{"photo_ids": b} for b in bursts]}]},
-                              str(Path(db._db_path).parent), db.active_workspace_id)
+                              str(Path(db._db_path).parent), db.catalog_key)
 
 
 def test_review_rows_skip_disk_enrichment_and_reservation(review, monkeypatch):
@@ -59,7 +60,7 @@ def test_review_rows_skip_disk_enrichment_and_reservation(review, monkeypatch):
     assert all(row["subject"][key] == panel[key] for key in ("primary_detection_id", "selection", "choice_unavailable"))
     assert client.post(PHOTOS, json={}).status_code == 401
     basic = client.post(PHOTOS, headers=TOKEN, json={
-        "expected_workspace_id": db.active_workspace_id, "photo_ids": [pid]}).get_json()["photos"][0]
+        "expected_workspace_id": db.catalog_key, "photo_ids": [pid]}).get_json()["photos"][0]
     assert "subject" not in basic and "quality_score" not in basic
 
 
@@ -68,12 +69,12 @@ def test_review_rows_skip_disk_enrichment_and_reservation(review, monkeypatch):
 def test_invalid_selection(review, values):
     client, db, ids, _ = review
     assert client.post(PHOTOS, headers=TOKEN, json={
-        "expected_workspace_id": db.active_workspace_id, "photo_ids": ids, **values}).status_code == 400
+        "expected_workspace_id": db.catalog_key, "photo_ids": ids, **values}).status_code == 400
 
 
-def test_scope_is_bound_to_active_workspace(review):
+def test_scope_is_bound_to_catalog_key(review):
     client, db, ids, scope = review
-    wrong = db.active_workspace_id + 1
+    wrong = db.catalog_key + 1
     assert client.post(PHOTOS, headers=TOKEN, json={"expected_workspace_id": wrong, "photo_ids": ids}).status_code == 409
     for extra, status in [({"expected_workspace_id": wrong}, 409), ({"collection_id": 99999}, 409),
                           ({"photo_ids": 1}, 400), ({"collection_id": 0}, 400)]:
@@ -81,10 +82,8 @@ def test_scope_is_bound_to_active_workspace(review):
     visual = db.collections.add("Visual", "[]", visual_json='{"prompt":"birds"}')
     db.commit()
     assert client.get(GROUPS, headers=TOKEN, query_string={**scope, "collection_id": visual}).status_code == 400
-    other = db.create_workspace("Other")
-    db.commit()
-    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
-    response = client.post(PHOTOS, headers=TOKEN, json={"expected_workspace_id": other, "photo_ids": ids})
+    unlink_library_folders(db)
+    response = client.post(PHOTOS, headers=TOKEN, json={"expected_workspace_id": db.catalog_key, "photo_ids": ids})
     assert response.get_json()["unavailable"] == ids
     assert response.get_json()["photos"] == []
 
@@ -94,7 +93,7 @@ def test_group_read_is_advisory_and_preserves_neighbors(review, monkeypatch):
     a, b, c = ids
     save(db, [c, a, 9999], [[c, a, 9999]])
     monkeypatch.setattr(pipeline, "load_results", lambda *a, **k: pytest.fail("rescore"))
-    with acquire_workspace_regroup(db.active_workspace_id):
+    with acquire_workspace_regroup(db.catalog_key):
         response = client.get(GROUPS, headers=TOKEN, query_string=scope)
     assert response.cache_control.no_store
     body = response.get_json()
@@ -107,7 +106,7 @@ def test_group_read_is_advisory_and_preserves_neighbors(review, monkeypatch):
 
 def test_unavailable_groups_do_not_modify_saved_file(review):
     client, db, ids, scope = review
-    path = Path(db._db_path).parent / f"pipeline_results_ws{db.active_workspace_id}.json"
+    path = Path(db._db_path).parent / f"pipeline_results_ws{db.catalog_key}.json"
     for content in [None, "{", '{"encounters":[{"photo_ids":[1]},{"photo_ids":[1]}]}',
                     '{"encounters":[{"photo_ids":[888]}]}']:
         if content:
@@ -134,7 +133,7 @@ def test_guarded_write_rechecks_split_and_fails_fast_when_busy(review):
     observed = guard(snapshot(client, db, [a, b]))
     observed.update(collection_id=scope["collection_id"], groups=[enc["digest"]])
     body = {"photo_ids": [a, b], "flag": "flagged", "observed_review": observed, "source": "reviewer"}
-    with acquire_workspace_regroup(db.active_workspace_id):
+    with acquire_workspace_regroup(db.catalog_key):
         assert client.post("/api/batch/flag", json=body).get_json()["code"] == "grouping_busy"
     save(db, ids, [[a, b], [c]])
     response = client.post("/api/batch/flag", json=body)

@@ -177,16 +177,6 @@
                     "lineCount": 1
                 }
             }
-        ],
-        "./vireo/repositories/workspaces.py": [
-            {
-                "code": "reportReturnType",
-                "range": {
-                    "startColumn": 15,
-                    "endColumn": 22,
-                    "lineCount": 1
-                }
-            }
         ]
     }
 }

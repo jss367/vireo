@@ -119,7 +119,7 @@ def test_active_mask_reads_the_active_variant_row(db, photo):
 
 def test_visible_predictions_filters_floor_rejection_and_stale_labels(db, photo):
     photo_id, ids = photo
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     db.predictions.add(ids[0], "Old Label", 0.95, "m", labels_fingerprint="old")
     db.commit()
     db.conn.execute("UPDATE predictions SET created_at='2000-01-01'")

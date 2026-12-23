@@ -249,12 +249,12 @@ class PhotoReviewService:
             # Database caches its workspace when opened. Activation in another
             # request must be checked from persisted state under this writer lock.
             if observed_workspace_id is not None and (
-                self.db.active_workspace_id != observed_workspace_id
-                or self.db.workspaces.most_recently_opened_id() != observed_workspace_id
+                self.db.catalog_key != observed_workspace_id
+                or self.db.catalog_key != observed_workspace_id
             ):
-                raise WorkspaceConflict("The active workspace changed. Reload Review before changing flags.")
+                raise WorkspaceConflict("The library changed. Reload Review before changing flags.")
             if observed_flags is not None and set(self.db.photo_visibility.visible_photo_ids(photo_ids)) != set(photo_ids):
-                raise FlagConflict("A reviewed photo is no longer available in the active workspace")
+                raise FlagConflict("A reviewed photo is no longer available in the library")
             photos = self.db.photos.get_by_ids(photo_ids)
             old_values = {pid: photos[pid]["flag"] for pid in photo_ids if pid in photos}
             if not old_values:

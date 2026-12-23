@@ -43,7 +43,7 @@ export function renderCard(photo, isWinner, reason, isResolvedLoser, winnerMissi
   if (Array.isArray(photo.workspaces)) {
     html += '<div class="workspaces">' + (photo.workspaces.length
       ? 'In ' + escapeHtml(photo.workspaces.join(', '))
-      : 'Not in any workspace') + '</div>';
+      : 'Outside the library') + '</div>';
   }
   html += '<div class="meta">' + copyMetadata(photo) + '</div>';
   if (reason) html += '<div class="reason">' + escapeHtml(reason) + '</div>';
@@ -146,13 +146,13 @@ async function onDuplicateCardContextMenu(e) {
   // on demand, keeping Reveal available even if the copy is out of scope.
   const reveal = () => revealDuplicatePhoto(photoId);
   let dismissed = false;
-  openContextMenu(e, buildPhotoMenu([photoId], {reveal, closePreview, unavailableHint: 'Checking workspace access…'}),
+  openContextMenu(e, buildPhotoMenu([photoId], {reveal, closePreview, unavailableHint: 'Checking library access…'}),
     {onDismiss: () => { dismissed = true; }});
   let unavailableHint;
   try {
     await safeFetch('/api/photos/' + photoId, {}, {toast: false});
   } catch {
-    unavailableHint = 'This copy could not be opened in the active workspace';
+    unavailableHint = 'This copy could not be opened in the library';
   }
   if (dismissed) return;
   if (!card.isConnected) unavailableHint = 'This comparison has changed. Select the photo again.';

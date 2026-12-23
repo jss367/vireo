@@ -22,7 +22,7 @@ import {
   addRuleGroup, addRuleRow, commitRuleOnEnter, hideCollectionModal, removeRule, saveCollection,
   showCollectionModal, updateRule,
 } from './collection-editor.js';
-import { filterToBrowseGroup, hideFolderWorkspaces, openBatchMoreMenu, openPendingArchiveMenu, showPartialScan } from './context-menus.js';
+import { filterToBrowseGroup, openBatchMoreMenu, openPendingArchiveMenu, showPartialScan } from './context-menus.js';
 import { closeDetail, filterMetadata } from './detail.js';
 import {
   batchRate, removeKeyword, setColorLabel, setFlag, setKeywordType, setRating,
@@ -94,10 +94,6 @@ const HANDLERS = {
     reviewLocationsForCollection(Number(element.dataset.collectionId));
   },
   showCollectionModal: function(event, element) { showCollectionModal(null, element); },
-  hideFolderWorkspaces: function() { hideFolderWorkspaces(); },
-  hideFolderWorkspacesFromBackdrop: function(event, element) {
-    if (event.target === element) hideFolderWorkspaces();
-  },
   // Grid cards and stacks (rendered markup)
   selectPhotoCard: function(event, element) {
     selectPhoto(/** @type {MouseEvent} */ (event), Number(element.dataset.id), Number(element.dataset.idx));

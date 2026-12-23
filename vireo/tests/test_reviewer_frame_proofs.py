@@ -202,7 +202,7 @@ def test_offline_working_copy_can_be_browsed_but_cannot_authorize_new_analysis(o
     assert db.subjects.choice(pid)["detection_id"] == did
 
 
-def test_frame_token_expires_and_cannot_cross_workspaces(original_photo, monkeypatch):
+def test_frame_token_expires_and_cannot_be_reused_for_another_photo(original_photo, monkeypatch):
     from itsdangerous import TimestampSigner
     from services.subject_frames import verified_reviewer_runtime
 
@@ -213,9 +213,8 @@ def test_frame_token_expires_and_cannot_cross_workspaces(original_photo, monkeyp
     with pytest.raises(ValueError, match="expired"):
         verified_reviewer_runtime(db, pid, token)
     monkeypatch.setattr(TimestampSigner, "get_timestamp", current)
-    db.set_active_workspace(db.create_workspace("Synthetic other"))
-    with pytest.raises(ValueError, match="another photo or workspace"):
-        verified_reviewer_runtime(db, pid, token)
+    with pytest.raises(ValueError, match="another photo"):
+        verified_reviewer_runtime(db, pid + 1, token)
 
 
 def test_confirmation_retires_cache_rows_without_deleting_masks_or_predictions(original_photo, tmp_path):
@@ -234,11 +233,11 @@ def test_confirmation_retires_cache_rows_without_deleting_masks_or_predictions(o
     db.predictions.add(did, "Synthetic bird", .9, "synthetic-classifier", status="accepted")
     db.conn.execute("UPDATE photos SET rating=5 WHERE id=?", (pid,))
     db.commit()
-    predictions = [dict(row) for row in db.subjects.visible_predictions(db.require_workspace_id(), pid, 0)]
+    predictions = [dict(row) for row in db.subjects.visible_predictions(db.catalog_key, pid, 0)]
     assert _save(client, pid, _token(client, pid), edit=did).get_json()["primary_detection_id"] == did
     assert db.masks_features.get_mask(pid, "sam2-small") is None
     assert immutable.read_bytes() == before
-    assert [dict(row) for row in db.subjects.visible_predictions(db.require_workspace_id(), pid, 0)] == predictions
+    assert [dict(row) for row in db.subjects.visible_predictions(db.catalog_key, pid, 0)] == predictions
     assert db.photos.get(pid)["rating"] == 5
 
 

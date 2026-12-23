@@ -323,9 +323,9 @@ def test_gc_respects_references_history_and_grace(tmp_path, monkeypatch):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="a.jpg", extension=".jpg",
@@ -386,9 +386,9 @@ def test_gc_rechecks_mtime_before_deleting(tmp_path, monkeypatch):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     fid = workspace_folders.add_folder(db, str(tmp_path), name="photos")
     pid = photo_ingest.add_photo(
         db, folder_id=fid, filename="a.jpg", extension=".jpg",

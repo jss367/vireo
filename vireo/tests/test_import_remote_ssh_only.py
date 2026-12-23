@@ -52,7 +52,7 @@ def _import(tmp_path, target, card, **params):
     db_path = str(tmp_path / "catalog.db")
     db = Database(db_path)
     result = run_import_job(
-        _make_job(), FakeRunner(), db_path, db.active_workspace_id,
+        _make_job(), FakeRunner(), db_path, db.catalog_key,
         ImportParams(sources=[str(card)], destination=target["mount_base"],
                      remote_target=target, **params),
     )

@@ -111,7 +111,7 @@ class _HighlightsRelabel:
 
     def snapshot_curation(self) -> None:
         self._snapshot_predicted_species()
-        self.ws_id = self.db.require_workspace_id()
+        self.ws_id = self.db.catalog_key
         # The per-photo snapshot reads chunk their IN lists: photo_ids has
         # no upstream cap (_parse_highlight_photo_ids just parses the list),
         # so a bulk relabel of >999 photos would otherwise blow
@@ -693,7 +693,7 @@ def create_highlights_blueprint(
         missing = [pid for pid in photo_ids if pid not in found_ids]
         if missing:
             return f"Unknown photo_ids: {missing}", 404
-        outside = [pid for pid in photo_ids if not db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id())]
+        outside = [pid for pid in photo_ids if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key)]
         if outside:
             return (
                 f"Photo IDs do not belong to the active workspace: {outside}",
@@ -1094,7 +1094,7 @@ def create_highlights_blueprint(
             return compute()
         # Workspace overrides are in SQLite. Global settings (including
         # other workspaces' inherited detector floor) are outside it.
-        key = (db.require_workspace_id(), query, settings_source.get("keyword_case"),
+        key = (db.catalog_key, query, settings_source.get("keyword_case"),
                settings_source.get("detector_confidence"))
         return rankings.read(Path(db._db_path), key, compute)
 
@@ -1117,7 +1117,7 @@ def create_highlights_blueprint(
             return json_error(str(exc), 400)
         if request_bool_arg("include_collections"):
             payload["years"] = db.species_curation.capture_years()
-            ws = db.workspaces.get(db.require_workspace_id())
+            ws = db.catalog_settings.get(db.catalog_key)
             if ws:
                 payload["workspace"] = {"id": ws["id"], "name": ws["name"]}
             payload["collections"] = [

@@ -185,7 +185,7 @@ def _analyze_original(db, photo_id, image_path, detections, force, checkpoint, d
             validate(db, photo_id)
             with db.transaction(immediate=True):
                 if db.photos.get(photo_id, verify_workspace=True) is None:
-                    raise ValueError("Photo is no longer visible in this workspace")
+                    raise ValueError("Photo is no longer visible in this library")
                 validate(db, photo_id, mapping_only=True)
                 if validate_publication:
                     validate_publication()
@@ -247,7 +247,7 @@ def _refresh_focus(db, photo_id):
 def selection_evidence(db, photo_id, detections):
     point = db.subjects.focus_point(photo_id)
     missed = bool(point and not any(point.match(_box(d)) == FocusMatch.CENTER for d in detections))
-    previous = db.subjects.previous_burst_subject(photo_id, workspace_id=db.require_workspace_id())
+    previous = db.subjects.previous_burst_subject(photo_id, workspace_id=db.catalog_key)
     switched = bool(previous and detections and _burst_overlap(previous, detections[0]) < BURST_SUBJECT_MIN_IOU)
     reason = ""
     if detections:
@@ -299,7 +299,7 @@ def _refresh_successors(db, photo_id):
             # atomically with its edit; only the worker may wait for this frame.
             db.subjects.defer_primary_refresh(successor)
             if db._db_path != ":memory:":
-                job = _BURST_REFRESH.submit(_refresh_when_available, db._db_path, db.active_workspace_id, successor)
+                job = _BURST_REFRESH.submit(_refresh_when_available, db._db_path, db.catalog_key, successor)
                 job.add_done_callback(partial(_log_refresh_failure, successor))
             return
         try:
@@ -315,7 +315,7 @@ def _refresh_when_available(db_path, workspace_id, photo_id):
     from pipeline_locks import acquire_photo_mask
 
     with acquire_photo_mask(photo_id), Database(db_path, initialize_schema=False) as db:
-        db.set_active_workspace(workspace_id)
+        db.verify_catalog_key(workspace_id)
         with db.transaction(immediate=True):
             # A rollback, deletion, or the lock holder's own sync may have
             # superseded the request. Re-read the committed policy as well.
@@ -427,7 +427,7 @@ def _region_inventory(photo, regions, retained_ids):
 
 def inspection_candidates(db, photo, regions, retained_ids):
     generation, extra = _region_inventory(photo, regions, retained_ids)
-    previous_source = db.subjects.visible_burst_source(photo["id"], db.require_workspace_id())
+    previous_source = db.subjects.visible_burst_source(photo["id"], db.catalog_key)
     previous_id = previous_source["id"] if previous_source is not None else None
     previous_generation = None
     previous = []
@@ -445,7 +445,7 @@ def inspection_candidates(db, photo, regions, retained_ids):
 def visible_payload(db, photo_id, *, coverage=False):
     with db.transaction(join=True):
         db.hold_read_snapshot()
-        source = db.subjects.visible_inspection_source(db.require_workspace_id(), photo_id)
+        source = db.subjects.visible_inspection_source(db.catalog_key, photo_id)
         if source is None:
             return None
         return _subject_payload(db, photo_id, source if coverage else None)
@@ -464,7 +464,7 @@ def _subject_payload(db, photo_id, inspection_photo):
     import config as cfg
     effective = db.get_effective_config(cfg.load())
     floor = effective.get("classifier_confidence", 0)
-    predictions = db.subjects.visible_predictions(db.require_workspace_id(), photo_id, floor)
+    predictions = db.subjects.visible_predictions(db.catalog_key, photo_id, floor)
     grouped = {}
     for prediction in predictions:
         grouped.setdefault(prediction["detection_id"], []).append(dict(prediction))
@@ -499,7 +499,7 @@ def _subject_payload(db, photo_id, inspection_photo):
     regions = detection_store.get_detections(db, photo_id, min_conf=0, include_rejected=inspection_photo is not None)
     full_image_ids = {d["id"] for d in regions
                       if d["detector_model"] == "full-image" and not d["subject_verdict"]}
-    return {"photo_id": photo_id, "workspace_id": db.require_workspace_id(), "subjects": detections,
+    return {"photo_id": photo_id, "workspace_id": db.catalog_key, "subjects": detections,
             "full_image_predictions": [p for did in full_image_ids for p in grouped.get(did, [])],
             "primary_detection_id": primary_id,
             **selection_evidence(db, photo_id, detections),
@@ -535,7 +535,7 @@ def _lead_with_location_picks(db, photo_id, effective, grouped):
     """
     if not picks_in_force(effective):
         return
-    for pick in db.location_picks.for_photo(db.require_workspace_id(), photo_id):
+    for pick in db.location_picks.for_photo(db.catalog_key, photo_id):
         predictions = grouped.get(pick["detection_id"], [])
         chosen = next((p for p in predictions if p["id"] == pick["prediction_id"]), None)
         if chosen is None:
@@ -576,7 +576,7 @@ def search_state(db, photo_id):
     """Bind proposed additions to the displayed choice, regions and rejected boxes."""
     choice = db.subjects.choice(photo_id)
     rows = detection_store.get_detections(db, photo_id, 0, include_rejected=True)
-    state = [db.require_workspace_id(), photo_id, choice["detection_id"] if choice else None,
+    state = [db.catalog_key, photo_id, choice["detection_id"] if choice else None,
              [d["id"] for d in retained(db, photo_id)], sorted(reviewer_revision(d) for d in rows)]
     return hashlib.sha256(json.dumps(state).encode()).hexdigest()
 

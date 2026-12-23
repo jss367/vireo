@@ -38,7 +38,7 @@ def render_subject_frame(db: Database, photo_id: int, size: int) -> tuple[Image.
 
 
 def issue_frame_token(db: Database, photo_id: int, identity: str) -> str:
-    return _TOKENS.dumps({"photo": photo_id, "workspace": db.require_workspace_id(), "frame": identity})
+    return _TOKENS.dumps({"photo": photo_id, "workspace": db.catalog_key, "frame": identity})
 
 
 def verified_reviewer_runtime(db: Database, photo_id: int, token: object) -> str:
@@ -50,7 +50,7 @@ def verified_reviewer_runtime(db: Database, photo_id: int, token: object) -> str
     except BadSignature as error:
         raise ValueError("Original-frame confirmation expired or is invalid; reload the original") from error
     if (not isinstance(proof, dict) or proof.get("photo") != photo_id
-            or proof.get("workspace") != db.require_workspace_id()):
+            or proof.get("workspace") != db.catalog_key):
         raise ValueError("Frame confirmation belongs to another photo or workspace; reload the original")
     image, identity = render_subject_frame(db, photo_id, 1920)
     image.close()

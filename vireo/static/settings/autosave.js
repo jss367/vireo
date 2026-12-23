@@ -10,7 +10,7 @@ import { loadWsOverrides, saveWsConfig } from './workspace.js';
 
 /* ---------- Initial load readiness ----------
  * The curated forms are populated asynchronously from /api/config and
- * /api/workspaces/active/config. Tests (and any code that interacts with
+ * /api/catalog/config. Tests (and any code that interacts with
  * form fields on load) need a way to know both have finished, otherwise
  * they can edit a field before loadConfig() overwrites it, or trigger
  * saveWsConfig() before _wsOverridesLoaded flips on and get a silent
@@ -239,7 +239,7 @@ export function settingsReloadButton(scope) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn-sm';
-  button.textContent = scope === 'config' ? 'Reload global settings' : 'Reload workspace settings';
+  button.textContent = scope === 'config' ? 'Reload global settings' : 'Reload library settings';
   button.dataset.reloadScope = scope;
   button.disabled = reloadingSettingsScopes.has(scope);
   button.addEventListener('click', async () => {

@@ -59,7 +59,7 @@ function renderCollectionCoverage(data) {
   var files = data.original_files;
   var fileText = files.known_missing_count == null
     ? 'Original-file accessibility is unknown here; no fresh Missing Originals scan is available.'
-    : files.known_missing_count + ' current members had missing originals in the workspace scan at ' + files.checked_at
+    : files.known_missing_count + ' current members had missing originals in the library scan at ' + files.checked_at
       + '. The remaining originals have not all been verified accessible.';
   definitions.textContent = 'Current membership snapshot: ' + data.snapshot_at + '. '
     + (original.recorded_at ? 'Original import total recorded at ' + original.recorded_at + '. ' : 'No recoverable original import total is recorded. ')

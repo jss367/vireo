@@ -15,10 +15,9 @@
           <label class="field-label" for="archiveScope">Photos to analyze</label>
           <select id="archiveScope" class="move-control">
             <option value="folders">Selected folders and subfolders</option>
-            <option value="workspace">Current workspace</option>
-            <option value="collection">Collection in this workspace</option>
+            <option value="workspace">All photos</option>
+            <option value="collection">Collection</option>
             <option value="selection">Selection from Photo Move</option>
-            <option value="catalog">Entire catalog across all workspaces</option>
           </select>
           <div id="archiveFolders" class="archive-choices" role="group" aria-label="Source folders"></div>
           <select id="archiveCollection" aria-label="Collection" class="move-control" hidden></select>
@@ -61,7 +60,7 @@
         <label><input type="checkbox" id="archiveModified"> Use modification dates when capture dates are missing</label>
       </div>
       <div class="archive-line">
-        <span class="field-hint">Moves preserve access in other workspaces. Unresolved files stay at their source.</span>
+        <span class="field-hint">Unresolved files stay at their source.</span>
         <button id="archiveAnalyze" class="btn btn-primary" type="button">Analyze archive</button>
       </div>
     </fieldset>

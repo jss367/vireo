@@ -8,10 +8,10 @@
     "../vireo/static/library/controls.js",
     "../vireo/static/library/filters.js",
     "../vireo/static/library/map.js",
+    "../vireo/static/library/scroll.js",
     "../vireo/static/library/shared.js",
     "../vireo/static/library/sources.js",
     "../vireo/static/library/tree.js",
-    "../vireo/static/library/transition.js",
     "../vireo/static/library/view-picker.js",
     "../vireo/static/library/viewer.js",
     "../vireo/static/vireo-library-links.js"

@@ -106,7 +106,7 @@ def test_picker_restores_saved_values_without_case_duplicates(live_server, page)
     expect(picker.locator('.vf-choice-status')).to_have_text('')
     expect(picker.get_by_role('checkbox', name='ALPHA', exact=True)).to_have_count(1)
     expect(picker.get_by_role('checkbox', name='Absent', exact=True)).to_be_checked()
-    with page.expect_response(lambda r: '/api/workspaces/' in r.url and r.request.method == 'PUT'):
+    with page.expect_response(lambda r: '/api/catalog' in r.url and r.request.method == 'PUT'):
         picker.get_by_role('button', name='Remove ALPHA', exact=True).click()
     page.reload()
     page.wait_for_function('VireoFilter.isReady()')
@@ -256,7 +256,7 @@ def test_picker_retry_and_empty_results(live_server, page):
     expect(picker).to_contain_text('Could not load choices')
     page.unroute('**/api/filters/values?field=lens*')
     picker.get_by_role('button', name='Retry', exact=True).click()
-    expect(picker).to_contain_text('No choices in this workspace')
+    expect(picker).to_contain_text('No choices in this library')
 
 
 @pytest.mark.parametrize('kind,label', [

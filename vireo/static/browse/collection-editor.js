@@ -384,7 +384,7 @@ export function commitRuleOnEnter(/** @type {KeyboardEvent} */ e) {
 function renderRuleValueInput(/** @type {BrowseRule} */ r, /** @type {string} */ i) {
   var p = escapeAttr(i);
   if (r.field === 'all') {
-    return '<span style="flex:1;color:var(--text-ghost);font-size:12px;">Matches every photo in this workspace</span>';
+    return '<span style="flex:1;color:var(--text-ghost);font-size:12px;">Matches every photo in this library</span>';
   }
   if (['has_mask', 'has_jpeg_companion', 'has_gps', 'has_location_keyword', 'wildlife_excluded',
        'location_keyword_missing', 'inat_submitted', 'is_duplicate',
@@ -486,7 +486,7 @@ function ruleFolderSelect(/** @type {BrowseRule} */ r, /** @type {string} */ p) 
     : '';
   return '<select data-rule-path="' + p + '" data-rule-key="value" data-browse-on="change:updateRule" style="flex:1;">' +
       (collectionFolders.length === 0
-        ? '<option value="">(no folders in this workspace)</option>'
+        ? '<option value="">(no folders in this library)</option>'
         : '') +
       stickyFolder +
       collectionFolders.map(function(f) {

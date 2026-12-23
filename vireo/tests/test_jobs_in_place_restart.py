@@ -29,7 +29,7 @@ def test_restart_in_place_api_uses_saved_settings(app_and_db, tmp_path):
     db.conn.execute(
         "INSERT INTO job_history (id, type, status, config, workspace_id) "
         "VALUES ('old-job', 'import-in-place', 'failed', ?, ?)",
-        (json.dumps(config), db.active_workspace_id),
+        (json.dumps(config), db.catalog_key),
     )
     db.commit()
     client = app.test_client()
@@ -43,7 +43,7 @@ def test_restart_in_place_api_uses_saved_settings(app_and_db, tmp_path):
     assert job["config"]["sources"] == [str(source)]
     assert job["config"]["recursive"] is False
     assert job["config"]["tags"] == ["Birding"]
-    assert not any(ws["name"] == "Unwanted" for ws in db.workspaces.list_all())
+    assert db.catalog_settings.get(db.catalog_key)["name"] == "Library"
     response = client.post("/api/jobs/import-in-place/old-job/restart", json={})
     assert response.status_code == 409
     assert response.get_json()["restart_job_id"] == job_id

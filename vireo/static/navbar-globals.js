@@ -24,7 +24,6 @@ import {
   closeContextMenu, closeReportModal, coerceSelectionOnContext, openContextMenu, openInBrowse,
 } from './navbar-report-context-menu.js';
 import { vireoRefreshNavigationHrefs } from './navbar-tabs.js';
-import { vireoWorkspaceSwitcher } from './navbar-workspace-switcher-init.js';
 import { openSubjectBox } from './lightbox/subject-box.js';
 import { lbState } from './lightbox/shared-state.js';
 import { setLightboxReadOnlyMode, vireoLightboxSession } from './lightbox/state.js';
@@ -83,7 +82,6 @@ Object.assign(window, {
   closeCommandPalette: closeCommandPalette,
   vireoSetNumberedNavigationMode: vireoSetNumberedNavigationMode,
   vireoRefreshNavigationHrefs: vireoRefreshNavigationHrefs,
-  vireoWorkspaceSwitcher: vireoWorkspaceSwitcher,
   vireoEditNav: vireoEditNav,
   openContextMenu: openContextMenu,
   buildPhotoMenu: buildPhotoMenu,

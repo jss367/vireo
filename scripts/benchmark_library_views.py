@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare browsing the same photos by date and by workspace in a temporary catalog.
+"""Compare browsing the same photos by date and by folder in a temporary catalog.
 
 Report measurements without latency thresholds. No originals, thumbnails, visual
 models, or network drives are needed. Run from a fresh process to isolate settings.
@@ -21,21 +21,15 @@ def seed(path, count):
     from db import Database
 
     with Database(path) as db:
-        default = db.ensure_default_workspace()
-        other = db.create_workspace("Shared folders")
-        year = db.create_workspace("2026")
         conn = db.conn
-        # Ten years with 100 folders each, overlapping memberships, offline
-        # drives, and a separate workspace for exactly the last year.
+        # Ten years with 100 folders each, including offline drives.
         conn.executemany(
             "INSERT INTO folders(id,name,path,status) VALUES (?,?,?,?)",
             ((i, str(i), f"/synthetic/{i}", "missing" if i % 10 == 0 else "ok") for i in range(1, 1001)),
         )
         conn.executemany(
             "INSERT INTO workspace_folders(workspace_id,folder_id) VALUES (?,?)",
-            [(default, i) for i in range(1, 851)]
-            + [(other, i) for i in range(601, 1001)]
-            + [(year, i) for i in range(901, 1001)],
+            [(db.catalog_key, i) for i in range(1, 1001)],
         )
         conn.executemany(
             "INSERT INTO keywords(id,name,type,place_id) VALUES (?,?,'location',?)",
@@ -62,7 +56,7 @@ def seed(path, count):
                FROM photos WHERE id%5<>0"""
         )
         db.commit()
-    return year
+    return list(range(901, 1001))
 
 
 def measure(client, year, repeats):
@@ -86,9 +80,9 @@ def measure(client, year, repeats):
 
     read("newest", {})
     automatic = read("year", dates)
-    explicit = read("year_workspace", {}, source={"kind": "workspace", "id": year})
+    explicit = read("year_folders", {"folders": {"op": "under", "id": year}})
     if any(automatic[key] != explicit[key] for key in ("total", "available", "photos")):
-        raise RuntimeError("The date and workspace views disagree on totals or the first page")
+        raise RuntimeError("The date and folder views disagree on totals or the first page")
     read("trip", trip)
     read("trip_highlights", trip, tool="highlights")
     read("library_highlights", {}, tool="highlights")

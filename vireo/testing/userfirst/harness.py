@@ -93,6 +93,33 @@ def _start_app(paths, port, log_file, fake_home):
     return subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT), log
 
 
+def _completed_job_streams(page):
+    """Track terminal job events independently of the page's own event handlers."""
+    network = page.context.new_cdp_session(page)
+    network.send("Network.enable")
+    streams = {}
+    completed = set()
+
+    def response_received(event):
+        if event["type"] != "EventSource":
+            return
+        url = event["response"]["url"]
+        path = urlparse(url).path
+        if path.startswith("/api/jobs/") and path.endswith("/stream"):
+            completed.discard(url)
+            streams[event["requestId"]] = url
+
+    def message_received(event):
+        if event["eventName"] == "complete":
+            url = streams.pop(event["requestId"], None)
+            if url:
+                completed.add(url)
+
+    network.on("Network.responseReceived", response_received)
+    network.on("Network.eventSourceMessageReceived", message_received)
+    return completed
+
+
 class VireoSession:
     """User-first testing session — wraps a Playwright page with instrumentation."""
 
@@ -106,6 +133,8 @@ class VireoSession:
         self._wire_listeners()
 
     def _wire_listeners(self):
+        completed_streams = _completed_job_streams(self.page)
+
         def on_console(msg):
             if msg.type in ("error", "warning"):
                 kind = Finding.bug if msg.type == "error" else Finding.warn
@@ -142,6 +171,12 @@ class VireoSession:
         def on_requestfailed(req):
             rel = _relative_url_same_origin(req.url, self.base_url)
             if rel is None:
+                return
+            # EventSource.close() can cancel the HTTP request just before
+            # Chromium receives EOF. A disconnect before completion is a bug.
+            if (req.resource_type == "eventsource" and req.failure == "net::ERR_ABORTED"
+                    and req.url in completed_streams):
+                completed_streams.remove(req.url)
                 return
             self.report.add(
                 Finding.bug(

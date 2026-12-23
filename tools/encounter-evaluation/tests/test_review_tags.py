@@ -263,7 +263,6 @@ def test_sync_review_tags_bootstraps_settings_provider_in_fresh_process(writable
     with connect(queue) as conn:
         save_review(conn, pid, taxa=['inat:102'], complete=True, revision=0, update_vireo_tags=True)
     db_path = db._db_path
-    ws_id = db._ws_id()
     db.close()  # The subprocess opens its own connection to the same library.
     repo_root = Path(__file__).resolve().parents[3]
     script = tmp_path/'drive.py'
@@ -295,7 +294,6 @@ def test_sync_review_tags_bootstraps_settings_provider_in_fresh_process(writable
     from db import Database as _Database
     db2 = _Database(db_path)
     try:
-        db2.set_active_workspace(ws_id)
         after = {r['id'] for r in db2.photo_keywords.get_for_photo(pid)}
         assert old not in after
         assert preserved <= after

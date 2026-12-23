@@ -121,8 +121,6 @@ def test_check_and_resolve_ignores_empty_hash(db, monkeypatch, empty):
         duplicate_resolution, "apply_duplicate_resolution",
         lambda _db, ids: calls.append(ids),
     )
-    # With no active workspace nothing workspace-scoped may be touched either.
-    db.set_active_workspace(None)
     with _SqlRecorder(db) as rec:
         assert duplicate_resolution.check_and_resolve_duplicates_for_hash(db, empty) is None
     assert rec.statements == []
@@ -1196,7 +1194,6 @@ def test_duplicates_is_a_fresh_repository_on_the_connection_per_access(db):
     assert isinstance(first, DuplicatesRepository)
     assert first is not second
     assert first.conn is db.conn
-    db.set_active_workspace(None)
     assert db.duplicates.find_groups() == []
     assert db.duplicates.reopen("NOPE") == 0
 

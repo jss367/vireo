@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from library_setup import unlink_library_folders
 from services import photo_ingest, workspace_folders
 from services.edit_history import redo_last_undo, undo_last_edit
 from services.photo_review import PhotoReviewService
@@ -111,8 +112,8 @@ def test_batch_without_existing_photos_preserves_redo(db, rated_photos):
     assert _snapshot(db.conn) == before
 
 
-def test_single_rating_outside_workspace_changes_nothing(db, rated_photos):
-    db.set_active_workspace(db.create_workspace("Other"))
+def test_single_rating_outside_library_changes_nothing(db, rated_photos):
+    unlink_library_folders(db)
     before = _snapshot(db.conn)
     with pytest.raises(ValueError, match="does not belong"):
         PhotoReviewService(db).set_rating(rated_photos[0], 5)

@@ -13,13 +13,14 @@ import textwrap
 
 import pytest
 from db import Database
+from library_setup import unlink_library_folders
 from repositories.pipeline_features import PipelineFeaturesRepository
 from services import detection_store, photo_ingest, workspace_folders
 
 
 @pytest.fixture
 def catalog(db, tmp_path):
-    ws = db.require_workspace_id()
+    ws = db.catalog_key
     folder = workspace_folders.add_folder(db, str(tmp_path), name="Pipeline")
     photos = [
         photo_ingest.add_photo(db, folder_id=folder, filename=f"{i}.jpg", extension=".jpg",
@@ -38,9 +39,9 @@ def catalog(db, tmp_path):
     return ws, photos, dets
 
 
-def test_workspace_membership(db, catalog, tmp_path):
+def test_library_membership(db, catalog, tmp_path):
     ws, photos, _dets = catalog
-    other = db.create_workspace("Other")
+    other = db.catalog_key + 1
     db.commit()
     features = db.pipeline_features
     assert features.workspace_photo_ids(ws) == set(photos)
@@ -118,14 +119,12 @@ def _staged_species(db, workspace_id, **kw):
     return [r["species"] for r in db.pipeline_features.prediction_rows(workspace_id, **args)]
 
 
-def test_staged_prediction_rows_cover_exactly_the_workspace_photos(db, catalog):
-    """A photo granted on its own is read; one the workspace cannot see is not."""
+def test_staged_prediction_rows_cover_exactly_the_visible_photos(db, catalog):
+    """A photo granted on its own is read; one the library cannot see is not."""
     ws, photos, dets = catalog
     granted, unseen = dets[photos[0]][0], dets[photos[1]][0]
     db.predictions.add(granted, "Robin", 0.9, "m", labels_fingerprint="fp")
     db.predictions.add(unseen, "Wren", 0.8, "m", labels_fingerprint="fp")
-    other = db.create_workspace("Other")
-    db.photo_visibility.grant(other, [photos[0]])
     db.commit()
     features = db.pipeline_features
     with db.transaction(join=True):
@@ -133,25 +132,29 @@ def test_staged_prediction_rows_cover_exactly_the_workspace_photos(db, catalog):
         features.stage_continuity_detection_ids([granted, unseen])
     for staged in ({"scoped": True}, {"continuity_only": True}, {"scoped": True, "continuity_only": True}):
         assert _staged_species(db, ws, min_conf=0, **staged) == ["Robin", "Wren"]
-        assert _staged_species(db, other, min_conf=0, **staged) == ["Robin"]
-        assert _staged_species(db, other, min_conf=0, labels_fingerprint="fp", **staged) == ["Robin"]
+    unlink_library_folders(db)
+    db.photo_visibility.grant(ws, [photos[0]])
+    for staged in ({"scoped": True}, {"continuity_only": True}, {"scoped": True, "continuity_only": True}):
+        assert _staged_species(db, ws, min_conf=0, **staged) == ["Robin"]
+        assert _staged_species(db, ws, min_conf=0, labels_fingerprint="fp", **staged) == ["Robin"]
 
 
 def test_burst_features_follow_photo_only_grants_without_loading_other_photos(db, catalog):
     ws, photos, _ = catalog
-    other = db.create_workspace("Other")
-    db.photo_visibility.grant(other, [photos[0]])
     db.commit()
     features = db.pipeline_features
     with db.transaction(join=True):
         features.stage_scope_photo_ids(photos[:2])
-    for workspace, visible in ((ws, photos[:2]), (other, photos[:1])):
-        subjects = features.subject_detection_rows(workspace, min_conf=0, weak_confidence=None, scoped=True)
+    for visible in (photos[:2], photos[:1]):
+        if len(visible) == 1:
+            unlink_library_folders(db)
+            db.photo_visibility.grant(ws, visible)
+        subjects = features.subject_detection_rows(ws, min_conf=0, weak_confidence=None, scoped=True)
         assert {row["photo_id"] for row in subjects} == set(visible)
-        provenance = features.analysis_provenance_rows(workspace, scoped=True)
+        provenance = features.analysis_provenance_rows(ws, scoped=True)
         assert {row["id"] for row in provenance} == set(visible)
-        neighbors = features.selected_folder_context(workspace)
-        assert {row["id"] for row in neighbors} == set(photos if workspace == ws else visible)
+        neighbors = features.selected_folder_context(ws)
+        assert {row["id"] for row in neighbors} == set(photos if len(visible) == 2 else visible)
 
 
 def test_staged_prediction_rows_order_equal_confidences(db, catalog):

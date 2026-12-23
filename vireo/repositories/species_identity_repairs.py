@@ -161,7 +161,7 @@ class SpeciesIdentityRepairRepository:
 
     def clear_group_fingerprints(self) -> None:
         """Make every workspace regroup its encounters on the next run."""
-        self.conn.execute("UPDATE workspaces SET last_group_fingerprint = NULL")
+        self.conn.execute("UPDATE catalog_settings SET last_group_fingerprint = NULL")
 
     # -- label-list identities ---------------------------------------------
 

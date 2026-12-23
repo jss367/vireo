@@ -71,7 +71,7 @@ def get_browse_summary(
             or db.in_transaction or db._db_path == ":memory:"):
         return compute()
     floor = detector_confidence()
-    return cache.read(Path(db._db_path), (db.require_workspace_id(), folder_id, floor), lambda: compute(floor))
+    return cache.read(Path(db._db_path), (db.catalog_key, folder_id, floor), lambda: compute(floor))
 
 
 def rules_resolvable(db: Database, rules: Any) -> bool:

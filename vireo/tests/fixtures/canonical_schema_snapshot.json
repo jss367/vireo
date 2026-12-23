@@ -92,21 +92,21 @@
   ],
   [
    "table",
-   "workspaces",
-   "workspaces",
-   "CREATE TABLE workspaces (\n                id              INTEGER PRIMARY KEY,\n                name            TEXT NOT NULL UNIQUE,\n                config_overrides TEXT,\n                ui_state        TEXT,\n                tabs            TEXT,\n                created_at      TEXT DEFAULT (datetime('now')),\n                last_opened_at  TEXT,\n                pinned_at       TEXT,\n                last_grouped_at         INTEGER,\n                last_group_fingerprint  TEXT\n            )"
+   "catalog_settings",
+   "catalog_settings",
+   "CREATE TABLE catalog_settings (\n                id              INTEGER PRIMARY KEY,\n                name            TEXT NOT NULL UNIQUE,\n                config_overrides TEXT,\n                ui_state        TEXT,\n                tabs            TEXT,\n                created_at      TEXT DEFAULT (datetime('now')),\n                last_opened_at  TEXT,\n                pinned_at       TEXT,\n                last_grouped_at         INTEGER,\n                last_group_fingerprint  TEXT\n            )"
   ],
   [
    "index",
-   "sqlite_autoindex_workspaces_1",
-   "workspaces",
+   "sqlite_autoindex_catalog_settings_1",
+   "catalog_settings",
    null
   ],
   [
    "table",
    "workspace_folders",
    "workspace_folders",
-   "CREATE TABLE workspace_folders (\n                workspace_id    INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,\n                folder_id       INTEGER REFERENCES folders(id),\n                is_root         INTEGER NOT NULL DEFAULT 1,\n                PRIMARY KEY (workspace_id, folder_id)\n            )"
+   "CREATE TABLE workspace_folders (\n                workspace_id    INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                folder_id       INTEGER REFERENCES folders(id),\n                is_root         INTEGER NOT NULL DEFAULT 1,\n                PRIMARY KEY (workspace_id, folder_id)\n            )"
   ],
   [
    "index",
@@ -118,7 +118,7 @@
    "table",
    "workspace_folder_removals",
    "workspace_folder_removals",
-   "CREATE TABLE workspace_folder_removals (\n                workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,\n                folder_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,\n                recursive INTEGER NOT NULL DEFAULT 0,\n                PRIMARY KEY (workspace_id, folder_id)\n            )"
+   "CREATE TABLE workspace_folder_removals (\n                workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                folder_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,\n                recursive INTEGER NOT NULL DEFAULT 0,\n                PRIMARY KEY (workspace_id, folder_id)\n            )"
   ],
   [
    "index",
@@ -142,7 +142,7 @@
    "table",
    "workspace_sync_only_photos",
    "workspace_sync_only_photos",
-   "CREATE TABLE workspace_sync_only_photos (\n                workspace_id    INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n                photo_id        INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n                PRIMARY KEY (workspace_id, photo_id)\n            )"
+   "CREATE TABLE workspace_sync_only_photos (\n                workspace_id    INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                photo_id        INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n                PRIMARY KEY (workspace_id, photo_id)\n            )"
   ],
   [
    "index",
@@ -154,13 +154,13 @@
    "table",
    "local_workspaces",
    "local_workspaces",
-   "CREATE TABLE local_workspaces (\n                workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,\n                state        TEXT NOT NULL,\n                created_at   REAL,\n                activated_at REAL\n            )"
+   "CREATE TABLE local_workspaces (\n                workspace_id INTEGER PRIMARY KEY REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                state        TEXT NOT NULL,\n                created_at   REAL,\n                activated_at REAL\n            )"
   ],
   [
    "table",
    "local_workspace_folders",
    "local_workspace_folders",
-   "CREATE TABLE local_workspace_folders (\n                workspace_id    INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n                folder_id       INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,\n                source_path     TEXT NOT NULL,\n                local_path      TEXT NOT NULL,\n                original_status TEXT NOT NULL DEFAULT 'ok',\n                is_root         INTEGER NOT NULL DEFAULT 0,\n                root_index      INTEGER,\n                PRIMARY KEY (workspace_id, folder_id)\n            )"
+   "CREATE TABLE local_workspace_folders (\n                workspace_id    INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                folder_id       INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,\n                source_path     TEXT NOT NULL,\n                local_path      TEXT NOT NULL,\n                original_status TEXT NOT NULL DEFAULT 'ok',\n                is_root         INTEGER NOT NULL DEFAULT 0,\n                root_index      INTEGER,\n                PRIMARY KEY (workspace_id, folder_id)\n            )"
   ],
   [
    "index",
@@ -196,7 +196,7 @@
    "table",
    "collections",
    "collections",
-   "CREATE TABLE collections (\n                id           INTEGER PRIMARY KEY,\n                name         TEXT,\n                rules        TEXT,\n                workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,\n                visual_json  TEXT,\n                original_import_count INTEGER,\n                import_recorded_at TEXT\n            )"
+   "CREATE TABLE collections (\n                id           INTEGER PRIMARY KEY,\n                name         TEXT,\n                rules        TEXT,\n                workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                visual_json  TEXT,\n                original_import_count INTEGER,\n                import_recorded_at TEXT\n            )"
   ],
   [
    "table",
@@ -214,19 +214,19 @@
    "trigger",
    "pending_archives_require_workspace",
    "pending_archives",
-   "CREATE TRIGGER pending_archives_require_workspace\n            BEFORE INSERT ON pending_archives\n            WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id = NEW.workspace_id)\n            BEGIN\n                SELECT RAISE(ABORT, 'Pending NAS transfer workspace no longer exists');\n            END"
+   "CREATE TRIGGER pending_archives_require_workspace\n            BEFORE INSERT ON pending_archives\n            WHEN NOT EXISTS (SELECT 1 FROM catalog_settings WHERE id = NEW.workspace_id)\n            BEGIN\n                SELECT RAISE(ABORT, 'Pending NAS transfer workspace no longer exists');\n            END"
   ],
   [
    "trigger",
    "pending_archives_protect_workspace",
-   "workspaces",
-   "CREATE TRIGGER pending_archives_protect_workspace\n            BEFORE DELETE ON workspaces\n            WHEN EXISTS (\n                SELECT 1 FROM pending_archives\n                WHERE workspace_id = OLD.id AND state != 'complete'\n            )\n            BEGIN\n                SELECT RAISE(ABORT, 'Send pending photos to NAS before deleting this workspace');\n            END"
+   "catalog_settings",
+   "CREATE TRIGGER pending_archives_protect_workspace\n            BEFORE DELETE ON catalog_settings\n            WHEN EXISTS (\n                SELECT 1 FROM pending_archives\n                WHERE workspace_id = OLD.id AND state != 'complete'\n            )\n            BEGIN\n                SELECT RAISE(ABORT, 'Send pending photos to NAS before deleting this workspace');\n            END"
   ],
   [
    "trigger",
    "pending_archives_cleanup_workspace",
-   "workspaces",
-   "CREATE TRIGGER pending_archives_cleanup_workspace\n            AFTER DELETE ON workspaces\n            BEGIN\n                DELETE FROM pending_archives WHERE workspace_id = OLD.id;\n            END"
+   "catalog_settings",
+   "CREATE TRIGGER pending_archives_cleanup_workspace\n            AFTER DELETE ON catalog_settings\n            BEGIN\n                DELETE FROM pending_archives WHERE workspace_id = OLD.id;\n            END"
   ],
   [
    "trigger",
@@ -238,7 +238,7 @@
    "table",
    "pending_changes",
    "pending_changes",
-   "CREATE TABLE pending_changes (\n                id          INTEGER PRIMARY KEY,\n                photo_id    INTEGER REFERENCES photos(id) ON DELETE CASCADE,\n                change_type TEXT,\n                value       TEXT,\n                change_token TEXT,\n                sync_started INTEGER NOT NULL DEFAULT 0,\n                created_at  TEXT DEFAULT (datetime('now')),\n                workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE\n            )"
+   "CREATE TABLE pending_changes (\n                id          INTEGER PRIMARY KEY,\n                photo_id    INTEGER REFERENCES photos(id) ON DELETE CASCADE,\n                change_type TEXT,\n                value       TEXT,\n                change_token TEXT,\n                sync_started INTEGER NOT NULL DEFAULT 0,\n                created_at  TEXT DEFAULT (datetime('now')),\n                workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE\n            )"
   ],
   [
    "table",
@@ -376,7 +376,7 @@
    "table",
    "prediction_review",
    "prediction_review",
-   "CREATE TABLE prediction_review (\n                prediction_id  INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n                workspace_id   INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n                status         TEXT NOT NULL DEFAULT 'pending',\n                reviewed_at    TEXT,\n                individual     TEXT,\n                group_id       TEXT,\n                vote_count     INTEGER,\n                total_votes    INTEGER,\n                PRIMARY KEY (prediction_id, workspace_id)\n            )"
+   "CREATE TABLE prediction_review (\n                prediction_id  INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n                workspace_id   INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                status         TEXT NOT NULL DEFAULT 'pending',\n                reviewed_at    TEXT,\n                individual     TEXT,\n                group_id       TEXT,\n                vote_count     INTEGER,\n                total_votes    INTEGER,\n                PRIMARY KEY (prediction_id, workspace_id)\n            )"
   ],
   [
    "index",
@@ -400,7 +400,7 @@
    "table",
    "edit_history",
    "edit_history",
-   "CREATE TABLE edit_history (\n                id           INTEGER PRIMARY KEY,\n                workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,\n                action_type  TEXT NOT NULL,\n                description  TEXT NOT NULL,\n                new_value    TEXT,\n                is_batch     INTEGER DEFAULT 0,\n                undone       INTEGER DEFAULT 0,\n                created_at   TEXT DEFAULT (datetime('now')),\n                source       TEXT,\n                reason       TEXT\n            )"
+   "CREATE TABLE edit_history (\n                id           INTEGER PRIMARY KEY,\n                workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                action_type  TEXT NOT NULL,\n                description  TEXT NOT NULL,\n                new_value    TEXT,\n                is_batch     INTEGER DEFAULT 0,\n                undone       INTEGER DEFAULT 0,\n                created_at   TEXT DEFAULT (datetime('now')),\n                source       TEXT,\n                reason       TEXT\n            )"
   ],
   [
    "table",
@@ -460,7 +460,7 @@
    "table",
    "photo_color_labels",
    "photo_color_labels",
-   "CREATE TABLE photo_color_labels (\n                photo_id      INTEGER REFERENCES photos(id) ON DELETE CASCADE,\n                workspace_id  INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,\n                color         TEXT NOT NULL,\n                PRIMARY KEY (photo_id, workspace_id)\n            )"
+   "CREATE TABLE photo_color_labels (\n                photo_id      INTEGER REFERENCES photos(id) ON DELETE CASCADE,\n                workspace_id  INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                color         TEXT NOT NULL,\n                PRIMARY KEY (photo_id, workspace_id)\n            )"
   ],
   [
    "index",
@@ -508,7 +508,7 @@
    "table",
    "photo_preferences",
    "photo_preferences",
-   "CREATE TABLE photo_preferences (\n                workspace_id  INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n                purpose       TEXT NOT NULL,\n                species       TEXT NOT NULL,\n                photo_id      INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n                created_at    TEXT DEFAULT (datetime('now')),\n                updated_at    TEXT DEFAULT (datetime('now')),\n                PRIMARY KEY (workspace_id, purpose, species)\n            )"
+   "CREATE TABLE photo_preferences (\n                workspace_id  INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                purpose       TEXT NOT NULL,\n                species       TEXT NOT NULL,\n                photo_id      INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n                created_at    TEXT DEFAULT (datetime('now')),\n                updated_at    TEXT DEFAULT (datetime('now')),\n                PRIMARY KEY (workspace_id, purpose, species)\n            )"
   ],
   [
    "index",
@@ -568,7 +568,7 @@
    "table",
    "new_image_snapshots",
    "new_image_snapshots",
-   "CREATE TABLE new_image_snapshots (\n              id INTEGER PRIMARY KEY AUTOINCREMENT,\n              workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n              created_at TEXT NOT NULL,\n              file_count INTEGER NOT NULL\n            )"
+   "CREATE TABLE new_image_snapshots (\n              id INTEGER PRIMARY KEY AUTOINCREMENT,\n              workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n              created_at TEXT NOT NULL,\n              file_count INTEGER NOT NULL\n            )"
   ],
   [
    "table",
@@ -586,7 +586,7 @@
    "table",
    "audit_runs",
    "audit_runs",
-   "CREATE TABLE audit_runs (\n                workspace_id  INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n                check_name    TEXT NOT NULL,\n                ran_at        TEXT NOT NULL,\n                problem_count INTEGER NOT NULL DEFAULT 0,\n                PRIMARY KEY (workspace_id, check_name)\n            )"
+   "CREATE TABLE audit_runs (\n                workspace_id  INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n                check_name    TEXT NOT NULL,\n                ran_at        TEXT NOT NULL,\n                problem_count INTEGER NOT NULL DEFAULT 0,\n                PRIMARY KEY (workspace_id, check_name)\n            )"
   ],
   [
    "index",
@@ -1000,7 +1000,7 @@
    "trigger",
    "job_history_require_workspace",
    "job_history",
-   "CREATE TRIGGER job_history_require_workspace\n        BEFORE INSERT ON job_history\n        WHEN NEW.workspace_id IS NOT NULL AND NOT EXISTS\n             (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id)\n        BEGIN SELECT RAISE(IGNORE); END"
+   "CREATE TRIGGER job_history_require_workspace\n        BEFORE INSERT ON job_history\n        WHEN NEW.workspace_id IS NOT NULL AND NOT EXISTS\n             (SELECT 1 FROM catalog_settings WHERE id=NEW.workspace_id)\n        BEGIN SELECT RAISE(IGNORE); END"
   ],
   [
    "index",
@@ -1012,7 +1012,7 @@
    "table",
    "current_flag_attribution",
    "current_flag_attribution",
-   "CREATE TABLE current_flag_attribution (\n        photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,\n        workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,\n        flag TEXT NOT NULL,\n        source TEXT,\n        reason TEXT,\n        description TEXT NOT NULL,\n        created_at TEXT NOT NULL DEFAULT (datetime('now')),\n        keeper_photo_id INTEGER,\n        comparison TEXT,\n        keeper_deleted_at TEXT\n    )"
+   "CREATE TABLE current_flag_attribution (\n        photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,\n        workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE SET NULL,\n        flag TEXT NOT NULL,\n        source TEXT,\n        reason TEXT,\n        description TEXT NOT NULL,\n        created_at TEXT NOT NULL DEFAULT (datetime('now')),\n        keeper_photo_id INTEGER,\n        comparison TEXT,\n        keeper_deleted_at TEXT\n    )"
   ],
   [
    "trigger",
@@ -1144,7 +1144,7 @@
    "table",
    "detection_evidence_reviews",
    "detection_evidence_reviews",
-   "CREATE TABLE detection_evidence_reviews (\n        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        decision TEXT NOT NULL CHECK(decision IN ('unreviewed', 'not_enough_evidence', 'invalid_subject', 'subject_valid')),\n        revision INTEGER NOT NULL DEFAULT 1,\n        updated_at TEXT NOT NULL DEFAULT (datetime('now')),\n        PRIMARY KEY (detection_id, workspace_id)\n    )"
+   "CREATE TABLE detection_evidence_reviews (\n        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,\n        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n        decision TEXT NOT NULL CHECK(decision IN ('unreviewed', 'not_enough_evidence', 'invalid_subject', 'subject_valid')),\n        revision INTEGER NOT NULL DEFAULT 1,\n        updated_at TEXT NOT NULL DEFAULT (datetime('now')),\n        PRIMARY KEY (detection_id, workspace_id)\n    )"
   ],
   [
    "index",
@@ -1294,7 +1294,7 @@
    "table",
    "archive_plans",
    "archive_plans",
-   "CREATE TABLE archive_plans (\n        id TEXT PRIMARY KEY,\n        workspace INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        created REAL NOT NULL, options TEXT NOT NULL, summary TEXT NOT NULL,\n        state TEXT NOT NULL, parent TEXT, job_id TEXT\n    )"
+   "CREATE TABLE archive_plans (\n        id TEXT PRIMARY KEY,\n        workspace INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n        created REAL NOT NULL, options TEXT NOT NULL, summary TEXT NOT NULL,\n        state TEXT NOT NULL, parent TEXT, job_id TEXT\n    )"
   ],
   [
    "index",
@@ -1324,7 +1324,7 @@
    "table",
    "videos",
    "videos",
-   "CREATE TABLE videos (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        path TEXT NOT NULL,\n        digest TEXT NOT NULL,\n        size INTEGER NOT NULL,\n        modified_ns INTEGER NOT NULL,\n        metadata TEXT NOT NULL,\n        review TEXT NOT NULL,\n        analysis TEXT,\n        UNIQUE(workspace_id, path)\n    )"
+   "CREATE TABLE videos (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n        path TEXT NOT NULL,\n        digest TEXT NOT NULL,\n        size INTEGER NOT NULL,\n        modified_ns INTEGER NOT NULL,\n        metadata TEXT NOT NULL,\n        review TEXT NOT NULL,\n        analysis TEXT,\n        UNIQUE(workspace_id, path)\n    )"
   ],
   [
    "index",
@@ -1384,7 +1384,7 @@
    "table",
    "workspace_photos",
    "workspace_photos",
-   "CREATE TABLE workspace_photos (\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        PRIMARY KEY (workspace_id, photo_id)\n    )"
+   "CREATE TABLE workspace_photos (\n        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        PRIMARY KEY (workspace_id, photo_id)\n    )"
   ],
   [
    "index",
@@ -1486,7 +1486,7 @@
    "table",
    "import_reviews",
    "import_reviews",
-   "CREATE TABLE import_reviews (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        run_key TEXT NOT NULL, scope TEXT NOT NULL, photo_count INTEGER NOT NULL,\n        app_version TEXT NOT NULL, build_commit TEXT, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n        UNIQUE(workspace_id, run_key)\n    )"
+   "CREATE TABLE import_reviews (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n        run_key TEXT NOT NULL, scope TEXT NOT NULL, photo_count INTEGER NOT NULL,\n        app_version TEXT NOT NULL, build_commit TEXT, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n        UNIQUE(workspace_id, run_key)\n    )"
   ],
   [
    "index",
@@ -1586,9 +1586,45 @@
   ],
   [
    "table",
+   "library_origins",
+   "library_origins",
+   "CREATE TABLE library_origins (\n        id INTEGER PRIMARY KEY, name TEXT NOT NULL, settings TEXT NOT NULL\n    )"
+  ],
+  [
+   "table",
+   "library_origin_members",
+   "library_origin_members",
+   "CREATE TABLE library_origin_members (\n        origin INTEGER REFERENCES library_origins(id), photo_id INTEGER REFERENCES photos(id) ON DELETE CASCADE,\n        PRIMARY KEY(origin,photo_id)\n    ) WITHOUT ROWID"
+  ],
+  [
+   "table",
+   "library_history",
+   "library_history",
+   "CREATE TABLE library_history (\n        kind TEXT NOT NULL, original_id INTEGER NOT NULL, origin INTEGER NOT NULL, record TEXT NOT NULL,\n        PRIMARY KEY(kind,original_id,origin)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_history_1",
+   "library_history",
+   null
+  ],
+  [
+   "table",
+   "library_conflicts",
+   "library_conflicts",
+   "CREATE TABLE library_conflicts (\n        kind TEXT NOT NULL, item TEXT NOT NULL, alternatives TEXT NOT NULL, resolved INTEGER,\n        PRIMARY KEY(kind,item)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_conflicts_1",
+   "library_conflicts",
+   null
+  ],
+  [
+   "table",
    "library_sources",
    "library_sources",
-   "CREATE TABLE library_sources (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        path TEXT NOT NULL UNIQUE, identity TEXT NOT NULL,\n        mode TEXT NOT NULL CHECK (mode IN ('auto','review','paused')),\n        recursive INTEGER NOT NULL, exclusions TEXT NOT NULL, process_id INTEGER,\n        revision INTEGER NOT NULL DEFAULT 1,\n        import_context INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,\n        checked REAL, status TEXT, job TEXT\n    )"
+   "CREATE TABLE library_sources (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        path TEXT NOT NULL UNIQUE, identity TEXT NOT NULL,\n        mode TEXT NOT NULL CHECK (mode IN ('auto','review','paused')),\n        recursive INTEGER NOT NULL, exclusions TEXT NOT NULL, process_id INTEGER,\n        revision INTEGER NOT NULL DEFAULT 1,\n        checked REAL, status TEXT, job TEXT\n    )"
   ],
   [
    "index",
@@ -1720,7 +1756,7 @@
    "table",
    "location_picks",
    "location_picks",
-   "CREATE TABLE location_picks (\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        displaced_prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        cell TEXT NOT NULL,\n        taxon_group TEXT NOT NULL,\n        min_score REAL NOT NULL,\n        decided_at TEXT NOT NULL,\n        PRIMARY KEY (workspace_id, detection_id)\n    ) WITHOUT ROWID"
+   "CREATE TABLE location_picks (\n        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        displaced_prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        cell TEXT NOT NULL,\n        taxon_group TEXT NOT NULL,\n        min_score REAL NOT NULL,\n        decided_at TEXT NOT NULL,\n        PRIMARY KEY (workspace_id, detection_id)\n    ) WITHOUT ROWID"
   ],
   [
    "index",
@@ -1840,7 +1876,7 @@
    "table",
    "highlight_rankings",
    "highlight_rankings",
-   "CREATE TABLE highlight_rankings (\n        workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,\n        params TEXT NOT NULL,\n        fingerprint TEXT NOT NULL,\n        stale INTEGER NOT NULL DEFAULT 0,\n        rebuild_token TEXT,\n        summary TEXT NOT NULL DEFAULT '{}',\n        ranked_at TEXT\n    )"
+   "CREATE TABLE highlight_rankings (\n        workspace_id INTEGER PRIMARY KEY REFERENCES catalog_settings(id) ON DELETE CASCADE,\n        params TEXT NOT NULL,\n        fingerprint TEXT NOT NULL,\n        stale INTEGER NOT NULL DEFAULT 0,\n        rebuild_token TEXT,\n        summary TEXT NOT NULL DEFAULT '{}',\n        ranked_at TEXT\n    )"
   ],
   [
    "table",
@@ -2276,9 +2312,15 @@
   ],
   [
    "trigger",
-   "trg_highlight_ranking_workspaces_update",
-   "workspaces",
-   "CREATE TRIGGER trg_highlight_ranking_workspaces_update\n                AFTER UPDATE OF config_overrides ON workspaces\n                WHEN OLD.config_overrides IS NOT NEW.config_overrides\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
+   "trg_highlight_ranking_catalog_settings_update",
+   "catalog_settings",
+   "CREATE TRIGGER trg_highlight_ranking_catalog_settings_update\n                AFTER UPDATE OF config_overrides ON catalog_settings\n                WHEN OLD.config_overrides IS NOT NEW.config_overrides\n                BEGIN\n                    UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;\n                END"
+  ],
+  [
+   "index",
+   "one_catalog",
+   "catalog_settings",
+   "CREATE UNIQUE INDEX one_catalog ON catalog_settings((1))"
   ]
  ],
  "db_meta": {

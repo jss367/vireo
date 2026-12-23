@@ -78,7 +78,7 @@ def test_stage_finds_eye_on_reference_mammal(tmp_path):
     from pipeline import detect_eye_keypoints_stage
 
     db = Database(str(tmp_path / "e2e.db"))
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
     folder_dir = tmp_path / "photos"
     folder_dir.mkdir()
     img = Image.open(_FIXTURE_PATH).convert("RGB")

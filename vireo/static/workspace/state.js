@@ -13,12 +13,7 @@ export function byId(id) {
   return /** @type {HTMLElement} */ (document.getElementById(id));
 }
 
-/** The active workspace (`/api/workspaces/active`). @returns {Promise<ActiveWorkspace>} */
+/** The active workspace (`/api/catalog`). @returns {Promise<ActiveWorkspace>} */
 export function fetchActiveWorkspace() {
-  return safeFetch('/api/workspaces/active', {}, { toast: false });
-}
-
-/** Every workspace (`/api/workspaces`). @returns {Promise<WorkspaceListEntry[]>} */
-export function fetchWorkspaces() {
-  return safeFetch('/api/workspaces', {}, { toast: false });
+  return safeFetch('/api/catalog', {}, { toast: false });
 }

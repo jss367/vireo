@@ -12,11 +12,11 @@ if TYPE_CHECKING:
 
 def version(db: Database) -> int:
     """Small enough to include in the existing pending-transfer poll."""
-    return int(db.meta.get(f"archive_version:{db.require_workspace_id()}") or 0)
+    return int(db.meta.get(f"archive_version:{db.catalog_key}") or 0)
 
 
 def _moves_key(db: Database) -> str:
-    return f"archive_moves:{db.require_workspace_id()}"
+    return f"archive_moves:{db.catalog_key}"
 
 
 def record(db: Database, source: str, destination: str) -> None:
@@ -31,7 +31,7 @@ def record(db: Database, source: str, destination: str) -> None:
     moves = json.loads(db.meta.get(key) or "[]")
     moves.append({"version": revision, "source": source, "destination": destination})
     db.meta.set(key, json.dumps(moves[-64:]))
-    db.meta.set(f"archive_version:{db.require_workspace_id()}", revision)
+    db.meta.set(f"archive_version:{db.catalog_key}", revision)
 
 
 def annotate_destinations(

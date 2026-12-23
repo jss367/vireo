@@ -200,7 +200,7 @@ def export_inat_photo(
     """Render one photo, add selected metadata, and return its final path."""
     photo = db.photos.get(photo_id, verify_workspace=True)
     if not photo:
-        raise InatExportError("Photo not found in the active workspace")
+        raise InatExportError("Photo not found in the library")
 
     os.makedirs(destination, exist_ok=True)
     temp_root = os.path.join(vireo_dir, "inat-exports")

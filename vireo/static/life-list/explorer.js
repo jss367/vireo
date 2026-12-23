@@ -203,7 +203,7 @@ export function wireSummaryBar() {
   html += renderUncountedGroup(
     u.workspace, workspaceCount,
     workspaceCount + ' identification label' + (workspaceCount === 1 ? '' : 's')
-      + " elsewhere in this workspace can't be assigned to one taxonomic class."
+      + " elsewhere in this library can't be assigned to one taxonomic class."
   );
   return html;
 }

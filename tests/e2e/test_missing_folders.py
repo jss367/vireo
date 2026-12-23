@@ -90,7 +90,7 @@ def test_slow_folder_reports_live_progress(live_server, page, monkeypatch):
     page.evaluate("void openMissingFoldersModal()")
     dialog = page.locator("#missingFoldersList")
     try:
-        expect(dialog).to_contain_text("Checked 1 of 2 folders · 1 missing in this workspace")
+        expect(dialog).to_contain_text("Checked 1 of 2 folders · 1 missing in this library")
         expect(dialog.get_by_role("progressbar")).to_have_attribute("value", "1")
         expect(dialog).to_contain_text(re.compile(r"Checking /photos/yard · waiting [1-9]\d* seconds"))
     finally:

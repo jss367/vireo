@@ -137,7 +137,7 @@ def validate_group_changes(db: Database, cached: JsonDict, enc: JsonDict, body: 
     if not set(body["photo_ids"]) <= set(ids) - set(group["removed"]):
         raise InvalidGroupChanges("Removed photos cannot receive the confirmed species")
     if set(db.photo_visibility.visible_photo_ids(all_ids)) != set(all_ids):
-        raise InvalidGroupChanges("Group Review photos are not in the active workspace")
+        raise InvalidGroupChanges("Group Review photos are not in the library")
     return group
 
 

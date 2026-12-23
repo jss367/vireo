@@ -85,7 +85,7 @@ export function retryJobsPolling() {
     throw new Error('Invalid keeping-awake status');
   }
   if (data.active_workspace_id != null && typeof data.active_workspace_id !== 'number') {
-    throw new Error('Invalid active workspace');
+    throw new Error('Invalid catalog');
   }
 }
 

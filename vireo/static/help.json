@@ -22,7 +22,7 @@
       "photos",
       "directory"
     ],
-    "answer": "Open Import, leave Add in place selected, and click Browse to choose one or more folders. Select an After import processing option, then click Start import. Vireo adds supported photos and their subfolders to the active workspace without moving or copying them. Choose Copy to archive instead when you want Vireo to copy photos into your archive."
+    "answer": "Choose Import to add photos in place or copy them to an archive. For automatic imports, open Library folders in Browse, add a folder, leave Include subfolders checked and choose Automatically add new photos. Review the folder and enable automatic import."
   },
   {
     "question": "How do I classify my photos?",
@@ -35,7 +35,7 @@
       "pipeline",
       "AI"
     ],
-    "answer": "When adding photos, choose a processing option under After import before clicking Start import. For photos already in the workspace, open Process, select the workspace folders, choose a strategy, and click Start Pipeline. Jobs shows progress; it is not where processing starts."
+    "answer": "When adding photos, choose a processing option under After import before clicking Start import. For photos already in the library, open Process, select the library folders, choose a strategy, and click Start Pipeline. Jobs shows progress; it is not where processing starts."
   },
   {
     "question": "How do I review processing results?",
@@ -124,7 +124,7 @@
       "quality",
       "scoring"
     ],
-    "answer": "The Process page runs indexing, species classification, feature extraction, and quality scoring for photos already in the active workspace. Use Import to add new photos; use Process when you want to run or rerun selected processing stages."
+    "answer": "The Process page runs indexing, species classification, feature extraction, and quality scoring for photos already in the library. Use Import to add new photos; use Process when you want to run or rerun selected processing stages."
   },
   {
     "question": "What species can Vireo identify?",
@@ -163,7 +163,7 @@
       "taxonomy",
       "hierarchy"
     ],
-    "answer": "Open the Keywords page to manage your keyword hierarchy. You can add keywords to individual photos or in bulk. Keywords are global — they're shared across all workspaces."
+    "answer": "Open the Keywords page to manage your keyword hierarchy. You can add keywords to individual photos or in bulk. Keywords are global — they're shared across the library."
   },
   {
     "question": "Can I import keywords from Lightroom?",
@@ -188,30 +188,29 @@
       "organize",
       "set"
     ],
-    "answer": "Collections let you group photos together regardless of which folder they're in. Collections are workspace-scoped, so each workspace has its own set."
+    "answer": "Collections group photos across folders. Create a fixed collection from a selection in Browse or save a live view to include future matches."
   },
   {
-    "question": "What are workspaces?",
-    "category": "Workspaces",
+    "question": "Which photos can a view use?",
+    "category": "Browsing",
     "keywords": [
-      "workspace",
-      "scope",
-      "separate",
-      "project",
-      "session"
+      "view",
+      "library",
+      "source",
+      "scope"
     ],
-    "answer": "Workspaces let you organize your work into separate contexts. Each workspace has its own predictions, collections, and pending changes. Photos and keywords are shared across all workspaces. A Default workspace is created automatically."
+    "answer": "All photos includes the photos you imported, including offline originals. A live view applies its saved filters to the library. A snapshot keeps the original selection. In Website, check the photo view picker and source count before publishing."
   },
   {
-    "question": "How do I create a new workspace?",
-    "category": "Workspaces",
+    "question": "How do I combine folders in a view?",
+    "category": "Browsing",
     "keywords": [
-      "create",
-      "new",
-      "workspace",
-      "add"
+      "view",
+      "folders",
+      "archive",
+      "filter"
     ],
-    "answer": "Go to the Workspace page and click the button to create a new workspace. Give it a name and it's ready to use. You can switch between workspaces from the workspace switcher."
+    "answer": "In Browse, expand Folders, choose Combine folders and select the folders. Exclude any unwanted subfolders, apply your other filters, then choose Save view."
   },
   {
     "question": "Do I need an internet connection?",
@@ -326,7 +325,7 @@
       "mute",
       "filters"
     ],
-    "answer": "Press \\ (backslash) or click Pause in the filter bar. All filters are disabled without being lost — chips dim, and a note reports how many photos would match. Press \\ again or click Resume to re-apply them. The paused state persists per workspace."
+    "answer": "Press \\ (backslash) or click Pause in the filter bar. All filters are disabled without being lost — chips dim, and a note reports how many photos would match. Press \\ again or click Resume to re-apply them. The paused state persists per library."
   },
   {
     "question": "How do I save my filters as a Collection?",

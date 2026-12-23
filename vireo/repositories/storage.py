@@ -44,7 +44,7 @@ class StorageRepository:
                       h.description, h.created_at, h.undone,
                       p.bytes
                FROM edit_history_payloads p JOIN edit_history h ON h.id=p.edit_id
-               JOIN workspaces w ON w.id=h.workspace_id
+               JOIN catalog_settings w ON w.id=h.workspace_id
                ORDER BY p.edit_id DESC LIMIT ?""", (limit,)
         ).fetchall()
         return {**dict(summary), "entries": [dict(row) for row in entries],

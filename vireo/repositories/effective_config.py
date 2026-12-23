@@ -42,7 +42,7 @@ def workspace_effective_config(
     ``"abc"``) falls back to the global value it shadows.
     """
     ws = conn.execute(
-        "SELECT * FROM workspaces WHERE id = ?", (workspace_id,)
+        "SELECT * FROM catalog_settings WHERE id = ?", (workspace_id,)
     ).fetchone()
     if not ws or not ws["config_overrides"]:
         return global_config

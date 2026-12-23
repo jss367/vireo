@@ -85,7 +85,7 @@ async function folders(signal) {
     return result('review', count + (count === 1 ? ' folder was' : ' folders were') +
       ' offline at last check. Reconnect the drive or locate the folders.', count + ' offline');
   }
-  return result('ok', 'No offline folders reported in this workspace. Check folders for a live scan.', 'None reported offline');
+  return result('ok', 'No offline folders reported in this library. Check folders for a live scan.', 'None reported offline');
 }
 
 /** @param {AbortSignal} signal */
@@ -96,7 +96,7 @@ async function sync(signal) {
   const count = data.pending_count;
   const photos = data.pending_photo_count;
   if (!Number.isInteger(count) || !Number.isInteger(photos) || count < 0 || photos < 0) throw new Error('Invalid sync counts');
-  if (!count) return result('ok', 'No changes waiting to be written in this workspace.', 'Up to date');
+  if (!count) return result('ok', 'No changes waiting to be written in this library.', 'Up to date');
   return result('review', count + (count === 1 ? ' change for ' : ' changes for ') +
     photos + (photos === 1 ? ' photo' : ' photos') + ' waiting to be written to XMP.', count + ' pending');
 }

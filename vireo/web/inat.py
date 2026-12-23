@@ -672,9 +672,9 @@ def create_inat_blueprint(
         photo = db.photos.get_with_folder_path(photo_id)
         if not photo:
             return json_error("Photo not found", 404)
-        if not db.workspace_folders.photo_in_workspace(photo_id, db.require_workspace_id()):
+        if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
             return json_error(
-                f"Photo {photo_id} does not belong to the active workspace", 403,
+                f"Photo {photo_id} does not belong to the library", 403,
             )
 
         # Use the current-fingerprint helper so a photo with cached
@@ -1054,8 +1054,8 @@ def create_inat_blueprint(
         views = [photo]
         for pid in extra_ids:
             extra = db.photos.get_with_folder_path(pid)
-            if not extra or not db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id()):
-                return [], json_error("Additional photo unavailable in this workspace", 404)
+            if not extra or not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
+                return [], json_error("Additional photo unavailable in this library", 404)
             views.append(extra)
         uploads = []
         for view in views:
@@ -1109,9 +1109,9 @@ def create_inat_blueprint(
         photo = db.photos.get_with_folder_path(photo_id)
         if not photo:
             return json_error("Photo not found", 404)
-        if not db.workspace_folders.photo_in_workspace(photo_id, db.require_workspace_id()):
+        if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
             return json_error(
-                f"Photo {photo_id} does not belong to the active workspace", 403,
+                f"Photo {photo_id} does not belong to the library", 403,
             )
 
         directory = files.enter_context(tempfile.TemporaryDirectory(prefix="vireo-inat-"))
@@ -1210,11 +1210,11 @@ def create_inat_blueprint(
         photo = db.photos.get_with_folder_path(photo_id)
         if not photo:
             return {"photo_id": photo_id, "error": "Photo not found"}
-        if not db.workspace_folders.photo_in_workspace(photo_id, db.require_workspace_id()):
+        if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
             return {
                 "photo_id": photo_id,
                 "error": (
-                    f"Photo {photo_id} does not belong to the active workspace"
+                    f"Photo {photo_id} does not belong to the library"
                 ),
             }
 

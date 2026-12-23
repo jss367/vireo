@@ -10,7 +10,7 @@ from db import Database
 from new_images import get_new_images_for_workspace
 from PIL import Image
 from scanner import ScanOptions
-from services import catalog_deletion, photo_ingest, workspace_folders, workspace_lifecycle
+from services import catalog_deletion, photo_ingest, workspace_folders
 
 
 def _touch_image(path):
@@ -30,9 +30,9 @@ def _clear_shared_new_images_cache():
 @pytest.fixture
 def db_with_workspace(tmp_path):
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     return db, ws_id, tmp_path
 
 
@@ -248,7 +248,7 @@ def test_count_new_images_returns_all_paths_when_sample_limit_is_none(tmp_path):
 
     from new_images import count_new_images_for_workspace
     result = count_new_images_for_workspace(
-        db, db._active_workspace_id, sample_limit=None
+        db, db.catalog_key, sample_limit=None
     )
     assert result["new_count"] == 10
     assert len(result["sample"]) == 10
@@ -616,35 +616,6 @@ def test_db_get_new_images_for_workspace_caches_result(db_with_workspace, monkey
     assert calls[0] == 1  # second call served from cache
 
 
-def test_invalidate_cache_for_shared_folder_across_workspaces(tmp_path):
-    """If workspaces A and B both link folder F, a scan of F must clear both caches."""
-    db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
-    ws_b = db.create_workspace("B")
-    db.commit()
-
-    # Link the same folder into both workspaces.
-    db.set_active_workspace(ws_a)
-    root = tmp_path / "shared"
-    _touch_image(str(root / "IMG.JPG"))
-    root_id = workspace_folders.add_folder(db, str(root), name="shared")
-    db.set_active_workspace(ws_b)
-    workspace_folders.add_workspace_folder(db, ws_b, root_id)
-
-    # Prime both caches.
-    db.set_active_workspace(ws_a)
-    get_new_images_for_workspace(db, ws_a)
-    get_new_images_for_workspace(db, ws_b)
-    assert db._new_images_cache.get(db._db_path, ws_a) is not None
-    assert db._new_images_cache.get(db._db_path, ws_b) is not None
-
-    # Scan completes for folder root_id.
-    db.invalidate_new_images_cache_for_folders([root_id])
-
-    assert db._new_images_cache.get(db._db_path, ws_a) is None
-    assert db._new_images_cache.get(db._db_path, ws_b) is None
-
-
 def test_scan_job_invalidates_cache(db_with_workspace):
     """After a successful scan, the cached new_count must be re-computed on next read."""
     db, ws_id, tmp_path = db_with_workspace
@@ -667,9 +638,9 @@ def test_scan_job_invalidates_cache(db_with_workspace):
 
 def test_two_database_instances_share_cache(tmp_path):
     db_a = Database(str(tmp_path / "test.db"))
-    ws_id = db_a.ensure_default_workspace()
+    ws_id = db_a.catalog_key
     db_a.commit()
-    db_a.set_active_workspace(ws_id)
+    db_a.verify_catalog_key(ws_id)
     root = tmp_path / "shoot"
     os.makedirs(root, exist_ok=True)
     Image.new("RGB", (1, 1), "white").save(str(root / "a.JPG"), "JPEG")
@@ -710,8 +681,8 @@ def test_cache_does_not_share_across_different_db_paths(tmp_path):
     db_a = Database(str(tmp_path / "a.db"))
     db_b = Database(str(tmp_path / "b.db"))
 
-    ws_a = db_a._active_workspace_id
-    ws_b = db_b._active_workspace_id
+    ws_a = db_a.catalog_key
+    ws_b = db_b.catalog_key
     assert ws_a == ws_b, (
         "Test precondition: both fresh databases should reuse workspace_id=1; "
         f"got ws_a={ws_a} ws_b={ws_b}. If they ever differ this test still "
@@ -775,9 +746,9 @@ def test_invalidate_new_images_after_scan_normalizes_trailing_slash(tmp_path):
     from services.scan_work import _invalidate_new_images_after_scan
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     root = tmp_path / "shoot"
     _touch_image(str(root / "IMG_0001.JPG"))
@@ -805,9 +776,9 @@ def test_invalidate_new_images_after_scan_follows_symlinked_root(tmp_path):
     from services.scan_work import _invalidate_new_images_after_scan
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     root = tmp_path / "shoot"
     _touch_image(str(root / "IMG_0001.JPG"))
@@ -835,9 +806,9 @@ def test_invalidate_new_images_after_scan_preserves_dotdot_segments(tmp_path):
     from services.scan_work import _invalidate_new_images_after_scan
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
 
     # Build a path containing `..`. Mirror what the scanner would do: store
     # the folder via str(Path(...)) so the `..` segment survives in
@@ -873,60 +844,27 @@ def test_invalidate_new_images_after_scan_preserves_dotdot_segments(tmp_path):
 
 
 def test_invalidate_new_images_after_scan_clears_shared_cache_across_instances(tmp_path):
-    """End-to-end coverage of _invalidate_new_images_after_scan:
-
-    - Includes a descendant folder auto-registered with parent_id so the LIKE
-      query must pick it up to invalidate the workspace that only references
-      the descendant.
-    - Uses two Database instances against the same DB file: populate via
-      db_a, invalidate via db_b, assert db_a sees the cleared cache. This
-      locks in the shared-cache contract.
-    """
+    """Scanning an unlinked root invalidates a linked descendant on other connections."""
     from services.scan_work import _invalidate_new_images_after_scan
 
-    # db_a populates the cache for a workspace whose only linked folder is a
-    # descendant of `root`.
     db_a = Database(str(tmp_path / "test.db"))
-    ws_id = db_a.ensure_default_workspace()
-    db_a.commit()
-    db_a.set_active_workspace(ws_id)
-
+    key = db_a.catalog_key
     root = tmp_path / "shoot"
     descendant = root / "day1"
     _touch_image(str(descendant / "IMG_0001.JPG"))
 
-    root_id = workspace_folders.add_folder(db_a, str(root), name="shoot")
-    descendant_id = workspace_folders.add_folder(
-        db_a, str(descendant), name="day1", parent_id=root_id
-    )
-
-    # Create a second workspace that only links the descendant folder, so
-    # invalidation via the LIKE query (on the root path) must reach it.
-    ws_b = db_a.create_workspace("B")
-    db_a.commit()
-    workspace_folders.add_workspace_folder(db_a, ws_b, descendant_id)
-
-    # Prime caches for both workspaces via db_a.
-    get_new_images_for_workspace(db_a, ws_id)
-    get_new_images_for_workspace(db_a, ws_b)
-    assert db_a._new_images_cache.get(db_a._db_path, ws_id) is not None
-    assert db_a._new_images_cache.get(db_a._db_path, ws_b) is not None
+    root_id = workspace_folders.add_folder(db_a, str(root), name="shoot", link_to_workspace=False)
+    child = workspace_folders.add_folder(db_a, str(descendant), name="day1", parent_id=root_id)
+    assert set(db_a.workspace_folders.linked_ids(key)) == {child}
+    get_new_images_for_workspace(db_a, key)
+    assert db_a._new_images_cache.get(db_a._db_path, key) is not None
 
     # Invalidate from a DIFFERENT Database instance to exercise the shared
     # cache contract end-to-end.
     db_b = Database(str(tmp_path / "test.db"))
     _invalidate_new_images_after_scan(db_b, str(root))
 
-    # db_a must observe the cleared caches for both workspaces, including the
-    # one that only references the descendant folder (proves the LIKE picked
-    # it up).
-    assert db_a._new_images_cache.get(db_a._db_path, ws_id) is None, (
-        "Cache for workspace linked to root should be cleared"
-    )
-    assert db_a._new_images_cache.get(db_a._db_path, ws_b) is None, (
-        "Cache for workspace linked only to descendant folder should be cleared "
-        "(LIKE query must match auto-registered subfolders)"
-    )
+    assert db_a._new_images_cache.get(db_a._db_path, key) is None
 
 
 class _CapturingConn:
@@ -1021,9 +959,9 @@ def test_scan_handler_invalidates_cache_when_scan_raises(tmp_path, monkeypatch):
     from services import scan_work
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     root = tmp_path / "shoot"
     _touch_image(str(root / "IMG.JPG"))
     root_id = workspace_folders.add_folder(db, str(root), name="shoot")
@@ -1072,7 +1010,7 @@ def test_pipeline_job_scan_invalidates_cache(tmp_path, monkeypatch):
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
-    ws_id = db._active_workspace_id
+    ws_id = db.catalog_key
 
     # Register the source folder against the workspace so
     # count_new_images_for_workspace has something to enumerate.
@@ -1200,94 +1138,12 @@ def test_invalidate_new_images_cache_for_folders_handles_thousands_of_ids(
     )
 
 
-def test_delete_workspace_clears_cache(tmp_path):
-    """Deleting a workspace must drop its cached new-images entry immediately.
-    Otherwise, if SQLite later reuses the rowid for a new workspace, stale
-    data leaks across identities until TTL expiry."""
-    db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
-    db.commit()
-    db.set_active_workspace(ws_id)
-    ws_tmp = db.create_workspace("to-delete")
-    db.commit()
-
-    # Populate the cache directly (avoids needing a real folder / photo setup).
-    db._new_images_cache.set(
-        db._db_path, ws_tmp, {"new_count": 7, "per_root": [], "sample": []}
-    )
-    assert db._new_images_cache.get(db._db_path, ws_tmp) is not None
-
-    workspace_lifecycle.delete_workspace(db, ws_tmp)
-
-    assert db._new_images_cache.get(db._db_path, ws_tmp) is None, (
-        "delete_workspace must invalidate the new-images cache entry"
-    )
-
-
-def test_create_workspace_clears_stale_cache_on_id_reuse(tmp_path):
-    """SQLite's ``INTEGER PRIMARY KEY`` (without AUTOINCREMENT) can reuse a
-    deleted rowid. If a cache entry exists under a rowid at the moment a new
-    workspace is created with that id, the new workspace must NOT inherit it.
-
-    We simulate this by seeding the cache *after* the delete (to mimic a race
-    where an in-flight compute from a prior request wrote a stale entry after
-    the delete's invalidation), then creating a new workspace and asserting
-    its ``create_workspace`` hook cleared the stale entry.
-    """
-    db = Database(str(tmp_path / "test.db"))
-    ws_default = db.ensure_default_workspace()
-    db.commit()
-    db.set_active_workspace(ws_default)
-
-    ws_a = db.create_workspace("A")
-    db.commit()
-    stale_payload = {"new_count": 42, "per_root": [], "sample": ["/stale.JPG"]}
-
-    workspace_lifecycle.delete_workspace(db, ws_a)
-
-    # Simulate a late write landing in the cache AFTER delete_workspace's
-    # invalidation ran. In production this could happen if an in-flight
-    # ``get_new_images_for_workspace`` for ws_a computed a result and called
-    # ``set`` with a stale generation that happened to match (or if the cache
-    # was repopulated by a reader racing with delete). Passing ``generation``
-    # unconditionally here seeds the entry regardless of the generation
-    # invalidate_workspaces bumped.
-    db._new_images_cache.set(db._db_path, ws_a, stale_payload)
-    assert db._new_images_cache.get(db._db_path, ws_a) == stale_payload
-
-    # Create a new workspace. SQLite typically reuses the highest freed rowid,
-    # so this usually gets ws_a's old id.
-    ws_b = db.create_workspace("B")
-    db.commit()
-
-    if ws_a == ws_b:
-        # Id was reused — create_workspace's hook must have cleared the stale
-        # entry so the new workspace does NOT inherit the old payload.
-        assert db._new_images_cache.get(db._db_path, ws_b) is None, (
-            f"create_workspace must clear any stale cache entry for the reused "
-            f"id={ws_b}; found {db._new_images_cache.get(db._db_path, ws_b)!r}"
-        )
-    else:  # pragma: no cover — sqlite3 almost always reuses the highest freed rowid
-        # No id reuse; verify the new workspace has no stale cache entry under
-        # its own id (trivially true) and that the original stale entry is
-        # untouched (since it's under a different id now).
-        assert db._new_images_cache.get(db._db_path, ws_b) is None
-
-    # And a full round-trip: fetching new-images for ws_b must not return the
-    # stale payload from ws_a.
-    result = get_new_images_for_workspace(db, ws_b)
-    assert result != stale_payload, (
-        f"New workspace (id={ws_b}) must not inherit deleted workspace's cache "
-        f"(id reuse of {ws_a}? {ws_a == ws_b})"
-    )
-
-
 def test_delete_photos_invalidates_cache(db_with_workspace):
     """Deleting photos must invalidate the new-images cache.
 
     In "Remove from Vireo" mode the on-disk files stay put; the photo rows
     go away. Those files immediately become eligible for new-image detection
-    again. Without an invalidation, ``/api/workspaces/active/new-images``
+    again. Without an invalidation, ``/api/catalog/new-images``
     keeps serving the cached pre-delete ``new_count`` for up to the TTL.
     """
     db, ws_id, tmp_path = db_with_workspace
@@ -1325,25 +1181,20 @@ def test_delete_photos_invalidates_cache(db_with_workspace):
 
 
 def test_add_workspace_folder_invalidates_cache(tmp_path):
-    """Linking a folder to a workspace must clear the workspace's cached
+    """Linking a folder must clear the library's cached
     new-images payload. Otherwise the banner keeps showing the pre-link
     ``new_count`` (e.g. ``0``) until TTL expiry even though the newly-linked
     folder's untracked files are now in scope.
     """
     db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
-    ws_b = db.create_workspace("B")
+    ws_a = db.catalog_key
     db.commit()
 
-    # Add a folder under workspace B only. ``add_folder`` auto-links to the
-    # active workspace, so set ws_b active first.
-    db.set_active_workspace(ws_b)
     root = tmp_path / "unattached"
     _touch_image(str(root / "IMG.JPG"))
-    folder_id = workspace_folders.add_folder(db, str(root), name="unattached")
+    folder_id = workspace_folders.add_folder(db, str(root), name="unattached", link_to_workspace=False)
 
     # Prime the cache for ws_a — it has no linked folders yet, so new_count=0.
-    db.set_active_workspace(ws_a)
     r1 = get_new_images_for_workspace(db, ws_a)
     assert r1["new_count"] == 0
     assert db._new_images_cache.get(db._db_path, ws_a) is not None
@@ -1377,40 +1228,6 @@ def test_remove_workspace_folder_invalidates_cache(db_with_workspace):
     assert db._new_images_cache.get(db._db_path, ws_id) is None, (
         "remove_workspace_folder must invalidate the workspace's "
         "new-images cache"
-    )
-
-
-def test_move_folders_to_workspace_invalidates_both_workspaces(tmp_path):
-    """``move_folders_to_workspace`` changes folder membership for BOTH the
-    source and target workspaces, so each workspace's cached new-images
-    payload must be dropped.
-    """
-    db = Database(str(tmp_path / "test.db"))
-    ws_a = db.ensure_default_workspace()
-    ws_b = db.create_workspace("B")
-    db.commit()
-
-    # Add a folder to ws_a (auto-linked via add_folder).
-    db.set_active_workspace(ws_a)
-    root = tmp_path / "shoot"
-    _touch_image(str(root / "IMG.JPG"))
-    folder_id = workspace_folders.add_folder(db, str(root), name="shoot")
-
-    # Prime both caches.
-    get_new_images_for_workspace(db, ws_a)
-    get_new_images_for_workspace(db, ws_b)
-    assert db._new_images_cache.get(db._db_path, ws_a) is not None
-    assert db._new_images_cache.get(db._db_path, ws_b) is not None
-
-    # Move folder from ws_a to ws_b.
-    result = workspace_folders.move_folders_to_workspace(db, ws_a, ws_b, [folder_id])
-    assert result["folders_moved"] == 1
-
-    assert db._new_images_cache.get(db._db_path, ws_a) is None, (
-        "move_folders_to_workspace must invalidate the source workspace's cache"
-    )
-    assert db._new_images_cache.get(db._db_path, ws_b) is None, (
-        "move_folders_to_workspace must invalidate the target workspace's cache"
     )
 
 

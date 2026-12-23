@@ -65,25 +65,8 @@
         : item.unsynced_photos + ' photos here have metadata changes that are not written to their sidecars yet. '
           + 'Writing them now is a local disk write; after the transfer the same sync has to run over the NAS connection.');
     }
-    // Said separately because this button will not write them: the
-    // sync queue is per workspace, so a number that lumped them in
-    // would promise work that is not going to happen.
-    if (item.unsynced_photos_other_workspaces) {
-      const n = item.unsynced_photos_other_workspaces;
-      parts.push(n === 1
-        ? '1 more photo has changes queued in another workspace. "Sync metadata and send to NAS" will not write those — switch to that workspace and sync there first.'
-        : n + ' more photos have changes queued in other workspaces. "Sync metadata and send to NAS" will not write those — switch to those workspaces and sync there first.');
-    }
-    // The overlap: photos already counted above whose sibling-workspace
-    // edits will still miss the transfer even after this button runs.
-    // Called out because the "here" number would otherwise read as
-    // "these photos are covered" when only the active workspace's half
-    // of their edits is.
-    if (item.unsynced_photos_here_with_sibling_edits) {
-      const n = item.unsynced_photos_here_with_sibling_edits;
-      parts.push(n === 1
-        ? '1 of those photos also has edits queued in another workspace. Only this workspace’s half will be written; switch to that workspace and sync there before the transfer to catch the rest.'
-        : n + ' of those photos also have edits queued in other workspaces. Only this workspace’s half will be written; switch to those workspaces and sync there before the transfer to catch the rest.');
+    if (item.unsynced_photos_other_workspaces || item.unsynced_photos_here_with_sibling_edits) {
+      parts.push('Some earlier changes are still pending. Check Sync before sending photos to the NAS.');
     }
     unsynced.textContent = parts.join(' ');
     row.appendChild(unsynced);

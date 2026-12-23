@@ -153,23 +153,15 @@ async function reviewDates(folder, pf, fid, destBody) {
     showToast('No tracked photos were found in this folder.', 'error');
     return;
   }
-  if (!state.moveVisibilityReady) return;
   var changing = pf.photo_count - (pf.already_in_place || 0);
   if (!changing) {
     showToast('All photos already have the requested folder paths.', 'info');
     return;
   }
-  var affected = (pf.workspaces || []).map(function(ws) {
-    return ws.name + ' (' + ws.photo_count + ' photos)';
-  });
-  var keepVisible = /** @type {HTMLInputElement} */ (document.getElementById('moveKeepVisible')).checked;
-  destBody.keep_visible = keepVisible;
-  /** @type {HTMLElement} */ (document.getElementById('moveAffectedWorkspaces')).textContent = 'Affected workspaces: ' + (affected.join(', ') || 'none');
   var dateSummary = 'Move up to ' + changing.toLocaleString() + ' photo' +
     (changing !== 1 ? 's' : '') + ' into date folders inside ' + finalPath +
     '? Files are copied and verified before originals are removed. ' +
-    'Existing same-name files are left untouched. Other workspaces: ' + (affected.join(', ') || 'none') +
-    (keepVisible ? '. Keep moved photos visible there.' : '. Allow removal of their visibility there.');
+    'Existing same-name files are left untouched.';
   showConfirm('Organize by Capture Date', dateSummary, function() {
     executeQuickMove(Object.assign({folder_id: fid, merge: false}, destBody));
   });

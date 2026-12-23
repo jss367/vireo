@@ -48,7 +48,7 @@ def _revision(db, pid):
     except OSError:
         source = None
     proposal = db.edit_suggestions.get(pid) or {}
-    state = (db.require_workspace_id(), pid, source, row["timestamp"], row["flag"],
+    state = (db.catalog_key, pid, source, row["timestamp"], row["flag"],
              edit_suggestions.fingerprints(db, [pid]).get(pid), db.get_photo_edit_recipe(pid),
              proposal.get("revision"), proposal.get("status"))
     return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()

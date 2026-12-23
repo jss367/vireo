@@ -369,7 +369,7 @@ class Checks(unittest.TestCase):
             transaction=lambda **_options: contextlib.nullcontext(),
         )
         ns["workspace_config"] = types.SimpleNamespace(
-            create_default_collections_for_all_workspaces=lambda db: events.append("defaults"),
+            create_default_collections_for_catalog=lambda db: events.append("defaults"),
         )
         load("services/startup_tasks.py", ns, methods={"StartupTasks": {"run_catalog_repairs"}}, functions=set())
         task = ns["StartupTasks"]()

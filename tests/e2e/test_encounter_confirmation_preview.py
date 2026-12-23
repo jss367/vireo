@@ -120,7 +120,7 @@ def test_review_shows_pre_grouping_saves_and_their_conflict(live_server, page, t
         photo['timestamp'] = '2026-11-14T18:00:00'
     results = run_full_pipeline(photos)
     assert len(results['encounters']) == 1
-    save_results(results, tmp_path, db.require_workspace_id())
+    save_results(results, tmp_path, db.catalog_key)
     page.reload()
     header = page.locator('.encounter-header').first
     expect(header).to_contain_text('Review conflicting saved species')

@@ -115,7 +115,7 @@ def test_reopen_keeps_seeded_processes_and_default_workspace(tmp_path):
             "SELECT id, name, is_seed, sort_order FROM saved_processes ORDER BY id"
         ).fetchall()
         workspaces = conn.execute(
-            "SELECT id, name, tabs FROM workspaces ORDER BY id"
+            "SELECT id, name, tabs FROM catalog_settings ORDER BY id"
         ).fetchall()
     assert processes
     assert workspaces
@@ -126,7 +126,7 @@ def test_reopen_keeps_seeded_processes_and_default_workspace(tmp_path):
             "SELECT id, name, is_seed, sort_order FROM saved_processes ORDER BY id"
         ).fetchall() == processes
         assert conn.execute(
-            "SELECT id, name, tabs FROM workspaces ORDER BY id"
+            "SELECT id, name, tabs FROM catalog_settings ORDER BY id"
         ).fetchall() == workspaces
 
 

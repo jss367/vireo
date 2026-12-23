@@ -37,7 +37,7 @@ def test_every_slider_readout_shows_the_moved_value(live_server, page):
     and the save listed after the readout still runs."""
     page.route("**/api/config", lambda route: route.fulfill(json={"ok": True})
                if route.request.method == "POST" else route.continue_())
-    page.route("**/api/workspaces/active/config", lambda route: route.fulfill(json={"ok": True})
+    page.route("**/api/catalog/config", lambda route: route.fulfill(json={"ok": True})
                if route.request.method == "POST" else route.continue_())
     _open_settings(live_server, page)
     with page.expect_request(_is_config_post) as saved:

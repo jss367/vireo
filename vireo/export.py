@@ -848,7 +848,7 @@ def describe_export_files(db, files, metadata_fields, recipe_overrides=None):
     camera = _get_photo_camera_data(db, ids) if "camera" in fields else {}
     locations = _export_location_map(db, ids)
     recipes = {**db.edits.get_photo_recipes(ids), **(recipe_overrides or {})}
-    folders = db.workspace_folders.visible_folder_paths(db.require_workspace_id())
+    folders = db.workspace_folders.visible_folder_paths(db.catalog_key)
 
     def described(entry):
         pid = entry["photo_id"]
@@ -947,7 +947,7 @@ class _PhotoExportBatch:
     def _load_catalog(self, db):
         """Fetch catalog data once for the whole batch."""
         self.photos_map = db.photos.get_by_ids(self.photo_ids)
-        self.folders = db.workspace_folders.visible_folder_paths(db.require_workspace_id())
+        self.folders = db.workspace_folders.visible_folder_paths(db.catalog_key)
         self.exif_data_map = _get_photo_exif_data(db, self.photo_ids)
         self.camera_data_map = (
             _get_photo_camera_data(db, self.photo_ids) if "camera" in self.metadata_fields else {}
@@ -2391,7 +2391,7 @@ def preview_export(db, photo_ids, destination=None, options=None):
     )
 
     photos_map = db.photos.get_by_ids(photo_ids)
-    folders = db.workspace_folders.visible_folder_paths(db.require_workspace_id())
+    folders = db.workspace_folders.visible_folder_paths(db.catalog_key)
     species_map = db.photo_species.get_species_for_photos(photo_ids)
     exif_data_map = _get_photo_exif_data(db, photo_ids)
     edit_recipes = db.edits.get_photo_recipes(photo_ids)

@@ -20,9 +20,9 @@ from wait import wait_for_job_via_runner
 @pytest.fixture
 def runner_db(tmp_path):
     db = Database(str(tmp_path / "lineage.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     runner = JobRunner(db=db)
     yield runner, db, ws_id
     runner.shutdown()
@@ -323,13 +323,13 @@ def test_pruning_never_touches_an_operation_with_live_work(runner_db, monkeypatc
     assert {"old-import", "queued-process"} <= ids
 
 
-def test_pruning_does_not_follow_parent_links_outside_the_workspace(runner_db, monkeypatch):
+def test_pruning_does_not_follow_parent_links_into_archived_history(runner_db, monkeypatch):
     from job_runner import history
 
     runner, db, ws_id = runner_db
     monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_CATEGORY", 1)
     _insert(db, "old-import", ws_id=ws_id, started_at="2026-01-01")
-    _insert(db, "other", ws_id=db.create_workspace("Other"), started_at="2026-01-02",
+    _insert(db, "other", ws_id=None, started_at="2026-01-02",
             parent="old-import")
     db.commit()
     _run(runner, "import", {}, ws_id=ws_id)
@@ -502,7 +502,7 @@ def test_history_api_reads_one_origin_and_rejects_others(tmp_path, monkeypatch):
     monkeypatch.setattr(models, "CONFIG_PATH", str(tmp_path / "models.json"))
     db_path = str(tmp_path / "api.db")
     db = Database(db_path)
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
     _insert(db, "users-scan", ws_id=ws_id, started_at="2026-01-01T00:00:00")
     _insert(db, "vireo-check", ws_id=None, started_at="2026-01-02T00:00:00", origin="system")
@@ -517,7 +517,7 @@ def test_history_api_reads_one_origin_and_rejects_others(tmp_path, monkeypatch):
 
 
 def test_automatic_new_images_walk_that_skipped_local_copies_is_kept():
-    from web.workspaces import _new_images_walk_job_payload
+    from web.catalog_settings import _new_images_walk_job_payload
 
     found_nothing = {"checked": 40, "found": 0}
     assert _new_images_walk_job_payload(found_nothing, {})["noop"] is True

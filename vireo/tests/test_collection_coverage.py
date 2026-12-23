@@ -173,7 +173,7 @@ def test_explicitly_unresolved_is_independent_of_existing_species_and_scope(db, 
     assert review["without_species_count"] == 1
 
 
-def test_coverage_endpoint_rejects_cross_workspace_and_visual_scope(app_and_db):
+def test_coverage_endpoint_rejects_unknown_and_visual_scope(app_and_db):
     app, db = app_and_db
     cid = db.collections.add("Saved", "[]")
     db.commit()
@@ -186,10 +186,6 @@ def test_coverage_endpoint_rejects_cross_workspace_and_visual_scope(app_and_db):
     assert client.get(f"/api/collections/{visual}/coverage").status_code == 400
     assert client.get("/api/collections/999999/coverage").status_code == 404
     assert client.get("/api/collections/9223372036854775808/coverage").status_code == 400
-    workspace = db.create_workspace("Other")
-    db.commit()
-    assert client.post(f"/api/workspaces/{workspace}/activate").status_code == 200
-    assert client.get(f"/api/collections/{cid}/coverage").status_code == 404
 
 
 def test_migration_does_not_guess_historical_total_from_rules(tmp_path):

@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 79
+SCHEMA_VERSION = 80
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -103,7 +103,7 @@ JOB_HISTORY_WORKSPACE_OBJECTS = (
     """CREATE TRIGGER IF NOT EXISTS job_history_require_workspace
         BEFORE INSERT ON job_history
         WHEN NEW.workspace_id IS NOT NULL AND NOT EXISTS
-             (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id)
+             (SELECT 1 FROM catalog_settings WHERE id=NEW.workspace_id)
         BEGIN SELECT RAISE(IGNORE); END""",
 )
 
@@ -178,7 +178,7 @@ def create_formerly_lazy_objects(conn):
 CURRENT_FLAG_ATTRIBUTION_OBJECTS = (
     """CREATE TABLE IF NOT EXISTS current_flag_attribution (
         photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
-        workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
+        workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE SET NULL,
         flag TEXT NOT NULL,
         source TEXT,
         reason TEXT,
@@ -213,7 +213,7 @@ def create_detection_evidence_reviews(conn):
     """Workspace-local subject assessments, independent of species and flags."""
     conn.execute("""CREATE TABLE IF NOT EXISTS detection_evidence_reviews (
         detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,
-        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
         decision TEXT NOT NULL CHECK(decision IN ('unreviewed', 'not_enough_evidence', 'invalid_subject', 'subject_valid')),
         revision INTEGER NOT NULL DEFAULT 1,
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -225,7 +225,7 @@ def create_import_reviews(conn):
     """Review scope and work reports survive changes to the originating collection."""
     conn.execute("""CREATE TABLE IF NOT EXISTS import_reviews (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
         run_key TEXT NOT NULL, scope TEXT NOT NULL, photo_count INTEGER NOT NULL,
         app_version TEXT NOT NULL, build_commit TEXT, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(workspace_id, run_key)
@@ -275,36 +275,22 @@ def create_import_review_checks(conn):
     )""")
 
 
-def _remember_previous_sites(conn):
-    """Capture old destinations once, including overlapping site roots and explicit clears."""
-    import json
-
-    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    if not {"workspaces", "db_meta", "job_history"} <= tables:
-        return
-    if "ui_state" not in {r[1] for r in conn.execute("PRAGMA table_info(workspaces)")}:
-        return
-    for owner, raw in conn.execute("SELECT id,ui_state FROM workspaces"):
-        try:
-            state = json.loads(raw or "{}")
-            if isinstance(state, str):
-                state = json.loads(state)
-        except (TypeError, ValueError):
-            state = {}
-        destination = state.get("website_destination") if isinstance(state, dict) else None
-        if destination == "":
-            continue
-        last = conn.execute("""
-            SELECT config FROM job_history WHERE workspace_id=? AND type='publish-site'
-                AND CASE WHEN json_valid(config) THEN json_type(config,'$.destination') END='text'
-                AND (? IS NULL OR json_extract(config,'$.destination')=?)
-            ORDER BY started_at DESC, rowid DESC LIMIT 1
-        """, (owner, destination, destination)).fetchone()
-        options = json.loads(last[0]) if last else {}
-        destination = destination or options.get("destination")
-        if isinstance(destination, str) and destination:
-            conn.execute("INSERT INTO library_previous_sites VALUES (?,?,?)",
-                         (owner, destination, json.dumps(options)))
+def create_origin_tables(conn) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_origins (
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL, settings TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_origin_members (
+        origin INTEGER REFERENCES library_origins(id), photo_id INTEGER REFERENCES photos(id) ON DELETE CASCADE,
+        PRIMARY KEY(origin,photo_id)
+    ) WITHOUT ROWID""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_history (
+        kind TEXT NOT NULL, original_id INTEGER NOT NULL, origin INTEGER NOT NULL, record TEXT NOT NULL,
+        PRIMARY KEY(kind,original_id,origin)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_conflicts (
+        kind TEXT NOT NULL, item TEXT NOT NULL, alternatives TEXT NOT NULL, resolved INTEGER,
+        PRIMARY KEY(kind,item)
+    )""")
 
 
 def create_library_sources(conn):
@@ -315,14 +301,14 @@ def create_library_sources(conn):
         mode TEXT NOT NULL CHECK (mode IN ('auto','review','paused')),
         recursive INTEGER NOT NULL, exclusions TEXT NOT NULL, process_id INTEGER,
         revision INTEGER NOT NULL DEFAULT 1,
-        import_context INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
         checked REAL, status TEXT, job TEXT
     )""")
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='library_previous_sites'").fetchone():
         conn.execute("""CREATE TABLE library_previous_sites (
             origin INTEGER PRIMARY KEY, destination TEXT NOT NULL, settings TEXT NOT NULL
         )""")
-        _remember_previous_sites(conn)
+        from repositories.catalog_upgrade import remember_previous_sites
+        remember_previous_sites(conn)
     conn.execute("""CREATE TABLE IF NOT EXISTS library_reviews (
         collection_id INTEGER PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
         token TEXT NOT NULL UNIQUE
@@ -684,7 +670,7 @@ def create_archive_plans(conn):
     """Keep receipts in the same transaction and backup as the photo paths."""
     conn.execute("""CREATE TABLE IF NOT EXISTS archive_plans (
         id TEXT PRIMARY KEY,
-        workspace INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        workspace INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
         created REAL NOT NULL, options TEXT NOT NULL, summary TEXT NOT NULL,
         state TEXT NOT NULL, parent TEXT, job_id TEXT
     )""")
@@ -715,7 +701,7 @@ def create_analysis_moves(conn):
 def create_videos(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS videos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
         path TEXT NOT NULL,
         digest TEXT NOT NULL,
         size INTEGER NOT NULL,
@@ -808,11 +794,11 @@ HIGHLIGHT_RANKING_INPUTS = (
     ("taxa", ("rank", "parent_id"), "all", None),
     ("folders", ("name", "path", "status", "parent_id"), "all", None),
     ("workspace_folders", None, "all", None),
-    ("workspaces", ("config_overrides",), "all", None),
+    ("catalog_settings", ("config_overrides",), "all", None),
 )
 # A new workspace has no stored ranking and a deleted one takes its ranking
 # with it, so only a change to a workspace's settings matters.
-_HIGHLIGHT_RANKING_EVENTS = {"workspaces": ("UPDATE",)}
+_HIGHLIGHT_RANKING_EVENTS = {"catalog_settings": ("UPDATE",)}
 
 
 _HIGHLIGHT_RANKING_LISTS = {
@@ -890,7 +876,7 @@ def create_highlight_rankings(conn):
     # comparison that was recorded or removed.
     # ``rebuild_token`` is set while a full ranking is being computed.
     conn.execute("""CREATE TABLE IF NOT EXISTS highlight_rankings (
-        workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        workspace_id INTEGER PRIMARY KEY REFERENCES catalog_settings(id) ON DELETE CASCADE,
         params TEXT NOT NULL,
         fingerprint TEXT NOT NULL,
         stale INTEGER NOT NULL DEFAULT 0,
@@ -1107,7 +1093,7 @@ def create_location_picks(conn):
     # the score floor in force. Decided by a Process run from stored lists;
     # readers apply it only while the workspace's settings allow.
     conn.execute("""CREATE TABLE IF NOT EXISTS location_picks (
-        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
         detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,
         photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
         prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
@@ -1181,6 +1167,10 @@ class CanonicalSchema:
         fresh = self.conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1"
         ).fetchone() is None
+        # Rename before creating dependent foreign keys. SQLite updates the
+        # old references atomically. The startup snapshot precedes this step.
+        if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
+            self.conn.execute("ALTER TABLE workspaces RENAME TO catalog_settings")
         self.conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS folders (
@@ -1337,7 +1327,7 @@ class CanonicalSchema:
                 value TEXT
             );
 
-            CREATE TABLE IF NOT EXISTS workspaces (
+            CREATE TABLE IF NOT EXISTS catalog_settings (
                 id              INTEGER PRIMARY KEY,
                 name            TEXT NOT NULL UNIQUE,
                 config_overrides TEXT,
@@ -1351,7 +1341,7 @@ class CanonicalSchema:
             );
 
             CREATE TABLE IF NOT EXISTS workspace_folders (
-                workspace_id    INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id    INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 folder_id       INTEGER REFERENCES folders(id),
                 is_root         INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY (workspace_id, folder_id)
@@ -1362,7 +1352,7 @@ class CanonicalSchema:
             -- These are catalog removals, not filesystem scan exclusions:
             -- explicitly importing a folder again restores its membership.
             CREATE TABLE IF NOT EXISTS workspace_folder_removals (
-                workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 folder_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,
                 recursive INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (workspace_id, folder_id)
@@ -1395,20 +1385,20 @@ class CanonicalSchema:
             -- ``_photo_syncable_in_workspace``; every browse/library query
             -- stays folder-scoped through ``workspace_folders``.
             CREATE TABLE IF NOT EXISTS workspace_sync_only_photos (
-                workspace_id    INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id    INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 photo_id        INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
                 PRIMARY KEY (workspace_id, photo_id)
             );
 
             CREATE TABLE IF NOT EXISTS local_workspaces (
-                workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id INTEGER PRIMARY KEY REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 state        TEXT NOT NULL,
                 created_at   REAL,
                 activated_at REAL
             );
 
             CREATE TABLE IF NOT EXISTS local_workspace_folders (
-                workspace_id    INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id    INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 folder_id       INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
                 source_path     TEXT NOT NULL,
                 local_path      TEXT NOT NULL,
@@ -1443,7 +1433,7 @@ class CanonicalSchema:
                 id           INTEGER PRIMARY KEY,
                 name         TEXT,
                 rules        TEXT,
-                workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 visual_json  TEXT,
                 original_import_count INTEGER,
                 import_recorded_at TEXT
@@ -1463,13 +1453,13 @@ class CanonicalSchema:
 
             CREATE TRIGGER IF NOT EXISTS pending_archives_require_workspace
             BEFORE INSERT ON pending_archives
-            WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id = NEW.workspace_id)
+            WHEN NOT EXISTS (SELECT 1 FROM catalog_settings WHERE id = NEW.workspace_id)
             BEGIN
                 SELECT RAISE(ABORT, 'Pending NAS transfer workspace no longer exists');
             END;
 
             CREATE TRIGGER IF NOT EXISTS pending_archives_protect_workspace
-            BEFORE DELETE ON workspaces
+            BEFORE DELETE ON catalog_settings
             WHEN EXISTS (
                 SELECT 1 FROM pending_archives
                 WHERE workspace_id = OLD.id AND state != 'complete'
@@ -1479,7 +1469,7 @@ class CanonicalSchema:
             END;
 
             CREATE TRIGGER IF NOT EXISTS pending_archives_cleanup_workspace
-            AFTER DELETE ON workspaces
+            AFTER DELETE ON catalog_settings
             BEGIN
                 DELETE FROM pending_archives WHERE workspace_id = OLD.id;
             END;
@@ -1498,7 +1488,7 @@ class CanonicalSchema:
                 change_token TEXT,
                 sync_started INTEGER NOT NULL DEFAULT 0,
                 created_at  TEXT DEFAULT (datetime('now')),
-                workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE
+                workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE
             );
 
             CREATE TABLE IF NOT EXISTS location_gps_reviews (
@@ -1743,7 +1733,7 @@ class CanonicalSchema:
 
             CREATE TABLE IF NOT EXISTS prediction_review (
                 prediction_id  INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
-                workspace_id   INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id   INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 status         TEXT NOT NULL DEFAULT 'pending',
                 reviewed_at    TEXT,
                 individual     TEXT,
@@ -1767,7 +1757,7 @@ class CanonicalSchema:
             -- user's own clicks. Migration 19 adds them to older catalogs.
             CREATE TABLE IF NOT EXISTS edit_history (
                 id           INTEGER PRIMARY KEY,
-                workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 action_type  TEXT NOT NULL,
                 description  TEXT NOT NULL,
                 new_value    TEXT,
@@ -1829,7 +1819,7 @@ class CanonicalSchema:
 
             CREATE TABLE IF NOT EXISTS photo_color_labels (
                 photo_id      INTEGER REFERENCES photos(id) ON DELETE CASCADE,
-                workspace_id  INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id  INTEGER REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 color         TEXT NOT NULL,
                 PRIMARY KEY (photo_id, workspace_id)
             );
@@ -1864,7 +1854,7 @@ class CanonicalSchema:
             );
 
             CREATE TABLE IF NOT EXISTS photo_preferences (
-                workspace_id  INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id  INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 purpose       TEXT NOT NULL,
                 species       TEXT NOT NULL,
                 photo_id      INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
@@ -1917,7 +1907,7 @@ class CanonicalSchema:
 
             CREATE TABLE IF NOT EXISTS new_image_snapshots (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
-              workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+              workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
               created_at TEXT NOT NULL,
               file_count INTEGER NOT NULL
             );
@@ -1934,7 +1924,7 @@ class CanonicalSchema:
             -- intact" light reflects checks that actually ran, with
             -- timestamps, rather than assuming absence of evidence.
             CREATE TABLE IF NOT EXISTS audit_runs (
-                workspace_id  INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id  INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 check_name    TEXT NOT NULL,
                 ran_at        TEXT NOT NULL,
                 problem_count INTEGER NOT NULL DEFAULT 0,
@@ -2291,6 +2281,7 @@ class CanonicalSchema:
         create_import_review_checks(self.conn)
         create_import_review_journal(self.conn)
         create_library_transition(self.conn)
+        create_origin_tables(self.conn)
         create_library_sources(self.conn)
         # After the tables its triggers watch, and before the stored ranking,
         # which watches it.
@@ -2298,6 +2289,7 @@ class CanonicalSchema:
         # After every table its triggers watch, the visibility tables included.
         create_highlight_rankings(self.conn)
         if fresh:
+            self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_catalog ON catalog_settings((1))")
             self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self.conn.commit()
 

@@ -37,7 +37,7 @@ def _folder(db, path="/shore"):
     ).lastrowid
     db.conn.execute(
         "INSERT INTO workspace_folders (workspace_id, folder_id) VALUES (?, ?)",
-        (db.require_workspace_id(), fid),
+        (db.catalog_key, fid),
     )
     return fid
 
@@ -175,10 +175,10 @@ def test_a_write_that_touches_no_ranking_input_leaves_it_current(ranked_db):
     db, _fid, ids, _rng = ranked_db
     with db.transaction():
         db.conn.execute("UPDATE photos SET file_mtime = 12345 WHERE id = ?", (ids[0],))
-        db.conn.execute("UPDATE workspaces SET last_opened_at = datetime('now')")
+        db.conn.execute("UPDATE catalog_settings SET last_opened_at = datetime('now')")
         db.conn.execute(
             "INSERT INTO job_history (id, type, status, workspace_id) VALUES ('j1', 'scan', 'completed', ?)",
-            (db.require_workspace_id(),),
+            (db.catalog_key,),
         )
     assert not highlight_rankings.pending(db)
     assert highlight_rankings.refresh(db) == {"mode": "current"}
@@ -226,7 +226,7 @@ def test_one_changed_photo_ranks_only_its_sections_again(ranked_db, statement):
     ).fetchone()[0]
     species = sorted(db.highlight_rankings.sections_holding([photo])[0])[0]
     with db.transaction():
-        db.conn.execute(statement, {"photo": photo, "species": species, "ws": db.require_workspace_id()})
+        db.conn.execute(statement, {"photo": photo, "species": species, "ws": db.catalog_key})
     assert highlight_rankings.pending(db)
     outcome = highlight_rankings.refresh(db)
     assert outcome["mode"] == "sections"
@@ -240,7 +240,7 @@ def test_one_changed_photo_ranks_only_its_sections_again(ranked_db, statement):
     "UPDATE keywords SET name = name || ' renamed' WHERE is_species = 1",
     "UPDATE folders SET status = 'missing'",
     "DELETE FROM workspace_folders",
-    "UPDATE workspaces SET config_overrides = '{\"detector_confidence\": 0.95}'",
+    "UPDATE catalog_settings SET config_overrides = '{\"detector_confidence\": 0.95}'",
 ])
 def test_a_change_no_photo_owns_ranks_the_whole_workspace_again(ranked_db, statement):
     db, _fid, _ids, _rng = ranked_db
@@ -454,7 +454,7 @@ def test_new_ranking_rules_or_settings_rank_again(ranked_db, monkeypatch):
     for setting in ("species_location_picks", "species_location_checks"):
         config.set(setting, False)
         assert highlight_rankings.refresh(db)["mode"] == "full"
-        db.workspaces.update(db.require_workspace_id(), config_overrides={setting: True})
+        db.catalog_settings.update(db.catalog_key, config_overrides={setting: True})
         db.commit()
         assert highlight_rankings.refresh(db)["mode"] == "full"
         _assert_current(db)
@@ -476,7 +476,7 @@ def _pick_lower_guess(db, photo):
                        (workspace_id, detection_id, photo_id, prediction_id, displaced_prediction_id,
                         cell, taxon_group, min_score, decided_at)
                    VALUES (?, ?, ?, ?, ?, 'cell', 'birds', 0.3, '2026-01-01T00:00:00+00:00')""",
-                (db.require_workspace_id(), detection, photo, predictions[-1], predictions[0]),
+                (db.catalog_key, detection, photo, predictions[-1], predictions[0]),
             )
             return detection
     return None
@@ -567,35 +567,6 @@ def test_an_interrupted_or_superseded_ranking_is_never_served(ranked_db):
     _assert_current(db)
 
 
-def test_each_workspace_keeps_its_own_ranking(ranked_db):
-    db, _fid, ids, rng = ranked_db
-    first = db.require_workspace_id()
-    second = db.create_workspace("Second")
-    db.set_active_workspace(second)
-    other_fid = _folder(db, "/second")
-    with db.transaction():
-        pid = _photo(db, other_fid, "elsewhere.jpg", rng)
-        for det in _detect(db, pid, rng):
-            db.predictions.add(det, "Osprey", 0.95, "m")
-    assert highlight_rankings.refresh(db)["mode"] == "full"
-    _assert_current(db)
-    assert db.highlight_rankings.photo_ids_in(["Osprey"]) == {pid}
-    # Linking a folder to any workspace can change which highlights count
-    # in every other one, so the first workspace ranks whole once.
-    db.set_active_workspace(first)
-    assert highlight_rankings.refresh(db)["mode"] == "full"
-    db.set_active_workspace(second)
-    with db.transaction():
-        db.conn.execute("UPDATE photos SET rating = 5 WHERE id = ?", (ids[0],))
-    # The photo is not in this workspace, so nothing here is ranked again.
-    assert highlight_rankings.refresh(db) == {"mode": "sections", "sections": 0}
-    db.set_active_workspace(first)
-    assert highlight_rankings.refresh(db)["mode"] == "sections"
-    _assert_current(db)
-    db.set_active_workspace(second)
-    _assert_current(db)
-
-
 def _some_highlights(conn, rng, count):
     """Up to ``count`` highlight rows, chosen by the test's own seed."""
     rows = conn.execute(
@@ -636,7 +607,7 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
             "INSERT OR REPLACE INTO prediction_review (prediction_id, workspace_id, status) "
             "SELECT pr.id, ?, ? FROM predictions pr JOIN detections d ON d.id = pr.detection_id "
             "WHERE d.photo_id = ?",
-            (db.require_workspace_id(), rng.choice(["pending", "accepted", "rejected"]), photo),
+            (db.catalog_key, rng.choice(["pending", "accepted", "rejected"]), photo),
         )
     elif kind == 8:
         conn.execute(
@@ -740,7 +711,7 @@ def test_two_requests_at_once_rank_once(ranked_db, monkeypatch):
     def read():
         thread_db = Database(db._db_path)
         try:
-            thread_db.set_active_workspace(db.require_workspace_id())
+            thread_db.verify_catalog_key(db.catalog_key)
             results.append(len(highlight_rankings.ranked_cards(
                 thread_db, HighlightsQuery(scope="workspace"), 20,
             )["buckets"]))
@@ -930,7 +901,7 @@ def test_every_input_the_ranking_reads_is_watched(ranked_db):
         "keywords": {"id"},
         "taxa": {"id"},
         "folders": {"id"},
-        "workspaces": {
+        "catalog_settings": {
             "id", "name", "created_at", "last_opened_at", "ui_state", "tabs", "pinned_at",
             "last_grouped_at", "last_group_fingerprint",
         },
@@ -1005,7 +976,7 @@ def _stage_run(db, *, abort=False, factory=Database):
         pause_or_cancel_pending=lambda: False,
     )
     return PipelineRun(
-        job={"id": "job-1"}, runner=MagicMock(), db_path=db._db_path, workspace_id=db.active_workspace_id,
+        job={"id": "job-1"}, runner=MagicMock(), db_path=db._db_path, workspace_id=db.catalog_key,
         params=PipelineParams(), abort=event,
         stages={"rank_highlights": {"status": "pending"}}, result={"stages": {}}, errors=[],
         collection_id=None, database_factory=factory,

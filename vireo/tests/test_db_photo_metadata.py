@@ -64,11 +64,8 @@ def test_reads_chunk_at_999_ids(db, photos):
     assert len([s for s in statements if "SELECT id, camera_make" in s]) == 2
 
 
-def test_reads_need_no_active_workspace(db, photos):
-    """Refactor guard: export's reads never resolved a workspace and must not start."""
+def test_export_helpers_match_repository_metadata_reads(db, photos):
     pid = photos[0]
-    db.set_active_workspace(None)
-
     assert db.photo_metadata.exif_data_by_ids([pid]) == {pid: '{"Make": "Canon"}'}
     assert db.photo_metadata.camera_data_by_ids([pid]) == {pid: {"id": pid, **CAMERA}}
     assert _get_photo_exif_data(db, [pid]) == {pid: '{"Make": "Canon"}'}

@@ -40,8 +40,8 @@ def _photo(db, path, filename, *, offline=False):
 def test_unmounted_discovery_and_missing_checks_use_one_connection_each(db, tmp_path, target, monkeypatch):
     from pathlib import Path
 
-    ws = db.ensure_default_workspace()
-    db.set_active_workspace(ws)
+    ws = db.catalog_key
+    db.verify_catalog_key(ws)
     mount = Path(target["mount_path"])
     remote = tmp_path.resolve() / "remote's archive"
     target["remote_path"] = str(remote)
@@ -136,8 +136,8 @@ def test_large_recursive_inventory_has_time_to_finish_without_extending_connect(
 
 
 def test_timeout_backs_off_across_checks_and_manual_retry_recovers(db, tmp_path, target, monkeypatch, caplog):
-    ws = db.ensure_default_workspace()
-    db.set_active_workspace(ws)
+    ws = db.catalog_key
+    db.verify_catalog_key(ws)
     path = target["mount_path"]
     _photo(db, path, "known.NEF", offline=True)
     local = tmp_path / "local"
@@ -263,8 +263,8 @@ def test_failed_ssh_with_partial_stdout_is_retried_only_after_backoff(target, mo
 
 
 def test_nested_work_local_source_excluded_from_remote_request(db, tmp_path, target, monkeypatch):
-    ws = db.ensure_default_workspace()
-    db.set_active_workspace(ws)
+    ws = db.catalog_key
+    db.verify_catalog_key(ws)
     root = target["mount_path"]
     source = os.path.join(root, "staged")
     workspace_folders.add_folder(db, root)
@@ -285,8 +285,8 @@ def test_nested_work_local_source_excluded_from_remote_request(db, tmp_path, tar
 def test_nested_work_local_exclusion_keeps_remote_casing_when_keys_fold(db, tmp_path, target, monkeypatch):
     # Windows folds path keys to lower case; the NAS compares exclusions
     # case-sensitively, so the request must carry the real spelling.
-    ws = db.ensure_default_workspace()
-    db.set_active_workspace(ws)
+    ws = db.catalog_key
+    db.verify_catalog_key(ws)
     root = target["mount_path"]
     source = os.path.join(root, "Staged")
     workspace_folders.add_folder(db, root)
@@ -322,7 +322,7 @@ def test_unreadable_folder_does_not_block_other_folders_on_reachable_nas(target,
 
 
 def test_failed_new_images_check_is_visible_in_jobs():
-    from web.workspaces import _new_images_walk_job_payload
+    from web.catalog_settings import _new_images_walk_job_payload
 
     payload = _new_images_walk_job_payload(
         {"checked": 0, "found": 0}, {"ssh_unchecked": ["/share"], "unreachable_roots": ["/share"]},
@@ -334,7 +334,7 @@ def test_failed_new_images_check_is_visible_in_jobs():
 
 
 def test_job_distinguishes_a_timeout_from_other_unchecked_folders():
-    from web.workspaces import _new_images_walk_job_payload
+    from web.catalog_settings import _new_images_walk_job_payload
 
     payload = _new_images_walk_job_payload(
         {"checked": 10, "found": 1},

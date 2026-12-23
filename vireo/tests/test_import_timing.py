@@ -287,7 +287,7 @@ def _remote_import(tmp_path, monkeypatch, names, *, rsync_reports, corrupt=froze
         for minute, (name, color) in enumerate(zip(names, ("red", "green", "blue"), strict=False))
     ])
     db_path = str(tmp_path / "test.db")
-    workspace_id = Database(db_path)._active_workspace_id
+    workspace_id = Database(db_path).catalog_key
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, workspace_id,
         ImportParams(

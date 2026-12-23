@@ -120,7 +120,7 @@ export function wireDestStructureInvalidation() {
   [
     'chkRecursive', 'fileTypePreset', 'destMode', 'remoteSubpath',
     'chkSkipDuplicates', 'chkTrustLikelyDuplicates', 'chkVerifyByHash', 'destInput',
-    'folderTemplatePreset', 'folderTemplate', 'newWorkspaceName',
+    'folderTemplatePreset', 'folderTemplate',
     'chkAllowMissingExiftool',
   ].forEach((id) => {
     const el = /** @type {HTMLElement} */ (document.getElementById(id));

@@ -220,7 +220,7 @@ function renderVideoActions(/** @type {boolean} */ only, /** @type {Clip[] | nul
   }
   const scan = document.getElementById('scanVideos');
   if (scan) scan.hidden = !!libraryStatus || library.length > 0;
-  message.textContent = libraryStatus || (!library.length ? 'No videos in this workspace yet.' :
+  message.textContent = libraryStatus || (!library.length ? 'No videos in this library yet.' :
     !scoped ? 'Clear photo-only filters or collections to see videos.' : 'No videos match this view.');
 }
 

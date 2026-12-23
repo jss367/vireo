@@ -90,13 +90,8 @@ export function cardCleanupRenderHashFailedCallout(manifest) {
     'the current bytes, restore from backup, or investigate.';
   // Scope honesty: the card scan matches photos across
   // ALL workspaces, but the Audit page only lists flagged rows for the
-  // CURRENT workspace. If the failed archive copy belongs to a folder in
-  // a different workspace, the suggested Audit remedy is unreachable
-  // from here — say so up front, matching the audit callout's approach.
   /** @type {HTMLElement} */ (document.getElementById('card-cleanup-hash-failed-scope')).textContent =
-    'The Audit page shows flagged rows for the current workspace only. ' +
-    'If the failed archive copy lives in a folder from a different ' +
-    'workspace, switch to that workspace to find it there.';
+    'Open Audit to see flagged photos in the library.';
   callout.style.display = '';
 }
 

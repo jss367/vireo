@@ -269,7 +269,7 @@ def snapshot(conn):
             "active_mask": row["mask_path"],
         }
     workspaces = sorted(r[0] for r in conn.execute(
-        "SELECT w.name FROM workspace_folders wf JOIN workspaces w ON w.id = wf.workspace_id "
+        "SELECT w.name FROM workspace_folders wf JOIN catalog_settings w ON w.id = wf.workspace_id "
         "JOIN folders f ON f.id = wf.folder_id WHERE f.path = ?", (FOLDER_PATH,)))
     return {
         "schema_version": conn.execute("PRAGMA user_version").fetchone()[0],

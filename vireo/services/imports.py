@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypedDict, cast
 import places
 from db import Database
 from keyword_normalization import keyword_match_key, normalize_keyword_display
-from services import keyword_tagging, workspace_lifecycle
+from services import keyword_tagging
 from services.import_locations import (
     LocationChoiceError,
     apply_location_choices,
@@ -741,7 +741,7 @@ class ImportService:
 
         snapshot = {}
         config, _, _, _, parent_resume, failure = self._validate_parent_import_job(
-            job_id, db.active_workspace_id, db, snapshot_out=snapshot,
+            job_id, db.catalog_key, db, snapshot_out=snapshot,
         )
         if failure is not None:
             if failure.status == 409:
@@ -907,7 +907,7 @@ class ImportService:
             })
 
         thread_db = Database(self.db_path)
-        thread_db.set_active_workspace(workspace_id)
+        thread_db.verify_catalog_key(workspace_id)
         self._add_import_tag_keywords(
             thread_db, workspace_id, photo_ids, tags, summary, cancel_requested)
         tagging_cancelled = cancel_requested()
@@ -1001,136 +1001,6 @@ class ImportService:
             summary["errors"].append(f"Could not add locations: {exc}")
         if summary.pop("cancelled", False):
             summary["skipped"] = "import cancelled"
-
-    def _prepare_import_workspace(
-        self, db: Database, body: JsonDict,
-    ) -> tuple[int | None, JsonDict | None, int | None, ImportFailure | None]:
-        """Return the workspace id an import should write to.
-
-        Returns ``(active_ws, created_workspace, previous_active_ws, err)``:
-        ``previous_active_ws`` is the workspace that was active before this
-        call, so a later admission failure inside the atomic stage-boundary
-        block can undo a freshly-created workspace and restore the user's
-        previous active state through ``_rollback_import_workspace``.
-
-        ``new_workspace_name`` mirrors the normal workspace creation route
-        so import-to-new-workspace jobs get default collections and do not
-        inherit stale per-workspace caches from a reused SQLite rowid.
-        """
-        previous_active_ws = db.active_workspace_id
-        if "new_workspace_name" not in body:
-            active_ws = previous_active_ws
-            if active_ws is None:
-                # Without a target workspace ``run_import_job`` would bind
-                # ``active_ws=None`` and its batch scans would insert
-                # folders/photos while ``workspace_folders.add_folder`` skipped the
-                # workspace link, leaving catalog rows invisible to every
-                # workspace. Reject at the route boundary so the request
-                # never enqueues instead.
-                return None, None, previous_active_ws, ImportFailure(
-                    "no active workspace", 400,
-                )
-            return active_ws, None, previous_active_ws, None
-        raw_name = body.get("new_workspace_name")
-        if not isinstance(raw_name, str):
-            return None, None, previous_active_ws, ImportFailure(
-                "new_workspace_name must be a string",
-            )
-        name = raw_name.strip()
-        if not name:
-            return None, None, previous_active_ws, ImportFailure(
-                "new_workspace_name is required",
-            )
-        ws_id = None
-        try:
-            from datetime import datetime
-
-            with db.transaction():
-                ws_id = db.create_workspace(name)
-            self.invalidate_missing_originals(workspace_ids=[ws_id])
-            with db.transaction():
-                db.collections.create_defaults(workspace_id=ws_id)
-            db.set_active_workspace(ws_id)
-            with db.transaction():
-                db.workspaces.update(ws_id, last_opened_at=datetime.now().isoformat())
-            ws = db.workspaces.get(ws_id)
-            return (
-                ws_id,
-                dict(ws) if ws else {"id": ws_id, "name": name},
-                previous_active_ws,
-                None,
-            )
-        except Exception as e:
-            log.warning("Could not create the import's new workspace %r", name, exc_info=True)
-            # ``create_workspace`` commits, so a failure in a later setup
-            # step (default collections, the switch) would otherwise leave
-            # a half-made workspace behind, possibly still active.
-            if ws_id is not None:
-                self._rollback_import_workspace(
-                    db, {"id": ws_id}, previous_active_ws,
-                )
-            return None, None, previous_active_ws, ImportFailure(str(e))
-
-    def _admit_into_import_workspace(
-        self, db: Database, created_workspace: JsonDict | None, previous_active_ws: int | None,
-        admit: Callable[[], str | ImportFailure],
-    ) -> JsonDict | ImportFailure:
-        """Run everything an import does after ``_prepare_import_workspace``.
-
-        ``admit()`` holds every check between the workspace switch and the
-        job's registration, and returns either an ``ImportFailure`` or the
-        id ``runner.start`` returned, which must be its last step. Any
-        failure, returned or raised, rolls back the workspace the request
-        created and restores the previously active one, so a check added
-        later cannot leave an orphan workspace and a silently changed
-        active workspace behind. Once ``admit`` has returned a job id the
-        job owns the workspace and nothing is rolled back.
-        """
-        try:
-            outcome = admit()
-        except BaseException:
-            self._rollback_import_workspace(
-                db, created_workspace, previous_active_ws,
-            )
-            raise
-        if isinstance(outcome, ImportFailure):
-            self._rollback_import_workspace(
-                db, created_workspace, previous_active_ws,
-            )
-            return outcome
-        response: JsonDict = {"job_id": outcome}
-        if created_workspace is not None:
-            response["workspace"] = created_workspace
-        return response
-
-    def _rollback_import_workspace(
-        self, db: Database, created_workspace: JsonDict | None, previous_active_ws: int | None,
-    ) -> None:
-        """Undo ``_prepare_import_workspace`` when a later admission check fails.
-
-        A ``new_workspace_name`` import that is rejected after the workspace
-        step has already committed a workspace row and switched
-        active-workspace to it. Returning the error without this rollback
-        would leak that state: an orphan workspace with no import attached,
-        plus a silent change of the user's active workspace even though no
-        job was queued. Restore the previous active workspace and delete the
-        freshly created one so the failure is state-neutral. Callers reach
-        this through ``_admit_into_import_workspace``.
-        """
-        if created_workspace is None:
-            return
-        try:
-            db.set_active_workspace(previous_active_ws)
-        except Exception:
-            log.exception(
-                "Failed to restore active workspace after a rejected import",
-            )
-        try:
-            workspace_lifecycle.delete_workspace(db, int(created_workspace["id"]))
-        except Exception:
-            log.exception(
-                "Failed to delete created import workspace after a rejected import",
-            )
 
     def _remote_target_snapshot(self, remote_archive_config: JsonDict | None) -> JsonDict | None:
         """Freeze the parts of a resolved remote target that decide where
@@ -2243,7 +2113,7 @@ class ImportService:
             return None, None
         try:
             thread_db = Database(self.db_path)
-            thread_db.set_active_workspace(workspace_id)
+            thread_db.verify_catalog_key(workspace_id)
             collection_id, collection_name = self._create_import_collection(
                 thread_db, collection_ids,
             )

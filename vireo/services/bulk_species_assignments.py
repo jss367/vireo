@@ -38,7 +38,7 @@ def apply_assignments(
         for pid in added:
             keyword_tagging.tag_photo(db, pid, kid, source='manual', provenance=assignment.get("provenance"),
                                       _record_provenance="provenance" in assignment)
-            queue_keyword_add(db, pid, species, workspace_id=db.require_workspace_id())
+            queue_keyword_add(db, pid, species, workspace_id=db.catalog_key)
             items.append({'photo_id': pid, 'old_value': '', 'new_value': str(kid)})
         result = assignment_result(db, kid, ids, added=added, removed=set(),
                                    low_confidence=assignment['low_confidence_photo_ids'])

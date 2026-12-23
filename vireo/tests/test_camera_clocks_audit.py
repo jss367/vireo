@@ -65,9 +65,9 @@ def clocks_db(tmp_path):
     from services import workspace_folders
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(db, str(tmp_path / "2026-01-25"), name="2026-01-25")
     photo_ids = _add_shoot(db, folder_id)
     yield db, folder_id, photo_ids
@@ -137,9 +137,9 @@ def test_body_serial_tags_distinguish_two_bodies_of_one_model(
     from services import photo_ingest, workspace_folders
 
     db = Database(str(tmp_path / "test.db"))
-    ws = db.ensure_default_workspace()
+    ws = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws)
+    db.verify_catalog_key(ws)
     folder_id = workspace_folders.add_folder(
         db, str(tmp_path / "2026-01-25"), name="2026-01-25",
     )

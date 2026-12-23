@@ -62,11 +62,11 @@ def update_catalog(db, row, record, plan, evidence):
             visible = db.archive.memberships(record["id"])
             linked = {r[0] for r in db.workspace_folders.direct_workspaces_for_folder(fid)}
             if linked - visible:
-                raise ValueError("Destination workspace access changed. Review a new plan.")
-            if plan["options"]["scope"] != "catalog" and db.require_workspace_id() not in visible:
-                raise ValueError("The photo left this workspace.")
+                raise ValueError("Destination folder access changed. Review a new plan.")
+            if plan["options"]["scope"] != "catalog" and db.catalog_key not in visible:
+                raise ValueError("The photo left the library.")
             # Preserve access to these photos only. A folder grant would
-            # silently add unrelated destination siblings to a workspace.
+            # silently add unrelated destination siblings to the library.
             for workspace in visible:
                 db.photo_visibility.grant(workspace, [record["id"]])
             db.archive.repoint(record, fid)
@@ -79,7 +79,7 @@ def verify_plan(db, plan, records, guard, progress):
     if guard_root(options["root"][0]) != options["root"]:
         raise ValueError("The destination volume or directory changed.")
     if options["action"] != "organize":
-        workspace = None if options["scope"] == "catalog" else db.require_workspace_id()
+        workspace = None if options["scope"] == "catalog" else db.catalog_key
         selected = folders = None
     else:
         workspace, selected, folders = scope(db, options)
@@ -103,9 +103,10 @@ def verify_plan(db, plan, records, guard, progress):
             raise ValueError(f"Plan changed for {saved['source']}. {checked['detail']}")
         rows[row["id"]] = {"folder_id": row["folder_id"]}
     if len(rows) != len(records):
-        raise ValueError("Photos left the workspace or catalog. Analyze again.")
-    if db.archive.affected(records, db.require_workspace_id()) != plan["summary"]["affected"]:
-        raise ValueError("Other workspace access changed. Review a new plan.")
+        raise ValueError("Photos left the reviewed selection. Analyze again.")
+    # A pre-upgrade plan that relied on separate permissions needs fresh approval.
+    if plan["summary"].get("affected"):
+        raise ValueError("Library access changed since this plan was created. Review a new plan.")
     return rows
 
 
@@ -151,6 +152,5 @@ def execute(db, store, plan, guard, progress, job_id, invalidate):
                 store.finish(pid, result)
             with db.transaction():
                 db.folders.update_counts()
-            db.invalidate_new_images_cache_for_workspace(db.require_workspace_id())
-            db.invalidate_new_images_cache_for_workspaces([w["id"] for w in plan["summary"]["affected"]])
+            db.invalidate_new_images_cache_for_workspace(db.catalog_key)
             invalidate()

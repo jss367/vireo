@@ -163,9 +163,9 @@ def test_write_inat_metadata_round_trips_selected_fields(tmp_path):
 
 def test_export_inat_photo_renders_separate_edited_jpeg(tmp_path):
     db = Database(str(tmp_path / "vireo.db"))
-    workspace_id = db.ensure_default_workspace()
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     source_dir = tmp_path / "photos"
     source_dir.mkdir()
     source = source_dir / "cardinal.jpg"
@@ -202,9 +202,9 @@ def test_export_inat_photo_renders_separate_edited_jpeg(tmp_path):
 
 def test_export_inat_photo_uses_bounded_staging_filename(tmp_path):
     db = Database(str(tmp_path / "vireo.db"))
-    workspace_id = db.ensure_default_workspace()
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     source_dir = tmp_path / "photos"
     source_dir.mkdir()
     long_stem = "b" * 240
@@ -251,9 +251,9 @@ def test_export_inat_photo_uses_bounded_staging_filename(tmp_path):
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")
 def test_export_inat_photo_restores_rendered_file_mode(tmp_path):
     db = Database(str(tmp_path / "vireo.db"))
-    workspace_id = db.ensure_default_workspace()
+    workspace_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(workspace_id)
+    db.verify_catalog_key(workspace_id)
     source_dir = tmp_path / "photos"
     source_dir.mkdir()
     source = source_dir / "cardinal.jpg"

@@ -624,7 +624,7 @@ def create_models_blueprint(
         # find.
         db = get_db()
         with db.transaction():
-            db.workspaces.forget_label_file(labels_file)
+            db.catalog_settings.forget_label_file(labels_file)
         return jsonify({"ok": True})
 
     @blueprint.route("/api/labels/active", methods=["POST"])

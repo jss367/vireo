@@ -1531,7 +1531,7 @@ def create_imports_blueprint(
     def api_pending_archives() -> ResponseReturnValue:
         from pending_archives import active_archive_jobs
         db = get_db()
-        jobs = active_archive_jobs(get_runner(), db.require_workspace_id())
+        jobs = active_archive_jobs(get_runner(), db.catalog_key)
         rows = db.pending_archives.open_with_review_collection()
         # Only pay for the folder read when something is actually pending —
         # three pages poll this endpoint every 5s with an empty list most of
@@ -1572,7 +1572,7 @@ def create_imports_blueprint(
                     "The previous transfer was interrupted. Local originals are retained; try sending again."
                     if row["state"] == "sending" and not sending else ""),
             })
-        return jsonify({"items": items, "workspace_id": db.require_workspace_id(),
+        return jsonify({"items": items, "workspace_id": db.catalog_key,
                         "archive_version": archive_changes.version(db)})
 
     @blueprint.get("/api/import/pending-archives/<archive_id>/verification")
@@ -1583,7 +1583,7 @@ def create_imports_blueprint(
         db = get_db()
         archive = get_pending_archive(db, archive_id)
         if archive is None:
-            return json_error("Pending NAS transfer not found in this workspace", 404)
+            return json_error("Pending NAS transfer not found in this library", 404)
         if json.loads(archive["target_json"]).get("transport") != "mounted":
             return json_error("This destination uses a direct SSH transfer", 400)
         _, reason = mounted_verification_target(archive["destination"], db.effective_config())
@@ -1599,8 +1599,8 @@ def create_imports_blueprint(
         with archive_dispatch_lock:
             archive = get_pending_archive(db, archive_id)
             if archive is None:
-                return json_error("Pending NAS transfer not found in this workspace", 404)
-            blocking = active_archive_jobs(get_runner(), db.require_workspace_id())
+                return json_error("Pending NAS transfer not found in this library", 404)
+            blocking = active_archive_jobs(get_runner(), db.catalog_key)
             if blocking:
                 return json_error(
                     f"Wait for {describe_jobs(blocking)} to finish before removing this transfer record", 409)
@@ -1711,7 +1711,7 @@ def create_imports_blueprint(
         from pending_archives import active_archive_jobs, get_pending_archive, send_pending_archive
         db = get_db()
         runner = get_runner()
-        workspace_id = db.require_workspace_id()
+        workspace_id = db.catalog_key
         raw = request.get_data(cache=True, as_text=True)
         body, body_error = _send_request_body(raw)
         if body_error is not None:
@@ -1724,7 +1724,7 @@ def create_imports_blueprint(
         with archive_dispatch_lock:
             archive = get_pending_archive(db, archive_id)
             if archive is None:
-                return json_error("Pending NAS transfer not found in this workspace", 404)
+                return json_error("Pending NAS transfer not found in this library", 404)
             if archive["state"] == "complete":
                 return jsonify({"already_sent": True})
             active = active_archive_jobs(runner, workspace_id)
@@ -1761,7 +1761,7 @@ def create_imports_blueprint(
 
             def work(job: JobDict) -> JsonDict:
                 with Database(db_path) as thread_db:
-                    thread_db.set_active_workspace(workspace_id)
+                    thread_db.verify_catalog_key(workspace_id)
                     with thread_db.transaction():
                         thread_db.pending_archives.set_state(archive_id, "sending")
                     steps = None
@@ -1854,10 +1854,10 @@ def create_imports_blueprint(
             return json_error("snapshot_id required", 400)
 
         db = get_db()
-        if db.active_workspace_id is None:
+        if db.catalog_key is None:
             abort(404)
         try:
-            snap = db.workspaces.get_new_images_snapshot(snapshot_id)
+            snap = db.catalog_settings.get_new_images_snapshot(snapshot_id)
         except OverflowError:
             snap = None
         if snap is None:
@@ -1880,7 +1880,7 @@ def create_imports_blueprint(
         root_paths = [
             r["path"]
             for r in _ni_mapped_roots(
-                db, db.active_workspace_id, include_missing=True,
+                db, db.catalog_key, include_missing=True,
             )
         ]
 
@@ -2244,7 +2244,7 @@ def create_imports_blueprint(
         from metadata import exiftool_status
 
         db = get_db()
-        active_ws = db.require_workspace_id()
+        active_ws = db.catalog_key
         status = exiftool_status()
         roots = [r["path"] for r in workspace_folders.get_workspace_folder_roots(db, active_ws)]
         # Filter macOS app-managed library bundles before ``os.path.isdir``:
@@ -2278,18 +2278,9 @@ def create_imports_blueprint(
     @background_job
     def api_job_import_full(ctx: JobLaunch) -> ResponseReturnValue:
         """Full-chain import: copy files -> scan -> create collection."""
-        # A full import without an active workspace would copy files and
-        # then leave catalog rows invisible to every workspace: the
-        # worker's scan calls ``set_active_workspace(None)`` and
-        # ``workspace_folders.add_folder`` skips the workspace link, and the later
-        # ``add_collection()`` call raises because ``_ws_id()`` is
-        # unavailable — after the scanner has already committed rows.
-        # The mutation-reservation hook deliberately lets no-workspace
-        # requests through so routes that answer that state can respond
-        # cleanly; this route is not one of them, so refuse here. See
-        # the parallel guard at the top of ``api_job_scan``.
+        # Check the catalog identity before the worker can copy files.
         if ctx.workspace_id is None:
-            return json_error("no active workspace", 400)
+            return json_error("catalog unavailable", 400)
         body = request.get_json(silent=True) or {}
         params = _ImportFullRequest.from_body(body)
         error = params.validation_error()

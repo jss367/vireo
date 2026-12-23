@@ -296,9 +296,9 @@ class LocationErrors:
         """Return an error response when a photo cannot be edited in this workspace."""
         if photo_id not in db.photos.existing_ids([photo_id]):
             return self._photo_not_found_error()
-        if not db.workspace_folders.photo_in_workspace(photo_id, db.require_workspace_id()):
+        if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
             return self._json_error(
-                f"Photo {photo_id} does not belong to the active workspace", 403,
+                f"Photo {photo_id} does not belong to the library", 403,
             )
         return None
 

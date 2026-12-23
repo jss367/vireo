@@ -296,9 +296,9 @@ def db_with_workspace(tmp_path):
     from db import Database
 
     db = Database(str(tmp_path / "test.db"))
-    ws_id = db.ensure_default_workspace()
+    ws_id = db.catalog_key
     db.commit()
-    db.set_active_workspace(ws_id)
+    db.verify_catalog_key(ws_id)
     return db, ws_id, tmp_path
 
 
@@ -375,13 +375,13 @@ def test_check_again_clears_remembered_listings(tmp_path, monkeypatch):
     db_path = str(tmp_path / "test.db")
     os.makedirs(tmp_path / "thumbs")
     db = Database(db_path)
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     app = create_app(db_path=db_path, thumb_cache_dir=str(tmp_path / "thumbs"))
 
     shared = dir_listing_cache.get_shared()
     shared.store(str(tmp_path), _st(1), time.time(), [])
     assert shared.lookup(str(tmp_path), _st(1)) is not None
-    resp = app.test_client().post("/api/workspaces/active/new-images/recheck")
+    resp = app.test_client().post("/api/catalog/new-images/recheck")
     assert resp.get_json()["rechecked"] is True
     assert shared.lookup(str(tmp_path), _st(1)) is None
 
@@ -401,7 +401,7 @@ def db(tmp_path):
     from db import Database
 
     database = Database(str(tmp_path / "test.db"))
-    database.set_active_workspace(database.ensure_default_workspace())
+    database.verify_catalog_key(database.catalog_key)
     return database
 
 

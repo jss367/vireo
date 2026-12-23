@@ -130,17 +130,16 @@ def _dangling(db):
 # -- the chokepoint --------------------------------------------------------
 
 
-def test_photo_row_deletion_rewrites_every_workspace_once_on_exit(db, tmp_path, monkeypatch):
+def test_photo_row_deletion_rewrites_all_collections_once_on_exit(db, tmp_path, monkeypatch):
     import repositories.photo_row_deletion as module
 
-    other_ws = db.create_workspace("Other")
     db.commit()
     folder = workspace_folders.add_folder(db, str(tmp_path), name="lib")
     gone, merged, survivor, kept = (
         _photo(db, folder, f"{n}.jpg") for n in ("gone", "merged", "survivor", "kept")
     )
     here = _static_collection(db, db._ws_id(), "here", [gone, merged, kept])
-    there = _static_collection(db, other_ws, "there", [merged, survivor])
+    there = _static_collection(db, db.catalog_key, "there", [merged, survivor])
 
     calls = []
     real = module.remap_collection_photo_ids
@@ -200,12 +199,11 @@ def test_photo_row_deletion_rollback_restores_rows_and_collections(db, tmp_path)
 
 
 def test_batch_delete_prunes_collections(db, tmp_path):
-    other_ws = db.create_workspace("Other")
     db.commit()
     folder = workspace_folders.add_folder(db, str(tmp_path), name="lib")
     gone = _photo(db, folder, "gone.jpg")
     kept = _photo(db, folder, "kept.jpg")
-    coll = _static_collection(db, other_ws, "c", [gone, kept])
+    coll = _static_collection(db, db.catalog_key, "c", [gone, kept])
 
     catalog_deletion.delete_photos(db, [gone])
 
@@ -216,12 +214,11 @@ def test_batch_delete_prunes_collections(db, tmp_path):
 def test_remove_orphans_prunes_collections(db):
     from audit import remove_orphans
 
-    other_ws = db.create_workspace("Other")
     db.commit()
     folder = workspace_folders.add_folder(db, "/gone", name="gone")
     orphan = _photo(db, folder, "missing.jpg")
     kept = _photo(db, folder, "kept.jpg")
-    coll = _static_collection(db, other_ws, "c", [orphan, kept])
+    coll = _static_collection(db, db.catalog_key, "c", [orphan, kept])
 
     remove_orphans(db, [orphan])
 
@@ -231,7 +228,6 @@ def test_remove_orphans_prunes_collections(db):
 
 
 def test_relocating_a_missing_folder_onto_an_existing_one_prunes_collections(db, tmp_path):
-    other_ws = db.create_workspace("Other")
     db.commit()
     target_dir = tmp_path / "target"
     target_dir.mkdir()
@@ -242,7 +238,7 @@ def test_relocating_a_missing_folder_onto_an_existing_one_prunes_collections(db,
     survivor = _photo(db, target, "dup.jpg")
     dup = _photo(db, source, "dup.jpg")
     phantom = _photo(db, source, "phantom.jpg")
-    coll = _static_collection(db, other_ws, "c", [dup, phantom])
+    coll = _static_collection(db, db.catalog_key, "c", [dup, phantom])
 
     folder_merges.merge_into_existing(db, source, target, str(target_dir))
     db.commit()
@@ -274,10 +270,9 @@ def _staged_tree(db, tmp_path, *, archived_on_disk):
 
 
 def test_archive_merge_dropping_an_already_archived_photo_remaps_collections(db, tmp_path):
-    other_ws = db.create_workspace("Other")
     db.commit()
     arch, stage_root, archived, staged = _staged_tree(db, tmp_path, archived_on_disk=True)
-    coll = _static_collection(db, other_ws, "c", [staged])
+    coll = _static_collection(db, db.catalog_key, "c", [staged])
 
     counts = moves_merge.merge_staged_tree_into_archive(db, stage_root, arch)
 
@@ -288,10 +283,9 @@ def test_archive_merge_dropping_an_already_archived_photo_remaps_collections(db,
 
 
 def test_archive_merge_replacing_a_phantom_row_remaps_collections(db, tmp_path):
-    other_ws = db.create_workspace("Other")
     db.commit()
     arch, stage_root, phantom, staged = _staged_tree(db, tmp_path, archived_on_disk=False)
-    coll = _static_collection(db, other_ws, "c", [phantom])
+    coll = _static_collection(db, db.catalog_key, "c", [phantom])
 
     counts = moves_merge.merge_staged_tree_into_archive(db, stage_root, arch)
 
@@ -304,12 +298,11 @@ def test_archive_merge_replacing_a_phantom_row_remaps_collections(db, tmp_path):
 def test_companion_merge_remaps_collections(db, tmp_path):
     from scanner.companions import _pair_raw_jpeg_companions
 
-    other_ws = db.create_workspace("Other")
     db.commit()
     folder = workspace_folders.add_folder(db, str(tmp_path), name="lib")
     jpeg = _photo(db, folder, "IMG_001.jpg", file_size=1000)
     raw = _photo(db, folder, "IMG_001.cr3", file_size=2000)
-    coll = _static_collection(db, other_ws, "c", [jpeg])
+    coll = _static_collection(db, db.catalog_key, "c", [jpeg])
 
     assert _pair_raw_jpeg_companions(db) == {jpeg: raw}
 
@@ -325,7 +318,6 @@ def _repair(db):
 
 
 def test_startup_repair_removes_only_entries_for_missing_photos(db, tmp_path, caplog):
-    other_ws = db.create_workspace("Other")
     db.commit()
     folder = workspace_folders.add_folder(db, str(tmp_path), name="lib")
     kept_a = _photo(db, folder, "a.jpg")
@@ -346,12 +338,12 @@ def test_startup_repair_removes_only_entries_for_missing_photos(db, tmp_path, ca
     ]
     nested = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
-        ("nested", json.dumps(nested_rules), other_ws),
+        ("nested", json.dumps(nested_rules), db.catalog_key),
     ).lastrowid
-    clean = _static_collection(db, other_ws, "clean", [kept_a])
+    clean = _static_collection(db, db.catalog_key, "clean", [kept_a])
     smart = db.conn.execute(
         "INSERT INTO collections (name, rules, workspace_id) VALUES (?, ?, ?)",
-        ("smart", json.dumps([{"field": "rating", "op": ">=", "value": 4}]), other_ws),
+        ("smart", json.dumps([{"field": "rating", "op": ">=", "value": 4}]), db.catalog_key),
     ).lastrowid
     db.conn.commit()
     clean_text, smart_text = (
@@ -365,7 +357,7 @@ def test_startup_repair_removes_only_entries_for_missing_photos(db, tmp_path, ca
 
     assert pruned == [
         {"collection_id": flat, "workspace_id": db._ws_id(), "name": "flat", "removed": 2},
-        {"collection_id": nested, "workspace_id": other_ws, "name": "nested", "removed": 1},
+        {"collection_id": nested, "workspace_id": db.catalog_key, "name": "nested", "removed": 1},
     ]
     assert _ids(db, flat) == [kept_a, kept_b]
     nested_rules[1]["rules"][0]["value"] = [kept_b]

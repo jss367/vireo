@@ -165,16 +165,12 @@ def test_summary_bulk_loads_visible_recipes_without_full_metadata(app_and_db):
                         file_size=1, file_mtime=1) for i in range(1601)]
     db.set_photo_edit_recipe(ids[0], {"adjustments": {"exposure": 1}})
     db.commit()
-    original_ws = db._active_workspace_id
-    other_ws = db.create_workspace('Other photos')
-    db.commit()
-    db.set_active_workspace(other_ws)
     hidden_folder = workspace_folders.add_folder(db, '/hidden-selection')
     hidden_id = photo_ingest.add_photo(db, folder_id=hidden_folder, filename='hidden.jpg', extension='.jpg',
                              file_size=1, file_mtime=1)
     db.set_photo_edit_recipe(hidden_id, {"adjustments": {"contrast": 90}})
     db.commit()
-    db.set_active_workspace(original_ws)
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, hidden_folder)
     from db import Database
     from flask import g
 
@@ -268,12 +264,11 @@ def test_batch_slider_uses_chunked_reads_and_constant_commits(app_and_db):
                         file_size=1, file_mtime=1) for i in range(1601)]
     db.set_photo_edit_recipe(ids[0], {"adjustments": {"exposure": 1}})
     db.commit()
-    original_ws = db._active_workspace_id
-    db.set_active_workspace(db.create_workspace('Hidden edits'))
-    hidden_folder = workspace_folders.add_folder(db, '/hidden-edit-selection')
+    original_ws = db.catalog_key
+    hidden_folder = workspace_folders.add_folder(db, '/hidden-edit-selection', link_to_workspace=False)
     hidden_id = photo_ingest.add_photo(db, folder_id=hidden_folder, filename='hidden.jpg', extension='.jpg',
                              file_size=1, file_mtime=1)
-    db.set_active_workspace(original_ws)
+    db.verify_catalog_key(original_ws)
     from db import Database
     from flask import g
 

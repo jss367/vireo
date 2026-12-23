@@ -10,7 +10,7 @@ reconciled against the photos still in the workspace. Nothing here writes a
 catalog table.
 
 Every workspace-scoped read takes the workspace id from its caller, which has
-already resolved it (``db.require_workspace_id()``) before reading config, so
+already resolved it (``db.catalog_key``) before reading config, so
 the repository holds no workspace callable. The feature load stages its photo
 scope, its contextual weak-detection candidates and its continuity evidence
 in connection-local TEMP tables (``pipeline_scope_ids``,

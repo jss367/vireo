@@ -155,14 +155,14 @@ async function load() {
     if (requestEpoch !== epoch) return;
     if (workspaceId !== null && result.workspace_id !== workspaceId) {
       workspaceChanged = true;
-      status('The active workspace changed. Reload this page before editing identification.');
+      status('The library changed. Reload this page before editing identification.');
       /** @type {HTMLButtonElement} */ (element('identitySave')).disabled = true;
       render();
       return;
     }
     workspaceId = result.workspace_id;
     groups = result.groups;
-    element('identityAlternativesCount').textContent = '(' + photoCount(result.photo_count) + ' in this workspace)';
+    element('identityAlternativesCount').textContent = '(' + photoCount(result.photo_count) + ' in this library)';
     render();
   } catch (error) {
     if (requestEpoch === epoch) status('Could not load unresolved species groups. Reopen this panel to retry.');

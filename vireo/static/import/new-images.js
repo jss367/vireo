@@ -15,7 +15,7 @@ function sleepNewImagesImport(ms) {
 async function createNewImagesImportSnapshot(onPending) {
   for (;;) {
     const resp = await fetch(
-      '/api/workspaces/active/new-images/snapshot', { method: 'POST' });
+      '/api/catalog/new-images/snapshot', { method: 'POST' });
     if (resp.status === 202) {
       /** @type {{files_checked?: number; new_count_so_far?: number}} */ const progress = await resp.json().catch(() => ({}));
       if (onPending) onPending(progress || {});
@@ -38,7 +38,7 @@ export async function activateNewImagesImport(snapshotId) {
   sourceNote.textContent = 'Loading the captured list of newly detected images…';
 
   const resp = await fetch(
-    '/api/workspaces/active/new-images/snapshot/' +
+    '/api/catalog/new-images/snapshot/' +
     encodeURIComponent(snapshotId));
   /** @type {{snapshot_id: number; error?: string; folder_paths?: string[]; folder_counts?: Record<string, number>; file_count?: number}} */ const data = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error(data.error || 'snapshot expired');
@@ -58,9 +58,6 @@ export async function activateNewImagesImport(snapshotId) {
   /** @type {HTMLInputElement} */ (document.getElementById('modeCopy')).disabled = true;
   /** @type {HTMLElement} */ (document.getElementById('sourcePickerRow')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('sourceRecursiveRow')).style.display = 'none';
-  /** @type {HTMLInputElement} */ (document.getElementById('workspaceCurrent')).checked = true;
-  /** @type {HTMLInputElement} */ (document.getElementById('workspaceCurrent')).disabled = true;
-  /** @type {HTMLInputElement} */ (document.getElementById('workspaceNew')).disabled = true;
   sourceNote.textContent = newImagesSourceNoteText();
   renderSources();
   updateImportMode();

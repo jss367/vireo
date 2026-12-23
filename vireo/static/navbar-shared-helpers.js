@@ -2,7 +2,6 @@ import { RUN_PROCESS_KEY } from './shortcuts/labels.js';
 import { navbarState } from './navbar-state.js';
 import { lbState } from './lightbox/shared-state.js';
 import { navigateToPage } from './navbar-tabs.js';
-import { vireoWorkspaceSwitcher } from './navbar-workspace-switcher-init.js';
 import { _lbPhotoDataByPhoto, vireoLightboxSession } from './lightbox/state.js';
 import { _lbRenderLifeListPanel } from './lightbox/curation.js';
 import { applyLightboxRating, recordLightboxRating } from './lightbox/ratings.js';
@@ -357,14 +356,14 @@ async function nativeMenuCancelCurrentJob() {
     (ws == null || job.workspace_id == null || job.workspace_id === ws) &&
     (selected ? job.id === selected : countsForBadge(job)));
   if (!eligible.length) {
-    nativeMenuInfo(selected ? 'The selected job cannot be canceled.' : 'No job can be canceled in this workspace.');
+    nativeMenuInfo(selected ? 'The selected job cannot be canceled.' : 'No job can be canceled in this library.');
     return;
   }
 
   const names = Array.isArray(jobs) ? {} : jobs.workspace_names;
   const labels = eligible.map(job => {
     const workspace = job.workspace_name || (job.workspace_id == null
-      ? 'Workspace independent' : names?.[job.workspace_id] || 'Workspace ' + job.workspace_id);
+      ? 'Library' : names?.[job.workspace_id] || 'Library');
     const source = job.config?.source_path || job.progress?.current_file;
     return [formatJobType(job.type), workspace, source, job.started_at, job.id].filter(Boolean).join(' · ');
   });
@@ -535,7 +534,7 @@ async function nativeMenuReviewOrToolCommand(command) {
       break;
     case 'tools_rescan':
       if (typeof openRescanModal === 'function') openRescanModal();
-      else navigateToPage('/workspace');
+      else navigateToPage('/library-tools');
       break;
     case 'tools_find_duplicates':
       var startScan = Vireo.pageHook('startScan');
@@ -553,7 +552,7 @@ async function nativeMenuReviewOrToolCommand(command) {
         break;
       }
       if (!await Vireo.confirm({
-        title: 'Write all pending metadata in this workspace?',
+        title: 'Write all pending metadata in this library?',
         message: 'This sync includes every pending change. Open Review Changes to choose a subset.',
         confirmLabel: 'Sync all to XMP',
       })) break;
@@ -604,14 +603,6 @@ async function nativeMenuReviewOrToolCommand(command) {
         break;
       case 'find':
         window.VireoPageFind?.open();
-        break;
-      case 'new_workspace':
-        if (vireoWorkspaceSwitcher) vireoWorkspaceSwitcher.showCreate();
-        else navigateToPage('/workspace');
-        break;
-      case 'open_workspace':
-        if (vireoWorkspaceSwitcher) vireoWorkspaceSwitcher.toggle();
-        else navigateToPage('/workspace');
         break;
       case 'import_photos':
         navigateToPage('/import');
@@ -1642,7 +1633,7 @@ function renderJobs() {
   // Workspace-agnostic jobs (null workspace_id — the startup backfills
   // run over globally-shared photos) list with the current workspace's
   // jobs: they are running for this workspace too, so filing them under
-  // "Other Workspaces" would tell the user the opposite of the truth.
+  // "Earlier photo sets" would tell the user the opposite of the truth.
   var thisWs = allRunning.filter(function(j) {
     return j.workspace_id == null || j.workspace_id === _activeWsId;
   });
@@ -1680,13 +1671,13 @@ function renderJobs() {
   if (thisWs.length > 0) {
     html += renderJobList(thisWs);
   } else if (otherWs.length > 0) {
-    html += '<div style="font-size:12px;color:var(--text-muted);padding:4px 0;">No jobs in this workspace.</div>';
+    html += '<div style="font-size:12px;color:var(--text-muted);padding:4px 0;">No jobs in this library.</div>';
   }
 
   // Other workspace jobs
   if (otherWs.length > 0) {
     html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color);">';
-    html += '<div style="font-size:11px;color:var(--text-invisible);margin-bottom:4px;">Other Workspaces</div>';
+    html += '<div style="font-size:11px;color:var(--text-invisible);margin-bottom:4px;">Earlier photo sets</div>';
     html += '<div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;">Jobs can be long-running, so Vireo lets you change workspaces while your jobs run. You can still view them here.</div>';
     html += renderJobList(otherWs);
     html += '</div>';

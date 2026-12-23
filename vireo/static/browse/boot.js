@@ -663,7 +663,7 @@ async function loadDeepLinkedPhoto(/** @type {BrowsePhotoDeepLink} */ link) {
   stop = deepLinkStop(link);
   if (stop) return stop;
   if (!photo || !photo.folder_id) {
-    throw new Error('The linked photo is unavailable in this workspace.');
+    throw new Error('The linked photo is unavailable in this library.');
   }
   enterDeepLinkFolder(link, photo.folder_id);
   stop = await loadDeepLinkFolderPage(link, photo.folder_id);

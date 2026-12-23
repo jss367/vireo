@@ -19,9 +19,9 @@ def review(app_and_db):
     cid = db.collections.add_import("Review", ids)
     db.commit()
     pipeline.save_results_raw({"encounters": [{"photo_ids": ids, "bursts": [ids]}]},
-                              str(Path(db._db_path).parent), db.active_workspace_id)
+                              str(Path(db._db_path).parent), db.catalog_key)
     client = app.test_client()
-    scope = {"expected_workspace_id": db.active_workspace_id, "run_key": "sample"}
+    scope = {"expected_workspace_id": db.catalog_key, "run_key": "sample"}
 
     def post(path, expected=200, **params):
         response = client.post(path, json={**scope, **params})

@@ -108,7 +108,7 @@ def _folder(db, path="/pond"):
     ).lastrowid
     db.conn.execute(
         "INSERT INTO workspace_folders (workspace_id, folder_id) VALUES (?, ?)",
-        (db.require_workspace_id(), fid),
+        (db.catalog_key, fid),
     )
     return fid
 

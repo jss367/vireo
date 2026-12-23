@@ -18,7 +18,7 @@ def _interrupted_in_place(db, config, *, job_id="interrupted", status="failed"):
     db.conn.execute(
         "INSERT INTO job_history (id, type, status, config, result, workspace_id, started_at) "
         "VALUES (?, 'import-in-place', ?, ?, ?, ?, '2026-10-09T12:00:00')",
-        (job_id, status, json.dumps(config), json.dumps({"interrupted": True}), db.active_workspace_id),
+        (job_id, status, json.dumps(config), json.dumps({"interrupted": True}), db.catalog_key),
     )
     db.commit()
     return job_id
@@ -37,21 +37,21 @@ def test_restart_in_place_reuses_catalog_and_restores_settings(import_service, t
     nested = source / "excluded"
     nested.mkdir()
     Image.new("RGB", (32, 32)).save(nested / "excluded.jpg")
-    workspace_count = len(db.workspaces.list_all())
+    catalog = db.catalog_key
     parent_id = _interrupted_in_place(db, {
         "sources": [str(source)], "recursive": False, "tags": ["Birding"],
         "location_choices": [], "after_import": None,
-        "created_workspace": {"id": db.active_workspace_id, "name": "Original"},
+        "created_workspace": {"id": db.catalog_key, "name": "Original"},
     })
 
     response = service.restart_in_place(db, parent_id)
     assert isinstance(response, dict), response
     job = wait_for_job_via_runner(runner, response["job_id"], wait_for_history=True)
     assert job["status"] == "completed", job
-    assert job["workspace_id"] == db.active_workspace_id
+    assert job["workspace_id"] == db.catalog_key
     assert job["config"]["restarted_from"] == parent_id
     assert job["config"]["recursive"] is False
-    assert len(db.workspaces.list_all()) == workspace_count
+    assert db.catalog_key == catalog
     rows = db.conn.execute("SELECT id, filename FROM photos").fetchall()
     assert {row["filename"] for row in rows} == {"saved.jpg", "remaining.jpg"}
     assert next(row["id"] for row in rows if row["filename"] == "saved.jpg") == saved_id
@@ -77,7 +77,7 @@ def test_restart_snapshot_finishes_processing_for_already_cataloged_files(import
     selected = source / "selected.jpg"
     Image.new("RGB", (32, 32), "red").save(selected)
     workspace_folders.add_folder(db, str(source), name="photos")
-    snapshot_id = db.workspaces.create_new_images_snapshot([str(selected)])
+    snapshot_id = db.catalog_settings.create_new_images_snapshot([str(selected)])
     db.commit()
     scanner.scan(str(source), db, options=ScanOptions(incremental=True))
     Image.new("RGB", (32, 32), "blue").save(source / "unselected.jpg")
@@ -116,7 +116,7 @@ def test_restart_snapshot_keeps_left_out_folders_out(import_service, tmp_path):
     for path in (kept, left_out):
         Image.new("RGB", (32, 32), "red").save(path)
     workspace_folders.add_folder(db, str(source), name="photos")
-    snapshot_id = db.workspaces.create_new_images_snapshot(
+    snapshot_id = db.catalog_settings.create_new_images_snapshot(
         [str(kept), str(left_out)],
     )
     db.commit()
@@ -176,7 +176,7 @@ def test_restart_in_place_does_not_duplicate_processing(import_service, tmp_path
     db.conn.execute(
         "INSERT INTO job_history (id, type, status, parent_job_id, result, workspace_id) "
         "VALUES ('prior-processing', 'pipeline', 'failed', 'earlier-import', ?, ?)",
-        (json.dumps({"never_started": never_started}), db.active_workspace_id),
+        (json.dumps({"never_started": never_started}), db.catalog_key),
     )
     db.commit()
     service.enqueue_process_job.return_value = ("new-processing", None, None)
@@ -218,11 +218,11 @@ def test_restart_in_place_serializes_two_tabs_before_child_is_persisted(
     monkeypatch.setattr(_InPlaceImportJob, "work", blocked_work)
     monkeypatch.setattr(runner._history, "record_job_started", lambda _job: None)
     monkeypatch.setattr(runner._checkpoints, "ensure_thread", lambda: None)
-    workspace_id = db.active_workspace_id
+    workspace_id = db.catalog_key
 
     def restart():
         with Database(service.db_path) as request_db:
-            request_db.set_active_workspace(workspace_id)
+            request_db.verify_catalog_key(workspace_id)
             barrier.wait(timeout=synchronization_timeout(5))
             return service.restart_in_place(request_db, parent_id)
 
@@ -248,18 +248,17 @@ def test_restart_in_place_rejects_nonrestartable_jobs(import_service, tmp_path, 
     assert runner.list_jobs() == []
 
 
-def test_restart_in_place_revalidates_sources_and_workspace(import_service, tmp_path):
+def test_restart_in_place_revalidates_sources_and_catalog(import_service, tmp_path):
     service, db, runner = import_service
     parent_id = _interrupted_in_place(db, {
         "sources": [str(tmp_path / "missing")], "after_import": None,
     }, status="cancelled")
     assert "source directory not found" in service.restart_in_place(db, parent_id).message
-    original_ws = db.active_workspace_id
-    db.set_active_workspace(db.create_workspace("Other"))
+    db.conn.execute("UPDATE job_history SET workspace_id=NULL WHERE id=?", (parent_id,))
+    db.commit()
     failure = service.restart_in_place(db, parent_id)
     assert failure.status == 409
-    assert "original workspace" in failure.message
-    db.set_active_workspace(original_ws)
+    assert "different catalog" in failure.message
     assert service.restart_in_place(db, "missing").status == 404
     assert runner.list_jobs() == []
 
@@ -334,7 +333,7 @@ def import_service(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     db_path = str(tmp_path / "catalog.db")
     db = Database(db_path)
-    db.set_active_workspace(db.ensure_default_workspace())
+    db.verify_catalog_key(db.catalog_key)
     runner = JobRunner(db)
     settings = {
         "THUMB_CACHE_DIR": str(tmp_path / "thumbs"),
@@ -363,16 +362,15 @@ def test_import_runs_without_flask_context(import_service, tmp_path, method):
         "destination": str(archive),
         "folder_template": "trip",
         "after_import": None,
-        "new_workspace_name": "Birding trip",
         "tags": ["Birding"],
     }
 
     response = getattr(service, method)(db, body)
     assert isinstance(response, dict)
-    assert response["workspace"]["name"] == "Birding trip"
+    assert "workspace" not in response
     job = wait_for_job_via_runner(runner, response["job_id"], wait_for_history=True)
     assert job["status"] == "completed", job.get("errors")
-    assert job["workspace_id"] == response["workspace"]["id"]
+    assert job["workspace_id"] == db.catalog_key
     result = job["result"]
     assert result["ok"]
     assert len(result["photo_ids"]) == 1
@@ -395,7 +393,7 @@ def test_snapshot_replay_without_flask_context(import_service, tmp_path):
     photo = source / "bird.jpg"
     Image.new("RGB", (32, 32), "blue").save(photo)
     workspace_folders.add_folder(db, str(source), name="registered")
-    snapshot_id = db.workspaces.create_new_images_snapshot([str(photo)])
+    snapshot_id = db.catalog_settings.create_new_images_snapshot([str(photo)])
     db.commit()
     body = {"source_snapshot_id": snapshot_id, "after_import": None}
 
@@ -423,7 +421,7 @@ def test_admission_failures_and_live_settings_without_flask_context(
 
     service, db, runner = import_service
     launch = getattr(service, method)
-    original_workspace = db._active_workspace_id
+    original_workspace = db.catalog_key
     assert launch(db, {}) == ImportFailure("sources must be a non-empty list of paths")
 
     # The app can change this setting after constructing the service.
@@ -434,7 +432,7 @@ def test_admission_failures_and_live_settings_without_flask_context(
     assert isinstance(failure, ImportFailure)
     assert failure.status == 409
     assert failure.details == {"code": "exiftool_required", "exiftool": status}
-    assert db._active_workspace_id == original_workspace
+    assert db.catalog_key == original_workspace
     assert runner.list_jobs() == []
 
 
@@ -442,7 +440,7 @@ def _source_body(tmp_path, method, name):
     source = tmp_path / "card"
     source.mkdir(exist_ok=True)
     Image.new("RGB", (32, 32), "green").save(source / "bird.jpg")
-    body = {"sources": [str(source)], "new_workspace_name": name}
+    body = {"sources": [str(source)]}
     if method == "import_photos":
         body["destination"] = str(tmp_path / "archive")
         body["folder_template"] = "trip"
@@ -451,8 +449,8 @@ def _source_body(tmp_path, method, name):
 
 def _assert_workspace_rolled_back(db, runner, name, original_workspace):
     """A rejected new-workspace import leaves no workspace and no switch."""
-    assert not any(ws["name"] == name for ws in db.workspaces.list_all())
-    assert db._active_workspace_id == original_workspace
+    assert db.catalog_settings.get(db.catalog_key)["name"] == "Library"
+    assert db.catalog_key == original_workspace
     assert runner.list_jobs() == []
 
 
@@ -465,7 +463,7 @@ def test_in_place_default_after_import_failure_rolls_back_new_workspace(
     import config as cfg
 
     service, db, runner = import_service
-    original_workspace = db._active_workspace_id
+    original_workspace = db.catalog_key
     cfg.save({"pipeline": {"default_process_id": 987654}})
     body = _source_body(tmp_path, "import_in_place", "Default gone")
 
@@ -481,7 +479,7 @@ def test_in_place_process_snapshot_failure_rolls_back_new_workspace(
     """A process deleted between validation and the enqueue-time snapshot
     makes ``resolve_process`` raise after the switch; roll the workspace back."""
     service, db, runner = import_service
-    original_workspace = db._active_workspace_id
+    original_workspace = db.catalog_key
     monkeypatch.setattr(ProcessesRepository, "get", lambda self, pid: {"id": pid})
 
     def gone(_db, pid):
@@ -504,7 +502,7 @@ def test_import_photos_competing_retry_rolls_back_new_workspace(
     import services.import_photos as import_photos
 
     service, db, runner = import_service
-    original_workspace = db._active_workspace_id
+    original_workspace = db.catalog_key
     monkeypatch.setattr(
         import_photos, "_competing_retry_failure",
         lambda runner, job_config: ImportFailure("retry already running", 409),
@@ -525,7 +523,7 @@ def test_exception_after_workspace_switch_rolls_back_new_workspace(
     """An exception between the switch and a started job (here the runner
     refusing to start) must not leak the workspace either."""
     service, db, runner = import_service
-    original_workspace = db._active_workspace_id
+    original_workspace = db.catalog_key
 
     def refuse(*args, **kwargs):
         raise RuntimeError("JobRunner is shut down")
@@ -541,39 +539,11 @@ def test_exception_after_workspace_switch_rolls_back_new_workspace(
 
 
 @pytest.mark.parametrize("method", ["import_in_place", "import_photos"])
-def test_workspace_setup_failure_rolls_back_created_workspace(
-    import_service, tmp_path, monkeypatch, method,
-):
-    """``create_workspace`` commits, so a failure in a later setup step of
-    ``_prepare_import_workspace`` must delete the half-made workspace."""
+def test_import_rejects_retired_destination_without_starting_a_job(import_service, tmp_path, method):
     service, db, runner = import_service
-    original_workspace = db._active_workspace_id
-
-    def broken(*args, **kwargs):
-        raise RuntimeError("collections unavailable")
-
-    from repositories.collections import CollectionRepository
-
-    monkeypatch.setattr(CollectionRepository, "create_defaults", broken)
-    body = _source_body(tmp_path, method, "Half made")
-    body["after_import"] = None
-
-    failure = getattr(service, method)(db, body)
-
-    assert failure == ImportFailure("collections unavailable")
-    _assert_workspace_rolled_back(db, runner, "Half made", original_workspace)
-
-
-@pytest.mark.parametrize("method", ["import_in_place", "import_photos"])
-def test_started_import_keeps_new_workspace(import_service, tmp_path, method):
-    """The rollback wrapper never undoes a workspace whose job started."""
-    service, db, runner = import_service
-    body = _source_body(tmp_path, method, "Kept")
-    body["after_import"] = None
-
-    response = getattr(service, method)(db, body)
-
-    assert isinstance(response, dict)
-    wait_for_job_via_runner(runner, response["job_id"], wait_for_history=True)
-    assert any(ws["name"] == "Kept" for ws in db.workspaces.list_all())
-    assert db._active_workspace_id == response["workspace"]["id"]
+    body = _source_body(tmp_path, method, "Former destination")
+    body["new_workspace_name"] = "Former destination"
+    outcome = getattr(service, method)(db, body)
+    assert isinstance(outcome, ImportFailure)
+    assert "library" in outcome.message
+    assert runner.list_jobs() == []

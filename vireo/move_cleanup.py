@@ -102,13 +102,13 @@ def _folder_owned_elsewhere(db, folder):
     except ImportError:
         from move import _path_equal_or_descends
     if folder["id"] is not None and any(
-        workspace["id"] != db.active_workspace_id
+        workspace["id"] != db.catalog_key
         for workspace in db.workspace_folders.list_workspaces_for_folder(folder["id"])
     ):
         return True
     # The database accessor above uses stored path strings. Also cover physical
     # aliases of recursive roots while honoring the same removal view.
-    for root in db.source_cleanup.other_workspace_roots(db.active_workspace_id):
+    for root in db.source_cleanup.other_workspace_roots(db.catalog_key):
         if folder["id"] in db.workspace_folders.removed_ids(root["workspace_id"]):
             continue
         if _path_equal_or_descends(folder["path"], root["path"], case_insensitive_root=None):
@@ -155,8 +155,8 @@ def _remove_empty_source(db, source, expected_device, expected_inode):
     except Exception:
         db.rollback()
         raise
-    if db.active_workspace_id is not None:
-        db._new_images_cache.invalidate_workspaces(db._db_path, [db.active_workspace_id])
+    if db.catalog_key is not None:
+        db._new_images_cache.invalidate_workspaces(db._db_path, [db.catalog_key])
 
 
 def finish_source(db, source, expected_device=None, expected_inode=None):
