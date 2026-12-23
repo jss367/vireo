@@ -24,6 +24,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from job_contract import ProgressInterval
 from PIL import Image
 from publication_quality import Appearance, measure, native_focus, projected, projected_mask
+from publication_species import WebsiteSubjects
 from resource_ledger import ResourceWaitCancelled
 from services import detection_store, edit_suggestions
 from services.subject_masks import load_active_mask
@@ -186,6 +187,9 @@ class Publication:
         self.versions = {}
         self.revisions = {}
         self.checked = self.probed = self.retried = self.recovered = 0
+        self._compared_ids = set()
+        self._reused_ids = set()
+        self._site_checks = []
         self.unmeasured = Counter()
         self.review = []
         self.changed = []
@@ -251,8 +255,10 @@ class Publication:
         for photo in photos:
             self.checkpoint()
             self._report(photo["filename"])
-            self.checked += 1
             pid = photo["id"]
+            if pid not in self._compared_ids:
+                self._compared_ids.add(pid)
+                self.checked += 1
             row = rows.get(pid)
             if not row or row["flag"] == "rejected":
                 continue
@@ -410,6 +416,10 @@ class Publication:
         return selected
 
     def _site_selection(self, entry, limit, cover, life):
+        # Cache only the result of photographic ranking. Every automatic
+        # winner still goes through the live subject check, even on a hit.
+        if not self.selections:
+            return self._select(entry, limit, cover)
         photos = entry["photos"]
         candidates = photos
         if limit == 1:
@@ -429,7 +439,7 @@ class Publication:
                 self.filenames[pid] = by_id[pid]["filename"]
                 if recipe:
                     self.reused_edits[pid] = recipe
-            self.reused += len(choices)
+            self._reused_ids.update(pid for pid, _, _ in choices)
             self.selections.remember(key, choices)
             return [by_id[pid] for pid, _, _ in choices]
 
@@ -442,16 +452,57 @@ class Publication:
             self.selections.remember(key, [(pid, self.revisions[pid], edits.get(pid)) for pid in ids])
         return selected
 
-    def choose(self, entry, limit=1, cover=None, *, life=False):
+    def _verify_site(self, subjects, entry, selected, cover, life):
+        ids = [p["id"] for p in selected if p["id"] != cover and not p.get("is_highlighted")]
+        if not ids or not entry.get("species"):
+            return selected
+        checks = subjects.check(entry, ids, self.overrides(ids))
+        conflicts = {pid: check.conflict for pid, check in checks if check.conflict}
+        retained = [pid for pid in ids if pid not in conflicts]
+        if retained:
+            self._site_checks.append((entry, retained, False))
+        if not conflicts:
+            return selected
+
+        # Only search the supplied scope. A Pick is a preference for a
+        # photograph, not evidence about which animal it shows.
+        kept = [p for p in selected if p["id"] not in conflicts]
+        excluded = {p["id"] for p in selected}
+        pool = [p for p in entry["photos"] if p["id"] not in excluded and not p.get("empty_subject_mask")]
+        alternatives = subjects.alternatives(entry, pool, len(conflicts))
+        replacements = []
+        if alternatives:
+            trial = dict(entry, photos=alternatives, best_decision=None)
+            choices = self._site_selection(trial, len(conflicts), None, life)
+            ids = [p["id"] for p in choices]
+            final = subjects.check(entry, ids, self.overrides(ids))
+            confirmed = [pid for pid, check in final if check.match]
+            if confirmed:
+                replacements = [p for p in choices if p["id"] in confirmed]
+                self._site_checks.append((entry, confirmed, True))
+        if len(replacements) < len(conflicts):
+            reasons = ", ".join(dict.fromkeys(conflicts.values()))
+            self.review.append(f"{entry['species']} — {reasons}. No clear replacement. Choose a Highlight to publish.")
+        return kept + replacements
+
+    def choose(self, entry, limit=1, cover=None, *, life=False, subjects=None):
         """Return the prepared selection in order, or hold the entry for review."""
         photos = entry["photos"]
+        name = entry.get("species") or "Unidentified"
         before = self.checked
         if not self.candidate_total:
             self.candidate_total = len(photos)
-        if self.selections and photos:
+        self._compared_ids.clear()
+        self._reused_ids.clear()
+        if subjects and photos:
             selected = self._site_selection(entry, limit, cover, life)
         else:
             selected = self._select(entry, limit, cover)
+        if not selected:
+            self.review.append(f"{name} — no clear, usable choice. Review in Highlights or run Process.")
+        elif subjects:
+            selected = self._verify_site(subjects, entry, selected, cover, life)
+            self.reused += sum(p["id"] in self._reused_ids for p in selected)
         # A settled choice can bypass whole tiers. Advance those slots only
         # after ranking finishes, without inflating the actual checks.
         self.skipped += len(photos) - (self.checked - before)
@@ -459,10 +510,7 @@ class Publication:
             self._report("")
         if cover and len(selected) > 1 and selected[0]["id"] == cover and photos[0]["id"] != cover:
             selected.append(selected.pop(0))
-        name = entry.get("species") or "Unidentified"
-        if not selected:
-            self.review.append(f"{name} — no clear, usable choice. Review in Highlights or run Process.")
-        elif selected[0]["id"] != photos[0]["id"]:
+        if selected and selected[0]["id"] != photos[0]["id"]:
             self.changed.append(f"{name} — {photos[0]['filename']} → {selected[0]['filename']}")
         return selected
 
@@ -485,6 +533,12 @@ class Publication:
             self.checkpoint()
             if self.revisions[pid] != _revision(self.db, pid):
                 raise ValueError(_STALE)
+        if self._site_checks:
+            subjects = WebsiteSubjects(self.db, self.checkpoint)
+            for entry, selected, require_match in self._site_checks:
+                for _, check in subjects.check(entry, selected, self.overrides(selected)):
+                    if check.conflict or (require_match and not check.match):
+                        raise ValueError(_STALE)
 
     def overrides(self, ids):
         edits = {}
@@ -544,12 +598,13 @@ def prepare_site(run, life_list, highlights, options):
     # The number of requested placements is known before ranking. The
     # unique output count is not: sections can share photos or omit a tie.
     run.placements = sum(min(count, len(entry["photos"])) for entry, count, _ in groups)
+    subjects = WebsiteSubjects(run.db, run.checkpoint)
     for entry, count, life in groups:
         photos = entry["photos"]
         if not photos:
             continue
         pinned = cover if cover in {p["id"] for p in photos[:count]} else None
-        selected = run.choose(entry, count, pinned, life=life)
+        selected = run.choose(entry, count, pinned, life=life, subjects=subjects)
         entry.update(photos=selected, loaded_count=len(selected), has_more=len(photos) > len(selected))
         if not selected:
             continue

@@ -1495,6 +1495,57 @@ def test_republish_reuses_the_winner_and_crop_but_builds_a_fresh_site(tmp_path, 
     db.close()
 
 
+def test_cached_website_choice_and_replacement_are_checked_against_live_evidence(tmp_path, monkeypatch):
+    from publication_species import SubjectCheck, WebsiteSubjects
+
+    client, db, pid, _, source = _competing_frames(tmp_path, monkeypatch)
+    with Image.open(source) as img:
+        img.resize((1200, 800)).save(source.with_name("cardinal.jpg"))
+        img.resize((900, 900)).save(source.with_name("sparrow.jpg"))
+    other = db.conn.execute("SELECT id FROM photos WHERE filename='cardinal.jpg'").fetchone()[0]
+    db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=?", (pid,))
+    region = {"box": dict(x=.35, y=.35, w=.3, h=.3), "confidence": .95, "category": "animal"}
+    [bird] = db.detections.save(pid, [region], "megadetector-v6")
+    [replacement] = db.detections.save(other, [region], "megadetector-v6")
+    db.predictions.add(bird, "Blue Jay", .99, "one")
+    db.predictions.add(bird, "Blue Jay", .96, "two")
+    db.predictions.add(replacement, "Northern Cardinal", .95, "one")
+    db.commit()
+    dest = tmp_path / "site"
+
+    def publish():
+        job = _automatic_publish(client, dest)
+        assert job["status"] == "completed", job
+        data = json.loads((dest / "data/life-list.json").read_text())
+        return {e["species"]: e["best"]["id"] for e in data["species"]}, job["result"]["preparation"]
+
+    # Seed the cache as an earlier version would, with no subject checks.
+    with monkeypatch.context() as previous:
+        previous.setattr(WebsiteSubjects, "_check", lambda *args: SubjectCheck())
+        original, _ = publish()
+        assert original["Northern Cardinal"] == pid
+
+    corrected, prep = publish()
+    assert corrected["Northern Cardinal"] == other
+    assert prep["reused"] == 1 and prep["compared"] == 1
+    repeated, prep = publish()
+    assert repeated == corrected
+    assert prep["reused"] == 2 and prep["compared"] == 0
+
+    # The unflagged replacement can lose its evidence while the cached Pick
+    # and every input to its quality comparison remain unchanged.
+    prediction = db.predictions.get_live_rows_by_photo([other])[other][0]
+    db.predictions.update_status(prediction["id"], "rejected")
+    db.commit()
+    held, prep = publish()
+    assert held == {"House Sparrow": original["House Sparrow"]}
+    assert prep["reused"] == 1 and prep["compared"] == 0
+    assert any("Northern Cardinal" in note and "multiple models" in note for note in prep["review"])
+    assert all("multiple models" not in path.read_text() for path in dest.rglob("*.json"))
+    assert db.photos.get(pid)["flag"] == "flagged" and not db.species_curation.get_highlights()
+    db.close()
+
+
 def test_republish_reconsiders_only_the_changed_species(tmp_path, monkeypatch):
     import publication
 
