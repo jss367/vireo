@@ -566,17 +566,24 @@ function cardInfo(row) {
 /** @type {import('./keyboard.js').Review} */
 function review(ids, edit) {
   const signal = cancel.signal;
+  // Filters edit the scope in place, so compare a snapshot to tell whether the
+  // user moved to another view while this edit waited in the write queue.
+  const view = JSON.stringify(scope);
   saveReview(scope, ids, edit, () => {
-    if (signal.aborted) return;
+    if (JSON.stringify(scope) !== view) return;
     const targets = new Set(ids);
-    const cards = results.getElementsByClassName('lv-card');
-    const rows = /** @type {Data[]} */ (result.photos || result.groups || []);
-    rows.forEach((row, i) => {
-      if (!targets.has(row.id)) return;
-      row[edit.action] = edit.value;
-      const label = cards.item(i)?.querySelector('small');
-      if (label) label.textContent = cardInfo(row);
-    });
+    // A reload started by an earlier queued edit replaces these cards. Skip the
+    // in-place update, but still reconcile below so the grid reflects this write.
+    if (!signal.aborted) {
+      const cards = results.getElementsByClassName('lv-card');
+      const rows = /** @type {Data[]} */ (result.photos || result.groups || []);
+      rows.forEach((row, i) => {
+        if (!targets.has(row.id)) return;
+        row[edit.action] = edit.value;
+        const label = cards.item(i)?.querySelector('small');
+        if (label) label.textContent = cardInfo(row);
+      });
+    }
     const label = modal.querySelector('.lv-marks');
     if (label && targets.has(Number(dialog.dataset.photoId))) {
       const current = /** @type {HTMLElement} */ (label);
@@ -585,7 +592,9 @@ function review(ids, edit) {
     }
     // Membership, leaders and order may have changed. Let an open viewer
     // finish stepping through its photos before rebuilding the grid.
-    if (scope.view.rules || input('viewSort').value === 'rating' || input('viewStacks').checked || !result.photos) {
+    // A reload since keydown may have read before this write committed.
+    if (signal.aborted || scope.view.rules || input('viewSort').value === 'rating' ||
+        input('viewStacks').checked || !result.photos) {
       dirty = true;
       if (!dialog.open) void reconcile();
     }
@@ -871,6 +880,9 @@ async function load(anchor=0, initial=null, position=undefined) {
       }
     }
     if (pendingSave) { pendingSave = false; saveView(); }
+    // A queued review edit finished while this page was loading. Reload again
+    // so the grid reads after that write instead of keeping the earlier state.
+    if (dirty && !dialog.open) void reconcile();
   } catch (error) {
     if (gen !== generation) return;
     el('coverage').textContent = 'Results unavailable · previous results may be stale';

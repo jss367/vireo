@@ -208,6 +208,30 @@ def test_review_reconciles_filtered_selection_and_undo_restores_last_photo(live_
     expect(cards.first.locator("small")).to_contain_text("★ 4")
 
 
+def test_queued_review_edits_reconcile_rating_sorted_grid(live_server, page):
+    cards = _open(live_server, page)
+    page.locator("#viewSort").select_option("rating")
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
+    expect(cards).to_have_count(5)
+    photo = cards.first.get_attribute("data-photo")
+    label = page.locator(f'.lv-card[data-photo="{photo}"] small')
+    held = []
+    page.route("**/api/batch/rating", lambda route: held.append(route))
+    cards.first.locator("button").focus()
+    with page.expect_request("**/api/batch/rating"):
+        page.keyboard.press("1")
+    # The second edit is queued behind the first, so the first edit's reload
+    # starts before the second write and must not leave the grid stale.
+    page.keyboard.press("2")
+    with page.expect_request("**/api/batch/rating"):
+        held.pop().continue_()
+    expect(label).to_contain_text("★ 1")
+    held.pop().continue_()
+    expect(label).to_contain_text("★ 2")
+    assert live_server["db"].conn.execute(
+        "SELECT rating FROM photos WHERE id=?", (int(photo),)).fetchone()[0] == 2
+
+
 def test_thumbnail_size_changes_columns_without_losing_checks(live_server, page):
     cards = _open(live_server, page)
     cards.first.locator("input").check()
