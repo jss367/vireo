@@ -32,7 +32,7 @@ def test_pipeline_start_button_disabled_without_folders(live_server, page):
 
 @pytest.mark.parametrize("source", ["folders", "collection"])
 def test_pipeline_plan_requires_source_and_clears_counts(live_server, page, source):
-    """Empty selections must never display or request a workspace-wide plan."""
+    """Empty selections must never display or request a library-wide plan."""
     collection_id = live_server["db"].collections.add(
         "All test photos", json.dumps({"mode": "all", "rules": []}),
     )
@@ -49,9 +49,9 @@ def test_pipeline_plan_requires_source_and_clears_counts(live_server, page, sour
     summary = page.locator("#pipelinePlanSummary")
     expect(summary).to_have_text("Select a source to see the pipeline plan.")
     expect(page.locator("#pillPreviews")).to_have_text("Select a source")
-    expect(page.locator("#pipelineActionStatus")).to_contain_text("Select workspace folders")
+    expect(page.locator("#pipelineActionStatus")).to_contain_text("Select library folders")
     # Let initial model/label loading and the debounce finish before checking
-    # that the empty page never requested the API's whole-workspace fallback.
+    # that the empty page never requested the API's whole-library fallback.
     page.wait_for_timeout(400)
     assert requests == []
 

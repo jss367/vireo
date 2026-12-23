@@ -17,7 +17,7 @@ export const SHORTCUT_LABELS = {
     storage: 'Go to Storage',
     audit: 'Go to Audit',
     id_conflicts: 'Go to ID Conflicts',
-    workspace: 'Go to Workspace',
+    library_tools: 'Go to Library tools',
     shortcuts: 'Go to Shortcuts',
     settings: 'Go to Settings',
     keywords: 'Go to Keywords',
@@ -73,7 +73,7 @@ export const SHORTCUT_DEFAULTS = {
   navigation: {
     import: '', pipeline: '', pipeline_review: '', review: '',
     cull: '', browse: '', map: '',
-    dashboard: '', storage: '', audit: '', id_conflicts: '', workspace: '',
+    dashboard: '', storage: '', audit: '', id_conflicts: '', library_tools: '',
     shortcuts: '', settings: '', keywords: '', lightroom: '',
   },
   review: { accept: 'a', reject: 'x', skip_pending: 's' },

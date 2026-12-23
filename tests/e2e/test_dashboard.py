@@ -205,16 +205,16 @@ def test_scoped_dashboard_disables_workspace_wide_sync(live_server, page):
     page.locator("#scopePanel").get_by_role("button", name="Apply").click()
     sync_card = page.locator("#attentionGrid .attention-card", has_text="Metadata sync")
     expect(sync_card.locator(".attention-count")).to_have_text("1")
-    sync_button = sync_card.get_by_role("button", name="Sync workspace")
+    sync_button = sync_card.get_by_role("button", name="Sync library")
     expect(sync_button).to_be_disabled()
-    expect(sync_button).to_have_attribute("title", re.compile("workspace-wide"))
+    expect(sync_button).to_have_attribute("title", re.compile("library-wide"))
     duplicate_card = page.locator(
         "#attentionGrid .attention-card", has_text="Duplicate groups"
     )
     expect(duplicate_card.locator(".attention-count")).to_have_text("1")
     duplicate_button = duplicate_card.get_by_role("button", name="Review duplicates")
     expect(duplicate_button).to_be_disabled()
-    expect(duplicate_button).to_have_attribute("title", re.compile("workspace-wide"))
+    expect(duplicate_button).to_have_attribute("title", re.compile("library-wide"))
 
 
 def test_process_blocks_unavailable_dashboard_collection(live_server, page):

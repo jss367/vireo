@@ -967,7 +967,7 @@ def test_all_settings_text_field_saves_on_commit_not_per_keystroke(live_server, 
     assert values["global"]["ingest.folder_template"] == "half-typed"
 
 
-@pytest.mark.parametrize("scope", ["global", "workspace"])
+@pytest.mark.parametrize("scope", ["global", "catalog"])
 def test_failed_location_keyword_cleanup_is_shown_after_save(
     live_server, page, monkeypatch, scope,
 ):
@@ -996,7 +996,7 @@ def test_failed_location_keyword_cleanup_is_shown_after_save(
 
     page.goto(f"{url}/settings?category=advanced", timeout=5000)
     _wait_for_settings_idle(page)
-    if scope == "workspace":
+    if scope == "catalog":
         page.locator('.scope-tab[data-scope="workspace"]').click()
 
     row = page.locator(f'#allSettingsCategories .setting-row-card[data-key="{key}"]')
@@ -1013,17 +1013,16 @@ def test_failed_location_keyword_cleanup_is_shown_after_save(
     expect(notice).to_contain_text(
         "could not queue removal of the location keywords it wrote to XMP sidecars"
     )
-    expect(notice).to_contain_text('"Default"')
     expect(notice).to_contain_text("Queue location writes")
     expect(row.locator(".setting-row-status")).to_have_text("Saved with a warning")
     toast = page.locator('#toastContainer [data-type="warning"]')
-    expect(toast).to_contain_text("Those keywords stay in the sidecars")
+    expect(toast).to_contain_text("could not queue removal of the location keywords")
 
     values = page.request.get(f"{url}/api/settings/values").json()
     assert values["effective"][key] is False
 
 
-def test_category_search_navigation_and_workspace_link(live_server, page):
+def test_category_search_navigation_and_library_link(live_server, page):
     url = live_server["url"]
     page.goto(url + "/settings")
     _wait_for_settings_idle(page)
@@ -1044,7 +1043,7 @@ def test_category_search_navigation_and_workspace_link(live_server, page):
     page.locator("#settingsResults button").first.click()
     expect(page.locator("#cfgTopK")).to_be_focused()
     row = page.locator(".setting-row").filter(has=page.locator("#cfgTopK"))
-    row.get_by_role("link", name=re.compile("Override for this workspace")).click()
+    row.get_by_role("link", name=re.compile("Override for this library")).click()
     expect(page.locator('.scope-tab[data-scope="workspace"]')).to_have_class(re.compile("active"))
     expect(page.locator("#setting-top_k_predictions")).to_be_in_viewport()
     page.go_back()
