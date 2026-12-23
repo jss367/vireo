@@ -794,7 +794,7 @@ class PredictionRepository:
         for chunk in chunks(ids):
             placeholders = ",".join("?" for _ in chunk)
             for row in self.conn.execute(
-                f"""SELECT d.photo_id, pr.detection_id, pr.species,
+                f"""SELECT d.photo_id, pr.detection_id, pr.id, pr.species, pr.confidence,
                            pr.scientific_name, pr.source_taxon_id,
                            pr.classifier_model, pr.labels_fingerprint,
                            pr_rev.group_id AS group_id,

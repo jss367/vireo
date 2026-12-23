@@ -192,6 +192,18 @@ def _area(subject):
     return (subject.get("box_w") or 0.0) * (subject.get("box_h") or 0.0)
 
 
+def co_subject_sized(subject, main):
+    """True when ``subject`` is the ``main`` subject or nearly as large.
+
+    A main subject without a measurable box cannot vouch for any other
+    region's size.
+    """
+    if subject is main:
+        return True
+    floor = CO_SUBJECT_AREA_RATIO * _area(main)
+    return floor > 0 and _area(subject) >= floor
+
+
 def _cut_off_by_frame(subject):
     """True when the subject's box touches the border of the uncropped
     frame, so part of the bird is probably outside the photo. A subject
@@ -204,6 +216,22 @@ def _cut_off_by_frame(subject):
         or subject["box_x"] + subject["box_w"] >= 1.0 - FRAME_EDGE_MARGIN
         or subject["box_y"] + subject["box_h"] >= 1.0 - FRAME_EDGE_MARGIN
     )
+
+
+def subjects_in_view(row, subjects):
+    """Return visible regions and their main subject, or two Nones if uncertain.
+
+    Without a crop the primary region retains its rank even when it has
+    no prediction. A crop can put a different region first.
+    """
+    geometry = row.get("crop_geometry")
+    if not geometry:
+        return subjects, primary_subject(subjects)
+    if geometry.get("warped") or not all(_has_box(s) for s in subjects):
+        return None, None
+    size = _frame_size(row)
+    shown = [s for s in subjects if _center_in_crop(s, geometry, size)]
+    return shown, shown[0] if shown else None
 
 
 def species_presence(row, memberships, canonicalize_species=None):
@@ -231,15 +259,9 @@ def species_presence(row, memberships, canonicalize_species=None):
         and (subject_is_chosen(s) or not subject_is_background_like(s))
     ]
     geometry = row.get("crop_geometry")
-    if geometry:
-        if geometry.get("warped") or not all(_has_box(s) for s in subjects):
-            return presence
-        size = _frame_size(row)
-        in_view = [s for s in subjects if _center_in_crop(s, geometry, size)]
-        main = in_view[0] if in_view else None
-    else:
-        in_view = subjects
-        main = primary_subject(subjects)
+    in_view, main = subjects_in_view(row, subjects)
+    if in_view is None:
+        return presence
     main_key = key_of(main) if main is not None else None
     if main_key not in {species_match_key(n) for n in names}:
         return presence

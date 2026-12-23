@@ -10,7 +10,7 @@
 #library button:disabled { opacity:.5; cursor:default; }
 #library :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 #library :is(button.lv-primary,button[aria-pressed=true]) { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
-#library :is(.lv-title,.lv-search,form,#refinements,#viewPager,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+#library :is(.lv-title,.lv-search,form,#refinements,.lv-loading,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 #library .lv-title { margin-bottom:12px; }
 #library #savedViews button[aria-current=true] { background:color-mix(in srgb,var(--accent) 12%,transparent); color:var(--accent); }
 #library :is(#coverage,p,#toolSummary,small,.lv-kicker) { color:var(--text-secondary); }
@@ -29,7 +29,7 @@
 #library .lv-grow small { display:block; }
 #library .lv-grow { flex:1; }
 #library .lv-row small { flex:none; font-variant-numeric:tabular-nums; }
-#library #viewSearch { flex:1; }
+#library #viewSearch { flex:1 1 320px; min-width:0; }
 #findPhotos { flex:1; }
 #refinements { margin-top:9px; }
 #library #refinements button { border-radius:16px; color:var(--accent); }
@@ -43,7 +43,12 @@
 #library .lv-card small { padding-top:0; }
 #library .lv-card input { position:absolute; top:7px; left:7px; width:17px; height:17px; accent-color:var(--accent); }
 #library h3 { grid-column:1/-1; margin:12px 0 3px; overflow-wrap:anywhere; }
-#viewPager { justify-content:center; margin:16px 0; }
+#library .lv-loading { justify-content:center; color:var(--text-secondary); }
+#library .lv-loading:not(:empty) { padding-block:10px; }
+@media(min-height:500px) {
+  #library main:has(.lv-grid) .lv-search { position:sticky; top:-16px; z-index:1; background:var(--bg-primary); padding-block:6px; }
+  #library .lv-card { scroll-margin-top:100px; }
+}
 #library dialog { color:inherit; margin:auto; width:min(520px,94vw); max-height:89dvh; overflow:auto; background:var(--bg-secondary);
   border-radius:12px; border:1px solid var(--border-secondary); padding:22px; box-shadow:0 20px 80px #0006; }
 #library dialog:has(.lv-large) { width:min(1150px,94vw); }
@@ -64,6 +69,9 @@
 #library .lv-tools { margin-bottom:6px; }
 @media(max-width:760px) {
   #library { display:block; overflow:auto; }
+  #library main:has(.lv-grid) { overflow:visible; }
+  #library main:has(.lv-grid) .lv-search { top:0; }
+  #library .lv-card { scroll-margin-top:130px; }
   #library aside { max-height:35vh; padding-bottom:6px; }
   #library :is(aside,main) { padding-inline:10px; }
 }
