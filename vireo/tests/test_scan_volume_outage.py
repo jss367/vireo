@@ -50,6 +50,11 @@ class _Clock:
 
 @pytest.fixture
 def clock(monkeypatch):
+    import volume_reachability
+
+    # Fake mounts and time can leave the real temp volume cached as offline
+    # for the next test, especially when /tmp has its own filesystem.
+    monkeypatch.setattr(volume_reachability, "_shared", volume_reachability.VolumeReachability())
     fake = _Clock()
     monkeypatch.setattr(volume_outage.time, "monotonic", fake.monotonic)
     monkeypatch.setattr(volume_outage.time, "sleep", fake.sleep)

@@ -63,6 +63,7 @@ jobs:
               path.startsWith("vireo/") ||
               path.startsWith("native/detail/") ||
               path.startsWith("tests/") ||
+              path.startsWith("tools/linux-qa/") ||
               path.startsWith(".basedpyright/") ||
               path.startsWith(".github/actions/") ||
               path === ".github/workflows/build-release.yml" ||
@@ -356,7 +357,11 @@ jobs:
 
       - name: Run ruff check
         if: needs.changes.outputs.python == 'true'
-        run: ruff check vireo/ tests/
+        run: ruff check vireo/ tests/ tools/linux-qa/
+
+      - name: Check the Linux test controller
+        if: needs.changes.outputs.python == 'true'
+        run: python -m unittest discover -s tools/linux-qa
 
   typecheck:
     runs-on: ubuntu-latest
@@ -454,9 +459,11 @@ jobs:
           retention-days: 7
 
       - name: Run critical browser journeys
+        id: journeys
         if: needs.changes.outputs.python == 'true' && matrix.browser == 'chromium'
         run: >-
           python -m pytest -o addopts='' -q
+          "@tools/linux-qa/smoke.txt"
           tests/e2e/test_navigation.py::test_navbar_links_navigate_to_import
           tests/e2e/test_pipeline.py::test_pipeline_page_loads_with_stages
           tests/e2e/test_review.py::test_review_page_loads_with_predictions
@@ -468,7 +475,16 @@ jobs:
           tests/e2e/test_browse_panel_retry.py
           tests/e2e/test_jobs_polling.py
           tests/e2e/test_review_photo_actions.py
+          --tracing=retain-on-failure --screenshot=only-on-failure
           --reruns 2 --reruns-delay 1
+
+      - name: Save browser failure evidence
+        if: failure() && steps.journeys.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-failures-${{ runner.os }}
+          path: test-results/
+          retention-days: 7
 
       - name: Verify Mac frontend controls
         if: needs.changes.outputs.python == 'true' && matrix.browser == 'webkit'
