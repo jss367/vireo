@@ -90,6 +90,7 @@ def test_library_live_search_error_pause_and_keywords(live_server, page):
 def test_compare_and_review_shortcuts_follow_the_sorted_library(live_server, page):
     cards, _ = _open(live_server, page)
     page.locator("#viewSort").select_option("name_desc")
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
     expect(cards.first).to_contain_text("robin2.jpg")
     order = cards.evaluate_all("cards => cards.map(c => Number(c.dataset.photo))")
     cards.first.locator("button").focus()
@@ -132,17 +133,26 @@ def test_details_grid_receives_only_the_selected_photos(live_server, page):
     assert sorted(page.locator(".lv-card:has(input:checked)").evaluate_all("cards => cards.map(c => c.dataset.photo)")) == sorted(chosen)
 
 
+def _choose_compare_action(page, action):
+    checked = page.locator(".lv-card:has(input:checked)")
+    expect(checked).to_have_count(2)
+    first_id = checked.first.get_attribute("data-photo")
+    checked.first.locator("button").focus()
+    page.keyboard.press("c")
+    compared = page.locator("#browseCompareImgA")
+    expect(page.locator("#browseCompareOverlay")).to_be_visible()
+    # The overlay opens before both photo records have loaded.
+    expect(compared).to_have_attribute("data-photo-id", first_id)
+    compared.click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name=action, exact=True).click()
+    return first_id
+
+
 def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
     cards, _ = _open(live_server, page)
     cards.first.locator("input").check()
     cards.nth(2).locator("input").check()
-    cards.first.locator("button").focus()
-    page.keyboard.press("c")
-    compared = page.locator("#browseCompareImgA")
-    expect(page.locator("#browseCompareOverlay")).to_be_visible()
-    clicked = compared.get_attribute("data-photo-id")
-    compared.click(button="right")
-    page.locator(".vireo-ctx-menu").get_by_text("Add Keyword…", exact=True).click()
+    clicked = _choose_compare_action(page, "Add Keyword…")
     expect(page.locator("#batchKeywordInput")).to_be_visible()
     expect(page.locator("#batchKeywordTitle")).to_contain_text("1 photos")
     expect(page.locator(".grid-card")).to_have_count(1)
@@ -155,22 +165,22 @@ def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
     expect(page.locator(".grid-card")).to_have_count(2)
 
 
-def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
+def _open_with_two_four_star_photos(live_server, page):
     db = live_server["db"]
-    db.photo_review.set_rating(live_server["data"]["photos"][1], 4)
+    with db.transaction():
+        db.photo_review.set_rating(live_server["data"]["photos"][1], 4)
     cards, _ = _open(live_server, page)
+    return cards
+
+
+def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
+    cards = _open_with_two_four_star_photos(live_server, page)
     page.locator(".vf-filters-btn").click()
     page.locator('.vf-quick-rating [data-rating="4"]').click()
     expect(cards).to_have_count(2)
     cards.first.locator("button").focus()
     page.keyboard.press("ControlOrMeta+a")
-    expect(page.locator(".lv-card input:checked")).to_have_count(2)
-    page.keyboard.press("c")
-    compared = page.locator("#browseCompareImgA")
-    expect(page.locator("#browseCompareOverlay")).to_be_visible()
-    lowered = compared.get_attribute("data-photo-id")
-    compared.click(button="right")
-    page.locator(".vireo-ctx-menu").get_by_role("button", name="Rate 1", exact=True).click()
+    lowered = _choose_compare_action(page, "Rate 1")
     page.keyboard.press("Escape")
     expect(page.locator("#browseCompareOverlay")).to_be_hidden()
     expect(cards).to_have_count(1)
@@ -181,9 +191,7 @@ def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
 
 
 def test_compare_menu_flag_reconciles_the_filtered_library(live_server, page):
-    db = live_server["db"]
-    db.photo_review.set_rating(live_server["data"]["photos"][1], 4)
-    cards, _ = _open(live_server, page)
+    cards = _open_with_two_four_star_photos(live_server, page)
     page.evaluate(
         "VireoFilter.loadExpression({mode: 'all', rules: ["
         "  {field: 'rating', op: '>=', value: 4},"
@@ -192,13 +200,7 @@ def test_compare_menu_flag_reconciles_the_filtered_library(live_server, page):
     expect(cards).to_have_count(2)
     cards.first.locator("button").focus()
     page.keyboard.press("ControlOrMeta+a")
-    expect(page.locator(".lv-card input:checked")).to_have_count(2)
-    page.keyboard.press("c")
-    compared = page.locator("#browseCompareImgA")
-    expect(page.locator("#browseCompareOverlay")).to_be_visible()
-    rejected = compared.get_attribute("data-photo-id")
-    compared.click(button="right")
-    page.locator(".vireo-ctx-menu").get_by_role("button", name="Reject photo immediately", exact=True).click()
+    rejected = _choose_compare_action(page, "Reject photo immediately")
     page.keyboard.press("Escape")
     expect(page.locator("#browseCompareOverlay")).to_be_hidden()
     expect(cards).to_have_count(1)
@@ -285,6 +287,7 @@ def test_library_hands_checked_photos_to_burst_review(live_server, page):
 def test_library_rank_command_preserves_selected_order(live_server, page):
     cards, _ = _open(live_server, page)
     page.locator("#viewSort").select_option("name_desc")
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
     expect(cards.first).to_contain_text("robin2.jpg")
     ids = cards.evaluate_all("cards => cards.slice(0,2).map(c => Number(c.dataset.photo))")
     cards.first.locator("input").check()

@@ -154,6 +154,19 @@ if $PUBLISH; then
     echo ""
 fi
 
+# Use the same dependencies as the CI browser suite. The caller's Python
+# may have competing OpenCV wheels or be missing a newly required package.
+# Local builds keep their own environment with the custom RAW decoder.
+if $PUBLISH; then
+    echo "==> Preparing Python and Chromium for release tests..."
+    unset PYTHONPATH
+    python -m venv .cache/release-venv
+    source .cache/release-venv/bin/activate
+    python -m pip install --quiet -e ".[dev]"
+    PLAYWRIGHT_SKIP_BROWSER_GC=1 python -m playwright install chromium
+    echo ""
+fi
+
 # Save the release inputs, including any local edits in a non-publish build.
 # sync_version.py validates semver, but paths used for rollback must already
 # be confined to the fixture directory before that script runs.
