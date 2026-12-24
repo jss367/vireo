@@ -264,9 +264,6 @@ def _photo_eye_center(db: Database, photo: JsonDict, detection: JsonDict | Row) 
     it (``focus_crop.photo_eye_on_mask``); a mask that cannot be read
     offers nothing, and the crop stays on the subject box.
     """
-    from focus_crop import photo_eye_on_mask
-    from PIL import Image
-
     record = db.masks_features.active_prompt_detection(photo["id"], include_mask_path=True)
     masks_dir = db.masks_features.masks_dir
     if record is None or record["id"] != detection["id"] or not masks_dir:
@@ -277,10 +274,38 @@ def _photo_eye_center(db: Database, photo: JsonDict, detection: JsonDict | Row) 
     mask_bytes = _read_mask_bytes(mask_path)
     if mask_bytes is None:
         return None
+    return _eye_in_mask(photo, detection, mask_bytes)
+
+
+def _eye_in_mask(photo: JsonDict, detection: JsonDict | Row, mask_bytes: bytes) -> tuple[float, float] | None:
+    from focus_crop import photo_eye_on_mask
+    from PIL import Image
+
     try:
         return photo_eye_on_mask(photo, detection, mask_bytes, Image)
     except (OSError, ValueError, Image.DecompressionBombError):
         return None
+
+
+def _focus_request() -> tuple[int, str, str, tuple[float, float] | None]:
+    from burst_evidence import (
+        DEFAULT_FOCUS_CROP_SIZE,
+        MAX_FOCUS_CROP_SIZE,
+        MIN_FOCUS_CROP_SIZE,
+        numeric_query_arg,
+    )
+    from focus_crop import parse_center
+
+    size = numeric_query_arg(request.args, "size", DEFAULT_FOCUS_CROP_SIZE,
+                             int, MIN_FOCUS_CROP_SIZE, MAX_FOCUS_CROP_SIZE)
+    basis = (request.args.get("basis") or "auto").strip().lower()
+    if basis not in {"auto", "head", "eye", "subject", "frame"}:
+        raise ValueError("basis must be auto, head, eye, subject or frame")
+    source_choice = (request.args.get("source") or "auto").strip().lower()
+    if source_choice not in {"auto", "working", "original"}:
+        raise ValueError("source must be auto, working or original")
+    point = parse_center(request.args["center"]) if "center" in request.args else None
+    return size, basis, source_choice, point
 
 
 def _head_selection(db: Database, photo: JsonDict, effective: JsonDict) -> tuple[JsonDict | None, str | None, JsonDict | None]:
@@ -313,7 +338,6 @@ def _head_response(config: AppConfig, db: Database, photo: JsonDict, effective: 
     import config as cfg
     from detection_id import detection_prompt_runtime, prompt_frame_id
     from focus_crop import focus_point, head_focus_point, validate_raster_geometry
-    from image_loader import RAW_DECODE_ALIGNED, load_image
 
     detection, key, analysis = _head_selection(db, photo, effective)
     features = analysis["features"] if analysis else {}
@@ -329,14 +353,9 @@ def _head_response(config: AppConfig, db: Database, photo: JsonDict, effective: 
         # Use the active primary mask snapshot below when there is no aligned
         # head analysis. A named or pinned comparison may never fall back.
         return None
-    if aligned:
-        original = source_path(db, photo)
-        # Reading a stalled volume would hold the request; the route reports it.
-        img = (None if volume_reachability.stalled_mount_root(original) is not None
-               else load_image(original, max_size=None, raw_decode=RAW_DECODE_ALIGNED))
-        source = "original"
-    else:
-        img, source = _focus_source_image(config, photo, db.folders.get(photo["folder_id"]), source_choice)
+    # An aligned comparison cannot fall back to a different rendition.
+    img, source = _focus_source_image(config, photo, db.folders.get(photo["folder_id"]),
+                                      "original" if aligned else source_choice)
     if img is None:
         raise _FocusSourceUnavailable("Focus source unavailable; choose another source or a manual center")
     with img:
@@ -485,16 +504,9 @@ class CropRoutes:
     def _serve_focus_crop(self, photo_id: int) -> ResponseReturnValue:
         """Native upright-source window. Eyes require detection and generation binding."""
         import config as cfg
-        from burst_evidence import (
-            DEFAULT_FOCUS_CROP_SIZE,
-            MAX_FOCUS_CROP_SIZE,
-            MIN_FOCUS_CROP_SIZE,
-            numeric_query_arg,
-        )
         from focus_crop import (
             focus_point,
             focus_subject_detections,
-            parse_center,
         )
         from scoring import _normalize_scoring_config
 
@@ -503,18 +515,7 @@ class CropRoutes:
         if not photo:
             return "Not found", 404
         try:
-            size = numeric_query_arg(request.args, "size", DEFAULT_FOCUS_CROP_SIZE,
-                                     int, MIN_FOCUS_CROP_SIZE, MAX_FOCUS_CROP_SIZE)
-        except ValueError as exc:
-            return self._json_error(str(exc))
-        basis = (request.args.get("basis") or "auto").strip().lower()
-        if basis not in {"auto", "head", "eye", "subject", "frame"}:
-            return self._json_error("basis must be auto, head, eye, subject or frame")
-        source_choice = (request.args.get("source") or "auto").strip().lower()
-        if source_choice not in {"auto", "working", "original"}:
-            return self._json_error("source must be auto, working or original")
-        try:
-            point = parse_center(request.args["center"]) if "center" in request.args else None
+            size, basis, source_choice, point = _focus_request()
         except ValueError as exc:
             return self._json_error(str(exc))
         effective = db.get_effective_config(cfg.load())
@@ -575,13 +576,7 @@ class CropRoutes:
             return self._json_error(geometry_error, 404)
         with img:
             if primary_eye and mask_bytes and boxes:
-                from focus_crop import photo_eye_on_mask
-                from PIL import Image
-
-                try:
-                    eye = photo_eye_on_mask(primary_eye, boxes[0], mask_bytes, Image)
-                except (OSError, ValueError, Image.DecompressionBombError):
-                    eye = None
+                eye = _eye_in_mask(primary_eye, boxes[0], mask_bytes)
                 if eye is not None:
                     center, used = eye, "photo_eye"
             try:
