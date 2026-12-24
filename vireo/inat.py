@@ -130,7 +130,9 @@ def submit_observation(token, photo_path, taxon_name=None, observed_on=None,
         description=description, geoprivacy=geoprivacy,
     )
     obs_id = obs["id"]
-    obs_url = obs.get("uri", f"{INAT_RAILS}/observations/{obs_id}")
+    obs_url = obs.get("uri")
+    if not isinstance(obs_url, str) or not obs_url.strip():
+        obs_url = f"{INAT_RAILS}/observations/{obs_id}"
     try:
         upload_photo(token, obs_id, photo_path)
     except (InatApiError, InatAuthError) as e:
