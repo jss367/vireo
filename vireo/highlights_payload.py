@@ -1018,8 +1018,6 @@ def _score_region(row, membership, canonicalize_species, species_count):
     if row.get("quality_score") is None or row.get("empty_subject_mask"):
         return None
     localized = [s for s in candidate_subjects(row) if not subject_is_whole_frame(s)]
-    if len(localized) < 2 and species_count < 2:
-        return None
     measured = row.get("measured_detection_id")
     matches = set()
     for subject in localized:
@@ -1035,6 +1033,10 @@ def _score_region(row, membership, canonicalize_species, species_count):
     status = "unknown"
     if measured is not None and candidate is not None:
         status = "same" if measured == candidate else "different"
+    # A measured detection may have no surviving prediction. Even a single
+    # classified region can therefore be a different bird from the one scored.
+    if status != "different" and len(localized) < 2 and species_count < 2:
+        return None
     return {"measured": measured, "candidate": candidate, "status": status}
 
 

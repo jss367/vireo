@@ -701,3 +701,26 @@ def test_score_region_uses_active_prompt_even_when_rank_and_tags_disagree(app_an
     assert buckets["Mandarin Duck"]["photos"][0]["score_region"] == {
         "measured": None, "candidate": drake, "status": "unknown",
     }
+
+
+def test_single_species_still_warns_when_the_unclassified_bird_supplied_the_score(app_and_db):
+    app, db = app_and_db
+    fid = _folder(db)
+    expected = {"same.jpg": None}
+    for name, measured_x in (("different.jpg", 0.5), ("same.jpg", 0.1)):
+        pid = _photo(db, fid, name)
+        first, second = _subjects(db, pid)
+        _pred(db, first, "Wood Duck", 0.9)
+        db.conn.execute("UPDATE photos SET active_mask_variant='sam', mask_path=? WHERE id=?", (name, pid))
+        db.conn.execute(
+            """INSERT INTO photo_masks (photo_id, variant, path, created_at, detector_model,
+                                        prompt_x, prompt_y, prompt_w, prompt_h, subject_size)
+               VALUES (?, 'sam', ?, 0, 'MDV6', ?, 0.1, 0.3, 0.3, 10)""", (pid, name, measured_x),
+        )
+        if name == "different.jpg":
+            expected[name] = {"measured": second, "candidate": first, "status": "different"}
+    db.commit()
+    _, buckets = _buckets(app.test_client(), fid)
+    assert set(buckets) == {"Wood Duck"}
+    regions = {p["filename"]: p["score_region"] for p in buckets["Wood Duck"]["photos"]}
+    assert regions == expected
