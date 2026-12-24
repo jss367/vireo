@@ -1,7 +1,6 @@
 """Camera denoising survives editor saves, presets, history, and resets."""
 
 import json
-import re
 
 import numpy as np
 import pytest
@@ -19,10 +18,6 @@ def page(browser, page):
     ``browser`` first, as conftest's ``page`` does, so the browser launches
     before ``live_server`` moves HOME."""
     return install_page_module_exposure(page, "photo-editor", "editorState")
-
-
-# The success toast, never the 'Could not analyze ... Auto Tone' error.
-AUTO_TONE_APPLIED = re.compile(r'Auto Tone.*(White balance left unchanged|nothing changed)')
 
 
 @pytest.fixture
@@ -105,6 +100,6 @@ def test_unknown_camera_fallback_and_preset(live_server, page, denoise_photo):
     assert 'camera' not in recipe
 
     page.evaluate('pageModules.autoTone.autoTone()')
-    expect(page.locator('#toastContainer')).to_contain_text(AUTO_TONE_APPLIED)
+    expect(page.locator('#autoToneStatus')).to_contain_text('Balanced · Metered on full frame')
     expect(page.locator('#denoiseModeSelect')).to_have_value('camera')
     assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments.denoise_mode') == 'camera'

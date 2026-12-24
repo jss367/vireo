@@ -8,7 +8,7 @@ import { renderCropBox, updateAspectButtons } from './crop.js';
 import { syncLocalControls } from './local-adjustments.js';
 import { syncLensProfileControls } from './optics.js';
 import { recipeDuringComparison, recipeForEditing, separateDisabledSettings, syncSectionControls } from './sections.js';
-import { cloneRecipe, setStatus, state } from './state.js';
+import { cloneRecipe, setAutoToneStatus, setStatus, state } from './state.js';
 import { editorPreviewAppliesCrop } from './zoom.js';
 
 /** @type {Record<string,number>} */ export var TONE_CURVE_DEFAULTS = {black: 0, shadows: 25, midtones: 50, highlights: 75, white: 100};
@@ -151,6 +151,8 @@ var HSL_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 
 }
 
 export function updateDirtyState() {
+  // A manual edit or a restored recipe supersedes the last Auto Tone result.
+  setAutoToneStatus('');
   var dirty = recipeKey(state.recipe) !== recipeKey(state.savedRecipe);
   /** @type {HTMLButtonElement} */ (document.getElementById('saveBtn')).disabled = !dirty;
   const exportBtn = document.getElementById('exportBtn');
