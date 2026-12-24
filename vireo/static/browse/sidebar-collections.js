@@ -224,7 +224,7 @@ export function scheduleCollectionCountsRefresh() {
 }
 
 export function hasCollectionAvailabilityScope() {
-  return state.openedCollectionId != null || state.activeCollectionId != null;
+  return state.libraryAvailability || state.openedCollectionId != null || state.activeCollectionId != null;
 }
 
 function renderOfflineCollectionNotice() {
@@ -251,6 +251,7 @@ function renderOfflineCollectionNotice() {
 }
 
 export function clearOfflineCollectionState() {
+  state.libraryAvailability = false;
   state.showOfflineCollectionPhotos = false;
   state.collectionInventoryTotal = 0;
   state.collectionAvailableTotal = 0;

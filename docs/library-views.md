@@ -4,6 +4,14 @@ Vireo opens in **All photos** after setup. Use **Browse by** to explore Dates, P
 
 Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
 
+## Find photos
+
+Press **Command+F** or **Ctrl+F** and type in **Search photos**. Each word can match part of a name. For example, `swallow tailed humm` matches *Swallow-tailed Hummingbird* even when **Places → Brazil** is selected. Quotation marks require the phrase as written. You can combine terms with **AND**, **OR**, **NOT** and parentheses.
+
+Use **Keywords** to search keyword names only. Open **Filters** to combine conditions or choose a quick filter. **Pause** temporarily removes the filter bar’s conditions while keeping your sidebar choices and other refinements. Choosing a visual search suggestion ranks matches by similarity within each group.
+
+If a view from a previous release has an **Exact text** chip, choose **Search as separate words** to retry the phrase in the search box. The saved definition stays unchanged until you update it.
+
 ## Open a photo
 
 Click a thumbnail to open the photo. Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. Choose **Full resolution** to request the full-size image immediately. If the drive is offline, Vireo uses a cached preview when available.
@@ -32,6 +40,11 @@ Saving a new crop keeps an existing choice in place. Publish the website again t
 - Press **Space**, check a box or Command-click a thumbnail (Ctrl-click on Windows and Linux) to toggle its selection. Shift-click or hold **Shift** while using the arrows to extend a range. A checked stack includes all matching frames.
 - **Command+A** or **Ctrl+A** selects all matching photos, including those below the loaded grid. **Escape** clears the selection. Moving with an arrow key alone starts over with the newly focused card.
 - Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. In the grid, **0** clears the rating. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.
+- Use **6–9** for red, yellow, green and blue labels. **Actions → Set color label** also offers purple and a way to clear the label.
+- Select two or more photos and press **C** to compare them in pairs. Use the arrow keys to move through the comparison and **Escape** to close it.
+- Right-click a thumbnail for photo actions. Right-clicking a checked photo acts on the checked group. Right-clicking another photo acts on that photo or its stack.
+
+Choose **Details** for the full metadata panel, keyword editing, collections, calendar and batch tools. With nothing checked, Details opens the current view. With photos checked, it opens just those photos. Offline photos appear as read-only cards. Use **Back** to return to the Library grid.
 
 **While a photo is open, a shortcut edits only that photo**, even when the grid has a selection. In the grid, shortcuts edit the checked photos or, if none are checked, the focused card. With neither a selection nor a focused card, rating and flag shortcuts do nothing.
 

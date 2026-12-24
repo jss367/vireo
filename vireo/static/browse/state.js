@@ -134,6 +134,7 @@ export const state = {
   // A saved collection's logical membership includes photos whose storage is
   // offline. They stay hidden by default and, when revealed, render as read-only
   // cards; selection endpoints remain accessible-only.
+  libraryAvailability: false,
   showOfflineCollectionPhotos: false,
   collectionInventoryTotal: 0,
   collectionAvailableTotal: 0,

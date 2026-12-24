@@ -246,7 +246,7 @@ function chips() {
   const rules = scope.view.rules;
   if (rules) {
     const fields = Array.isArray(rules) ? rules : [rules];
-    const editable = barIndex(scope.view);
+    const editable = window.VireoFilter.isReady() ? barIndex(scope.view) : -1;
     fields.forEach((rule,index)=>{
       if (index === editable) return;
       function remove() {
@@ -257,7 +257,7 @@ function chips() {
       bar.append(button(describe(rule) + ' ×',()=>{ remove(); change(); }));
       // Old search chips are indistinguishable from intentional literal
       // metadata filters. Offer to reinterpret one without editing its source.
-      if (rule.field === 'metadata' && rule.op === 'contains' && typeof rule.value === 'string' &&
+      if (window.VireoFilter.isReady() && rule.field === 'metadata' && rule.op === 'contains' && typeof rule.value === 'string' &&
           /\s/.test(rule.value) && editable === -1 && !scope.view.visual && !pausedBar()) {
         bar.append(button('Search as separate words',()=>{
           const text = rule.value;
@@ -268,6 +268,9 @@ function chips() {
         }));
       }
     });
+  }
+  if (!window.VireoFilter.isReady() && scope.view.visual) {
+    bar.append(node('span', 'Visual · ' + scope.view.visual.prompt));
   }
   if (scope.saved_id && savedCopy !== JSON.stringify(scope.view)) {
     const id = scope.saved_id;
@@ -1175,7 +1178,11 @@ async function loadFromHistory() {
 
 async function start() {
   bindPicker(chooseView);
-  await Promise.all([catalogInfo(), initBar(() => scope, reason => {
+  // The saved expression belongs to the view. Fetch the grid even if the
+  // field registry is slow or unavailable, keeping the controls inert until ready.
+  const bar = el('vireoFilterBar');
+  bar.inert = true;
+  initBar(() => scope, reason => {
     if (opening || !scope) return;
     const anchor = ['filterRemoved','quickSearchCleared','filtersCleared','filtersPaused'].includes(reason || '')
       ? firstVisibleCard() : null;
@@ -1183,7 +1190,15 @@ async function start() {
     page = 1;
     remember(true);
     void load(Number(anchor?.dataset.photo || 0));
-  })]);
+  }).then(() => {
+    bar.inert = false;
+    if (ready) chips();
+  }).catch(() => {
+    bar.hidden = true;
+    el('libraryFilters').append(node('span','Search filters couldn’t load. '), button('Reload filters',()=>location.reload()));
+    if (ready) chips();
+  });
+  await catalogInfo();
   for (const axis of axes) section(axis);
   const stored = sessionStorage.getItem(sessionKey());
   if (history.state?.scope) restore(history.state);

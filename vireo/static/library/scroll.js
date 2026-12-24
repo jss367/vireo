@@ -43,7 +43,12 @@ function align(item, top) {
 // rows, shared group headings and any anchoring already done by the browser.
 /** @param {() => void} update */
 export function keepPosition(update) {
-  const anchor = firstVisibleCard();
+  // A prepend can rewrap a partial row. Keep the focused photo on screen
+  // when it is visible, and let a user who has scrolled away stay there.
+  const focused = results.querySelector('.lv-card:focus-within');
+  const rect = focused?.getBoundingClientRect();
+  const anchor = rect && rect.bottom > toolbar.getBoundingClientRect().bottom &&
+    rect.top < library.getBoundingClientRect().bottom ? focused : firstVisibleCard();
   const top = anchor?.getBoundingClientRect().top;
   update();
   if (anchor && top != null) align(anchor, top);

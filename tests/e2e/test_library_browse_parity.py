@@ -20,7 +20,14 @@ def test_library_species_search_and_saved_place(live_server, page):
             keyword_tagging.tag_photo(db, pid, species)
         db.conn.execute("INSERT INTO keywords (id,name,type,place_id) VALUES (501,'Brazil','location','br')")
         db.conn.executemany("INSERT INTO photo_keywords (photo_id,keyword_id) VALUES (?,501)", [(ids[0],), (ids[3],)])
-    cards, search = _open(live_server, page)
+    import config
+
+    config.save({**config.load(), "setup_complete": True})
+    page.goto(live_server["url"] + "/")
+    page.wait_for_url("**/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    search = page.get_by_role("searchbox", name="Search photos")
     page.locator("#viewAxes summary", has_text="Places").click()
     page.locator('#viewAxes [data-row="place:br"]').press("Enter")
     expect(cards).to_have_count(2)
@@ -172,3 +179,56 @@ def test_literal_chip_from_older_library_can_be_retried_without_rewriting_saved_
     expect(page.locator("#findPhotos")).to_have_value("red tailed hawk")
     page.get_by_role("button", name="Reset saved view").click()
     expect(page.locator("#viewResults")).to_contain_text("No matching photos")
+
+
+def test_details_keeps_offline_cards_read_only_and_declines_partial_action(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
+    cards, _ = _open(live_server, page)
+    cards.filter(has_text="hawk1.jpg").locator("input").check()
+    cards.filter(has_text="robin1.jpg").locator("input").check()
+    page.locator("#actionMenu").click()
+    page.get_by_role("button", name="Add keyword…", exact=True).click()
+    expect(page.locator(".grid-card")).to_have_count(2)
+    expect(page.locator(".grid-card.offline")).to_have_count(1)
+    expect(page.locator(".grid-card.selected")).to_have_count(0)
+    expect(page.locator("#batchKeywordInput")).to_be_hidden()
+
+
+def test_library_hands_checked_photos_to_burst_review(live_server, page):
+    cards, _ = _open(live_server, page)
+    cards.first.locator("input").check()
+    cards.nth(2).locator("input").check()
+    page.locator("#actionMenu").click()
+    page.get_by_role("button", name="Review as a burst").click()
+    expect(page.locator("#grmOverlay.open #grmTitle")).to_have_text("Review Selected Photos")
+    expect(page.locator("#grmCount")).to_contain_text("unsorted")
+
+
+def test_library_rank_command_preserves_selected_order(live_server, page):
+    cards, _ = _open(live_server, page)
+    page.locator("#viewSort").select_option("name_desc")
+    expect(cards.first).to_contain_text("robin2.jpg")
+    ids = cards.evaluate_all("cards => cards.slice(0,2).map(c => Number(c.dataset.photo))")
+    cards.first.locator("input").check()
+    cards.nth(1).locator("input").check()
+    page.locator("#actionMenu").click()
+    with page.expect_request("**/api/photos/best-batch", timeout=5000) as request:
+        page.get_by_role("button", name="Rank these photos").click()
+    assert request.value.post_data_json["photo_ids"] == ids
+
+
+def test_library_loads_filtered_grid_even_when_filter_controls_are_unavailable(live_server, page):
+    cards, search = _open(live_server, page)
+    search.fill("hawk1")
+    expect(cards).to_have_count(1)
+    held = []
+    page.route("**/api/filters/fields", lambda route: held.append(route))
+    page.reload()
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("hawk1.jpg")
+    held[0].fulfill(status=503, json={"error": "Unavailable"})
+    expect(page.get_by_role("button", name="Reload filters")).to_be_visible()
+    expect(cards).to_have_count(1)
+    expect(page.locator("#refinements")).to_contain_text("hawk1")

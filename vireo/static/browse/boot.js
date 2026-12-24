@@ -482,13 +482,16 @@ async function openLibrarySelection(/** @type {string} */ key) {
   stacks.checked = transfer.stacks;
   const group = /** @type {HTMLSelectElement} */ (document.getElementById('groupBy'));
   group.value = transfer.group;
+  // Preserve Library's offline inventory as read-only placeholders.
+  state.libraryAvailability = true;
+  state.showOfflineCollectionPhotos = true;
   VireoFilter.restore({root:{mode:'all',rules:data.rules}, muted:false, visual:null});
   mountSpeciesNavigation();
   loadSummary();
   if (await resetAndLoad() !== true || !transfer.ids) return;
   /** @type {number[]} */
   const ids = transfer.ids;
-  if (pagination.underlyingTotal !== ids.length) {
+  if (pagination.underlyingTotal !== ids.length || state.collectionOfflineTotal > 0) {
     showToast('Some selected photos are unavailable. No actions were started.', 'warning');
     return;
   }
