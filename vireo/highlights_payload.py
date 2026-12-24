@@ -973,6 +973,7 @@ def collect_highlight_buckets(
                     r, membership.species, canonicalize_species,
                 ),
             )
+            photo["score_region"] = _score_region(r, membership, canonicalize_species, len(memberships))
             if len(memberships) > 1:
                 photo["species_region_id"] = _species_region_id(
                     r, membership, photo["species_presence"], canonicalize_species,
@@ -1006,6 +1007,37 @@ def sort_highlight_buckets(buckets):
         ),
         reverse=True,
     )
+
+
+def _score_region(row, membership, canonicalize_species, species_count):
+    """Show the active mask prompt separately from a classifier's species guess.
+
+    A tag can borrow an unrelated prediction. Even a matching name is a
+    suggestion, never a reason to move a highlight or change the subject.
+    """
+    if row.get("quality_score") is None or row.get("empty_subject_mask"):
+        return None
+    localized = [s for s in candidate_subjects(row) if not subject_is_whole_frame(s)]
+    measured = row.get("measured_detection_id")
+    matches = set()
+    for subject in localized:
+        if (subject.get("detection_id") is None or subject_is_background_like(subject)
+                or not all((subject.get(k) or 0) > 0 for k in ("box_w", "box_h"))):
+            continue
+        name = subject["species"]
+        if canonicalize_species:
+            name = canonicalize_species(name) or name
+        if species_match_key(name) == species_match_key(membership.species):
+            matches.add(subject["detection_id"])
+    candidate = next(iter(matches)) if len(matches) == 1 else None
+    status = "unknown"
+    if measured is not None and candidate is not None:
+        status = "same" if measured == candidate else "different"
+    # A measured detection may have no surviving prediction. Even a single
+    # classified region can therefore be a different bird from the one scored.
+    if status != "different" and len(localized) < 2 and species_count < 2:
+        return None
+    return {"measured": measured, "candidate": candidate, "status": status}
 
 
 def _species_region_id(row, membership, presence_kind, canonicalize_species=None):
@@ -1301,6 +1333,7 @@ def _highlight_candidate_photo(
             name for name, value in presence.items() if value.kind == SUBJECT
         ],
         "species_region_id": None,
+        "score_region": None,
         "burst_mate": False, "burst_more": 0,
         "prediction_id": prediction.get("prediction_id"),
         "predicted_species": prediction.get("species"),
@@ -1651,7 +1684,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     }
 
 
-def build_highlights_payload(db, query=None, *, split_unidentified=False, all_candidates=False):
+def build_highlights_payload(db, query=None, *, split_unidentified=False, all_candidates=False, preparation=None):
     """The first page of every section.
 
     ``split_unidentified`` is the Highlights page's shape
@@ -1665,6 +1698,9 @@ def build_highlights_payload(db, query=None, *, split_unidentified=False, all_ca
     limit = max(1, min(int(query.limit_per_bucket), 100))
     unidentified = ranked["unidentified"]
     species_rows = len(ranked["buckets"])
+    if preparation:
+        for entry in ranked["buckets"]:
+            preparation.attach(entry, entry["photos"])
     sections, photos = _limit_highlight_buckets(
         db, [*ranked["buckets"], *ranked.get("undecided", [])], unidentified["photos"],
         None if all_candidates else limit,
@@ -1687,7 +1723,7 @@ def build_highlights_payload(db, query=None, *, split_unidentified=False, all_ca
 _CARD_FIELDS = (
     "id", "filename", "timestamp", "flag", "species", "bucket_species",
     "confirmed_species_list", "bucket_species_list", "species_presence",
-    "subject_species_list", "species_region_id", "predicted_species",
+    "subject_species_list", "species_region_id", "score_region", "predicted_species",
     "predicted_confidence",
     "predicted_detector_confidence", "whole_frame", "background_like",
     "has_accepted_species", "is_confirmable_prediction", "is_analyzed",
@@ -2096,6 +2132,21 @@ def _number_life_list(species_entries, lineages):
             e["lineage"] = lineages.get(e["taxon_id"], {})
 
 
+def _hydrate_life_list_photos(db, species_entries, trip):
+    life_list_photos = []
+    for entry in species_entries:
+        if entry.get("best"):
+            life_list_photos.append(entry["best"])
+        life_list_photos.extend(entry.get("photos") or [])
+        life_list_photos.extend((entry.get("preparation") or {}).get("photos", []))
+    if trip is not None:
+        places = db.locations.get_photo_leaves([photo["id"] for photo in life_list_photos])
+        for photo in life_list_photos:
+            place = places.get(photo["id"])
+            photo["location_name"] = place["name"] if place else None
+    attach_edit_recipes(db, life_list_photos)
+
+
 def build_life_list_payload(
     db,
     photos_per_species: int | None = 12,
@@ -2108,6 +2159,7 @@ def build_life_list_payload(
     include_videos=False,
     include_lineage=False,
     selected_entries: set[tuple[str, int | None]] | None = None,
+    preparation=None,
 ):
     rows = db.species_curation.get_life_list_candidates(species=species_filter, trip=trip)
     if include_videos and trip is None:
@@ -2167,6 +2219,8 @@ def build_life_list_payload(
             (Preferences(comparisons.get(identity, ())), notes, globally_chosen.get(identity)),
         ))
 
+        if preparation:
+            preparation.attach(species_entries[-1], photos)
     _number_life_list(species_entries, lineages)
     # Filter after numbering so downloads keep the canonical life-list numbers.
     if selected_entries is not None:
@@ -2174,17 +2228,7 @@ def build_life_list_payload(
             entry for entry in species_entries
             if (entry["species"], entry["taxon_id"]) in selected_entries
         ]
-    life_list_photos = []
-    for entry in species_entries:
-        if entry.get("best"):
-            life_list_photos.append(entry["best"])
-        life_list_photos.extend(entry.get("photos") or [])
-    if trip is not None:
-        places = db.locations.get_photo_leaves([photo["id"] for photo in life_list_photos])
-        for photo in life_list_photos:
-            place = places.get(photo["id"])
-            photo["location_name"] = place["name"] if place else None
-    attach_edit_recipes(db, life_list_photos)
+    _hydrate_life_list_photos(db, species_entries, trip)
 
     return {
         "species": species_entries,

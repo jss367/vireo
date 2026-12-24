@@ -302,5 +302,7 @@ export default [
     rules: {'no-restricted-syntax': ['error', ...inlineMarkupRestrictions]},
   },
   ...modulePageConfig('burst-review', {pageHooks: [], sharedWrites: []}),
+  ...modulePageConfig('library-sidebar', {pageHooks: [], sharedWrites: []}),
+  ...modulePageConfig('inat-comparison', {pageHooks: [], sharedWrites: []}),
   ...Object.entries(modulePages).flatMap(([page, contract]) => modulePageConfig(page, contract)),
 ];

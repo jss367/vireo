@@ -313,6 +313,226 @@ def app_and_db(tmp_path):
     return app, d, pid
 
 
+@pytest.fixture
+def oauth_provider(monkeypatch):
+    """Use the real transport code, but no network or operating system credentials."""
+    import inat_oauth
+
+    monkeypatch.delenv("VIREO_INAT_CLIENT_ID", raising=False)
+    store = MagicMock()
+    store.get_password.side_effect = lambda service, key: credentials.get(key)
+    store.set_password.side_effect = lambda service, key, value: credentials.update({key: value})
+    store.delete_password.side_effect = lambda service, key: credentials.pop(key)
+    credentials = {}
+    monkeypatch.setattr(inat_oauth, "_system_store", lambda: store)
+    requests = []
+
+    def respond(method, url, *, headers, data, timeout, allow_redirects):
+        assert not allow_redirects and timeout
+        assert url.startswith("https://www.inaturalist.org/")
+        requests.append((method, url, data))
+        if url.endswith("/oauth/token"):
+            assert method == "POST" and "Authorization" not in headers
+            payload = {"access_token": "persistent-grant"}
+        elif url.endswith("/users/api_token"):
+            assert method == "GET" and headers["Authorization"] == "Bearer persistent-grant"
+            payload = {"api_token": f"daily-token-{len(requests)}"}
+        else:
+            assert url.endswith("/users/edit.json") and method == "GET"
+            assert headers["Authorization"] == f"Bearer daily-token-{len(requests) - 1}"
+            payload = {"login": "birder"}
+        return MagicMock(status_code=200, json=lambda: payload)
+
+    monkeypatch.setattr(inat_oauth.requests, "request", respond)
+    return requests, credentials
+
+
+def start_oauth(client):
+    from urllib.parse import parse_qsl, urlsplit
+
+    response = client.post("/api/inat/oauth/start", json={"client_id": "public-id"},
+                           environ_overrides={"SERVER_PORT": "8765"})
+    assert response.status_code == 200
+    body = response.get_json()
+    url = urlsplit(body["authorize_url"])
+    assert url.scheme == "https" and url.netloc == "www.inaturalist.org" and url.path == "/oauth/authorize"
+    return body["attempt"], dict(parse_qsl(url.query))
+
+
+def connect_oauth(client):
+    from inat_oauth import CALLBACK
+
+    attempt, params = start_oauth(client)
+    assert client.get(CALLBACK, query_string={"state": params["state"], "code": "one-time"}).status_code == 200
+    response = client.post("/api/inat/oauth/finish", json={"attempt": attempt})
+    assert response.get_json() == {"login": "birder"}
+    return params
+
+
+def test_oauth_sign_in_and_restart(app_and_db, oauth_provider, tmp_path):
+    import base64
+    import hashlib
+
+    import config
+    from inat_oauth import InatOAuth
+
+    app, _, pid = app_and_db
+    client = app.test_client()
+    requests, credentials = oauth_provider
+    params = connect_oauth(client)
+    assert params["redirect_uri"] == "http://127.0.0.1:8765/oauth/inaturalist/callback"
+    assert params["response_type"] == "code" and params["scope"] == "write"
+    assert params["client_id"] == "public-id" and params["code_challenge_method"] == "S256"
+    form = requests[0][2]
+    digest = hashlib.sha256(form["code_verifier"].encode("ascii")).digest()
+    assert base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii") == params["code_challenge"]
+    assert "client_secret" not in form and "code_verifier" not in params
+    assert form["redirect_uri"] == params["redirect_uri"] and form["code"] == "one-time"
+    assert form["grant_type"] == "authorization_code" and form["client_id"] == "public-id"
+    assert list(credentials.values()) == ["persistent-grant"]
+    status = client.get("/api/inat/oauth").get_json()
+    assert status == {"login": "birder", "client_id": "public-id",
+                      "redirect_uri": "http://127.0.0.1/oauth/inaturalist/callback"}
+    prepare = client.get(f"/api/inat/prepare/{pid}").get_json()
+    assert prepare["mode"] == "direct" and prepare["oauth_login"] == "birder"
+    for value in ((tmp_path / "inat-oauth.json").read_text(), str(config.load()),
+                  client.get("/api/config").get_data(as_text=True), str(prepare)):
+        assert "persistent-grant" not in value and "daily-token" not in value
+    restarted = InatOAuth(config.CONFIG_PATH)
+    assert restarted.token(restarted.account()) == "daily-token-4"
+    assert restarted.token(restarted.account()) == "daily-token-4"
+    assert len(requests) == 5
+    assert client.post("/api/inat/oauth/disconnect", json={}).status_code == 200
+    assert not credentials
+    assert restarted.account().client_id == "public-id" and not restarted.account().login
+    assert client.get(f"/api/inat/prepare/{pid}").get_json()["mode"] == "quick"
+
+
+def test_oauth_default_id_and_locked_keyring(app_and_db, oauth_provider, monkeypatch, tmp_path):
+    from inat_oauth import CALLBACK
+
+    monkeypatch.setenv("VIREO_INAT_CLIENT_ID", "public-id")
+    client = app_and_db[0].test_client()
+    assert client.get("/api/inat/oauth").get_json()["client_id"] == "public-id"
+    assert client.post("/api/inat/oauth/start", json={"client_id": ""}).status_code == 400
+    attempt, params = start_oauth(client)
+    client.get(CALLBACK, query_string={"state": params["state"], "code": "one-time"})
+    with patch("inat_oauth._system_store", side_effect=RuntimeError("private detail")):
+        response = client.post("/api/inat/oauth/finish", json={"attempt": attempt})
+    assert response.status_code == 503 and b"private detail" not in response.data
+    assert not (tmp_path / "inat-oauth.json").exists()
+    assert not client.get("/api/inat/oauth").get_json()["login"]
+    assert not oauth_provider[1]
+
+
+def test_oauth_abandoned_exchange_cannot_replace_new_sign_in(app_and_db, oauth_provider):
+    from inat_oauth import CALLBACK
+
+    client = app_and_db[0].test_client()
+    attempt, params = start_oauth(client)
+    client.get(CALLBACK, query_string={"state": params["state"], "code": "one-time"})
+
+    def restart(grant):
+        start_oauth(app_and_db[0].test_client())
+        return "old-token", "old-user"
+
+    with patch("inat_oauth._api_session", side_effect=restart):
+        assert client.post("/api/inat/oauth/finish", json={"attempt": attempt}).status_code == 409
+    assert not client.get("/api/inat/oauth").get_json()["login"]
+    assert not oauth_provider[1]
+
+
+def test_oauth_only_active_state_may_deliver_one_code(app_and_db, oauth_provider):
+    from inat_oauth import CALLBACK
+
+    app, _, _ = app_and_db
+    client = app.test_client()
+    old, first = start_oauth(client)
+    attempt, params = start_oauth(client)
+    assert client.post("/api/inat/oauth/finish", json={"attempt": old}).status_code == 409
+    app.config["BROWSER_AUTH_ENABLED"] = True
+    browser = app.test_client()
+    for state in ("", first["state"], "invalid", "é"):
+        assert browser.get(CALLBACK, query_string={"state": state, "code": "bad"}).status_code == 400
+    query = {"state": params["state"], "code": "do-not-reflect"}
+    response = browser.get(CALLBACK, query_string=query)
+    assert response.status_code == 200 and response.cache_control.no_store
+    assert "Set-Cookie" not in response.headers and b"do-not-reflect" not in response.data
+    assert browser.get(CALLBACK, query_string=query).status_code == 400
+    assert browser.post("/api/inat/oauth/finish", json={"attempt": attempt}).status_code in (401, 403)
+    assert oauth_provider == ([], {})
+    app.config["BROWSER_AUTH_ENABLED"] = False
+    assert client.get("/api/inat/oauth", query_string={"attempt": attempt}).get_json() == {"ready": True}
+    assert client.post("/api/inat/oauth/finish", json={"attempt": attempt}).status_code == 200
+    assert client.post("/api/inat/oauth/finish", json={"attempt": attempt}).status_code == 409
+
+
+def test_oauth_cancel_denial_and_timeout(app_and_db, oauth_provider, monkeypatch):
+    import inat_oauth
+
+    client = app_and_db[0].test_client()
+    attempt, params = start_oauth(client)
+    assert client.post("/api/inat/oauth/finish", json={"attempt": attempt, "cancel": True}).status_code == 200
+    assert client.get(inat_oauth.CALLBACK, query_string={"state": params["state"], "code": "late"}).status_code == 400
+    attempt, params = start_oauth(client)
+    denial = {"state": params["state"], "error": "access_denied", "code": "ignored"}
+    assert client.get(inat_oauth.CALLBACK, query_string=denial).status_code == 200
+    assert client.post("/api/inat/oauth/finish", json={"attempt": attempt}).status_code == 400
+    monkeypatch.setattr(inat_oauth, "_FLOW_LIFETIME", -1)
+    attempt, params = start_oauth(client)
+    assert client.get("/api/inat/oauth", query_string={"attempt": attempt}).status_code == 409
+    assert client.get(inat_oauth.CALLBACK, query_string={"state": params["state"], "code": "late"}).status_code == 400
+    assert oauth_provider == ([], {})
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_oauth_renews_for_upload_without_replaying_writes(app_and_db, oauth_provider, monkeypatch, batch):
+    import config
+    import inat
+    import inat_oauth
+
+    app, _, pid = app_and_db
+    config.save({"inat_token": "old-manual-token"})
+    client = app.test_client()
+    monkeypatch.setattr(inat_oauth, "_API_LIFETIME", -1)
+    connect_oauth(client)
+    sub = {"photo_id": pid, "oauth_login": "birder", "expected_login": "birder"}
+    endpoint, data = ("/api/inat/submit-batch", {"submissions": [sub]}) if batch else ("/api/inat/submit", sub)
+    with patch("inat.submit_observation", side_effect=inat.InatAuthError("expired")) as submit:
+        response = client.post(endpoint, json=data)
+        assert response.status_code == (200 if batch else 401)
+        submit.assert_called_once()
+        assert submit.call_args.kwargs["token"] == "daily-token-4"
+    with patch("inat.submit_observation", return_value=(1, "url")) as submit:
+        assert client.post(endpoint, json=data).status_code == 200
+        assert submit.call_args.kwargs["token"] == "daily-token-6"
+        sub["expected_login"] = "someone-else"
+        assert client.post(endpoint, json=data).status_code == 403
+        client.post("/api/inat/oauth/disconnect", json={})
+        assert client.post(endpoint, json=data).status_code == 409
+        submit.assert_called_once()
+
+
+def test_oauth_revocation_and_changed_account_never_fall_back_to_manual_token(app_and_db, oauth_provider):
+    import config
+    import inat
+
+    app, _, pid = app_and_db
+    config.save({"inat_token": "old-manual-token"})
+    client = app.test_client()
+    connect_oauth(client)
+    with patch("inat.submit_observation", side_effect=inat.InatAuthError("expired")) as failed:
+        client.post("/api/inat/submit", json={"photo_id": pid})
+        failed.assert_called_once()
+    with patch("inat.submit_observation") as submit:
+        with patch("inat_oauth.requests.request", return_value=MagicMock(status_code=401, text="secret")):
+            response = client.post("/api/inat/submit", json={"photo_id": pid})
+            assert response.status_code == 401 and "secret" not in response.get_json()["error"]
+        with patch("inat_oauth._api_session", return_value=("jwt", "someone-else")):
+            assert client.post("/api/inat/submit", json={"photo_id": pid}).status_code == 409
+        submit.assert_not_called()
+
+
 def test_api_inat_prepare_includes_submission_status(app_and_db):
     app, db, pid = app_and_db
     client = app.test_client()
@@ -1749,3 +1969,38 @@ def test_grouped_upload_checks_every_view_before_creating_observation(app_and_db
         response = app.test_client().post("/api/inat/submit", json={"photo_id": pid, "additional_photo_ids": [hidden]})
     assert response.status_code == 404
     create.assert_not_called()
+
+
+def test_trip_uses_library_snapshot_for_ranking_and_alternates(app_and_db):
+    app, db, pid = app_and_db
+    client = app.test_client()
+    other = _another_view(db, pid)
+    for photo in (pid, other):
+        client.post(f"/api/photos/{photo}/keywords", json={"name": "Northern Cardinal", "type": "taxonomy"})
+    db.photo_labels.set(other, "purple")
+    db.commit()
+    catalog = db.library.catalog()
+    view = {"version": 1, "source": {"kind": "library"}, "catalog": catalog,
+            "rules": [{"field": "metadata", "op": "contains", "value": "purple"}]}
+    saved = client.post("/api/library/views", json={
+        "action": "snapshot", "catalog": catalog, "name": "Side views", "view": view,
+    }).get_json()
+    db.photo_labels.remove(other)
+    db.photo_labels.set(pid, "purple")
+    db.commit()
+    source = {"saved_id": saved["id"], "revision": saved["revision"], "catalog": catalog}
+    body = {"library_source": source}
+    url = "/api/life-list?trip=1"
+    entry, = client.post(url, json=body).get_json()["species"]
+    assert entry["photo_count"] == 1 and entry["best"]["id"] == other
+    page = client.post(
+        "/api/life-list/species", query_string={"trip": 1, "species": entry["species"]}, json=body,
+    )
+    assert [p["id"] for p in page.get_json()["photos"]] == [other]
+    assert client.post(url + "&date_to=2024-06-01", json=body).get_json()["species"] == []
+    live, = client.post(url, json={"library_source": {"view": view}}).get_json()["species"]
+    assert live["best"]["id"] == pid and live["photo_count"] == 1
+    for invalid in (None, {}, {**source, "revision": 900}, {**source, "catalog": "wrong"}):
+        assert client.post(url, json={"library_source": invalid}).status_code == 400
+    assert client.post(url, json={}).status_code == 400
+    assert client.post("/api/life-list", json=body).status_code == 400

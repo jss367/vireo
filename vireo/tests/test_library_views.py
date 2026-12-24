@@ -857,6 +857,19 @@ def _fixed(client, ids):
     return created.json["collection"], {"X-Vireo-Review": created.json["review"]}
 
 
+def test_fixed_id_conflicts_link_requires_the_matching_review(shared):
+    client, _, _, remote, _ = shared
+    cid, headers = _fixed(client, [2, remote])
+    token = headers["X-Vireo-Review"]
+    path = "/id-conflicts/review"
+    params = dict(collection_id=cid, library_review=token)
+    assert client.get(path, query_string=params).status_code == 200
+    for invalid in ({}, {"collection_id": cid}, {"library_review": token},
+                    dict(params, collection_id=cid + 1), dict(params, library_review="missing")):
+        assert client.get(path, query_string=invalid).status_code == 409
+    assert client.get("/id-conflicts").status_code == 200
+
+
 def test_mixed_collection_reopens_with_its_original_review_scope(shared):
     client, db, _, remote, sibling = shared
     _outside_photo_set(db, remote)

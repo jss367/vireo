@@ -108,6 +108,12 @@ function renderPublishPrivacy() {
   summary.textContent = (prep ? 'Before automatic preparation · ' : 'Will publish ') + parts.join(' · ') + '.';
   if (prep) {
     const note = document.createElement('div');
+    if (prep.ready != null) {
+      const readiness = document.createElement('div');
+      readiness.textContent = 'Species rows · ' + prep.ready + ' ready · ' + prep.pending + ' to prepare · '
+        + prep.review + ' needing review. Vireo rechecks the source files before publishing.';
+      summary.append(readiness);
+    }
     note.textContent = pluralizePublishCount(prep.without_edits, 'photo', 'photos') + ' without saved edits. '
       + (options.include_life_list ? prep.candidates.toLocaleString() + ' Life List candidates. '
         + prep.unresolved.toLocaleString() + ' species tied or missing a quality score. ' : '')
@@ -351,6 +357,8 @@ function showPreparation(prep) {
   const status = /** @type {HTMLElement} */ (document.getElementById('publishStatus'));
   const line = document.createElement('div');
   line.textContent = (prep.reused ? pluralizePublishCount(prep.reused, 'selection reused', 'selections reused') + ' · ' : '')
+    + (prep.measurements_reused ? 'Reused measurements for '
+      + pluralizePublishCount(prep.measurements_reused, 'photo', 'photos') + ' · ' : '')
     + prep.compared.toLocaleString() + ' candidates checked · ' + prep.inspected.toLocaleString()
     + ' original checks · ' + (prep.measurement_note ? prep.measurement_note + ' · ' : '')
     + (prep.eyes ? prep.eyes + ' eye focus checks · ' : '')

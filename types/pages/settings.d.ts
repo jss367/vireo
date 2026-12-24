@@ -52,6 +52,7 @@ interface Window {
   formatBytes(value: number): string;
   preferredScrollBehavior(): ScrollBehavior;
   openExternalLink(event: Event, url: string): boolean;
+  openExternalWithRecovery(url: string): Promise<boolean>;
   getThemeList?(): {id: string; name: string; description?: string; color?: string; icon?: string}[];
   setTheme(themeId: string): void;
   invalidateEditorsCache?(): void;

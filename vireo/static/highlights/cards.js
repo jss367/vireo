@@ -170,10 +170,27 @@ function regionImage(p, thumbSrc) {
     + '">Part of photo</span></div>';
 }
 
+/** @param {HighlightsPhoto} p */
+export function scoreRegionChip(p) {
+  var region = p.score_region;
+  if (!region) return '';
+  /** @param {number | null} id @param {string} label */
+  function link(id, label) {
+    if (id == null) return '';
+    return '<a class="card-chip reason" target="_blank" rel="noopener" href="/photos/'
+      + encodeURIComponent(String(p.id)) + '/crop?detection_id=' + encodeURIComponent(String(id))
+      + '">' + label + '</a>';
+  }
+  if (region.status === 'same') return link(region.measured, 'Measured region');
+  var text = region.status === 'different' ? 'Score from another region' : 'Score association uncertain';
+  return '<span class="card-chip presence">' + text + '</span>'
+    + link(region.measured, 'Measured region') + link(region.candidate, 'Species candidate');
+}
+
 /** @param {HighlightsPhoto} p @param {number} idx */
 export function renderCard(p, idx) {
   var thumbSrc = photoThumbnailUrl(p);
-  var advanced = isHighlightsAdvancedMode();
+  var advanced = isHighlightsAdvancedMode() && (!p.score_region || p.score_region.status === 'same');
   var conf = predictionChip(p);
   var reasons = advanced
     ? (p.reasons || []).slice(0, 2).map(function(/** @type {string} */ r) {
@@ -223,7 +240,7 @@ export function renderCard(p, idx) {
     + order
     + image
     + '<div class="card-filename" title="' + escapeAttr(p.filename) + '">' + escapeAttr(p.filename) + '</div>'
-    + '<div class="card-info">' + scoreChip + conf + locationPickChip(p) + burstChip(p) + presence + alsoTagged + reasons + '</div>'
+    + '<div class="card-info">' + scoreChip + conf + locationPickChip(p) + burstChip(p) + presence + scoreRegionChip(p) + alsoTagged + reasons + '</div>'
     + '</div>';
 }
 
@@ -233,7 +250,8 @@ export function attachCardClicks(container, photoSet) {
   // lightbox navigation set so users can flip through every photo of
   // the species, not just the visible ones.
   container.querySelectorAll('.highlights-card, .decision-photo').forEach(function(card) {
-    card.addEventListener('click', function() {
+    card.addEventListener('click', function(event) {
+      if (event.target instanceof Element && event.target.closest('a')) return;
       var pid = parseInt(card.getAttribute('data-photo-id') || '');
       var photo = photoSet.find(function(p) { return p.id === pid; });
       if (!hasLightbox()) return;

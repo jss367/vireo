@@ -10,6 +10,10 @@ inputs:
     description: Python version for actions/setup-python.
     required: false
     default: "3.14"
+  defer-package:
+    description: Leave installation of the PR package to the caller after test selection.
+    required: false
+    default: "false"
   hf-token:
     description: >-
       Hugging Face token used only by the sequential MegaDetector
@@ -101,5 +105,6 @@ runs:
         fi
 
     - name: Install package
+      if: inputs.defer-package != 'true'
       shell: bash
       run: pip install -e .

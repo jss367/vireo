@@ -1108,6 +1108,7 @@ def _register_core_blueprints(app, w):
     ))
     app.register_blueprint(create_highlights_blueprint(
         _get_db, json_error, w.visual_scope, app._highlight_rankings,
+        get_runner=lambda: app._job_runner, config=app.config,
         suggest_edits=w.suggestion_jobs.start_for_new_choice,
     ))
     app.register_blueprint(create_species_best_blueprint(
@@ -1177,7 +1178,7 @@ def _register_library_blueprints(app, w):
     ))
     app.register_blueprint(create_import_reviews_blueprint(_get_db, lambda: app._job_runner, json_error))
     app.register_blueprint(create_review_snapshots_blueprint(_get_db, lambda: app._job_runner, json_error))
-    app.register_blueprint(create_life_list_blueprint(_get_db, json_error))
+    app.register_blueprint(create_life_list_blueprint(_get_db, json_error, w.visual_scope))
     app.register_blueprint(
         create_audit_blueprint(
             _get_db,
@@ -1208,6 +1209,7 @@ def _register_library_blueprints(app, w):
             db_path,
             app.config,
             token_generation=w.inat_token_generation,
+            visual=w.visual_scope,
         )
     )
     app.register_blueprint(

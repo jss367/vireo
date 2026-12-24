@@ -1,0 +1,422 @@
+import {button, caption, contactSheet, matchControls} from './review.js';
+import {closeInatModal, estimateSuffix, openExternalLink, openLightbox, safeFetch, showPhotoMenu, submitToInat, thumbnail} from './shared.js';
+
+/** @typedef {{login: string, taxon_ids: number[], refreshed_at: string}} Observer */
+/** @typedef {{species: string, scientific_name: string, common_name: string, inat_id: number,
+ * taxon_id: number, taxon_rank: string, best: CandidatePhoto, photo_count: number, preparation?: PreparedSpecies}} QueueEntry */
+
+// Reuse the comparison controls between Library refreshes. The panel is
+// detached when switching tools, so it cannot intercept other pages' events.
+const template = /** @type {HTMLTemplateElement|null} */ (document.getElementById('inatTemplate'));
+const panel = /** @type {HTMLElement} */ ((template?.content || document).querySelector('#inatComparison'));
+/** @type {Record<string,unknown>|undefined} */ let source;
+/** @type {AbortSignal|undefined} */ let signal;
+
+const form = /** @type {HTMLFormElement} */ (panel.querySelector('#account'));
+const input = /** @type {HTMLInputElement} */ (panel.querySelector('#login'));
+const status = /** @type {HTMLElement} */ (panel.querySelector('#status'));
+const summary = /** @type {HTMLElement} */ (panel.querySelector('#summary'));
+const queue = /** @type {HTMLElement} */ (panel.querySelector('#queue'));
+const receipt = /** @type {HTMLElement} */ (panel.querySelector('#receipt'));
+const storageKey = 'vireo.inaturalist.observer';
+/** @type {Observer | undefined} */ let snapshot;
+/** @type {QueueEntry[] | undefined} */ let entries;
+let generation = 0;
+let preparation = 0;
+let pendingLogin = '';
+
+/** @param {string} id */
+function select(id) { return /** @type {HTMLSelectElement} */ (panel.querySelector('#' + id)); }
+/** @param {string} id */
+function date(id) { return /** @type {HTMLInputElement} */ (panel.querySelector('#' + id)); }
+const folder = select('folder');
+const location = select('location');
+const view = select('view');
+const start = date('date-from');
+const end = date('date-to');
+/** @type {Set<number>} */ let nearby = new Set();
+
+function tripParams() {
+  const params = new URLSearchParams({trip: '1'});
+  for (const [key, value] of Object.entries({folder_id: folder.value, location_id: location.value,
+    date_from: start.value, date_to: end.value})) if (value) params.set(key, value);
+  return params;
+}
+
+/** @param {string} message */
+function report(message) { status.textContent = message; }
+
+/** @template T @param {string} url @returns {Promise<T>} */
+function tripList(url) {
+  return safeFetch(url, source ? {
+    method:'POST', headers:{'Content-Type':'application/json'}, signal,
+    body:JSON.stringify({library_source:source}),
+  } : undefined);
+}
+
+async function tripOptions() {
+  /** @type {[{id: number, path: string}[], {id: number, name: string, located: boolean}[]]} */
+  const [folders, places] = await Promise.all([template ? [] : safeFetch('/api/folders'), safeFetch('/api/inat/locations')]);
+  for (const f of folders) folder.add(new Option(f.path, String(f.id)));
+  for (const p of places) {
+    const option = new Option(p.name, String(p.id));
+    option.dataset.located = String(p.located);
+    location.add(option);
+  }
+}
+
+function readSnapshot() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey) || 'null');
+    if (stored?.login && Array.isArray(stored.taxon_ids)) return stored;
+  } catch { /* A refresh restores an unavailable cache. */ }
+}
+
+function saveSnapshot() {
+  try { localStorage.setItem(storageKey, JSON.stringify(snapshot)); } catch { /* Session still works. */ }
+}
+
+/** @param {HTMLElement} panel @param {PreparedSpecies} rec @param {number} selected
+ * @param {(id: number) => void} selectPhoto */
+function appendChoices(panel, rec, selected, selectPhoto) {
+  const choices = (rec.photos || []).slice().sort((a, b) => Number(b.id === rec.inat) - Number(a.id === rec.inat));
+  for (const photo of choices) {
+    const choice = button('', () => {
+      if (choices.length === 1) return openLightbox(photo.id, photo.filename, choices);
+      selectPhoto(photo.id);
+      for (const item of panel.querySelectorAll('.choice')) item.setAttribute('aria-pressed', String(item === choice));
+    });
+    choice.className = 'choice';
+    if (choices.length > 1) choice.setAttribute('aria-pressed', String(selected === photo.id));
+    const image = document.createElement('img');
+    image.src = thumbnail(photo);
+    image.alt = '';
+    image.loading = 'lazy';
+    const name = rec.primary === rec.inat ? '' : photo.id === rec.inat ? 'iNaturalist · ' : 'Website · ';
+    choice.append(image, name + caption(photo));
+    panel.append(choice);
+  }
+}
+
+/** @param {QueueEntry} entry @param {string} login @param {URLSearchParams} scope */
+function prepareBest(entry, login, scope) {
+  const panel = document.createElement('div');
+  panel.className = 'preparation';
+  panel.setAttribute('aria-live', 'polite');
+  const prepare = button('', compare);
+  let label = '';
+  let requested = 0;
+
+  function display() {
+    const rec = entry.preparation;
+    const ready = rec?.state === 'ready';
+    if (!ready || !rec.photos?.some(p => p.id === requested)) requested = ready && rec.inat || 0;
+    label = ready ? 'Review observation' : rec?.state === 'new' ? 'Compare ' + rec.count + ' new '
+      + (rec.count === 1 ? 'photo' : 'photos') : rec?.state === 'changed' ? 'Update comparison'
+      : rec?.state === 'review' ? 'Try again' : 'Prepare best photo';
+    prepare.textContent = label;
+    panel.replaceChildren();
+    const state = document.createElement('span');
+    state.className = ready ? 'ready' : 'details';
+    if (ready) {
+      state.textContent = rec.primary === rec.inat ? '✓ Ready · Same photo for both' : '✓ Ready · Choose a photo';
+      panel.append(state);
+      appendChoices(panel, rec, requested, id => { requested = id; });
+    } else if (rec?.state === 'review') {
+      state.textContent = 'Needs review · Choose a photo manually or retry';
+      panel.append(state);
+    }
+    panel.append(prepare);
+    if (ready && rec.reason) {
+      const reason = document.createElement('small');
+      reason.textContent = rec.reason;
+      panel.append(reason);
+    }
+  }
+  async function compare() {
+    const current = ++preparation;
+    const active = () => current === preparation && prepare.isConnected && String(scope) === String(tripParams());
+    function finish(message = '') {
+      prepare.disabled = false;
+      prepare.textContent = label;
+      if (message && active()) report(message);
+    }
+    report('');
+    prepare.disabled = true;
+    prepare.textContent = 'Comparing…';
+    try {
+      /** @type {{job_id:string}} */
+      const job = await safeFetch('/api/jobs/prepare-inat?' + scope, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({species: entry.species, taxon_id: entry.taxon_id, photo_id: entry.best.id, library_source: source}),
+      });
+      window.safeEventSource('/api/jobs/' + encodeURIComponent(job.job_id) + '/stream', {
+        onProgress: p => { prepare.textContent = 'Comparing photos · ' + p.current + ' of ' + p.total + estimateSuffix(p); },
+        onComplete: done => {
+          finish();
+          if (!active()) return;
+          const result = done.result;
+          const selected = requested;
+          const rec = result?.recommendation;
+          if (rec) {
+            entry.preparation = rec;
+            display();
+          }
+          const prep = result?.preparation;
+          const note = prep ? prep.compared.toLocaleString() + ' candidates checked'
+            + (prep.measurements_reused ? ' · Reused measurements for ' + prep.measurements_reused
+              + (prep.measurements_reused === 1 ? ' photo' : ' photos') : '')
+            + (prep.measurement_note ? ' · ' + prep.measurement_note : '') : '';
+          if (done.status !== 'completed' || !result?.photo_id || !result.publication_token) {
+            const message = done.error || result?.errors?.[0] || 'No photo prepared. Pick a view to send.';
+            report(note ? message + ' ' + note : message);
+            return;
+          }
+          const chosen = rec?.photos?.find(p => p.id === selected);
+          if (rec && (rec.state === 'review' || (selected && !chosen) || (!selected && rec.primary !== rec.inat))) {
+            report(rec.state === 'review' ? 'Some candidates could not be checked. Please review this species.'
+              : 'Review the recommendations and choose the photo for this observation.');
+            return;
+          }
+          submitToInat(chosen?.id ?? result.photo_id, {login, name: entry.scientific_name, id: entry.inat_id,
+            preparation: chosen?.token ?? result.publication_token, note});
+        },
+        quietError: true,
+        onError: () => finish('Lost contact with the preparation job. Check Jobs for details.'),
+      });
+    } catch (error) { finish(error instanceof Error ? error.message : String(error)); }
+  }
+  display();
+  prepare.title = 'Compare photos of this species within the current filters and review the result before sending.';
+  return panel;
+}
+
+/** @param {QueueEntry} entry @param {string} login */
+function candidate(entry, login) {
+  const row = document.createElement('article');
+  row.className = 'candidate';
+  const lifetime = signal;
+  const active = () => row.isConnected && !lifetime?.aborted;
+  /** @param {string} message */
+  function reportError(message) {
+    if (active()) report(message);
+  }
+  const photos = [entry.best];
+  let index = 0;
+  const image = document.createElement('img');
+  image.loading = 'lazy';
+  image.alt = '';
+  const preview = button('', () => {
+    const photo = photos[index];
+    if (!photo) return;
+    openLightbox(photo.id, photo.filename, photos);
+  });
+  preview.className = 'preview';
+  preview.setAttribute('aria-label', 'Preview ' + entry.species);
+  preview.append(image);
+  /** @param {number[]} ids */
+  const send = ids => {
+    if (!active()) return;
+    preparation++;
+    return submitToInat(ids[0] ?? entry.best.id, {
+      login, name: entry.scientific_name, id: entry.inat_id, additionalPhotoIds: ids.slice(1),
+    });
+  };
+  preview.addEventListener('contextmenu', event => showPhotoMenu(event, photos[index] || entry.best,
+    photos, entry.inat_id ? send : undefined));
+  const info = document.createElement('div');
+  info.className = 'info';
+  const heading = document.createElement('h2');
+  heading.textContent = entry.common_name || entry.species;
+  const details = document.createElement('div');
+  details.className = 'details';
+  details.textContent = entry.scientific_name;
+  const filename = document.createElement('small');
+  info.append(heading, details, filename);
+  const controls = document.createElement('div');
+  controls.className = 'controls';
+  const previous = button('Previous', () => { index--; update(); });
+  const scope = tripParams();
+  /** @type {Promise<void> | undefined} */ let fetching;
+  async function fetchPage() {
+    const params = new URLSearchParams(scope);
+    for (const [k, v] of Object.entries({species: entry.species, taxon_id: entry.taxon_id ?? 'none',
+      offset: photos.length, limit: 24})) params.set(k, String(v));
+    /** @type {{photos: CandidatePhoto[], photo_count: number}} */
+    const page = await tripList('/api/life-list/species?' + params);
+    photos.push(...page.photos);
+    entry.photo_count = page.photo_count;
+  }
+  function more() {
+    fetching ??= fetchPage().finally(() => { fetching = undefined; });
+    return fetching;
+  }
+  const next = button('Next', async () => {
+    previous.disabled = next.disabled = true;
+    try {
+      if (index + 1 === photos.length) await more();
+      if (index + 1 < photos.length) index++;
+    } catch (error) {
+      reportError(error instanceof Error ? error.message : String(error));
+    } finally { update(); }
+  });
+  const position = document.createElement('span');
+  function update() {
+    const photo = photos[index];
+    if (!photo) return;
+    image.src = thumbnail(photo);
+    filename.textContent = caption(photo);
+    position.textContent = (index + 1) + ' / ' + entry.photo_count;
+    previous.disabled = index === 0;
+    next.disabled = index + 1 >= entry.photo_count;
+  }
+  update();
+  if (entry.photo_count > 1) controls.append(previous, position, next);
+  row.append(preview, info, controls);
+  if (view.value === 'unmatched') {
+    details.textContent = entry.taxon_rank ? 'Matched rank: ' + entry.taxon_rank + ' · No linked iNaturalist species'
+      : 'No linked taxon';
+    row.append(matchControls(entry.species, () => photos[index] || entry.best, () => {
+      if (active()) load(false);
+    }, reportError));
+  } else {
+    row.append(button(entry.photo_count > 1 ? 'Send this photo' : 'Send to iNaturalist',
+      () => send([(photos[index] || entry.best).id])));
+    if (entry.photo_count > 1 || entry.preparation) row.append(prepareBest(entry, login, scope));
+    if (entry.photo_count > 1) row.append(contactSheet(photos, more,
+      () => photos.length < entry.photo_count, send, reportError));
+  }
+  return row;
+}
+
+function render() {
+  if (!snapshot || !entries) return;
+  const covered = new Set(snapshot.taxon_ids);
+  const comparable = entries.filter(entry => entry.taxon_rank === 'species' && entry.inat_id);
+  const unmatched = entries.filter(entry => !entry.inat_id || entry.taxon_rank !== 'species');
+  let visible;
+  let description;
+  switch (view.value) {
+    case 'observed':
+      visible = comparable.filter(entry => covered.has(entry.inat_id));
+      description = ' of ' + comparable.length + ' linked species already observed.';
+      break;
+    case 'places':
+      visible = comparable.filter(entry => covered.has(entry.inat_id) && !nearby.has(entry.inat_id));
+      description = ' species already posted elsewhere with no public record within 10 km of this location.';
+      break;
+    case 'unmatched':
+      visible = unmatched;
+      description = ' labels to review.';
+      break;
+    default:
+      visible = comparable.filter(entry => !covered.has(entry.inat_id));
+      description = ' of ' + comparable.length + ' linked species missing.';
+  }
+  visible.sort((a, b) => (a.common_name || a.species).localeCompare(b.common_name || b.species));
+  summary.textContent = snapshot.login + ' · Last refreshed ' +
+    new Date(snapshot.refreshed_at).toLocaleString() + ' · ' + visible.length + description;
+  if (view.value !== 'unmatched' && unmatched.length) summary.append(' ', button('Review ' + unmatched.length + ' unmatched labels', () => {
+    view.value = 'unmatched';
+    load(false);
+  }));
+  const login = snapshot.login;
+  queue.replaceChildren(...visible.map(entry => candidate(entry, login)));
+}
+
+/** @param {boolean} refresh */
+async function load(refresh, preserveReceipt = false) {
+  if (!panel.isConnected || signal?.aborted) return;
+  const current = ++generation;
+  const login = input.value.trim();
+  queue.replaceChildren();
+  summary.replaceChildren();
+  entries = undefined;
+  pendingLogin = '';
+  const regional = view.value === 'places';
+  if (regional && location.selectedOptions[0]?.dataset.located !== 'true') {
+    report('Select a location with coordinates to compare public observations within 10 km.');
+    return;
+  }
+  if (start.value && end.value && start.value > end.value) { report('The end date precedes the start date.'); return; }
+  refresh ||= snapshot?.login !== login;
+  pendingLogin = login.toLowerCase();
+  status.textContent = refresh ? 'Checking observations…' : 'Loading Life List…';
+  try {
+    const [life, account, local] = await Promise.all([
+      /** @type {Promise<{species: QueueEntry[]}>} */ (tripList('/api/life-list?photos_per_species=1&' + tripParams())),
+      refresh ? /** @type {Promise<Observer>} */ (safeFetch('/api/inat/account-species?' + new URLSearchParams({login}))) : snapshot,
+      regional ? /** @type {Promise<Observer>} */ (safeFetch('/api/inat/account-species?' + new URLSearchParams({login, location_id: location.value}))) : undefined,
+    ]);
+    if (current !== generation || !account) return;
+    nearby = new Set(local?.taxon_ids);
+    entries = life.species;
+    snapshot = account;
+    saveSnapshot();
+    input.value = snapshot.login;
+    status.textContent = '';
+    if (!preserveReceipt) receipt.replaceChildren();
+    render();
+  } catch (error) {
+    if (current === generation) status.textContent = error instanceof Error ? error.message : String(error);
+  } finally {
+    if (current === generation) pendingLogin = '';
+  }
+}
+
+document.addEventListener('inat:species-submitted', event => {
+  const {detail} = /** @type {CustomEvent<{login: string, id: number, url: string}>} */ (event);
+  if (!snapshot || detail.login !== snapshot.login) return;
+  const reload = pendingLogin === detail.login.toLowerCase() || (!pendingLogin && view.value === 'places');
+  snapshot.taxon_ids.push(detail.id);
+  saveSnapshot();
+  if (!panel.isConnected || signal?.aborted) return;
+  const link = document.createElement('a');
+  link.href = detail.url;
+  link.target = '_blank';
+  link.dataset.externalLink = '';
+  link.textContent = 'View observation on iNaturalist';
+  receipt.replaceChildren(link);
+  link.addEventListener('click', event => openExternalLink(event, link.href));
+  if (reload) load(false, true);
+  else render();
+});
+
+let initialized = false;
+/** @param {HTMLElement} [host] @param {Record<string,unknown>} [selection] @param {AbortSignal} [lifetime] */
+export function showComparison(host, selection, lifetime) {
+  source = selection && structuredClone(selection);
+  signal = lifetime;
+  host?.append(panel);
+  if (!initialized) {
+    initialized = true;
+    if (host) {
+      folder.closest('div')?.remove();
+      const hint = document.createElement('p');
+      hint.textContent = 'Dates and location narrow the comparison within this photo view.';
+      form.after(hint);
+      form.querySelector('button')?.replaceChildren('Refresh observations');
+    }
+    tripOptions().catch(e => report(String(e)));
+    for (const field of [folder, location, start, end, view]) field.addEventListener('change', () => {
+      if (input.value.trim()) load(false);
+    });
+    form.addEventListener('submit', event => { event.preventDefault(); load(true); });
+    snapshot = readSnapshot();
+    if (snapshot) input.value = snapshot.login;
+  }
+  signal?.addEventListener('abort', () => {
+    generation++;
+    preparation++;
+    // The navbar owns the dialog and any pending photo preparation.
+    closeInatModal();
+    entries = undefined;
+    pendingLogin = '';
+    panel.remove();
+    queue.replaceChildren();
+    summary.replaceChildren();
+    receipt.replaceChildren();
+    status.textContent = 'Enter your username to compare your Life List with your iNaturalist observations.';
+  }, {once:true});
+  if (input.value.trim()) load(false);
+}

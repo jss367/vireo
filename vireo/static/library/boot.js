@@ -1,12 +1,11 @@
 import './sidebar.js';
 import {disclosure} from './stacks.js';
-import {libraryFolders,openFolderDraft} from './sources.js';
+import {axes,bindAxes,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {mapView} from './map.js';
-import {drawRows,moveFocus,folders} from './tree.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
-import {createDateOrder,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
+import {nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoHeading} from './photo-actions.js';
 import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
@@ -22,8 +21,11 @@ import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from 
 /** @typedef {{view:View, saved_id?:number,revision?:number,collection_id?:number,}} Scope */
 const tools = new Map(Object.entries({browse:'Browse', highlights:'Highlights', map:'Map',
   dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Life List', cull:'By species', review:'Identify',
-  process:'Process', export:'Export'}));
-const axes = ['species', 'dates', 'places', 'folders', 'cameras', 'lenses', 'imports', 'trips'];
+  inaturalist:'iNaturalist', locations:'Review Photo Locations', 'id-conflicts':'ID Conflicts',
+  misses:'Possible misses', process:'Process', export:'Export'}));
+const reviewTools = new Set(['cull','review','locations','id-conflicts','misses']);
+/** @param {string} name */
+function toolPath(name) { return name === 'locations' ? '/locations/review' : '/' + name; }
 const url = new URL(location.href);
 const query = url.searchParams;
 let tool = query.get('tool') || 'browse';
@@ -43,21 +45,24 @@ const selected = new Set(/** @type {number[]} */ ([]));
 /** @type {Data} */ let result;
 /** @type {Scope} */ let scope;
 /** @type {Map<string, string>} */ const labels = new Map();
-/** @type {Map<string, () => void>} */ const reloadAxes = new Map();
+/** @type {() => void} */ let reloadAxes;
 function openFullTool() {
   sessionStorage.removeItem('vireo.library.active');
   location.assign(classicPath());
 }
 function classicPath() {
+  if (tool === 'inaturalist') return '/inaturalist?classic=1';
   if (tool === 'process') return '/pipeline';
   if (tool === 'export' || tool === 'compare') return '/browse';
-  return '/' + tool;
+  return toolPath(tool);
 }
 el('leaveLibrary').addEventListener('click', openFullTool);
 
-/** @param {Data} row */
-function reviewQuery(row) {
-  return '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
+/** @param {string} name @param {Data} row */
+function reviewUrl(name, row) {
+  // Older versions ignore the collection on /id-conflicts and open All Photos.
+  const path = name === 'id-conflicts' ? '/id-conflicts/review' : toolPath(name);
+  return path + '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
 }
 async function reopenReview() {
   const seq = panel('Reopen review');
@@ -66,11 +71,10 @@ async function reopenReview() {
   if (data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
   if (!data.reviews.length) modal.append(node('p','No fixed reviews in this library.'));
   for (const row of data.reviews) {
-    const query = reviewQuery(row);
     modal.append(node('h3',row.name));
     const actions = node('div','','lv-tools');
-    for (const path of ['browse','cull','review']) {
-      actions.append(button(tools.get(path) || path,()=>location.assign('/' + path + query)));
+    for (const path of ['browse',...reviewTools]) {
+      actions.append(button(tools.get(path) || path,()=>location.assign(reviewUrl(path, row))));
     }
     if (row.imported) for (const task of ['quality','species']) {
       actions.append(button(task === 'quality' ? 'Review quality' : 'Review species', async () => {
@@ -215,10 +219,11 @@ function toolbar() {
   el('leaveLibrary').textContent = 'Classic ' + classic;
   el('leaveLibrary').title = 'Open the full tool with its original settings and photo selection';
   document.title = (tools.get(tool) || 'Browse') + ' · Vireo';
-  const grid = ['browse','cull','review','process','export'].includes(tool);
+  const grid = reviewTools.has(tool) || ['browse','process','export'].includes(tool);
   for (const id of ['viewGroup','viewSort','stackLabel']) el(id).hidden = !grid;
   el('detailsView').hidden = !grid;
-  el('sizeLabel').hidden = ['dashboard','map','compare'].includes(tool);
+  el('refreshView').textContent = tool === 'inaturalist' ? 'Reload view' : 'Refresh';
+  el('sizeLabel').hidden = ['dashboard','map','compare','inaturalist'].includes(tool);
   chips();
 }
 /** @param {string} axis @param {Choice|null} choice */
@@ -319,65 +324,6 @@ for (const key of ['viewSort','viewGroup','viewStacks']) {
 }
 
 
-/** @param {string} axis @param {string} title */
-function displayMode(axis, title) {
-  const mode = select(title + ' display', [['tree','Tree'], ['list','List']]);
-  if (axis === 'folders') mode.add(new Option('Full paths','full'));
-  mode.hidden = ['lenses','trips'].includes(axis);
-  mode.value = localStorage.getItem('vireo.' + axis + '.mode') || (['cameras','imports'].includes(axis) ? 'list' : 'tree');
-  if (!mode.value) mode.value = 'tree';
-  return mode;
-}
-
-/** @param {Choice} choice @param {Data[]} rows */
-function folderNames(choice,rows) {
-  const byId = new Map(rows.map(r=>[r.id,r.label]));
-  const ids = Array.isArray(choice.id) ? choice.id : [choice.id];
-  return ids.map(id=>byId.get(id) || id).join(', ') +
-    (choice.include?.value?.length ? ' plus ' + choice.include.value.length + ' individual photos' : '') +
-    (choice.exclude?.length ? ' except ' + choice.exclude.map(id=>byId.get(id) || id).join(', ') : '');
-}
-/** @param {string} key @param {Choice} next @param {string} label @param {string} mode @param {Data[]} rows */
-function pickBranch(key,next,label,mode,rows) {
-  const prior = scope.view.choices.folders;
-  if (key !== 'folders' || mode === 'one') return choose(key,next,label);
-  if (!prior && mode === 'exclude') return failure(new Error('Choose a folder to include first.'));
-  const ids = new Set(prior ? Array.isArray(prior.id) ? prior.id : [Number(prior.id)] : []);
-  const exclude = new Set(prior?.exclude || []);
-  const set = mode === 'exclude' ? exclude : ids;
-  const id = Number(next.id);
-  if (set.has(id)) set.delete(id);
-  else set.add(id);
-  if (!ids.size) return choose(key,null);
-  const choice = {...prior,id:[...ids],op:next.op,exclude:[...exclude]};
-  choose(key,choice,folderNames(choice,rows));
-}
-
-/** @param {HTMLElement} tools @param {HTMLInputElement} direct */
-function folderTools(tools,direct) {
-  const folderLabel = node('label');
-  folderLabel.append(direct, ' In this folder only');
-  const combine = select('Choose folders', [['one','One folder'],['many','Combine folders'],['exclude','Exclude subfolders']]);
-  tools.append(folderLabel,combine,button('Library folders…',libraryFolders));
-  return combine;
-}
-
-/** @param {string} axis @param {Choice|undefined} choice @param {Map<any,Data>} byId @param {Set<string>} opened */
-function nameCurrentBranch(axis,choice,byId,opened) {
-  const current = choice && byId.get(choice.op === 'only' ? choice.id + ':only' : choice.id);
-  if (current) {
-    const path = [current.label];
-    let parent = byId.get(current.parent || current.tree_parent);
-    for (let i=0; parent && i<32; i++) {
-      path.unshift(parent.label);
-      opened.add(String(parent.id));
-      parent = byId.get(parent.parent || parent.tree_parent);
-    }
-    labels.set(axis, path.join(' › '));
-    chips();
-  }
-}
-
 // Confirmed species and predictions are separate choices. Rank only while
 // this panel is open, within the same view that will receive the filter.
 function predictions() {
@@ -417,135 +363,16 @@ function predictions() {
       if (seq === revision && !signal.aborted) list.replaceChildren(node('span','Predictions unavailable. '),button('Retry',refresh));
     }
   }
-  reloadAxes.set('predictions',refresh);
   section.addEventListener('toggle',refresh);
-}
-
-/** @param {string} axis */
-function section(axis) {
-  const title = axis.charAt(0).toUpperCase() + axis.slice(1);
-  const details = node('details');
-  const tools = node('div', '', 'lv-tools');
-  const find = entry('Find ' + axis);
-  find.type = 'search';
-  const mode = displayMode(axis, title);
-  const list = node('div', '', 'lv-list');
-  const direct = node('input');
-  direct.type = 'checkbox';
-  tools.append(find, mode);
-  const combine = axis === 'folders' ? folderTools(tools,direct) : null;
-  details.append(node('summary', title), tools, list);
-  el('viewAxes').append(details);
-  /** @type {Data[]} */ let rows = [];
-  let seq = 0;
-  let last = '';
-  let opened = new Set(/** @type {string[]} */ ([]));
-  const expandKey = () => sessionKey() + '.' + (scope.view.source.id || 'all') + '.' + axis;
-  list.addEventListener('keydown',moveFocus);
-  const render = () => {
-    if (!ready || !details.open) return;
-    drawRows(axis,rows,opened,expandKey(),find,mode,list,direct,scope.view.choices[axis],
-      (key,next,label)=>pickBranch(key,next,label,combine?.value || 'one',rows));
-  };
-  const order = axis === 'dates' ? createDateOrder(() => {
-    list.scrollTop = 0;
-    sortRows();
-    render();
-  }) : null;
-  if (order) tools.append(order.button);
-  function sortRows() {
-    if (order) rows.sort((a,b) => order.compare(a.id,b.id));
-    else if (!['imports','trips'].includes(axis)) rows.sort((a,b) => a.label.localeCompare(b.label));
-  }
-  const refresh = async () => {
-    const choice = scope.view.choices[axis];
-    if (!details.open && !choice) return;
-    const mine = ++seq;
-    const gen = generation;
-    list.inert = true;
-    list.setAttribute('aria-busy','true');
-    try {
-      const data = await request('library/navigation', {...scope,section:axis}, cancel.signal,
-        window.Vireo.api.searchLaneHeaders('library-' + axis, mine));
-      if (gen !== generation || mine !== seq) return;
-      if (axis === 'folders') {
-        direct.checked = choice?.op === 'exact';
-        rows = folders(data.folders);
-        if (choice && Array.isArray(choice.id)) {
-          if (combine && combine.value === 'one') combine.value = 'many';
-          labels.set(axis,folderNames(choice,rows));
-          chips();
-        }
-      } else rows = data.nodes;
-      const byId = new Map(rows.map(r => [r.id, r]));
-      for (const row of rows) {
-        if (row.op === 'only') row.context = byId.get(row.parent)?.label || row.context;
-        if (!byId.has(row.tree_parent)) row.tree_parent = null;
-      }
-      sortRows();
-      if (last !== expandKey()) {
-        last = expandKey();
-        opened = new Set(JSON.parse(localStorage.getItem(last) || '[]'));
-      }
-      nameCurrentBranch(axis,choice,byId,opened);
-      render();
-    } catch (error) {
-      if (gen === generation && mine === seq) list.replaceChildren(node('p',String(error)),button('Retry',refresh));
-    } finally {
-      if (mine === seq) {
-        list.inert = false;
-        list.removeAttribute('aria-busy');
-      }
-    }
-  };
-  reloadAxes.set(axis,refresh);
-  details.addEventListener('keydown',event=>{
-    if (event.key !== 'Escape') return;
-    details.open = false;
-    details.querySelector('summary')?.focus();
-  });
-  details.addEventListener('toggle', () => { if (ready && details.open) refresh(); });
-  find.addEventListener('input', render);
-  direct.addEventListener('change', () => {
-    const choice = scope.view.choices.folders;
-    if (choice) choose(axis,{...choice,op:direct.checked ? 'exact' : 'under'},labels.get(axis));
-    else render();
-  });
-  mode.addEventListener('change', () => { localStorage.setItem('vireo.' + axis + '.mode', mode.value); render(); });
-  details.open = axis === 'species';
+  return refresh;
 }
 
 el('findViews').addEventListener('input',savedRows);
 function savedRows() {
-  const box = el('savedViews');
-  box.replaceChildren();
-  input('findViews').hidden = !catalog.saved.length;
-  const query = input('findViews').value.toLocaleLowerCase().trim();
-  const groups = new Map();
-  for (const row of catalog.saved) {
-    const origin = row.origin ? catalog.origins.find(/** @param {Data} w */ w => w.id === row.origin)?.name ||
-      'Original set unavailable' : 'All photos';
-    const key = row.deleted ? 'Deleted' : row.pin_order ? 'Pinned' : row.group_name || '';
-    if (query && ![row.name,key,origin].some(s=>s.toLocaleLowerCase().includes(query))) continue;
-    if (key && !groups.has(key)) {
-      const group = node('details');
-      group.append(node('summary',key));
-      group.open = !row.deleted || !!query;
-      box.append(group);
-      groups.set(key,group);
-    }
-    const div = node('div', '', 'lv-row');
-    const open = node('button', (row.pin_order ? '★ ' : '') + row.name, 'lv-grow');
-    open.type = 'button';
-    open.dataset.viewId = String(row.id);
-    open.disabled = !!row.deleted;
-    open.append(node('small',origin + (row.snapshot ? ' · Snapshot' : ' · Live')));
-    const menu = button(row.deleted ? 'Restore' : '•••', () => row.deleted ? edit('restore',row) : manage(row));
-    menu.setAttribute('aria-label', (row.deleted ? 'Restore ' : 'Manage ') + row.name);
-    div.append(open,menu);
-    (groups.get(key) || box).append(div);
-  }
-  if (!box.childElementCount) box.append(node('small', query ? 'No matching views' : 'Save a view to revisit it here.'));
+  // bindPicker handles clicks on [data-view-id] buttons for the whole sidebar,
+  // and syncSidebar marks the current view, so the rows need no handler here.
+  drawSavedViews(catalog, undefined, () => {},
+    row => row.deleted ? edit('restore',row) : manage(row));
   syncSidebar();
 }
 async function catalogInfo() {
@@ -1020,13 +847,14 @@ function render(position) {
       }),r.total,r.available,r.picks,r.rated,r.places,r.identified]));
     return;
   }
+  if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal);
   if (tool === 'map') return mapView(result,detail,cancel.signal);
   if (tool === 'highlights') status.textContent = total + (total === 1 ? ' confirmed tag group' : ' confirmed tag groups') +
     ' · Chosen highlights first, then rating and quality in this view';
   if (tool === 'keywords') status.textContent = total + ' tags used in this view';
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
-  if (tool === 'cull' || tool === 'review') {
-    status.append(node('p','Choose photos for a fixed review. Existing review runs stay unchanged.'),
+  if (reviewTools.has(tool)) {
+    status.append(node('p','Choose photos for ' + tools.get(tool) + '. A fixed collection keeps this review set intact as your view changes.'),
       button('Prepare collection…',()=>previewAction('collection')));
   }
   if (tool === 'process' || tool === 'export') status.append(button(
@@ -1066,7 +894,8 @@ function ordering() {
 }
 /** @param {Data} target @param {number} index */
 function readPage(target, index, anchor=0) {
-  return request('library/resolve', {...target, tool, size, page:index, ...(anchor ? {anchor} : {}),
+  return request('library/resolve', {...target, tool:reviewTools.has(tool) ? 'review' : tool,
+    preview:tool === 'inaturalist', size, page:index, ...(anchor ? {anchor} : {}),
     ...ordering()}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
 }
 /** @typedef {{photo:string, group?:string, top:number}} GridPosition */
@@ -1130,7 +959,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     ready = true;
     el('reopenReview').removeAttribute('disabled');
     render(position);
-    for (const fn of reloadAxes.values()) fn();
+    reloadAxes();
     results.inert = false;
     results.setAttribute('aria-busy','false');
     el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = false;
@@ -1237,11 +1066,10 @@ function createSet(data) {
       const created = await request('library/collections',{action:'collection',token:data.token,name:name.value});
       if (!submit.isConnected || !dialog.open) return;
       panel('Created ' + name.value);
-      const query = reviewQuery(created);
-      if (tool === 'review' || tool === 'cull') {
-        modal.append(button('Open collection in ' + tools.get(tool),()=>location.assign('/' + tool + query),'lv-primary'));
+      if (reviewTools.has(tool)) {
+        modal.append(button('Open collection in ' + tools.get(tool),()=>location.assign(reviewUrl(tool, created)),'lv-primary'));
       }
-      modal.append(button('Open collection in Browse',()=>location.assign('/browse' + query)));
+      modal.append(button('Open collection in Browse',()=>location.assign(reviewUrl('browse', created))));
     } finally { submit.disabled = false; }
   },'lv-primary');
   modal.append(node('p','Save these photos as a fixed collection. New matches stay out.'),name,submit);
@@ -1375,8 +1203,14 @@ async function start() {
     if (ready) chips();
   });
   await catalogInfo();
-  for (const axis of axes) section(axis);
-  predictions();
+  const reloadSections = bindAxes({
+    read: () => ready ? {scope,signal:cancel.signal} : null, choose, labels, chips, sessionKey,
+  });
+  const reloadPredictions = predictions();
+  reloadAxes = () => {
+    reloadSections();
+    void reloadPredictions();
+  };
   const stored = sessionStorage.getItem(sessionKey());
   if (history.state?.scope) restore(history.state);
   else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')));

@@ -19,6 +19,7 @@ from config import config_value
 from flask import (
     Blueprint,
     Response,
+    abort,
     redirect,
     render_template,
     request,
@@ -136,6 +137,16 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
     @blueprint.get("/compare")
     def legacy_compare() -> ResponseReturnValue:
         return redirect("/id-conflicts")
+
+    @blueprint.get("/id-conflicts/review")
+    def fixed_id_conflicts() -> ResponseReturnValue:
+        """Use a dedicated URL so versions without fixed review support cannot open All Photos."""
+        db = get_db()
+        token = request.args.get("library_review")
+        collection = request.args.get("collection_id", type=int)
+        if not token or db.library.review_target(token) != (db.catalog_key, collection):
+            abort(409, "Review unavailable. Reopen the fixed collection in Library.")
+        return render_template("id_conflicts.html")
 
     @blueprint.route("/config-defaults.js")
     def config_defaults_js() -> ResponseReturnValue:

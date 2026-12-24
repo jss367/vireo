@@ -1,5 +1,7 @@
 """Keep frontend validation unconditional and enforce failures at the PR gate."""
 
+import itertools
+import os
 import re
 import subprocess
 import sys
@@ -21,18 +23,73 @@ def test_frontend_checks_run_on_every_workflow_run(workflow):
     assert commands.index("npm ci") < commands.index("npm run check:frontend")
 
 
-@pytest.mark.parametrize("frontend_result,expected_exit", [("success", 0), ("failure", 1), ("cancelled", 1)])
-@pytest.mark.skipif(sys.platform == "win32", reason="The PR aggregation gate runs Bash on Linux")
-def test_pr_gate_rejects_frontend_failures(frontend_result, expected_exit):
-    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    gate = jobs["test"]
-    assert "frontend" in gate["needs"]
-    assert gate["if"] == "always()"
-    script = next(step["run"] for step in gate["steps"] if "run" in step)
-    script = re.sub(
-        r"\$\{\{ needs\.([\w-]+)\.result \}\}",
-        lambda match: frontend_result if match[1] == "frontend" else "success",
-        script,
-    )
-    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
-    assert result.returncode == expected_exit, result.stdout + result.stderr
+FILTERS = {
+    "unit": "python",
+    "lint": "python",
+    "typecheck": "python",
+    "e2e-smoke": "python",
+    "performance": "python",
+    "rust": "build",
+    "native-detail": "native",
+}
+
+
+@pytest.fixture(scope="module")
+def pr_jobs():
+    return yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+
+
+def test_unneeded_jobs_are_skipped_before_runner_allocation(pr_jobs):
+    for job, flag in {**FILTERS, "website": "website"}.items():
+        assert pr_jobs[job]["needs"] == "changes"
+        assert pr_jobs[job]["if"] == f"needs.changes.outputs.{flag} == 'true'"
+        assert flag in pr_jobs["changes"]["outputs"]
+    assert set(pr_jobs["test"]["needs"]) == {"changes", "frontend", *FILTERS}
+    assert pr_jobs["test"]["if"] == "always()"
+
+
+@pytest.fixture
+def run_gate(pr_jobs):
+    if sys.platform == "win32":
+        pytest.skip("The PR aggregation gate runs Bash on Linux")
+    step = pr_jobs["test"]["steps"][0]
+
+    def run(flags, **overrides):
+        outputs = dict.fromkeys(FILTERS.values(), "true") | flags
+        results = {"changes": "success", "frontend": "success"}
+        for job, flag in FILTERS.items():
+            results[job] = "success" if outputs[flag] == "true" else "skipped"
+        results.update(overrides)
+        script = re.sub(
+            r"\$\{\{ needs\.([\w-]+)\.result \}\}",
+            lambda match: results[match[1]],
+            step["run"],
+        )
+        env = os.environ.copy()
+        for name, expression in step["env"].items():
+            match = re.fullmatch(r"\$\{\{ needs\.changes\.outputs\.(\w+) \}\}", expression)
+            assert match
+            env[name] = outputs[match[1]]
+        return subprocess.run(["bash", "-ec", script], capture_output=True, text=True, timeout=10, env=env)
+
+    return run
+
+
+@pytest.mark.parametrize("flags", itertools.product(["true", "false"], repeat=3))
+def test_gate_accepts_only_the_selected_jobs_running(run_gate, flags):
+    result = run_gate(dict(zip(("python", "build", "native"), flags, strict=True)))
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("job", ["changes", "frontend", *FILTERS])
+@pytest.mark.parametrize("outcome", ["failure", "cancelled", "skipped", "abandoned"])
+def test_gate_rejects_missing_or_failed_required_checks(run_gate, job, outcome):
+    assert run_gate({}, **{job: outcome}).returncode == 1
+
+
+@pytest.mark.parametrize("flag", ["python", "build", "native"])
+def test_gate_requires_an_explicit_false_to_accept_skips(run_gate, flag):
+    assert run_gate({flag: ""}).returncode == 1
+    assert run_gate({flag: "unknown"}).returncode == 1
+    job = next(job for job, field in FILTERS.items() if field == flag)
+    assert run_gate({flag: "false"}, **{job: "failure"}).returncode == 1

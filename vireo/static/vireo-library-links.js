@@ -5,6 +5,8 @@
 const libraryToolsByPath = new Map([
   ['/browse', 'browse'], ['/highlights', 'highlights'], ['/map', 'map'],
   ['/dashboard', 'dashboard'], ['/keywords', 'keywords'], ['/life-list', 'life-list'],
+  ['/inaturalist', 'inaturalist'], ['/id-conflicts', 'id-conflicts'], ['/id-conflicts/review', 'id-conflicts'],
+  ['/locations/review', 'locations'], ['/misses', 'misses'],
   ['/review', 'review'], ['/cull', 'cull'], ['/pipeline', 'process'],
 ]);
 
@@ -16,7 +18,8 @@ function libraryToolForPath(path) {
 (function() {
   const tool = libraryToolForPath(location.pathname);
   try {
-    if (tool && !location.search && !location.hash && sessionStorage.getItem('vireo.library.active')) {
+    if (tool && !location.search && !location.hash &&
+        (tool === 'inaturalist' || sessionStorage.getItem('vireo.library.active'))) {
       location.replace('/library?tool=' + tool);
     }
     if (tool && (location.search || location.hash)) sessionStorage.removeItem('vireo.library.active');

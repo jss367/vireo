@@ -1605,6 +1605,7 @@ def test_new_candidate_and_failed_probe_are_reconsidered(tmp_path, monkeypatch):
     keyword = db.conn.execute("SELECT id FROM keywords WHERE name='Northern Cardinal'").fetchone()[0]
     keyword_tagging.tag_photo(db, photo_id, keyword)
     db.commit()
+    assert _cardinal_status(client) == {"state": "new", "count": 1}
     probe = publication._probe
 
     def unreadable(row, *args, **kwargs):
@@ -1615,9 +1616,12 @@ def test_new_candidate_and_failed_probe_are_reconsidered(tmp_path, monkeypatch):
     monkeypatch.setattr(publication, "_probe", unreadable)
     partial = _automatic_publish(client, dest)["result"]["preparation"]
     assert partial["reused"] == 0 and partial["unmeasured"] == 1
+    assert _cardinal_status(client)["state"] == "review"
     monkeypatch.setattr(publication, "_probe", probe)
     recovered = _automatic_publish(client, dest)["result"]["preparation"]
-    assert recovered["reused"] == 0 and recovered["inspected"] == 2
+    # Only the transient failure needs another probe. The previous winner's measurements survive.
+    assert recovered["reused"] == 0 and recovered["inspected"] == 1
+    assert recovered["measurements_reused"] >= 1
     assert recovered["unmeasured"] == 0
     db.close()
 
@@ -1733,4 +1737,146 @@ def test_saved_site_survives_renaming_its_saved_view(tmp_path, monkeypatch):
     completes(current)
     different = publish({"catalog": catalog, "saved_id": other["id"], "revision": other["revision"]})
     assert different.status_code == 400 and "different source" in different.json["error"]
+    db.close()
+
+
+def test_inat_preparation_respects_library_view_before_comparing_candidates(tmp_path, monkeypatch):
+    client, db, winner, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    source = {"view": {"version": 1, "source": {"kind": "library"},
+                       "choices": {"dates": {"op": "under", "id": "2024-01-16"}}}}
+    data = {"species": "Northern Cardinal", "taxon_id": taxon, "photo_id": winner, "library_source": source}
+    url = "/api/jobs/prepare-inat?trip=1"
+    assert client.post(url, json={**data, "library_source": None}).status_code == 400
+    response = client.post(url, json=data)
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["result"]["photo_id"] == winner and job["result"]["preparation"]["compared"] == 1
+    response = client.post(url, json={**data, "photo_id": 1})
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert not job["result"]["ok"]
+    db.close()
+
+
+def _prepare_cardinal(client, taxon, filters=""):
+    response = client.post("/api/jobs/prepare-inat?trip=1" + filters, json={
+        "species": "Northern Cardinal", "taxon_id": taxon, "photo_id": 1,
+    })
+    return wait_for_job_via_client(client, response.get_json()["job_id"])["result"]
+
+
+def _cardinal_status(client, filters=""):
+    entries = client.get("/api/life-list?trip=1&photos_per_species=1" + filters).get_json()["species"]
+    return next(e for e in entries if e["species"] == "Northern Cardinal").get("preparation")
+
+
+def test_site_preparation_reuses_measurements_in_inat_and_respects_scope(tmp_path, monkeypatch):
+    import publication
+
+    client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    assert not _cardinal_status(client)
+    site = tmp_path / "published"
+    assert _automatic_publish(client, site)["status"] == "completed"
+    rec = _cardinal_status(client)
+    assert rec["state"] == "ready" and rec["primary"] == rec["inat"] == pid
+    assert rec["photos"][0]["filename"] == "alternate.jpg"
+    assert not _cardinal_status(client, "&date_to=2024-01-15")
+    assert "preparation" not in (site / "data/life-list.json").read_text()
+    assert "preparation" not in client.get("/api/life-list").get_json()["species"][0]
+    pre = client.post("/api/jobs/publish-site/preflight", json={"auto_prepare": True}).get_json()["preparation"]
+    assert (pre["ready"], pre["pending"], pre["review"]) == (1, 0, 1)
+
+    def no_decode(*args, **kwargs):
+        pytest.fail("unchanged photos must not be opened again")
+
+    with monkeypatch.context() as patch:
+        for method in ("_probe", "native_focus", "load_export_image", "load_image"):
+            patch.setattr(publication, method, no_decode)
+        result = _prepare_cardinal(client, taxon)
+        assert result["photo_id"] == pid and result["preparation"]["measurements_reused"] == 2
+        assert result["preparation"]["inspected"] == 0
+        headers = {"X-Vireo-Publication": result["publication_token"]}
+        preview = client.get(f"/api/inat/prepare/{pid}", headers=headers)
+        assert preview.get_json()["publication_recipe"]["crop"]
+        assert not _prepare_cardinal(client, taxon, "&date_to=2024-01-15")["ok"]
+        assert _cardinal_status(client, "&date_to=2024-01-15")["state"] == "review"
+        assert _cardinal_status(client)["state"] == "ready"
+
+    db.set_photo_edit_recipe(pid, {"rotation": 90})
+    db.commit()
+    assert _cardinal_status(client)["state"] == "changed"
+    db.close()
+
+
+def test_inat_first_then_website_reranks_without_decoding_finalists(tmp_path, monkeypatch):
+    import publication
+
+    client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    assert _prepare_cardinal(client, taxon)["photo_id"] == pid
+    original = publication.Publication._best_render
+
+    def checked(self, candidate, *args):
+        assert candidate.pid not in (pid, 1)
+        return original(self, candidate, *args)
+
+    monkeypatch.setattr(publication.Publication, "_best_render", checked)
+    result = _automatic_publish(client, tmp_path / "site")
+    assert result["status"] == "completed", result
+    assert result["result"]["preparation"]["measurements_reused"] == 2
+    assert result["result"]["preparation"]["inspected"] == 0
+    assert not db.species_curation.get_highlights()
+    db.close()
+
+
+def test_highlights_preparation_covers_the_full_row_and_returns_scoped_status(tmp_path, monkeypatch):
+    client, db, pid, _, _ = _competing_frames(tmp_path, monkeypatch)
+    query = "?scope=workspace&view=cards&preparation=1&limit_per_bucket=1"
+
+    def row():
+        data = client.get("/api/highlights" + query).get_json()
+        return next(b for b in data["buckets"] if b["species"] == "Northern Cardinal")
+
+    first = row()
+    assert "preparation" not in first and first["has_more"]
+    args = {"species": first["species"], "photo_id": first["card_rows"][0][0]}
+    response = client.post("/api/jobs/prepare-highlights" + query, json=args)
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["status"] == "completed", job
+    assert job["result"]["preparation"]["compared"] == 2
+    assert row()["preparation"]["primary"] == pid
+    assert _cardinal_status(client)["primary"] == pid
+    assert not db.species_curation.get_highlights()
+    assert not db.get_photo_edit_recipe(pid)
+    db.close()
+
+
+def test_distinct_recommendations_keep_their_own_edits_on_review(tmp_path, monkeypatch):
+    import publication
+
+    client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    crops = {1: dict(x=.1, y=.1, w=.8, h=.8), pid: dict(x=.2, y=.2, w=.6, h=.6)}
+
+    def render(self, candidate, *args):
+        score, identification = (.97, .45) if candidate.pid == 1 else (.50, .98)
+        appearance = publication.Appearance(score, 500, 0, 1, identification_score=identification)
+        return publication.Version(appearance, {"crop": crops[candidate.pid]}, True)
+
+    monkeypatch.setattr(publication.Publication, "_best_render", render)
+    monkeypatch.setattr(publication.Publication, "_focus", lambda *args: None)
+    first = _prepare_cardinal(client, taxon)["recommendation"]
+    assert (first["primary"], first["inat"]) == (1, pid)
+    saved = _cardinal_status(client)
+    assert saved["reason"] == first["reason"] and "points higher" in saved["reason"]
+    assert all("token" not in p for p in saved["photos"])
+
+    def no_render(*args):
+        pytest.fail("review should reuse both prepared versions")
+
+    monkeypatch.setattr(publication.Publication, "_best_render", no_render)
+    review = _prepare_cardinal(client, taxon)
+    assert review["photo_id"] == pid
+    choices = {p["id"]: p["token"] for p in review["recommendation"]["photos"]}
+    assert set(choices) == set(crops)
+    for photo_id, token in choices.items():
+        headers = {"X-Vireo-Publication": token}
+        preview = client.get(f"/api/inat/prepare/{photo_id}", headers=headers)
+        assert preview.get_json()["publication_recipe"]["crop"] == crops[photo_id]
     db.close()

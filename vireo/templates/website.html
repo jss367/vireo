@@ -7,6 +7,7 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
 <link rel="stylesheet" href="/static/vireo-folder-browser.css">
+<link rel="stylesheet" href="/static/vireo-library.css">
 <title>Vireo - Website</title>
 <style>
   #publishCoverPreview { width:84px; height:56px; object-fit:contain; }
@@ -26,7 +27,7 @@
   .publish-status { min-height:16px; margin-top:10px; font-size:12px; color:var(--text-secondary); }
   .publish-done { display:flex; gap:8px; margin-top:10px; }
   .publish-done[hidden] { display:none; }
-  .website { max-width:780px; margin:0 auto; padding:28px 20px 60px; }
+  .website { width:100%; box-sizing:border-box; max-width:820px; margin:0 auto; padding:28px 20px 60px; }
   .website header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
   .website h1 { font-size:24px; }
   .website section { padding:20px; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:8px; }
@@ -46,7 +47,13 @@
 </head>
 <body>
 {% include '_navbar.html' %}
+<div id="library">
+  <aside aria-label="Website photo source">
+    {% include '_library_sidebar.html' %}
+  </aside>
 <main class="website">
+  <div id="refinements"></div>
+  <div id="viewError" role="alert" hidden></div>
   <header>
     <h1>Website</h1>
     <button id="exportView" disabled class="modal-btn modal-btn-cancel" data-site-on="click:openSiteExportModal">Export view photos and metadata</button>
@@ -112,7 +119,8 @@
       Compare finalists, adjust tone and detail, and crop when there’s room. Keep saved edits,
       chosen Highlights and your cover. Check automatic choices against saved species predictions.
       If the subject conflicts with the label, look for a matching photo and list unresolved choices for review.
-      Repeat publishes reuse selections and automatic edits when the candidates and settings are unchanged.
+      Vireo can reuse measurements from Highlights and iNaturalist. Repeat publishes also reuse
+      selections and automatic edits when the candidates and settings are unchanged.
       Checking unprocessed originals can take time and uses the installed animal detector when needed.
       Your catalog stays unchanged.
     </p>
@@ -157,6 +165,8 @@
     </div>
   </section>
 </main>
+  {% include '_library_dialog.html' %}
+</div>
 
 <div class="modal-overlay" id="siteExportModal" data-site-on="click:siteExportBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="siteExportTitle">
@@ -185,6 +195,7 @@
 
 {% include '_folder_browser.html' %}
 
+<script defer src="/static/vireo-date-order.js"></script>
 <script defer src="/static/vireo-folder-browser.js"></script>
 <script type="module" src="/static/website/boot.js"></script>
 </body>

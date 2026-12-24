@@ -6,7 +6,7 @@
 #library [hidden] { display:none !important; }
 #library :is(main,aside) { min-width:0; overflow:auto; padding:16px 20px 48px; }
 #library aside { border-right:1px solid var(--border-secondary); padding:18px 14px 44px; background:var(--bg-secondary); scroll-padding-top:52px; }
-#library :is(select,button,input:not([type=checkbox])):not(:where(.vf-bar *)) { border:1px solid var(--border-secondary); color:inherit;
+#library :is(select,button,input:not([type=checkbox])):not(:where(.vf-bar *, .website section *, .website header *)) { border:1px solid var(--border-secondary); color:inherit;
   background:var(--bg-tertiary); border-radius:6px; font:inherit; padding:5px 9px; min-width:0; max-width:100%; }
 #library :is(button,select,summary) { cursor:pointer; }
 #library button:hover:not(:where(.vf-bar *)) { background:color-mix(in srgb,var(--accent) 14%,var(--bg-secondary)); border-color:var(--accent); }
@@ -113,7 +113,7 @@
 }
 
 /* The library is the browsing home. Active project controls live in classic tools. */
-html[data-library-mode] .navbar #navLibrary { display:none; }
+html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 @media(max-width:900px) {
   .navbar { padding-inline:10px; }
   .navbar .nav-cmd-hint { display:none; }

@@ -651,3 +651,200 @@ def test_reopen_library_folder_import_in_both_queues(live_server, page):
         modal.get_by_role("button", name="Review " + task).click()
         expect(page.locator("#queue-title")).to_contain_text(task.capitalize() + " review")
         expect(page.locator("#queue-results .group")).to_have_count(1)
+
+
+def test_inaturalist_follows_sidebar_and_discards_previous_comparison(live_server, page):
+    page.set_default_timeout(5000)
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    pending = []
+    sources = []
+
+    def compare(route):
+        source = route.request.post_data_json["library_source"]
+        sources.append(source)
+        if len(sources) == 1:
+            pending.append(route)
+            return
+        route.fulfill(json={"species": [{
+            "species": "Red-tailed Hawk", "taxon_rank": "species", "taxon_id": 1, "inat_id": 10,
+            "photo_count": 2, "best": {"id": 1, "filename": "hawk1.jpg"},
+        }]})
+
+    page.route("**/api/life-list?*", compare)
+    page.route("**/api/life-list/species?*", lambda r: r.fulfill(json={
+        "photos": [{"id": 2, "filename": "hawk2.jpg"}], "photo_count": 2,
+    }))
+    page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "test-inat"}))
+    page.route("**/api/jobs/test-inat/stream", lambda r: r.fulfill(
+        content_type="text/event-stream", body='event: complete\ndata: {"status":"completed"}\n\n'))
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "iNaturalist")
+    expect(page.locator("#viewAxes")).to_be_visible()
+    expect(page.locator("#folder")).to_have_count(0)
+    page.get_by_label("iNaturalist username").fill("birder")
+    with page.expect_request("**/api/life-list?*"):
+        page.get_by_role("button", name="Refresh observations").click()
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator("#queue article")).to_contain_text("hawk1.jpg")
+    pending[0].fulfill(json={"species": []})
+    assert not sources[0]["view"].get("rules") and sources[1]["view"]["rules"]
+    with page.expect_request("**/api/life-list/species?*") as more:
+        page.locator("#queue").get_by_text("Next", exact=True).click()
+    assert more.value.post_data_json["library_source"] == sources[1]
+    expect(page.locator("#queue article")).to_contain_text("hawk2.jpg")
+    with page.expect_request("**/api/jobs/prepare-inat?*") as prepare:
+        page.get_by_text("Prepare best photo", exact=True).click()
+    assert prepare.value.post_data_json["library_source"] == sources[1]
+    page.get_by_test_id("nav-browse").click()
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator("#inatComparison")).to_have_count(0)
+    _open_page(page, "iNaturalist")
+    expect(page.locator("#queue article")).to_contain_text("hawk1.jpg")
+    assert sources[-1] == sources[1]
+
+
+def _open_inat_comparison(live_server, page, *, unmatched=False):
+    page.set_default_timeout(5000)
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+
+    def compare(route):
+        filtered = route.request.post_data_json["library_source"]["view"].get("rules")
+        route.fulfill(json={"species": [{
+            "species": "Red-tailed Hawk", "taxon_rank": "species", "taxon_id": 1,
+            "inat_id": None if unmatched else 10, "photo_count": 2,
+            "best": {"id": 1, "filename": "filtered.jpg" if filtered else "hawk1.jpg"},
+        }]})
+
+    page.route("**/api/life-list?*", compare)
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "iNaturalist")
+    if unmatched:
+        page.locator("#view").select_option("unmatched")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh observations").click()
+    expect(page.locator("#queue article")).to_contain_text("hawk1.jpg")
+
+
+@pytest.mark.parametrize("unmatched", [True, False], ids=["taxon", "contact-sheet"])
+def test_old_inat_row_errors_stay_out_of_new_view(live_server, page, unmatched):
+    _open_inat_comparison(live_server, page, unmatched=unmatched)
+    # Hold the failure until the same panel has been attached to the next view.
+    page.evaluate("""path => {
+        const fetch = window.safeFetch;
+        window.safeFetch = (url, ...args) => url.startsWith(path)
+            ? new Promise((_, reject) => { window.failRow = () => reject(new Error('obsolete failure')); })
+            : fetch(url, ...args);
+    }""", "/api/inat/species-match?" if unmatched else "/api/life-list/species?")
+    if unmatched:
+        page.get_by_label("Species to match").fill("hawk")
+        page.get_by_role("button", name="Find taxon").click()
+    else:
+        page.get_by_text("Select views of the same individual").click()
+    page.wait_for_function("() => !!window.failRow")
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator("#queue article")).to_contain_text("filtered.jpg")
+    page.evaluate("window.failRow()")
+    expect(page.locator("#inatComparison #status")).to_be_empty()
+
+
+def test_back_closes_inat_submission_and_ignores_late_preparation(live_server, page):
+    _open_inat_comparison(live_server, page)
+    pending = []
+    page.route("**/api/inat/prepare/1", lambda r: pending.append(r))
+    page.evaluate("""() => {
+        const submit = window.submitToInat;
+        window.submitToInat = (...args) => window.preparing = submit(...args);
+    }""")
+    with page.expect_request("**/api/inat/prepare/1"):
+        page.get_by_role("button", name="Send this photo").click()
+    modal = page.locator("#inatModal")
+    expect(modal).to_be_visible()
+    page.go_back()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(modal).to_be_hidden()
+    pending[0].fulfill(json={"mode": "direct", "species": "Red-tailed Hawk", "filename": "hawk1.jpg"})
+    page.evaluate("window.preparing")
+    expect(modal).to_be_hidden()
+
+
+@pytest.mark.parametrize(("name", "path", "api"), [
+    ("ID Conflicts", "/id-conflicts/review", "/api/predictions/compare?*"),
+    ("Review Photo Locations", "/locations/review", "/api/location-review/preview"),
+    ("Possible misses", "/misses", "/api/misses"),
+])
+def test_review_tools_open_only_the_prepared_collection(live_server, page, name, path, api):
+    page.set_default_timeout(6000)
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, name)
+    expect(page.locator("#viewAxes")).to_be_visible()
+    page.get_by_text("Prepare collection…").click()
+    expect(page.locator("#dialogBody")).to_contain_text("1 photo ·")
+    page.get_by_placeholder("Collection name").fill("Review one")
+    page.get_by_text("Create collection", exact=True).click()
+    with page.expect_response("**" + api) as capture:
+        page.get_by_text("Open collection in " + name, exact=True).click()
+    response = capture.value
+    assert response.ok, response.text()
+    db = live_server["db"]
+    review = db.library.reviews(db.catalog_key)[0]
+    assert page.url.startswith(live_server["url"] + path + "?collection_id=" + str(review["collection"]))
+    assert response.request.headers["x-vireo-review"] == review["review"]
+    if path == "/id-conflicts/review":
+        expect(page.locator("#collectionPicker")).to_have_value(str(review["collection"]))
+        expect(page.locator("#collectionPicker")).to_be_disabled()
+        link = page.url
+        page.goto(live_server["url"] + "/library")
+        page.locator("#libraryMaintenance summary").click()
+        page.locator("#reopenReview").click()
+        page.locator("#dialogBody").get_by_role("button", name=name).click()
+        expect(page).to_have_url(link)
+        expect(page.locator("#collectionPicker")).to_have_value(str(review["collection"]))
+    elif path == "/locations/review":
+        assert response.json()["total"] == 1
+    else:
+        assert "photo_ids" in response.request.post_data
+
+
+def test_inaturalist_direct_link_defaults_to_library_and_keeps_classic_available(live_server, page):
+    page.goto(live_server["url"] + "/inaturalist")
+    expect(page.locator("#viewAxes")).to_be_visible()
+    expect(page.locator("#inatComparison")).to_be_visible()
+    _enter_classic_tool(page)
+    expect(page.locator("#folder")).to_be_visible()
+    expect(page.locator("#viewAxes")).to_have_count(0)
+
+
+def test_inaturalist_compares_only_species_in_the_selected_date(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        for inat_id, name in [(100, "Red-tailed Hawk"), (200, "American Robin")]:
+            taxon = db.conn.execute(
+                "INSERT INTO taxa (inat_id, name, common_name, rank) VALUES (?, ?, ?, 'species')",
+                (inat_id, name, name),
+            ).lastrowid
+            db.conn.execute("UPDATE keywords SET taxon_id=?, is_species=1 WHERE name=?", (taxon, name))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    page.goto(live_server["url"] + "/library?tool=inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh observations").click()
+    headings = page.locator("#queue h2")
+    expect(headings).to_have_text(["American Robin", "Red-tailed Hawk"])
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.get_by_label("Dates display").select_option("list")
+    page.locator('#viewAxes button[data-row="2024-03-10"]').click()
+    expect(headings).to_have_text(["Red-tailed Hawk"])
+    page.locator('#viewAxes button[data-row="2024-06-15"]').click()
+    expect(headings).to_have_text(["American Robin"])
+    page.locator("#navPhotoView").select_option(label="All photos")
+    expect(headings).to_have_text(["American Robin", "Red-tailed Hawk"])

@@ -777,6 +777,8 @@ class ModelRunsRepository:
         fresh_detections_by_photo: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
         fresh_processed_photo_ids: Iterable[int] | None = None,
         expected_classifier_runtime_by_detector_runtime: Mapping[str | None, str | None] | None = None,
+        extra_regions: dict[int, int] | None = None,
+        bypass_cache: bool = False,
     ) -> set[int]:
         """Return the photo ids the classify preflight counts as cached."""
         query = _CacheHitQuery(
@@ -795,10 +797,15 @@ class ModelRunsRepository:
             auto_match_review_marker=self.auto_match_review_marker,
         )
         query.select_fresh_candidates()
+        if bypass_cache:
+            # Full-image and contextual weak paths use at most one region.
+            # No classifier run lookups are needed for a forced refresh.
+            query.count_reclassification_regions(extra_regions)
+            return set()
         query.route_unselected_fresh_weak_photos_to_db()
         query.add_fresh_full_image_anchors()
-        query.match_fresh_candidates()
-        query.match_db_photos()
+        query.match_fresh_candidates(extra_regions)
+        query.match_db_photos(extra_regions)
         query.match_db_weak_photos()
         query.match_db_full_image_anchors()
         return query.matched
@@ -1465,7 +1472,7 @@ class _CacheHitQuery:
             for row in rows:
                 self.fresh_candidates[row["photo_id"]] = {row["detection_id"]}
 
-    def match_fresh_candidates(self):
+    def match_fresh_candidates(self, extra_regions):
         """Count a fresh photo when every candidate detection is cached."""
         fresh_detection_ids = {
             detection_id
@@ -1489,57 +1496,53 @@ class _CacheHitQuery:
                 row["detection_id"] for row in rows
             )
         for photo_id, candidate_ids in self.fresh_candidates.items():
-            if candidate_ids <= cached_fresh_detection_ids:
+            missing = len(candidate_ids - cached_fresh_detection_ids)
+            if missing == 0:
                 self.matched.add(photo_id)
+            elif extra_regions is not None and missing > 1:
+                extra_regions[photo_id] = missing - 1
 
-    def match_db_photos(self):
-        """A photo counts as fully cached iff it has at least one
-        above-threshold real detection AND every above-threshold real
-        detection carries a matching (classifier_model,
-        labels_fingerprint) run key. The outer NOT EXISTS is the
-        "no uncached qualifying detection remains" clause; the outer
-        WHERE also requires at least one qualifying detection so
-        empty-detection photos don't fall through this branch (they
-        are handled by the full-image anchor branch below).
-        The category='animal' predicate on both the outer and inner
-        detection scans mirrors the runtime classify loop's
-        non-animal skip (MegaDetector can return person/vehicle
-        boxes above the confidence threshold, and the classifier
-        stage filters them out before inference). Without matching
-        the runtime filter here, a photo with cached animal
-        detections plus one uncached person/vehicle box would be
-        excluded from ``cached_estimate`` even though that photo
-        will actually be entirely cache-served at runtime, so the
-        UI would understate cached work.
+    def count_reclassification_regions(self, extra_regions):
+        if extra_regions is None:
+            return
+        for photo_id, candidates in self.fresh_candidates.items():
+            if len(candidates) > 1:
+                extra_regions[photo_id] = len(candidates) - 1
+        self.match_db_photos(extra_regions, bypass_cache=True)
+
+    def match_db_photos(self, extra_regions, *, bypass_cache=False):
+        """Count uncached animal regions using the same gate as the runtime.
+
+        Only photos with qualifying detections appear here. A zero count
+        means all regions are cached. A partial hit still needs inference,
+        but only for the missing regions. Count each detection once even
+        when multiple classifier outputs match.
         """
+        count = "COUNT(*)"
+        params = []
+        if not bypass_cache:
+            count = (
+                "SUM(NOT EXISTS (SELECT 1 FROM classifier_runs cr "
+                "WHERE cr.detection_id = d.id "
+                "AND cr.classifier_model = ? AND cr.labels_fingerprint = ? "
+                f"AND {_CACHE_HIT_OUTPUT_SQL} {self.rt_predicate_sql}))"
+            )
+            params = [self.classifier_model, self.labels_fingerprint, *self.rt_predicate_params]
         for chunk, placeholders in self._chunks(self.normal_db_ids):
             rows = self.conn.execute(
-                f"SELECT DISTINCT d.photo_id "
-                f"FROM detections d "
-                f"WHERE d.detector_model != 'full-image' "
-                f"  AND d.category = 'animal' "
-                f"  AND {retained_region_sql('d')} "
-                f"  AND d.photo_id IN ({placeholders}) "
-                f"  AND NOT EXISTS ( "
-                f"    SELECT 1 FROM detections d2 "
-                f"    WHERE d2.photo_id = d.photo_id "
-                f"      AND d2.detector_model != 'full-image' "
-                f"      AND d2.category = 'animal' "
-                f"      AND {retained_region_sql('d2')} "
-                f"      AND NOT EXISTS ( "
-                f"        SELECT 1 FROM classifier_runs cr "
-                f"        WHERE cr.detection_id = d2.id "
-                f"          AND cr.classifier_model = ? "
-                f"          AND cr.labels_fingerprint = ? "
-                f"          AND {_CACHE_HIT_OUTPUT_SQL} "
-                + self.rt_predicate_sql +
-                "      ) "
-                "  )",
-                [self.min_conf, *chunk, self.min_conf, self.classifier_model,
-                 self.labels_fingerprint, *self.rt_predicate_params],
-            ).fetchall()
-            for r in rows:
-                self.matched.add(r["photo_id"])
+                f"SELECT d.photo_id, {count} AS missing "
+                "FROM detections d "
+                "WHERE d.detector_model != 'full-image' "
+                "AND d.category = 'animal' "
+                f"AND {retained_region_sql('d')} "
+                f"AND d.photo_id IN ({placeholders}) GROUP BY d.photo_id",
+                [*params, self.min_conf, *chunk],
+            )
+            for row in rows:
+                if row["missing"] == 0:
+                    self.matched.add(row["photo_id"])
+                elif extra_regions is not None and row["missing"] > 1:
+                    extra_regions[row["photo_id"]] = row["missing"] - 1
 
     def match_db_weak_photos(self):
         """Contextual-weak photos: the runtime classifies a SINGLE

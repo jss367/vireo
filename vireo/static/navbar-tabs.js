@@ -361,10 +361,14 @@ function renderPageResults() {
   }
   const cur = currentPageId();
   const grouped = !query && document.documentElement.dataset.libraryMode;
-  if (grouped) pages.sort((a, b) => Number(!!window.libraryToolForPath(b.href)) - Number(!!window.libraryToolForPath(a.href)));
+  // Website uses the sidebar in its own document so saved publishing
+  // destinations can restore a source without changing the tab's view.
+  /** @param {NavPage} page */
+  const usesView = page => page.href === '/website' || !!window.libraryToolForPath(page.href);
+  if (grouped) pages.sort((a, b) => Number(usesView(b)) - Number(usesView(a)));
   let section = '';
   pages.forEach(page => {
-    const label = window.libraryToolForPath(page.href) ? 'Current photo view' : 'Other pages';
+    const label = usesView(page) ? 'Current photo view' : 'Other pages';
     if (grouped && section !== label) {
       section = label;
       const heading = document.createElement('div');

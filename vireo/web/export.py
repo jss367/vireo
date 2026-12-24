@@ -73,7 +73,7 @@ def _prepare_publication(
 
     run = Publication(db, media_dir, db.effective_config(), progress=comparing,
                       checkpoint=lambda: ctx.checkpoint(job),
-                      selections=SiteSelections(cache_dir, ctx.db_path, db.catalog_key))
+                      selections=SiteSelections(cache_dir, ctx.db_path, db.catalog_key), cache_dir=cache_dir)
     prepare_site(run, life_list, highlights, options)
     return run
 
@@ -716,11 +716,14 @@ def create_export_blueprint(
         }
 
     def _build_publish_site_payloads(db: Database, options: JsonDict, *, full: bool = False) -> tuple[JsonDict, JsonDict]:
+        from publication import preparation_status
+
+        preparation = preparation_status(db, config["THUMB_CACHE_DIR"]) if options["auto_prepare"] and not full else None
         if options["include_life_list"]:
             life_list = build_life_list_payload(
                 db,
                 photos_per_species=None if full else options["photos_per_species"],
-                include_lineage=True,
+                include_lineage=True, preparation=preparation,
             )
         else:
             life_list = _empty_published_life_list(
@@ -731,7 +734,7 @@ def create_export_blueprint(
                 scope="workspace",
                 min_quality=0.0,
                 limit_per_bucket=options["limit_per_bucket"],
-            ), all_candidates=full)
+            ), all_candidates=full, preparation=preparation)
         else:
             highlights = _empty_published_highlights(
                 options["limit_per_bucket"],
@@ -820,7 +823,11 @@ def create_export_blueprint(
         extra: JsonDict = {}
         if options["auto_prepare"]:
             entries = life_list["species"]
+            groups = [*entries, *highlights["buckets"]]
+            states = [(e.get("preparation") or {}).get("state") for e in groups]
             extra["preparation"] = {
+                "ready": states.count("ready"), "review": states.count("review"),
+                "pending": len(groups) - states.count("ready") - states.count("review"),
                 "without_edits": len(photo_ids) - len(db.edits.get_photo_recipes(photo_ids)),
                 "unresolved": sum((e.get("best_decision") or {}).get("kind") in ("tie", "unanalyzed") for e in entries),
                 "candidates": sum(e["photo_count"] for e in entries),
@@ -890,6 +897,8 @@ def create_export_blueprint(
             if run and (not photo_ids or (options["cover_id"] and options["cover_id"] not in photo_ids)):
                 reason = ("The selected cover is unavailable." if photo_ids else
                           "No photos ready. Review the selection in Highlights.")
+                if run.prepared and not photo_ids:
+                    run.prepared.save()
                 return {"ok": False, "preparation": run.summary(photo_ids), "errors": [reason]}
             started = time.monotonic()
             paused = job.get("paused_seconds", 0)
@@ -930,8 +939,8 @@ def create_export_blueprint(
             # A committed site can have skipped photos. Keep their errors in
             # job history without reporting the entire publish as failed.
             if run:
-                if run.selections and result["data_files"] and not result["errors"]:
-                    run.selections.save()
+                if result["data_files"] and not result["errors"]:
+                    run.save_preparation()
                 result["preparation"] = run.summary(photo_ids)
                 result["preparation"]["output_timing"] = {"placements": run.placements, "seconds": active_seconds()}
             result["ok"] = bool(result["data_files"])

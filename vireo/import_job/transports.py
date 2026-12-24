@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any, cast
 from import_dedup import compute_file_hash
 from import_job.adoption import _WALK_CANCELLED, _WALK_HANDLED, _CardFile, _resolve_dest_collision
 from import_job.copy_verify import DestReadCancelled, copy_and_hash_verify
-from import_job.progress import _IMPORT_ETA_PROGRESS_KEYS, files_finished
+from import_job.progress import (
+    _IMPORT_ETA_PROGRESS_KEYS,
+    _IMPORT_TRANSFER_PROGRESS_KEYS,
+    files_finished,
+    import_activity,
+)
 from import_job.remote_view import DestinationUnavailable, RemoteToolError, new_stage_token
 from import_job.state import _counts, _fail, _LandedFile, _record_checker
 from import_job.timing import live_copy_rate
@@ -395,8 +400,8 @@ class _RsyncTransport:
         return True
 
     def _emit_transfer(self, state: _ImportRunState, rel: str, transfer_current: int, transfer_total: int,
-                       current_file: str) -> None:
-        """Report one actually-transferred file of the current batch rsync.
+                       current_file: str, *, verifying: bool = False) -> None:
+        """Report files sent, then the batch waiting for NAS verification.
 
         ``current`` advances with the transfer: the files already booked
         plus this batch's ``transfer_current``, which are on the NAS and
@@ -411,14 +416,19 @@ class _RsyncTransport:
         """
         job = self._job
         runner = self._runner
+        activity = f"Verifying {transfer_current} staged files on the NAS" if verifying else "Transferring files"
         extra = {
-            "phase_current": transfer_current,
-            "phase_total": transfer_total,
-            "phase_label": "Transferring batch",
-            **live_copy_rate(state),
+            **import_activity(state, job["progress"]["total"], activity),
             **{k: job["progress"][k] for k in _IMPORT_ETA_PROGRESS_KEYS
                if k in job["progress"]},
         }
+        if verifying:
+            for key in (*_IMPORT_TRANSFER_PROGRESS_KEYS, "copy_mib_per_second"):
+                job["progress"].pop(key, None)
+            extra["import_counts"]["verifying"] = transfer_current
+        else:
+            extra.update(phase_current=transfer_current, phase_total=transfer_total,
+                         phase_label="Transferring batch", **live_copy_rate(state))
         job["progress"].update(extra)
         job["progress"]["current"] = files_finished(state, transfer_current)
         job["progress"]["current_file"] = current_file
@@ -433,7 +443,7 @@ class _RsyncTransport:
         runner.push_event(
             job["id"], "progress",
             progress_event(
-                f"{rel}: transferring",
+                f"{rel}: verifying" if verifying else f"{rel}: transferring",
                 job["progress"]["current"], job["progress"]["total"],
                 current_file,
                 # The Import page re-renders the folder table from each
@@ -649,6 +659,7 @@ class _RsyncTransport:
         # No Stop probe from here on: the bytes are already on the NAS, and
         # checking and publishing them takes seconds, so a Stop now lets the
         # batch finish and be cataloged like any landed batch.
+        self._emit_transfer(state, rel, len(staged), len(staged), "", verifying=True)
         digests = view.hash_files(list(staged))
         pairs, bad = [], []
         for spath, (sf, bn, sh, _sz, _mt) in staged.items():

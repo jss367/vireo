@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 # Bump when ranking, sampling or publication edits change independently of
 # EDIT_MATH_VERSION and the edit suggestion rules.
-_SELECTION_VERSION = 1
+_SELECTION_VERSION = 2
 
 
 def _digest(value):
@@ -58,10 +58,19 @@ def _files(media_dir, row, recipe):
     return sources
 
 
+def catalog_inputs(db, ids, rows=None):
+    if rows is None:
+        rows = db.photos.publication_inputs(ids)
+    evidence = edit_suggestions.fingerprints(db, ids)
+    if any(pid not in rows or rows[pid]["flag"] == "rejected" or pid not in evidence for pid in ids):
+        return None
+    return {pid: _digest((rows[pid], evidence[pid])) for pid in ids}
+
+
 def _candidate_inputs(run, ids):
     rows = run.db.photos.publication_inputs(ids)
-    evidence = edit_suggestions.fingerprints(run.db, ids)
-    if any(pid not in rows or rows[pid]["flag"] == "rejected" or pid not in evidence for pid in ids):
+    catalog = catalog_inputs(run.db, ids, rows)
+    if not catalog:
         return None
     recipes = run.db.edits.get_photo_recipes(ids)
     media_dir = run.media_dir
@@ -76,8 +85,9 @@ def _candidate_inputs(run, ids):
         stamps = pool.map(files, ids, buffersize=8) if len(ids) > 1 else map(files, ids)
         for pid, sources in zip(ids, stamps, strict=True):
             run.checkpoint()
-            row = rows[pid]
-            inputs.append(_digest((row, evidence[pid], sources)))
+            if run.prepared:
+                run.prepared.register(pid, catalog[pid], sources)
+            inputs.append(_digest((catalog[pid], sources)))
     return inputs
 
 
@@ -97,6 +107,8 @@ def selection_key(run, entry, candidates, limit, cover, life):
         run.checkpoint()
         batch = _candidate_inputs(run, ids)
         if batch is None:
+            if run.prepared:
+                run.prepared.complete = False
             return None
         inputs.extend(batch)
     return _digest((_settings(run), life, limit, cover, entry.get("species"), entry.get("taxon_id"),

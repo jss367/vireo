@@ -1,3 +1,7 @@
+export {bindAxes,drawSavedViews} from '../library-sidebar/sidebar.js';
+export {request} from '../library-sidebar/shared.js';
+export {el,button,failure} from '../library-sidebar/controls.js';
+
 // Shared navbar, job stream and folder picker APIs.
 export const photoThumbnailUrl = window.photoThumbnailUrl;
 
