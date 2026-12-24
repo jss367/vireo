@@ -25,7 +25,8 @@ def recovery(browser, tmp_path):
           if (command !== 'startup_recovery') throw new Error('Wrong command');
           window.calls.push(request);
           if (request.action === 'status') return failure;
-          if (request.action === 'retry') return {...failure, newer: true, guidance: 'Update Vireo.'};
+          if (request.action === 'retry') return window.retryFailure ||
+            {...failure, newer: true, guidance: 'Update Vireo.'};
           if (request.action === 'defaults') return {...failure, detail: 'second attempt'};
           if (request.action === 'restore') return {staged: window.confirmed};
           if (request.action === 'backups') {
@@ -65,6 +66,29 @@ def test_startup_recovery_support_and_retry(recovery):
     assert page.evaluate("calls.map(c => c.action)") == [
         "status", "copy", "logs", "report", "defaults", "retry", "backups",
     ]
+
+
+def test_server_mismatch_shows_versions_and_only_relevant_options(recovery):
+    page = recovery
+    page.evaluate("""window.retryFailure = {
+        serverMismatch: true, newer: false, category: 'Vireo needs a matching server',
+        detail: 'This app is Vireo 1.2.3. The running server reports version 1.2.2.',
+        guidance: 'Quit the other copy of Vireo.', summary: 'Vireo · Server mismatch'
+    }""")
+    page.get_by_text("Retry startup").click()
+    expect(page.locator("h1")).to_have_text("Vireo needs a matching server")
+    expect(page.locator("#versions")).to_be_visible()
+    expect(page.locator("#versions")).to_contain_text("1.2.3")
+    expect(page.locator("#versions")).to_contain_text("1.2.2")
+    expect(page.get_by_text("Review backups")).to_be_hidden()
+    expect(page.get_by_text("Start with temporary settings")).to_be_hidden()
+    expect(page.get_by_text("Download latest Vireo")).to_be_hidden()
+    expect(page.get_by_text("Quit Vireo")).to_be_enabled()
+    page.evaluate("window.retryFailure = null")
+    page.get_by_text("Retry startup").click()
+    expect(page.locator("#versions")).to_be_hidden()
+    expect(page.get_by_text("Review backups")).to_be_visible()
+    expect(page.get_by_text("Download latest Vireo")).to_be_visible()
 
 
 def test_backup_review_cancel_then_stage(recovery):
