@@ -50,6 +50,7 @@
     },
     "v0.86.0": {
       "alpha": 1797935255,
+      "approval_required": true,
       "beta": 1798055996,
       "manifest": {
         "notes": "https://github.com/jss367/vireo/releases/tag/v0.86.0",
@@ -73,6 +74,7 @@
     },
     "v0.87.0": {
       "alpha": 1798095663,
+      "approval_required": true,
       "manifest": {
         "notes": "https://github.com/jss367/vireo/releases/tag/v0.87.0",
         "platforms": {
@@ -95,6 +97,7 @@
     },
     "v0.87.1": {
       "alpha": 1798097405,
+      "approval_required": true,
       "manifest": {
         "notes": "https://github.com/jss367/vireo/releases/tag/v0.87.1",
         "platforms": {
