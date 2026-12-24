@@ -476,6 +476,27 @@ mod tests {
     use std::net::TcpListener;
 
     #[test]
+    fn tauri_does_not_create_a_second_tray_icon() {
+        let context = crate::app_context();
+        assert!(
+            context.config().app.tray_icon.is_none(),
+            "Tauri would create a second icon alongside the interactive tray"
+        );
+        // On Windows Tauri loads this icon from the executable's resource
+        // section, which tauri-build links only into the app binary, not into
+        // the unit-test harness. Check the .ico it embeds there instead.
+        #[cfg(windows)]
+        assert!(context
+            .config()
+            .bundle
+            .icon
+            .iter()
+            .any(|p| p.ends_with(".ico")));
+        #[cfg(not(windows))]
+        assert!(context.default_window_icon().is_some());
+    }
+
+    #[test]
     fn polling_distinguishes_an_idle_backend_from_one_that_has_exited() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
