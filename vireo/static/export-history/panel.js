@@ -144,10 +144,20 @@ export function exportHistory(photoId, repeat) {
       list.replaceChildren(...rows.map(row => record(base,row,repeat,refresh)));
       if (!rows.length) list.append(node('span','No recorded exports for this photo.'));
       if (rows.length) {
-        const download = node('a','Download history (JSON)');
-        download.download = 'photo-' + photoId + '-exports.json';
-        download.href = base + '?download=1';
-        tools.append(download);
+        // Fetch through the browser transport so a library review scope
+        // (X-Vireo-Review) still applies; a plain link navigation cannot carry it.
+        tools.append(action('Download history (JSON)', list, async () => {
+          const body = await request(base + '?download=1');
+          const href = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], {type:'application/json'}));
+          const link = node('a');
+          link.download = 'photo-' + photoId + '-exports.json';
+          link.href = href;
+          link.hidden = true;
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(href), 0);
+        }));
       }
       list.append(tools);
     } catch (error) {
