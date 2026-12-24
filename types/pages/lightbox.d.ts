@@ -325,6 +325,7 @@ interface PublicationPreview {
   publication_warning?:string;
 }
 interface InatPreparedPhoto extends PublicationPreview {
+  oauth_login?: string;
   error?: string; mode?: string; scientific_name?: string; species?: string;
   species_options?: InatSpeciesOption[];
   /** Why the prefilled species is not the highest-scored guess, when a nearby-species list chose it. */
@@ -334,6 +335,7 @@ interface InatPreparedPhoto extends PublicationPreview {
   existing_observation_url?: string; upload_url?: string;
 }
 interface InatQueueItem extends PublicationPreview {
+  oauth_login?: string;
   comparison?: {login: string; name: string; id: number; additionalPhotoIds?: number[]; preparation?:string; note?:string};
   photo_id: number; taxon_name: string; observed_on: string; species_options?: InatSpeciesOption[];
   location_pick?: string | null;

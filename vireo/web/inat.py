@@ -23,6 +23,7 @@ from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from file_replace import replace_file
 from flask import Blueprint, jsonify, request
+from inat_oauth import OAuthError
 from keyword_normalization import keyword_match_key
 from render_fingerprint import cache_save_options as _render_cache_save_options
 from render_fingerprint import metadata_cache_matches as _render_metadata_cache_matches
@@ -44,6 +45,7 @@ from services import location_picks, photo_locations
 from services.retained_cache import guarded_reader
 from species_identity import SpeciesResolver, resolved_prediction_taxonomy
 from web.background_jobs import make_background_job
+from web.inat_oauth import register_inat_oauth
 from web.request_args import MAX_SELECTION_PHOTOS
 from working_copy_cache import working_copy_publication_guard
 
@@ -561,6 +563,7 @@ def create_inat_blueprint(
     change ``inat_token``.
     """
     blueprint = Blueprint("inat", __name__)
+    oauth = register_inat_oauth(blueprint)
     background_job = make_background_job(get_runner, get_db, db_path, Database)
 
     @blueprint.get("/api/inat/species-match")
@@ -699,7 +702,8 @@ def create_inat_blueprint(
         already = photo_id in subs
 
         user_cfg = cfg.load()
-        mode = "direct" if user_cfg.get("inat_token") else "quick"
+        account = oauth.account()
+        mode = "direct" if account.login or user_cfg.get("inat_token") else "quick"
         try:
             prepared = prepare_edit(db, photo_id)
         except ValueError as exc:
@@ -723,6 +727,7 @@ def create_inat_blueprint(
             "edit_recipe": db.get_photo_edit_recipe(photo_id),
             "upload_url": upload_url,
             "mode": mode,
+            "oauth_login": account.login,
             "direct_upload_enabled": mode == "direct",
             "photo_upload_requires_token": mode != "direct",
             "already_submitted": already,
@@ -751,6 +756,8 @@ def create_inat_blueprint(
         import config as cfg
         import inat
 
+        if oauth.account().login:
+            return json_error("Disconnect iNaturalist in Settings before switching to a manual token.", 409)
         body = request.get_json(silent=True) or {}
         token = str(body.get("token") or "").strip()
         if not token:
@@ -1068,6 +1075,32 @@ def create_inat_blueprint(
             uploads.append((view["id"], path))
         return uploads, None
 
+    def upload_token(user_cfg: JsonDict, submissions: list[JsonDict]) -> str:
+        import inat
+
+        account = oauth.account()
+        if any(sub.get("oauth_login", account.login) != account.login for sub in submissions):
+            raise OAuthError("The iNaturalist account changed. Review the photo again.", 409)
+        if any(sub.get("expected_login") is not None and not isinstance(sub["expected_login"], str)
+               for sub in submissions):
+            raise OAuthError("Invalid iNaturalist account.")
+        expected = {sub["expected_login"] for sub in submissions if sub.get("expected_login")}
+        if account.login:
+            if expected and expected != {account.login}:
+                raise OAuthError("Connect the selected iNaturalist account in Settings → Integrations.", 403)
+            return oauth.token(account)
+        token = user_cfg.get("inat_token")
+        if not token:
+            raise OAuthError("Connect iNaturalist or add an API token in Settings → Integrations.")
+        if expected:
+            try:
+                user = inat.validate_token(token)
+            except inat.InatApiError as exc:
+                raise OAuthError(str(exc), 502) from exc
+            if not user or expected != {user.get("login")}:
+                raise OAuthError("Use a token for the selected iNaturalist account.", 403)
+        return token
+
     @blueprint.route("/api/inat/submit", methods=["POST"])
     @guarded_reader("inat-uploads")
     def api_inat_submit() -> ResponseReturnValue:
@@ -1080,19 +1113,8 @@ def create_inat_blueprint(
         import inat
 
         user_cfg = cfg.load()
-        token = user_cfg.get("inat_token")
-        if not token:
-            return json_error("iNaturalist token not configured. Add it in Settings.")
-
         data = request.json or {}
-        expected_login = data.get("expected_login")
-        if expected_login:
-            try:
-                user = inat.validate_token(token)
-            except inat.InatApiError as exc:
-                return json_error(str(exc), 502)
-            if not user or user.get("login") != expected_login:
-                return json_error("Use a token for the selected iNaturalist account.", 403)
+        token = upload_token(user_cfg, [data])
         photo_id = data.get("photo_id")
         if not photo_id:
             return json_error("photo_id is required")
@@ -1155,8 +1177,11 @@ def create_inat_blueprint(
                 geoprivacy=data.get("geoprivacy", "open"),
             )
         except inat.InatAuthError as e:
+            oauth.invalidate(token)
             return json_error(str(e), 401)
         except inat.InatPartialUploadError as e:
+            if isinstance(e.__cause__, inat.InatAuthError):
+                oauth.invalidate(token)
             return jsonify({
                 "error": str(e),
                 "partial": True,
@@ -1179,6 +1204,8 @@ def create_inat_blueprint(
             try:
                 inat.upload_photo(token, obs_id, path)
             except (inat.InatApiError, inat.InatAuthError, OSError, ValueError) as exc:
+                if isinstance(exc, inat.InatAuthError):
+                    oauth.invalidate(token)
                 return jsonify({"error": f"Observation created. Could not attach photo {pid}: {exc}",
                                 "partial": True, "observation_id": obs_id, "observation_url": obs_url}), 502
             with db.transaction():
@@ -1257,6 +1284,8 @@ def create_inat_blueprint(
                 db.inat.record_submission(photo_id, obs_id, obs_url)
             return {"photo_id": photo_id, "observation_id": obs_id, "observation_url": obs_url}
         except inat.InatPartialUploadError as e:
+            if isinstance(e.__cause__, inat.InatAuthError):
+                oauth.invalidate(token)
             return {
                 "photo_id": photo_id,
                 "error": str(e),
@@ -1265,6 +1294,8 @@ def create_inat_blueprint(
                 "observation_url": e.observation_url,
             }
         except (inat.InatAuthError, inat.InatApiError) as e:
+            if isinstance(e, inat.InatAuthError):
+                oauth.invalidate(token)
             return {"photo_id": photo_id, "error": str(e)}
 
     @blueprint.route("/api/inat/submit-batch", methods=["POST"])
@@ -1275,13 +1306,10 @@ def create_inat_blueprint(
         import inat
 
         user_cfg = cfg.load()
-        token = user_cfg.get("inat_token")
-        if not token:
-            return json_error("iNaturalist token not configured. Add it in Settings.")
-
         submissions = (request.json or {}).get("submissions", [])
-        if not submissions:
+        if not isinstance(submissions, list) or not submissions or not all(isinstance(s, dict) for s in submissions):
             return json_error("submissions array is required")
+        token = upload_token(user_cfg, submissions)
 
         db = get_db()
         # Resolve the workspace-effective detector_confidence floor once for

@@ -88,6 +88,18 @@ Vireo compares rendered finalists for subject detail, exposure, framing, and bac
 
 On the **iNaturalist** species list, choose **Prepare best photo** to compare multiple photos within the current trip filters. If the recommendations differ, choose one and select **Review observation**. The dialog uses the selected photo’s date, location, and proposed edit. **Already observed** tracks your iNaturalist observations separately from preparation. **Send this photo** keeps the frame you’re looking at. Inspect the preview and uncheck **Use automatic edit for this photo** to leave the proposed edit out. You still decide when to submit.
 
+### Connecting iNaturalist for automatic token renewal
+
+Open **Settings → Integrations → iNaturalist** on the computer running Vireo. Choose **Connect to iNaturalist**, approve access in your browser, and return to Vireo. You’ll see the connected username before you send an observation. Vireo renews the 24-hour upload token when needed, including after a restart.
+
+If Vireo asks for an application ID, the person maintaining the app needs to register it once. The ID identifies Vireo and can be shared across installations. Each user signs in with their own account.
+
+1. Check [your iNaturalist applications](https://www.inaturalist.org/oauth/applications) for Vireo. If needed, [request app owner access](https://www.inaturalist.org/oauth/app_owner_application) and [register Vireo](https://www.inaturalist.org/oauth/applications/new).
+2. Leave **Confidential** unchecked and set the redirect URI to `http://127.0.0.1/oauth/inaturalist/callback`. Vireo adds its current local port during sign-in.
+3. Enter the public **Application ID** in Vireo. A maintainer can also set `VIREO_INAT_CLIENT_ID` before starting Vireo. Keep the application secret private. Vireo uses [iNaturalist’s authorization code flow with PKCE](https://www.inaturalist.org/pages/api%2Breference#auth).
+
+**Disconnect from this device** removes Vireo’s saved authorization from your system credential store. To revoke access at iNaturalist, visit [authorized applications](https://www.inaturalist.org/oauth/authorized_applications). A previously saved manual token remains available after disconnecting. You can clear it in Settings.
+
 ## Working with videos
 
 Open **Library tools** in the library sidebar and choose **Manage videos…** to scan a folder of MP4 and MOV files in place. You can also press **⌘K** or **Ctrl+K** and search for **Manage videos**.
