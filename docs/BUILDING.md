@@ -44,6 +44,48 @@ Output:
 - `src-tauri/target/release/bundle/macos/Vireo.app`
 - `src-tauri/target/release/bundle/dmg/Vireo_X.Y.Z_aarch64.dmg`
 
+### Test the packaged macOS app
+
+Use an unlocked Apple silicon Mac with an English keyboard layout. Allow the
+terminal or runner to use **System Settings → Privacy & Security → Accessibility**.
+Restart that process after granting access. Leave the test window alone while
+it drives the native dialogs. Run one test at a time on a desktop.
+
+```bash
+python3.14 -m venv build/macos-test-env
+build/macos-test-env/bin/python -m pip install -r scripts/macos_package_requirements.txt
+build/macos-test-env/bin/python -u scripts/macos_package_smoke.py \
+  src-tauri/target/release/bundle/dmg/*.dmg --diagnostics build/macos-test
+```
+
+You can also pass a trusted `Vireo.app` directly. The driver mounts the DMG
+read-only, copies the app to a temporary directory, checks its code signature,
+and launches its executable with a fresh home and WebKit profile. It verifies
+that the bundled server belongs to that launch and uses the temporary catalog.
+It uses macOS Accessibility to operate the app by process ID. The temporary
+profile, app copy and generated photo are removed when the test finishes.
+
+The test imports a generated JPEG in place, marks it as a pick, quits and
+checks the pick after relaunch. It opens the photo editor, chooses a folder
+through **Export → Browse**, reopens the native panel and cancels. It checks
+the destination, the exported JPEG and the unchanged original. It also returns
+to **Library folders → Add folder** and checks that Browse fills in the path.
+An in-page fallback cannot satisfy either native dialog check.
+
+Changes to the driver check hosted macOS Accessibility on pull requests.
+The release workflow tests the uploaded DMG on a separate Mac before photo
+review or publication. To test a published version, run **Test packaged Vireo
+on macOS** in Actions with its release tag. The default runner is
+`macos-latest`. If the runner lacks Accessibility permission, the check fails.
+Set the repository variable `MACOS_PACKAGE_RUNNER` to the label of a dedicated
+Mac with an authorized, logged-in desktop to use that runner instead.
+
+On failure, check the last printed step and any uncaught webview errors.
+`--diagnostics` saves the exposed control IDs for UI failures. With Screen
+Recording access it can also capture the test window when the folder chooser
+is closed. CI retains these diagnostics for seven days. Keep the temporary
+catalog, runtime credentials and full desktop logs out of artifacts.
+
 ### With a version bump
 
 ```bash
