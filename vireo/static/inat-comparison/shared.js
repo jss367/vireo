@@ -5,10 +5,12 @@ export function estimateSuffix(progress) {
 
 export const thumbnail = window.photoThumbnailUrl;
 export const openExternalLink = window.openExternalLink;
+export const closeInatModal = window.closeInatModal;
 
 /** @template T @param {string} url @param {RequestInit} [options] @returns {Promise<T>} */
 export function safeFetch(url, options) {
-  return window.safeFetch(url, options, options?.signal ? {toast:false} : undefined);
+  // The comparison reports errors inline only while the requesting view is current.
+  return window.safeFetch(url, options, {toast:false});
 }
 
 /** @type {Window['submitToInat']} */

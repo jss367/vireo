@@ -706,8 +706,75 @@ def test_inaturalist_follows_sidebar_and_discards_previous_comparison(live_serve
     assert sources[-1] == sources[1]
 
 
+def _open_inat_comparison(live_server, page, *, unmatched=False):
+    page.set_default_timeout(5000)
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+
+    def compare(route):
+        filtered = route.request.post_data_json["library_source"]["view"].get("rules")
+        route.fulfill(json={"species": [{
+            "species": "Red-tailed Hawk", "taxon_rank": "species", "taxon_id": 1,
+            "inat_id": None if unmatched else 10, "photo_count": 2,
+            "best": {"id": 1, "filename": "filtered.jpg" if filtered else "hawk1.jpg"},
+        }]})
+
+    page.route("**/api/life-list?*", compare)
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "iNaturalist")
+    if unmatched:
+        page.locator("#view").select_option("unmatched")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh observations").click()
+    expect(page.locator("#queue article")).to_contain_text("hawk1.jpg")
+
+
+@pytest.mark.parametrize("unmatched", [True, False], ids=["taxon", "contact-sheet"])
+def test_old_inat_row_errors_stay_out_of_new_view(live_server, page, unmatched):
+    _open_inat_comparison(live_server, page, unmatched=unmatched)
+    # Hold the failure until the same panel has been attached to the next view.
+    page.evaluate("""path => {
+        const fetch = window.safeFetch;
+        window.safeFetch = (url, ...args) => url.startsWith(path)
+            ? new Promise((_, reject) => { window.failRow = () => reject(new Error('obsolete failure')); })
+            : fetch(url, ...args);
+    }""", "/api/inat/species-match?" if unmatched else "/api/life-list/species?")
+    if unmatched:
+        page.get_by_label("Species to match").fill("hawk")
+        page.get_by_role("button", name="Find taxon").click()
+    else:
+        page.get_by_text("Select views of the same individual").click()
+    page.wait_for_function("() => !!window.failRow")
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator("#queue article")).to_contain_text("filtered.jpg")
+    page.evaluate("window.failRow()")
+    expect(page.locator("#inatComparison #status")).to_be_empty()
+
+
+def test_back_closes_inat_submission_and_ignores_late_preparation(live_server, page):
+    _open_inat_comparison(live_server, page)
+    pending = []
+    page.route("**/api/inat/prepare/1", lambda r: pending.append(r))
+    page.evaluate("""() => {
+        const submit = window.submitToInat;
+        window.submitToInat = (...args) => window.preparing = submit(...args);
+    }""")
+    with page.expect_request("**/api/inat/prepare/1"):
+        page.get_by_role("button", name="Send this photo").click()
+    modal = page.locator("#inatModal")
+    expect(modal).to_be_visible()
+    page.go_back()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(modal).to_be_hidden()
+    pending[0].fulfill(json={"mode": "direct", "species": "Red-tailed Hawk", "filename": "hawk1.jpg"})
+    page.evaluate("window.preparing")
+    expect(modal).to_be_hidden()
+
+
 @pytest.mark.parametrize(("name", "path", "api"), [
-    ("ID Conflicts", "/id-conflicts", "/api/predictions/compare?*"),
+    ("ID Conflicts", "/id-conflicts/review", "/api/predictions/compare?*"),
     ("Review Photo Locations", "/locations/review", "/api/location-review/preview"),
     ("Possible misses", "/misses", "/api/misses"),
 ])
@@ -731,7 +798,15 @@ def test_review_tools_open_only_the_prepared_collection(live_server, page, name,
     review = db.library.reviews(db.catalog_key)[0]
     assert page.url.startswith(live_server["url"] + path + "?collection_id=" + str(review["collection"]))
     assert response.request.headers["x-vireo-review"] == review["review"]
-    if path == "/id-conflicts":
+    if path == "/id-conflicts/review":
+        expect(page.locator("#collectionPicker")).to_have_value(str(review["collection"]))
+        expect(page.locator("#collectionPicker")).to_be_disabled()
+        link = page.url
+        page.goto(live_server["url"] + "/library")
+        page.locator("#libraryMaintenance summary").click()
+        page.locator("#reopenReview").click()
+        page.locator("#dialogBody").get_by_role("button", name=name).click()
+        expect(page).to_have_url(link)
         expect(page.locator("#collectionPicker")).to_have_value(str(review["collection"]))
     elif path == "/locations/review":
         assert response.json()["total"] == 1

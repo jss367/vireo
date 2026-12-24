@@ -1,5 +1,5 @@
 import {button, caption, contactSheet, matchControls} from './review.js';
-import {estimateSuffix, openExternalLink, openLightbox, safeFetch, showPhotoMenu, submitToInat, thumbnail} from './shared.js';
+import {closeInatModal, estimateSuffix, openExternalLink, openLightbox, safeFetch, showPhotoMenu, submitToInat, thumbnail} from './shared.js';
 
 /** @typedef {{login: string, taxon_ids: number[], refreshed_at: string}} Observer */
 /** @typedef {{species: string, scientific_name: string, common_name: string, inat_id: number,
@@ -195,6 +195,12 @@ function prepareBest(entry, login, scope) {
 function candidate(entry, login) {
   const row = document.createElement('article');
   row.className = 'candidate';
+  const lifetime = signal;
+  const active = () => row.isConnected && !lifetime?.aborted;
+  /** @param {string} message */
+  function reportError(message) {
+    if (active()) report(message);
+  }
   const photos = [entry.best];
   let index = 0;
   const image = document.createElement('img');
@@ -210,7 +216,7 @@ function candidate(entry, login) {
   preview.append(image);
   /** @param {number[]} ids */
   const send = ids => {
-    if (!row.isConnected) return;
+    if (!active()) return;
     preparation++;
     return submitToInat(ids[0] ?? entry.best.id, {
       login, name: entry.scientific_name, id: entry.inat_id, additionalPhotoIds: ids.slice(1),
@@ -251,7 +257,7 @@ function candidate(entry, login) {
       if (index + 1 === photos.length) await more();
       if (index + 1 < photos.length) index++;
     } catch (error) {
-      if (row.isConnected) status.textContent = error instanceof Error ? error.message : String(error);
+      reportError(error instanceof Error ? error.message : String(error));
     } finally { update(); }
   });
   const position = document.createElement('span');
@@ -271,14 +277,14 @@ function candidate(entry, login) {
     details.textContent = entry.taxon_rank ? 'Matched rank: ' + entry.taxon_rank + ' · No linked iNaturalist species'
       : 'No linked taxon';
     row.append(matchControls(entry.species, () => photos[index] || entry.best, () => {
-      if (row.isConnected) load(false);
-    }, report));
+      if (active()) load(false);
+    }, reportError));
   } else {
     row.append(button(entry.photo_count > 1 ? 'Send this photo' : 'Send to iNaturalist',
       () => send([(photos[index] || entry.best).id])));
     if (entry.photo_count > 1 || entry.preparation) row.append(prepareBest(entry, login, scope));
     if (entry.photo_count > 1) row.append(contactSheet(photos, more,
-      () => photos.length < entry.photo_count, send, report));
+      () => photos.length < entry.photo_count, send, reportError));
   }
   return row;
 }
@@ -402,6 +408,8 @@ export function showComparison(host, selection, lifetime) {
   signal?.addEventListener('abort', () => {
     generation++;
     preparation++;
+    // The navbar owns the dialog and any pending photo preparation.
+    closeInatModal();
     entries = undefined;
     pendingLogin = '';
     panel.remove();

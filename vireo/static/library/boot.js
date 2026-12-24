@@ -22,7 +22,7 @@ const tools = new Map(Object.entries({browse:'Browse', highlights:'Highlights', 
   misses:'Possible misses', process:'Process', export:'Export'}));
 const reviewTools = new Set(['cull','review','locations','id-conflicts','misses']);
 /** @param {string} name */
-function reviewPath(name) { return name === 'locations' ? '/locations/review' : '/' + name; }
+function toolPath(name) { return name === 'locations' ? '/locations/review' : '/' + name; }
 const url = new URL(location.href);
 const query = url.searchParams;
 let tool = query.get('tool') || 'browse';
@@ -51,13 +51,15 @@ function classicPath() {
   if (tool === 'inaturalist') return '/inaturalist?classic=1';
   if (tool === 'process') return '/pipeline';
   if (tool === 'export' || tool === 'compare') return '/browse';
-  return reviewPath(tool);
+  return toolPath(tool);
 }
 el('leaveLibrary').addEventListener('click', openFullTool);
 
-/** @param {Data} row */
-function reviewQuery(row) {
-  return '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
+/** @param {string} name @param {Data} row */
+function reviewUrl(name, row) {
+  // Older versions ignore the collection on /id-conflicts and open All Photos.
+  const path = name === 'id-conflicts' ? '/id-conflicts/review' : toolPath(name);
+  return path + '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
 }
 async function reopenReview() {
   const seq = panel('Reopen review');
@@ -66,11 +68,10 @@ async function reopenReview() {
   if (data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
   if (!data.reviews.length) modal.append(node('p','No fixed reviews in this library.'));
   for (const row of data.reviews) {
-    const query = reviewQuery(row);
     modal.append(node('h3',row.name));
     const actions = node('div','','lv-tools');
     for (const path of ['browse',...reviewTools]) {
-      actions.append(button(tools.get(path) || path,()=>location.assign(reviewPath(path) + query)));
+      actions.append(button(tools.get(path) || path,()=>location.assign(reviewUrl(path, row))));
     }
     if (row.imported) for (const task of ['quality','species']) {
       actions.append(button(task === 'quality' ? 'Review quality' : 'Review species', async () => {
@@ -913,11 +914,10 @@ function createSet(data) {
       const created = await request('library/collections',{action:'collection',token:data.token,name:name.value});
       if (!submit.isConnected || !dialog.open) return;
       panel('Created ' + name.value);
-      const query = reviewQuery(created);
       if (reviewTools.has(tool)) {
-        modal.append(button('Open collection in ' + tools.get(tool),()=>location.assign(reviewPath(tool) + query),'lv-primary'));
+        modal.append(button('Open collection in ' + tools.get(tool),()=>location.assign(reviewUrl(tool, created)),'lv-primary'));
       }
-      modal.append(button('Open collection in Browse',()=>location.assign('/browse' + query)));
+      modal.append(button('Open collection in Browse',()=>location.assign(reviewUrl('browse', created))));
     } finally { submit.disabled = false; }
   },'lv-primary');
   modal.append(node('p','Save these photos as a fixed collection. New matches stay out.'),name,submit);

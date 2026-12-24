@@ -5,7 +5,7 @@
 const libraryToolsByPath = new Map([
   ['/browse', 'browse'], ['/highlights', 'highlights'], ['/map', 'map'],
   ['/dashboard', 'dashboard'], ['/keywords', 'keywords'], ['/life-list', 'life-list'],
-  ['/inaturalist', 'inaturalist'], ['/id-conflicts', 'id-conflicts'],
+  ['/inaturalist', 'inaturalist'], ['/id-conflicts', 'id-conflicts'], ['/id-conflicts/review', 'id-conflicts'],
   ['/locations/review', 'locations'], ['/misses', 'misses'],
   ['/review', 'review'], ['/cull', 'cull'], ['/pipeline', 'process'],
 ]);

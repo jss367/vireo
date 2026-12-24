@@ -6,6 +6,7 @@ interface PreparedSpecies {
   photos?: (CandidatePhoto & {token?: string})[];
 }
 interface Window {
+  closeInatModal(): void;
   openContextMenu(event: MouseEvent, items: PhotoMenuItem[]): void;
   photoThumbnailUrl(photo: CandidatePhoto): string;
   openLightbox(id: number, filename: string, photos: CandidatePhoto[]): void;

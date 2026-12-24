@@ -236,6 +236,7 @@ GET          /edit/<int:photo_id>
 GET          /favicon.ico
 GET          /highlights
 GET          /id-conflicts
+GET          /id-conflicts/review
 GET          /import
 GET          /import/reviews
 GET          /import/reviews/queue
