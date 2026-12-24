@@ -35,6 +35,11 @@ You can also just use the Flask server with a regular browser at `http://localho
 ./scripts/release.sh patch --publish    # bump, build, tag, upload to GitHub <--- This is the one I recommend
 ```
 
+Before changing any versions, `--publish` creates or reuses
+`.cache/release-venv`, installs Vireo with its development dependencies,
+and installs the matching Chromium for Playwright. Local builds without
+`--publish` use your active Python environment and its custom RAW decoder.
+
 This script:
 
 1. Reads the current version from `pyproject.toml`

@@ -300,6 +300,21 @@ def release_repo(tmp_path):
         ),
         "python": (
             '#!/bin/bash\n'
+            'if [[ "$1 $2" == "-m venv" ]]; then\n'
+            '    mkdir -p "$3/bin"\n'
+            '    echo "*" > "$3/.gitignore"\n'
+            '    cp "$0" "$3/bin/python"\n'
+            '    printf \'export PATH="%s/bin:$PATH"\\n\' "$PWD/$3" > "$3/bin/activate"\n'
+            '    exit 0\n'
+            'fi\n'
+            'if [[ "$1" == "-m" ]]; then\n'
+            '    [[ "$0" == "$PWD/.cache/release-venv/bin/python" ]] || exit 91\n'
+            '    if [[ "$2" == "pip" || "$2" == "playwright" ]]; then\n'
+            '        echo "$*" >> "$GATES_LOG"\n'
+            '        if [[ "$2" == "${FAIL_SETUP:-}" ]]; then exit 1; fi\n'
+            '        exit 0\n'
+            '    fi\n'
+            'fi\n'
             'if [[ "$1" == "scripts/release_catalogs.py" ]]; then\n'
             '    echo "release catalog $2 $3" >> "$GATES_LOG"\n'
             '    version=$(sed -n \'s/^version = "\\(.*\\)"/\\1/p\' pyproject.toml)\n'
@@ -369,7 +384,8 @@ def test_release_syncs_remote_source_before_testing_and_publishes_both_refs(rele
     assert result.returncode == 0, result.stderr
     assert (repo / "new-source.txt").is_file()
     assert gates.read_text().splitlines() == [
-        "exiftool --check", "cargo update --workspace",
+        "exiftool --check", "-m pip install --quiet -e .[dev]", "-m playwright install chromium",
+        "cargo update --workspace",
         "release catalog make --current", "cargo check --locked", "pytest",
     ]
     for ext in ("db.gz", "json"):
@@ -421,6 +437,20 @@ def test_release_preflight_rejects_unsafe_state_before_version_writes(release_re
     assert not gates.exists()
     assert _git(remote, "show-ref") == remote_before
     assert "Tag pushed." not in result.stdout
+
+
+@pytest.mark.parametrize("stage", ["pip", "playwright"])
+def test_release_stops_before_version_writes_if_test_setup_fails(release_repo, stage):
+    repo, remote, _, gates, _ = release_repo
+    remote_before = _git(remote, "show-ref")
+
+    result = _run_release(release_repo, FAIL_SETUP=stage)
+
+    assert result.returncode != 0
+    assert gates.read_text().splitlines()[-1].startswith(f"-m {stage} install ")
+    assert "Syncing version..." not in result.stdout
+    assert _git(repo, "status", "--porcelain") == ""
+    assert _git(remote, "show-ref") == remote_before
 
 
 def test_release_stops_on_a_dead_exiftool_pin_before_version_writes(release_repo):
