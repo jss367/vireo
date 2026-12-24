@@ -10779,7 +10779,11 @@ def test_import_photos_parent_job_wrong_workspace_rejected(
     with app.test_client() as client:
         parent_id = _post_import(client, _import_card(tmp_path),
                                  tmp_path / "archive-other", None)
-        parent_result = wait_for_job_via_client(client, parent_id)["result"]
+        # The history row is written after the terminal status is
+        # visible; wait for it so the UPDATE below isn't overwritten.
+        parent_result = wait_for_job_via_client(
+            client, parent_id, wait_for_history=True,
+        )["result"]
         parent_photo_ids = list(parent_result["photo_ids"])
         assert parent_photo_ids
     with db.transaction():
