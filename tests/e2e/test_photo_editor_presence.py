@@ -2,7 +2,6 @@
 
 import io
 import json
-import re
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -20,10 +19,6 @@ def page(browser, page):
     ``browser`` first, as conftest's ``page`` does, so the browser launches
     before ``live_server`` moves HOME."""
     return install_page_module_exposure(page, "photo-editor", "editorState")
-
-
-# The success toast, never the 'Could not analyze ... Auto Tone' error.
-AUTO_TONE_APPLIED = re.compile(r'Auto Tone.*(White balance left unchanged|nothing changed)')
 
 
 @pytest.fixture
@@ -110,4 +105,4 @@ def test_presence_presets_reset_and_auto_tone(live_server, page, presence_photo)
     adjustments = page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments')
     for key, value in values.items():
         assert adjustments[key] == value
-    expect(page.locator('#toastContainer')).to_contain_text(AUTO_TONE_APPLIED)
+    expect(page.locator('#autoToneStatus')).to_contain_text('Balanced · Metered on full frame')
