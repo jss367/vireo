@@ -123,7 +123,23 @@ test('watch toasts the outcome when the job stream completes', () => {
   });
   job.watch('export-1');
   assert.equal(streamed, '/api/jobs/export-1/stream');
-  same(toasts, [['Exported 1 photo.', 'success', {details: 'Exported 1 photo to /out', jobId: 'export-1'}]]);
+  same(toasts, [['Exported 1 photo.', 'success', {
+    details: 'Exported 1 photo to /out', jobId: 'export-1', revealExport: true,
+  }]]);
+});
+
+test('a stopped or failed export offers reveal only for finished photos', () => {
+  for (const status of ['cancelled', 'failed']) {
+    for (const exported of [0, 1]) {
+      const job = load({
+        safeEventSource(url, callbacks) {
+          callbacks.onComplete({status, result: {exported, errors: ['read error']}});
+        },
+        showToast(message, type, options) { assert.equal(options.revealExport, exported > 0); },
+      });
+      job.watch('export-1');
+    }
+  }
 });
 
 test('watch points to the jobs panel when the stream drops', () => {
@@ -179,6 +195,7 @@ test('metadata warnings stay concise while retaining the complete report and job
   assert.equal(toasts[0][0], 'Exported 1 photo. Species keywords unavailable.');
   assert.equal(toasts[0][1], 'warning');
   assert.equal(toasts[0][2].jobId, 'export-3');
+  assert.equal(toasts[0][2].revealExport, true);
   assert.match(toasts[0][2].details, /Location \(GPS\) 1\/1 written/);
 });
 

@@ -82,14 +82,23 @@ def reveal_exported_files(paths):
         return False
 
     if len(existing_paths) == 1:
-        targets = [(existing_paths[0], False)]
-    else:
-        candidate_dirs = [os.path.dirname(path) for path in existing_paths]
-        # Preserve export order while avoiding duplicate file-manager windows.
-        targets = [(path, True) for path in dict.fromkeys(candidate_dirs)]
+        return _reveal_targets(existing_paths, is_directory=False)
+    return reveal_export_folders(os.path.dirname(path) for path in existing_paths)
 
+
+def reveal_export_folders(paths):
+    """Open each output folder once, in export order."""
+    return _reveal_targets(dict.fromkeys(paths), is_directory=True)
+
+
+def _reveal_targets(targets, *, is_directory):
+    if not targets:
+        return False
     all_revealed = True
-    for target, is_directory in targets:
+    for target in targets:
+        if is_directory and not os.path.isdir(target):
+            all_revealed = False
+            continue
         try:
             if sys.platform == "darwin":
                 command = (
@@ -720,7 +729,8 @@ def export_photos(db, vireo_dir, photo_ids, destination=None, options=None,
         dict with the export count, errors, destination mode, and resolved
         output directories. ``destination`` remains a string for compatibility;
         when beside-original exports span multiple folders, the complete list
-        is available in ``destinations``. When collect_files is true, ``files``
+        is available in ``destinations``. A single successful output records
+        its final path in ``single_file``. When collect_files is true, ``files``
         contains only successful output paths and is not guaranteed to remain
         positionally aligned with photo_ids. Metadata selections also return
         ``metadata_summary`` provenance/unavailable counts for successful files;
@@ -912,6 +922,7 @@ class _PhotoExportBatch:
         # Track sequence numbers per subdirectory
         self.seq_counters = {}
         self.exported = 0
+        self.single_file = None
         self.renamed_outputs = []
         self.exported_files = [] if collect_files else None
         self.errors = []
@@ -1171,7 +1182,11 @@ class _PhotoExportBatch:
             self.errors.append(f"{photo['filename']}: {exc}")
 
     def _record_success(self, out_path, photo_destination):
-        """Publish exactly one history entry after pixels and requested metadata succeed."""
+        """Publish one history entry and count a finished output.
+
+        Runs only after pixels and requested metadata succeed. A lone finished
+        file is retained in ``single_file`` for manual reveal.
+        """
         pid, export_id, size = self.outputs.pop(out_path)
         if self.record_history:
             try:
@@ -1187,6 +1202,7 @@ class _PhotoExportBatch:
                 self.errors.append(f"{out_path} was written but its export history could not be saved: {exc}")
         self.metadata_report.finish(out_path, True)
         self.exported += 1
+        self.single_file = out_path if self.exported == 1 else None
         self.written_destination_set.add(photo_destination)
         if self.exported_files is not None:
             self.exported_files.append(out_path)
@@ -1248,6 +1264,8 @@ class _PhotoExportBatch:
         }
         if self.history_error_count:
             result["history_error_count"] = self.history_error_count
+        if self.single_file is not None:
+            result["single_file"] = self.single_file
         if self.exported_files is not None:
             result["files"] = self.exported_files
         if self.metadata_fields:

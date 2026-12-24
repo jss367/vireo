@@ -396,6 +396,7 @@ POST         /api/jobs/<job_id>/cancel
 POST         /api/jobs/<job_id>/pause
 POST         /api/jobs/<job_id>/published-site
 POST         /api/jobs/<job_id>/resume
+POST         /api/jobs/<job_id>/reveal-export
 POST         /api/jobs/batch-delete
 POST         /api/jobs/cancel-queued
 POST         /api/jobs/capture-time

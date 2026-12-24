@@ -628,6 +628,42 @@ def create_export_blueprint(
             cleanup.pop_all()
             return result
 
+    @blueprint.post("/api/jobs/<job_id>/reveal-export")
+    def api_reveal_export(job_id: str) -> ResponseReturnValue:
+        """Reveal only outputs recorded by this library's photo export job."""
+        from export import reveal_export_folders, reveal_exported_files
+        from job_runner.history import TERMINAL_STATUSES, JobHistoryUnavailable
+
+        db, runner = get_db(), get_runner()
+        job = runner.get(job_id)
+        if job is None:
+            try:
+                rows = runner.get_history(db, limit=1, job_id=job_id)
+            except JobHistoryUnavailable as exc:
+                return json_error(str(exc), 503, code="job_history_unavailable")
+            job = rows[0] if rows else None
+        if not job or job.get("type") != "export" or job.get("workspace_id") != db.catalog_key:
+            return json_error("This export is no longer in the library’s job history.", 404)
+        result = job.get("result")
+        if job.get("status") not in TERMINAL_STATUSES or not isinstance(result, dict):
+            return json_error("This export has no finished photos to reveal.", 409)
+
+        count = result.get("exported")
+        path = result.get("single_file")
+        folders = result.get("written_destinations")
+        if count == 1 and isinstance(path, str) and os.path.isabs(path):
+            if not os.path.isfile(path):
+                return json_error("The exported photo is missing or its drive is offline.", 409)
+            revealed = reveal_exported_files([path])
+        elif (isinstance(count, int) and count > 1 and isinstance(folders, list) and folders
+              and all(isinstance(folder, str) and os.path.isabs(folder) for folder in folders)):
+            revealed = reveal_export_folders(folders)
+        else:
+            return json_error("This export has no recorded output to reveal.", 409)
+        if not revealed:
+            return json_error("Could not show all exported photos. Check that the destination is accessible.", 409)
+        return jsonify({"ok": True})
+
     def _publish_site_bool(body: JsonDict, key: str, default: bool) -> tuple[bool, str | None]:
         """``(value, None)``, or ``(False, message)`` for a non-boolean."""
         raw = body.get(key, default)
