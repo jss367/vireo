@@ -264,6 +264,7 @@
       return;
     }
     if (saved.undecided.length) {
+      /** @type {Map<number, HTMLSelectElement>} */
       const choices = new Map();
       for (const option of saved.options) {
         if (option.detection_ids.length < 2) continue;
@@ -286,6 +287,7 @@
       const button = add(box, 'button', 'Compare selected subjects');
       const message = add(box, 'p');
       button.addEventListener('click', () => {
+        /** @type {Record<number, number>} */
         const ids = {};
         for (const [pid, select] of choices) {
           if (!select.value) { message.textContent = 'Choose one subject for each photo listed.'; return; }
