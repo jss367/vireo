@@ -78,3 +78,12 @@ def test_replay_keeps_encounters_together_and_counts_no_pick_bursts():
     assert evaluate(groups)["methods"]["trained"]["1"]["recovered"] == 2
     with pytest.raises(ValueError):
         evaluate(groups * 2)
+
+
+def test_eye_outside_mask_cannot_support_a_keeper():
+    f = frame(1)
+    f["regions"][0]["visual"]["eye_on_mask"] = False
+    result = propose_keepers([f], {"ranked_candidate_id": 1})
+    assert result["alternatives"][0]["basis"] == "subject_detail"
+    assert result["alternatives"][0]["eye"] is None
+    assert "mask" in result["concerns"][0]["reason"]

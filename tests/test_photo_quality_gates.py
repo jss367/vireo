@@ -54,16 +54,42 @@ def test_photo_checks_are_required_for_pr_and_release():
     assert upload["with"]["if-no-files-found"] == "error"
     publish = jobs["release"]
     request = jobs["request-photo-review"]
-    assert set(request["needs"]) == {"full-e2e", "build", "macos-package"}
+    assert set(request["needs"]) == {"full-tests", "full-e2e", "build", "macos-package"}
     assert request["if"] == publish["if"]
     assert request["permissions"] == {}
     assert request["steps"][0]["env"]["REVIEW_WEBHOOK"] == "${{ secrets.VIREO_PHOTO_REVIEW_WEBHOOK }}"
-    assert set(publish["needs"]) == {"full-e2e", "build", "macos-package", "request-photo-review"}
+    assert set(publish["needs"]) == {"full-tests", "full-e2e", "build", "macos-package", "request-photo-review"}
     assert publish["environment"] == "photo-review"
     approval = publish["steps"][0]["with"]["script"]
     assert "review.state === 'approved'" in approval
     assert "env.name === 'photo-review'" in approval
     assert "core.setFailed" in approval
+
+
+def test_release_requires_full_tests_on_the_release_commit():
+    jobs = yaml.safe_load((WORKFLOWS / "build-release.yml").read_text())["jobs"]
+    tests = jobs["full-tests"]
+    assert tests["uses"] == "./.github/workflows/test-main.yml"
+    assert "needs" not in tests
+    assert tests["if"] == "startsWith(github.ref, 'refs/tags/v') || inputs.tag_name != ''"
+    assert tests["secrets"] == {"HF_TOKEN": "${{ secrets.HF_TOKEN }}"}
+    assert tests["with"]["skip_impact_map"] is True
+    for name in ("request-photo-review", "release"):
+        assert "full-tests" in jobs[name]["needs"]
+        assert jobs[name]["if"].startswith("needs.full-tests.result == 'success' &&")
+
+    workflow = yaml.safe_load((WORKFLOWS / "test-main.yml").read_text())
+    call = workflow[True]["workflow_call"]  # PyYAML reads the key "on" as True.
+    assert call["inputs"]["skip_impact_map"]["default"] is False
+    assert "github.workflow" in workflow["concurrency"]["group"]
+    suite = workflow["jobs"]["full-suite"]
+    assert set(suite["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "macos-latest", "windows-latest"}
+    assert not suite.get("continue-on-error")
+    assert "if" not in suite
+    map_step = next(step for step in suite["steps"] if step.get("id") == "build-map")
+    assert "!inputs.skip_impact_map" in map_step["if"]
+    checkout = next(step for step in suite["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+    assert "ref" not in checkout.get("with", {})
 
 
 def test_release_runs_the_whole_browser_suite_beside_the_builds():
