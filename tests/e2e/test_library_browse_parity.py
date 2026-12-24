@@ -180,6 +180,34 @@ def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
     assert checked in ([], [kept])
 
 
+def test_compare_menu_flag_reconciles_the_filtered_library(live_server, page):
+    db = live_server["db"]
+    db.photo_review.set_rating(live_server["data"]["photos"][1], 4)
+    cards, _ = _open(live_server, page)
+    page.evaluate(
+        "VireoFilter.loadExpression({mode: 'all', rules: ["
+        "  {field: 'rating', op: '>=', value: 4},"
+        "  {field: 'flag', op: 'in', value: ['none', 'flagged']}]})"
+    )
+    expect(cards).to_have_count(2)
+    cards.first.locator("button").focus()
+    page.keyboard.press("ControlOrMeta+a")
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    page.keyboard.press("c")
+    compared = page.locator("#browseCompareImgA")
+    expect(page.locator("#browseCompareOverlay")).to_be_visible()
+    rejected = compared.get_attribute("data-photo-id")
+    compared.click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_role("button", name="Reject photo immediately", exact=True).click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#browseCompareOverlay")).to_be_hidden()
+    expect(cards).to_have_count(1)
+    kept = cards.first.get_attribute("data-photo")
+    assert kept != rejected
+    checked = page.locator(".lv-card:has(input:checked)").evaluate_all("cards => cards.map(c => c.dataset.photo)")
+    assert rejected not in checked
+
+
 def test_details_grid_carries_active_filters_without_creating_a_collection(live_server, page):
     cards, search = _open(live_server, page)
     search.fill("red tailed hawk")
