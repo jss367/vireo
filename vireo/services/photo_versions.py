@@ -98,4 +98,5 @@ def export_version_options(
         raise VersionConflict("This version changed. Reload it before exporting.")
     if media_dir is not None:
         validate_recipe(version["recipe"], photo_ids[0], media_dir)
-    return {"recipe_overrides": {photo_ids[0]: version["recipe"]}}
+    return {"recipe_overrides": {photo_ids[0]: version["recipe"]},
+            "export_version": {key: version[key] for key in ("id", "name", "kind", "revision")}}

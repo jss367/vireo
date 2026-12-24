@@ -765,6 +765,7 @@ body {
 .editor-version-actions { display:flex; gap:6px; flex-wrap:wrap; }
 </style>
 <link rel="stylesheet" href="/static/vireo-export.css">
+<link rel="stylesheet" href="/static/vireo-export-history.css">
 <link rel="stylesheet" href="/static/photo_editor_color.css">
 </head>
 <body>
@@ -994,6 +995,10 @@ body {
       <div class="button-row">
         <button class="editor-btn" type="button" data-editor-on="click:saveEditorSnapshot">Save Snapshot</button>
       </div>
+    </div>
+
+    <div class="panel-band">
+      <div id="editorExports"></div>
     </div>
 
     <div class="panel-band">

@@ -1,0 +1,15 @@
+.export-history { min-width:0; font-size:12px; line-height:1.55; color:var(--text-secondary); }
+.export-history summary { color:var(--text-primary); font-weight:600; cursor:pointer; padding:8px 0; }
+.export-history article { border-top:1px solid var(--border-secondary); padding:12px 0; overflow-wrap:anywhere; }
+.export-history .eh-path { color:var(--text-primary); font-weight:600; user-select:text; margin-bottom:4px; }
+.export-history article strong, .export-history [role=status] { color:var(--warning); }
+.export-history .eh-actions:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.export-history .eh-actions input { flex:1 1 155px; min-width:0; }
+.export-history :is(input,button) {
+  font:inherit; padding:4px 8px; border:1px solid var(--border-secondary);
+  border-radius:5px; background:var(--bg-tertiary); color:var(--text-primary);
+}
+.export-history button { cursor:pointer; }
+.export-history button:disabled { cursor:default; opacity:.5; }
+.export-history button:enabled:hover { border-color:var(--accent); }
+.export-history a { color:var(--accent); }

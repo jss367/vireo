@@ -1198,6 +1198,26 @@ derivative and reports an export error. Check these counts and `result.errors`
 before describing an export as complete. For location-sensitive work, also
 verify the output GPS tags with ExifTool when coordinates were available.
 
+### Photo export history
+
+`GET /api/photos/<photo_id>/exports` returns `photo_id` and `exports` in
+reverse chronological order. Add `?download=1` to save the JSON. Each entry
+includes the source path at export time, the original output path, the current
+`path`, settings, saved recipe, version, checksum and file and edit status.
+The file status uses existence and size for a quick check. File actions verify
+the full checksum.
+
+Send `POST /api/photos/<photo_id>/exports/<export_id>/open` or `/reveal`
+with an empty JSON object. For `/relink`, send the entry's current path as
+`previous_path` and the new absolute filename as `path`. A stale path,
+unavailable file or checksum mismatch returns 409.
+
+For new exports, `preset_name` labels the record. Always supply the actual
+settings too. Add `"export_id"` to `metadata_fields` to embed a random XMP
+instance ID for each output. The `export_id` filter accepts the ID with or
+without the `xmp.iid:` prefix. See [Export history](export-metadata.md#export-history)
+for file handling and retention.
+
 ## Worked example
 
 ```bash

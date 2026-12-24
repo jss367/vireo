@@ -1,0 +1,97 @@
+"""The same history follows a photo through the Library, Browse, and Edit."""
+
+import json
+
+from PIL import Image
+from playwright.sync_api import expect
+
+from vireo.tests.wait import wait_for_job_via_runner
+
+
+def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
+    page.set_default_timeout(7500)
+    root = live_server["url"]
+    pid = live_server["data"]["photos"][0]
+    db = live_server["db"]
+    source = tmp_path / "source"
+    source.mkdir()
+    Image.new("RGB", (120, 80), "green").save(source / "hawk1.jpg")
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE folders SET path=? WHERE id=?", (str(source), live_server["data"]["folders"][0])
+        )
+
+    dest = tmp_path / "exports"
+    settings = {
+        "destination": str(dest),
+        "quality": 78,
+        "format": "jpg",
+        "naming_template": "{date}/{original}",
+        "export_to_subfolder": False,
+        "subfolder_name": "exported",
+        "max_size": None,
+        "reveal_after_export": False,
+        "metadata_fields": [],
+    }
+    page.route(
+        "**/api/export/presets",
+        lambda route: route.fulfill(json={"presets": [{"name": "Main", "settings": settings}]}),
+    )
+    page.goto(f"{root}/edit/{pid}")
+    history = page.locator(".export-history")
+    history.locator("summary").click()
+    expect(history).to_contain_text("No recorded exports")
+    page.locator("#exportBtn").click()
+    page.locator("#exportPreset").select_option("saved:Main")
+    page.locator("#exportSubmitBtn").click()
+    expect(history.locator(".eh-path")).to_contain_text("hawk1.jpg", timeout=15000)
+    expect(history).to_contain_text("120 × 80")
+    expect(history).to_contain_text("Main")
+    history.get_by_text("Re-export…").click()
+    expect(page.locator("#exportPreset")).to_have_value("saved:Main")
+    page.locator("#exportOverlay [data-export-cancel]").click()
+    settings["quality"] = 50
+    exported = dest / "2024-03-10" / "hawk1.jpg"
+    moved = exported.rename(dest / "moved.jpg")
+
+    page.goto(f"{root}/browse")
+    page.locator(f'.grid-card[data-id="{pid}"]').click()
+    history.locator("summary").click()
+    expect(history).to_contain_text("File unavailable")
+    history.get_by_text("Locate…").click()
+    history.get_by_placeholder("Full path to moved file").fill(str(moved))
+    history.get_by_text("Verify and relink").click()
+    expect(history.locator(".eh-path")).to_have_text(str(moved))
+    history.get_by_text("Re-export…").click()
+    expect(page.locator("#exportDest")).to_have_value(str(dest))
+    expect(page.locator("#exportQuality")).to_have_value("78")
+    expect(page.locator("#exportPreset")).to_have_value("custom")
+    assert page.evaluate("localStorage.getItem('vireo.export.lastPreset')") == "saved:Main"
+    expect(page.locator("#exportTemplate")).to_have_value("{date}/{original}")
+    page.locator("#exportSubmitBtn").click()
+    expect(history.locator("article")).to_have_count(2, timeout=15000)
+    assert moved.is_file() and exported.is_file()
+
+    page.goto(f"{root}/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#viewFilter").select_option(label="Exported")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    page.locator(".lv-card img").click()
+    history.locator("summary").click()
+    expect(history.locator("article")).to_have_count(2)
+    with page.expect_download() as download:
+        history.get_by_text("Download history (JSON)").click()
+    records = json.loads(download.value.path().read_text())["exports"]
+    assert [record["path"] for record in records] == [str(exported), str(moved)]
+    history.get_by_text("Re-export…").first.click()
+    expect(page.locator("#dialogBody")).to_contain_text("Quality 78")
+    expect(page.get_by_role("button", name="Start export")).to_be_enabled()
+    expect(page.locator("#dialogBody")).to_contain_text("1 renamed")
+    numbered = exported.with_name("hawk1_2.jpg")
+    assert not numbered.exists()
+    with page.expect_response(f"{root}/api/jobs/export") as started:
+        page.get_by_role("button", name="Start export").click()
+    job = wait_for_job_via_runner(live_server["app"]._job_runner, started.value.json()["job_id"])
+    assert job["status"] == "completed", job
+    assert numbered.is_file() and exported.is_file() and moved.is_file()
+    assert db.photo_exports.records(pid)[0]["path"] == str(numbered)

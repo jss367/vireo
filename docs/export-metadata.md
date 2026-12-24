@@ -6,6 +6,43 @@ writes an allowlist to the rendered image rather than copying source metadata
 wholesale. Original orientation, dimensions, thumbnails, and unrelated metadata
 are never copied as attributes of a cropped or resized derivative.
 
+## Export history
+
+Open a photo in Library, select one photo in Browse, or open the editor.
+Expand **Export history** to see the latest exports first. Each entry shows
+the final path, date, version, saved preset name when supplied, output size,
+format, and metadata choices. **Exported** and **Not yet exported** in Library
+filter by recorded history, even when the export drive is offline.
+
+For example, choose an **Exports** folder alongside **Raw Files** and use
+`{date}/{original}` as the naming template. Exporting `DSC_1234.NEF` can
+produce `Exports/2026-04-18/DSC_1234.jpg`. Vireo records that link in the
+catalog. The RAW file, its XMP sidecar and any camera JPEG pairing stay intact.
+
+- **Open** and the file manager action (**Reveal in Finder** on Mac) verify
+  the file’s contents first.
+  If you moved or renamed the file, choose **Locate** and select the unchanged
+  image. Vireo verifies the SHA-256 checksum, even for metadata-free files.
+  Editing an exported file in another application changes its checksum.
+- **Re-export** reviews the settings saved with that entry, even if the preset
+  has changed or been deleted. Vireo uses the latest saved edit and current
+  metadata for the same version. Existing files keep their names and new
+  copies get a numbered suffix when necessary. A deleted version's exports
+  remain listed. The edit status compares saved adjustments only. Changes to
+  keywords, GPS or the original file do not change that status.
+- To look up the source from a finished file, select **Export ID** under
+  metadata when exporting. This adds a random ID for that copy to XMP
+  `xmpMM:InstanceID`. Paste the value into the **Workflow → Export ID** filter
+  in the same catalog. The ID contains no source path or catalog number.
+- **Download history (JSON)** saves a portable record for one photo, including
+  source and output paths, settings, checksums and edit recipes. Keep this
+  file private and back up the catalog. Removing a photo from the catalog
+  removes its history and leaves the exported files on disk.
+
+History starts with successful photo exports made after the upgrade. It survives
+job cleanup. Vireo does not scan for older exports or record temporary files
+made for iNaturalist or website publishing.
+
 ## Capture dates, times, and offsets
 
 The catalog timestamp is authoritative, including its fractional seconds and any

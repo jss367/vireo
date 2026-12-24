@@ -1,0 +1,160 @@
+// File actions address a catalog entry. Only Locate supplies a new path,
+// which the server verifies against the original file's checksum.
+/** @typedef {{destination:string, export_to_subfolder:boolean, subfolder_name:string,
+ *   format:string, max_size:number|null, quality:number, naming_template:string,
+ *   metadata_fields:string[], reveal_after_export:boolean}} ExportSettings */
+/** @typedef {{id:string, path:string, original_path:string, width:number, height:number,
+ *   version:{id:string,name:string}|null, version_revision?:string, preset:string|null,
+ *   exported_at:string, settings:ExportSettings, file_status:string, edit_status:string}} ExportRecord */
+/** @typedef {{isVireoDesktop?:()=>boolean, pickFile?:(opts:{title:string,
+ *   filters:{name:string, extensions:string[]}[]})=>Promise<string|null>}} NativePicker */
+/** @typedef {(row:ExportRecord)=>unknown} Repeat */
+
+/** @template {keyof HTMLElementTagNameMap} T @param {T} tag @param {string} text */
+function node(tag, text = '') {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+
+/** @param {string} path @param {Record<string,string>} [body] */
+async function request(path, body) {
+  const response = await fetch(path, body && {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Export history is unavailable.');
+  return data;
+}
+
+/** @param {string} label @param {HTMLElement} message @param {()=>unknown} run */
+function action(label, message, run) {
+  const button = node('button', label);
+  button.type = 'button';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    message.textContent = '';
+    try {
+      await run();
+    } catch (error) {
+      message.textContent = error instanceof Error ? error.message : 'Could not complete this action.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+
+/** @param {HTMLElement} item @param {HTMLElement} message @param {(path:string)=>Promise<void>} relink */
+function locate(item, message, relink) {
+  const picker = /** @type {NativePicker} */ (window);
+  if (picker.isVireoDesktop?.() && picker.pickFile) {
+    return action('Locate…', message, async () => {
+      const path = await picker.pickFile?.({title:'Locate exported image',
+        filters:[{name:'Exported image',extensions:['jpg','jpeg','png','tif','tiff']}]});
+      if (path && item.isConnected) await relink(path);
+    });
+  }
+  const controls = node('div');
+  controls.className = 'eh-actions';
+  const field = node('input');
+  field.placeholder = 'Full path to moved file';
+  field.setAttribute('aria-label',field.placeholder);
+  controls.hidden = true;
+  controls.append(field, action('Verify and relink', message, () => relink(field.value)));
+  item.append(controls);
+  return action('Locate…', message, () => {
+    controls.hidden = !controls.hidden;
+    if (!controls.hidden) field.focus();
+  });
+}
+
+/** @param {ExportRecord} row */
+function description(row) {
+  const {format, quality, metadata_fields:fields} = row.settings;
+  const type = format === 'jpg' ? 'JPEG ' + quality : format.toUpperCase();
+  const label = [row.preset, row.version?.name || 'Original', type, row.width + ' × ' + row.height];
+  const info = node('div', label.filter(Boolean).join(' · '));
+  const date = node('time', window.VireoTime.dateTime(new Date(row.exported_at)));
+  date.dateTime = row.exported_at;
+  const status = row.edit_status === 'changed' ? 'Edit changed since export' :
+    row.edit_status === 'version_missing' ? 'Version removed' : 'Matches saved edit';
+  const line = node('div');
+  line.append(date, ' · ', node(row.edit_status === 'current' ? 'span' : 'strong', status));
+  const metadata = fields.map(f => f === 'export_id' ? 'export ID' : f.replaceAll('_',' ')).join(', ');
+  const details = node('div');
+  details.append(info, line, node('div',metadata ? 'Metadata selected · ' + metadata : 'No metadata selected'));
+  if (fields.includes('export_id')) details.append(node('div','Export ID · ' + row.id));
+  if (row.file_status !== 'present') details.append(node('strong',
+    row.file_status === 'changed' ? 'File replaced or modified' : 'File unavailable or drive offline'));
+  return details;
+}
+
+/** @param {string} base @param {ExportRecord} row @param {Repeat|undefined} repeat @param {()=>Promise<void>} refresh */
+function record(base, row, repeat, refresh) {
+  const item = node('article');
+  const path = node('div', row.path);
+  path.className = 'eh-path';
+  const actions = node('div');
+  actions.className = 'eh-actions';
+  const message = node('div');
+  message.setAttribute('role','status');
+  const url = base + '/' + encodeURIComponent(row.id);
+  item.append(path, description(row), actions);
+  const revealLabel = /** @type {{VIREO_REVEAL_LABEL?:string}} */ (window).VIREO_REVEAL_LABEL || 'Show in folder';
+  for (const [label, key] of /** @type {const} */ ([['Open','open'],[revealLabel,'reveal']])) {
+    const button = action(label, message, () => request(url + '/' + key, {}));
+    button.disabled = row.file_status !== 'present';
+    actions.append(button);
+  }
+  actions.append(locate(item, message, async path => {
+    await request(url + '/relink', {previous_path:row.path, path});
+    await refresh();
+  }));
+  if (repeat && row.edit_status !== 'version_missing') {
+    const button = action('Re-export…', message, () => repeat(row));
+    button.title = 'Review these settings with the latest saved edit. Existing files are kept.';
+    actions.append(button);
+  }
+  item.append(message);
+  return item;
+}
+
+/** @param {number} photoId @param {Repeat} [repeat] */
+export function exportHistory(photoId, repeat) {
+  const root = node('details');
+  root.className = 'export-history';
+  const heading = node('summary','Export history');
+  const list = node('div');
+  root.append(heading, list);
+  const base = '/api/photos/' + photoId + '/exports';
+  let generation = 0;
+  async function refresh() {
+    const active = ++generation;
+    list.replaceChildren(node('span','Loading exports…'));
+    try {
+      const data = await request(base);
+      if (!root.isConnected || active !== generation) return;
+      /** @type {ExportRecord[]} */
+      const rows = data.exports;
+      heading.textContent = 'Export history (' + rows.length + ')';
+      const tools = node('div');
+      tools.className = 'eh-actions';
+      tools.append(action('Refresh',list,refresh));
+      list.replaceChildren(...rows.map(row => record(base,row,repeat,refresh)));
+      if (!rows.length) list.append(node('span','No recorded exports for this photo.'));
+      if (rows.length) {
+        const download = node('a','Download history (JSON)');
+        download.download = 'photo-' + photoId + '-exports.json';
+        download.href = base + '?download=1';
+        tools.append(download);
+      }
+      list.append(tools);
+    } catch (error) {
+      if (active === generation) list.textContent = error instanceof Error ? error.message : 'Could not load exports.';
+    }
+  }
+  root.addEventListener('toggle', () => { if (root.open) void refresh(); });
+  root.addEventListener('vireo:exports-changed', () => { if (root.open) void refresh(); });
+  return root;
+}

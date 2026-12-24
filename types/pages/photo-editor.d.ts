@@ -38,7 +38,7 @@ interface EditorPendingCropRatio extends EditorCropRatio {revision:number}
 interface EditorBrushOptics {distortion:number;warp:number[]|null}
 interface EditorMaskStroke {pointerId:number;mode:string;rect:DOMRect;recipe:EditorRecipe;applyCrop:boolean;native:{width:number;height:number};radius:number;screenSize:number;points:[number,number][];softness:number;strength:number;sourceKind?:string;optics:EditorBrushOptics|null;lastScreen?:[number,number]}
 interface EditorAutoTone {style?:string;notes?:string[];metering?:string;subject_source?:string;adjustments?:Partial<Record<EditorNumericKey,number>>}
-interface EditorExportRequest {version_id?:string;version_revision?:string;photo_ids:number[];destination:string;export_to_subfolder:boolean;subfolder_name:string;naming_template:string;max_size:number|null;format:string;quality?:number;metadata_fields?:string[];reveal_after_export?:boolean}
+interface EditorExportRequest {preset_name?:string|null;version_id?:string;version_revision?:string;photo_ids:number[];destination:string;export_to_subfolder:boolean;subfolder_name:string;naming_template:string;max_size:number|null;format:string;quality?:number;metadata_fields?:string[];reveal_after_export?:boolean}
 interface EditorExportPreflight {error?:string}
 interface EditorMenuItem {label?:string;separator?:boolean;disabled?:boolean;disabledHint?:string;onClick?:()=>unknown}
 // The shared globals the page's shared.js reads: the navbar's bridge
@@ -62,7 +62,7 @@ interface Window {
   pickDirectory?(title:string,options:{defaultPath?:string}):Promise<string|string[]|null>;
   VireoViewPreferences:{read(key:string):string|null;write(key:string,value:string):void};
   VireoBatchEdits:{fields():Promise<{path:string}[]>;selectFields(options:{title:string;fields?:string[];available?:string[];action?:string;hint?:string}):Promise<string[]|null>;copy(photoId:number,recipe:EditorRecipe):Promise<void>};
-  VireoExportPresets:{markCustom():void;modalOpened():void;subfolderName():string;init(options:unknown):void};
+  VireoExportPresets:{markCustom():void;selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord):void;subfolderName():string;init(options:unknown):void};
   VireoExportCollisions:{schedule():void;reset():void;cancelPending():void;acknowledged(preflight:EditorExportPreflight):boolean;init(options:unknown):void};
   VireoExportJob:{watch(jobId:string):void};
   VireoFolderBrowser:new(options:EditorFolderBrowserOptions)=>EditorFolderBrowser;

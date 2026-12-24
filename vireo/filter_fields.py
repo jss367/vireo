@@ -200,6 +200,8 @@ FILTER_FIELDS = {
                                suggest=True, picker=True, default_op="is",
                                changed_by=[]),
     # Workflow
+    "export_id": _field("Export ID", "Workflow", "text", ["is"], default_op="is", changed_by=[]),
+    "has_exports": _field("Has exports", "Workflow", "boolean", BOOLEAN_OPS, changed_by=[]),
     "has_edits": _field("Has edits", "Workflow", "boolean", BOOLEAN_OPS,
                         changed_by=[]),
     "has_visual_index": _field("Has visual index", "Workflow", "boolean",

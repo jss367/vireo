@@ -18,7 +18,7 @@ from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from flask import Blueprint, g, jsonify, request
 from highlights_payload import HighlightsQuery, build_highlights_payload, build_life_list_payload
-from services import library_actions, library_sources, site_source
+from services import export_history, library_actions, library_sources, site_source
 from services.photo_versions import export_version_options
 from web.background_jobs import make_background_job
 
@@ -97,7 +97,7 @@ def _photo_export_work(
     options: JsonDict, reveal_after_export: bool, list_files: bool, library: bool = False,
 ) -> Callable[..., JsonDict]:
     """The ``export`` job's work function for an already-validated request."""
-    options = {**options, "collect_files": reveal_after_export or list_files}
+    options = {**options, "collect_files": reveal_after_export or list_files, "reveal_after_export": reveal_after_export}
 
     def work(job: JobDict) -> JsonDict:
         from export import export_photos, reveal_exported_files
@@ -284,6 +284,48 @@ def create_export_blueprint(
                 thread_db.close()
 
         return ctx.start(kind, work, config={**options, "reveal": reveal})
+
+    @blueprint.get("/api/photos/<int:photo_id>/exports")
+    def photo_exports(photo_id: int) -> ResponseReturnValue:
+        db = get_db()
+        if not db.photos.get(photo_id, verify_workspace=True):
+            return json_error("Photo not found", 404)
+        response = jsonify(photo_id=photo_id, exports=export_history.history(db, photo_id))
+        if request.args.get("download") == "1":
+            response.headers["Content-Disposition"] = f'attachment; filename="photo-{photo_id}-exports.json"'
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @blueprint.post("/api/photos/<int:photo_id>/exports/<export_id>/<action>")
+    def export_file_action(photo_id: int, export_id: str, action: str) -> ResponseReturnValue:
+        from export import open_with_default_app, reveal_exported_files
+
+        db = get_db()
+        if action not in ("open", "reveal", "relink") or not db.photos.get(photo_id, verify_workspace=True):
+            return json_error("Export not found", 404)
+        rows = db.photo_exports.records(photo_id, export_id)
+        if not rows:
+            return json_error("Export not found", 404)
+        row = rows[0]
+        body = request.get_json(silent=True)
+        try:
+            if action == "relink":
+                if not isinstance(body, dict) or body.get("previous_path") != row["path"]:
+                    return json_error("The export location changed. Refresh the history.", 409)
+                path = export_history.verified_path(row, body.get("path"))
+                with db.transaction():
+                    if not db.photo_exports.relink(photo_id, export_id, row["path"], path):
+                        return json_error("The export location changed. Refresh the history.", 409)
+            else:
+                path = export_history.verified_path(row, row["path"])
+                ok = open_with_default_app(path) if action == "open" else reveal_exported_files([path])
+                if not ok:
+                    return json_error("Could not open the file or its folder.", 409)
+        except OSError:
+            return json_error("File unavailable. Connect the drive or locate the exported image.", 409)
+        except ValueError as exc:
+            return json_error(str(exc), 409)
+        return jsonify(ok=True, path=path)
 
     @blueprint.route("/api/export/presets")
     def api_export_presets_list() -> ResponseReturnValue:
@@ -500,6 +542,7 @@ def create_export_blueprint(
             return json_error("reveal_after_export must be a boolean")
         try:
             from export import (
+                MAX_EXPORT_PRESET_NAME_LEN,
                 normalize_max_size,
                 normalize_metadata_fields,
                 normalize_output_format,
@@ -551,6 +594,8 @@ def create_export_blueprint(
                 "export_to_subfolder": export_to_subfolder,
                 "subfolder_name": subfolder_name,
                 "expected_content": expected_content,
+                "preset_name": (body["preset_name"][:MAX_EXPORT_PRESET_NAME_LEN]
+                                if isinstance(body.get("preset_name"), str) else None),
                 **version_options,
             },
         )

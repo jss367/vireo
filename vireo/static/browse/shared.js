@@ -250,3 +250,5 @@ export function promptInPage(options) {
 export function buildPhotoMenu(ids, options) {
   return window.buildPhotoMenu(ids, options);
 }
+
+export {exportHistory} from '../export-history/panel.js';

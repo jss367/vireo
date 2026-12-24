@@ -71,6 +71,7 @@ export function resetAllEdits() {
     loadEditorVersions();
     state.savedRecipe = recipeForEditing(data.recipe || {});
     state.savedRecipeSeq++;
+    document.querySelector('#editorExports .export-history[open]')?.dispatchEvent(new Event('vireo:exports-changed'));
     if (recipeKey(state.recipe) !== sentKey) {
       // The user kept editing while the PUT was in flight. What we sent is
       // now the saved baseline, but the newer edits are still in the editor:

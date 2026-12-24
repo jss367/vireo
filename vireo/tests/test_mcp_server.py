@@ -1349,6 +1349,8 @@ def test_export_runs_what_the_preview_described(mcp, app_and_db, tmp_path):
     if find_exiftool():
         assert job["status"] == "completed", job
         assert job["result"]["files"] == [str(out / "bird1_2.jpg")]
+        record, = db.photo_exports.records(pid)
+        assert record["preset"] == "Main" and record["settings"]["metadata_fields"] == ["species", "rating", "location"]
         assert job["result"]["metadata"]["categories"]["location"]["written"] == 1
     else:
         # The selected metadata cannot be written, so the file is not kept.

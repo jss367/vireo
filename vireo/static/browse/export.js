@@ -33,9 +33,15 @@ function setExportDismissible(/** @type {boolean} */ dismissible) {
   });
 }
 
-export function openExportModal(/** @type {number[] | undefined} */ photoIds = undefined) {
+/* A history entry pins the chosen version, even when exporting it from Browse. */
+/** @type {{id:string, revision:string}|null} */
+let exportVersion = null;
+
+/** @param {number[]} [photoIds] @param {import('../export-history/panel.js').ExportRecord} [previous] */
+export function openExportModal(photoIds, previous) {
   var activeIds = Array.isArray(photoIds) ? photoIds.slice() : getActiveSelection();
   if (activeIds.length === 0) return;
+  if (previous?.version && !previous.version_revision) throw new Error('Refresh the history to check this version.');
   exportRequestGeneration++;
   VireoExportCollisions.reset();
   setExportControlsBusy(false);
@@ -44,6 +50,10 @@ export function openExportModal(/** @type {number[] | undefined} */ photoIds = u
   // particular, the lightbox menu exports the displayed photo even when the
   // Browse grid has a different single- or multi-photo selection behind it.
   _exportPhotoIds = activeIds;
+  exportVersion = previous?.version && previous.version_revision ?
+    {id:previous.version.id,revision:previous.version_revision} : null;
+  const title = /** @type {HTMLElement} */ (document.getElementById('exportTitle'));
+  title.textContent = previous ? 'Re-export · ' + (previous.version?.name || 'Current edit') : 'Export Photos';
   // Drop on-demand preview hydration from the previous open so a rename (or
   // a photo that has since left the workspace) can't be previewed from a
   // stale cache. Requests still in flight are dropped with it: they carry
@@ -74,7 +84,7 @@ export function openExportModal(/** @type {number[] | undefined} */ photoIds = u
   /** @type {HTMLElement} */ (document.getElementById('exportOverlay')).classList.add('open');
   // Re-applies the last-used preset (saved or built-in) over the defaults
   // and view preferences restored above; async but near-instant locally.
-  VireoExportPresets.modalOpened();
+  VireoExportPresets.modalOpened(previous);
   updateExportPreview();
 }
 
@@ -99,6 +109,7 @@ export function closeExportModal() {
   setExportControlsBusy(false);
   /** @type {HTMLElement} */ (document.getElementById('exportOverlay')).classList.remove('open');
   _exportPhotoIds = null;
+  exportVersion = null;
 }
 
 export const exportFolderBrowser = new VireoFolderBrowser({
@@ -355,6 +366,7 @@ export function buildExportPreflightRequest() {
   }
   return {
     photo_ids: activeIds,
+    version_id: exportVersion?.id, version_revision: exportVersion?.revision,
     metadata_fields: selectedExportMetadataFields(),
     destination: /** @type {HTMLInputElement} */ (document.getElementById('exportDest')).value.trim(),
     export_to_subfolder: /** @type {HTMLInputElement} */ (document.getElementById('exportSubfolder')).checked,
@@ -369,6 +381,7 @@ export async function startExport() {
   var requestGeneration = ++exportRequestGeneration;
   var exportRequest = buildExportPreflightRequest();
   if (!exportRequest) return;
+  exportRequest.preset_name = VireoExportPresets.selectedSavedName();
   exportRequest.quality = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('exportQuality')).value) || 92;
   exportRequest.reveal_after_export = /** @type {HTMLInputElement} */ (document.getElementById('exportRevealAfter')).checked;
 

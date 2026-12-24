@@ -3,7 +3,7 @@ import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {mapView} from './map.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
-import {nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
+import {exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoHeading} from './photo-actions.js';
 import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
 import {showPhoto} from './viewer.js';
@@ -583,6 +583,8 @@ async function detail(id, focus={}, full=false) {
     refine({field:'keyword_identity',op:'equals',value:tag.identity});
     tool = 'browse'; change();
   }));
+  narrow.after(exportHistory(id, data.status === 'missing' ? undefined :
+    row => previewAction('export', [id], row.version?.id, row).catch(failure)));
 }
 
 // Defer the grid reload while the user compares photos in the viewer.
@@ -859,8 +861,8 @@ async function refresh() {
 el('refreshView').addEventListener('click', () => refresh().catch(failure));
 
 
-/** @param {string} action @param {number[]} [ids] */
-async function previewAction(action,ids=[...selected],version='') {
+/** @param {string} action @param {number[]} [ids] @param {Data} [previous] */
+async function previewAction(action,ids=[...selected],version='',previous) {
   if (!ready) return;
   const seq = panel('Review targets');
   const data = await request('library/preview',{...scope,action,
@@ -897,6 +899,16 @@ async function previewAction(action,ids=[...selected],version='') {
       library_manifest:data.token,process_id:Number(field.value)
     })));
   }
+  if (previous) {
+    const settings = previous.settings;
+    const folder = settings.destination || 'Beside the original';
+    modal.append(node('p','Re-export ' + (previous.version?.name || 'the original') + ' with its latest saved edit.'),
+      node('p',[folder, settings.export_to_subfolder && settings.subfolder_name, settings.naming_template]
+        .filter(Boolean).join(' / ')),
+      node('p',[settings.format.toUpperCase(), settings.format === 'jpg' && 'Quality ' + settings.quality,
+        settings.max_size ? settings.max_size + ' px long edge' : 'Full size'].filter(Boolean).join(' · ')));
+    return reviewJob(action,{...settings, preset_name:previous.preset, library_manifest:data.token});
+  }
   const {presets} = await request('export/presets');
   if (seq !== dialogGeneration) return;
   const preset = select('Export preset',[...presets.map(/** @param {Data} p */ p => [p.name,p.name]),['','Default']]);
@@ -906,7 +918,7 @@ async function previewAction(action,ids=[...selected],version='') {
   preset.addEventListener('change', () => {destination.value = options().destination || '';});
   modal.append(preset,destination,button('Check export', () => {
     if (!destination.value.trim()) throw new Error('Enter a destination folder');
-    return reviewJob(action,{...options(),library_manifest:data.token,destination:destination.value.trim()});
+    return reviewJob(action,{...options(),preset_name:preset.value,library_manifest:data.token,destination:destination.value.trim()});
   }));
 }
 /** @param {Data} data */
@@ -943,7 +955,7 @@ async function reviewJob(action,body) {
     const info = plan.location_summary;
     modal.append(node('p',info.photo_count + ' files · ' + plan.rename_count + ' renamed · ' + info.gps_count +
       ' with GPS available · ' + info.place_count + ' with places available'),
-      node('p','Metadata · ' + (plan.metadata.requested_fields.join(', ') || 'None')));
+      node('p','Metadata · ' + plan.metadata.description));
   }
   const launch = button('Start ' + action,async () => {
     launch.disabled = true;
