@@ -295,8 +295,9 @@ def miss_stage(run: PipelineRun) -> None:
     Runs last so burst_id is available. Uses only per-photo features
     already computed by earlier stages — no model inference.
     """
-    if _misses_prerequisites_missing(run):
-        _mark_misses_skipped(run)
+    skip_reason = _misses_skip_reason(run)
+    if skip_reason:
+        _mark_misses_skipped(run, skip_reason)
         return
 
     # Hoisted from the try: block below so the miss_enabled guard can
@@ -340,7 +341,7 @@ def miss_stage(run: PipelineRun) -> None:
         # here also leaves the miss_computed_at cache marker
         # unstamped, which pipeline_review's "current-run misses"
         # shortcut depends on.
-        _mark_misses_skipped(run)
+        _mark_misses_skipped(run, "miss detection disabled")
         run.update_stages(run.runner, run.job["id"], run.stages)
         return
 
@@ -389,8 +390,8 @@ def miss_stage(run: PipelineRun) -> None:
     run.update_stages(run.runner, run.job["id"], run.stages)
 
 
-def _misses_prerequisites_missing(run: PipelineRun) -> bool:
-    """Whether this run lacks the classify/regroup output misses rely on."""
+def _misses_skip_reason(run: PipelineRun) -> str | None:
+    """Explain which prerequisite this run lacks without using stale detections."""
     # Skip when classify was skipped: classify_miss depends on fresh
     # detections/classifications written by the classify stage, and
     # without them it would mass-flag "no_subject" on photos whose
@@ -401,19 +402,23 @@ def _misses_prerequisites_missing(run: PipelineRun) -> bool:
     # failure would overwrite miss_* flags with stale context during
     # an already-failing job. regroup_stage marks itself "failed"
     # without setting abort, so check the stage status explicitly.
-    return bool(
-        run.params.skip_regroup
-        or run.params.skip_classify
-        or run.abort.is_set()
-        or not run.collection_id
-        or run.stages["regroup"].get("status") == "failed"
-    )
+    if run.params.skip_regroup:
+        return "regrouping skipped"
+    if run.params.skip_classify:
+        return "no fresh classifications in this run"
+    if run.abort.is_set():
+        return "processing stopped"
+    if not run.collection_id:
+        return "no collection"
+    if run.stages["regroup"].get("status") == "failed":
+        return "regrouping failed"
+    return None
 
 
-def _mark_misses_skipped(run: PipelineRun) -> None:
+def _mark_misses_skipped(run: PipelineRun, reason: str) -> None:
     run.stages["misses"]["status"] = "skipped"
     run.runner.update_step(run.job["id"], "misses", status="completed",
-                       summary="Skipped")
+                           summary=f"Skipped — {reason}")
 
 
 def _effective_miss_cfg(run: PipelineRun, pipeline_cfg: dict) -> dict:

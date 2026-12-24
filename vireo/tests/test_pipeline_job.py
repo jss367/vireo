@@ -15029,7 +15029,7 @@ def test_miss_enabled_false_param_short_circuits_before_compute(
     miss_steps = [
         kw for (_, step, kw) in runner.step_updates if step == "misses"
     ]
-    assert {"status": "completed", "summary": "Skipped"} in miss_steps
+    assert {"status": "completed", "summary": "Skipped — miss detection disabled"} in miss_steps
 
 
 def test_identify_run_prepares_species_review_cache(tmp_path, monkeypatch):
