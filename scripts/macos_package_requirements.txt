@@ -1,0 +1,4 @@
+# Standalone test driver only. The application uses its bundled Python runtime.
+Pillow==13.0.0
+pyobjc-framework-ApplicationServices==13.1
+pyobjc-framework-Quartz==13.1

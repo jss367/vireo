@@ -31,9 +31,8 @@ env:
   CARGO_BUILD_JOBS: "3"
 
 jobs:
-  # The browser suite and the installers run side by side. Nothing is sent for
-  # review or published until both have passed (see `request-photo-review` and
-  # `release`), so a failed suite costs unused installers, never a release.
+  # Build beside the browser suite. Review and publication also wait for
+  # the macOS desktop test of the signed installer.
   full-e2e:
     uses: ./.github/workflows/e2e-full.yml
 
@@ -750,12 +749,22 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Use a fresh desktop without signing credentials. Exercise the very same
+  # DMG that the publish job downloads, including for artifact-only builds.
+  macos-package:
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos-package.yml
+    with:
+      artifact: vireo-macos-arm64
+
   # Only send identifiers. Codex independently verifies the run and
   # downloads the gallery from GitHub under the reviewer's own credentials.
   request-photo-review:
     name: Request Codex visual review
-    needs: [full-e2e, build]
-    if: needs.full-e2e.result == 'success' && needs.build.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != '')
+    needs: [full-e2e, build, macos-package]
+    if: needs.full-e2e.result == 'success' && needs.build.result == 'success' && needs.macos-package.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != '')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions: {}
@@ -780,11 +789,11 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     environment: photo-review
-    needs: [full-e2e, build, request-photo-review]
+    needs: [full-e2e, build, macos-package, request-photo-review]
     runs-on: ubuntu-latest
     # The full browser suite and every platform, including signed Windows
     # artifacts, must succeed.
-    if: needs.full-e2e.result == 'success' && needs.build.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != '')
+    if: needs.full-e2e.result == 'success' && needs.build.result == 'success' && needs.macos-package.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != '')
 
     steps:
       # GitHub creates an unprotected environment if one is missing. Refuse
