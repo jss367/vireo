@@ -100,7 +100,7 @@ from web.species import create_species_blueprint
 from web.species_best import create_species_best_blueprint
 from web.storage import create_storage_blueprint
 from web.sync import create_sync_blueprint
-from web.system import _application_version, create_system_blueprint
+from web.system import _application_build_commit, _application_version, create_system_blueprint
 from web.videos import create_videos_blueprint
 from working_copy_cache import (
     evict_if_over_quota as evict_working_copy_cache_if_over_quota,
@@ -1865,6 +1865,11 @@ def main():
     api_token = generate_token()
     mode = "headless" if args.headless else "gui"
 
+    # Snapshot the build before catalog initialization. Later Git or manifest
+    # lookups can see a new checkout or bundle while this process still runs
+    # the code it loaded at startup.
+    version = _application_version()
+    build_commit = _application_build_commit()
     app = _create_app_or_exit(args, api_token)
 
     # Startup banner
@@ -1874,21 +1879,9 @@ def main():
     if not args.no_browser:
         _open_browser_when_ready(port)
 
-    # Look up the running version with the helper /api/version uses:
-    # bundled release manifest when frozen; package metadata in source installs.
-    # In source/dev runs where importlib.metadata is missing but
-    # pyproject.toml is present, runtime.json must agree with
-    # /api/v1/version — external callers use it to make compatibility
-    # decisions and a bare "0.0.0" would mislead them.
-    ver = _application_version()
-
-    # Finalize runtime.json, replacing the reservation marker with the full
-    # payload now that the port and token are known. Cleanup handlers were
-    # registered immediately after `acquire_single_instance` (in
-    # _reserve_single_instance_or_exit).
     write_runtime_json(
-        port=port, pid=os.getpid(), version=ver, db_path=args.db,
-        token=api_token, mode=mode,
+        port=port, pid=os.getpid(), version=version, build_commit=build_commit,
+        db_path=args.db, token=api_token, mode=mode,
     )
 
     # Waitress uses a fixed thread pool (default 4). Each open SSE stream

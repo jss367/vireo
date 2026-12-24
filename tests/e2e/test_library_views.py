@@ -194,6 +194,7 @@ def test_save_current_browse_filters(live_server, page):
     page.get_by_label("Manage Current trip").click()
     page.locator("#dialogBody").get_by_text("Pin", exact=True).click()
     expect(page.locator("#savedViews")).to_contain_text("★ Current trip")
+    expect(page.get_by_role("button", name="Current trip, show all photos")).to_be_visible()
     _enter_classic_tool(page)
     expect(page.locator("#grid .grid-card")).to_have_count(3)
 
@@ -253,6 +254,7 @@ def test_stale_saved_view_is_closed_until_refresh(live_server, page):
     expect(page.locator("#actionMenu")).to_have_attribute("inert", "")
     page.locator("#refreshView").click()
     expect(page.locator("#navPhotoView option:checked")).to_contain_text("Renamed")
+    expect(page.get_by_role("button", name="Renamed, show all photos")).to_be_visible()
     expect(page.locator("#viewResults tbody td").nth(1)).to_have_text("5")
 
 
@@ -311,6 +313,63 @@ def _save_live_view(page, name):
     page.get_by_label("View name").fill(name)
     page.get_by_text("Save new live view").click()
     expect(page.locator("#navPhotoView option:checked")).to_have_text(name)
+
+
+def test_leave_saved_view_from_sidebar_and_chip(live_server, page):
+    page.set_default_timeout(5000)
+    url = live_server["url"] + "/library"
+    page.goto(url)
+    cards = page.locator(".lv-card")
+    sidebar = page.locator("#library aside")
+    home = sidebar.get_by_role("button", name="All photos", exact=True)
+    current = sidebar.locator("button[aria-current=true]")
+    saved = page.locator("#savedViews button[data-view-id]", has_text="USA 2026")
+    chip = page.get_by_role("button", name="USA 2026, show all photos")
+    picker = page.locator("#navPhotoView option:checked")
+
+    def expect_all_photos():
+        expect(current).to_have_text("All photos")
+        expect(picker).to_have_text("All photos")
+        expect(chip).to_be_hidden()
+        expect(page).to_have_url(url)
+        expect(cards).to_have_count(5)
+
+    expect_all_photos()
+    page.locator("#findPhotos").fill("hawk1")
+    expect(cards).to_have_count(1)
+    expect(current).to_have_count(0)
+    _save_live_view(page, "USA 2026")
+    page.locator("#findViews").fill("USA")
+    expect(current).to_contain_text("USA 2026")
+    expect(chip).to_have_text("USA 2026 ×")
+    saved.click()
+    expect_all_photos()
+
+    saved.click()
+    expect(cards).to_have_count(1)
+    page.locator("#viewFilter").select_option(label="Five stars")
+    expect(picker).to_have_text("USA 2026 · Modified")
+    expect(cards).to_have_count(0)
+    chip.press("Enter")
+    expect_all_photos()
+    expect(home).to_be_focused()
+    page.go_back()
+    expect(chip).to_be_visible()
+    expect(current).to_contain_text("USA 2026")
+    expect(picker).to_have_text("USA 2026 · Modified")
+    page.get_by_role("button", name="Reset saved view").click()
+    expect(cards).to_have_count(1)
+    expect(picker).to_have_text("USA 2026")
+
+    page.locator("#findViews").fill("no match")
+    expect(saved).to_be_hidden()
+    sidebar.get_by_text("Saved views", exact=True).click()
+    home.click()
+    expect_all_photos()
+    page.locator("#navPhotoView").select_option(label="USA 2026")
+    expect(chip).to_be_visible()
+    expect(cards).to_have_count(1)
+    expect(cards).to_contain_text("hawk1.jpg")
 
 
 def test_filter_saved_views_and_open_matching_photos(live_server, page):
@@ -417,7 +476,7 @@ def test_slow_open_keeps_the_new_view_when_switching_tools(live_server, page):
     page.locator("#findPhotos").press("Enter")
     expect(page.locator(".lv-card")).to_have_count(1)
     _save_live_view(page, "One photo")
-    page.get_by_role("button", name="Show all photos", exact=True).click()
+    page.get_by_role("button", name="One photo, show all photos").click()
     expect(page.locator(".lv-card")).to_have_count(5)
     held = []
     page.route("**/api/library/resolve", lambda route: held.append(route), times=1)

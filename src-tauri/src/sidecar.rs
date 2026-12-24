@@ -33,6 +33,12 @@ pub enum SidecarStartError {
     },
     /// Another server owns the catalog but we could not attach to it.
     BackendBusy,
+    /// A live peer must stay in control of its catalog and any running jobs.
+    IncompatibleServer {
+        port: u16,
+        version: String,
+        build: String,
+    },
     /// Any other failure (spawn error, generic early exit, health timeout).
     Generic(String),
 }
@@ -46,6 +52,12 @@ impl std::fmt::Display for SidecarStartError {
                 write!(f, "Incompatible database at {}: {}", db_path, reason)
             }
             Self::BackendBusy => f.write_str("Another Vireo server holds the startup lock."),
+            Self::IncompatibleServer { port, version, build } => write!(
+                f,
+                "This app is Vireo {} (build {}). The server on port {port} reports version {version} (build {build}).",
+                env!("CARGO_PKG_VERSION"),
+                env!("VIREO_BUILD_COMMIT").get(..12).unwrap_or("unknown"),
+            ),
             Self::Generic(msg) => f.write_str(msg),
         }
     }
@@ -152,6 +164,49 @@ struct RuntimeInfo {
     port: u16,
     token: String,
     mode: Option<String>,
+    // An old or malformed build stamp must not hide a live server from
+    // discovery. Check it only after the server authenticates the token.
+    #[serde(default)]
+    version: serde_json::Value,
+    #[serde(default)]
+    build_commit: serde_json::Value,
+}
+
+impl RuntimeInfo {
+    fn check_build(&self) -> Result<(), SidecarStartError> {
+        let version = self.version.as_str().unwrap_or_default();
+        let commit = self.build_commit.as_str().unwrap_or_default();
+        // Two checkouts can have the same release number. Use the full
+        // startup stamp tied to this token, even if the files changed since.
+        let valid_commit = crate::build_commit::is_valid(commit, true);
+        if version == env!("CARGO_PKG_VERSION")
+            && valid_commit
+            && commit == env!("VIREO_BUILD_COMMIT")
+        {
+            return Ok(());
+        }
+        // Only display bounded, single-line build identifiers. Never format
+        // the runtime record itself: it also holds the API token.
+        let version = if (1..=64).contains(&version.len())
+            && version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
+        {
+            version
+        } else {
+            "unknown"
+        };
+        let build = if valid_commit {
+            &commit[..12]
+        } else {
+            "unknown"
+        };
+        Err(SidecarStartError::IncompatibleServer {
+            port: self.port,
+            version: version.into(),
+            build: build.into(),
+        })
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -289,6 +344,7 @@ fn wait_for_runtime(
     loop {
         if let Some(runtime) = read_runtime_json(path) {
             if runtime_health_is_vireo(runtime.port, &runtime.token, RUNTIME_HEALTH_TIMEOUT) {
+                runtime.check_build()?;
                 return Ok(Some(runtime));
             }
         }
@@ -772,6 +828,103 @@ mod tests {
             .unwrap()
             .is_none());
         std::fs::remove_file(lock).unwrap();
+    }
+
+    #[test]
+    fn discovery_leaves_a_mismatched_peer_alone_and_rechecks_on_retry() {
+        use std::io::{BufRead, BufReader, Write};
+
+        let lock = std::env::temp_dir().join(format!("vireo-peer-{}", std::process::id()));
+        let path = lock.with_extension("json");
+        let owner = std::fs::File::create(&lock).unwrap();
+        owner.lock_exclusive().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for service in ["other", "vireo", "vireo"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = BufReader::new(&stream).lines().map(Result::unwrap);
+                assert_eq!(request.next().unwrap(), "GET /api/v1/health HTTP/1.1");
+                let headers: Vec<_> = request.take_while(|s| !s.is_empty()).collect();
+                assert!(headers
+                    .iter()
+                    .any(|s| s.eq_ignore_ascii_case("X-Vireo-Token: test-token")));
+                let body = serde_json::json!({"service": service, "status": "ok"}).to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        let mut record = serde_json::json!({
+            "port": port, "token": "test-token", "mode": "gui", "version": "0.1.0"
+        });
+        std::fs::write(&path, record.to_string()).unwrap();
+        // The stamp in a stale file cannot establish a version conflict.
+        assert!(matches!(
+            wait_for_runtime(&path, &lock, Duration::ZERO),
+            Err(SidecarStartError::BackendBusy)
+        ));
+        assert!(matches!(
+            wait_for_runtime(&path, &lock, Duration::ZERO),
+            Err(SidecarStartError::IncompatibleServer { version, .. }) if version == "0.1.0"
+        ));
+        assert!(runtime_lock_is_held(&lock).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), record.to_string());
+
+        record["version"] = env!("CARGO_PKG_VERSION").into();
+        record["build_commit"] = env!("VIREO_BUILD_COMMIT").into();
+        record["mode"] = "headless".into();
+        std::fs::write(&path, record.to_string()).unwrap();
+        let peer = wait_for_runtime(&path, &lock, Duration::ZERO)
+            .unwrap()
+            .unwrap();
+        assert_eq!(peer.mode.as_deref(), Some("headless"));
+        server.join().unwrap();
+        drop(owner);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(lock).unwrap();
+    }
+
+    #[test]
+    fn discovery_requires_both_the_version_and_the_full_startup_commit() {
+        let mut stamp = serde_json::json!({
+            "port": 8080, "token": "test-token", "version": env!("CARGO_PKG_VERSION"),
+            "build_commit": env!("VIREO_BUILD_COMMIT")
+        });
+        let check = |record: &serde_json::Value| {
+            serde_json::from_value::<RuntimeInfo>(record.clone())
+                .unwrap()
+                .check_build()
+        };
+        check(&stamp).unwrap();
+        for version in [
+            serde_json::json!("999.0.0"),
+            serde_json::json!(null),
+            serde_json::json!(42),
+        ] {
+            stamp["version"] = version;
+            assert!(matches!(
+                check(&stamp),
+                Err(SidecarStartError::IncompatibleServer { .. })
+            ));
+        }
+        stamp["version"] = env!("CARGO_PKG_VERSION").into();
+        let commit = env!("VIREO_BUILD_COMMIT");
+        let last = if commit.ends_with('0') { '1' } else { '0' };
+        for build in [
+            serde_json::json!(format!("{}{last}", &commit[..39])),
+            serde_json::json!(&commit[..12]),
+            serde_json::json!(null),
+        ] {
+            stamp["build_commit"] = build;
+            assert!(matches!(
+                check(&stamp),
+                Err(SidecarStartError::IncompatibleServer { .. })
+            ));
+        }
     }
 
     #[test]

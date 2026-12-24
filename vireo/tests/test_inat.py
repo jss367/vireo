@@ -153,7 +153,8 @@ def test_upload_photo_success():
 
 def test_submit_observation_success():
     from inat import submit_observation
-    with patch("inat.create_observation", return_value={"id": 88888, "uri": "https://www.inaturalist.org/observations/88888"}) as mock_create:
+    uri = "https://inaturalist.ca/observations/88888"
+    with patch("inat.create_observation", return_value={"id": 88888, "uri": uri}) as mock_create:
         with patch("inat.upload_photo", return_value={"id": 1}) as mock_upload:
             obs_id, obs_url = submit_observation(
                 token="fake-token",
@@ -161,7 +162,7 @@ def test_submit_observation_success():
                 taxon_name="Cardinalis cardinalis",
             )
             assert obs_id == 88888
-            assert obs_url == "https://www.inaturalist.org/observations/88888"
+            assert obs_url == uri
             mock_create.assert_called_once()
             mock_upload.assert_called_once_with("fake-token", 88888, "/path/to/photo.jpg")
 
@@ -909,21 +910,29 @@ def test_api_inat_submit_no_token(app_and_db):
     assert 'token' in resp.get_json()['error'].lower()
 
 
-def test_api_inat_submit_success(app_and_db):
+@pytest.mark.parametrize("observation", [
+    {"id": 12345, "uri": "https://www.inaturalist.org/observations/12345"},
+    {"id": 12345},
+    {"id": 12345, "uri": None},
+    {"id": 12345, "uri": ""},
+    {"id": 12345, "uri": "   "},
+])
+def test_api_inat_submit_success(app_and_db, observation):
     app, db, pid = app_and_db
     import config as cfg
     cfg.save({"inat_token": "fake-token"})
 
     client = app.test_client()
-    with patch("inat.submit_observation", return_value=(12345, "https://www.inaturalist.org/observations/12345")):
+    with patch("inat.create_observation", return_value=observation), patch("inat.upload_photo"):
         resp = client.post('/api/inat/submit', json={'photo_id': pid})
+    assert resp.status_code == 200
     data = resp.get_json()
     assert data['observation_id'] == 12345
     assert data['observation_url'] == "https://www.inaturalist.org/observations/12345"
 
-    # Verify recorded in DB
-    subs = db.inat.get_submissions([pid])
-    assert pid in subs
+    saved = db.inat.get_submissions([pid])[pid]
+    assert saved["observation_id"] == data["observation_id"]
+    assert saved["observation_url"] == data["observation_url"]
 
 
 def test_api_inat_never_offers_a_neighbours_guessed_binomial(app_and_db):

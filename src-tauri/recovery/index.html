@@ -14,8 +14,9 @@
     <button data-action="quit">Quit Vireo</button>
   </header>
   <h1>Vireo couldn’t start</h1>
+  <p id="versions" hidden></p>
   <p id="guidance">Getting startup details…</p>
-  <details>
+  <details id="technical">
     <summary>Technical details</summary>
     <p class="hint">May include private file paths. Excluded from the copied summary.</p>
     <pre id="detail"></pre>
@@ -27,7 +28,7 @@
   </div>
   <p id="settingsNote" class="hint">Temporary settings leave saved app settings intact and pause scheduled backups until you quit. Workspace settings and catalog edits still apply.</p>
   <div id="status" role="status" aria-live="polite"></div>
-  <section>
+  <section id="catalogBackups">
     <h2>Catalog backups</h2>
     <p>Inspect saved catalogs before choosing a restore. Original photos stay in place.</p>
     <div class="controls">

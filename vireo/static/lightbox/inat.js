@@ -489,14 +489,21 @@ function bindInatLocationSummary(cards, quick) {
       }
     });
     omit.disabled = !included && !incomplete;
-    const counts = (inatQueue.length === 1
-      ? (available ? 'This photo has GPS. ' : 'This photo has no GPS. ')
-      : available + ' of ' + inatQueue.length + ' photos have GPS. ') + 'No place keywords. ';
-    summary.textContent = counts + (quick
-      ? 'Full coordinates included for ' + included + '. Anyone with the JPEGs or upload links can read them. Opening a link shares its details with iNaturalist.'
-      : 'iNaturalist receives full coordinates for ' + included + (included === 1 ? ' observation. ' : ' observations. ') + open +
-        ' set to Open. Obscured and Private limit public display but still send coordinates.') +
-      (incomplete ? ' Enter a valid latitude and longitude or clear both.' : '');
+    let message = inatQueue.length === 1
+      ? (available ? 'This photo has GPS coordinates.' : 'This photo has no GPS coordinates.')
+      : available + ' of ' + inatQueue.length + ' photos have GPS coordinates.';
+    message += available && !included && !incomplete
+      ? ' Vireo will omit coordinates and place keywords.'
+      : ' Vireo will omit place keywords.';
+    if (included && quick) {
+      message += ' Full coordinates will be included for ' + included + (included === 1 ? ' photo.' : ' photos.') +
+        ' Anyone with the JPEG or upload link can read the coordinates. Opening the link sends them to iNaturalist.';
+    } else if (included) {
+      message += ' iNaturalist receives full coordinates for ' + included + (included === 1 ? ' observation. ' : ' observations. ') +
+        open + ' set to Open. Obscured and Private limit public display but still send coordinates.';
+    }
+    if (incomplete) message += ' Enter a valid latitude and longitude or clear both.';
+    summary.textContent = message;
   }
   omit.addEventListener('click', () => {
     cards.querySelectorAll(/** @type {'input'} */ ('input[id^="inatIncludeLocation"]')).forEach(box => { box.checked = false; });
