@@ -49,6 +49,11 @@ interface HighlightsPhoto {
    * The detection whose crop the card shows in place of the whole photo:
    * this entry's species is a region other than the photo's primary subject.
    */
+  score_region?: {
+    measured: number | null;
+    candidate: number | null;
+    status: "same" | "different" | "unknown";
+  } | null;
   species_region_id?: number | null;
   [key: string]: unknown;
 }

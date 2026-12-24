@@ -973,6 +973,7 @@ def collect_highlight_buckets(
                     r, membership.species, canonicalize_species,
                 ),
             )
+            photo["score_region"] = _score_region(r, membership, canonicalize_species, len(memberships))
             if len(memberships) > 1:
                 photo["species_region_id"] = _species_region_id(
                     r, membership, photo["species_presence"], canonicalize_species,
@@ -1006,6 +1007,35 @@ def sort_highlight_buckets(buckets):
         ),
         reverse=True,
     )
+
+
+def _score_region(row, membership, canonicalize_species, species_count):
+    """Show the active mask prompt separately from a classifier's species guess.
+
+    A tag can borrow an unrelated prediction. Even a matching name is a
+    suggestion, never a reason to move a highlight or change the subject.
+    """
+    if row.get("quality_score") is None or row.get("empty_subject_mask"):
+        return None
+    localized = [s for s in candidate_subjects(row) if not subject_is_whole_frame(s)]
+    if len(localized) < 2 and species_count < 2:
+        return None
+    measured = row.get("measured_detection_id")
+    matches = set()
+    for subject in localized:
+        if (subject.get("detection_id") is None or subject_is_background_like(subject)
+                or not all((subject.get(k) or 0) > 0 for k in ("box_w", "box_h"))):
+            continue
+        name = subject["species"]
+        if canonicalize_species:
+            name = canonicalize_species(name) or name
+        if species_match_key(name) == species_match_key(membership.species):
+            matches.add(subject["detection_id"])
+    candidate = next(iter(matches)) if len(matches) == 1 else None
+    status = "unknown"
+    if measured is not None and candidate is not None:
+        status = "same" if measured == candidate else "different"
+    return {"measured": measured, "candidate": candidate, "status": status}
 
 
 def _species_region_id(row, membership, presence_kind, canonicalize_species=None):
@@ -1301,6 +1331,7 @@ def _highlight_candidate_photo(
             name for name, value in presence.items() if value.kind == SUBJECT
         ],
         "species_region_id": None,
+        "score_region": None,
         "burst_mate": False, "burst_more": 0,
         "prediction_id": prediction.get("prediction_id"),
         "predicted_species": prediction.get("species"),
@@ -1687,7 +1718,7 @@ def build_highlights_payload(db, query=None, *, split_unidentified=False, all_ca
 _CARD_FIELDS = (
     "id", "filename", "timestamp", "flag", "species", "bucket_species",
     "confirmed_species_list", "bucket_species_list", "species_presence",
-    "subject_species_list", "species_region_id", "predicted_species",
+    "subject_species_list", "species_region_id", "score_region", "predicted_species",
     "predicted_confidence",
     "predicted_detector_confidence", "whole_frame", "background_like",
     "has_accepted_species", "is_confirmable_prediction", "is_analyzed",

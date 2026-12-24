@@ -673,3 +673,31 @@ def test_a_row_of_second_subjects_is_in_capture_order_until_one_is_picked(app_an
     wood = buckets["Wood Duck"]
     assert [p["id"] for p in wood["photos"]] == [second, first]
     assert wood["best_decision"]["kind"] == "pick"
+
+
+def test_score_region_uses_active_prompt_even_when_rank_and_tags_disagree(app_and_db):
+    app, db = app_and_db
+    fid = _folder(db)
+    pair = _tagged_photo(db, fid, "pair.jpg", ["Mandarin Duck", "Wood Duck", "Mallard"], _DRAKE_AND_HEN)
+    db.conn.execute("UPDATE photos SET active_mask_variant='sam', mask_path='pair.png' WHERE id=?", (pair,))
+    db.conn.execute(
+        """INSERT INTO photo_masks (photo_id, variant, path, created_at, detector_model,
+                                    prompt_x, prompt_y, prompt_w, prompt_h, subject_size)
+           VALUES (?, 'sam', 'pair.png', 0, 'MDV6', 0.55, 0.3, 0.35, 0.35, 10)""", (pair,),
+    )
+    db.commit()
+    drake, hen = [r[0] for r in db.conn.execute(
+        "SELECT id FROM detections WHERE photo_id=? ORDER BY box_x", (pair,),
+    )]
+    client = app.test_client()
+    _, buckets = _buckets(client, fid)
+    regions = {s: b["photos"][0]["score_region"] for s, b in buckets.items()}
+    assert regions["Wood Duck"] == {"measured": hen, "candidate": hen, "status": "same"}
+    assert regions["Mandarin Duck"] == {"measured": hen, "candidate": drake, "status": "different"}
+    assert regions["Mallard"] == {"measured": hen, "candidate": None, "status": "unknown"}
+    db.conn.execute("UPDATE photo_masks SET path='stale.png' WHERE photo_id=?", (pair,))
+    db.commit()
+    _, buckets = _buckets(client, fid)
+    assert buckets["Mandarin Duck"]["photos"][0]["score_region"] == {
+        "measured": None, "candidate": drake, "status": "unknown",
+    }

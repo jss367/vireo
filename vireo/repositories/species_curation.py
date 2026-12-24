@@ -645,6 +645,15 @@ class SpeciesCurationRepository:
                       p.subject_y_median, p.noise_estimate,
                       p.eye_tenengrad, p.eye_x, p.eye_y, p.eye_conf,
                       p.subject_detail, p.subject_detail_px,
+                      CASE WHEN pm.prompt_x IS NOT NULL AND p.quality_score IS NOT NULL
+                           THEN (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(md.id) END
+                                 FROM detections md
+                                 WHERE md.photo_id = p.id AND md.category = 'animal'
+                                   AND md.detector_model = pm.detector_model
+                                   AND md.detector_model != 'full-image'
+                                   AND md.box_x = pm.prompt_x AND md.box_y = pm.prompt_y
+                                   AND md.box_w = pm.prompt_w AND md.box_h = pm.prompt_h)
+                      END AS measured_detection_id,
                       pm.prompt_w AS subject_box_w,
                       pm.prompt_h AS subject_box_h,
                       {EMPTY_MASK_COLUMN},
