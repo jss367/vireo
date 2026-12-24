@@ -316,10 +316,15 @@ def _head_selection(db: Database, photo: JsonDict, effective: JsonDict) -> tuple
     if requested is None:
         boxes = focus_subject_detections(db, photo["id"])
         if not boxes:
-            if "analysis_key" in request.args:
+            if "analysis_key" in request.args or "mask_digest" in request.args:
                 raise ValueError("Selected subject is unavailable")
             return None, None, None
         requested = boxes[0]["id"]
+    if "analysis_key" in request.args or "mask_digest" in request.args:
+        # Check the pinned generation and mask both before and after decoding.
+        args = {**dict(request.args), "detection_id": str(requested)}
+        detection, analysis = _comparison_media_subject(db, photo, args, effective)
+        return detection, args["analysis_key"], analysis
     try:
         detection_id = int(requested)
     except (TypeError, ValueError):
@@ -328,8 +333,6 @@ def _head_selection(db: Database, photo: JsonDict, effective: JsonDict) -> tuple
     if detection is None:
         raise ValueError("Selected subject identity is unresolved; choose a manual center")
     key, analysis, _ = comparison_analysis(db, photo, detection, effective)
-    if "analysis_key" in request.args and (analysis is None or key != request.args["analysis_key"]):
-        raise ValueError("Selected subject analysis is unavailable or stale; refresh the inspection")
     return detection, key, analysis
 
 
