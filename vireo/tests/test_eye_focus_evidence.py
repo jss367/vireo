@@ -280,3 +280,32 @@ def test_default_mask_preserves_the_native_inspection_window(app_and_db, eye, ex
         assert overlay.headers["X-Vireo-Focus-" + key] == plain.headers["X-Vireo-Focus-" + key]
     assert "X-Vireo-Focus-Eye-Detail" not in overlay.headers
     assert client.get(url + "&mask=1&basis=subject").headers["X-Vireo-Focus-Basis"] == "subject"
+
+
+def test_default_jpeg_overlay_uses_the_original_frame_with_an_unstamped_working_copy(app_and_db, tmp_path):
+    from image_loader import RAW_DECODE_ALIGNED, load_image
+    from PIL.PngImagePlugin import PngInfo
+
+    app, db, pid = _perched_photo(app_and_db, (.5, .2))
+    photo = db.photos.get(pid)
+    folder = tmp_path / "jpeg-original"
+    folder.mkdir()
+    db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(folder), photo["folder_id"]))
+    db.conn.execute("UPDATE photos SET filename='perched.jpg', extension='.jpg' WHERE id=?", (pid,))
+    db.commit()
+    path = folder / "perched.jpg"
+    Image.new("RGB", (3000, 2000), "green").save(path)
+    info = PngInfo()
+    with load_image(path, max_size=None, raw_decode=RAW_DECODE_ALIGNED) as original:
+        info.add_text("vireo_subject_frame_id", original.info["vireo_subject_frame_id"])
+    mask_path = db.masks_features.photo_mask_path(pid)
+    with Image.open(mask_path) as mask:
+        mask.load()
+        mask.save(mask_path, pnginfo=info)
+    client = app.test_client()
+    url = f"/photos/{pid}/focus-crop?size=256"
+    plain, overlay = client.get(url), client.get(url + "&mask=1")
+    assert overlay.status_code == plain.status_code == 200
+    assert overlay.headers["X-Vireo-Focus-Source"] == plain.headers["X-Vireo-Focus-Source"] == "original"
+    assert overlay.headers["X-Vireo-Focus-Window"] == plain.headers["X-Vireo-Focus-Window"]
+    assert client.get(url + "&mask=1&source=working").status_code == 404
