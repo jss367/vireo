@@ -7,6 +7,7 @@ common=(
   tests/e2e/test_library_browse_parity.py
   tests/e2e/test_library_photo_actions.py
   tests/e2e/test_library_scroll.py::test_inspection_crosses_a_page_boundary_and_rejects_a_stale_step
+  tests/e2e/test_library_scroll.py::test_inspector_returns_to_unrendered_photo_after_deletion
   tests/e2e/test_library_scroll.py::test_library_photo_link_locates_a_later_page_without_loading_intermediate_pages
   tests/e2e/test_dialog_accessibility.py
   tests/e2e/test_browse_panel_retry.py

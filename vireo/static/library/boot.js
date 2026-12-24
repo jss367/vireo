@@ -442,13 +442,15 @@ let dirty = false;
 /** @type {ReturnType<typeof bindGrid> | undefined} */
 let gridActions;
 
-function reconcile() {
+// Inspect can fetch another page after deletion without rendering its cards.
+/** @param {number} [inspected] */
+function reconcile(inspected=0) {
   if (inspecting()) return;
-  const card = returnCard || results.querySelector('.lv-frame:focus-within') || anchorCard();
+  const card = returnCard || (inspected ? null : results.querySelector('.lv-frame:focus-within') || anchorCard());
   returnCard = null;
   if (!ready) return;
-  if (!dirty) return focusCard(card);
-  const anchor = Number(card?.getAttribute('data-photo') || 0);
+  if (!dirty && (card || !inspected)) return focusCard(card);
+  const anchor = inspected || Number(card?.getAttribute('data-photo') || 0);
   if (result.photos) page = 1;
   return load(anchor, null, undefined, !!card?.matches('.lv-frame'));
 }
@@ -561,7 +563,7 @@ function inspectPhoto(id) {
   const total = cover ? rows.length : result.card_total ?? result.total;
   openInspector(row,rows,total,cover ? 0 : size,grid,cancel.signal,last => {
     returnCard = results.querySelector((cover ? '.lv-frame' : '.lv-card') + '[data-photo="' + last + '"]');
-    void reconcile();
+    void reconcile(last);
   });
   return true;
 }
