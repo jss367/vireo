@@ -482,6 +482,12 @@ mod tests {
             context.config().app.tray_icon.is_none(),
             "Tauri would create a second icon alongside the interactive tray"
         );
+        // On Windows Tauri loads this icon from the executable's resource
+        // section, which tauri-build links only into the app binary, not into
+        // the unit-test harness. Check the .ico it embeds there instead.
+        #[cfg(windows)]
+        assert!(context.config().bundle.icon.iter().any(|p| p.ends_with(".ico")));
+        #[cfg(not(windows))]
         assert!(context.default_window_icon().is_some());
     }
 
