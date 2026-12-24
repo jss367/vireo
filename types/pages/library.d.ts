@@ -1,6 +1,16 @@
 interface Window {
   formatBytes(value:number):string;
-  vireoEditNav?: {setList(ids:number[], current:number):void};
+  vireoEditNav?: {
+    setList(ids:number[], current:number):void;
+    beginCopiedRecipe():Promise<string>;
+    setCopiedRecipeIfCurrent(recipe:Record<string,unknown>,meta:Record<string,unknown>,token:string):Promise<boolean>;
+    cancelCopiedRecipe(token:string):Promise<boolean>;
+    getCopiedRecipe():{recipe:Record<string,unknown>}|null;
+  };
+  VireoBatchEdits: {
+    paste(ids:number[]):Promise<{count:number;skipped?:number[]}|null>;
+    resultMessage(result:{count:number;skipped?:number[]}):string;
+  };
   _vireoShortcuts?: {browse?: Record<string, string>};
   _vireoNativeMenuPhotoIdsOverride?: number[] | null;
   vireoShortcutDefaults(context:string): Record<string,string>;

@@ -175,3 +175,6 @@ html[data-library-mode] .navbar #navLibrary { display:none; }
 #library .lv-frame { position:relative; flex:0 0 var(--lv-size); min-width:0; }
 #library .lv-frame[data-color-label] { background:color-mix(in srgb,var(--lv-tint) 22%,var(--bg-secondary)); }
 #library .lv-frame:has(> input:checked) { box-shadow:0 0 0 2px var(--accent); }
+
+#library .lv-histogram canvas { display:block; width:min(320px,100%); background:#151719; border-radius:5px; }
+#library .lv-histogram small { display:block; margin-top:5px; }

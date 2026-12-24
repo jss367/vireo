@@ -125,7 +125,7 @@ function insert(rows, batch, page, earlier, card) {
 
 /**
  * @param {{data:Row, page:number, size:number, signal:AbortSignal,
- *   card:(row:Row)=>HTMLElement, read:(page:number)=>Promise<Row>,
+ *   card:(row:Row)=>HTMLElement, read:(page:number,anchor?:number)=>Promise<Row>,
  *   remember:(page:number)=>void}} options
  */
 export function showGrid({data, page, size, signal, card, read, remember}) {
@@ -226,5 +226,5 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
     await (clamped > position.top ? next : previous).load();
     if (!signal.aborted && Math.abs(item.getBoundingClientRect().top - clamped) < 1) align(item, position.top);
   }
-  return {previous, next, restore};
+  return {previous, next, restore, read};
 }

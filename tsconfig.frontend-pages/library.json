@@ -5,6 +5,7 @@
     "../types/pages/filter.d.ts",
     "../types/page-hooks.d.ts",
     "../vireo/static/vireo-date-order.js",
+    "../vireo/static/vireo-preview-histogram.js",
     "../vireo/static/library/boot.js",
     "../vireo/static/library/controls.js",
     "../vireo/static/library/filters.js",

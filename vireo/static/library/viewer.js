@@ -88,6 +88,45 @@ function watchDisplay(signal,fit) {
   window.visualViewport?.addEventListener('resize', fit, {signal});
 }
 
+/** @param {HTMLElement} stage @param {AbortSignal} signal */
+function histogram(stage,signal) {
+  const section = node('details','','lv-histogram');
+  const canvas = node('canvas');
+  canvas.width = 320;
+  canvas.height = 100;
+  canvas.setAttribute('role','img');
+  const stats = node('small');
+  section.append(node('summary','Histogram'),canvas,stats);
+  function update() {
+    if (!section.open) return;
+    const image = stage.querySelector('img');
+    const values = image && window.previewHistogram(image,canvas);
+    canvas.hidden = !values;
+    stats.textContent = values ? 'Near black ' + values.low + ' · Near channel limit ' + values.high :
+      'Preview histogram unavailable.';
+  }
+  const observer = new MutationObserver(update);
+  observer.observe(stage,{childList:true});
+  signal.addEventListener('abort',() => observer.disconnect(),{once:true});
+  stage.addEventListener('load',update,{capture:true,signal});
+  stage.addEventListener('error',update,{capture:true,signal});
+  section.addEventListener('toggle',update,{signal});
+  return section;
+}
+
+/** @param {AbortSignal} signal @param {()=>HTMLImageElement} current
+ * @param {Map<number,HTMLImageElement>} pending @param {()=>void} fit */
+function watchImage(signal,current,pending,fit) {
+  watchDisplay(signal,fit);
+  signal.addEventListener('abort', () => {
+    const image = current();
+    if (!image.complete) image.removeAttribute('src');
+    for (const next of pending.values()) next.removeAttribute('src');
+  }, {once:true});
+  current().addEventListener('load', fit, {signal});
+  current().addEventListener('error', fit, {signal});
+}
+
 /**
  * @param {{id:number, buttons:HTMLElement, base:string, card:Element|null, filename?:string,
  *   full:boolean, review:import('./keyboard.js').Review, shown:()=>void}} options
@@ -165,17 +204,11 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     if (size && !failed.has(size)) void load(size);
   }
 
-  watchDisplay(signal,fit);
-  signal.addEventListener('abort', () => {
-    if (!image.complete) image.removeAttribute('src');
-    for (const next of pending.values()) next.removeAttribute('src');
-  }, {once:true});
-  image.addEventListener('load', fit, {signal});
-  image.addEventListener('error', fit, {signal});
+  watchImage(signal,()=>image,pending,fit);
   const thumb = card?.querySelector('img');
   const url = thumb?.dataset.thumbnailSrc;
   if (url) image.src = thumb.naturalWidth ? thumb.currentSrc : url;
-  const reveal = present(id, image, shown, title, stage, buttons);
+  const reveal = present(id, image, shown, title, stage, buttons, histogram(stage,signal));
   viewerKeys(id, buttons, full, review, zoom.key);
 
   // The grid can supply the first frame. Only the detail response knows

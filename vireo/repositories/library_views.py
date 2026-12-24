@@ -239,7 +239,7 @@ class LibraryRepository:
         order = PHOTO_DATE_DESC_ORDER.removeprefix("p.timestamp IS NULL, ")
         return self.conn.execute(
             f"""
-            SELECT p.id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
+            SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
                    p.sharpness, p.width, p.height, p.file_size, p.extension, p.companion_path, p.quality_score
             FROM photos p INDEXED BY idx_photos_timestamp {folders} {joins}
             {where}
@@ -275,6 +275,8 @@ class LibraryRepository:
                         for key in (
                             "id",
                             "filename",
+                            "folder_id",
+                            "companion_path",
                             "timestamp",
                             "rating",
                             "flag",
@@ -589,6 +591,10 @@ class LibraryRepository:
             [*rel.params, limit],
         ).fetchall()
         return {"points": [dict(r) for r in rows], "located": rows[0]["located"] if rows else 0, "limit": limit}
+
+    def can_edit(self, ids):
+        page = Relation("SELECT value AS id FROM json_each(?)", [json.dumps(ids)])
+        return all(r["status"] in ("ok", "partial") and not r["local_state"] and not r["staged"] for r in self.targets(page))
 
     def inspection_restrictions(self, ids):
         """Use the same local and archive restrictions as Library actions, one page at a time."""

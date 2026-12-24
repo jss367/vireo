@@ -28,7 +28,7 @@ import { closeDetail, loadSummary, showGridSummaryCount } from './detail.js';
 import { refreshPendingSyncBanner, setWildlifeExcludedFor } from './edit-actions.js';
 import {
   applyExportPreset, buildExportPreflightRequest, markExportCustom, openExportModal,
-  openPhotoExportModal, selectedExportMetadataFields, updateExportFormatControls,
+  openPhotoExportModal, prepareFullResolutionSelection, selectedExportMetadataFields, updateExportFormatControls,
   updateExportPreview,
 } from './export.js';
 import {
@@ -509,6 +509,8 @@ async function openLibrarySelection(/** @type {string} */ key) {
   if (transfer.action === 'time') openCaptureTimeModal();
   if (transfer.action === 'export') openExportModal(ids);
   if (transfer.action === 'edit') await openBatchDevelopmentEditor(ids);
+  if (transfer.action === 'prepare') await prepareFullResolutionSelection(ids);
+  if (transfer.action === 'delete') await batchDelete();
 }
 
 function replayStartupScope(/** @type {boolean} */ scopeChanged) {

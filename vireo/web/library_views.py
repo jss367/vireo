@@ -13,6 +13,7 @@ from services import library_actions, library_highlights
 from services.library_views import ResolvedView, edit_saved
 from services.missing_originals import get_folder_health_version
 from services.navigation import read_navigation
+from services.photo_review import flag_note
 from web.app_hooks import claim_search_lane
 from web.media_originals import OriginalRoutes
 from web.media_previews import _PreviewServer
@@ -86,6 +87,12 @@ def create_library_blueprint(
         with db.transaction():
             db.hold_read_snapshot()
             resolved = ResolvedView(db, body, visual)
+            if body.get("check_edits") is True:
+                ids = body.get("selection")
+                if not isinstance(ids, list) or not ids:
+                    raise ValueError("Select photos to edit.")
+                resolved.browse_rules(ids)
+                return jsonify(editable=db.library.can_edit(ids))
             if body.get("browse_rules") is True:
                 return jsonify(rules=resolved.browse_rules(body.get("selection")))
             if "facet" in body:
@@ -109,6 +116,7 @@ def create_library_blueprint(
                 else:
                     detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
                 detail["color_label"] = db.photo_labels.get(pid)
+                detail["flag_note"] = flag_note(db, pid, detail["flag"])
                 detail["versions"] = [
                     {"id": v["id"], "name": v.get("name"), "kind": v["kind"]} for v in db.photo_versions.list(pid)
                 ]

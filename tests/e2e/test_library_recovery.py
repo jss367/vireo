@@ -229,3 +229,125 @@ def test_empty_reject_filter_can_be_cleared_and_missing_species_is_scoped(live_s
     page.locator("#viewFilter").select_option(label="Missing species")
     expect(cards).to_have_count(3)
     expect(cards.locator("strong")).to_have_text(["robin2.jpg", "hawk3.jpg", "hawk2.jpg"])
+
+
+def test_copy_saved_edits_from_clicked_photo_and_paste_only_to_checked_photos(live_server, page):
+    cards = _home(live_server, page)
+    source = cards.nth(1).get_attribute("data-photo")
+    url = live_server["url"]
+    assert page.request.put(
+        f"{url}/api/photos/{source}/edit-recipe", data={"recipe": {"adjustments": {"exposure": 1.5}}}
+    ).ok
+    cards.first.locator("input").check()
+    cards.nth(1).locator("input").check()
+    menu = page.locator(".vireo-ctx-menu")
+    cards.nth(1).locator("img").click(button="right")
+    menu.get_by_text("Copy edit settings", exact=True).click()
+    page.wait_for_function("() => window.vireoEditNav.getCopiedRecipe()?.recipe?.adjustments?.exposure === 1.5")
+    cards.nth(1).locator("input").uncheck()
+    cards.last.locator("input").check()
+    targets = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
+    cards.last.locator("img").click(button="right")
+    menu.get_by_text("Paste edit settings", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("robin1.jpg")
+    with page.expect_response("**/api/photos/edit-recipe/apply") as applied:
+        dialog.get_by_role("button", name="Apply selected settings").click()
+    assert applied.value.ok
+    assert applied.value.request.post_data_json["photo_ids"] == targets
+    for target in targets:
+        assert page.request.get(f"{url}/api/photos/{target}/edit-recipe").json()["recipe"]["adjustments"]["exposure"] == 1.5
+
+
+def test_map_action_uses_right_clicked_selection_and_explains_missing_gps(live_server, page):
+    cards = _home(live_server, page)
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    ids = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
+    cards.last.locator("img").click(button="right")
+    with page.expect_request("**/api/library/resolve") as request:
+        page.locator(".vireo-ctx-menu").get_by_text("Show on map", exact=True).click()
+    assert request.value.post_data_json["view"]["rules"] == [{"field": "photo_ids", "value": ids}]
+    expect(page.locator("#viewResults")).to_contain_text("no coordinates")
+    expect(page.locator("#coverage")).to_contain_text("2 photos")
+
+
+def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server, page):
+    cards = _home(live_server, page)
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    page.locator("#actionMenu").click()
+    page.locator("#dialogBody").get_by_role("button", name="Delete…", exact=True).click()
+    modal = page.locator("#deleteModal")
+    expect(modal).to_be_visible()
+    expect(modal.locator("#deleteModalTitle")).to_contain_text("2 photos")
+    modal.get_by_role("button", name="Cancel", exact=True).click()
+    page.go_back()
+    expect(cards).to_have_count(5)
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+
+
+def test_prepare_full_resolution_handoff_receives_only_checked_frames(live_server, page):
+    cards = _home(live_server, page)
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    ids = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
+    page.route("**/api/jobs/prepare-full-resolution", lambda route: route.fulfill(status=503, json={"error": "Busy"}))
+    page.locator("#actionMenu").click()
+    with page.expect_request("**/api/jobs/prepare-full-resolution") as request:
+        page.locator("#dialogBody").get_by_text("Prepare full-resolution previews and originals").click()
+    assert request.value.post_data_json["photo_ids"] == ids
+
+
+def test_histogram_follows_rendered_pixels_and_review_note_clears_on_reflag(live_server, page, tmp_path):
+    from services.photo_review import PhotoReviewService
+
+    first = live_server["data"]["photos"][-1]
+    PhotoReviewService(live_server["db"]).set_flag(first, "rejected", source="Reviewer", reason="Eye out of focus")
+    preview = tmp_path / "dark.jpg"
+    Image.new("RGB", (900, 600), "black").save(preview)
+    original = tmp_path / "bright.jpg"
+    Image.new("RGB", (1800, 1200), "white").save(original)
+    page.route("**/api/library/media/*/*/preview?*", lambda route: route.fulfill(path=preview))
+    page.route("**/api/library/media/*/*/original", lambda route: route.fulfill(path=original))
+    cards = _home(live_server, page)
+    cards.first.locator("img").click()
+    note = page.locator(".lv-flag-note")
+    expect(note).to_contain_text("Eye out of focus")
+    page.locator(".lv-histogram summary").click()
+    values = page.locator(".lv-histogram small")
+    expect(values).to_contain_text("Near black ~100.0%")
+    page.get_by_role("button", name="Full resolution").click()
+    expect(values).to_contain_text("Near channel limit ~100.0%")
+    page.keyboard.press("p")
+    expect(note).to_have_count(0)
+    expect(page.locator(".lv-marks")).to_contain_text("Pick")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
+    expect(values).to_be_hidden()
+
+
+def test_offline_inspector_does_not_allow_rating_a_missing_original(live_server, page):
+    _pictures(page)
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
+    cards = _home(live_server, page)
+    cards.first.locator("button").press("i")
+    expect(page.locator("#lightboxFilename")).to_have_text("robin2.jpg")
+    expect(page.locator("#lightboxRating button").last).to_be_disabled()
+    page.keyboard.press("5")
+    page.keyboard.press("Escape")
+    expect(cards.first.locator("button")).to_be_focused()
+    assert not db.conn.execute("SELECT id FROM photos WHERE rating=5").fetchall()
+
+
+def test_review_targets_never_allow_a_partial_rating(live_server, page):
+    cards = _home(live_server, page)
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    page.route("**/api/library/preview", lambda route: route.fulfill(json={"count": 1, "offline": 0, "token": "stale"}))
+    page.locator("#actionMenu").click()
+    page.locator("#dialogBody").get_by_text("Set rating…", exact=True).click()
+    expect(page.locator("#dialogError")).to_contain_text("Selection changed")
+    expect(page.locator("#dialogBody").get_by_text("Apply rating")).to_have_count(0)

@@ -32,7 +32,10 @@ async function loadMap() {
 export async function mapView(result,detail,signal) {
   const {points,located,limit} = result;
   el('toolSummary').textContent = located + ' with coordinates · ' + points.length + ' shown · limit ' + limit;
-  if (!located) return;
+  if (!located) {
+    results.append(node('p','These photos have no coordinates. Choose photos with GPS or assign a location first.'));
+    return;
+  }
   const map = node('div','Loading map…','lv-map');
   const fallback = node('details');
   fallback.append(node('summary','Photos with coordinates'));

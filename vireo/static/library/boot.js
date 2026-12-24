@@ -9,7 +9,7 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,
 import {createDateOrder,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoHeading} from './photo-actions.js';
 import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
-import {inspecting,listPosition,openInspector,options,position} from './lightbox.js';
+import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
 import {burst,compare,photoMenu,rank} from './selection.js';
@@ -668,6 +668,7 @@ function review(ids, edit) {
       const current = /** @type {HTMLElement} */ (label);
       current.dataset[edit.action] = String(edit.value);
       current.textContent = marks(current.dataset);
+      if (edit.action === 'flag') modal.querySelector('.lv-flag-note')?.remove();
     }
     // Membership, leaders and order may have changed. Let an open viewer
     // finish stepping through its photos before rebuilding the grid.
@@ -755,6 +756,11 @@ async function detail(id, focus={}, full=false) {
   view.resolve(data.filename, data.preview_sizes, data.status === 'missing', data.render_key);
   // A shortcut can finish before this detail request returns.
   status.dataset.rating ??= data.rating;
+  if (data.flag_note && status.dataset.flag === undefined) {
+    const {source,reason,at} = data.flag_note;
+    const note = [source,reason,at?.slice(0,10)].filter(Boolean).join(' · ');
+    if (note) buttons.after(node('p',note,'lv-flag-note'));
+  }
   status.dataset.flag ??= data.flag;
   status.dataset.color_label ??= data.color_label || '';
   status.textContent = marks(status.dataset);
@@ -871,7 +877,7 @@ function card(row) {
       const group = members(row);
       const ids = group.every(id => selected.has(id)) ? [...selected] : group;
       photoMenu(event, ids, row, {
-        open:() => detail(row.id,row.cover || row), review, exportPhotos:() => previewAction('export',ids),
+        open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
       });
@@ -905,6 +911,23 @@ function activePhotos() {
   const id = Number(document.activeElement?.closest('.lv-card')?.getAttribute('data-photo'));
   const row = result.photos?.find(/** @param {Data} r */ r => r.id === id);
   return row ? members(row) : [];
+}
+
+/** @param {number[]} ids */
+function showOnMap(ids) {
+  if (!ids.length) return;
+  refine({field:'photo_ids',value:ids});
+  tool = 'map';
+  change();
+}
+
+/** @param {number[]} ids */
+async function checkEdits(ids) {
+  const signal = cancel.signal;
+  const data = await request('library/resolve',{...scope,selection:ids,check_edits:true},signal);
+  if (signal.aborted) return false;
+  if (!data.editable) throw new Error('All photos must be online and free of pending transfers to paste edits.');
+  return true;
 }
 
 /** @param {number[]} ids @param {string} [action] */
@@ -966,7 +989,7 @@ function render(position) {
     (tool === 'process' ? 'Preview process' : 'Preview export') + '…',()=>previewAction(tool),'lv-primary'));
   results.className = 'lv-grid';
   grid = showGrid({data:result, page, size, signal:cancel.signal, card,
-    read:index => readPage(scope, index),
+    read:(index,anchor) => readPage(scope, index,anchor),
     remember:index => {
       if (page !== index) { page = index; remember(); }
     },
@@ -1104,13 +1127,16 @@ async function previewAction(action,ids=[...selected],version='') {
   const seq = panel('Review targets');
   const data = await request('library/preview',{...scope,action,
     ...(ids.length ? {selection:ids} : {}), ...(version ? {version_id:version} : {})});
-  if (seq !== dialogGeneration) return;
+  if (seq !== dialogGeneration || !dialog.open) return;
   const job = action === 'export' || action === 'process';
   modal.append(node('p',data.count + (data.count === 1 ? ' photo · ' : ' photos · ') + data.offline + (job ? ' offline skipped' : ' offline included')));
   if (!data.count) return;
   if (data.blocked) {
     modal.append(node('p','Finish local work or pending archive changes before using this selection.'));
     return;
+  }
+  if (!data.token || (ids.length && data.count + (job ? data.offline : 0) !== ids.length)) {
+    throw new Error('Selection changed. Select the photos again.');
   }
   if (action === 'rating' || action === 'flag' || action === 'color_label') {
     const label = action === 'color_label' ? 'color label' : action;
@@ -1120,8 +1146,11 @@ async function previewAction(action,ids=[...selected],version='') {
     const field = select(label,options);
     const submit = button('Apply ' + label,async () => {
       submit.disabled = true;
-      await request('batch/' + action,{library_manifest:data.token,[action]:action === 'rating' ? Number(field.value) : field.value || null});
-      if (seq === dialogGeneration) { selected.clear(); await load(); }
+      try {
+        await request('batch/' + action,{library_manifest:data.token,[action]:action === 'rating' ? Number(field.value) : field.value || null});
+        if (seq === dialogGeneration && dialog.open) { selected.clear(); await load(); }
+        else metadataChanged();
+      } finally { submit.disabled = false; }
     },'lv-primary');
     modal.append(node('p','Shared photo metadata changes everywhere. Undo is recorded with these settings.'),field,submit);
     return;
@@ -1218,7 +1247,10 @@ el('actionMenu').addEventListener('click', () => {
   if (ids.length) box.append(button(ids.length > 1 ? 'Rank these photos' : 'Rank related frames',()=>rank(ids)),
     button('Add keyword…',()=>openDetails(ids,'keyword')),button('Add to collection…',()=>openDetails(ids,'collection')),
     button('Adjust capture time…',()=>openDetails(ids,'time')),button('Export settings…',()=>openDetails(ids,'export')),
-    button('Details and metadata…',()=>openDetails(ids)));
+    button('Details and metadata…',()=>openDetails(ids)),button('Show on map',()=>showOnMap(ids)),
+    button('Edit selected photos…',()=>openDetails(ids,'edit')),
+    button('Prepare full-resolution previews and originals',()=>openDetails(ids,'prepare')),
+    button('Delete…',()=>openDetails(ids,'delete')));
   if (selected.size) box.append(button('Clear selection',()=>{
     clearSelection();
     actionLabel();
@@ -1366,6 +1398,11 @@ window.Vireo.registerPageHooks({
       if (button instanceof HTMLButtonElement) button.click();
     } else if (grid) stepGrid?.(delta);
   },
+  removeDeletedLightboxPhoto: (id,result) => {
+    removePhoto(id,result);
+    selected.delete(id);
+    dirty = true;
+  },
   getLightboxListPosition: listPosition,
   getLightboxOpenOptions: options,
   openBrowseShortcutPhoto: () => inspectPhoto(activePhotos()[0] || 0),
@@ -1379,6 +1416,7 @@ window.Vireo.registerPageHooks({
   openSelectedInBurstReview: () => burst(activePhotos()),
   batchSetRating: value => review(activePhotos(), {action:'rating',value}),
   batchSetFlag: value => review(activePhotos(), {action:'flag',value}),
+  batchDelete: () => openDetails(activePhotos(),'delete'),
   batchAddKeyword: () => openDetails(activePhotos(),'keyword'),
   addToCollection: () => openDetails(activePhotos(),'collection'),
   openCaptureTimeModal: () => openDetails(activePhotos(),'time'),

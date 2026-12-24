@@ -137,6 +137,7 @@
       "addToCollection",
       "afterHistoryChange",
       "batchAddKeyword",
+      "batchDelete",
       "batchSetFlag",
       "batchSetRating",
       "beforeHistoryChange",
@@ -152,7 +153,8 @@
       "openExportModal",
       "openLibraryTool",
       "openPhotoExportModal",
-      "openSelectedInBurstReview"
+      "openSelectedInBurstReview",
+      "removeDeletedLightboxPhoto"
     ],
     "sharedWrites": [
       "_vireoNativeMenuPhotoIdsOverride"
