@@ -5,62 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iNaturalist · Vireo</title>
 <link rel="stylesheet" href="/static/vireo-base.css">
-<style>
-  main { max-width: 960px; margin: auto; padding: 24px; }
-  h1 { margin: 0 0 18px; }
-  #account, .candidate { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  #account input, main button { font: inherit; padding: 6px 10px; border-radius: 4px;
-    background: var(--bg-secondary); border: 1px solid var(--border-secondary); color: var(--text-primary); }
-  main button { cursor: pointer; }
-  main p:not(:empty) { margin: 12px 0; }
-  main button:disabled { opacity: 0.45; cursor: default; }
-  #summary, .details { color: var(--text-secondary); }
-  .candidate { border-top: 1px solid var(--border-primary); padding: 14px 0; }
-  .candidate h2 { font-size: 1.05rem; margin: 0 0 4px; }
-  .candidate img { display: block; width: 112px; height: 84px; object-fit: contain; }
-  .candidate .preview { padding: 0; }
-  .info { flex: 1 1 200px; }
-  .controls { display: flex; align-items: center; gap: 8px; }
-  .filters, .sheet { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
-  .filters > div { display: grid; gap: 4px; }
-  .filters select { max-width: 230px; }
-  main select, main input { font: inherit; color: var(--text-primary); background: var(--bg-secondary); }
-  .candidate details { flex-basis: 100%; }
-  .candidate summary { cursor: pointer; }
-  .sheet label { width: 130px; overflow-wrap: anywhere; }
-  .controls { flex-wrap: wrap; }
-  .preparation { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-  .preparation:has(.choice) { flex-basis:100%; padding:12px; background:var(--bg-secondary); border-radius:6px; }
-  .preparation .ready { color:var(--success); font-size:13px; font-weight:600; }
-  .preparation .choice { display:flex; flex:1 1 210px; align-items:center; gap:10px; text-align:left; font-size:13px; }
-  .preparation .choice[aria-pressed="true"] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
-  .preparation small { flex-basis:100%; color:var(--text-secondary); }
-  .preparation .choice img { width:84px; height:64px; }
-  #receipt a { color: var(--accent); }
-</style>
+<link rel="stylesheet" href="/static/vireo-inaturalist.css">
+<style>main { max-width: 960px; margin: auto; padding: 24px; }</style>
 </head>
 <body>
 {% include '_navbar.html' %}
 <main>
-  <h1>Species to upload</h1>
-  <form id="account">
-    <label for="login">iNaturalist username</label>
-    <input id="login" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false">
-    <button>Refresh</button>
-  </form>
-  <div class="filters">
-    <div><label for="folder">Folder</label><select id="folder"><option value="">All folders</option></select></div>
-    <div><label for="date-from">From</label><input id="date-from" type="date"></div>
-    <div><label for="date-to">Through</label><input id="date-to" type="date"></div>
-    <div><label for="location">Location</label><select id="location"><option value="">All locations</option></select></div>
-    <div><label for="view">Show</label><select id="view"><option value="missing">Missing species</option>
-      <option value="observed">Already observed</option>
-      <option value="places">New places</option><option value="unmatched">Unmatched labels</option></select></div>
-  </div>
-  <p id="status" role="status">Enter your username to compare your Life List with your iNaturalist observations.</p>
-  <p id="summary"></p>
-  <p id="receipt" aria-live="polite"></p>
-  <section id="queue" aria-label="Species comparison"></section>
+  {% include '_inat_comparison.html' %}
 </main>
 <script type="module" src="/static/inaturalist/boot.js"></script>
 </body>

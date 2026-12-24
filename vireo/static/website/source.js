@@ -1,5 +1,6 @@
 // Website has its own saved destinations. A new site starts from this window's view.
 import {safeFetch} from './shared.js';
+import {bindSourceSidebar} from './source-sidebar.js';
 
 /** @typedef {Record<string, any>} Data */
 /** @type {Data | null} */
@@ -98,8 +99,23 @@ export async function initializeSource(changed) {
       const name = catalog.saved.find(/** @param {Data} v */ v => v.id === id)?.name;
       choice('site' + i,'Saved site · ' + (name || label), site.source);
     }
+    const sidebar = bindSourceSidebar(catalog, id => {
+      picker.value = id ? String(id) : 'all';
+      picker.dispatchEvent(new Event('change'));
+    }, source => {
+      if (picker.value !== 'modified') {
+        picker.querySelector('option[value="modified"]')?.remove();
+        const name = picker.value === 'all' || picker.value === 'current'
+          ? 'Filtered photos' : picker.selectedOptions[0]?.text + ' · Modified';
+        picker.add(new Option(name,'modified'));
+      }
+      choices.set('modified',source);
+      picker.value = 'modified';
+      picker.dispatchEvent(new Event('change'));
+    });
     const update = () => {
       active = choices.get(picker.value) || null;
+      void sidebar(active,picker.value === 'modified');
       token = '';
       text.textContent = 'Checking source photos…';
       changed();

@@ -28,7 +28,7 @@
   function withBrowserHeader(input, init) {
     var requestMethod = input instanceof Request ? input.method : 'GET';
     var method = String((init && init.method) || requestMethod || 'GET').toUpperCase();
-    const review = ['/review','/cull','/browse'].includes(global.location.pathname)
+    const review = ['/review','/cull','/browse','/locations/review','/id-conflicts','/id-conflicts/review','/misses'].includes(global.location.pathname)
       ? new URLSearchParams(global.location.search).get('library_review') : null;
     if ((!review && SAFE_METHODS[method]) || !isSameOrigin(input)) return init;
 

@@ -42,7 +42,7 @@ import {
 import { closeLightbox } from './lightbox/controls.js';
 import { refreshLightboxCounter } from './lightbox/open-image.js';
 import { showDeleteDialog } from './lightbox/delete.js';
-import { submitToInat, submitToInatBatch } from './lightbox/inat.js';
+import { closeInatModal, submitToInat, submitToInatBatch } from './lightbox/inat.js';
 import { defaultsFor } from './shortcuts/labels.js';
 import { formatShortcut, matchesShortcut, parseShortcut } from './lightbox/keyboard.js';
 import { openPipeline } from './navbar-pipeline-inspector.js';
@@ -121,6 +121,7 @@ Object.assign(window, {
   setLightboxProvisionalFlag: setLightboxProvisionalFlag,
   clearLightboxProvisionalFlags: clearLightboxProvisionalFlags,
   showDeleteDialog: showDeleteDialog,
+  closeInatModal: closeInatModal,
   submitToInat: submitToInat,
   submitToInatBatch: submitToInatBatch,
   buildSpeciesHighlightMenuItems: buildSpeciesHighlightMenuItems,

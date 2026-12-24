@@ -2,6 +2,7 @@
   "extends": "../tsconfig.frontend.base.json",
   "files": [
     "../types/pages/library.d.ts",
+    "../types/pages/inaturalist.d.ts",
     "../types/pages/filter.d.ts",
     "../types/page-hooks.d.ts",
     "../vireo/static/vireo-date-order.js",
@@ -16,10 +17,16 @@
     "../vireo/static/library/scroll.js",
     "../vireo/static/library/selection.js",
     "../vireo/static/library/shared.js",
-    "../vireo/static/library/sources.js",
-    "../vireo/static/library/tree.js",
     "../vireo/static/library/view-picker.js",
     "../vireo/static/library/viewer.js",
-    "../vireo/static/vireo-library-links.js"
+    "../vireo/static/vireo-library-links.js",
+    "../vireo/static/library-sidebar/controls.js",
+    "../vireo/static/library-sidebar/shared.js",
+    "../vireo/static/library-sidebar/sidebar.js",
+    "../vireo/static/library-sidebar/sources.js",
+    "../vireo/static/library-sidebar/tree.js",
+    "../vireo/static/inat-comparison/queue.js",
+    "../vireo/static/inat-comparison/review.js",
+    "../vireo/static/inat-comparison/shared.js"
   ]
 }

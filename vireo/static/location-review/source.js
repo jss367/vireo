@@ -96,7 +96,12 @@ export async function loadCollectionChoices() {
     return;
   }
   var params = new URLSearchParams();
-  if (source && source.collection_id != null) params.set('collection_id', String(source.collection_id));
+  if (source && source.collection_id != null) {
+    params.set('collection_id', String(source.collection_id));
+    const current = new URLSearchParams(location.search);
+    const token = current.get('library_review');
+    if (token && current.get('collection_id') === String(source.collection_id)) params.set('library_review', token);
+  }
   else if (source && source.photo_ids) {
     params.set('source', 'selection');
     params.set('selection', new URLSearchParams(location.search).get('selection') || '');
