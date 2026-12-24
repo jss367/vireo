@@ -285,15 +285,47 @@ function previewToken(item, idx) {
   return choice && !choice.checked ? undefined : item.publication_token;
 }
 
+/** @param {string} title @param {string} [sendLabel] */
+function showInatDialog(title, sendLabel = '') {
+  _inatModalGeneration++;
+  _closeInatExportStream();
+  if (_inatEscToken) Keymap.popEsc(_inatEscToken);
+  _inatEscToken = Keymap.pushEsc(closeInatModal);
+
+  document.getElementById('inatTokenSetup')?.remove();
+  const cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
+  cards.replaceChildren();
+  cards.scrollTop = 0;
+  /** @type {HTMLElement} */ (document.getElementById('inatModalTitle')).textContent = title;
+  /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
+  const submit = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
+  submit.hidden = submit.disabled = !sendLabel;
+  submit.textContent = sendLabel;
+  const cancel = document.querySelector('#inatActions .modal-btn-cancel');
+  if (cancel) cancel.textContent = sendLabel ? 'Cancel' : 'Close';
+  document.getElementById('inatModal')?.classList.add('open');
+  return cards;
+}
+
+function showInatPreparation() {
+  const cards = showInatDialog('Send to iNaturalist');
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  status.textContent = 'Preparing photo for review…';
+  cards.append(status);
+  return status;
+}
+
 /** @param {number} photoId @param {InatQueueItem['comparison']} [comparison] */
 export async function submitToInat(photoId, comparison) {
   if (_lbGuardReadOnly()) return false;
   const current = ++preparationRequest;
+  showInatPreparation();
   try {
     var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId,
       {headers: {'X-Vireo-Publication': comparison?.preparation || 'auto'}}, { toast: false }));
     if (current !== preparationRequest) return;
-    if (data.error) { showToast(data.error, 'error'); return; }
+    if (data.error) throw new Error(data.error);
 
     const item = _inatQueueItem(photoId, data);
     if (comparison) {
@@ -308,19 +340,23 @@ export async function submitToInat(photoId, comparison) {
     // Direct mode: open modal
     inatQueue = [item];
     openInatModal([]);
-  } catch(e) { const failure = /** @type {Error & {body?: {partial?: boolean, observation_url?: string}}} */ (e instanceof Error ? e : new Error(String(e)));
-    showToast('iNaturalist error: ' + failure.message, 'error');
+  } catch(e) {
+    if (current !== preparationRequest) return;
+    closeInatModal();
+    showToast('iNaturalist error: ' + _inatErrorMessage(e), 'error');
   }
 }
 
 export async function submitToInatBatch(/** @type {number[]} */ photoIds) {
   if (_lbGuardReadOnly()) return false;
   const current = ++preparationRequest;
+  const status = showInatPreparation();
   /** @type {InatQueueItem[]} */ const direct = [];
   /** @type {InatQueueItem[]} */ var quickQueue = [];
   /** @type {InatPreparationFailure[]} */ var failures = [];
   for (var i = 0; i < photoIds.length; i++) {
     const photoId = photoIds[i]; if (photoId == null) continue;
+    status.textContent = 'Preparing photo ' + (i + 1) + ' of ' + photoIds.length + ' for review…';
     try {
       var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId,
         {headers: {'X-Vireo-Publication': 'auto'}}, { toast: false }));
@@ -332,8 +368,9 @@ export async function submitToInatBatch(/** @type {number[]} */ photoIds) {
       var item = _inatQueueItem(photoId, data);
       if (data.mode === 'quick') quickQueue.push(item);
       else direct.push(item);
-    } catch(e) { const failure = /** @type {Error & {body?: {partial?: boolean, observation_url?: string}}} */ (e instanceof Error ? e : new Error(String(e)));
-      failures.push({photo_id: photoId, error: failure.message || 'Could not prepare iNaturalist upload'});
+    } catch(e) {
+      if (current !== preparationRequest) return;
+      failures.push({photo_id: photoId, error: _inatErrorMessage(e) || 'Could not prepare iNaturalist upload'});
     }
   }
   if (current !== preparationRequest) return;
@@ -343,6 +380,7 @@ export async function submitToInatBatch(/** @type {number[]} */ photoIds) {
     return;
   }
   if (inatQueue.length === 0) {
+    closeInatModal();
     var msg = failures.length
       ? 'No photos could be prepared for iNaturalist.'
       : 'No photos to submit.';
@@ -360,43 +398,38 @@ function _inatAlreadySubmittedWarning(/** @type {InatQueueItem} */ item) {
   return '<div class="inat-card-status warning" style="margin-top:6px;">&#9888; Already submitted to iNaturalist: ' + linkOrText + '. Opening a new upload will create a duplicate observation.</div>';
 }
 
-export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /** @type {InatPreparationFailure[]} */ failures) {
-  _inatModalGeneration++;
-  _closeInatExportStream();
-  if (_inatEscToken) Keymap.popEsc(_inatEscToken);
-  _inatEscToken = Keymap.pushEsc(function() { closeInatModal(); });
+function showInatTokenSetup() {
+  const form = document.createElement('form');
+  form.id = 'inatTokenSetup';
+  form.innerHTML =
+    '<div>Direct submission needs an iNaturalist token. ' +
+      '<a href="https://www.inaturalist.org/users/api_token" target="_blank" rel="noopener" data-external-link>Get a token</a></div>' +
+    '<div class="inat-card-status" id="inatQuickTokenStatus" role="status">Tokens expire after 24 hours. After validation, review the details before sending.</div>' +
+    '<div class="inat-token-controls">' +
+      '<input id="inatQuickToken" type="password" autocomplete="off" aria-label="iNaturalist token" ' +
+        'aria-describedby="inatQuickTokenStatus" placeholder="Paste iNaturalist token">' +
+      '<button type="submit" class="modal-btn modal-btn-primary" id="inatQuickTokenBtn">Validate &amp; Save</button>' +
+    '</div>';
+  bindExternalLinks(form);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    validateAndSaveInatToken();
+  });
+  document.getElementById('inatActions')?.prepend(form);
+}
 
+export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /** @type {InatPreparationFailure[]} */ failures) {
   inatQueue = items.slice();
   _inatQuickFailures = (failures || []).slice();
-  var title = items.length === 1 ? 'Send to iNaturalist' : 'Send ' + items.length + ' photos to iNaturalist';
-  /** @type {HTMLElement} */ (document.getElementById('inatModalTitle')).textContent = title;
-  /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
-
-  var submitBtn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
-  submitBtn.style.display = '';
-  submitBtn.disabled = true;
-  submitBtn.textContent = items.length === 1 ? 'Send to iNaturalist' : 'Send All to iNaturalist';
-
-  var cancelBtn = document.querySelector('#inatActions .modal-btn-cancel');
-  if (cancelBtn) cancelBtn.textContent = 'Close';
-
-  var html = '<div class="inat-card" id="inatTokenSetup">' +
-    '<div style="font-size:13px;color:var(--text-primary);font-weight:600;margin-bottom:5px;">Direct submission needs an iNaturalist token</div>' +
-    '<div style="font-size:12px;line-height:1.5;color:var(--text-secondary);margin-bottom:9px;">' +
-      'Paste a token below and Vireo will validate it before saving. iNaturalist tokens expire after 24 hours. ' +
-      '<a href="https://www.inaturalist.org/users/api_token" target="_blank" rel="noopener" data-external-link style="color:var(--accent);">Get a token</a>' +
-    '</div>' +
-    '<div style="display:flex;gap:8px;align-items:center;">' +
-      '<input id="inatQuickToken" type="password" autocomplete="off" placeholder="Paste iNaturalist token" style="flex:1;min-width:0;background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:3px;padding:7px 8px;font-size:12px;font-family:monospace;">' +
-      '<button type="button" class="modal-btn modal-btn-primary" id="inatQuickTokenBtn">Validate &amp; Save</button>' +
-    '</div>' +
-    '<div class="inat-card-status" id="inatQuickTokenStatus">The Send button will be enabled after validation.</div>' +
-  '</div>';
-  if (items[0]?.comparison?.additionalPhotoIds?.length) {
-    _inatRenderQuickCards(html);
-    document.getElementById('inatModal')?.classList.add('open');
+  const title = items.length === 1 ? 'Send to iNaturalist' : 'Send ' + items.length + ' photos to iNaturalist';
+  const cards = showInatDialog(title);
+  showInatTokenSetup();
+  const additional = items[0]?.comparison?.additionalPhotoIds;
+  if (additional?.length) {
+    cards.textContent = (1 + additional.length) + ' views of one individual';
     return;
   }
+  var html = '';
   if (items.length === 1 && items[0]) {
     html += '<div class="inat-card">' +
       '<div class="inat-card-header">' +
@@ -418,7 +451,7 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
   } else {
     html += '<div class="inat-card">' +
       '<div style="font-size:13px;line-height:1.5;color:var(--text-secondary);margin-bottom:10px;">' +
-        'Use the token field above for direct submission, or export the JPEGs and open an upload page for each photo below.' +
+        'To upload through your browser, export the JPEGs and open an upload page for each photo.' +
       '</div>';
     items.forEach(function(item, idx) {
       html += '<div style="display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid var(--border-primary);">' +
@@ -452,8 +485,7 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
     '<div class="inat-card-status" id="inatQuickExportStatus"></div>' +
   '</div>';
 
-  _inatRenderQuickCards(html);
-  /** @type {HTMLElement} */ (document.getElementById('inatModal')).classList.add('open');
+  _inatRenderQuickCards(cards, html);
 }
 
 /** @param {HTMLElement} cards @param {boolean} quick */
@@ -508,9 +540,8 @@ function bindInatLocationSummary(cards, quick) {
   refresh();
 }
 
-/** Show the quick modal's cards and bind their upload, copy, token and export controls. @param {string} html */
-function _inatRenderQuickCards(html) {
-  var cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
+/** @param {HTMLElement} cards @param {string} html */
+function _inatRenderQuickCards(cards, html) {
   cards.innerHTML = html;
   bindExternalLinks(cards);
   bindPublicationPreviews(cards);
@@ -524,8 +555,6 @@ function _inatRenderQuickCards(html) {
     var idx = Number(button.getAttribute('data-inat-copy-url'));
     button.addEventListener('click', function() { copyInatQuickUploadUrl(idx); });
   });
-  var tokenButton = document.getElementById('inatQuickTokenBtn');
-  if (tokenButton) tokenButton.addEventListener('click', function() { validateAndSaveInatToken(); });
   var exportButton = document.getElementById('inatQuickExportBtn');
   if (exportButton) exportButton.addEventListener('click', function() { exportInatQuickPhotos(); });
 }
@@ -535,13 +564,15 @@ async function validateAndSaveInatToken() {
   var status = /** @type {HTMLElement} */ (document.getElementById('inatQuickTokenStatus'));
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('inatQuickTokenBtn'));
   var generation = _inatModalGeneration;
-  var token = input ? input.value.trim() : '';
+  if (button.disabled) return;
+  var token = input.value.trim();
   if (!token) {
     status.className = 'inat-card-status error';
     status.textContent = 'Paste a token first.';
+    input.focus();
     return;
   }
-  button.disabled = true;
+  input.disabled = button.disabled = true;
   button.textContent = 'Validating\u2026';
   status.className = 'inat-card-status';
   status.textContent = 'Checking with iNaturalist\u2026';
@@ -564,8 +595,9 @@ async function validateAndSaveInatToken() {
     if (generation !== _inatModalGeneration) return;
     status.className = 'inat-card-status error';
     status.textContent = '\u2717 ' + failure.message;
-    button.disabled = false;
+    input.disabled = button.disabled = false;
     button.textContent = 'Validate & Save';
+    input.focus();
   }
 }
 
@@ -739,21 +771,8 @@ export async function exportInatQuickPhotos() {
 }
 
 function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
-  _inatModalGeneration++;
-  _closeInatExportStream();
-  if (_inatEscToken) Keymap.popEsc(_inatEscToken);
-  _inatEscToken = Keymap.pushEsc(function() { closeInatModal(); });
-
-  var title = inatQueue.length === 1 ? 'Submit to iNaturalist' : 'Submit ' + inatQueue.length + ' observations to iNaturalist';
-  /** @type {HTMLElement} */ (document.getElementById('inatModalTitle')).textContent = title;
-  /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
-  var submitBtn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
-  submitBtn.style.display = '';
-  submitBtn.disabled = false;
-  submitBtn.textContent = inatQueue.length === 1 ? 'Send to iNaturalist' : 'Send All to iNaturalist';
-  var cancelBtn = document.querySelector('#inatActions .modal-btn-cancel');
-  if (cancelBtn) cancelBtn.textContent = 'Cancel';
-
+  const title = inatQueue.length === 1 ? 'Submit to iNaturalist' : 'Submit ' + inatQueue.length + ' observations to iNaturalist';
+  const cards = showInatDialog(title, inatQueue.length === 1 ? 'Send to iNaturalist' : 'Send All to iNaturalist');
   var html = '';
   inatQueue.forEach(function(item, idx) {
     var warn = item.comparison?.additionalPhotoIds?.length ? '<div>' + (1 + item.comparison.additionalPhotoIds.length) + ' views of one individual</div>' : '';
@@ -788,18 +807,17 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
       escapeHtml(failures.length + ' photo' + (failures.length === 1 ? '' : 's') + ' could not be prepared.') +
       '</div>';
   }
-  var cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
   cards.innerHTML = html;
   bindExternalLinks(cards);
   bindPublicationPreviews(cards);
   _inatBindSpeciesChoices(cards, _inatDirectSpeciesChanged);
   bindInatLocationSummary(cards, false);
-  /** @type {HTMLElement} */ (document.getElementById('inatModal')).classList.add('open');
 }
 
 export function closeInatModal() {
   preparationRequest++;
   _inatModalGeneration++;
+  document.getElementById('inatTokenSetup')?.remove();
   _closeInatExportStream();
   if (_inatEscToken) { Keymap.popEsc(_inatEscToken); _inatEscToken = null; }
   /** @type {HTMLElement} */ (document.getElementById('inatModal')).classList.remove('open');
@@ -838,12 +856,13 @@ function readInatSubmission(item, i) {
 
 export async function inatDoSubmit() {
   if (_lbGuardReadOnly()) return false;
+  const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
+  if (btn.disabled || !inatQueue.length) return false;
   const submissions = inatQueue.map(readInatSubmission);
   if (submissions.some(s => (s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s))) {
     showToast('Enter a valid latitude and longitude or clear both before sending.', 'error');
     return false;
   }
-  var btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
   btn.disabled = true;
   btn.textContent = 'Submitting...';
   document.querySelectorAll(/** @type {'input'} */ ('#inatCards input, #inatCards select, #inatCards textarea, #inatCards button'))
