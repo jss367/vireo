@@ -590,6 +590,13 @@ class LibraryRepository:
         ).fetchall()
         return {"points": [dict(r) for r in rows], "located": rows[0]["located"] if rows else 0, "limit": limit}
 
+    def inspection_restrictions(self, ids):
+        """Use the same local and archive restrictions as Library actions, one page at a time."""
+        if not self.conn.execute("SELECT EXISTS(SELECT 1 FROM local_folders) OR EXISTS(SELECT 1 FROM pending_archives)").fetchone()[0]:
+            return set()
+        page = Relation("SELECT value AS id FROM json_each(?)", [json.dumps(ids)])
+        return {r["id"] for r in self.targets(page) if r["local_state"] or r["staged"]}
+
     def targets(self, rel):
         return [
             dict(r)

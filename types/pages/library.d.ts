@@ -33,3 +33,11 @@ interface Window {
     bindControls(document: Document, getCompare: () => LibraryComparison): void;
   };
 }
+
+interface Window {
+  openLightbox(id:number, filename:string, rows:Record<string,any>[], options:{readOnly?:boolean;readOnlyMessage?:string}):void;
+  lightboxNav(delta:number):void;
+  refreshLightboxCounter():void;
+  vireoLightboxSession: {capture():unknown;isCurrent(token:unknown):boolean;requestedPhotoId():number|null;displayedPhotoId():number|null};
+  showToast(message:string, kind:string):void;
+}

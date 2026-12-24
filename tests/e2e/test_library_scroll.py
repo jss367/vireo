@@ -336,3 +336,30 @@ def test_keyboard_steps_past_a_loading_edge_and_outlives_slow_detail(live_server
     held.pop().continue_()
     page.keyboard.press("ArrowLeft")
     expect(page.locator("#dialogBody h2")).to_have_text("bird083.jpg")
+
+
+def test_inspection_crosses_a_page_boundary_and_rejects_a_stale_step(live_server, page, large_library, tmp_path):
+    page.route("**/photos/*/full*", lambda route: route.fulfill(path=tmp_path / "thumbs" / "1.jpg"))
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        _bottom(page)
+    cards.nth(79).locator("button").press("i")
+    counter = page.locator("#lightboxCounter")
+    expect(counter).to_have_text("80 / 167")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Escape")
+    expect(cards.nth(79).locator("button")).to_be_focused()
+    page.keyboard.press("i")
+    expect(counter).to_have_text("80 / 167")
+    held.pop().continue_()
+    expect(cards).to_have_count(160)
+    expect(page.locator("#lightboxFilename")).to_have_text("bird082.jpg")
+    page.keyboard.press("ArrowRight")
+    expect(counter).to_have_text("81 / 167")
+    expect(page.locator("#lightboxFilename")).to_have_text("bird081.jpg")
+    page.keyboard.press("Escape")
+    expect(cards.nth(80).locator("button")).to_be_focused()

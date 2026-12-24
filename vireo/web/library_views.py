@@ -134,7 +134,10 @@ def create_library_blueprint(
                     ids = [card["id"] for card in cards]
                     recipes = db.edits.get_photo_recipes(ids)
                     labels = db.photo_labels.get_for_photos(ids)
+                    restricted = db.library.inspection_restrictions(ids)
                     for card in cards:
+                        if card["id"] in restricted:
+                            card["inspection_read_only"] = True
                         card["color_label"] = labels.get(card["id"])
                         card["render_key"] = render_key_for_recipe(recipes.get(card["id"]))
             return jsonify(result)

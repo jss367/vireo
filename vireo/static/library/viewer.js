@@ -13,6 +13,45 @@ function displayPixels(image) {
   return longEdge * window.devicePixelRatio * (window.visualViewport?.scale || 1);
 }
 
+// The grid pauses its thumbnail queue behind the viewer. After the current
+// image settles, warm at most two small previews. Never speculate on an
+// original or hold decoded images across a different catalog or edit.
+const warm = new Map(/** @type {[string,HTMLImageElement][]} */ ([]));
+/** @param {string} url @param {string} key */
+function take(url,key) {
+  const cached = warm.get(url);
+  if (!cached || cached.dataset.renderKey !== key || (cached.complete && !cached.naturalWidth)) return;
+  warm.delete(url);
+  return cached;
+}
+function release() {
+  for (const image of warm.values()) image.removeAttribute('src');
+  warm.clear();
+}
+dialog.addEventListener('close', release);
+
+/** @param {Element|null} card @param {number} size @param {AbortSignal} signal */
+function preload(card, size, signal) {
+  if (!card || size > 1920) return;
+  const timer = setTimeout(() => {
+    if (signal.aborted || !dialog.open) return;
+    release();
+    for (const step of ['nextElementSibling','previousElementSibling']) {
+      const adjacent = step === 'nextElementSibling' ? card.nextElementSibling : card.previousElementSibling;
+      const source = adjacent?.querySelector('img')?.dataset.thumbnailSrc;
+      if (!source || !adjacent?.matches('.lv-card:not([data-offline])')) continue;
+      const url = source.split('thumbnail?')[0] + 'preview?size=' + size;
+      const image = new Image();
+      image.dataset.renderKey = new URL(source,location.href).searchParams.get('v') || '';
+      image.fetchPriority = 'low';
+      image.src = url;
+      warm.set(url,image);
+      void image.decode().catch(() => { if (warm.get(url) === image) warm.delete(url); });
+    }
+  }, 300);
+  signal.addEventListener('abort', () => clearTimeout(timer), {once:true});
+}
+
 // Build the next frame offscreen so its title, pixels and controls move
 // together. Arrow keys can still skip ahead while a thumbnail is in flight.
 /** @param {number} id @param {HTMLImageElement} image @param {()=>void} shown @param {HTMLElement[]} elements */
@@ -56,21 +95,31 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   /** @type {Map<number, HTMLImageElement>} */
   const pending = new Map();
   let displayed = 0;
+  let key = '';
+  const failed = new Set();
+  let lastFailure = 0;
+  const retry = button('Retry image', () => {
+    failed.delete(lastFailure);
+    retry.hidden = true;
+    return load(lastFailure);
+  });
+  retry.hidden = true;
   /** @type {number[]} */ let sizes = [];
   let offline = true;
   function highest() { return Math.max(displayed, ...pending.keys()); }
-  buttons.append(status);
+  buttons.append(status,retry);
 
   // Keep the last good image visible until the new pixels are decoded. A
   // late preview must never replace a sharper image or the next photo.
   /** @param {number} size */
   async function load(size) {
     if (signal.aborted || size <= highest()) return;
-    const next = new Image();
+    const url = base + (size === Infinity ? 'original' : 'preview?size=' + size);
+    const next = take(url,key) || new Image();
     pending.set(size, next);
     next.alt = image.alt;
     next.className = image.className;
-    next.src = base + (size === Infinity ? 'original' : 'preview?size=' + size);
+    if (!next.src) next.src = url;
     const timer = setTimeout(() => {
       if (signal.aborted || size !== highest()) return;
       status.textContent = size === Infinity ? 'Loading full resolution…' : 'Loading preview…';
@@ -80,16 +129,20 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     pending.delete(size);
     if (signal.aborted || displayed >= size) return;
     if (decoded) {
+      if (!displayed && !offline && sizes[0]) preload(card,sizes[0],signal);
       image.replaceWith(next);
       image = next;
       displayed = size;
       zoom.paint();
-      if (size === highest()) status.textContent = '';
+      if (size === highest()) { status.textContent = ''; retry.hidden = true; }
       return;
     }
     if (size < highest()) return;
+    failed.add(size);
     const fallback = sizes[0];
     if (!highest() && fallback && size !== fallback) return load(fallback);
+    lastFailure = size;
+    retry.hidden = false;
     status.textContent = size === Infinity ? 'Original unavailable' : 'Higher resolution unavailable';
   }
 
@@ -98,7 +151,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     zoom.paint();
     const needed = displayPixels(image) * zoom.factor();
     const size = sizes.find(edge => edge >= needed) ?? (offline ? sizes.at(-1) : Infinity);
-    if (size) void load(size);
+    if (size && !failed.has(size)) void load(size);
   }
 
   function watchDensity() {
@@ -125,6 +178,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   /** @param {string} name @param {number[]} previews @param {boolean} missing @param {string} renderKey */
   function resolve(name, previews, missing, renderKey) {
     image.alt = name;
+    key = renderKey;
     sizes = previews;
     offline = missing;
     if (!offline) status.before(button('Full resolution', () => load(Infinity)));
@@ -163,6 +217,10 @@ function viewerKeys(id, buttons, full, review, zoomKey) {
       const control = buttons.querySelector(selector);
       if (control instanceof HTMLButtonElement) control.click();
     } else if (event.key === 'f' && !event.repeat) fullscreen();
+    else if (event.key === 'i' && !modal.inert && !event.repeat) {
+      const control = buttons.querySelector('.lv-inspect');
+      if (control instanceof HTMLButtonElement) control.click();
+    }
     else if (event.key === 'g') dialog.close();
     else return false;
     return true;

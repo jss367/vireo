@@ -7,6 +7,7 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,
 import {createDateOrder,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoHeading} from './photo-actions.js';
 import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
+import {inspecting,listPosition,openInspector,options,position} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
 import {burst,compare,photoMenu,rank} from './selection.js';
@@ -559,6 +560,7 @@ let dirty = false;
 let clearSelection = () => selected.clear();
 
 function reconcile() {
+  if (inspecting()) return;
   const card = returnCard || results.querySelector('.lv-card:focus-within') || firstVisibleCard();
   returnCard = null;
   if (!ready) return;
@@ -663,6 +665,18 @@ function review(ids, edit) {
   });
 }
 
+/** @param {number} id */
+function inspectPhoto(id) {
+  if (!ready || !grid || inspecting() || !result.photos) return false;
+  const row = result.photos.find(/** @param {Data} p */ p => p.id === id);
+  if (!row) return false;
+  openInspector(row,result.photos,result.card_total ?? result.total,size,grid,cancel.signal,last => {
+    returnCard = results.querySelector('[data-photo="' + last + '"]');
+    void reconcile();
+  });
+  return true;
+}
+
 /** @param {number} id @param {Data} [focus] @param {boolean} [full] */
 async function detail(id, focus={}, full=false) {
   const seq = panel();
@@ -701,15 +715,24 @@ async function detail(id, focus={}, full=false) {
   const card = current?.id === id ? targetCard : null;
   const view = showPhoto({id, buttons, base:media(id, ''), card, filename:card ? current.filename : '', full, review,
     shown:() => { returnCard = targetCard; }});
+  if (current && result.photos) {
+    const place = position(photos, result.card_total ?? result.total, size, current.id);
+    if (place) buttons.prepend(node('span',place.position.toLocaleString() + ' / ' + place.total.toLocaleString(),'lv-position'));
+    if (current.id === id) buttons.append(button('Inspect', () => inspectPhoto(id), 'lv-inspect'));
+  }
   const status = node('span', '', 'lv-marks');
   status.setAttribute('role','status');
   buttons.append(status);
   const data = await request('library/resolve', {...scope, photo_id:id}, signal).catch(error => {
     // Without a grid thumbnail the failed request was our only source of pixels.
-    view.reveal();
-    throw error;
+    if (!signal.aborted && dialog.open) {
+      view.reveal();
+      buttons.append(button('Retry details', () => detail(id, current || focus)));
+      failure(error);
+    }
+    return null;
   });
-  if (seq !== dialogGeneration || !dialog.open) return;
+  if (!data || seq !== dialogGeneration || !dialog.open) return;
   view.resolve(data.filename, data.preview_sizes, data.status === 'missing', data.render_key);
   // A shortcut can finish before this detail request returns.
   status.dataset.rating ??= data.rating;
@@ -772,6 +795,7 @@ dialog.addEventListener('close', () => {
 function card(row) {
   const div = node('article','','lv-card');
   div.dataset.photo = String(row.id);
+  div.toggleAttribute('data-offline',row.folder_status === 'missing');
   const open = button('', () => detail(row.id, row));
   const preview = node('span', '', 'lv-thumbnail');
   const placeholder = node('span', 'Loading thumbnail…');
@@ -836,6 +860,10 @@ function activePhotos() {
   if (Array.isArray(override) && override.length) {
     setNativeMenuPhotoIdsOverride(null);
     return override.slice();
+  }
+  if (inspecting()) {
+    const id = window.vireoLightboxSession.displayedPhotoId();
+    return id && id === window.vireoLightboxSession.requestedPhotoId() ? [id] : [];
   }
   if (dialog.open) return dialog.dataset.photoId ? [Number(dialog.dataset.photoId)] : [];
   if (selected.size) return [...selected];
@@ -910,7 +938,7 @@ function render(position) {
   });
   const signal = cancel.signal;
   clearSelection = bindGrid({grid, rows:result.photos || result.groups, photos:!!result.photos,
-    signal, selected, changed:actionLabel, review, open:(row, full) => detail(row.id,row,full),
+    signal, selected, changed:actionLabel, review, inspect:inspectPhoto, open:(row, full) => detail(row.id,row,full),
     read:async () => (await request('library/resolve',{...scope,ids_only:true,...ordering()},signal)).ids,
   });
   if (position) void grid.restore(position);
@@ -1236,11 +1264,11 @@ async function start() {
 // Follow imports only when the visible grid is idle. Do not close an
 // inspector, move a selection, or interrupt a review to show new photos.
 async function followImports() {
-  if (!ready || document.hidden || dialog.open || selected.size || tool !== 'browse' || result.saved?.snapshot) return;
+  if (!ready || document.hidden || inspecting() || dialog.open || selected.size || tool !== 'browse' || result.saved?.snapshot) return;
   const gen = generation;
   const state = await request('library/folders?activity=1');
   if (gen !== generation || state.catalog !== catalog.catalog || state.latest === result.latest_import ||
-      !ready || dialog.open || selected.size) return;
+      !ready || inspecting() || dialog.open || selected.size) return;
   const anchor = document.activeElement?.closest('[data-photo]') || (page > 1 ? firstVisibleCard() : null);
   await load(anchor instanceof HTMLElement ? Number(anchor.dataset.photo) : 0);
 }
@@ -1257,7 +1285,7 @@ window.addEventListener('pageshow',event=>{
   if (event.persisted && scope) loadFromHistory().catch(failure);
 });
 document.addEventListener('vireo:edit-history-changed', () => {
-  if (ready && !dialog.open) void load();
+  if (ready && !dialog.open && !inspecting()) void load();
 });
 // The shared photo menu (e.g. on a Compare image) writes ratings, color labels
 // and flags itself; flags settle through `lightbox:flagchanged`. Membership,
@@ -1268,8 +1296,14 @@ const metadataChanged = () => {
   if (ready && !dialog.open) void reconcile();
 };
 document.addEventListener('photo:metadatachanged', metadataChanged);
-document.addEventListener('lightbox:flagchanged', metadataChanged);
+for (const event of ['lightbox:flagchanged','lightbox:photodeleted','lightbox:renderchanged',
+    'lightbox:keywordadded','lightbox:specieschanged','vireo:folder-health-changed']) {
+  document.addEventListener(event, metadataChanged);
+}
 window.Vireo.registerPageHooks({
+  getLightboxListPosition: listPosition,
+  getLightboxOpenOptions: options,
+  openBrowseShortcutPhoto: () => inspectPhoto(activePhotos()[0] || 0),
   beforeHistoryChange: canChangeHistory,
   afterHistoryChange: afterHistoryChange,
   openExportModal: openLibraryExport,

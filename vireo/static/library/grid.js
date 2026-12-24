@@ -132,9 +132,9 @@ function adjacent(from, key) {
 /**
  * @param {{grid:Grid, rows:Row[], photos:boolean, signal:AbortSignal,
  *   selected:Set<number>, changed:()=>void, read:()=>Promise<number[]>,
- *   open:(row:Row, full:boolean)=>Promise<void>, review:import('./keyboard.js').Review}} options
+ *   inspect:(id:number)=>boolean, open:(row:Row, full:boolean)=>Promise<void>, review:import('./keyboard.js').Review}} options
  */
-export function bindGrid({grid, rows, photos, signal, selected, changed, read, open, review}) {
+export function bindGrid({grid, rows, photos, signal, selected, changed, read, open, review, inspect}) {
   const select = selection(rows, selected, changed);
   signal.addEventListener('abort',select.cancelAll,{once:true});
   const focused = () => document.activeElement?.closest('.lv-card') || null;
@@ -191,6 +191,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     if (event.key.startsWith('Arrow')) void move(event).catch(failure);
     else if (event.key === 'Escape' && (selected.size || select.pending())) select.clear();
     else if (event.shiftKey || !row) return false;
+    else if (event.key === 'i' && photos) inspect(row.id);
     else if (event.key === ' ' && photos) select.toggle(row);
     else if (event.key === 'e' || event.key === 'f' ||
              (event.key === 'Enter' && event.target instanceof HTMLInputElement)) {
