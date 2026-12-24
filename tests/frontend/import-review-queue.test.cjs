@@ -56,10 +56,16 @@ test('review history links to the frozen run and a queue page links the entire b
   assert.ok(detail.nodes.find(n => n.textContent === '17.jpg'));
   const quality = {alternatives: [{photo_id: 17, score: .86, difference: .5, basis: 'subject_and_eye',
     eye: {focus_url: '/eye', native_window_px: 64}}], unranked_ids: [12], concerns: []};
+  frames[0].regions = [{id: 11, crop_url: '/bird'}, {id: 12, crop_url: '/glint'}];
+  frames[0].subject_check = {measured_id: 12, warnings: ['tiny_region'], reflection_peer: 11,
+    alternatives: [{detection_id: 11, support: .847, aligned_above: true}]};
   const comparison = await render('import-review-queue.js', page, target + '&proposals=1', [{
     ...queue, group, evidence: {frames, retryable_ids: []}, proposals: {quality, tracking: {links: 1, tracks: []}},
   }]);
   assert.ok(comparison.nodes.find(n => n.href === '/eye'));
+  assert.ok(comparison.nodes.find(n => n.href === '/bird' && n.textContent.includes('84% overlap')));
+  assert.ok(comparison.nodes.find(n => n.href === '/bird' && n.textContent.includes('Possible reflection')));
+  assert.equal(comparison.posts.length, 0);
   assert.ok(comparison.nodes.find(n => n.tag === 'li' && n.textContent.includes('17.jpg')));
 });
 
