@@ -81,6 +81,7 @@ RESERVATION_EXEMPT_ENDPOINTS = frozenset({
     "browse.api_selection_wildlife_state",
     "photo_edit_recipes.api_photo_edit_recipe_summary",
     "collections.api_collection_preview",
+    "life_list.api_life_list", "life_list.api_life_list_species",
     "life_list.api_life_list_export",
     "export.api_job_export_site_preflight",
     "edit_suggestions.api_edit_suggestions_status",

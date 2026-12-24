@@ -1299,6 +1299,25 @@ def test_matching_species_and_workspace_preview_during_transfer(life_app):
         assert client.post("/api/jobs/export-site/preflight").status_code == 200
 
 
+def test_library_trip_comparison_and_paging_during_transfer(life_app):
+    app, db, ids = life_app
+    client = app.test_client()
+    view = {"version": 1, "catalog": db.library.catalog(), "source": {"kind": "library"}}
+    body = {"library_source": {"view": view}}
+    with app._job_runner.workspace_mutation(db.catalog_key, exclusive=True, label="send"):
+        listing = client.post("/api/life-list?trip=1&photos_per_species=1", json=body)
+        page = client.post("/api/life-list/species", json=body, query_string={
+            "trip": 1, "species": "Northern Cardinal", "offset": 1,
+        })
+        assert (listing.status_code, page.status_code) == (200, 200)
+        cardinal = _entry(listing.get_json(), "Northern Cardinal")
+        assert [p["id"] for p in cardinal["photos"]] == [ids["p2"]]
+        assert [p["id"] for p in page.get_json()["photos"]] == [ids["p1"]]
+        blocked = client.post("/api/jobs/prepare-inat?trip=1", json=body)
+        assert blocked.status_code == 409
+        assert blocked.get_json()["code"] == "workspace_busy"
+
+
 def test_life_list_export_never_falls_back_to_all_for_bad_scope(life_app):
     client = life_app[0].test_client()
     for body in [{}, {"entries": []}, {"entries": [None]}, {"entries": [{"species": "Unknown"}]}]:
