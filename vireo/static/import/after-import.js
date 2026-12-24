@@ -268,6 +268,13 @@ export function updateAfterMoveUI() {
   const localAvailable = localProcessingAvailable();
   /** @type {HTMLElement} */ (document.getElementById('localProcessingRow')).style.display = localAvailable ? '' : 'none';
   /** @type {HTMLElement} */ (document.getElementById('deferNasTransferRow')).style.display = localProcessingRequest() ? '' : 'none';
+  // The storage check plans against a selected saved NAS target; a mounted
+  // path typed as a local destination has none, so the check can't run there.
+  const spaceAvailable = localProcessingRequest() && !!importRemoteTargetId();
+  const spaceRow = /** @type {HTMLElement | null} */ (document.getElementById('importSpaceRow'));
+  if (spaceRow) spaceRow.style.display = spaceAvailable ? '' : 'none';
+  const spaceResult = document.getElementById('importSpaceResult');
+  if (spaceResult && !spaceAvailable) spaceResult.textContent = '';
   updateDestinationModeHint();
   const row = /** @type {HTMLElement} */ (document.getElementById('afterMoveRow'));
   const unavailable = /** @type {HTMLElement} */ (document.getElementById('afterMoveUnavailable'));

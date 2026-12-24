@@ -459,8 +459,10 @@ body {
         <label><input type="checkbox" id="chkLocalProcessing" checked data-import-on="change:updateAfterMoveUI"> Process locally before sending to NAS</label>
         <div class="hint">Vireo manages temporary storage on this computer and removes the local originals after the NAS transfer is verified. If the transfer fails, the local copies stay available for recovery.</div>
         <div id="deferNasTransferRow" style="margin-top:10px;">
-          <button class="btn" type="button" id="checkImportSpace" data-import-on="click:checkImportSpace">Check storage space</button>
-          <div class="hint" role="status" id="importSpaceResult"></div>
+          <div id="importSpaceRow" style="display:none;">
+            <button class="btn" type="button" id="checkImportSpace" data-import-on="click:checkImportSpace">Check storage space</button>
+            <div class="hint" role="status" id="importSpaceResult"></div>
+          </div>
           <label><input type="checkbox" id="chkDeferNasTransfer" checked data-import-on="change:updateDestinationModeHint"> Keep photos local until I choose “Send to NAS”</label>
           <div class="hint">Review, delete unwanted photos, and publish while originals stay on this computer. Send the remaining files to the saved NAS destination from Browse, Import, or Jobs when you are ready. They are retained until you send or delete them.</div>
         </div>

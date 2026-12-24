@@ -2693,6 +2693,33 @@ def test_mounted_nas_offers_managed_local_processing(live_server, page):
     assert page.evaluate("pageModules.afterImport.localProcessingRequest()") is False
 
 
+def test_storage_check_only_offered_for_selected_nas_target(live_server, page):
+    identify_id = next(p["id"] for p in live_server["db"].processes.list_all()
+                       if p["name"] == "Identify birds")
+    page.route("**/api/remote-targets", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({
+            "rsync_available": True, "ssh_available": True,
+            "targets": [{"id": "nas1", "name": "Synology NAS", "host": "nas.local",
+                         "user": "photo", "remote_path": "/volume1/Photography",
+                         "mount_path": "/Volumes/Photography"}],
+        }),
+    ))
+    page.goto(f"{live_server['url']}/import")
+    _suppress_auto_preview(page)
+    page.locator("#modeCopy").check()
+    page.locator("#destInput").fill("/Volumes/Photography/Raw Files/USA/2026")
+    page.locator("#afterImportSelect").select_option(str(identify_id))
+    # Mounted path under the local destination: local processing is offered,
+    # but the storage check needs a selected saved target, so it stays hidden.
+    expect(page.locator("#deferNasTransferRow")).to_be_visible()
+    expect(page.locator("#importSpaceRow")).to_be_hidden()
+    expect(page.locator("#checkImportSpace")).to_be_hidden()
+    page.locator("#destMode").select_option("remote:nas1")
+    expect(page.locator("#checkImportSpace")).to_be_visible()
+    page.locator("#destMode").select_option("local")
+    expect(page.locator("#checkImportSpace")).to_be_hidden()
+
+
 def test_import_restores_destination_and_offers_ssh_for_matching_mount(live_server, page):
     choice = {"destination": "/Volumes/Photography/Raw Files/Brazil"}
     page.route("**/api/config", lambda route: route.fulfill(json={
