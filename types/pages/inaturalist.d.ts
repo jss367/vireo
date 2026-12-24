@@ -1,6 +1,10 @@
 /// <reference path="../eta.d.ts" />
 /// <reference path="../photo-menu.d.ts" />
 interface CandidatePhoto {id: number; filename: string; timestamp?: string; location_name?: string}
+interface PreparedSpecies {
+  state: 'ready' | 'review' | 'changed' | 'new'; count?: number; reason?: string; primary?: number; inat?: number;
+  photos?: (CandidatePhoto & {token?: string})[];
+}
 interface Window {
   openContextMenu(event: MouseEvent, items: PhotoMenuItem[]): void;
   photoThumbnailUrl(photo: CandidatePhoto): string;
@@ -10,7 +14,7 @@ interface Window {
   safeEventSource(url:string, callbacks: {
     onProgress(progress:VireoEtaProgress & {current:number;total:number}):void;
     onComplete(done:{status:string;error?:string;result?:{photo_id?:number;publication_token?:string;errors?:string[];
-      preparation?:{compared:number;unmeasured:number;measurement_note?:string}}}):void;
+      recommendation?:PreparedSpecies; preparation?:{compared:number;measurements_reused?:number;unmeasured:number;measurement_note?:string}}}):void;
     onError():void; quietError:boolean;
   }):unknown;
   submitToInat(id: number, comparison: {login: string; name: string; id: number; additionalPhotoIds?: number[]; preparation?:string; note?:string}): Promise<unknown>;

@@ -5,8 +5,8 @@ interface WebsitePublishOptions {auto_prepare:boolean;include_map:boolean;cover_
 interface WorkspaceExportPreview {source_token?:string;
   photo_count: number; album_count: number; gps_count: number; estimated_jpeg_bytes: number; unknown_dimensions: number;
 }
-interface WebsitePublishPreflight {source_token?:string;source_name?:string;source_count?:number;preparation?:{without_edits:number;unresolved:number;candidates:number};gps_count:number;mapped_photos?:number;covers?:(WebsitePhoto & {species:string})[];life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
-interface WebsitePreparation {reused?:number;edits:string[];compared:number;eyes:number;inspected:number;unmeasured:number;measurement_note?:string;automatic_edits:number;automatic_crops:number;changed:string[];review:string[]}
+interface WebsitePublishPreflight {source_token?:string;source_name?:string;source_count?:number;preparation?:{ready?:number;pending?:number;review?:number;without_edits:number;unresolved:number;candidates:number};gps_count:number;mapped_photos?:number;covers?:(WebsitePhoto & {species:string})[];life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
+interface WebsitePreparation {reused?:number;measurements_reused?:number;edits:string[];compared:number;eyes:number;inspected:number;unmeasured:number;measurement_note?:string;automatic_edits:number;automatic_crops:number;changed:string[];review:string[]}
 interface WebsitePublishResult {preparation?:WebsitePreparation;destination?:string;data_files?:string[];photo_count?:number;exported_images?:number;pages?:string[];index_file?:string|null;errors?:string[]}
 interface WebsitePublishDone {status:string;errors?:string[];error?:string|null;result?:WebsitePublishResult|null}
 interface WebsitePublishProgress extends VireoEtaProgress {

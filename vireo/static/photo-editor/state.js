@@ -67,6 +67,7 @@ import { updateEditorZoomControl } from './zoom.js';
   // onto) the photo currently loading. markChanged() and the crop pointerdown
   // handler also gate on state.loading as belt-and-braces.
   state.loading = !!loading;
+  if (loading) setAutoToneStatus('');
   var shell = document.querySelector('.editor-shell');
   if (shell) shell.classList.toggle('editor-loading', !!loading);
   var resetAll = /** @type {HTMLButtonElement} */ (document.getElementById('resetAllBtn'));
@@ -95,6 +96,11 @@ export function isEditorDirty() {
   if (!el) return;
   el.textContent = text || '';
   el.classList.toggle('error', !!isError);
+}
+
+/** @param {string} text */ export function setAutoToneStatus(text) {
+  var el = document.getElementById('autoToneStatus');
+  if (el && el.textContent !== text) el.textContent = text;
 }
 
 /** @param {string} id @param {boolean} active */ export function setButtonActive(id, active) {

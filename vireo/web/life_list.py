@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from ebird_names import add_ebird_names
-from flask import Blueprint, jsonify, make_response, request
+from flask import Blueprint, current_app, jsonify, make_response, request
 from highlights_payload import build_life_list_payload
 from services.library_views import ResolvedView
 from video_sightings import confirmed_rows
@@ -330,14 +330,16 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError, visual: Vis
 
     @blueprint.route("/api/life-list", methods=["GET", "POST"])
     def api_life_list() -> ResponseReturnValue:
+        from publication import preparation_status
+
         db = get_db()
         try:
             trip = trip_scope(db, visual)
         except ValueError as exc:
             return json_error(str(exc))
         payload = build_life_list_payload(
-            db,
-            trip=trip, include_videos=True,
+            db, trip=trip, include_videos=True,
+            preparation=preparation_status(db, current_app.config["THUMB_CACHE_DIR"]) if trip else None,
             photos_per_species=request.args.get("photos_per_species", 100, type=int),
         )
         add_ebird_names(payload["species"])

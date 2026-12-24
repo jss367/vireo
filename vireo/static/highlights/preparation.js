@@ -1,0 +1,97 @@
+// A recommendation is scoped to this row. Only an explicit Make best action
+// changes the saved order of Highlights.
+import { escapeAttr, openLightbox, photoThumbnailUrl, safeFetch, safeEventSource, showToast } from './shared.js';
+import { bestPhotoLabel, highlightsScopeParams } from './scope.js';
+import { makeTopHighlight } from './species.js';
+import { state } from './state.js';
+
+/** @param {HighlightsBucket} bucket */
+export function preparationButton(bucket) {
+  const rec = bucket.preparation;
+  const label = rec?.state === 'ready' ? '✓ Ready · Review photos'
+    : rec?.state === 'new' ? 'Compare ' + rec.count + ' new ' + (rec.count === 1 ? 'photo' : 'photos')
+    : rec?.state === 'review' ? 'Needs review · Retry'
+    : rec?.state === 'changed' ? 'Update comparison' : 'Prepare best photo';
+  return '<button class="bucket-action prepare-photo' + (rec?.state === 'ready' ? ' ready' : '')
+    + '" data-action="prepare-photo" data-species="' + escapeAttr(bucket.species) + '">' + label + '</button>';
+}
+
+/** @param {HTMLButtonElement} button @param {HighlightsBucket} bucket */
+function showPhotos(button, bucket) {
+  const row = button.closest('.bucket');
+  const rec = bucket.preparation;
+  if (!row || !rec?.photos?.length) return;
+  const old = row.querySelector('.prepared-photos');
+  button.setAttribute('aria-expanded', String(!old));
+  if (old) { old.remove(); return; }
+  const panel = document.createElement('div');
+  panel.className = 'prepared-photos';
+  const photos = rec.photos;
+  for (const photo of photos) {
+    const card = document.createElement('div');
+    const view = document.createElement('button');
+    view.type = 'button';
+    view.className = 'prepared-preview';
+    const image = document.createElement('img');
+    image.src = photoThumbnailUrl(photo);
+    image.alt = photo.filename;
+    const label = rec.primary === rec.inat ? 'Website and iNaturalist' : photo.id === rec.inat ? 'iNaturalist' : 'Website';
+    view.append(image, label);
+    view.addEventListener('click', () => openLightbox(photo.id, photo.filename, photos));
+    const filename = document.createElement('small');
+    filename.textContent = photo.filename + ' · ' + (photo.timestamp || '').slice(0, 16).replace('T', ' ');
+    card.append(view, filename);
+    const promote = document.createElement('button');
+    promote.type = 'button';
+    promote.className = 'bucket-action';
+    promote.textContent = bestPhotoLabel(true);
+    promote.addEventListener('click', () => makeTopHighlight(bucket.species, photo.id, promote));
+    card.append(promote);
+    panel.append(card);
+  }
+  const note = document.createElement('p');
+  note.textContent = rec.primary === rec.inat ? 'The same photo leads for both uses.'
+    : rec.reason || 'Select either photo to view it in the lightbox.';
+  panel.append(note);
+  row.querySelector('.bucket-header')?.after(panel);
+}
+
+/** @param {HTMLButtonElement} button @param {HighlightsBucket} bucket */
+export async function preparePhotos(button, bucket) {
+  const scope = highlightsScopeParams().toString();
+  const current = () => state.loadedHighlightsScope === scope && scope === highlightsScopeParams().toString()
+    && button.isConnected && state.currentData?.buckets?.includes(bucket);
+  if (!current()) return;
+  if (bucket.preparation?.state === 'ready') return showPhotos(button, bucket);
+  const label = button.textContent;
+  button.textContent = 'Comparing…';
+  try {
+    /** @type {{job_id: string}} */
+    const job = await safeFetch('/api/jobs/prepare-highlights?' + scope, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({species: bucket.species, photo_id: bucket.photos[0]?.id}),
+    });
+    /** @type {HighlightPreparation} */
+    const rec = await new Promise((resolve, reject) => {
+      safeEventSource('/api/jobs/' + encodeURIComponent(job.job_id) + '/stream', {
+        onProgress: p => { button.textContent = 'Comparing ' + p.current + ' of ' + p.total; },
+        onComplete: done => {
+          if (done.result?.recommendation) resolve(done.result.recommendation);
+          else reject(new Error(done.error || done.result?.errors?.[0] || 'No comparison available. Check Jobs.'));
+        },
+        quietError: true,
+        onError: () => reject(new Error('Lost contact with the comparison. Check Jobs.')),
+      });
+    });
+    if (!current()) return;
+    bucket.preparation = rec;
+    const ready = rec.state === 'ready';
+    button.textContent = ready ? '✓ Ready · Review photos' : 'Needs review · Retry';
+    button.classList.toggle('ready', ready);
+    if (ready) showPhotos(button, bucket);
+    else showToast('No clear choice. Check the photos or choose a Highlight.', 'warning');
+  } catch (error) {
+    button.textContent = label;
+    if (current()) showToast(error instanceof Error ? error.message : String(error), 'error');
+  }
+}

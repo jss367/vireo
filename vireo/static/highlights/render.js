@@ -3,6 +3,7 @@
 // whole page.
 // ES module.
 
+import { preparationButton, preparePhotos } from './preparation.js';
 import { updateComparisonCount } from './comparisons.js';
 import { escapeAttr, safeFetch } from './shared.js';
 import { applyUndecidedStatsFromPage, otherSections, sectionKey, setBucketRowParam } from './ordering.js';
@@ -170,7 +171,7 @@ export function renderBucket(bucket) {
   if (!bucket.is_accepted && bucket.whole_frame_count && bucket.certainty !== 'whole_frame') {
     meta += ' · ' + bucket.whole_frame_count + ' whole-frame guess' + (bucket.whole_frame_count === 1 ? '' : 'es');
   }
-  var actions = '<div class="bucket-actions">';
+  var actions = '<div class="bucket-actions">' + preparationButton(bucket);
   if (!bucket.is_accepted) {
     actions += '<button class="bucket-action primary" data-action="confirm-bucket" data-species="'
       + escapeAttr(bucket.species) + '">Confirm keyword</button>';
@@ -425,7 +426,10 @@ export function bindBucketActionButtons(content, buckets) {
       var action = btn.getAttribute('data-action');
       btn.disabled = true;
       try {
-        if (action === 'confirm-bucket') {
+        if (action === 'prepare-photo') {
+          const target = buckets.find(b => b.species === btn.dataset.species);
+          if (target) await preparePhotos(btn, target);
+        } else if (action === 'confirm-bucket') {
           var species = btn.getAttribute('data-species');
           var bucket = buckets.find(function(b) { return b.species === species; });
           if (!bucket) return;

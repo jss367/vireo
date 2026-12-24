@@ -20,4 +20,11 @@
 #inatComparison .candidate summary { cursor: pointer; }
 #inatComparison .sheet label { width: 130px; overflow-wrap: anywhere; }
 #inatComparison .controls { flex-wrap: wrap; }
+#inatComparison .preparation { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#inatComparison .preparation:has(.choice) { flex-basis: 100%; padding: 12px; background: var(--bg-secondary); border-radius: 6px; }
+#inatComparison .preparation .ready { color: var(--success); font-size: 13px; font-weight: 600; }
+#inatComparison .preparation .choice { display: flex; flex: 1 1 210px; align-items: center; gap: 10px; text-align: left; font-size: 13px; }
+#inatComparison .preparation .choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#inatComparison .preparation small { flex-basis: 100%; color: var(--text-secondary); }
+#inatComparison .preparation .choice img { width: 84px; height: 64px; }
 #inatComparison #receipt a { color: var(--accent); }

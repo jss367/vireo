@@ -48,7 +48,10 @@ This script:
 4. Runs E2E tests, four at a time, then runs any that failed again one at a time
 5. **Without `--publish`**: builds the Python sidecar via PyInstaller, builds the Tauri app (`.dmg` on Mac)
 6. Commits the version bump
-7. **With `--publish`**: tags, pushes — CI then runs the browser suite and builds all platforms at the same time, and publishes a GitHub prerelease to Alpha after both pass and the photo review is approved (no local build)
+7. With `--publish`, the script pushes the commit and tag. GitHub Actions runs
+   the full test suite on Linux, macOS and Windows alongside the browser tests
+   and platform builds. All must pass on the release commit before photo review.
+   Approval publishes a GitHub prerelease to Alpha.
 
 ### Manual steps (if you prefer)
 

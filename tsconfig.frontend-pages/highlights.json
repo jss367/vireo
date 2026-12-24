@@ -15,6 +15,7 @@
     "../vireo/static/highlights/lightbox.js",
     "../vireo/static/highlights/loading.js",
     "../vireo/static/highlights/ordering.js",
+    "../vireo/static/highlights/preparation.js",
     "../vireo/static/highlights/rejects.js",
     "../vireo/static/highlights/render.js",
     "../vireo/static/highlights/save.js",

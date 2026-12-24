@@ -1651,7 +1651,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     }
 
 
-def build_highlights_payload(db, query=None, *, split_unidentified=False, all_candidates=False):
+def build_highlights_payload(db, query=None, *, split_unidentified=False, all_candidates=False, preparation=None):
     """The first page of every section.
 
     ``split_unidentified`` is the Highlights page's shape
@@ -1665,6 +1665,9 @@ def build_highlights_payload(db, query=None, *, split_unidentified=False, all_ca
     limit = max(1, min(int(query.limit_per_bucket), 100))
     unidentified = ranked["unidentified"]
     species_rows = len(ranked["buckets"])
+    if preparation:
+        for entry in ranked["buckets"]:
+            preparation.attach(entry, entry["photos"])
     sections, photos = _limit_highlight_buckets(
         db, [*ranked["buckets"], *ranked.get("undecided", [])], unidentified["photos"],
         None if all_candidates else limit,
@@ -2096,6 +2099,21 @@ def _number_life_list(species_entries, lineages):
             e["lineage"] = lineages.get(e["taxon_id"], {})
 
 
+def _hydrate_life_list_photos(db, species_entries, trip):
+    life_list_photos = []
+    for entry in species_entries:
+        if entry.get("best"):
+            life_list_photos.append(entry["best"])
+        life_list_photos.extend(entry.get("photos") or [])
+        life_list_photos.extend((entry.get("preparation") or {}).get("photos", []))
+    if trip is not None:
+        places = db.locations.get_photo_leaves([photo["id"] for photo in life_list_photos])
+        for photo in life_list_photos:
+            place = places.get(photo["id"])
+            photo["location_name"] = place["name"] if place else None
+    attach_edit_recipes(db, life_list_photos)
+
+
 def build_life_list_payload(
     db,
     photos_per_species: int | None = 12,
@@ -2108,6 +2126,7 @@ def build_life_list_payload(
     include_videos=False,
     include_lineage=False,
     selected_entries: set[tuple[str, int | None]] | None = None,
+    preparation=None,
 ):
     rows = db.species_curation.get_life_list_candidates(species=species_filter, trip=trip)
     if include_videos and trip is None:
@@ -2167,6 +2186,8 @@ def build_life_list_payload(
             (Preferences(comparisons.get(identity, ())), notes, globally_chosen.get(identity)),
         ))
 
+        if preparation:
+            preparation.attach(species_entries[-1], photos)
     _number_life_list(species_entries, lineages)
     # Filter after numbering so downloads keep the canonical life-list numbers.
     if selected_entries is not None:
@@ -2174,17 +2195,7 @@ def build_life_list_payload(
             entry for entry in species_entries
             if (entry["species"], entry["taxon_id"]) in selected_entries
         ]
-    life_list_photos = []
-    for entry in species_entries:
-        if entry.get("best"):
-            life_list_photos.append(entry["best"])
-        life_list_photos.extend(entry.get("photos") or [])
-    if trip is not None:
-        places = db.locations.get_photo_leaves([photo["id"] for photo in life_list_photos])
-        for photo in life_list_photos:
-            place = places.get(photo["id"])
-            photo["location_name"] = place["name"] if place else None
-    attach_edit_recipes(db, life_list_photos)
+    _hydrate_life_list_photos(db, species_entries, trip)
 
     return {
         "species": species_entries,

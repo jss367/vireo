@@ -3,6 +3,7 @@
 /// <reference path="../eta.d.ts" />
 // Jobs endpoint payloads and external helpers loaded by the shared navbar.
 interface JobsProgress {
+  import_status?: string;
   job_eta?: VireoJobEta | null;
   current?: number; total?: number; phase_current?: number; phase_total?: number;
   phase_label?: string; phase?: string; current_file?: string; pause_reason?: string;

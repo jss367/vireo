@@ -1382,7 +1382,7 @@ def _load_raw(path, max_size, raw_decode=RAW_DECODE_JPEG_FIRST):
                     "libraw cannot decode %s (%s); using embedded JPEG "
                     "(%dx%d%s)",
                     path, e, embedded.size[0], embedded.size[1], qualifier,
-                    exc_info=True,
+                    exc_info=log.isEnabledFor(logging.DEBUG),
                 )
                 embedded.info["vireo_aligned_rendition"] = "embedded-preview"
                 return embedded
