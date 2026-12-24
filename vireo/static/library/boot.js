@@ -1256,6 +1256,13 @@ window.addEventListener('pageshow',event=>{
 document.addEventListener('vireo:edit-history-changed', () => {
   if (ready && !dialog.open) void load();
 });
+// The shared photo menu (e.g. on a Compare image) writes ratings and color
+// labels itself. Membership, order and selection may change, so reload the grid.
+// A load in flight may have read before this write; it reconciles when done.
+document.addEventListener('photo:metadatachanged', () => {
+  dirty = true;
+  if (ready && !dialog.open) void reconcile();
+});
 window.Vireo.registerPageHooks({
   beforeHistoryChange: canChangeHistory,
   afterHistoryChange: afterHistoryChange,

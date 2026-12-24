@@ -155,6 +155,31 @@ def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
     expect(page.locator(".grid-card")).to_have_count(2)
 
 
+def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
+    db = live_server["db"]
+    db.photo_review.set_rating(live_server["data"]["photos"][1], 4)
+    cards, _ = _open(live_server, page)
+    page.locator(".vf-filters-btn").click()
+    page.locator('.vf-quick-rating [data-rating="4"]').click()
+    expect(cards).to_have_count(2)
+    cards.first.locator("button").focus()
+    page.keyboard.press("ControlOrMeta+a")
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    page.keyboard.press("c")
+    compared = page.locator("#browseCompareImgA")
+    expect(page.locator("#browseCompareOverlay")).to_be_visible()
+    lowered = compared.get_attribute("data-photo-id")
+    compared.click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_role("button", name="Rate 1", exact=True).click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#browseCompareOverlay")).to_be_hidden()
+    expect(cards).to_have_count(1)
+    kept = cards.first.get_attribute("data-photo")
+    assert kept != lowered
+    checked = page.locator(".lv-card:has(input:checked)").evaluate_all("cards => cards.map(c => c.dataset.photo)")
+    assert checked in ([], [kept])
+
+
 def test_details_grid_carries_active_filters_without_creating_a_collection(live_server, page):
     cards, search = _open(live_server, page)
     search.fill("red tailed hawk")
