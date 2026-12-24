@@ -3527,7 +3527,8 @@ def test_storage_preview_uses_selected_photos_once_and_handles_unknown_nas(setup
     (source / "skip.NEF").write_bytes(b"123456789")
     (sub / "other.jpg").write_bytes(b"123")
     target = {"remote_path": "/archive"}
-    config = {"target": target, "mount_final": "/mnt/archive/trip"}
+    # The resolver joins the saved local mount, so use a platform-absolute path.
+    config = {"target": target, "mount_final": str(tmp_path / "mnt" / "archive" / "trip")}
     body = {
         "sources": [str(source), str(sub)], "file_types": [".nef"],
         "remote_target_id": "saved", "remote_subpath": "trip",
