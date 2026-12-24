@@ -45,11 +45,13 @@ export function failure(error) {
   box.hidden = false;
   box.textContent = error instanceof Error ? error.message : String(error);
 }
-/** @param {string} title */
+// A photo transition keeps the outgoing view until its replacement is ready.
+/** @param {string} [title] */
 export function panel(title) {
   panelController.abort();
   panelController = new AbortController();
-  modal.replaceChildren(node('h2', title));
+  if (title !== undefined) modal.replaceChildren(node('h2', title));
+  else if (!dialog.open) modal.replaceChildren();
   el('dialogError').replaceChildren();
   if (!dialog.open) dialog.showModal();
   return ++dialogGeneration;

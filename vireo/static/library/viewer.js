@@ -1,5 +1,5 @@
-import {button, dialog, node, panelSignal} from './controls.js';
-import {fullscreen, inspect, leaveFullscreen} from './inspect.js';
+import {button, dialog, modal, node, panelSignal} from './controls.js';
+import {fullscreen, inspect, leaveFullscreen, reflectFullscreen} from './inspect.js';
 import {bindKeys, plain, reviewKey} from './keyboard.js';
 
 // Use the rendered thumbnail's aspect ratio so orientation and saved crops
@@ -13,16 +13,41 @@ function displayPixels(image) {
   return longEdge * window.devicePixelRatio * (window.visualViewport?.scale || 1);
 }
 
-/**
- * @param {HTMLImageElement} image
- * @param {HTMLElement} buttons
- * @param {string} base
- * @param {number[]} sizes Ordered Classic Browse preview sizes, or just the cached sizes offline.
- * @param {boolean} offline
- * @param {string} renderKey
- */
-export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
+// Build the next frame offscreen so its title, pixels and controls move
+// together. Arrow keys can still skip ahead while a thumbnail is in flight.
+/** @param {number} id @param {HTMLImageElement} image @param {()=>void} shown @param {HTMLElement[]} elements */
+function present(id, image, shown, ...elements) {
   const signal = panelSignal();
+  const frame = document.createDocumentFragment();
+  frame.append(...elements);
+  function reveal() {
+    if (signal.aborted || !dialog.open || !frame.firstChild) return;
+    shown();
+    dialog.dataset.photoId = String(id);
+    modal.inert = false;
+    modal.replaceChildren(frame);
+    reflectFullscreen();
+  }
+  const previous = modal.querySelector('img.lv-large');
+  if (previous instanceof HTMLImageElement && previous.naturalWidth && !(image.complete && image.naturalWidth)) {
+    modal.inert = true;
+    image.addEventListener('load', reveal, {once:true, signal});
+    image.addEventListener('error', reveal, {once:true, signal});
+    signal.addEventListener('abort', () => { modal.inert = false; }, {once:true});
+  } else reveal();
+  return reveal;
+}
+
+/**
+ * @param {{id:number, buttons:HTMLElement, base:string, card:Element|null, filename?:string,
+ *   full:boolean, review:import('./keyboard.js').Review, shown:()=>void}} options
+ */
+export function showPhoto({id, buttons, base, card, filename = '', full, review, shown}) {
+  const signal = panelSignal();
+  const title = node('div','','lv-photo-title');
+  title.append(node('h2',filename));
+  let image = node('img','','lv-large');
+  image.alt = filename;
   const stage = node('div','','lv-stage');
   stage.append(image);
   const zoom = inspect(stage, buttons, fit);
@@ -31,8 +56,9 @@ export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
   /** @type {Map<number, HTMLImageElement>} */
   const pending = new Map();
   let displayed = 0;
+  /** @type {number[]} */ let sizes = [];
+  let offline = true;
   function highest() { return Math.max(displayed, ...pending.keys()); }
-  if (!offline) buttons.append(button('Full resolution', () => load(Infinity)));
   buttons.append(status);
 
   // Keep the last good image visible until the new pixels are decoded. A
@@ -68,7 +94,7 @@ export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
   }
 
   function fit() {
-    if (!image.complete || !image.clientWidth || !image.clientHeight) return;
+    if (!image.src || !image.complete || !image.clientWidth || !image.clientHeight) return;
     zoom.paint();
     const needed = displayPixels(image) * zoom.factor();
     const size = sizes.find(edge => edge >= needed) ?? (offline ? sizes.at(-1) : Infinity);
@@ -83,12 +109,30 @@ export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
   window.addEventListener('resize', fit, {signal});
   window.visualViewport?.addEventListener('resize', fit, {signal});
   signal.addEventListener('abort', () => {
+    if (!image.complete) image.removeAttribute('src');
     for (const next of pending.values()) next.removeAttribute('src');
   }, {once:true});
-  image.addEventListener('load', fit, {once:true, signal});
-  image.addEventListener('error', fit, {once:true, signal});
-  image.src = base + 'thumbnail?v=' + encodeURIComponent(renderKey);
-  return {stage, key:zoom.key};
+  image.addEventListener('load', fit, {signal});
+  image.addEventListener('error', fit, {signal});
+  const thumb = card?.querySelector('img');
+  const url = thumb?.dataset.thumbnailSrc;
+  if (url) image.src = thumb.naturalWidth ? thumb.currentSrc : url;
+  const reveal = present(id, image, shown, title, stage, buttons);
+  viewerKeys(id, buttons, full, review, zoom.key);
+
+  // The grid can supply the first frame. Only the detail response knows
+  // which preview sizes are available offline and whether the edit changed.
+  /** @param {string} name @param {number[]} previews @param {boolean} missing @param {string} renderKey */
+  function resolve(name, previews, missing, renderKey) {
+    image.alt = name;
+    sizes = previews;
+    offline = missing;
+    if (!offline) status.before(button('Full resolution', () => load(Infinity)));
+    const source = base + 'thumbnail?v=' + encodeURIComponent(renderKey);
+    if (source !== url) image.src = source;
+    else fit();
+  }
+  return {title, reveal, resolve};
 }
 
 /**
@@ -96,23 +140,21 @@ export function showPhoto(image, buttons, base, sizes, offline, renderKey) {
  * @param {HTMLElement} buttons
  * @param {boolean} full
  * @param {import('./keyboard.js').Review} review
+ * @param {(event:KeyboardEvent)=>boolean} zoomKey
  */
-export function viewerKeys(id, buttons, full, review) {
+function viewerKeys(id, buttons, full, review, zoomKey) {
   const signal = panelSignal();
-  /** @type {ReturnType<typeof showPhoto>|undefined} */ let photo;
-  dialog.dataset.photoId = String(id);
   if (full && !dialog.classList.contains('lv-fullscreen')) fullscreen();
   signal.addEventListener('abort', () => {
     delete dialog.dataset.photoId;
     // Navigating to another photo replaces the panel in the same task.
-    queueMicrotask(() => { if (!dialog.dataset.photoId) leaveFullscreen(); });
+    queueMicrotask(() => { if (!dialog.dataset.photoId && !modal.inert) leaveFullscreen(); });
   }, {once:true});
   bindKeys(signal, true, event => {
-    if (photo?.key(event)) return true;
-    if (!photo && event.key === '0') return false;
+    if (!modal.inert && zoomKey(event)) return true;
     const edit = reviewKey(event);
     if (edit) {
-      if (!event.repeat) review([id],edit);
+      if (!modal.inert && !event.repeat) review([id],edit);
       return true;
     }
     if (!plain(event) || event.shiftKey) return false;
@@ -125,6 +167,4 @@ export function viewerKeys(id, buttons, full, review) {
     else return false;
     return true;
   });
-  /** @param {ReturnType<typeof showPhoto>} view */
-  return view => { photo = view; };
 }

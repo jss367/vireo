@@ -2,6 +2,7 @@
 
 import re
 
+import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
@@ -47,6 +48,78 @@ def test_grid_keys_and_range_selection(live_server, page):
     keys.press("g")
     expect(cards.nth(2).locator("button")).to_be_focused()
     expect(page.locator(".lv-card input:checked")).to_have_count(3)
+
+
+def test_viewer_shows_the_next_thumbnail_while_details_are_pending(live_server, page):
+    cards = _open(live_server, page)
+    thumbnail = cards.nth(1).locator("img")
+    expect(thumbnail).to_have_js_property("naturalWidth", 100)
+    cards.first.locator("img").click()
+    viewer = page.locator("#dialogBody")
+    edit = viewer.get_by_role("button", name="Edit photo")
+    expect(edit).to_be_visible()
+    stage = viewer.locator(".lv-stage")
+    bounds = stage.bounding_box()
+
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        page.keyboard.press("ArrowRight")
+    expect(viewer.locator("h2")).to_have_text("robin1.jpg")
+    expect(stage.locator("img")).to_have_js_property("currentSrc", thumbnail.get_attribute("src"))
+    expect(stage.locator("img")).to_have_js_property("naturalWidth", 100)
+    assert stage.bounding_box() == bounds
+    expect(edit).to_have_count(0)
+    page.keyboard.press("p")
+    expect(viewer.locator(".lv-marks")).to_have_text("Pick")
+    expect(cards.nth(1).locator("small")).to_contain_text("Pick")
+    held.pop().continue_()
+    expect(edit).to_be_visible()
+    expect(viewer.locator(".lv-marks")).to_have_text("Pick")
+    assert stage.bounding_box() == bounds
+    page.keyboard.press("ArrowLeft")
+    expect(viewer.locator("h2")).to_have_text("robin2.jpg")
+
+
+@pytest.mark.parametrize("close_early", [False, True])
+def test_viewer_keeps_the_last_frame_until_an_uncached_thumbnail_arrives(live_server, page, close_early):
+    second = live_server["data"]["photos"][-2]
+    thumbnail = f"**/api/library/media/*/{second}/thumbnail?*"
+    # Leave the second card without cached pixels, as when stepping beyond the grid viewport.
+    page.route(thumbnail, lambda route: route.abort(), times=1)
+    cards = _open(live_server, page)
+    expect(cards.nth(1)).to_contain_text("Thumbnail unavailable")
+    cards.first.locator("img").click()
+    viewer = page.locator("#dialogBody")
+    photo = viewer.locator(".lv-stage img")
+    expect(photo).to_have_js_property("naturalWidth", 100)
+    expect(viewer.get_by_role("button", name="Edit photo")).to_be_visible()
+    held = []
+    page.route(thumbnail, lambda route: held.append(route))
+    with page.expect_request(thumbnail), page.expect_response("**/api/library/resolve"):
+        page.keyboard.press("ArrowRight")
+    expect(viewer.locator("h2")).to_have_text("robin2.jpg")
+    expect(photo).to_have_attribute("alt", "robin2.jpg")
+    expect(viewer).to_have_js_property("inert", True)
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == []
+    if close_early:
+        page.keyboard.press("Escape")
+        held.pop().abort()
+        expect(cards.first.locator("button")).to_be_focused()
+        assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == [live_server["data"]["photos"][-1]]
+        return
+    page.keyboard.press("5")
+    page.keyboard.press("f")
+    held.pop().continue_()
+    expect(viewer.locator("h2")).to_have_text("robin1.jpg")
+    expect(viewer.get_by_role("button", name="Exit fullscreen")).to_be_visible()
+    expect(photo).to_have_attribute("alt", "robin1.jpg")
+    expect(viewer).to_have_js_property("inert", False)
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == [second]
+    page.keyboard.press("p")
+    expect(viewer.locator(".lv-marks")).to_have_text("Pick")
+    db = live_server["db"]
+    assert not db.conn.execute("SELECT id FROM photos WHERE rating=5").fetchall()
 
 
 def test_viewer_reviews_only_the_photo_on_screen_and_undo_keeps_it_open(live_server, page):
