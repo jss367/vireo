@@ -320,3 +320,35 @@ def test_quick_location_omission_updates_summary_and_checkbox(live_server, page)
     page.get_by_role("button", name="Omit all coordinates").click()
     expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
     expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 0")
+
+
+def test_ready_species_compares_destinations_and_binds_the_chosen_edit(live_server, page):
+    choices = [{"id": 1, "filename": "website.jpg", "timestamp": "2026-03-02T10:13:14"},
+               {"id": 2, "filename": "detail.jpg", "timestamp": "2026-03-02T12:15:17"}]
+    rec = {"state": "ready", "primary": 1, "inat": 2, "photos": choices}
+    entry = {"species": "House Finch", "scientific_name": "Haemorhous mexicanus", "taxon_rank": "species",
+             "taxon_id": 99, "inat_id": 100, "photo_count": 20, "best": choices[0], "preparation": rec}
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": [entry]}))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "review"}))
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh").click()
+    panel = page.locator(".preparation")
+    expect(panel).to_contain_text("Ready")
+    expect(panel.locator(".choice[aria-pressed=true]")).to_contain_text("12:15")
+    panel.locator(".choice", has_text="Website").click()
+    expect(panel.locator(".choice[aria-pressed=true]")).to_contain_text("10:13")
+    result = {"photo_id": 2, "publication_token": "detail-edit",
+              "recommendation": {**rec, "photos": [{**p, "token": p["filename"] + "-edit"} for p in choices]}}
+    page.evaluate("""result => {window.safeEventSource = (url, cb) =>
+        cb.onComplete({status:'completed', result})}""", result)
+    page.route("**/api/inat/prepare/1", lambda r: r.fulfill(json={
+        **_prepared("direct", []), "filename": "website.jpg",
+    }))
+    with page.expect_request("**/api/inat/prepare/1") as request:
+        panel.get_by_role("button", name="Review observation").click()
+    assert request.value.headers["x-vireo-publication"] == "website.jpg-edit"
+    expect(page.locator("#inatModal")).to_contain_text("website.jpg")

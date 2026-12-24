@@ -632,14 +632,9 @@ def create_inat_blueprint(
                         "current": checked + skipped, "total": total,
                     })
 
-                run = Publication(db, media_dir, db.effective_config(), identification=True,
+                run = Publication(db, media_dir, db.effective_config(), cache_dir=config["THUMB_CACHE_DIR"],
                                   checkpoint=lambda: ctx.checkpoint(job), progress=progress)
-                selection = run.choose(entry)
-                if not selection:
-                    return {"ok": False, "errors": run.review, "preparation": run.summary([])}
-                pid = selection[0]["id"]
-                return {"ok": True, "photo_id": pid, "publication_token": run.preview(pid),
-                        "preparation": run.summary([pid])}
+                return run.prepare_for_review(entry, life=True)
 
         return ctx.start("prepare-inat", work, pausable=True)
 

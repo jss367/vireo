@@ -63,7 +63,12 @@ interface HighlightsSection {
   best_score?: number | null; best_timestamp?: string | null;
   [key: string]: unknown;
 }
+interface HighlightPreparation {
+  state: 'ready' | 'review' | 'new' | 'changed'; count?: number; reason?: string;
+  primary?: number; inat?: number; photos?: HighlightsPhoto[];
+}
 interface HighlightsBucket extends HighlightsSection {
+  preparation?: HighlightPreparation;
   species: string; highlight_count?: number; is_accepted?: boolean; avg_confidence?: number | null; certainty?: string;
   /** Photos in the bucket whose prediction is a whole-frame guess; `certainty` is `whole_frame` when that is all of them. */
   whole_frame_count?: number;
@@ -154,6 +159,11 @@ interface Window {
     write(key: string, value: string): void;
   };
   VireoLoadingStatus: VireoLoadingStatusApi;
+  safeEventSource(url: string, callbacks: {
+    onProgress(p: {current:number;total:number}):void;
+    onComplete(done: {error?:string;result?:{recommendation?:HighlightPreparation;errors?:string[]}}):void;
+    onError():void; quietError:boolean;
+  }):unknown;
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   showToast?(message: string, kind?: string): void;
   openLightbox(id: number, filename: string, photos: HighlightsLightboxPhoto[]): void;
