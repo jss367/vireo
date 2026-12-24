@@ -618,13 +618,13 @@ let stepGrid;
 
 function reconcile() {
   if (inspecting()) return;
-  const card = returnCard || anchorCard();
+  const card = returnCard || results.querySelector('.lv-frame:focus-within') || anchorCard();
   returnCard = null;
   if (!ready) return;
   if (!dirty) return focusCard(card);
   const anchor = Number(card?.getAttribute('data-photo') || 0);
   if (result.photos) page = 1;
-  return load(anchor);
+  return load(anchor, null, undefined, !!card?.matches('.lv-frame'));
 }
 dialog.addEventListener('close', async () => {
   if (dialog.open || (!returnCard && !dirty)) return;
@@ -1040,7 +1040,7 @@ function render(position) {
   });
   const signal = cancel.signal;
   const controls = bindGrid({grid, rows:result.photos || result.groups, photos:!!result.photos,
-    signal, selected, changed:actionLabel, review, inspect:inspectPhoto, open:(row, full) => detail(row.id,row,full),
+    signal, selected, changed:actionLabel, review, inspect:inspectPhoto, open:(row, full) => detail(row.id,row.cover || row,full),
     read:async () => (await request('library/resolve',{...scope,ids_only:true,...ordering()},signal)).ids,
   });
   clearSelection = controls.clear;
@@ -1071,10 +1071,13 @@ function readPage(target, index, anchor=0) {
 }
 /** @typedef {{photo:string, group?:string, top:number}} GridPosition */
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
-async function load(anchor=0, initial=null, position=undefined) {
+async function load(anchor=0, initial=null, position=undefined, expand=false) {
   const gen = ++generation;
   refreshCovers = false;
+  // Validate small selections against the same read snapshot as the page.
+  // A whole-view selection can be larger than the request body limit.
   const checkSelection = dirty && selected.size;
+  const within = checkSelection && selected.size <= 1000 ? [...selected] : undefined;
   opening = 0;
   cancel.abort();
   grid = undefined;
@@ -1094,10 +1097,10 @@ async function load(anchor=0, initial=null, position=undefined) {
   el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
   toolbar();
   try {
-    let data = initial || await readPage(scope, page, anchor);
+    let data = initial || await readPage(within ? {...scope,retain:within} : scope, page, anchor);
     if (gen !== generation) return;
     if (checkSelection) {
-      const {ids} = await request('library/resolve',{...scope,ids_only:true},cancel.signal);
+      const ids = data.retained ?? (await request('library/resolve',{...scope,ids_only:true},cancel.signal)).ids;
       if (gen !== generation) return;
       const visible = new Set(ids);
       for (const id of selected) if (!visible.has(id)) selected.delete(id);
@@ -1135,8 +1138,12 @@ async function load(anchor=0, initial=null, position=undefined) {
       const target = data.photos.find(/** @param {Data} p */ p => p.id === anchor || p.members.includes(anchor));
       const card = target && results.querySelector('[data-photo="' + target.id + '"]');
       if (card) {
-        card.scrollIntoView({block:'nearest'});
-        card.querySelector('button')?.focus({preventScroll:true});
+        focusCard(card);
+        const stack = card.querySelector('.lv-stack');
+        if ((expand || target.id !== anchor) && stack instanceof HTMLDetailsElement) {
+          stack.dataset.restoreFrame = String(anchor);
+          stack.open = true;
+        }
       }
     }
     if (pendingSave) { pendingSave = false; saveView(); }

@@ -45,6 +45,13 @@ export function disclosure(row,ids,scope,signal,card) {
       if (controller.signal.aborted || !details.open || signal.aborted) return;
       row.frames = frames;
       strip.replaceChildren(...frames.map(frame => card({...frame,cover:row})));
+      const restore = details.dataset.restoreFrame;
+      delete details.dataset.restoreFrame;
+      // A slow restore must never steal a later focus or selection.
+      if (restore && document.activeElement === details.parentElement?.querySelector('button')) {
+        const target = strip.querySelector('[data-photo="' + restore + '"] button');
+        if (target instanceof HTMLButtonElement) target.focus();
+      }
     } catch (error) {
       if (controller.signal.aborted) return;
       const message = error instanceof Error ? error.message : 'Could not load the stack.';
@@ -54,7 +61,7 @@ export function disclosure(row,ids,scope,signal,card) {
   details.addEventListener('toggle', () => {
     summary.textContent = details.open ? 'Collapse stack' : 'Show ' + ids.length + ' frames';
     if (details.open) void expand();
-    else collapse();
+    else { delete details.dataset.restoreFrame; collapse(); }
   }, {signal});
   signal.addEventListener('abort',collapse,{once:true});
   return details;

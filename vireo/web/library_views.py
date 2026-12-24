@@ -130,6 +130,11 @@ def create_library_blueprint(
                     return jsonify(ids=resolved.ordered_ids(body))
                 return jsonify(ids=db.library.identities(resolved.rel))
             result = resolved.summary()
+            if "retain" in body:
+                retain = body["retain"]
+                if not isinstance(retain, list):
+                    raise ValueError("Expected a list of selected photos")
+                result["retained"] = db.library.retained(resolved.rel, [positive(pid) for pid in retain])
             result["folder_health"] = get_folder_health_version(db)
             if not body.get("preview"):
                 result.update(resolved.page(body))

@@ -301,6 +301,13 @@ class LibraryRepository:
         total = repo.browse_stack_totals(rules, **args)["total"] if stacks else None
         return {"photos": result, "card_total": total, "page": page}
 
+    def retained(self, rel, ids):
+        """Recheck a small batch without returning every ID in a large library."""
+        return [row[0] for row in self.conn.execute(
+            f"SELECT id FROM ({rel.sql}) WHERE id IN (SELECT value FROM json_each(?))",
+            [*rel.params, json.dumps(ids)],
+        )]
+
     def identities(self, rel):
         return [
             r[0]

@@ -226,8 +226,8 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
              (event.key === 'Enter' && event.target instanceof HTMLInputElement)) {
       select.start(row);
       const frame = document.activeElement?.closest('.lv-frame');
-      if (frame) frame.querySelector('button')?.click();
-      else if (!event.repeat) void open(row,event.key === 'f').catch(failure);
+      const photo = frame ? {...row, cover:rows[index(focused())]} : row;
+      if (!event.repeat) void open(photo,event.key === 'f').catch(failure);
     } else return false;
     return true;
   });

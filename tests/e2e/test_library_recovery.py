@@ -176,8 +176,37 @@ def test_expand_stack_review_a_member_and_keep_partial_selection(live_server, pa
     page.keyboard.press("5")
     expect(page.locator(".lv-marks")).to_have_text("★ 5")
     page.keyboard.press("Escape")
+    expect(frame.locator("button")).to_be_focused()
+    expect(frame.locator("small")).to_contain_text("★ 5")
     expect(stack.locator(":scope > input")).to_have_js_property("indeterminate", True)
     assert [r[0] for r in live_server["db"].conn.execute("SELECT id FROM photos WHERE rating=5")] == [ids[1]]
+
+
+def test_clear_search_reveals_the_selected_frame_inside_its_stack(live_server, page):
+    from e2e.stack_seed import seed_browse_stack
+
+    ids = live_server["data"]["photos"][:3]
+    db = live_server["db"]
+    seed_browse_stack(db, ids)
+    with db.conn:
+        db.conn.execute("UPDATE photos SET quality_score = 0.99 WHERE id = ?", (ids[1],))
+    page.add_init_script("""
+        localStorage.setItem('vireo.library.viewStacks', 'true');
+        Object.defineProperty(document, 'fullscreenEnabled', {value:false});
+    """)
+    cards = _home(live_server, page, 3)
+    page.locator("#findPhotos").fill("hawk1")
+    expect(cards).to_have_count(1)
+    cards.locator("input").check()
+    page.locator(".vf-clear").click()
+    expect(cards).to_have_count(3)
+    frame = page.locator(f'.lv-frame[data-photo="{ids[0]}"]')
+    expect(frame.locator("button")).to_be_focused()
+    expect(frame.locator("input")).to_be_checked()
+    expect(page.locator("#actionMenu")).to_have_text("Actions · 1 selected")
+    page.keyboard.press("f")
+    expect(page.get_by_role("button", name="Exit fullscreen")).to_be_visible()
+    expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
 
 
 def test_stack_expansion_rejects_a_late_response_after_collapse(live_server, page):

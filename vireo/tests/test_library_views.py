@@ -975,3 +975,12 @@ def test_library_uses_configured_stack_time_gap_and_cover_first_order(shared):
     assert data["card_total"] == 1
     assert data["photos"][0]["id"] == 3
     assert post(client, **options, ids_only=True)["ids"] == [3, 1]
+
+
+def test_retained_selection_is_limited_to_requested_visible_ids_in_scope(shared):
+    client, _, _, remote, hidden = shared
+    selected = [1, 2, remote, hidden]
+    data = post(client, view=view(rules=[{"field": "photo_ids", "value": [1, 3, remote]}]), retain=selected)
+    assert set(data["retained"]) == {1, remote}
+    assert data["total"] == 3
+    assert set(post(client, view=view(), retain=selected)["retained"]) == {1, 2, remote}

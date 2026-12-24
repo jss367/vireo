@@ -13,7 +13,7 @@ const toolbar = /** @type {HTMLElement} */ (main.querySelector('.lv-search'));
 let engaged = null;
 /** @param {Event} event */
 function engage(event) {
-  if (event.target instanceof Element) engaged = event.target.closest('.lv-card');
+  if (event.target instanceof Element) engaged = event.target.closest('.lv-frame,.lv-card');
 }
 results.addEventListener('focusin',engage);
 results.addEventListener('pointerdown',engage);
