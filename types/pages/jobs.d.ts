@@ -10,6 +10,7 @@ interface JobsProgress {
   unit?: string; eta_phase?: string; eta_state?: string; eta_seconds?: number; eta_rate_per_min?: number;
   rate?: number;
   scan_eta?: {phase: string; seconds: number; overall?: [number, number]; history?: number; final_phase?: boolean; more_roots?: boolean} | null;
+  inference_regions?: number; estimated_remaining_regions?: number;
   eta_kind?: string; cache_hits?: number; classified?: number;
 }
 interface JobsStep {
