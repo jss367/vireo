@@ -20,7 +20,7 @@ from services.photo_review import (
     PhotoReviewService,
     WorkspaceConflict,
 )
-from web.review_guards import flag_guard
+from web.review_guards import flag_guard, metadata_guard
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
@@ -157,8 +157,10 @@ def create_photo_review_blueprint(
             return json_error("photo_ids required")
         if not isinstance(photo_ids, list) or any(not _valid_photo_id(pid) for pid in photo_ids):
             return json_error("photo_ids must be a list of positive signed 64-bit integer IDs")
+        db = get_db()
         try:
-            updated = PhotoReviewService(get_db()).set_ratings(photo_ids, rating)
+            with metadata_guard(db, body, photo_ids):
+                updated = PhotoReviewService(db).set_ratings(photo_ids, rating)
         except ValueError as exc:
             return json_error(str(exc), 403)
         return jsonify({"ok": True, "updated": updated})

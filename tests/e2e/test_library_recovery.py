@@ -524,6 +524,36 @@ def test_inspector_blocks_flag_keys_for_pending_archive(live_server, page):
     assert db.photos.get(pid)["flag"] == before
 
 
+@pytest.mark.parametrize("action", ["rating", "color_label"])
+def test_inspector_refuses_edits_when_archiving_starts_after_open(live_server, page, action):
+    _pictures(page)
+    db = live_server["db"]
+    cards = _home(live_server, page)
+    pid = int(cards.first.get_attribute("data-photo"))
+    cards.first.locator("button").press("i")
+    expect(page.locator("#lightboxImg")).to_be_visible()
+    star = page.locator("#lightboxRating button").last
+    expect(star).to_be_enabled()
+    folder = db.folders.get(db.photos.get(pid)["folder_id"])
+    with db.transaction():
+        db.pending_archives.register("move", "/safe", folder["path"], {})
+    history = db.edit_history.list_recent()
+    changes = db.pending_changes.list_all()
+    with page.expect_response(f"**/api/batch/{action}") as response:
+        if action == "rating":
+            star.click()
+        else:
+            page.locator("#lightboxImg").click(button="right")
+            page.locator('.vireo-ctx-chip[data-color="blue"]').click()
+    assert response.value.status == 409
+    assert response.value.json()["code"] == "photos_unavailable"
+    expect(star).to_have_attribute("aria-pressed", "false")
+    assert db.photos.get(pid)["rating"] == 0
+    assert not db.photo_labels.get(pid)
+    assert db.edit_history.list_recent() == history
+    assert db.pending_changes.list_all() == changes
+
+
 def test_inspector_flag_refuses_a_photo_that_went_offline(live_server, page):
     _pictures(page)
     db = live_server["db"]

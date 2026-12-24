@@ -106,6 +106,19 @@ def check_editable(db: Database, ids: list[int]) -> None:
 
 
 @contextmanager
+def metadata_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
+    """Keep the inspector's eligibility check and metadata write in one transaction."""
+    if body.get("require_editable") is not True:
+        yield
+        return
+    if not isinstance(ids, list) or not all(map(valid_id, ids)):
+        raise ReviewConflict("Expected a list of photo IDs", "invalid_request", [], 400)
+    with db.transaction(immediate=True):
+        check_editable(db, ids)
+        yield
+
+
+@contextmanager
 def flag_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
     guard = _guard(body, ids, groups=True)
     require_editable = body.get("require_editable") is True

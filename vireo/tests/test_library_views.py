@@ -1037,6 +1037,22 @@ def test_library_paste_checks_for_a_transfer_started_during_composition(shared, 
     assert db.pending_changes.list_all() == changes
 
 
+@pytest.mark.parametrize("action,edit", [("rating", {"rating": 5}), ("color_label", {"color": "blue"})])
+def test_inspector_metadata_requires_every_target_to_be_editable(shared, action, edit):
+    client, db, _, offline, _ = shared
+    path = f"/api/batch/{action}"
+    batch = dict(edit, photo_ids=[1, offline])
+    history = db.edit_history.list_recent()
+    changes = db.pending_changes.list_all()
+    response = client.post(path, json=dict(batch, require_editable=True))
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "photos_unavailable"
+    assert db.edit_history.list_recent() == history
+    assert db.pending_changes.list_all() == changes
+    assert client.post(path, json=dict(edit, photo_ids=[1], require_editable=True)).get_json()["updated"] == 1
+    assert client.post(path, json=batch).get_json()["updated"] == 2
+
+
 def test_library_edits_reject_a_missing_target_without_changing_other_callers(shared):
     client, db, _, offline, hidden = shared
     paste = {"photo_ids": [1, hidden], "recipe": {"rotation": 90}}

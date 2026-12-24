@@ -88,6 +88,8 @@ export function applyLightboxRating(rating) {
   const previous = pending.get(id);
   if (previous?.rating === rating) return previous.write;
 
+  // A queued rating can outlive the inspector that requested the check.
+  const requireEditable = Vireo.pageHook('getLightboxOpenOptions')?.(id)?.requireEditable;
   const queue = previous ?? {rating, write: Promise.resolve()};
   const write = queue.write.then(async () => {
     if (pending.get(id) !== queue) return;
@@ -98,7 +100,7 @@ export function applyLightboxRating(rating) {
       showToast(options.readOnlyMessage || 'This photo is read-only', 'warning');
       return;
     }
-    const saved = await ratePhotos([id], rating);
+    const saved = await ratePhotos([id], rating, requireEditable || options?.requireEditable);
     if (saved !== false && pending.get(id) === queue) rememberRating(id, rating);
   }).catch(() => {
     showToast('Could not save the rating.', 'error');
