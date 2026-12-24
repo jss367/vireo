@@ -96,6 +96,18 @@ function stepProgressHtml(step) {
   return html;
 }
 
+/** @param {JobsRow} job */
+function hasImportSubphase(job) {
+  // Import-in-place publishes explicit discovery and metadata sub-phases.
+  // Its overall file counter intentionally pauses during those phases, so
+  // extrapolating current / whole-step elapsed produces a fake ETA that
+  // grows while useful work is happening. The phase counter in the card
+  // header is the truthful progress signal until file processing resumes.
+  return job.type === 'import-in-place' &&
+    job.progress && typeof job.progress.phase_current === 'number' &&
+    (job.progress.phase_total || 0) > 0;
+}
+
 /** @param {JobsStep} step @param {JobsRow} job */ export function renderRichStep(step, job) {
   var isRunning = step.status === 'running';
   var warningCount = step.error_count || (step.error ? 1 : 0);
@@ -162,19 +174,11 @@ function stepProgressHtml(step) {
       html += '<div class="tree-step-label-source">' + escapeHtml(step.label_source) + '</div>';
     }
 
-    // Import-in-place publishes explicit discovery and metadata sub-phases.
-    // Its overall file counter intentionally pauses during those phases, so
-    // extrapolating current / whole-step elapsed produces a fake ETA that
-    // grows while useful work is happening. The phase counter in the card
-    // header is the truthful progress signal until file processing resumes.
-    var importInPlacePhaseActive = job.type === 'import-in-place' &&
-      job.progress && typeof job.progress.phase_current === 'number' &&
-      (job.progress.phase_total || 0) > 0;
-
     if (isRunning && step.progress?.import_status) {
       html += '<div class="tree-step-summary">' + escapeHtml(step.progress.import_status) + '</div>';
     }
 
+    var importInPlacePhaseActive = hasImportSubphase(job);
     // 8: Throughput + ETA for running steps
     if (isRunning && step.progress && (job.progress?.scan_eta || (step.progress.current || 0) > 0) &&
         step.started_at && !importInPlacePhaseActive && step.progress.unit !== 'labels') {
