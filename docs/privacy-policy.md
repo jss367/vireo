@@ -21,7 +21,7 @@ All AI classification and detection runs locally on your device. No photos are s
 
 Vireo contacts external services in the following ways:
 
-- **iNaturalist** — Vireo contacts iNaturalist in two ways. First, on startup it may query the iNaturalist taxonomy API to resolve unknown keyword names — only the keyword text is sent, no photos or personal data. Second, when you submit an observation, your photo, GPS coordinates, species name, observation date, and geoprivacy setting are sent to iNaturalist. Observation submissions require an API token you provide. Submitted data is governed by [iNaturalist's privacy policy](https://www.inaturalist.org/pages/privacy).
+- **iNaturalist** — On startup, Vireo may query the taxonomy API to resolve unknown keyword names. Only the keyword text is sent. If you connect an account, Vireo contacts iNaturalist to authorize access, verify your username, and renew upload tokens. When you submit an observation, Vireo sends the photo and selected details, which may include GPS coordinates, species name, observation date, description, and geoprivacy setting. Submitted data is governed by [iNaturalist's privacy policy](https://www.inaturalist.org/pages/privacy).
 
 - **HuggingFace Hub** — When you download AI models, Vireo fetches model weights from HuggingFace. This includes the species classifiers and the MegaDetector subject detector. No photos or personal data are sent. If you provide a HuggingFace token for private model access, it is sent as an authentication header.
 
@@ -45,7 +45,9 @@ Installer files are hosted by GitHub. GitHub provides the Vireo project with an 
 
 ## Credentials
 
-API tokens and keys you provide (for iNaturalist, HuggingFace, and Google Maps) are stored in plaintext in `config.json` in Vireo’s data folder. Vireo does not transmit these credentials to anyone other than the respective service they belong to. Protect this file as you would any file containing credentials.
+When you connect iNaturalist through your browser, Vireo stores the OAuth access token in your operating system’s credential store and keeps the short-lived upload token in memory. Vireo saves your username, the public application ID, and a reference to the credential in `inat-oauth.json` in its data folder. You can remove the local authorization in **Settings → Integrations → iNaturalist**.
+
+Manually entered API tokens and keys for iNaturalist, HuggingFace, and Google Maps are stored in plaintext in `config.json` in Vireo’s data folder. Vireo sends each credential only to the service it belongs to. Protect this file as you would any file containing credentials.
 
 ## Changes to this policy
 

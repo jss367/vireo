@@ -19,6 +19,15 @@
   }
   .btn-sm:hover { background: var(--border-secondary); }
   .btn-sm:disabled { opacity: 0.4; cursor: not-allowed; }
+  #inat-account a { color: var(--accent); }
+  #inat-account .btn-sm { margin-left: 0; }
+  #inatAppSetup { margin: 8px 0; font-size: 12px; line-height: 1.6; }
+  #inatAppSetup summary { cursor: pointer; }
+  #inatRedirect { user-select: all; overflow-wrap: anywhere; }
+  #inatClientId { width: min(100%, 420px); padding: 6px; box-sizing: border-box;
+    color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-secondary); border-radius: 4px; }
+  #inatAccountStatus { font-size: 12px; margin: 8px 0; }
+  #inatAccountStatus.error { color: var(--danger); }
   .btn-sm.btn-danger { border-color: var(--danger); color: var(--danger); }
   .btn-sm.btn-danger:hover { background: color-mix(in srgb, var(--danger) 15%, transparent); }
   #mcpCheckResult { max-height: 240px; overflow-y: auto; }
@@ -901,25 +910,40 @@
     </div>
   </div>
 
-  <div class="section">
+  <div class="section" id="inat-account">
     <div class="section-title">iNaturalist</div>
-    <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">
-      Submit observations directly from Vireo.
-      Get your API token from <a href="https://www.inaturalist.org/users/api_token" target="_blank" data-settings-on="click:openExternalLink" style="color:var(--accent);text-decoration:none;">inaturalist.org/users/api_token</a>
+    <p style="font-size:12px;color:var(--text-dim);">
+      Sign in once to submit observations. Vireo saves access in your system credential store and renews upload tokens automatically.
     </p>
-    <div class="setting-row">
-      <div class="setting-label"><label for="cfgInatToken">API Token</label>
-        <small>Paste your personal API token to enable direct uploads</small>
+    <details id="inatAppSetup" hidden>
+      <summary>One-time application setup</summary>
+      <ol>
+        <li>Check <a href="https://www.inaturalist.org/oauth/applications" target="_blank" rel="noopener" data-settings-on="click:openExternalLink">your iNaturalist applications</a> for Vireo. If it’s missing, register Vireo. You may need to <a href="https://www.inaturalist.org/oauth/app_owner_application" target="_blank" rel="noopener" data-settings-on="click:openExternalLink">request app owner access</a> first.</li>
+        <li>Leave <strong>Confidential</strong> unchecked. Use this redirect URI<br><code id="inatRedirect"></code></li>
+        <li>Copy the public application ID here. Keep the application secret private.</li>
+      </ol>
+      <label for="inatClientId">Application ID</label><br>
+      <input type="text" id="inatClientId" autocomplete="off" spellcheck="false" maxlength="256">
+    </details>
+    <div id="inatAccountStatus" role="status"></div>
+    <button class="btn-sm" id="inatConnect" type="button" disabled>Connect to iNaturalist</button>
+    <button class="btn-sm" id="inatCancel" type="button" hidden>Cancel sign-in</button>
+    <button class="btn-sm" id="inatDisconnect" type="button" hidden>Disconnect from this device</button>
+    <div id="inatManual">
+      <div class="setting-row">
+        <div class="setting-label"><label for="cfgInatToken">Manual API token</label>
+          <small>Alternatively, <a href="https://www.inaturalist.org/users/api_token" target="_blank" rel="noopener" data-settings-on="click:openExternalLink">get a token</a> for 24 hours of access.</small>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <input type="password" id="cfgInatToken" data-setting-keys="inat_token" placeholder="eyJhbGciOi..."
+                 style="width:260px;background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:12px;font-family:monospace;"
+                 data-settings-on="change:saveConfig">
+          <button data-settings-on="click:toggleInatTokenVisibility" style="background:var(--bg-tertiary);color:var(--text-dim);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:11px;cursor:pointer;">Show</button>
+          <button data-settings-on="click:validateInatToken" style="background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:11px;cursor:pointer;">Validate</button>
+        </div>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <input type="password" id="cfgInatToken" data-setting-keys="inat_token" placeholder="eyJhbGciOi..."
-               style="width:260px;background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:12px;font-family:monospace;"
-               data-settings-on="change:saveConfig">
-        <button data-settings-on="click:toggleInatTokenVisibility" style="background:var(--bg-tertiary);color:var(--text-dim);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:11px;cursor:pointer;">Show</button>
-        <button data-settings-on="click:validateInatToken" style="background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:11px;cursor:pointer;">Validate</button>
-      </div>
+      <div id="inatTokenStatus" style="font-size:12px;margin-top:4px;min-height:18px;"></div>
     </div>
-    <div id="inatTokenStatus" style="font-size:12px;margin-top:4px;min-height:18px;"></div>
   </div>
 
   <div class="section" id="google-maps">

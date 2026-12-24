@@ -56,10 +56,16 @@ test('review history links to the frozen run and a queue page links the entire b
   assert.ok(detail.nodes.find(n => n.textContent === '17.jpg'));
   const quality = {alternatives: [{photo_id: 17, score: .86, difference: .5, basis: 'subject_and_eye',
     eye: {focus_url: '/eye', native_window_px: 64}}], unranked_ids: [12], concerns: []};
+  frames[0].regions = [{id: 11, crop_url: '/bird'}, {id: 12, crop_url: '/glint'}];
+  frames[0].subject_check = {measured_id: 12, warnings: ['tiny_region'], reflection_peer: 11,
+    alternatives: [{detection_id: 11, support: .847, aligned_above: true}]};
   const comparison = await render('import-review-queue.js', page, target + '&proposals=1', [{
     ...queue, group, evidence: {frames, retryable_ids: []}, proposals: {quality, tracking: {links: 1, tracks: []}},
   }]);
   assert.ok(comparison.nodes.find(n => n.href === '/eye'));
+  assert.ok(comparison.nodes.find(n => n.href === '/bird' && n.textContent.includes('84% overlap')));
+  assert.ok(comparison.nodes.find(n => n.href === '/bird' && n.textContent.includes('Possible reflection')));
+  assert.equal(comparison.posts.length, 0);
   assert.ok(comparison.nodes.find(n => n.tag === 'li' && n.textContent.includes('17.jpg')));
 });
 
@@ -120,4 +126,19 @@ test('the exact species preview requires a separate click to apply, without clie
   assert.ok(root.tree().find(n => n.textContent === 'Photo 17 · add Mallard'));
   await root.tree().find(n => n.tag === 'button' && n.textContent.startsWith('Apply')).click();
   assert.deepEqual(page.posts[1], {expected_workspace_id:9, run_key:'test', token:'frozen', mode:'assist', actor:'photographer'});
+});
+
+test('incomplete quality groups offer a separate read-only comparison before retry', async () => {
+  const group = {key:'burst', grouped:true, number:1, photo_ids:[1,2], pending_ids:[1,2], offline_ids:[]};
+  const queue = {workspace_id:9, run_key:'shoot', task:'quality', grouping_jobs:[], group,
+    evidence:{frames:[], comparison:{incomplete:true}, retryable_ids:[1]}};
+  const pages = ['queue-title','queue-status','queue-results'];
+  const first = await render('import-review-queue.js', pages, '', [queue]);
+  assert.ok(first.nodes.some(n => n.href?.includes('saved_subjects=%7B%7D')));
+  const saved_comparison = {options:[{photo_id:1}], undecided:[], complete:false, total:2, baseline:1,
+    eligible:1, frames:[{filename:'bird.jpg',focus_crop_url:'/saved',id:1}], leader:1};
+  const next = await render('import-review-queue.js', pages, '', [{...queue,saved_comparison}]);
+  assert.ok(next.nodes.some(n => n.href === '/saved'));
+  assert.ok(!next.nodes.some(n => n.textContent?.includes('Provisional leader')));
+  assert.equal(next.posts.length, 0);
 });

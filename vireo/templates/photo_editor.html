@@ -27,10 +27,12 @@ body {
   overflow: hidden;
   background: var(--bg-panel);
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   border-right: 1px solid var(--border-primary);
 }
+.editor-topbar,
+.editor-footer { grid-column: 1 / -1; }
 .editor-topbar {
   min-height: 52px;
   display: flex;
@@ -421,6 +423,13 @@ body {
   gap: 8px;
   flex-wrap: wrap;
 }
+#autoToneStatus {
+  margin-top: 6px;
+  min-height: 1.4em;
+  line-height: 1.4;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .control-row {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr) 46px;
@@ -601,27 +610,56 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .crop-meta input:disabled { opacity: 0.55; }
+.history-panel {
+  width: 300px;
+  border-right: 1px solid var(--border-primary);
+}
 .history-panel > summary {
-  padding: 16px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px;
   margin: 0;
+  background: var(--bg-primary);
   cursor: pointer;
+  list-style: none;
+}
+.history-panel > summary::-webkit-details-marker { display: none; }
+.history-panel > summary:hover { background: var(--bg-tertiary); }
+.history-panel > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.history-panel > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid var(--text-muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.history-panel[open] > summary::after { margin-left: auto; transform: rotate(225deg); }
+@media (width > 1100px) {
+  .history-panel:not([open]) { width: 40px; }
+  .history-panel:not([open]) > summary {
+    writing-mode: vertical-rl;
+    width: 100%;
+    padding: 14px 0;
+  }
 }
 .history-header {
-  padding: 16px;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border-primary);
-}
-.history-header p {
+  padding: 0 16px 14px;
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.4;
+  border-bottom: 1px solid var(--border-primary);
 }
 .history-list {
-  padding: 10px 0 24px;
+  padding-bottom: 24px;
 }
 .history-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   padding: 10px 14px;
@@ -633,9 +671,8 @@ body {
 .history-row strong,
 .history-row span {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 .history-row strong {
   color: var(--text-primary);
@@ -663,6 +700,16 @@ body {
     border-right: 0;
     border-bottom: 1px solid var(--border-primary);
   }
+  .editor-stage { grid-template-columns: minmax(0, 1fr); }
+  .history-panel {
+    grid-row: 4;
+    width: auto;
+    max-height: 45vh;
+    border-right: 0;
+    border-top: 1px solid var(--border-primary);
+  }
+  .history-panel > summary::after { margin-left: auto; transform: rotate(135deg); }
+  .history-panel[open] > summary::after { transform: rotate(-45deg); }
   .editor-search {
     flex-basis: 100%;
     order: 2;
@@ -726,6 +773,19 @@ body {
       <button class="editor-btn" id="exportBtn" type="button" data-editor-on="click:openExportModal" disabled>Export&hellip;</button>
     </div>
 
+    <details class="history-panel">
+      <summary class="panel-title">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 4v6h6M3.3 10a9 9 0 1 1 2.1 8M12 7v5l3 2"/>
+        </svg>
+        Edit History
+      </summary>
+      <p class="history-header">Restoring an edit adds a new entry to this photo’s history.</p>
+      <div class="history-list" id="historyList">
+        <div class="history-empty">Loading history...</div>
+      </div>
+    </details>
+
     <div class="editor-canvas-wrap" id="editorCanvasWrap">
       <div id="maskBrushCursor" class="mask-brush-cursor" aria-hidden="true" hidden></div>
       <div class="editor-canvas" id="editorCanvas">
@@ -757,6 +817,7 @@ body {
         <button class="editor-btn" type="button" id="autoToneSubjectBtn" data-editor-on="click:autoTone" data-editor-arg="subject" title="Expose for the subject; the background may go bright or white">Auto: Subject</button>
         <button class="editor-btn" type="button" id="autoToneGentleBtn" data-editor-on="click:autoTone" data-editor-arg="gentle" title="Auto Tone at half strength, keeping the photo's mood">Auto: Gentle</button>
       </div>
+      <div id="autoToneStatus" role="status" aria-live="polite"></div>
       <div class="control-row">
         <label for="exposureRange">Exposure</label>
         <input id="exposureRange" data-adjustment="exposure" type="range" min="-5" max="5" step="0.1" value="0" data-editor-on="input:setAdjustment">
@@ -887,15 +948,6 @@ body {
         <button class="editor-btn" type="button" data-editor-on="click:saveEditorSnapshot">Save Snapshot</button>
       </div>
     </div>
-    <details class="history-panel">
-      <summary class="panel-title">Edit History</summary>
-      <div class="history-header">
-        <p>Restore any saved recipe checkpoint for this photo. Restores are saved as a new history item.</p>
-      </div>
-      <div class="history-list" id="historyList">
-        <div class="history-empty">Loading history...</div>
-      </div>
-    </details>
 
     <div class="panel-band">
       <div class="panel-title">Presets</div>

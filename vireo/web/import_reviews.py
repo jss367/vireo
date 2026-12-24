@@ -46,6 +46,12 @@ def _scope_media(data: JsonDict) -> None:
                 frame[key] = scoped(url)
         for region in frame["regions"]:
             region["crop_url"] = scoped(region["crop_url"])
+    for frame in data.get("saved_comparison", {}).get("frames", []):
+        for key in ("focus_crop_url", "focus_crop_mask_url"):
+            if frame.get(key):
+                frame[key] = scoped(frame[key])
+    for option in data.get("saved_comparison", {}).get("options", []):
+        option["urls"] = [scoped(url) for url in option["urls"]]
     for candidate in data.get("proposals", {}).get("quality", {}).get("alternatives", []):
         if eye := candidate.get("eye"):
             eye["focus_url"] = scoped(eye["focus_url"])
@@ -57,7 +63,7 @@ def _queue(db: Database, get_runner: GetRunner) -> JsonDict:
 
     args = request.args
     required = {"expected_workspace_id", "run_key", "task"}
-    optional = {"group_key", "proposals"} if "group_key" in args else {"show", "limit", "cursor"}
+    optional = {"group_key", "proposals", "saved_subjects"} if "group_key" in args else {"show", "limit", "cursor"}
     if args.get("proposals", "0") not in ("0", "1"):
         raise ValueError("Use proposals=1 to compare originals")
     if (not required.issubset(args) or set(args) - required - optional
@@ -73,6 +79,18 @@ def _queue(db: Database, get_runner: GetRunner) -> JsonDict:
             limit=(args.get("limit", type=int) or 0) if "limit" in args else 10,
             cursor=args.get("cursor"), group_key=args.get("group_key"), proposals=args.get("proposals") == "1",
         )
+        if "saved_subjects" in args:
+            from services.saved_comparison import preview
+            from subject_ranking import parse_comparison
+
+            if args["task"] != "quality" or data["grouping_jobs"] or "proposals" in data:
+                raise ValueError("Compare saved measurements separately in a stable quality group")
+            import_proposals.guard_blind(db, run, args["task"], data["group"]["photo_ids"])
+            comparison = parse_comparison({"subject_overrides": args["saved_subjects"], "compare_subjects": True})
+            if comparison is None:
+                raise ValueError("Select a saved comparison")
+            data["saved_comparison"] = preview(db, data["group"], data["evidence"]["frames"],
+                                               comparison.subject_overrides)
         if "proposals" in data:
             import_proposals.guard_blind(db, run, args["task"], data["group"]["photo_ids"])
     _scope_media(data)

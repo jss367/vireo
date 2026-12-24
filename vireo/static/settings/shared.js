@@ -17,6 +17,10 @@ export const escapeHtml = window.escapeHtml;
 export const VireoTextSearch = window.VireoTextSearch;
 export const escapeAttr = window.escapeAttr;
 export const formatBytes = window.formatBytes;
+/** @param {string} url */
+export function openExternalWithRecovery(url) {
+  return window.openExternalWithRecovery(url);
+}
 /** The pipeline defaults and their slider conversions (vireo-utils.js). */
 export const VireoPipelineConfig = window.VireoPipelineConfig;
 

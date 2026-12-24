@@ -28,6 +28,21 @@ def _open(live_server, page, mode, options):
     expect(page.locator("#inatModal")).to_have_class("modal-overlay open")
 
 
+def test_closing_during_preparation_keeps_the_late_review_closed(live_server, page):
+    pending = []
+    page.route("**/api/inat/prepare/1", lambda route: pending.append(route))
+    page.goto(f"{live_server['url']}/inaturalist")
+    with page.expect_request("**/api/inat/prepare/1"):
+        page.evaluate("() => { window.preparation = submitToInat(1); }")
+    dialog = page.locator("#inatModal")
+    expect(dialog.get_by_role("status")).to_have_text("Preparing photo for review…")
+    expect(dialog.locator("#inatSubmitBtn")).to_be_hidden()
+    dialog.get_by_role("button", name="Close").click()
+    pending[0].fulfill(json=_prepared("direct", OPTIONS))
+    page.evaluate("window.preparation")
+    expect(dialog).to_be_hidden()
+
+
 def test_quick_dialog_says_the_photo_has_two_species_and_sends_the_chosen_one(live_server, page):
     _open(live_server, page, "quick", OPTIONS)
     expect(page.locator("#inatSpeciesNote0")).to_have_text(
@@ -299,7 +314,7 @@ def test_location_summary_distinguishes_obscuring_from_omission(live_server, pag
     summary = page.locator("#inatLocationSummary")
     expect(summary).to_contain_text("This photo has GPS")
     page.locator("#inatLat0").fill("12oops")
-    expect(summary).to_contain_text("full coordinates for 0")
+    expect(summary).not_to_contain_text("still send coordinates")
     expect(summary).to_contain_text("Enter a valid latitude")
     page.locator("#inatLat0").fill("91")
     expect(summary).to_contain_text("Enter a valid latitude")
@@ -311,12 +326,71 @@ def test_location_summary_distinguishes_obscuring_from_omission(live_server, pag
     page.get_by_role("button", name="Omit all coordinates").click()
     expect(page.locator("#inatLat0")).to_have_value("")
     expect(page.locator("#inatLng0")).to_have_value("")
-    expect(summary).to_contain_text("full coordinates for 0")
+    expect(summary).to_have_text("This photo has GPS coordinates. Vireo will omit coordinates and place keywords.")
+
+
+def test_quick_dialog_skips_coordinate_warning_for_photo_without_gps(live_server, page):
+    prepared = {**_prepared("quick", OPTIONS), "latitude": None, "longitude": None}
+    page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=prepared))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1)")
+    expect(page.locator("#inatLocationSummary")).to_have_text(
+        "This photo has no GPS coordinates. Vireo will omit place keywords."
+    )
 
 
 def test_quick_location_omission_updates_summary_and_checkbox(live_server, page):
     _open(live_server, page, "quick", OPTIONS)
-    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 1")
+    summary = page.locator("#inatLocationSummary")
+    expect(summary).to_contain_text("Anyone with the JPEG or upload link can read the coordinates.")
     page.get_by_role("button", name="Omit all coordinates").click()
-    expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
-    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 0")
+    location = page.locator("#inatIncludeLocation0")
+    expect(location).not_to_be_checked()
+    expect(summary).to_have_text("This photo has GPS coordinates. Vireo will omit coordinates and place keywords.")
+    location.check()
+    expect(summary).to_contain_text("Anyone with the JPEG or upload link can read the coordinates.")
+
+
+def test_quick_batch_warns_until_last_location_is_unchecked(live_server, page):
+    page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("quick", OPTIONS)))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInatBatch([1, 2])")
+    summary = page.locator("#inatLocationSummary")
+    expect(summary).to_contain_text("Full coordinates will be included for 2 photos.")
+    page.locator("#inatIncludeLocation0").uncheck()
+    expect(summary).to_contain_text("Full coordinates will be included for 1 photo.")
+    expect(summary).to_contain_text("Anyone with the JPEG or upload link")
+    page.locator("#inatIncludeLocation1").uncheck()
+    expect(summary).to_have_text("2 of 2 photos have GPS coordinates. Vireo will omit coordinates and place keywords.")
+
+
+def test_ready_species_compares_destinations_and_binds_the_chosen_edit(live_server, page):
+    choices = [{"id": 1, "filename": "website.jpg", "timestamp": "2026-03-02T10:13:14"},
+               {"id": 2, "filename": "detail.jpg", "timestamp": "2026-03-02T12:15:17"}]
+    rec = {"state": "ready", "primary": 1, "inat": 2, "photos": choices}
+    entry = {"species": "House Finch", "scientific_name": "Haemorhous mexicanus", "taxon_rank": "species",
+             "taxon_id": 99, "inat_id": 100, "photo_count": 20, "best": choices[0], "preparation": rec}
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": [entry]}))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "review"}))
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh").click()
+    panel = page.locator(".preparation")
+    expect(panel).to_contain_text("Ready")
+    expect(panel.locator(".choice[aria-pressed=true]")).to_contain_text("12:15")
+    panel.locator(".choice", has_text="Website").click()
+    expect(panel.locator(".choice[aria-pressed=true]")).to_contain_text("10:13")
+    result = {"photo_id": 2, "publication_token": "detail-edit",
+              "recommendation": {**rec, "photos": [{**p, "token": p["filename"] + "-edit"} for p in choices]}}
+    page.evaluate("""result => {window.safeEventSource = (url, cb) =>
+        cb.onComplete({status:'completed', result})}""", result)
+    page.route("**/api/inat/prepare/1", lambda r: r.fulfill(json={
+        **_prepared("direct", []), "filename": "website.jpg",
+    }))
+    with page.expect_request("**/api/inat/prepare/1") as request:
+        panel.get_by_role("button", name="Review observation").click()
+    assert request.value.headers["x-vireo-publication"] == "website.jpg-edit"
+    expect(page.locator("#inatModal")).to_contain_text("website.jpg")

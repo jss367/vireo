@@ -190,19 +190,24 @@ def test_existing_raw_fallback_diagnostic_keeps_embedded_preview():
         assert name == "rawpy"
         return SimpleNamespace(imread=Mock(return_value=manager))
 
-    logger = SimpleNamespace(info=Mock())
-    fn = _selected(
-        "image_loader.py", "_load_raw", RAW_DECODE_JPEG_FIRST="jpeg", RAW_DECODE_LINEAR="linear",
-        RAW_DECODE_ALIGNED="aligned", RAW_DECODE_CAMERA_RENDERED="camera",
-        RAW_DECODE_PRESERVE_HIGHLIGHTS="highlights", _extract_embedded_jpeg=lambda raw: embedded,
-        _embedded_preview_suffices=lambda *args: False, _postprocess_raw=Mock(side_effect=original),
-        _full_camera_output_qualifier=lambda *args: "", log=logger,
-        __builtins__={**vars(builtins), "__import__": fake_import},
-    )
-    assert fn("/invented/raw", 100) is embedded
-    logger.info.assert_called_once()
-    assert original in logger.info.call_args.args
-    assert logger.info.call_args.kwargs == {"exc_info": True}
+    import logging
+
+    # The traceback for this expected fallback is attached only when DEBUG
+    # logging is enabled; INFO logs keep the original error in the message.
+    for debug_enabled in (True, False):
+        logger = SimpleNamespace(info=Mock(), isEnabledFor=lambda level, on=debug_enabled: on)
+        fn = _selected(
+            "image_loader.py", "_load_raw", RAW_DECODE_JPEG_FIRST="jpeg", RAW_DECODE_LINEAR="linear",
+            RAW_DECODE_ALIGNED="aligned", RAW_DECODE_CAMERA_RENDERED="camera",
+            RAW_DECODE_PRESERVE_HIGHLIGHTS="highlights", _extract_embedded_jpeg=lambda raw: embedded,
+            _embedded_preview_suffices=lambda *args: False, _postprocess_raw=Mock(side_effect=original),
+            _full_camera_output_qualifier=lambda *args: "", log=logger, logging=logging,
+            __builtins__={**vars(builtins), "__import__": fake_import},
+        )
+        assert fn("/invented/raw", 100) is embedded
+        logger.info.assert_called_once()
+        assert original in logger.info.call_args.args
+        assert logger.info.call_args.kwargs == {"exc_info": debug_enabled}
 
 
 def test_existing_revision_fallback_diagnostic_keeps_default_branch():

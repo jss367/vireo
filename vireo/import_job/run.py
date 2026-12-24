@@ -69,7 +69,7 @@ def run_import_job(job: JobDict, runner: JobRunner, db_path: str, workspace_id: 
         expected_new=(params.checked_count if params.skip_duplicates else None),
     )
 
-    _emit = _make_emitter(job, runner, state, eta)
+    _emit = _make_emitter(job, runner, state, eta, skip_duplicates=params.skip_duplicates)
 
     # --- Discover → select → batch (shared planning phase) ----------
     # Destructured BY NAME (see ``_ImportPlan``: same-typed field

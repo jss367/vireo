@@ -13,12 +13,18 @@ let busy = false;
 
 function showFailure(failure) {
   newer = failure.newer;
+  const mismatch = failure.serverMismatch;
+  document.querySelector('h1').textContent = mismatch ? failure.category : 'Vireo couldn’t start';
+  byId('versions').hidden = !mismatch;
+  byId('versions').textContent = mismatch ? failure.detail : '';
+  byId('technical').hidden = mismatch;
+  byId('catalogBackups').hidden = mismatch;
   document.querySelector('[data-action="download"]').hidden = !newer;
   byId('guidance').textContent = failure.guidance;
   byId('detail').textContent = failure.detail;
   byId('summary').textContent = failure.summary;
-  document.querySelector('[data-action="defaults"]').hidden = newer;
-  byId('settingsNote').hidden = newer;
+  document.querySelector('[data-action="defaults"]').hidden = newer || mismatch;
+  byId('settingsNote').hidden = newer || mismatch;
   byId('inventory').hidden = true;
   byId('backups').replaceChildren();
 }
@@ -76,7 +82,8 @@ async function run(action, name = null) {
     }
     if ((action === 'defaults' || action === 'retry') && data) {
       showFailure(data);
-      statusLine.textContent = 'Vireo still couldn’t start. Review the updated technical details.';
+      statusLine.textContent = data.serverMismatch ? 'The other server is still running.' :
+        'Vireo still couldn’t start. Review the updated technical details.';
     }
   } catch (error) {
     statusLine.textContent = String(error);

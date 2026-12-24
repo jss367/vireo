@@ -52,6 +52,7 @@ export function removeRejectedPhotoFromModel(photoId) {
     if (kept.length !== before) {
       pruneUndecidedStats(section, section.photos.find(function(p) { return p.id === photoId; }),
         section.photo_count || before);
+      delete section.preparation;
       section.photos = kept;
       section.photo_count = Math.max(0, (section.photo_count || before) - 1);
       if (typeof section.loaded_count === 'number') {

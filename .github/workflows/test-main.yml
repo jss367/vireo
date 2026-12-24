@@ -15,6 +15,15 @@ name: Full tests
 on:
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      skip_impact_map:
+        description: "Leave the PR test selection map to the standalone run on main."
+        type: boolean
+        default: false
+    secrets:
+      HF_TOKEN:
+        required: false
   workflow_dispatch:
   schedule:
     - cron: "41 7 * * 1"
@@ -28,7 +37,8 @@ permissions:
 # so a burst of merges still collapses to one queued run behind the active
 # one, and every completed run is reported by main-health.yml.
 concurrency:
-  group: full-tests-${{ github.ref }}
+  # A release dispatched on main must not displace a pending post-merge run.
+  group: full-tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -151,6 +161,7 @@ jobs:
         if: >-
           runner.os == 'Linux' && !cancelled()
           && steps.tests.outputs.exit-code == '0'
+          && !inputs.skip_impact_map
         run: >-
           python scripts/select_tests.py build-map
           --coverage-file .coverage --junit-xml pytest-report.xml --sha "$GITHUB_SHA"

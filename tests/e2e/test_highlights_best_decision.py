@@ -364,3 +364,26 @@ def test_compare_favorites_shows_the_same_pair_for_each_species(live_server, pag
     expect(page.locator("#browseCompareOverlay")).to_be_hidden()
     expect(page.locator("#compareFavorites")).to_be_disabled()
     assert db.get_species_representatives(eligible_only=True) == {first: pair[1], second: pair[0]}
+
+
+def test_review_prepared_alternatives_and_promote_only_on_request(live_server, page):
+    hawks = _seed_hawks(live_server["db"], live_server["data"])
+
+    def add_recommendation(route):
+        data = route.fetch().json()
+        row = next(b for b in data["buckets"] if b["species"] == "Red-tailed Hawk")
+        row["preparation"] = {
+            "state": "ready", "primary": hawks[1], "inat": hawks[2],
+            "photos": [{"id": pid, "filename": f"choice-{pid}.jpg"} for pid in hawks[1:]],
+        }
+        route.fulfill(json=data)
+
+    page.route("**/api/highlights?*", add_recommendation)
+    _goto_highlights(page, live_server["url"])
+    row = _hawk_row(page)
+    row.get_by_role("button", name="Review photos").click()
+    expect(row.locator(".prepared-preview")).to_have_count(2)
+    expect(row.locator(".bucket-decision")).to_contain_text("nothing is highlighted")
+    row.locator(".prepared-photos").get_by_role("button", name="Make best of all time").last.click()
+    expect(row.locator(".highlights-card").first).to_have_attribute("data-photo-id", str(hawks[2]))
+    expect(row.locator(".bucket-decision")).to_contain_text("Best of all time")
