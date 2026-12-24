@@ -133,6 +133,7 @@
       "POST /api/models/active",
       "POST /api/models/custom",
       "POST /api/move-rules",
+      "POST /api/photos/<int:photo_id>/exports/<export_id>/<action>",
       "POST /api/photos/missing/remove",
       "POST /api/pipeline/active-mask-variant",
       "POST /api/pipeline/config",

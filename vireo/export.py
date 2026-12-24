@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1179,7 +1180,8 @@ class _PhotoExportBatch:
                     self.db, photo, self.folders[photo["folder_id"]], export_id, out_path, size, self.settings,
                     self.edit_recipes.get(pid), self.version, self.preset,
                 )
-            except Exception as exc:  # broad: a catalog failure must never delete a finished image
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+                # A catalog failure must never delete a finished image.
                 log.warning("Could not save export history for %s", out_path, exc_info=True)
                 self.history_error_count += 1
                 self.errors.append(f"{out_path} was written but its export history could not be saved: {exc}")

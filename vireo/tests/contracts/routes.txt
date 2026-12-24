@@ -136,8 +136,10 @@ GET          /api/photos/<int:photo_id>/best-batch
 GET          /api/photos/<int:photo_id>/burst-evidence
 GET          /api/photos/<int:photo_id>/edit-history
 GET          /api/photos/<int:photo_id>/edit-recipe
+GET          /api/photos/<int:photo_id>/exports
 GET          /api/photos/<int:photo_id>/mask-reviews/<int:review_id>.png
 GET          /api/photos/<int:photo_id>/pipeline
+GET          /api/photos/<int:photo_id>/reveal-targets
 GET          /api/photos/<int:photo_id>/similar
 GET          /api/photos/<int:photo_id>/subject-crop
 GET          /api/photos/<int:photo_id>/subjects
@@ -470,6 +472,7 @@ POST         /api/move-rules/preview
 POST         /api/photo-preferences
 POST         /api/photos/<int:photo_id>/color_label
 POST         /api/photos/<int:photo_id>/edit-recipe/compose
+POST         /api/photos/<int:photo_id>/exports/<export_id>/<action>
 POST         /api/photos/<int:photo_id>/flag
 POST         /api/photos/<int:photo_id>/keywords
 POST         /api/photos/<int:photo_id>/local-mask/correct
