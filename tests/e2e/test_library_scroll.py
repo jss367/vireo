@@ -336,3 +336,64 @@ def test_keyboard_steps_past_a_loading_edge_and_outlives_slow_detail(live_server
     held.pop().continue_()
     page.keyboard.press("ArrowLeft")
     expect(page.locator("#dialogBody h2")).to_have_text("bird083.jpg")
+
+
+def test_inspection_crosses_a_page_boundary_and_rejects_a_stale_step(live_server, page, large_library, tmp_path):
+    page.route("**/photos/*/full*", lambda route: route.fulfill(path=tmp_path / "thumbs" / "1.jpg"))
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve"):
+        _bottom(page)
+    cards.nth(79).locator("button").press("i")
+    counter = page.locator("#lightboxCounter")
+    expect(counter).to_have_text("80 / 167")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Escape")
+    expect(cards.nth(79).locator("button")).to_be_focused()
+    page.keyboard.press("i")
+    expect(counter).to_have_text("80 / 167")
+    held.pop().continue_()
+    expect(cards).to_have_count(160)
+    expect(page.locator("#lightboxFilename")).to_have_text("bird082.jpg")
+    page.keyboard.press("ArrowRight")
+    expect(counter).to_have_text("81 / 167")
+    expect(page.locator("#lightboxFilename")).to_have_text("bird081.jpg")
+    page.keyboard.press("Escape")
+    expect(cards.nth(80).locator("button")).to_be_focused()
+
+
+def test_library_photo_link_locates_a_later_page_without_loading_intermediate_pages(live_server, page, large_library):
+    target = live_server["data"]["photos"][0]
+    requests = _pages(page)
+    page.goto(live_server["url"] + f"/library?photo_id={target}")
+    expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
+    expect(page.locator(".lv-position")).to_have_text("167 / 167")
+    page.keyboard.press("Escape")
+    expect(page.locator(f'.lv-card[data-photo="{target}"] button')).to_be_focused()
+    assert requests.count(1) == 1
+
+
+def test_inspector_returns_to_unrendered_photo_after_deletion(live_server, page, large_library, tmp_path):
+    page.route("**/photos/*/full*", lambda route: route.fulfill(path=tmp_path / "thumbs" / "1.jpg"))
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(80)
+    cards.first.locator("input").check()
+    # Leave the grid at the top so only Inspect loads the next photo.
+    cards.nth(78).locator("button").evaluate("el => el.focus({preventScroll:true})")
+    page.keyboard.press("i")
+    expect(page.locator("#lightboxFilename")).to_have_text("bird083.jpg")
+    expect(page.locator("#lightboxImg")).to_be_visible()
+    page.evaluate("window.handleNativeMenuCommand('photo_delete')")
+    page.locator("#deleteConfirmBtn").click()
+    expect(page.locator("#lightboxFilename")).to_have_text("bird082.jpg")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#lightboxFilename")).to_have_text("bird081.jpg")
+    target = page.locator(f'.lv-card[data-photo="{large_library[81]}"] button')
+    expect(target).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(target).to_be_focused()
+    expect(cards.first.locator("input")).to_be_checked()

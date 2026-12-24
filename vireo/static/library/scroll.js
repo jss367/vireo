@@ -7,7 +7,24 @@ const main = /** @type {HTMLElement} */ (results.parentElement);
 const cards = results.getElementsByClassName('lv-card');
 const toolbar = /** @type {HTMLElement} */ (main.querySelector('.lv-search'));
 
+// Toolbar and filter controls take focus before their change events. Retain
+// the last visible photo, but never jump back after the user scrolls away.
+/** @type {HTMLElement|null} */
+let engaged = null;
+/** @param {Event} event */
+function engage(event) {
+  if (event.target instanceof Element) engaged = event.target.closest('.lv-frame,.lv-card');
+}
+results.addEventListener('focusin',engage);
+results.addEventListener('pointerdown',engage);
+export function anchorCard() {
+  const rect = engaged?.isConnected && engaged.getBoundingClientRect();
+  return rect && rect.bottom > toolbar.getBoundingClientRect().bottom &&
+    rect.top < library.getBoundingClientRect().bottom ? engaged : firstVisibleCard();
+}
+
 export function resetScroll() {
+  engaged = null;
   main.scrollTop = library.scrollTop = 0;
 }
 
@@ -45,10 +62,7 @@ function align(item, top) {
 export function keepPosition(update) {
   // A prepend can rewrap a partial row. Keep the focused photo on screen
   // when it is visible, and let a user who has scrolled away stay there.
-  const focused = results.querySelector('.lv-card:focus-within');
-  const rect = focused?.getBoundingClientRect();
-  const anchor = rect && rect.bottom > toolbar.getBoundingClientRect().bottom &&
-    rect.top < library.getBoundingClientRect().bottom ? focused : firstVisibleCard();
+  const anchor = anchorCard();
   const top = anchor?.getBoundingClientRect().top;
   update();
   if (anchor && top != null) align(anchor, top);
@@ -72,6 +86,18 @@ function draw(batch, page, card, group = '') {
     fragment.append(item);
   }
   return fragment;
+}
+
+function trackWidth() {
+  let width = results.clientWidth;
+  let pinned = false;
+  return () => {
+    if (width !== results.clientWidth && pinned && engaged?.isConnected && !document.querySelector('dialog[open]')) {
+      engaged.scrollIntoView({block:'nearest'});
+    }
+    width = results.clientWidth;
+    pinned = !!engaged && engaged === anchorCard();
+  };
 }
 
 // The viewer shares this array. Keep existing nodes and decoded thumbnails
@@ -99,7 +125,7 @@ function insert(rows, batch, page, earlier, card) {
 
 /**
  * @param {{data:Row, page:number, size:number, signal:AbortSignal,
- *   card:(row:Row)=>HTMLElement, read:(page:number)=>Promise<Row>,
+ *   card:(row:Row)=>HTMLElement, read:(page:number,anchor?:number)=>Promise<Row>,
  *   remember:(page:number)=>void}} options
  */
 export function showGrid({data, page, size, signal, card, read, remember}) {
@@ -159,8 +185,10 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
   const previous = edge(true, el('earlierResults'));
   const next = edge(false, el('laterResults'));
   let frame = 0;
+  const keepVisible = trackWidth();
   function check() {
     frame = 0;
+    keepVisible();
     const bounds = library.getBoundingClientRect();
     const grid = results.getBoundingClientRect();
     if (grid.top >= bounds.top - 800) previous.auto();
@@ -172,6 +200,7 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
     if (!frame && !signal.aborted) frame = requestAnimationFrame(check);
   }
   // In a narrow window the whole library scrolls, including the sidebar.
+  results.addEventListener('focusin',schedule,{signal});
   main.addEventListener('scroll', schedule, {passive:true, signal});
   library.addEventListener('scroll', schedule, {passive:true, signal});
   const resize = new ResizeObserver(schedule);
@@ -197,5 +226,5 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
     await (clamped > position.top ? next : previous).load();
     if (!signal.aborted && Math.abs(item.getBoundingClientRect().top - clamped) < 1) align(item, position.top);
   }
-  return {previous, next, restore};
+  return {previous, next, restore, read};
 }

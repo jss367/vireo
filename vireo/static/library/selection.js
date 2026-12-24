@@ -45,9 +45,9 @@ export function burst(ids) {
 }
 
 /** @param {MouseEvent} event @param {number[]} ids @param {Data} row
- * @param {{open:()=>void, details:(action?:string)=>void, exportPhotos:()=>void,
+ * @param {{open:()=>void, map:()=>void, paste:()=>Promise<boolean>, details:(action?:string)=>void, exportPhotos:()=>void,
  *   review:import('./keyboard.js').Review, narrow:()=>void}} handlers */
-export function photoMenu(event, ids, row, {open,details,exportPhotos,review,narrow}) {
+export function photoMenu(event, ids, row, {open,map,paste,details,exportPhotos,review,narrow}) {
   event.preventDefault();
   const menu = window.buildPhotoMenu(ids, {
     here:'browse', filename:row.filename,
@@ -58,10 +58,56 @@ export function photoMenu(event, ids, row, {open,details,exportPhotos,review,nar
     flag:value => review(ids, {action:'flag',value}),
     editBatch:() => details('edit'),
   });
-  menu.push({separator:true}, {label:'Details and metadata…',onClick:() => details()});
+  const copied = window.vireoEditNav?.getCopiedRecipe();
+  menu.push({separator:true},
+    {label:'Details and metadata…',onClick:() => details()},
+    {label:'Show on map',onClick:map},
+    {label:'Copy edit settings',onClick:() => copySettings(row).catch(failure)},
+    {label:'Paste edit settings', disabled:pasting || !copied?.recipe,
+      disabledHint:pasting ? 'Already pasting edit settings' : 'Copy edit settings from a photo first',
+      onClick:() => paste().then(ok => ok ? pasteSettings(ids) : undefined).catch(failure)},
+    {label:'Prepare full-resolution previews and originals',onClick:() => details('prepare')},
+    {label:'Adjust capture time…',onClick:() => details('time')});
   if (row.members?.length > 1) menu.push({label:'Filter to this stack',onClick:narrow});
   if (ids.length > 1) menu.push({label:'Compare in pairs',onClick:() => compare(ids)},
     {label:'Review as a burst',onClick:() => burst(ids)});
   menu.push({label:ids.length > 1 ? 'Rank these photos' : 'Rank related frames',onClick:() => rank(ids)});
+  menu.push({separator:true},{label:'Delete…',onClick:() => details('delete')});
   window.openContextMenu(event,menu);
+}
+
+// Copy always reads the clicked photo, even inside a batch. The shared edit
+// clipboard serializes claims across tabs as well as within this window.
+/** @param {Data} row */
+async function copySettings(row) {
+  const nav = window.vireoEditNav;
+  if (!nav) return;
+  const token = await nav.beginCopiedRecipe();
+  try {
+    const {recipe} = await request('photos/' + row.id + '/edit-recipe');
+    if (!recipe || !Object.keys(recipe).some(key => key !== 'version')) {
+      throw new Error('This photo has no edit settings to copy');
+    }
+    const meta = {source:row.filename, unsaved:false, at:Date.now()};
+    if (await nav.setCopiedRecipeIfCurrent(recipe,meta,token)) {
+      window.showToast?.('Copied saved edits from ' + row.filename,'success');
+    }
+  } catch (error) {
+    if (await nav.cancelCopiedRecipe(token)) failure(error);
+  }
+}
+
+let pasting = false;
+/** @param {number[]} ids */
+async function pasteSettings(ids) {
+  if (pasting) return;
+  pasting = true;
+  try {
+    const data = await window.VireoBatchEdits.paste(ids.slice(), {requireEditable:true});
+    if (data) {
+      window.showToast?.(window.VireoBatchEdits.resultMessage(data),data.skipped?.length ? 'warning' : 'success');
+      document.dispatchEvent(new Event('photo:metadatachanged'));
+    }
+  } catch (error) { failure(error); }
+  finally { pasting = false; }
 }

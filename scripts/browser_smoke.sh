@@ -2,6 +2,13 @@
 # Keep the PR worker, hosted fallback and Mac release check on the same journeys.
 set -euo pipefail
 common=(
+  tests/e2e/test_library_recovery.py
+  tests/e2e/test_library_interactions.py
+  tests/e2e/test_library_browse_parity.py
+  tests/e2e/test_library_photo_actions.py
+  tests/e2e/test_library_scroll.py::test_inspection_crosses_a_page_boundary_and_rejects_a_stale_step
+  tests/e2e/test_library_scroll.py::test_inspector_returns_to_unrendered_photo_after_deletion
+  tests/e2e/test_library_scroll.py::test_library_photo_link_locates_a_later_page_without_loading_intermediate_pages
   tests/e2e/test_dialog_accessibility.py
   tests/e2e/test_browse_panel_retry.py
   tests/e2e/test_jobs_polling.py
@@ -32,4 +39,5 @@ case "$1" in
   *) exit 2 ;;
 esac
 python -m pytest -o addopts='' -q "${tests[@]}" "${common[@]}" --browser "$1" \
+  --timeout=90 --timeout-method=thread \
   --tracing=retain-on-failure --screenshot=only-on-failure --reruns 2 --reruns-delay 1

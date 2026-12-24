@@ -96,14 +96,37 @@ def check_location(db: Database, body: JsonDict, ids: list[int]) -> None:
         _check_rows(db, guard, ids, LOCATION_FIELDS)
 
 
+def check_editable(db: Database, ids: list[int]) -> None:
+    """Recheck the whole Library selection under the writer lock before saving."""
+    if db.photo_visibility.visible_photo_ids(ids) != ids or not db.library.can_edit(ids):
+        raise ReviewConflict(
+            "All selected photos must be visible, online and free of pending transfers. No changes saved.",
+            "photos_unavailable", ids,
+        )
+
+
+@contextmanager
+def metadata_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
+    """Keep the inspector's eligibility check and metadata write in one transaction."""
+    if body.get("require_editable") is not True:
+        yield
+        return
+    if not isinstance(ids, list) or not all(map(valid_id, ids)):
+        raise ReviewConflict("Expected a list of photo IDs", "invalid_request", [], 400)
+    with db.transaction(immediate=True):
+        check_editable(db, ids)
+        yield
+
+
 @contextmanager
 def flag_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
     guard = _guard(body, ids, groups=True)
-    if guard is None:
+    require_editable = body.get("require_editable") is True
+    if guard is None and not require_editable:
         yield
         return
     lock = None
-    if "groups" in guard:
+    if guard is not None and "groups" in guard:
         from pipeline_locks import acquire_workspace_regroup
 
         require_workspace(db, guard.get("workspace_id", 0), ids)
@@ -112,7 +135,10 @@ def flag_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
             raise ReviewConflict("Grouping busy. No changes saved.", "grouping_busy", ids)
     try:
         with db.transaction(immediate=True):
-            _check_rows(db, guard, ids, FLAG_FIELDS)
+            if guard is not None:
+                _check_rows(db, guard, ids, FLAG_FIELDS)
+            if require_editable:
+                check_editable(db, ids)
             yield
     finally:
         if lock is not None:

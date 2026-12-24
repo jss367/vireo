@@ -165,7 +165,7 @@ function onLightboxKeydown(e) {
   // <select>) change its value, not the photo, and modals opened from the
   // lightbox (e.g. iNaturalist) need '-' / '0' as literal input.
   var editable = _lbKeyTargetEditable(e.target);
-  if (!editable && location.pathname === '/browse') {
+  if (!editable && (location.pathname === '/browse' || location.pathname === '/library')) {
     const browse = navbarState.shortcuts?.browse;
     if (matchesShortcut(e, photoKey(browse, 'undo'))) {
       consumeKey(e);

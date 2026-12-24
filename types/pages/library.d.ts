@@ -1,6 +1,16 @@
 interface Window {
   formatBytes(value:number):string;
-  vireoEditNav?: {setList(ids:number[], current:number):void};
+  vireoEditNav?: {
+    setList(ids:number[], current:number):void;
+    beginCopiedRecipe():Promise<string>;
+    setCopiedRecipeIfCurrent(recipe:Record<string,unknown>,meta:Record<string,unknown>,token:string):Promise<boolean>;
+    cancelCopiedRecipe(token:string):Promise<boolean>;
+    getCopiedRecipe():{recipe:Record<string,unknown>}|null;
+  };
+  VireoBatchEdits: {
+    paste(ids:number[], options?:{requireEditable?:boolean}):Promise<{count:number;skipped?:number[]}|null>;
+    resultMessage(result:{count:number;skipped?:number[]}):string;
+  };
   _vireoShortcuts?: {browse?: Record<string, string>};
   _vireoNativeMenuPhotoIdsOverride?: number[] | null;
   vireoShortcutDefaults(context:string): Record<string,string>;
@@ -32,4 +42,13 @@ interface Window {
     }): LibraryComparison;
     bindControls(document: Document, getCompare: () => LibraryComparison): void;
   };
+}
+
+interface Window {
+  openLightbox(id:number, filename:string, rows:Record<string,any>[], options:{readOnly?:boolean;readOnlyMessage?:string}):void;
+  closeLightbox():void;
+  lightboxNav(delta:number):void;
+  refreshLightboxCounter():void;
+  vireoLightboxSession: {capture():unknown;isCurrent(token:unknown):boolean;requestedPhotoId():number|null;displayedPhotoId():number|null};
+  showToast?(message:string,kind?:string):void;
 }

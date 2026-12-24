@@ -39,6 +39,19 @@ def post(client, **opts):
     return result.get_json()
 
 
+def test_preparation_confirmation_requires_the_entire_visible_selection(shared):
+    client, db, owner, photo, _ = shared
+    ids = [1, photo]
+    options = dict(view=view(), browse_rules=True, selection=ids)
+    assert "preparation_token" not in post(client, **options)
+    token = post(client, **options, prepare=True)["preparation_token"]
+    path = "/api/jobs/prepare-full-resolution"
+    assert client.post(path, json=dict(photo_ids=[1], preparation_token=token)).status_code == 409
+    with db.transaction():
+        db.photo_visibility.revoke_grants(owner, [photo])
+    assert client.post(path, json=dict(photo_ids=ids, preparation_token=token)).status_code == 409
+
+
 def test_library_and_imported_snapshot_are_distinct(shared):
     client, db, owner, photo, sibling = shared
     data = post(client, view=view())
@@ -988,3 +1001,65 @@ def test_library_uses_configured_stack_time_gap_and_cover_first_order(shared):
     assert data["card_total"] == 1
     assert data["photos"][0]["id"] == 3
     assert post(client, **options, ids_only=True)["ids"] == [3, 1]
+
+
+def test_retained_selection_is_limited_to_requested_visible_ids_in_scope(shared):
+    client, _, _, remote, hidden = shared
+    selected = [1, 2, remote, hidden]
+    data = post(client, view=view(rules=[{"field": "photo_ids", "value": [1, 3, remote]}]), retain=selected)
+    assert set(data["retained"]) == {1, remote}
+    assert data["total"] == 3
+    assert set(post(client, view=view(), retain=selected)["retained"]) == {1, 2, remote}
+
+
+def test_library_paste_checks_for_a_transfer_started_during_composition(shared, monkeypatch):
+    from web import photo_edit_recipes
+
+    client, db, _, _, _ = shared
+    compose = photo_edit_recipes._compose_bulk_targets
+
+    def start_transfer(*args, **kwargs):
+        targets = compose(*args, **kwargs)
+        with db.transaction():
+            db.pending_archives.register("move", "/safe", "/photos/2024", {})
+        return targets
+
+    monkeypatch.setattr(photo_edit_recipes, "_compose_bulk_targets", start_transfer)
+    history = db.edit_history.list_recent()
+    changes = db.pending_changes.list_all()
+    res = client.post("/api/photos/edit-recipe/apply", json={
+        "require_editable": True, "photo_ids": [1, 2], "recipe": {"rotation": 90},
+    })
+    assert res.status_code == 409
+    assert res.get_json()["code"] == "photos_unavailable"
+    assert not db.edits.get_photo_recipes([1, 2])
+    assert db.edit_history.list_recent() == history
+    assert db.pending_changes.list_all() == changes
+
+
+@pytest.mark.parametrize("action,edit", [("rating", {"rating": 5}), ("color_label", {"color": "blue"})])
+def test_inspector_metadata_requires_every_target_to_be_editable(shared, action, edit):
+    client, db, _, offline, _ = shared
+    path = f"/api/batch/{action}"
+    batch = dict(edit, photo_ids=[1, offline])
+    history = db.edit_history.list_recent()
+    changes = db.pending_changes.list_all()
+    response = client.post(path, json=dict(batch, require_editable=True))
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "photos_unavailable"
+    assert db.edit_history.list_recent() == history
+    assert db.pending_changes.list_all() == changes
+    assert client.post(path, json=dict(edit, photo_ids=[1], require_editable=True)).get_json()["updated"] == 1
+    assert client.post(path, json=batch).get_json()["updated"] == 2
+
+
+def test_library_edits_reject_a_missing_target_without_changing_other_callers(shared):
+    client, db, _, offline, hidden = shared
+    paste = {"photo_ids": [1, hidden], "recipe": {"rotation": 90}}
+    url = "/api/photos/edit-recipe/apply"
+    assert client.post(url, json={**paste, "require_editable": True}).status_code == 409
+    assert not db.get_photo_edit_recipe(1)
+    assert client.post(url, json=paste).get_json()["applied"] == [1]
+    flag = f"/api/photos/{offline}/flag"
+    assert client.post(flag, json={"flag": "rejected", "require_editable": True}).status_code == 409
+    assert client.post(flag, json={"flag": "rejected"}).status_code == 200

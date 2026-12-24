@@ -90,7 +90,7 @@ interface VireoPageHooks {
   /** Override the default thumbnail menu for staged or guarded actions. */
   getPhotoMenuOptions?(photoId: number, target: Element): PhotoMenuOptions | undefined;
   /** The read-only state the lightbox should open the photo in. */
-  getLightboxOpenOptions?(photoId: number): {readOnly?: boolean; readOnlyMessage?: string} | null;
+  getLightboxOpenOptions?(photoId: number): {readOnly?: boolean; readOnlyMessage?: string; requireEditable?: boolean} | null;
   /** Why Open in Browse / Edit must stay disabled for the photo, or null. */
   getLightboxBrowseDisabledHint?(photoId: number | null, willNavigateInPlace?: boolean): string | null;
   /** Why opening photos in an external editor is disabled, or null. */

@@ -10,7 +10,7 @@ import { state } from './state.js';
 import { claimBrowseWindow, observeBrowseWindow } from './window-requests.js';
 import {
   speciesNavigation, VireoBrowseCompare, VireoFilter, VireoViewPreferences, _reconcileMissingFoldersInitSnapshot,
-  missingFoldersSnapshotVersion, preferredScrollBehavior, registerPageHooks, safeFetch,
+  confirmInPage, missingFoldersSnapshotVersion, preferredScrollBehavior, registerPageHooks, safeFetch,
   setNativeMenuPhotoIdsOverride, showToast,
 } from './shared.js';
 import { loadUntilPhotoRendered } from './anchors.js';
@@ -28,7 +28,7 @@ import { closeDetail, loadSummary, showGridSummaryCount } from './detail.js';
 import { refreshPendingSyncBanner, setWildlifeExcludedFor } from './edit-actions.js';
 import {
   applyExportPreset, buildExportPreflightRequest, markExportCustom, openExportModal,
-  openPhotoExportModal, selectedExportMetadataFields, updateExportFormatControls,
+  openPhotoExportModal, prepareFullResolutionSelection, selectedExportMetadataFields, updateExportFormatControls,
   updateExportPreview,
 } from './export.js';
 import {
@@ -473,7 +473,7 @@ async function openLibrarySelection(/** @type {string} */ key) {
   const current = observeBrowseWindow();
   const data = await safeFetch('/api/library/resolve', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({...transfer.scope, selection:transfer.ids, browse_rules:true}),
+    body:JSON.stringify({...transfer.scope, selection:transfer.ids, browse_rules:true, prepare:transfer.action === 'prepare'}),
   });
   if (!current()) return;
   const sort = /** @type {HTMLSelectElement} */ (document.getElementById('sortSelect'));
@@ -509,6 +509,21 @@ async function openLibrarySelection(/** @type {string} */ key) {
   if (transfer.action === 'time') openCaptureTimeModal();
   if (transfer.action === 'export') openExportModal(ids);
   if (transfer.action === 'edit') await openBatchDevelopmentEditor(ids);
+  if (transfer.action === 'prepare') {
+    if (!data.preparation_token) {
+      showToast('Could not verify the originals. Select the photos again in Library.', 'warning');
+      return;
+    }
+    const stillCurrent = observeBrowseWindow();
+    const count = ids.length === 1 ? '1 photo' : ids.length.toLocaleString() + ' photos';
+    const confirmed = await confirmInPage({
+      title:'Prepare full-resolution previews and originals for ' + count + '?',
+      message:'This may copy originals to the local cache and use disk space.',
+      confirmLabel:'Prepare',
+    });
+    if (confirmed && stillCurrent()) await prepareFullResolutionSelection(ids, data.preparation_token);
+  }
+  if (transfer.action === 'delete') await batchDelete();
 }
 
 function replayStartupScope(/** @type {boolean} */ scopeChanged) {

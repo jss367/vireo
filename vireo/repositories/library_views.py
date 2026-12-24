@@ -11,6 +11,8 @@ from repositories.photo_sql import (
     PHOTO_DATE_DESC_ORDER,
     REPRESENTATIVE_KEYWORD_MATCH,
 )
+from repositories.top_species import TOP_SPECIES_RANKING_SQL
+from settings_source import config_value
 
 # Separate indexed membership for whole folders and individual photos.
 _VISIBLE = """(p.folder_id IN (SELECT folder_id FROM library_folders)
@@ -239,7 +241,7 @@ class LibraryRepository:
         order = PHOTO_DATE_DESC_ORDER.removeprefix("p.timestamp IS NULL, ")
         return self.conn.execute(
             f"""
-            SELECT p.id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
+            SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
                    p.sharpness, p.width, p.height, p.file_size, p.extension, p.companion_path, p.quality_score
             FROM photos p INDEXED BY idx_photos_timestamp {folders} {joins}
             {where}
@@ -275,6 +277,8 @@ class LibraryRepository:
                         for key in (
                             "id",
                             "filename",
+                            "folder_id",
+                            "companion_path",
                             "timestamp",
                             "rating",
                             "flag",
@@ -296,6 +300,13 @@ class LibraryRepository:
             )
         total = repo.browse_stack_totals(rules, **args)["total"] if stacks else None
         return {"photos": result, "card_total": total, "page": page}
+
+    def retained(self, rel, ids):
+        """Recheck a small batch without returning every ID in a large library."""
+        return [row[0] for row in self.conn.execute(
+            f"SELECT id FROM ({rel.sql}) WHERE id IN (SELECT value FROM json_each(?))",
+            [*rel.params, json.dumps(ids)],
+        )]
 
     def identities(self, rel):
         return [
@@ -567,6 +578,21 @@ class LibraryRepository:
         )
         return {"years": [dict(row) for row in rows]}
 
+    def predicted_species(self, rel):
+        """Use the exact winner and detector threshold used by the drill-down rule."""
+        source = self.source()
+        confidence = float(config_value(source.effective_config(), "detector_confidence"))
+        rows = self.conn.execute(
+            f"""WITH best AS (
+                    {TOP_SPECIES_RANKING_SQL}
+                    AND det.photo_id IN (SELECT id FROM ({rel.sql}))
+                )
+                SELECT species, count(*) AS count FROM best WHERE rn = 1
+                GROUP BY species ORDER BY count DESC, species COLLATE NOCASE""",
+            [source.workspace_id, confidence, *rel.params],
+        )
+        return [dict(row) for row in rows]
+
     def points(self, rel, limit=5000):
         rows = self.conn.execute(
             f"""
@@ -589,6 +615,27 @@ class LibraryRepository:
             [*rel.params, limit],
         ).fetchall()
         return {"points": [dict(r) for r in rows], "located": rows[0]["located"] if rows else 0, "limit": limit}
+
+    def can_edit(self, ids):
+        page = Relation("SELECT value AS id FROM json_each(?)", [json.dumps(ids)])
+        return all(r["status"] in ("ok", "partial") and not r["local_state"] and not r["staged"] for r in self.targets(page))
+
+    def preparation_sources(self, ids: list[int]) -> list[tuple]:
+        """Catalog identities for a validated selection, independent of display order and ratings."""
+        return [tuple(row) for row in self.conn.execute(
+            """SELECT p.id, p.folder_id, f.path, f.status, p.filename, p.file_size,
+                      p.file_mtime, p.file_hash, p.companion_path
+               FROM photos p JOIN folders f ON f.id = p.folder_id
+               WHERE p.id IN (SELECT value FROM json_each(?)) ORDER BY p.id""",
+            (json.dumps(ids),),
+        )]
+
+    def inspection_restrictions(self, ids):
+        """Use the same local and archive restrictions as Library actions, one page at a time."""
+        if not self.conn.execute("SELECT EXISTS(SELECT 1 FROM local_folders) OR EXISTS(SELECT 1 FROM pending_archives)").fetchone()[0]:
+            return set()
+        page = Relation("SELECT value AS id FROM json_each(?)", [json.dumps(ids)])
+        return {r["id"] for r in self.targets(page) if r["local_state"] or r["staged"]}
 
     def targets(self, rel):
         return [

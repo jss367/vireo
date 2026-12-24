@@ -11,14 +11,15 @@ import { _lbApplyFlag } from './lightbox/flags.js';
 import { submitToInat, submitToInatBatch } from './lightbox/inat.js';
 import { vireoEditNav } from './navbar-edit-nav.js';
 
-/** @param {number[]} ids @param {'rating' | 'color_label'} field @param {number | string | null} value */
-async function saveMetadata(ids, field, value) {
+/** @param {number[]} ids @param {'rating' | 'color_label'} field @param {number | string | null} value
+ * @param {boolean} [requireEditable] */
+async function saveMetadata(ids, field, value, requireEditable) {
   const label = field === 'rating' ? 'Rating' : 'Color label';
   try {
     /** @type {{ok: boolean, updated: number}} */
     const result = await safeFetch('/api/batch/' + field, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({photo_ids: ids, [field === 'rating' ? 'rating' : 'color']: value}),
+      body: JSON.stringify({photo_ids: ids, [field === 'rating' ? 'rating' : 'color']: value, require_editable: requireEditable}),
     });
     if (!result.ok || result.updated !== ids.length) {
       showToast('The server did not confirm the ' + label.toLowerCase() + ' for every photo.', 'warning');
@@ -32,16 +33,19 @@ async function saveMetadata(ids, field, value) {
   } catch { return false; /* safeFetch reports the failure. */ }
 }
 
-/** @param {number[]} ids @param {number} value */
-export function ratePhotos(ids, value) {
+/** @param {number[]} ids @param {number} value @param {boolean} [requireEditable] */
+export function ratePhotos(ids, value, requireEditable) {
   const hook = Vireo.pageHook('setRatingFor') || Vireo.pageHook('setReviewRating');
-  return hook && ids.length === 1 && ids[0] ? hook(ids[0], value) : saveMetadata(ids, 'rating', value);
+  return hook && ids.length === 1 && ids[0] ? hook(ids[0], value) : saveMetadata(ids, 'rating', value, requireEditable);
 }
 
 /** @param {number[]} ids @param {string | null} value */
 function color(ids, value) {
   const hook = Vireo.pageHook('setColorLabelFor');
-  return hook && ids.length === 1 && ids[0] ? hook(ids[0], value) : saveMetadata(ids, 'color_label', value);
+  if (hook && ids.length === 1 && ids[0]) return hook(ids[0], value);
+  const options = Vireo.pageHook('getLightboxOpenOptions');
+  const requireEditable = options && ids.some(id => options(id)?.requireEditable);
+  return saveMetadata(ids, 'color_label', value, requireEditable || undefined);
 }
 
 /** @param {number} id */

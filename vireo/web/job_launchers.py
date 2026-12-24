@@ -29,7 +29,7 @@ from runtime_warnings import (
     build_cpu_runtime_warning,
     runtime_warning_work_units,
 )
-from services import workspace_config, workspace_folders
+from services import library_actions, workspace_config, workspace_folders
 from services.folder_moves import FolderMoveRequest
 from services.local_folder import (
     local_copy_scan_conflict,
@@ -1155,21 +1155,21 @@ def create_job_launchers_blueprint(
                 photo_ids.append(photo_id)
 
         db = get_db()
-        # Scoped to the request database's active workspace (``ctx.workspace_id``).
-        # With none active nothing is visible, as the inline query binding a
-        # NULL workspace id behaved, so the route answers its 400, not a 500.
-        visible_set = (
-            set(db.photo_visibility.visible_photo_ids(photo_ids))
-            if ctx.workspace_id is not None else set()
-        )
-        photo_ids = [photo_id for photo_id in photo_ids if photo_id in visible_set]
-        if not photo_ids:
-            return json_error("no photos in the library can be prepared")
+        # Check Library's confirmation and capture the worker's expected sources
+        # in one snapshot, even if another connection recycles a photo ID.
+        with db.transaction():
+            db.hold_read_snapshot()
+            visible = db.photo_visibility.visible_photo_ids(photo_ids) if ctx.workspace_id is not None else []
+            if "preparation_token" in body and (
+                visible != photo_ids or body["preparation_token"] != library_actions.preparation_token(db, visible)
+            ):
+                return json_error("The selection changed. Select the photos again in Library.", 409)
+            photo_ids = visible
+            if not photo_ids:
+                return json_error("no photos in the library can be prepared")
+            selected_photos = db.photos.get_by_ids(photo_ids)
 
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
-        # Preserve the selected source identity even if SQLite recycles its
-        # numeric ID before this job reaches it.
-        selected_photos = db.photos.get_by_ids(photo_ids)
         # The worker renders through the app object from a job
         # thread, which has no application context of its own.
         # ``current_app`` is a proxy; unwrap it for the worker thread.

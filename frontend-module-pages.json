@@ -137,19 +137,24 @@
       "addToCollection",
       "afterHistoryChange",
       "batchAddKeyword",
+      "batchDelete",
       "batchSetFlag",
       "batchSetRating",
       "beforeHistoryChange",
       "getActiveSelection",
+      "getLightboxListPosition",
+      "getLightboxOpenOptions",
       "getPhotoMenuOptions",
       "moveBrowseSelection",
       "openBestBatchForIds",
       "openBrowseCompare",
+      "openBrowseShortcutPhoto",
       "openCaptureTimeModal",
       "openExportModal",
       "openLibraryTool",
       "openPhotoExportModal",
-      "openSelectedInBurstReview"
+      "openSelectedInBurstReview",
+      "removeDeletedLightboxPhoto"
     ],
     "sharedWrites": [
       "_vireoNativeMenuPhotoIdsOverride"

@@ -119,20 +119,21 @@ window.VireoBatchEdits = (function() {
     }
     return message;
   }
-  /** @param {number[]} ids @param {BatchRecipe} recipe @param {string[]} selectedFields @param {string} [mode] @param {string} [description] */
-  async function apply(ids, recipe, selectedFields, mode, description) {
+  /** @param {number[]} ids @param {BatchRecipe} recipe @param {string[]} selectedFields @param {string} [mode] @param {string} [description] @param {BatchEditOptions} [options] */
+  async function apply(ids, recipe, selectedFields, mode, description, options) {
     var status = activeDialog && activeDialog.querySelector('.development-status');
     if (status) status.textContent = 'Applying…';
     /** @type {BatchEditResult} */
     var data = await safeFetch('/api/photos/edit-recipe/apply', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({photo_ids: ids, recipe: recipe, fields: selectedFields, mode: mode || 'merge', description: description}),
+      body: JSON.stringify({photo_ids: ids, recipe: recipe, fields: selectedFields, mode: mode || 'merge',
+        description: description, require_editable: options?.requireEditable}),
     }, {toast: false});
     refresh(data);
     return data;
   }
-  /** @param {number[]} ids */
-  async function paste(ids) {
+  /** @param {number[]} ids @param {BatchEditOptions} [options] */
+  async function paste(ids, options) {
     var copied = window.vireoEditNav && window.vireoEditNav.getCopiedRecipe();
     if (!copied || !copied.recipe) throw new Error('Copy edit settings from a photo first.');
     const source = copied.source ? 'Copied from ' + copied.source +
@@ -141,7 +142,7 @@ window.VireoBatchEdits = (function() {
       title: 'Paste edit settings to ' + ids.length + (ids.length === 1 ? ' photo' : ' photos'), source,
     });
     if (!selectedFields) return null;
-    return apply(ids.slice(), copied.recipe, selectedFields, 'merge', 'Pasted selected edit settings');
+    return apply(ids.slice(), copied.recipe, selectedFields, 'merge', 'Pasted selected edit settings', options);
   }
   /** @param {BatchRecipe} recipe @param {string} path @param {number} value */
   function put(recipe, path, value) {

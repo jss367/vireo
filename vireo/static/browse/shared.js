@@ -45,7 +45,7 @@ function forwardIfPresent(name) {
   }));
 }
 
-// ---- vireo-utils.js, vireo-api.js, vireo-time.js, vireo-eta.js, keymap.js, tauri-bridge.js ----
+// ---- vireo-utils.js, vireo-api.js, vireo-time.js, vireo-eta.js, keymap.js ----
 export const browseShortcutDefaults = window.vireoShortcutDefaults('browse');
 export const escapeHtml = window.escapeHtml;
 export const VireoTextSearch = window.VireoTextSearch;
@@ -54,6 +54,12 @@ export const exposureSummaryParts = window.exposureSummaryParts;
 export const speciesNavigation = window.VireoSpeciesNavigation;
 export const VireoViewPreferences = window.VireoViewPreferences;
 export const VireoTime = window.VireoTime;
+
+// ---- vireo-preview-histogram.js ----
+export const measurePreviewHistogram = window.measurePreviewHistogram;
+export const previewHistogram = window.previewHistogram;
+
+// ---- tauri-bridge.js ----
 export const isTauri = forward('isVireoDesktop');
 export const pickDirectory = forward('pickDirectory');
 

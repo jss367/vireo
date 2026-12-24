@@ -482,7 +482,8 @@ function _setPrepareFullResolutionButton(/** @type {boolean} */ running, /** @ty
   }
 }
 
-export async function prepareFullResolutionSelection(/** @type {number[]} */ photoIds) {
+/** @param {number[]} photoIds @param {string} [preparationToken] */
+export async function prepareFullResolutionSelection(photoIds, preparationToken) {
   var activeIds = Array.isArray(photoIds) ? photoIds.slice() : getActiveSelection();
   if (!activeIds.length || _prepareFullResolutionJobId) return;
   _setPrepareFullResolutionButton(true);
@@ -490,8 +491,8 @@ export async function prepareFullResolutionSelection(/** @type {number[]} */ pho
     var data = await safeFetch('/api/jobs/prepare-full-resolution', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({photo_ids: activeIds}),
-    });
+      body: JSON.stringify({photo_ids: activeIds, preparation_token: preparationToken}),
+    }, {toast: false});
     _prepareFullResolutionJobId = data.job_id;
     showToast(
       'Preparing ' + activeIds.length.toLocaleString() +

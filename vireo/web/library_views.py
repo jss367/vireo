@@ -11,7 +11,9 @@ from photo_payload import attach_location_statuses, attach_prediction_confidence
 from preview_cache import lightbox_fit_preview_sizes
 from services import library_actions, library_highlights
 from services.library_views import ResolvedView, edit_saved
+from services.missing_originals import get_folder_health_version
 from services.navigation import read_navigation
+from services.photo_review import flag_note
 from web.app_hooks import claim_search_lane
 from web.media_originals import OriginalRoutes
 from web.media_previews import _PreviewServer
@@ -85,8 +87,22 @@ def create_library_blueprint(
         with db.transaction():
             db.hold_read_snapshot()
             resolved = ResolvedView(db, body, visual)
+            if body.get("predicted_species") is True:
+                return jsonify(species=db.library.predicted_species(resolved.rel))
+            if body.get("check_edits") is True:
+                ids = body.get("selection")
+                if not isinstance(ids, list) or not ids:
+                    raise ValueError("Select photos to edit.")
+                resolved.browse_rules(ids)
+                return jsonify(editable=db.library.can_edit(ids))
             if body.get("browse_rules") is True:
-                return jsonify(rules=resolved.browse_rules(body.get("selection")))
+                ids = body.get("selection")
+                rules = resolved.browse_rules(ids)
+                if body.get("prepare") is True:
+                    if not isinstance(ids, list) or not ids:
+                        raise ValueError("Select photos to prepare.")
+                    return jsonify(rules=rules, preparation_token=library_actions.preparation_token(db, ids))
+                return jsonify(rules=rules)
             if "facet" in body:
                 facet = body["facet"]
                 if not isinstance(facet, dict) or not isinstance(facet.get("field"), str) or facet["field"] not in SUGGEST_FIELDS:
@@ -108,6 +124,7 @@ def create_library_blueprint(
                 else:
                     detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
                 detail["color_label"] = db.photo_labels.get(pid)
+                detail["flag_note"] = flag_note(db, pid, detail["flag"])
                 detail["versions"] = [
                     {"id": v["id"], "name": v.get("name"), "kind": v["kind"]} for v in db.photo_versions.list(pid)
                 ]
@@ -119,6 +136,12 @@ def create_library_blueprint(
                     return jsonify(ids=resolved.ordered_ids(body))
                 return jsonify(ids=db.library.identities(resolved.rel))
             result = resolved.summary()
+            if "retain" in body:
+                retain = body["retain"]
+                if not isinstance(retain, list):
+                    raise ValueError("Expected a list of selected photos")
+                result["retained"] = db.library.retained(resolved.rel, [positive(pid) for pid in retain])
+            result["folder_health"] = get_folder_health_version(db)
             if not body.get("preview"):
                 result.update(resolved.page(body))
                 cards = result.get("photos") or result.get("groups") or []
@@ -134,7 +157,10 @@ def create_library_blueprint(
                     ids = [card["id"] for card in cards]
                     recipes = db.edits.get_photo_recipes(ids)
                     labels = db.photo_labels.get_for_photos(ids)
+                    restricted = db.library.inspection_restrictions(ids)
                     for card in cards:
+                        if card["id"] in restricted:
+                            card["inspection_read_only"] = True
                         card["color_label"] = labels.get(card["id"])
                         card["render_key"] = render_key_for_recipe(recipes.get(card["id"]))
             return jsonify(result)

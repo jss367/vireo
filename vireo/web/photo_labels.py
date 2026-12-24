@@ -9,6 +9,7 @@ from flask import Blueprint, jsonify, request
 from repositories.photo_labels import VALID_COLOR_LABELS
 from services.library_actions import apply_batch
 from services.photo_labels import PhotoLabelService
+from web.review_guards import metadata_guard
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
@@ -86,7 +87,9 @@ def create_photo_labels_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
             return json_error(f"color must be one of {VALID_COLOR_LABELS}")
         if not photo_ids:
             return json_error("photo_ids required")
-        updated = PhotoLabelService(get_db()).set_labels(photo_ids, color)
+        db = get_db()
+        with metadata_guard(db, body, photo_ids):
+            updated = PhotoLabelService(db).set_labels(photo_ids, color)
         return jsonify({"ok": True, "updated": updated})
 
     return blueprint

@@ -1,6 +1,6 @@
 import { lbState } from './shared-state.js';
 import {
-  _lbConfirmedFlags, _lbFlagPendingByPhoto, _lbProvisionalFlagSeq, _lbProvisionalFlags,
+  _lbConfirmedFlags, _lbFlagPendingByPhoto, _lbGuardReadOnly, _lbProvisionalFlagSeq, _lbProvisionalFlags,
   vireoLightboxSession,
 } from './state.js';
 import { safeFetch, showToast } from '../navbar-shared-helpers.js';
@@ -141,6 +141,9 @@ export function _lbRecordFetchedFlag(/** @type {number} */ photoId, /** @type {u
 export function _lbApplyFlag(/** @type {number | null} */ photoId, /** @type {unknown} */ flag) {
   const normalized = _lbNormalizeFlag(flag);
   if (!normalized || photoId == null) return false;
+  const inLightbox = vireoLightboxSession.requestedPhotoId() === photoId;
+  const options = inLightbox ? Vireo.pageHook('getLightboxOpenOptions')?.(photoId) : null;
+  if (inLightbox && _lbGuardReadOnly(options)) return false;
   // A card can be the first action on this photo. Leave the previous flag
   // unknown so the host can use its own row for Undo.
   const known = _lbConfirmedFlagFor(photoId);
@@ -149,7 +152,6 @@ export function _lbApplyFlag(/** @type {number | null} */ photoId, /** @type {un
   lbState.flagEditSeq = seq;
   lbState.flagPendingWrites += 1;
   _lbFlagPendingByPhoto[photoId] = (_lbFlagPendingByPhoto[photoId] || 0) + 1;
-  const inLightbox = vireoLightboxSession.requestedPhotoId() === photoId;
   if (inLightbox) _lbSetPendingFlagStatus(normalized);
   var write;
 
@@ -159,7 +161,7 @@ export function _lbApplyFlag(/** @type {number | null} */ photoId, /** @type {un
   } else if (typeof safeFetch === 'function') {
     write = safeFetch('/api/photos/' + photoId + '/flag', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({flag: normalized}),
+      body: JSON.stringify({flag: normalized, require_editable: options?.requireEditable}),
     }).then(function() {
       if (!inLightbox) showToast('Flag updated', 'success');
       return true;

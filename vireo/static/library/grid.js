@@ -48,6 +48,10 @@ function selection(rows, selected, changed) {
     rows.forEach((row,i) => {
       const tick = cards.item(i)?.querySelector('input');
       if (tick) checkCard(tick, row, selected);
+      for (const frame of cards.item(i)?.querySelectorAll('.lv-frame') || []) {
+        const checkbox = frame.querySelector('input');
+        if (checkbox) checkbox.checked = selected.has(Number(frame.getAttribute('data-photo')));
+      }
     });
     changed();
   }
@@ -74,10 +78,14 @@ function selection(rows, selected, changed) {
   function range(row, from) {
     anchor ??= from;
     base ??= new Set(selected);
-    const start = rows.indexOf(anchor), end = rows.indexOf(row);
+    const order = rows.flatMap(item => item.frames ? [item,...item.frames] : [item]);
+    let start = order.indexOf(anchor);
+    const end = order.indexOf(row);
+    if (start < 0) { start = end; anchor = row; }
     selected.clear();
     for (const id of base) selected.add(id);
-    for (const item of rows.slice(Math.min(start,end), Math.max(start,end)+1)) {
+    for (const item of order.slice(Math.min(start,end), Math.max(start,end)+1)) {
+      if (item.frames && item !== row && item !== anchor) continue;
       for (const id of members(item)) selected.add(id);
     }
     paint();
@@ -132,16 +140,36 @@ function adjacent(from, key) {
 /**
  * @param {{grid:Grid, rows:Row[], photos:boolean, signal:AbortSignal,
  *   selected:Set<number>, changed:()=>void, read:()=>Promise<number[]>,
- *   open:(row:Row, full:boolean)=>Promise<void>, review:import('./keyboard.js').Review}} options
+ *   inspect:(id:number)=>boolean, open:(row:Row, full:boolean)=>Promise<void>, review:import('./keyboard.js').Review}} options
  */
-export function bindGrid({grid, rows, photos, signal, selected, changed, read, open, review}) {
+export function bindGrid({grid, rows, photos, signal, selected, changed, read, open, review, inspect}) {
   const select = selection(rows, selected, changed);
   signal.addEventListener('abort',select.cancelAll,{once:true});
+  /** @param {Element|null} target */
+  function item(target) {
+    const row = rows[index(target?.closest('.lv-card') || null)];
+    const id = target?.closest('.lv-frame')?.getAttribute('data-photo');
+    return id ? row?.frames?.find(/** @param {Row} frame */ frame => frame.id === Number(id)) : row;
+  }
   const focused = () => document.activeElement?.closest('.lv-card') || null;
+  results.addEventListener('contextmenu', event => {
+    if (!photos || !(event.target instanceof Element)) return;
+    if (event.target.closest('.lv-stack') && !event.target.closest('.lv-frame')) return;
+    const card = event.target.closest('.lv-frame,.lv-card');
+    const row = item(card);
+    if (!row) return;
+    select.start(row);
+    if (!members(row).every(id => selected.has(id))) {
+      selected.clear();
+      select.toggle(row);
+    }
+    focusCard(card);
+  }, {capture:true, signal});
   results.addEventListener('click', event => {
     if (!photos || !(event.target instanceof Element)) return;
-    const card = event.target.closest('.lv-card');
-    const row = rows[index(card)];
+    if (event.target.closest('.lv-stack') && !event.target.closest('.lv-frame')) return;
+    const card = event.target.closest('.lv-frame,.lv-card');
+    const row = item(card);
     if (!row) return;
     if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !(event.target instanceof HTMLInputElement)) {
       select.start(row);
@@ -172,7 +200,8 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
   }
 
   bindKeys(signal, false, event => {
-    const row = rows[index(focused())];
+    if (document.activeElement?.closest('.lv-stack') && !document.activeElement.closest('.lv-frame')) return false;
+    const row = item(document.activeElement);
     if (photos && matches(event,'select_all')) {
       if (!event.repeat) void select.all(read).catch(failure);
       return true;
@@ -191,11 +220,14 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     if (event.key.startsWith('Arrow')) void move(event.key, event.shiftKey).catch(failure);
     else if (event.key === 'Escape' && (selected.size || select.pending())) select.clear();
     else if (event.shiftKey || !row) return false;
+    else if (event.key === 'i' && photos) inspect(row.id);
     else if (event.key === ' ' && photos) select.toggle(row);
     else if (event.key === 'e' || event.key === 'f' ||
              (event.key === 'Enter' && event.target instanceof HTMLInputElement)) {
       select.start(row);
-      if (!event.repeat) void open(row,event.key === 'f').catch(failure);
+      const frame = document.activeElement?.closest('.lv-frame');
+      const photo = frame ? {...row, cover:rows[index(focused())]} : row;
+      if (!event.repeat) void open(photo,event.key === 'f').catch(failure);
     } else return false;
     return true;
   });
