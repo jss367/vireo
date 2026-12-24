@@ -36,6 +36,11 @@ def _selected(raw: object) -> list[int]:
     return list(dict.fromkeys(positive(pid) for pid in raw))
 
 
+def preparation_token(db: Database, ids: list[int]) -> str:
+    """Bind confirmation to the selected originals without reading them over the network."""
+    return digest([db.library.catalog(), db.library.preparation_sources(ids)])
+
+
 def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
     view = ResolvedView(db, body, visual)
     action = body.get("action")

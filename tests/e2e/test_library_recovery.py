@@ -384,6 +384,32 @@ def test_prepare_full_resolution_handoff_receives_only_checked_frames(live_serve
         assert not jobs
 
 
+def test_prepare_refuses_a_recycled_photo_id_while_confirming(live_server, page):
+    from services import catalog_deletion, photo_ingest
+
+    cards = _home(live_server, page)
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    photo_id = int(cards.first.get_attribute("data-photo"))
+    page.locator("#actionMenu").click()
+    page.locator("#dialogBody").get_by_text("Prepare full-resolution previews and originals").click()
+    expect(page.locator(DIALOG)).to_contain_text("2 photos")
+
+    db = live_server["db"]
+    original = db.photos.get(photo_id)
+    catalog_deletion.delete_photos(db, [photo_id])
+    replacement = photo_ingest.add_photo(
+        db, folder_id=original["folder_id"], filename="replacement.jpg", extension=".jpg",
+        file_size=original["file_size"], file_mtime=original["file_mtime"],
+    )
+    assert replacement == photo_id
+    with page.expect_response("**/api/jobs/prepare-full-resolution") as response:
+        accept_dialog(page)
+    assert response.value.status == 409
+    assert "job_id" not in response.value.json()
+    expect(page.get_by_text("Select the photos again in Library.", exact=False)).to_be_visible()
+
+
 def test_histogram_follows_rendered_pixels_and_review_note_clears_on_reflag(live_server, page, tmp_path):
     from services.photo_review import PhotoReviewService
 

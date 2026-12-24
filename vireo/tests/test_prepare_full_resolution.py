@@ -10,13 +10,24 @@ from testing.waits import synchronization_timeout
 from wait import wait_for_job_via_client
 
 
-def test_prepare_full_resolution_caches_selected_original(client_with_photo):
+@pytest.mark.parametrize("from_library", [False, True])
+def test_prepare_full_resolution_caches_selected_original(client_with_photo, from_library):
     app, db, photo_id = client_with_photo
     client = app.test_client()
+    request = {"photo_ids": [photo_id]}
+    if from_library:
+        resolved = client.post("/api/library/resolve", json={
+            "view": {"version": 1, "source": {"kind": "library"}},
+            "selection": [photo_id], "browse_rules": True, "prepare": True,
+        })
+        request["preparation_token"] = resolved.get_json()["preparation_token"]
+        # Changing a rating doesn't replace the underlying original.
+        db.photo_review.set_rating(photo_id, 4)
+        db.commit()
 
     response = client.post(
         "/api/jobs/prepare-full-resolution",
-        json={"photo_ids": [photo_id]},
+        json=request,
     )
 
     assert response.status_code == 200

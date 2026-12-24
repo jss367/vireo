@@ -39,6 +39,19 @@ def post(client, **opts):
     return result.get_json()
 
 
+def test_preparation_confirmation_requires_the_entire_visible_selection(shared):
+    client, db, owner, photo, _ = shared
+    ids = [1, photo]
+    options = dict(view=view(), browse_rules=True, selection=ids)
+    assert "preparation_token" not in post(client, **options)
+    token = post(client, **options, prepare=True)["preparation_token"]
+    path = "/api/jobs/prepare-full-resolution"
+    assert client.post(path, json=dict(photo_ids=[1], preparation_token=token)).status_code == 409
+    with db.transaction():
+        db.photo_visibility.revoke_grants(owner, [photo])
+    assert client.post(path, json=dict(photo_ids=ids, preparation_token=token)).status_code == 409
+
+
 def test_library_and_imported_snapshot_are_distinct(shared):
     client, db, owner, photo, sibling = shared
     data = post(client, view=view())

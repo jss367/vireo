@@ -473,7 +473,7 @@ async function openLibrarySelection(/** @type {string} */ key) {
   const current = observeBrowseWindow();
   const data = await safeFetch('/api/library/resolve', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({...transfer.scope, selection:transfer.ids, browse_rules:true}),
+    body:JSON.stringify({...transfer.scope, selection:transfer.ids, browse_rules:true, prepare:transfer.action === 'prepare'}),
   });
   if (!current()) return;
   const sort = /** @type {HTMLSelectElement} */ (document.getElementById('sortSelect'));
@@ -510,6 +510,10 @@ async function openLibrarySelection(/** @type {string} */ key) {
   if (transfer.action === 'export') openExportModal(ids);
   if (transfer.action === 'edit') await openBatchDevelopmentEditor(ids);
   if (transfer.action === 'prepare') {
+    if (!data.preparation_token) {
+      showToast('Could not verify the originals. Select the photos again in Library.', 'warning');
+      return;
+    }
     const stillCurrent = observeBrowseWindow();
     const count = ids.length === 1 ? '1 photo' : ids.length.toLocaleString() + ' photos';
     const confirmed = await confirmInPage({
@@ -517,7 +521,7 @@ async function openLibrarySelection(/** @type {string} */ key) {
       message:'This may copy originals to the local cache and use disk space.',
       confirmLabel:'Prepare',
     });
-    if (confirmed && stillCurrent()) await prepareFullResolutionSelection(ids);
+    if (confirmed && stillCurrent()) await prepareFullResolutionSelection(ids, data.preparation_token);
   }
   if (transfer.action === 'delete') await batchDelete();
 }

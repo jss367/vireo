@@ -620,6 +620,16 @@ class LibraryRepository:
         page = Relation("SELECT value AS id FROM json_each(?)", [json.dumps(ids)])
         return all(r["status"] in ("ok", "partial") and not r["local_state"] and not r["staged"] for r in self.targets(page))
 
+    def preparation_sources(self, ids: list[int]) -> list[tuple]:
+        """Catalog identities for a validated selection, independent of display order and ratings."""
+        return [tuple(row) for row in self.conn.execute(
+            """SELECT p.id, p.folder_id, f.path, f.status, p.filename, p.file_size,
+                      p.file_mtime, p.file_hash, p.companion_path
+               FROM photos p JOIN folders f ON f.id = p.folder_id
+               WHERE p.id IN (SELECT value FROM json_each(?)) ORDER BY p.id""",
+            (json.dumps(ids),),
+        )]
+
     def inspection_restrictions(self, ids):
         """Use the same local and archive restrictions as Library actions, one page at a time."""
         if not self.conn.execute("SELECT EXISTS(SELECT 1 FROM local_folders) OR EXISTS(SELECT 1 FROM pending_archives)").fetchone()[0]:

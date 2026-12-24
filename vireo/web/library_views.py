@@ -96,7 +96,13 @@ def create_library_blueprint(
                 resolved.browse_rules(ids)
                 return jsonify(editable=db.library.can_edit(ids))
             if body.get("browse_rules") is True:
-                return jsonify(rules=resolved.browse_rules(body.get("selection")))
+                ids = body.get("selection")
+                rules = resolved.browse_rules(ids)
+                if body.get("prepare") is True:
+                    if not isinstance(ids, list) or not ids:
+                        raise ValueError("Select photos to prepare.")
+                    return jsonify(rules=rules, preparation_token=library_actions.preparation_token(db, ids))
+                return jsonify(rules=rules)
             if "facet" in body:
                 facet = body["facet"]
                 if not isinstance(facet, dict) or not isinstance(facet.get("field"), str) or facet["field"] not in SUGGEST_FIELDS:
