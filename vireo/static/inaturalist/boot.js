@@ -3,7 +3,7 @@ import {estimateSuffix, openExternalLink, openLightbox, safeFetch, showPhotoMenu
 
 /** @typedef {{login: string, taxon_ids: number[], refreshed_at: string}} Observer */
 /** @typedef {{species: string, scientific_name: string, common_name: string, inat_id: number,
- * taxon_id: number, taxon_rank: string, best: CandidatePhoto, photo_count: number}} QueueEntry */
+ * taxon_id: number, taxon_rank: string, best: CandidatePhoto, photo_count: number, preparation?: PreparedSpecies}} QueueEntry */
 
 const form = /** @type {HTMLFormElement} */ (document.querySelector('#account'));
 const input = /** @type {HTMLInputElement} */ (document.querySelector('#login'));
@@ -61,10 +61,64 @@ function saveSnapshot() {
   try { localStorage.setItem(storageKey, JSON.stringify(snapshot)); } catch { /* Session still works. */ }
 }
 
+/** @param {HTMLElement} panel @param {PreparedSpecies} rec @param {number} selected
+ * @param {(id: number) => void} selectPhoto */
+function appendChoices(panel, rec, selected, selectPhoto) {
+  const choices = (rec.photos || []).slice().sort((a, b) => Number(b.id === rec.inat) - Number(a.id === rec.inat));
+  for (const photo of choices) {
+    const choice = button('', () => {
+      if (choices.length === 1) return openLightbox(photo.id, photo.filename, choices);
+      selectPhoto(photo.id);
+      for (const item of panel.querySelectorAll('.choice')) item.setAttribute('aria-pressed', String(item === choice));
+    });
+    choice.className = 'choice';
+    if (choices.length > 1) choice.setAttribute('aria-pressed', String(selected === photo.id));
+    const image = document.createElement('img');
+    image.src = thumbnail(photo);
+    image.alt = '';
+    image.loading = 'lazy';
+    const name = rec.primary === rec.inat ? '' : photo.id === rec.inat ? 'iNaturalist · ' : 'Website · ';
+    choice.append(image, name + caption(photo));
+    panel.append(choice);
+  }
+}
+
 /** @param {QueueEntry} entry @param {string} login @param {URLSearchParams} scope */
 function prepareBest(entry, login, scope) {
-  const label = 'Prepare best photo';
-  const prepare = button(label, async () => {
+  const panel = document.createElement('div');
+  panel.className = 'preparation';
+  panel.setAttribute('aria-live', 'polite');
+  const prepare = button('', compare);
+  let label = '';
+  let requested = 0;
+
+  function display() {
+    const rec = entry.preparation;
+    const ready = rec?.state === 'ready';
+    if (!ready || !rec.photos?.some(p => p.id === requested)) requested = ready && rec.inat || 0;
+    label = ready ? 'Review observation' : rec?.state === 'new' ? 'Compare ' + rec.count + ' new '
+      + (rec.count === 1 ? 'photo' : 'photos') : rec?.state === 'changed' ? 'Update comparison'
+      : rec?.state === 'review' ? 'Try again' : 'Prepare best photo';
+    prepare.textContent = label;
+    panel.replaceChildren();
+    const status = document.createElement('span');
+    status.className = ready ? 'ready' : 'details';
+    if (ready) {
+      status.textContent = rec.primary === rec.inat ? '✓ Ready · Same photo for both' : '✓ Ready · Choose a photo';
+      panel.append(status);
+      appendChoices(panel, rec, requested, id => { requested = id; });
+    } else if (rec?.state === 'review') {
+      status.textContent = 'Needs review · Choose a photo manually or retry';
+      panel.append(status);
+    }
+    panel.append(prepare);
+    if (ready && rec.reason) {
+      const reason = document.createElement('small');
+      reason.textContent = rec.reason;
+      panel.append(reason);
+    }
+  }
+  async function compare() {
     const current = ++preparation;
     const active = () => current === preparation && prepare.isConnected && String(scope) === String(tripParams());
     function finish(message = '') {
@@ -72,6 +126,7 @@ function prepareBest(entry, login, scope) {
       prepare.textContent = label;
       if (message && active()) report(message);
     }
+    report('');
     prepare.disabled = true;
     prepare.textContent = 'Comparing…';
     try {
@@ -86,24 +141,39 @@ function prepareBest(entry, login, scope) {
           finish();
           if (!active()) return;
           const result = done.result;
+          const selected = requested;
+          const rec = result?.recommendation;
+          if (rec) {
+            entry.preparation = rec;
+            display();
+          }
           const prep = result?.preparation;
           const note = prep ? prep.compared.toLocaleString() + ' candidates checked'
+            + (prep.measurements_reused ? ' · Reused measurements for ' + prep.measurements_reused
+              + (prep.measurements_reused === 1 ? ' photo' : ' photos') : '')
             + (prep.measurement_note ? ' · ' + prep.measurement_note : '') : '';
           if (done.status !== 'completed' || !result?.photo_id || !result.publication_token) {
             const message = done.error || result?.errors?.[0] || 'No photo prepared. Pick a view to send.';
             report(note ? message + ' ' + note : message);
             return;
           }
-          submitToInat(result.photo_id, {login, name: entry.scientific_name, id: entry.inat_id,
-            preparation: result.publication_token, note});
+          const chosen = rec?.photos?.find(p => p.id === selected);
+          if (rec && (rec.state === 'review' || (selected && !chosen) || (!selected && rec.primary !== rec.inat))) {
+            report(rec.state === 'review' ? 'Some candidates could not be checked. Please review this species.'
+              : 'Review the recommendations and choose the photo for this observation.');
+            return;
+          }
+          submitToInat(chosen?.id ?? result.photo_id, {login, name: entry.scientific_name, id: entry.inat_id,
+            preparation: chosen?.token ?? result.publication_token, note});
         },
         quietError: true,
         onError: () => finish('Lost contact with the preparation job. Check Jobs for details.'),
       });
     } catch (error) { finish(error instanceof Error ? error.message : String(error)); }
-  });
+  }
+  display();
   prepare.title = 'Compare photos of this species within the current filters and review the result before sending.';
-  return prepare;
+  return panel;
 }
 
 /** @param {QueueEntry} entry @param {string} login */
@@ -186,9 +256,9 @@ function candidate(entry, login) {
       : 'No linked taxon';
     row.append(matchControls(entry.species, () => photos[index] || entry.best, () => load(false), report));
   } else {
-    if (entry.photo_count > 1) row.append(prepareBest(entry, login, scope));
     row.append(button(entry.photo_count > 1 ? 'Send this photo' : 'Send to iNaturalist',
       () => send([(photos[index] || entry.best).id])));
+    if (entry.photo_count > 1 || entry.preparation) row.append(prepareBest(entry, login, scope));
     if (entry.photo_count > 1) row.append(contactSheet(photos, more,
       () => photos.length < entry.photo_count, send, report));
   }
