@@ -11,6 +11,8 @@ from repositories.photo_sql import (
     PHOTO_DATE_DESC_ORDER,
     REPRESENTATIVE_KEYWORD_MATCH,
 )
+from repositories.top_species import TOP_SPECIES_RANKING_SQL
+from settings_source import config_value
 
 # Separate indexed membership for whole folders and individual photos.
 _VISIBLE = """(p.folder_id IN (SELECT folder_id FROM library_folders)
@@ -568,6 +570,21 @@ class LibraryRepository:
             rel.params,
         )
         return {"years": [dict(row) for row in rows]}
+
+    def predicted_species(self, rel):
+        """Use the exact winner and detector threshold used by the drill-down rule."""
+        source = self.source()
+        confidence = float(config_value(source.effective_config(), "detector_confidence"))
+        rows = self.conn.execute(
+            f"""WITH best AS (
+                    {TOP_SPECIES_RANKING_SQL}
+                    AND det.photo_id IN (SELECT id FROM ({rel.sql}))
+                )
+                SELECT species, count(*) AS count FROM best WHERE rn = 1
+                GROUP BY species ORDER BY count DESC, species COLLATE NOCASE""",
+            [source.workspace_id, confidence, *rel.params],
+        )
+        return [dict(row) for row in rows]
 
     def points(self, rel, limit=5000):
         rows = self.conn.execute(

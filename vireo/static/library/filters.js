@@ -35,6 +35,7 @@ export function describe(rule) {
     const mode = rule.mode === 'any' ? 'Any' : rule.mode === 'none' ? 'None' : 'All';
     return mode + ' (' + rule.rules.map(describe).join(', ') + ')';
   }
+  if (rule.field === 'top_predicted_species') return 'Top predicted species is ' + rule.value;
   if (rule.field === 'photo_ids') return rule.value.length + ' specific photos';
   if (rule.field === 'metadata' && rule.op === 'contains') return 'Exact text · ' + rule.value;
   const preset = shortcuts.find(([,s])=>s.field === rule.field && s.op === rule.op && s.value === rule.value);

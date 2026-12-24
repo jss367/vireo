@@ -351,3 +351,18 @@ def test_review_targets_never_allow_a_partial_rating(live_server, page):
     page.locator("#dialogBody").get_by_text("Set rating…", exact=True).click()
     expect(page.locator("#dialogError")).to_contain_text("Selection changed")
     expect(page.locator("#dialogBody").get_by_text("Apply rating")).to_have_count(0)
+
+
+def test_predicted_species_includes_untagged_matches_and_keeps_search(live_server, page):
+    cards = _home(live_server, page)
+    search = page.get_by_role("searchbox", name="Search photos")
+    search.fill("NOT hawk3")
+    expect(cards).to_have_count(4)
+    page.locator("#viewAxes summary", has_text="Predicted species").click()
+    hawks = page.locator("#viewAxes button", has_text="Red-tailed Hawk")
+    expect(hawks).to_contain_text("2 photos")
+    hawks.press("Enter")
+    expect(cards.locator("strong")).to_have_text(["hawk2.jpg", "hawk1.jpg"])
+    expect(search).to_have_value("NOT hawk3")
+    page.locator("#filterChips button", has_text="Top predicted species").click()
+    expect(cards).to_have_count(4)

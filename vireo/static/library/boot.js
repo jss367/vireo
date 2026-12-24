@@ -378,6 +378,49 @@ function nameCurrentBranch(axis,choice,byId,opened) {
   }
 }
 
+// Confirmed species and predictions are separate choices. Rank only while
+// this panel is open, within the same view that will receive the filter.
+function predictions() {
+  const section = node('details');
+  const list = node('div','','lv-list');
+  section.append(node('summary','Predicted species'),list);
+  el('viewAxes').append(section);
+  let revision = 0;
+  async function refresh() {
+    const seq = ++revision;
+    if (!ready || !section.open) return;
+    const signal = cancel.signal;
+    list.textContent = 'Counting predictions…';
+    try {
+      const data = await request('library/resolve',{...scope,predicted_species:true},signal);
+      if (seq !== revision || signal.aborted) return;
+      list.textContent = data.species.length ? '' : 'No predictions in this view.';
+      let count = 0;
+      function more() {
+        list.querySelector('.lv-more')?.remove();
+        for (const row of data.species.slice(count,count+10)) {
+          const line = node('div','','lv-row');
+          const pick = button(row.species,() => {
+            refine({field:'top_predicted_species',op:'is',value:row.species});
+            tool = 'browse';
+            change();
+          },'lv-grow');
+          pick.append(node('small',photoCount(row.count)));
+          line.append(pick);
+          list.append(line);
+        }
+        count += 10;
+        if (count < data.species.length) list.append(button('Show more',more,'lv-more'));
+      }
+      more();
+    } catch {
+      if (seq === revision && !signal.aborted) list.replaceChildren(node('span','Predictions unavailable. '),button('Retry',refresh));
+    }
+  }
+  reloadAxes.set('predictions',refresh);
+  section.addEventListener('toggle',refresh);
+}
+
 /** @param {string} axis */
 function section(axis) {
   const title = axis.charAt(0).toUpperCase() + axis.slice(1);
@@ -1326,6 +1369,7 @@ async function start() {
   });
   await catalogInfo();
   for (const axis of axes) section(axis);
+  predictions();
   const stored = sessionStorage.getItem(sessionKey());
   if (history.state?.scope) restore(history.state);
   else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')));

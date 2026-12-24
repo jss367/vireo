@@ -87,6 +87,8 @@ def create_library_blueprint(
         with db.transaction():
             db.hold_read_snapshot()
             resolved = ResolvedView(db, body, visual)
+            if body.get("predicted_species") is True:
+                return jsonify(species=db.library.predicted_species(resolved.rel))
             if body.get("check_edits") is True:
                 ids = body.get("selection")
                 if not isinstance(ids, list) or not ids:
