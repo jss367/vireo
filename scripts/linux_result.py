@@ -20,14 +20,21 @@ WAIT_SECONDS = {"lint": 45, "typecheck": 120, "chromium": 300, "webkit": 300, "u
 
 def result(statuses, prefix, merge, task, selection):
     accepted = False
+    seen = set()
     for status in statuses:
+        # GitHub returns newest first and treats context names as case-insensitive.
+        # Even a rejected update supersedes every older pass for that context.
+        context = status["context"].lower()
+        if context in seen:
+            continue
+        seen.add(context)
         if status["creator"]["id"] != OWNER_ID or status["state"] != "success":
             continue
-        if status["context"] == prefix + task and status["description"] == (
+        if context == prefix + task and status["description"] == (
             f"{merge} {selection}" if task == "unit" else merge
         ):
             return "passed"
-        if status["context"] == prefix + "lint" and status["description"] == merge:
+        if context == prefix + "lint" and status["description"] == merge:
             accepted = True
     return "waiting" if accepted else "unavailable"
 

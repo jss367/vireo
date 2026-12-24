@@ -41,6 +41,34 @@ def test_lint_only_signals_availability():
     assert linux_result.result([status("lint"), status("webkit")], PREFIX, MERGE, "webkit", None) == "passed"
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"state": "pending"},
+        {"state": "failure"},
+        {"state": "error", "context": (PREFIX + "webkit").upper()},
+        {"creator": {"id": 123}},
+        {"description": "a" * 40},
+    ],
+)
+def test_only_the_newest_status_for_a_context_can_pass(change):
+    success = status("webkit")
+    newer = success | change
+    assert linux_result.result([newer, success], PREFIX, MERGE, "webkit", None) == "unavailable"
+    assert linux_result.result([success, newer], PREFIX, MERGE, "webkit", None) == "passed"
+
+
+def test_superseded_lint_pass_does_not_make_other_jobs_wait():
+    statuses = [status("lint") | {"state": "failure"}, status("lint")]
+    assert linux_result.result(statuses, PREFIX, MERGE, "webkit", None) == "unavailable"
+
+
+def test_new_selection_replaces_old_unit_pass_even_when_lint_passed():
+    old = status("unit", MERGE + " " + SELECTION)
+    new = status("unit", MERGE + " " + "d" * 64)
+    assert linux_result.result([new, status("lint"), old], PREFIX, MERGE, "unit", SELECTION) == "waiting"
+
+
 def test_selection_must_match_the_hosted_shard(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     selection = tmp_path / ".test-impact" / "selected.txt"
