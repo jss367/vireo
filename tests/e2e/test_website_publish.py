@@ -562,6 +562,7 @@ def test_site_after_narrowing_a_saved_view(live_server, page, tmp_path):
     expect(page.locator("#publishStatus")).to_contain_text("Published", timeout=20000)
     page.goto(live_server["url"] + "/library")
     expect(page.locator("#navPhotoView option:checked")).to_contain_text("Public")
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
     page.locator("#viewFilter").select_option(label="Four stars and up")
     expect(page.locator(".lv-card")).to_have_count(1)
     page.locator("#saveView").click()
