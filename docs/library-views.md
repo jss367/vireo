@@ -4,11 +4,15 @@ Vireo opens in **All photos** after setup. Use **Browse by** to explore Dates, P
 
 Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
 
+Drag the divider beside **Browse by** to resize the sidebar. You can also focus the divider and use the arrow keys. Double-click to reset its width.
+
 ## Find photos
 
 Press **Command+F** or **Ctrl+F** and type in **Search photos**. Each word can match part of a name. For example, `swallow tailed humm` matches *Swallow-tailed Hummingbird* even when **Places → Brazil** is selected. Quotation marks require the phrase as written. You can combine terms with **AND**, **OR**, **NOT** and parentheses.
 
 Use **Keywords** to search keyword names only. Open **Filters** to combine conditions or choose a quick filter. **Pause** temporarily removes the filter bar’s conditions while keeping your sidebar choices and other refinements. Choosing a visual search suggestion ranks matches by similarity within each group.
+
+**Predicted species** shows each photo’s highest-ranked prediction, including photos without a confirmed species tag. Choose a prediction to narrow the current search. **Species** continues to show confirmed tags.
 
 If a view from a previous release has an **Exact text** chip, choose **Search as separate words** to retry the phrase in the search box. The saved definition stays unchanged until you update it.
 
@@ -19,6 +23,10 @@ Click a thumbnail to open the photo. Vireo shows the thumbnail while it loads a 
 Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **F** for fullscreen and **G** to return to the grid. **Escape** leaves fullscreen first, then closes the viewer. The last photo you viewed stays in focus.
 
 Press **Z** or double-click to switch between Fit and 1:1. Zoom with **+**, **−** or the scroll wheel, then drag to pan. **0** fits the photo to the window. Turn on **Keep zoom** to inspect the same area as you step through a sequence.
+
+Open **Histogram** to see the color distribution and clipping estimates for the image on screen. If the original loads, the measurements update to match it. A reviewer’s flag note appears with the photo until you change the flag.
+
+Choose **Inspect** or press **I** on a focused grid photo or in the viewer to check eyes, subjects, masks, identification and paired camera files. Use the arrows to follow the current order. **Escape** returns to the last photo shown and preserves your checked photos.
 
 ## Edit and choose a species photo
 
@@ -37,12 +45,16 @@ Saving a new crop keeps an existing choice in place. Publish the website again t
 ## Select and review photos
 
 - Use the arrow keys to move through the grid. **Enter** or **E** opens the focused photo. **F** opens it in fullscreen. Adjust **Thumbnails** to change how many photos fit in a row.
-- Press **Space**, check a box or Command-click a thumbnail (Ctrl-click on Windows and Linux) to toggle its selection. Shift-click or hold **Shift** while using the arrows to extend a range. A checked stack includes all matching frames.
+- Press **Space**, check a box or Command-click a thumbnail (Ctrl-click on Windows and Linux) to toggle its selection. Shift-click or hold **Shift** while using the arrows to extend a range. A checked stack includes all matching frames. Choose **Show frames** on the stack to check individual photos. A dash in the stack checkbox means only some frames are selected.
 - **Command+A** or **Ctrl+A** selects all matching photos, including those below the loaded grid. **Escape** clears the selection. Moving with an arrow key alone starts over with the newly focused card.
 - Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. In the grid, **0** clears the rating. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.
 - Use **6–9** for red, yellow, green and blue labels. **Actions → Set color label** also offers purple and a way to clear the label.
 - Select two or more photos and press **C** to compare them in pairs. Use the arrow keys to move through the comparison and **Escape** to close it.
 - Right-click a thumbnail for photo actions. Right-clicking a checked photo acts on the checked group. Right-clicking another photo acts on that photo or its stack.
+
+To reuse adjustments, right-click the source frame and choose **Copy edit settings**. Select the targets, right-click one of them and choose **Paste edit settings**. Review the settings before applying. **Show on map** opens the map for just the chosen photos.
+
+Use **Actions** to open the batch editor, prepare full-resolution files or review a deletion. These commands open the detailed grid with the chosen photos. Confirm the targets and file options before deleting.
 
 Choose **Details** for the full metadata panel, keyword editing, collections, calendar and batch tools. With nothing checked, Details opens the current view. With photos checked, it opens just those photos. Offline photos appear as read-only cards. Use **Back** to return to the Library grid.
 

@@ -453,6 +453,18 @@ jobs:
             tests/e2e/photo_references/
           retention-days: 7
 
+      - name: Check the default Library and the photo workflows it opens
+        if: needs.changes.outputs.python == 'true'
+        run: >-
+          python -m pytest -o addopts='' -q
+          tests/e2e/test_library_recovery.py
+          tests/e2e/test_library_interactions.py
+          tests/e2e/test_library_browse_parity.py
+          tests/e2e/test_library_photo_actions.py
+          tests/e2e/test_library_scroll.py::test_inspection_crosses_a_page_boundary_and_rejects_a_stale_step
+          tests/e2e/test_library_scroll.py::test_library_photo_link_locates_a_later_page_without_loading_intermediate_pages
+          --browser ${{ matrix.browser }} --reruns 2 --reruns-delay 1 --timeout=90 --timeout-method=thread
+
       - name: Run critical browser journeys
         if: needs.changes.outputs.python == 'true' && matrix.browser == 'chromium'
         run: >-

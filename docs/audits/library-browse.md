@@ -22,4 +22,6 @@ This audit covers the photo workflows affected by the change in default page. Li
 
 The automated checks use isolated catalogs and Chromium. They cover the default entry point, the Library grid, the original Browse page and the transfer between them. They do not certify every native menu, model, storage device or platform. Ranking and burst review use the existing destination pages. The audit does not evaluate their scoring algorithms.
 
+The [Library regression checklist](library-regression-checklist.md) extends this review to all 456 historical browser tests, including the controls now available through Inspect.
+
 The main regression cases live in [Library browser tests](../../tests/e2e/test_library_browse_parity.py) and [Library query tests](../../vireo/tests/test_library_views.py). Run them alongside the existing Library navigation, interaction, scroll, photo action and saved view tests when changing the default Browse experience.

@@ -1,0 +1,40 @@
+# Library regression checklist
+
+The reference is [Vireo v0.85.0](https://github.com/jss367/vireo/tree/07c7d296b6c4eef460e00ed85bc26d9be263dd39/tests/e2e), the last release before Library became the landing page. The [test inventory](library-test-inventory.csv) lists all 456 test functions whose filenames began with `test_browse_` or `test_lightbox_`. Parameter combinations count once. Source lines refer to that release.
+
+Use the **Behavior** and **Current route** columns to locate a workflow. **Related Library test** identifies a current test for the workflow or its entry point. It does not certify every assertion in the older test. For example, checking that a selected pair opens in Compare leaves zoom and image failure handling to Compare’s own tests.
+
+| Current route | What to check |
+| --- | --- |
+| Library | Start in the default grid or its photo viewer. Exercise the action, the state after it and the path back. |
+| Shared tool | Check the handoff from Library and run the tool’s own tests for the controls inside it. |
+| Details | Check that the detailed grid receives exactly the chosen photos, refuses a partial action and preserves the way back. Run the original tests inside that grid. |
+| Changed workflow | Keep the user-visible outcome where it applies. Check the new interaction described below. |
+| Retired mechanism | The old floating action bar or workspace startup code has no equivalent on the landing page. Keep testing it where the original grid still uses it. |
+
+## Review before release
+
+Start with a test catalog that has a burst, paired files, rated photos, an offline folder and enough photos to scroll past two pages. Open the app at `/` after setup. Confirm it lands on `/library`. Keep the original grid available for the workflows that use it.
+
+- [ ] **Viewer and inspection.** Step quickly in both directions, including with a slow thumbnail and while closing. The filename, pixels, review controls and return focus must refer to the same frame. Check Fit, 1:1, fullscreen, retry, the position counter and Inspect across a page boundary. Try one unavailable original. The default viewer warms at most two nearby small previews. Inspect uses the shared viewer’s separate memory budget and eye tracking.
+- [ ] **Keyboard and selection.** Single-click opens a photo. Checkboxes, Space and modifier clicks select. Check a range, right-click inside and outside it, compare, rate, label, undo and redo. Confirm that a shortcut in either viewer targets only its visible photo. Typing into search must leave review marks alone.
+- [ ] **Grid and stacks.** Scroll, change thumbnail size, resize the sidebar and reverse the sort. Verify the visible photo and checked IDs. Expand a stack, check individual members, collapse during a slow read and try again. Verify the partial checkbox and that checking the cover includes all matching frames. The Library uses explicit frame controls in place of double-click timers.
+- [ ] **Search and navigation.** Combine folder, keyword, predicted species, format and rating filters. Clear, pause and restore a search. Check a saved view, a photo link, an empty result and a drive reconnect. Offline photos stay in the library. Folder health and import activity refresh the grid separately from user navigation.
+- [ ] **Photo information and editing.** Compare the preview histogram before and after an upgrade. Read the reviewer note, reflag, inspect subjects, correct a species and save a crop. Return to the same photo. Copy saved edits from the clicked frame and paste only to the checked frames. Use Details for the full metadata and keyword panels.
+- [ ] **Batch and cross-page actions.** Compare, rank, review a burst, show the selection on the map and inspect export settings. Check the count before preparing originals, creating a fixed collection or confirming a deletion. Cancel deletion and return to the checked grid. Check Library tools for video management, storage and pending transfers.
+
+These boxes are a repeatable hands-on release check. Browser tests use isolated catalogs and simulated slow or missing files. They cannot establish real drive latency, desktop menu behavior or the visual feel of stepping through a large RAW shoot.
+
+## Keeping coverage useful
+
+When changing a shared tool, run its tests and follow the route from Library. Add a case to [the default-route tests](../../tests/e2e/test_library_recovery.py) for a new regression, including failure and recovery when relevant. The pull request browser job exercises these journeys in Chromium and WebKit, alongside the existing checks for the detailed grid.
+
+Use the commands below from the repository root. Run one group at a time.
+
+```sh
+python -m pytest -o addopts='' -q -n 4 tests/e2e/test_library_*.py --browser chromium --browser webkit
+python -m pytest -o addopts='' -q -n 4 tests/e2e/test_browse_*.py tests/e2e/test_lightbox_*.py
+npm run check:frontend
+```
+
+For a source comparison, use the immutable release above. Read each original file in filename order and each test in source order. Preserve the original test name and location when replacing a related test. The inventory check verifies unique historical entries and that each related Library test still exists.
