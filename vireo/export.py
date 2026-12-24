@@ -78,14 +78,23 @@ def reveal_exported_files(paths):
         return False
 
     if len(existing_paths) == 1:
-        targets = [(existing_paths[0], False)]
-    else:
-        candidate_dirs = [os.path.dirname(path) for path in existing_paths]
-        # Preserve export order while avoiding duplicate file-manager windows.
-        targets = [(path, True) for path in dict.fromkeys(candidate_dirs)]
+        return _reveal_targets(existing_paths, is_directory=False)
+    return reveal_export_folders(os.path.dirname(path) for path in existing_paths)
 
+
+def reveal_export_folders(paths):
+    """Open each output folder once, in export order."""
+    return _reveal_targets(dict.fromkeys(paths), is_directory=True)
+
+
+def _reveal_targets(targets, *, is_directory):
+    if not targets:
+        return False
     all_revealed = True
-    for target, is_directory in targets:
+    for target in targets:
+        if is_directory and not os.path.isdir(target):
+            all_revealed = False
+            continue
         try:
             if sys.platform == "darwin":
                 command = (
@@ -708,7 +717,8 @@ def export_photos(db, vireo_dir, photo_ids, destination=None, options=None,
         dict with the export count, errors, destination mode, and resolved
         output directories. ``destination`` remains a string for compatibility;
         when beside-original exports span multiple folders, the complete list
-        is available in ``destinations``. When collect_files is true, ``files``
+        is available in ``destinations``. A single successful output records
+        its final path in ``single_file``. When collect_files is true, ``files``
         contains only successful output paths and is not guaranteed to remain
         positionally aligned with photo_ids. Metadata selections also return
         ``metadata_summary`` provenance/unavailable counts for successful files;
@@ -888,6 +898,7 @@ class _PhotoExportBatch:
         # Track sequence numbers per subdirectory
         self.seq_counters = {}
         self.exported = 0
+        self.single_file = None
         self.renamed_outputs = []
         self.exported_files = [] if collect_files else None
         self.errors = []
@@ -1145,9 +1156,10 @@ class _PhotoExportBatch:
             self.errors.append(f"{photo['filename']}: {exc}")
 
     def _record_success(self, out_path, photo_destination):
-        """Count an output that does not need a deferred metadata write."""
+        """Count a finished output and retain a lone file for manual reveal."""
         self.metadata_report.finish(out_path, True)
         self.exported += 1
+        self.single_file = out_path if self.exported == 1 else None
         self.written_destination_set.add(photo_destination)
         if self.exported_files is not None:
             self.exported_files.append(out_path)
@@ -1158,24 +1170,20 @@ class _PhotoExportBatch:
     def _finish_metadata(self):
         """Count only metadata successes, retaining cancellation and pause boundaries."""
         if self.metadata_jobs:
-            metadata_exported, metadata_errors, metadata_success_paths = _write_export_metadata_batch(
+            _, metadata_errors, metadata_success_paths = _write_export_metadata_batch(
                 self.metadata_jobs, cancel_check=self.cancel_only_check or self.cancel_check,
             )
             # The subprocess has exited, so a pending pause can now park safely.
             # Keep completed outputs in the result even if cancellation arrived.
             if self.cancel_check:
                 self.cancel_check()
-            self.exported += metadata_exported
             self.errors.extend(metadata_errors)
             success_set = set(metadata_success_paths)
             for path, _filename, _args in self.metadata_jobs:
-                self.metadata_report.finish(path, path in success_set)
-            for path in success_set:
-                self.metadata_reports[path]["written"] = True
-            self.written_destination_set.update(
-                self.metadata_job_destinations[path] for path in success_set
-                if path in self.metadata_job_destinations
-            )
+                if path in success_set:
+                    self._record_success(path, self.metadata_job_destinations[path])
+                else:
+                    self.metadata_report.finish(path, False)
             # A failed metadata job's output cannot be reported as a rename even
             # when its cleanup unlink was silently swallowed (locked file on
             # Windows, destination permissions change). Track metadata success
@@ -1183,12 +1191,6 @@ class _PhotoExportBatch:
             failed_metadata_paths = {out_path for out_path, _f, _a in self.metadata_jobs} - success_set
             if failed_metadata_paths:
                 self.renamed_outputs = [r for r in self.renamed_outputs if r["path"] not in failed_metadata_paths]
-            if self.exported_files is not None:
-                self.exported_files.extend(
-                    out_path
-                    for out_path, _filename, _args in self.metadata_jobs
-                    if out_path in success_set
-                )
 
     def _result(self):
         """Report successful outputs separately from resolved destinations."""
@@ -1217,6 +1219,8 @@ class _PhotoExportBatch:
             "subfolder": self.subfolder,
             "metadata": self.metadata_report.summary,
         }
+        if self.single_file is not None:
+            result["single_file"] = self.single_file
         if self.exported_files is not None:
             result["files"] = self.exported_files
         if self.metadata_fields:

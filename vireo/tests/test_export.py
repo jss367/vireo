@@ -312,6 +312,7 @@ def test_export_photos_basic(export_env):
     assert result["exported"] == 2
     assert result["errors"] == []
     assert "files" not in result
+    assert "single_file" not in result
     assert result["destination"] == env["dest"]
     assert result["destinations"] == [env["dest"]]
     assert result["destination_mode"] == "custom"
@@ -3075,6 +3076,7 @@ def test_metadata_report_tracks_partial_batch_write_failure(export_env, monkeypa
     result = export_photos(env['db'], env['vireo_dir'], [env['p1'], env['p2']], env['dest'],
                            {'metadata_fields': ['capture_date', 'species', 'location']})
     assert result['exported'] == 1
+    assert result['single_file'] == os.path.join(env['dest'], 'bird1.jpg')
     assert len(result['errors']) == 1
     assert result['metadata']['categories'] == {
         'capture_date': {'requested': 2, 'written': 1, 'unavailable': 0,

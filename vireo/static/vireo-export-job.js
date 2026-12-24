@@ -162,7 +162,9 @@ var VireoExportJob = (function() {
       /** @param {ExportJobDone} done */
       onComplete: function(done) {
         var toast = outcome(done);
-        showToast(summary(done), toast.type, {details: toast.message, jobId: jobId});
+        showToast(summary(done), toast.type, {
+          details: toast.message, jobId: jobId, revealExport: (done.result?.exported || 0) > 0,
+        });
       },
       // The stream dropped (or the job was already gone) before the outcome
       // arrived, so say where to find it rather than leaving the user guessing.

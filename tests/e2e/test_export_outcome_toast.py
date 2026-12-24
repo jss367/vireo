@@ -43,7 +43,11 @@ def _expect_toast(page, kind, summary):
     return entry
 
 
-def test_browse_export_reports_where_the_photos_went(live_server, page, field_photos):
+def test_browse_export_reports_where_the_photos_went(live_server, page, field_photos, monkeypatch):
+    import export
+
+    revealed = []
+    monkeypatch.setattr(export, "reveal_export_folders", lambda paths: revealed.append(paths) or True)
     _open_browse_export(page, live_server, field_photos["ids"])
     dest = field_photos["folder"].parent / "out"
     dest.mkdir()
@@ -51,12 +55,49 @@ def test_browse_export_reports_where_the_photos_went(live_server, page, field_ph
         page.locator("#exportDest").fill(str(dest))
     page.locator("#exportSubmitBtn").click()
 
+    label = page.evaluate("window.VIREO_REVEAL_LABEL")
+    reveal = page.locator("#toastContainer").get_by_role("button", name=label, exact=True)
+    with page.expect_response("**/reveal-export"):
+        reveal.click(timeout=15000)
+    assert revealed == [[str(dest)]]
     details = _expect_toast(
         page, "success", "Exported 2 photos. No metadata selected.",
     )
     expect(details).to_have_text(
         f"Exported 2 photos to {dest}. Metadata: none selected (metadata-free export)"
     )
+    page.reload()
+    page.locator("#notificationsToggle").click()
+    with page.expect_response("**/reveal-export"):
+        page.locator("#notificationList").get_by_role("button", name=label, exact=True).click()
+    assert revealed == [[str(dest)], [str(dest)]]
+
+
+def test_reveal_can_retry_after_the_export_drive_returns(live_server, page, field_photos, monkeypatch):
+    import export
+
+    revealed = []
+    monkeypatch.setattr(export, "reveal_exported_files", lambda paths: revealed.extend(paths) or True)
+    _open_browse_export(page, live_server, field_photos["ids"][:1])
+    dest = field_photos["folder"].parent / "out"
+    dest.mkdir()
+    with page.expect_response("**/api/jobs/export/preflight"):
+        page.locator("#exportDest").fill(str(dest))
+    page.locator("#exportSubmitBtn").click()
+    _expect_toast(page, "success", "Exported 1 photo. No metadata selected.")
+
+    offline = dest.rename(dest.with_name("unplugged"))
+    history = page.locator("#notificationList")
+    reveal = history.get_by_role("button", name=page.evaluate("window.VIREO_REVEAL_LABEL"), exact=True)
+    reveal.click()
+    expect(history.get_by_role("alert")).to_contain_text("missing or its drive is offline")
+    expect(reveal).to_be_enabled()
+    assert not revealed
+    offline.rename(dest)
+    with page.expect_response("**/reveal-export"):
+        reveal.click()
+    expect(history.get_by_role("alert")).to_have_count(0)
+    assert revealed == [str(dest / "kestrel-a.jpg")]
 
 
 def test_browse_export_reports_an_unreachable_original_folder(
@@ -76,6 +117,8 @@ def test_browse_export_reports_an_unreachable_original_folder(
         f"kestrel-a.jpg: original folder is not reachable ({folder})"
         ". Metadata: none selected (metadata-free export)"
     )
+    label = page.evaluate("window.VIREO_REVEAL_LABEL")
+    expect(page.locator("#notificationList, #toastContainer").get_by_role("button", name=label)).to_have_count(0)
     assert not folder.exists()
 
 
