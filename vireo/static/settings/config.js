@@ -44,7 +44,6 @@ function populateConfigForm(cfg) {
     /** @type {HTMLElement} */ (document.getElementById('cfgSimilarityVal')).textContent = String(simPct + '%');
     /** @type {HTMLInputElement} */ (document.getElementById('cfgHfToken')).value = String(cfg.hf_token || '');
     /** @type {HTMLInputElement} */ (document.getElementById('cfgInatToken')).value = String(cfg.inat_token || '');
-    if (cfg.inat_token) validateInatToken();
     /** @type {HTMLInputElement} */ (document.getElementById('cfgGoogleMapsApiKey')).value = String(cfg.google_maps_api_key || '');
     _rememberSavedSecrets(_readSecretFields());
     /** @type {HTMLInputElement} */ (document.getElementById('cfgGoogleMapsPreferEnglish')).checked = cfg.google_maps_prefer_english !== false;

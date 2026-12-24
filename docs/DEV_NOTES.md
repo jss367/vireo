@@ -23,6 +23,27 @@ cargo tauri dev
 
 You can also just use the Flask server with a regular browser at `http://localhost:8080`.
 
+### Linux pull request checks
+
+On owner-authored pull requests from this repository, GitHub can reuse passing
+checks from the isolated Linux worker. Each result must identify the exact
+head, test merge, workflow run, attempt, and task. The trusted publisher is
+the repository owner's GitHub account. A status identifies the account,
+so other credentials for that account carry the same authority.
+
+- A unit pass covers **all** tests selected in `tests/` and `vireo/tests/`,
+  without `--shard`. Each hosted Linux shard checks the SHA-256 digest of
+  its selection file independently. Full suites always run on GitHub.
+- A Chromium or WebKit pass requires both `tests/e2e/test_photo_quality.py`
+  and `scripts/browser_smoke.sh` for that engine. The worker publishes only
+  after both commands exit successfully without timing out.
+
+When a job cannot verify a pass, it runs on GitHub. The final `test` job
+checks that each accepted status is still the latest success for its context.
+A replacement or missing status blocks the gate. A change after the gate
+finishes cannot reopen it. If a result is withdrawn, add `ci-full-suite` and
+rerun **all** jobs before merging to get fresh hosted checks.
+
 ## Releasing
 
 ### One-command release
@@ -48,7 +69,10 @@ This script:
 4. Runs E2E tests, four at a time, then runs any that failed again one at a time
 5. **Without `--publish`**: builds the Python sidecar via PyInstaller, builds the Tauri app (`.dmg` on Mac)
 6. Commits the version bump
-7. **With `--publish`**: tags, pushes — CI then runs the browser suite and builds all platforms at the same time, and publishes a GitHub prerelease to Alpha after both pass and the photo review is approved (no local build)
+7. With `--publish`, the script pushes the commit and tag. GitHub Actions runs
+   the full test suite on Linux, macOS and Windows alongside the browser tests
+   and platform builds. All must pass on the release commit before photo review.
+   Approval publishes a GitHub prerelease to Alpha.
 
 ### Manual steps (if you prefer)
 

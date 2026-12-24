@@ -52,3 +52,35 @@ jobs:
           --shard ${{ matrix.shard }}/4
           --tb=short --timeout=120 --timeout-method=thread
           --reruns 2 --reruns-delay 1
+
+  macos-webkit:
+    # A release must exercise Apple's platform even though PRs use Linux WebKit.
+    if: github.event_name != 'schedule'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install Vireo and WebKit
+        run: |
+          pip install -e ".[dev]"
+          python -m playwright install webkit
+      - name: Compare camera pixels and browser screenshots
+        id: photos
+        run: python -m pytest -o addopts='' -q tests/e2e/test_photo_quality.py --browser webkit --timeout=90 --timeout-method=thread
+      - name: Save photo regression evidence
+        if: failure() && steps.photos.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: photo-regression-macos-webkit
+          path: |
+            build/photo-review/
+            tests/e2e/photo_references/
+          retention-days: 7
+      - name: Verify WebKit on macOS
+        run: bash scripts/browser_smoke.sh webkit

@@ -517,6 +517,7 @@ def test_raw_fallback_log_claims_full_output_only_when_embedded_matches_sensor(
         load_image(str(nef), max_size=8000)
     msgs = [r.message for r in caplog.records]
     assert any("full camera output" in m for m in msgs), msgs
+    assert not any(r.exc_info for r in caplog.records if "using embedded JPEG" in r.message)
 
     # Case 2: embedded JPEG smaller than sensor → don't claim it.
     _install_fake_raw(monkeypatch, _FakeRaw(

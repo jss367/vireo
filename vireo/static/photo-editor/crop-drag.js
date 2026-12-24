@@ -2,20 +2,25 @@
 // ES module.
 
 import { clampCrop, ensureCrop } from './crop-geometry.js';
-import { markChanged, renderCropBox } from './crop.js';
-import { positionMaskOverlay } from './local-adjustments.js';
+import { markChanged } from './crop.js';
 import { updateMaskBrushCursor } from './mask-brush.js';
 import { schedulePreview, updateHistogramFeedback } from './preview.js';
 import { cloneRecipe, state } from './state.js';
-import {
-  applyEditorZoom, editorCanDragToPan, editorClampCustomZoomToFit, updateEditorZoomControl,
-} from './zoom.js';
+import { applyEditorZoom, editorCanDragToPan, updateEditorZoomControl } from './zoom.js';
 
 // Set by initCropDrag(), which owns the pan cursor; a no-op until then.
 /** @type {(active: boolean) => void} */ var applySpacePan = function() {};
 
 /** Hold or release Space-to-pan. @param {boolean} active */ export function setEditorSpacePan(active) {
   applySpacePan(active);
+}
+
+function resizeEditorCanvas() {
+  applyEditorZoom();
+  updateEditorZoomControl();
+  // A wider canvas can require a larger preview even when zoom stays at Fit.
+  if (state.photoId && !state.loading) schedulePreview();
+  updateHistogramFeedback();
 }
 
 export function initCropDrag() {
@@ -157,20 +162,8 @@ export function initCropDrag() {
   document.addEventListener('pointercancel', function() {
     state.drag = null;
   });
-  window.addEventListener('resize', function() {
-    editorClampCustomZoomToFit();
-    applyEditorZoom();
-    updateEditorZoomControl();
-    // Fit can cross into a larger source-render bucket when the viewport
-    // grows. The debounced preview update is a no-op when the URL is already
-    // correct, so also schedule it when no custom-zoom clamp was needed.
-    if (state.photoId && !state.loading) {
-      schedulePreview();
-    }
-    renderCropBox();
-    updateHistogramFeedback();
-    positionMaskOverlay();
-  });
+  window.addEventListener('resize', resizeEditorCanvas);
+  document.querySelector('.history-panel')?.addEventListener('toggle', resizeEditorCanvas);
   window.addEventListener('blur', function() {
     applySpacePan(false);
     finishPan();

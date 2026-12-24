@@ -57,9 +57,9 @@ def test_auto_tone_button_sets_sliders_and_reports_metering(live_server, page, d
         page.locator('#autoToneBtn').click()
     fitted = response.value.json()['adjustments']
 
-    toast = page.locator('#toastContainer')
-    expect(toast).to_contain_text('Auto Tone (metered on the detected subject): Brightened')
-    expect(toast).to_contain_text('White balance left unchanged.')
+    status = page.locator('#autoToneStatus')
+    expect(status).to_have_text('Balanced · Metered on detected subject')
+    expect(page.locator('#toastContainer .notification-toast[data-type="success"]')).to_have_count(0)
     assert fitted['exposure'] > 0
     expect(page.locator('#exposureValue')).to_have_text(f"{fitted['exposure']:.1f}")
     adjustments = page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments')
@@ -71,8 +71,10 @@ def test_auto_tone_button_sets_sliders_and_reports_metering(live_server, page, d
     # still describe the first fit's brightening and other tonal changes.
     with page.expect_response('**/api/photos/*/auto-tone?*'):
         page.locator('#autoToneBtn').click()
-    expect(toast).to_contain_text('already balanced, nothing changed')
+    expect(status).to_have_text('Balanced · Metered on detected subject · No change')
     assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments') == adjustments
+    page.locator('#exposureRange').press('ArrowLeft')
+    expect(status).to_be_empty()
 
 
 def test_auto_tone_reports_resetting_previous_controls(live_server, page, dark_photo):
@@ -89,12 +91,11 @@ def test_auto_tone_reports_resetting_previous_controls(live_server, page, dark_p
         )}, 'notes': [], 'metering': 'frame',
     }))
     page.locator('#autoToneBtn').click()
-    toast = page.locator('#toastContainer')
-    expect(toast).to_contain_text('Reset previous tone adjustments; source already balanced.')
-    expect(toast).not_to_contain_text('nothing changed')
+    status = page.locator('#autoToneStatus')
+    expect(status).to_have_text('Balanced · Metered on full frame · Tone reset')
     expect(page.locator('#exposureValue')).to_have_text('0.0')
     page.locator('#autoToneBtn').click()
-    expect(toast).to_contain_text('already balanced, nothing changed')
+    expect(status).to_have_text('Balanced · Metered on full frame · No change')
 
 
 @pytest.mark.parametrize('reload_same_photo', [False, True])
@@ -119,11 +120,13 @@ def test_stale_auto_tone_response_does_not_edit_loaded_photo(live_server, page, 
     target = dark_photo if reload_same_photo else other
     page.evaluate('id => pageModules.loading.loadPhoto(id)', target)
     page.wait_for_function('!editorState.loading')
+    expect(page.locator('#autoToneStatus')).to_be_empty()
     expect(page.locator('#editorFilename')).to_have_text('dim-meadow.png' if reload_same_photo else 'other.png')
     intercepted[0].fulfill(json={
         'adjustments': {'exposure': 2}, 'notes': ['brightened 2 EV'], 'metering': 'frame',
     })
     page.wait_for_function('!document.getElementById("autoToneBtn").disabled')
+    expect(page.locator('#autoToneStatus')).to_be_empty()
     assert page.evaluate('editorState.photoId') == target
     expect(page.locator('#exposureValue')).to_have_text('0.0')
     assert not page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments')
@@ -131,8 +134,8 @@ def test_stale_auto_tone_response_does_not_edit_loaded_photo(live_server, page, 
 
 
 @pytest.mark.parametrize('style, button, label', [
-    ('subject', '#autoToneSubjectBtn', 'Auto Tone (Subject style)'),
-    ('gentle', '#autoToneGentleBtn', 'Auto Tone (Gentle style)'),
+    ('subject', '#autoToneSubjectBtn', 'Subject'),
+    ('gentle', '#autoToneGentleBtn', 'Gentle'),
 ])
 def test_style_buttons_request_their_style_and_name_it(live_server, page, dark_photo, style, button, label):
     page.goto(f"{live_server['url']}/edit/{dark_photo}")
@@ -140,17 +143,22 @@ def test_style_buttons_request_their_style_and_name_it(live_server, page, dark_p
     page.wait_for_function('!editorState.loading')
     held = []
     page.route('**/api/photos/*/auto-tone?*', lambda route: held.append(route))
+    status = page.locator('#autoToneStatus')
+    exposure = page.locator('#exposureRange')
+    initial_position = exposure.bounding_box()
     with page.expect_request('**/api/photos/*/auto-tone?*') as request:
         page.locator(button).click()
     assert f'style={style}' in request.value.url
+    expect(status).to_have_text('Analyzing…')
+    expect(page.locator(button)).to_have_text('Auto: ' + label)
+    assert exposure.bounding_box() == initial_position
     # One fit at a time: every Auto button waits for this one.
     for other in ('#autoToneBtn', '#autoToneSubjectBtn', '#autoToneGentleBtn'):
         expect(page.locator(other)).to_be_disabled()
     held[0].continue_()
-    toast = page.locator('#toastContainer')
-    expect(toast).to_contain_text(label + ' (metered on the detected subject):')
+    expect(status).to_have_text(label + ' · Metered on detected subject')
+    assert exposure.bounding_box() == initial_position
     expect(page.locator('#autoToneBtn')).to_be_enabled()
-    expect(page.locator(button)).not_to_have_text('Analyzing...')
 
 
 def test_subject_fallback_is_named_when_nothing_changes(live_server, page, dark_photo):
@@ -165,7 +173,31 @@ def test_subject_fallback_is_named_when_nothing_changes(live_server, page, dark_
         'metering': 'frame', 'style': 'subject', 'subject_source': None,
     }))
     page.locator('#autoToneSubjectBtn').click()
-    expect(page.locator('#toastContainer')).to_contain_text(
-        'Auto Tone (Subject style): no subject found, so metered the whole frame as Balanced does; '
-        'already balanced, nothing changed'
+    expect(page.locator('#autoToneStatus')).to_have_text(
+        'No subject found · Balanced on full frame · No change'
     )
+
+
+def test_auto_styles_remain_clickable_and_only_errors_pop_up(live_server, page, dark_photo):
+    page.goto(f"{live_server['url']}/edit/{dark_photo}")
+    page.wait_for_function('!editorState.loading')
+    status = page.locator('#autoToneStatus')
+    page.route('**/api/photos/*/auto-tone?*', lambda route: route.fulfill(json={
+        'adjustments': {'exposure': 0.6}, 'metering': 'subject', 'subject_source': 'mask',
+    }))
+    page.locator('#autoToneBtn').click()
+    expect(status).to_have_text('Balanced · Metered on subject mask')
+    expect(page.locator('#toastContainer')).to_be_empty()
+    page.locator('#autoToneGentleBtn').click()
+    expect(status).to_have_text('Gentle · Metered on subject mask · No change')
+    expect(page.locator('#toastContainer')).to_be_empty()
+
+    page.route('**/api/photos/*/auto-tone?*', lambda route: route.fulfill(
+        status=500, json={'error': 'Failed to read photo'},
+    ))
+    page.locator('#autoToneSubjectBtn').click()
+    expect(page.locator('#toastContainer [role="alert"]')).to_contain_text(
+        'Could not analyze this photo for Auto Tone: Failed to read photo'
+    )
+    expect(status).to_be_empty()
+    expect(page.locator('#exposureValue')).to_have_text('0.6')

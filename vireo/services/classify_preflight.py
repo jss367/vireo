@@ -32,10 +32,16 @@ def get_classifier_run_cache_hits(
     fresh_detections_by_photo: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
     fresh_processed_photo_ids: Iterable[int] | None = None,
     expected_classifier_runtime_by_detector_runtime: Mapping[Any, str | None] | None = None,
+    extra_regions: dict[int, int] | None = None,
+    bypass_cache: bool = False,
 ) -> set[int]:
     """Return the SET of photo IDs from ``photo_ids`` that the classify
     preflight would consider fully cached under
     (classifier_model, labels_fingerprint).
+
+    When supplied, extra_regions collects the uncached regions beyond the
+    first for each crowded photo. With bypass_cache all regions count
+    toward this projection and no photo is reported as cached.
 
     Used by the streaming pipeline's classify stage to pre-flight how
     many photos will hit the cache vs. require fresh inference — and,
@@ -107,7 +113,7 @@ def get_classifier_run_cache_hits(
         photo_ids,
         classifier_model,
         labels_fingerprint,
-        min_conf=min_conf,
+        min_conf=min_conf, extra_regions=extra_regions, bypass_cache=bypass_cache,
         contextual_weak_photo_ids=contextual_weak_photo_ids,
         weak_confidence=weak_confidence,
         fresh_detections_by_photo=fresh_detections_by_photo,

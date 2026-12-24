@@ -6,6 +6,7 @@
 import { importSettingsFile, loadAllSettings, setSettingsScope } from './all-settings.js';
 import { setSettingsBaseline } from './autosave.js';
 import { loadCatalogBackups, setupCatalogBackups } from './catalog-backups.js';
+import { setupInatAccount } from './inat-account.js';
 import { addToClaudeDesktop, loadClaudeDesktopStatus, removeFromClaudeDesktop } from './claude-desktop.js';
 import {
   loadConfig, resetPipelineDefaults, saveConfig, toggleGoogleMapsKeyVisibility, toggleInatTokenVisibility,
@@ -162,7 +163,11 @@ loadTaxonomy();
 loadSystemInfo();
 loadMcpConnectInfo();
 loadClaudeDesktopStatus();
-loadConfig();
+Promise.all([loadConfig(), setupInatAccount()]).then(([loaded]) => {
+  const manual = document.getElementById('inatManual');
+  const token = /** @type {HTMLInputElement} */ (document.getElementById('cfgInatToken'));
+  if (loaded && manual && !manual.hidden && token.value) validateInatToken();
+});
 loadWsOverrides();
 loadScanRoots();
 loadThemePicker();
