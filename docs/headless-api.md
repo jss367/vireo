@@ -166,6 +166,7 @@ Example runtime contents:
   "port": 54321,
   "pid": 12345,
   "version": "0.8.28",
+  "build_commit": "0123456789abcdef0123456789abcdef01234567",
   "db_path": "/home/you/.vireo/vireo.db",
   "started_at": "2026-04-22T19:30:00Z",
   "mode": "gui",
@@ -179,6 +180,18 @@ The file is `chmod 600` (user-only read) because the token is sensitive.
 `GET http://127.0.0.1:<port>/api/v1/health` (with the token) returns 200.
 If the file is stale (process died without cleanup), the next sidecar start
 will replace it automatically.
+
+The desktop app reuses a live server only when its version and full build
+commit match the app. Vireo records both at server startup, so updating a
+checkout while its server runs cannot change the recorded build. Older
+servers may omit `build_commit`, and a server without build information
+writes `null`. In either case, Startup Recovery leaves the server running.
+
+If the builds differ or Vireo cannot verify the build, let any jobs finish.
+Quit the other copy of Vireo or stop the separately launched server. If a
+service manager restarts it automatically, pause that service first. Choose
+**Retry startup** to check again and start the bundled server when the
+catalog is free.
 
 ## Spawning a headless instance
 

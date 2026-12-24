@@ -299,7 +299,7 @@ def test_location_summary_distinguishes_obscuring_from_omission(live_server, pag
     summary = page.locator("#inatLocationSummary")
     expect(summary).to_contain_text("This photo has GPS")
     page.locator("#inatLat0").fill("12oops")
-    expect(summary).to_contain_text("full coordinates for 0")
+    expect(summary).not_to_contain_text("still send coordinates")
     expect(summary).to_contain_text("Enter a valid latitude")
     page.locator("#inatLat0").fill("91")
     expect(summary).to_contain_text("Enter a valid latitude")
@@ -311,12 +311,39 @@ def test_location_summary_distinguishes_obscuring_from_omission(live_server, pag
     page.get_by_role("button", name="Omit all coordinates").click()
     expect(page.locator("#inatLat0")).to_have_value("")
     expect(page.locator("#inatLng0")).to_have_value("")
-    expect(summary).to_contain_text("full coordinates for 0")
+    expect(summary).to_have_text("This photo has GPS coordinates. Vireo will omit coordinates and place keywords.")
+
+
+def test_quick_dialog_skips_coordinate_warning_for_photo_without_gps(live_server, page):
+    prepared = {**_prepared("quick", OPTIONS), "latitude": None, "longitude": None}
+    page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=prepared))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1)")
+    expect(page.locator("#inatLocationSummary")).to_have_text(
+        "This photo has no GPS coordinates. Vireo will omit place keywords."
+    )
 
 
 def test_quick_location_omission_updates_summary_and_checkbox(live_server, page):
     _open(live_server, page, "quick", OPTIONS)
-    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 1")
+    summary = page.locator("#inatLocationSummary")
+    expect(summary).to_contain_text("Anyone with the JPEG or upload link can read the coordinates.")
     page.get_by_role("button", name="Omit all coordinates").click()
-    expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
-    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 0")
+    location = page.locator("#inatIncludeLocation0")
+    expect(location).not_to_be_checked()
+    expect(summary).to_have_text("This photo has GPS coordinates. Vireo will omit coordinates and place keywords.")
+    location.check()
+    expect(summary).to_contain_text("Anyone with the JPEG or upload link can read the coordinates.")
+
+
+def test_quick_batch_warns_until_last_location_is_unchecked(live_server, page):
+    page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("quick", OPTIONS)))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInatBatch([1, 2])")
+    summary = page.locator("#inatLocationSummary")
+    expect(summary).to_contain_text("Full coordinates will be included for 2 photos.")
+    page.locator("#inatIncludeLocation0").uncheck()
+    expect(summary).to_contain_text("Full coordinates will be included for 1 photo.")
+    expect(summary).to_contain_text("Anyone with the JPEG or upload link")
+    page.locator("#inatIncludeLocation1").uncheck()
+    expect(summary).to_have_text("2 of 2 photos have GPS coordinates. Vireo will omit coordinates and place keywords.")
