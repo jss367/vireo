@@ -2,6 +2,7 @@ interface Window {
   formatBytes(value:number):string;
   vireoEditNav?: {setList(ids:number[], current:number):void};
   _vireoShortcuts?: {browse?: Record<string, string>};
+  _vireoNativeMenuPhotoIdsOverride?: number[] | null;
   vireoShortcutDefaults(context:string): Record<string,string>;
   matchesShortcut(event:KeyboardEvent, shortcut:string): boolean;
   doUndo(): Promise<unknown>;
