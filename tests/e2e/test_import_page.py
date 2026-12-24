@@ -2693,7 +2693,7 @@ def test_mounted_nas_offers_managed_local_processing(live_server, page):
     assert page.evaluate("pageModules.afterImport.localProcessingRequest()") is False
 
 
-def test_storage_check_only_offered_for_selected_nas_target(live_server, page):
+def test_storage_check_follows_mounted_and_explicit_nas_destinations(live_server, page):
     identify_id = next(p["id"] for p in live_server["db"].processes.list_all()
                        if p["name"] == "Identify birds")
     page.route("**/api/remote-targets", lambda route: route.fulfill(
@@ -2704,20 +2704,40 @@ def test_storage_check_only_offered_for_selected_nas_target(live_server, page):
                          "mount_path": "/Volumes/Photography"}],
         }),
     ))
+    requests = []
+
+    def preview(route):
+        requests.append(route.request.post_data_json)
+        capacity = {"required_bytes": 123, "free_bytes": 456, "shortfall_bytes": 0, "enough": True}
+        route.fulfill(json={"file_count": 1, "source_bytes": 123, "derived_bytes": 42,
+                            "reserved_free_bytes": 10, "staging": capacity, "archive": capacity})
+
+    page.route("**/api/import/storage-preview", preview)
     page.goto(f"{live_server['url']}/import")
     _suppress_auto_preview(page)
     page.locator("#modeCopy").check()
-    page.locator("#destInput").fill("/Volumes/Photography/Raw Files/USA/2026")
+    page.locator("#sourceInput").fill("/tmp/card-a")
+    page.locator("#btnAddSource").click()
+    destination = "/Volumes/Photography/Raw Files/USA/2026"
+    page.locator("#destInput").fill(destination)
     page.locator("#afterImportSelect").select_option(str(identify_id))
-    # Mounted path under the local destination: local processing is offered,
-    # but the storage check needs a selected saved target, so it stays hidden.
-    expect(page.locator("#deferNasTransferRow")).to_be_visible()
-    expect(page.locator("#importSpaceRow")).to_be_hidden()
-    expect(page.locator("#checkImportSpace")).to_be_hidden()
+    expect(page.locator("#btnStart")).to_be_enabled()
+    page.locator("#checkImportSpace").click()
+    expect(page.locator("#importSpaceResult")).to_contain_text("enough space")
+    assert requests[0]["destination"] == destination
+    assert "remote_target_id" not in requests[0]
     page.locator("#destMode").select_option("remote:nas1")
-    expect(page.locator("#checkImportSpace")).to_be_visible()
+    expect(page.locator("#importSpaceResult")).to_be_empty()
+    page.locator("#remoteSubpath").fill("Raw Files/USA/2026")
+    page.locator("#checkImportSpace").click()
+    expect(page.locator("#importSpaceResult")).to_contain_text("enough space")
+    assert requests[1]["remote_target_id"] == "nas1"
+    assert requests[1]["remote_subpath"] == "Raw Files/USA/2026"
+    assert "destination" not in requests[1]
     page.locator("#destMode").select_option("local")
+    page.locator("#destInput").fill("/tmp/local")
     expect(page.locator("#checkImportSpace")).to_be_hidden()
+    expect(page.locator("#importSpaceResult")).to_be_empty()
 
 
 def test_import_restores_destination_and_offers_ssh_for_matching_mount(live_server, page):

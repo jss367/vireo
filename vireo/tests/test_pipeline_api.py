@@ -3547,3 +3547,42 @@ def test_storage_preview_uses_selected_photos_once_and_handles_unknown_nas(setup
         assert client.post(route, json={**body, "file_types": [1]}).status_code == 400
         assert client.post(route, json={**body, "remote_target_id": 1}).status_code == 400
         probe.assert_called_once_with(target, "/archive")
+
+
+def test_storage_preview_measures_a_mounted_destination_without_ssh(setup, tmp_path):
+    app, _ = setup
+    card = tmp_path / "card"
+    card.mkdir()
+    (card / "bird.NEF").write_bytes(b"photo")
+    mount = tmp_path / "Photos"
+    mount.mkdir()
+    destination = mount / "New" / "Trip"
+    body = {"sources": [str(card)], "destination": str(destination)}
+    route = "/api/import/storage-preview"
+    with app.test_client() as client, patch(
+        "config.get_remote_targets", return_value=[{"mount_path": str(mount)}],
+    ), patch("move._remote_free_bytes") as ssh:
+        # A directory left on the staging disk is not evidence of NAS capacity.
+        assert client.post(route, json=body).get_json()["archive"]["free_bytes"] is None
+        with patch("services.local_workspace.destination_disk_space", return_value={
+            "free_bytes": 123, "device": -1, "probe_path": str(mount),
+        }) as probe:
+            result = client.post(route, json=body)
+            assert result.status_code == 200, result.data
+            budget = result.get_json()
+            assert budget["source_bytes"] == 5
+            assert budget["archive"]["free_bytes"] == 123
+            assert budget["archive"]["enough"] is False
+            assert budget["staging"]["free_bytes"] != 123
+            with patch("volume_reachability.get_shared") as gate:
+                gate.return_value.check.return_value = (str(mount), False)
+                offline = client.post(route, json=body).get_json()
+                assert offline["archive"]["enough"] is None and offline["source_bytes"] == 5
+            probe.assert_called_once_with(str(destination.resolve()))
+        for outside in (tmp_path / "Photos-old", mount / ".." / "other"):
+            assert client.post(route, json={**body, "destination": str(outside)}).status_code == 400
+        if os.name != "nt":
+            (mount / "New").symlink_to(card, target_is_directory=True)
+            assert client.post(route, json=body).status_code == 400
+        assert not destination.exists()
+        ssh.assert_not_called()

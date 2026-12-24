@@ -459,7 +459,7 @@ body {
         <label><input type="checkbox" id="chkLocalProcessing" checked data-import-on="change:updateAfterMoveUI"> Process locally before sending to NAS</label>
         <div class="hint">Vireo manages temporary storage on this computer and removes the local originals after the NAS transfer is verified. If the transfer fails, the local copies stay available for recovery.</div>
         <div id="deferNasTransferRow" style="margin-top:10px;">
-          <div id="importSpaceRow" style="display:none;">
+          <div id="importSpaceRow">
             <button class="btn" type="button" id="checkImportSpace" data-import-on="click:checkImportSpace">Check storage space</button>
             <div class="hint" role="status" id="importSpaceResult"></div>
           </div>

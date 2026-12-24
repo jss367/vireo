@@ -491,6 +491,8 @@ function noteRemoteSelectionLost(name) {
 
 export function hideDestStructure() {
   state.destStructureSeq += 1;
+  const storage = document.getElementById('importSpaceResult');
+  if (storage) storage.textContent = '';
   // The folder-template examples describe the same file set as the structure
   // table, so they retire with it. This is the shared invalidation path —
   // several callers (removing the last source, a preview that finds no

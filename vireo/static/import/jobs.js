@@ -102,18 +102,32 @@ function capacitySummary(name, volume) {
     + (volume.shortfall_bytes ? formatBytes(volume.shortfall_bytes) + ' short' : 'enough space') + ')';
 }
 
+/** @param {ImportRequest} body */
+function applyCopyDestination(body) {
+  const remoteId = importRemoteTargetId();
+  if (remoteId) {
+    if (!remoteArchiveSelectionReady()) return 'Choose a usable remote target and relative subpath.';
+    body.remote_target_id = remoteId;
+    body.remote_subpath = normalizeRemoteSubpath(
+      /** @type {HTMLInputElement} */ (document.getElementById('remoteSubpath')).value).value;
+  } else {
+    const destination = (/** @type {HTMLInputElement} */ (document.getElementById('destInput')).value || '').trim();
+    if (!destination) return 'Choose a destination folder.';
+    body.destination = destination;
+  }
+  return null;
+}
+
 function storageRequest() {
   const start = /** @type {HTMLButtonElement} */ (document.getElementById('btnStart'));
-  if (start.disabled || !localProcessingRequest() || !remoteArchiveSelectionReady()) return null;
+  if (start.disabled || !localProcessingRequest()) return null;
   /** @type {ImportRequest} */
   const body = {
     sources: state.sources,
     recursive: /** @type {HTMLInputElement} */ (document.getElementById('chkRecursive')).checked,
-    remote_target_id: importRemoteTargetId(),
-    remote_subpath: normalizeRemoteSubpath(
-      /** @type {HTMLInputElement} */ (document.getElementById('remoteSubpath')).value).value,
     file_types: selectedFileTypes(),
   };
+  if (applyCopyDestination(body)) return null;
   applyPreviewSelection(body);
   return JSON.stringify(body);
 }
@@ -174,20 +188,8 @@ export async function startImport() {
       showError('Choose at least one file extension.');
       return;
     }
-    const remoteId = importRemoteTargetId();
-    if (remoteId) {
-      if (!remoteArchiveSelectionReady()) {
-        showError('Choose a usable remote target and relative subpath.');
-        return;
-      }
-      body.remote_target_id = remoteId;
-      body.remote_subpath = normalizeRemoteSubpath(
-        /** @type {HTMLInputElement} */ (document.getElementById('remoteSubpath')).value).value;
-    } else {
-      const destination = (/** @type {HTMLInputElement} */ (document.getElementById('destInput')).value || '').trim();
-      if (!destination) { showError('Choose a destination folder.'); return; }
-      body.destination = destination;
-    }
+    const error = applyCopyDestination(body);
+    if (error) { showError(error); return; }
     applyCopyOptions(body, fileTypes);
     applyPreviewSelection(body);
   }
