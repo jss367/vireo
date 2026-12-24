@@ -3498,3 +3498,52 @@ def test_live_burst_gap_preserves_encounter_continuity(setup, tmp_path, endpoint
     assert result["encounters"][0]["burst_count"] == burst_count
     with Database(db_path) as db:
         assert db.get_effective_config({})["pipeline"]["burst_time_gap"] == saved_gap
+
+
+def test_storage_preview_separates_staging_and_archive(monkeypatch):
+    from types import SimpleNamespace
+
+    from services.import_storage import photo_storage_budget
+
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=34_000_000_000))
+    source = 61_167_648_768
+    reserve = 10_737_418_240
+    result = photo_storage_budget("/stage", source, source + reserve)
+    assert result["derived_bytes"] == 15_291_912_192
+    assert result["reserved_free_bytes"] == reserve
+    assert result["staging"]["shortfall_bytes"] == 53_196_979_200
+    assert not result["staging"]["enough"]
+    assert result["archive"]["enough"]
+    assert photo_storage_budget("/stage", source, source + reserve - 1)["archive"]["shortfall_bytes"] == 1
+
+
+def test_storage_preview_uses_selected_photos_once_and_handles_unknown_nas(setup, tmp_path):
+    app, _ = setup
+    source = tmp_path / "card"
+    sub = source / "nested"
+    sub.mkdir(parents=True)
+    selected = sub / "keep.NEF"
+    selected.write_bytes(b"12345")
+    (source / "skip.NEF").write_bytes(b"123456789")
+    (sub / "other.jpg").write_bytes(b"123")
+    target = {"remote_path": "/archive"}
+    config = {"target": target, "mount_final": "/mnt/archive/trip"}
+    body = {
+        "sources": [str(source), str(sub)], "file_types": [".nef"],
+        "remote_target_id": "saved", "remote_subpath": "trip",
+        "include_paths": [str(selected)], "previewed_count": 2, "checked_count": 1,
+    }
+    route = "/api/import/storage-preview"
+    with app.test_client() as client, patch(
+        "services.import_photos.resolve_remote_archive_target", return_value=(config, "rsync", None),
+    ), patch("move._remote_free_bytes", return_value=None) as probe:
+        response = client.post(route, json=body)
+        assert response.status_code == 200, response.data
+        data = response.get_json()
+        assert data["file_count"] == 1 and data["source_bytes"] == 5
+        assert data["archive"]["enough"] is None and data["archive"]["shortfall_bytes"] is None
+        assert client.post(route, json={**body, "previewed_count": 3}).status_code == 409
+        assert client.post(route, json={**body, "include_paths": [str(tmp_path / "x")]}).status_code == 400
+        assert client.post(route, json={**body, "file_types": [1]}).status_code == 400
+        assert client.post(route, json={**body, "remote_target_id": 1}).status_code == 400
+        probe.assert_called_once_with(target, "/archive")

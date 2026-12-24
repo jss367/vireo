@@ -176,6 +176,7 @@
       "POST /api/import/new-images-preview",
       "POST /api/import/orphaned-staging/verify",
       "POST /api/import/preview",
+      "POST /api/import/storage-preview",
       "POST /api/inat/validate-token",
       "POST /api/jobs/export-site/preflight",
       "POST /api/jobs/export/preflight",

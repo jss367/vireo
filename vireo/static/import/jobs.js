@@ -14,7 +14,7 @@ import { importLocationChoices } from './locations.js';
 import { newImagesImportBody } from './new-images.js';
 import { renderResult } from './results.js';
 import { importCheckedCount, importGridCards, importSelectableCardPaths } from './selection.js';
-import { jobLink, canRetryImportDirectToNas, directNasImportRetryBody, phaseEstimate, preferredScrollBehavior } from './shared.js';
+import { formatBytes, jobLink, canRetryImportDirectToNas, directNasImportRetryBody, phaseEstimate, preferredScrollBehavior } from './shared.js';
 import { state } from './state.js';
 
 /** @param {HTMLElement} el @param {Record<string,ImportFolderCounts>} folders */
@@ -51,6 +51,102 @@ function applyCopyOptions(body, fileTypes) {
   body.verify_by_hash = /** @type {HTMLInputElement} */ (document.getElementById('chkVerifyByHash')).checked;
   body.trust_likely_duplicates =
     /** @type {HTMLInputElement} */ (document.getElementById('chkTrustLikelyDuplicates')).checked;
+}
+
+/** @param {ImportRequest} body */
+function applyPreviewSelection(body) {
+  // Only a COMPLETED preview describes a file list; with none the import
+  // sends no selection at all and copies everything, which is what the
+  // screen says. This branch is copy-mode only for a second reason:
+  // previewImport() captures the signature BEFORE its `if (!copyMode)`
+  // return, so an in-place preview leaves it non-null and the guard alone
+  // would post a file list to a route that scans whatever is on disk.
+  if (state.importPreviewCapturedSignature !== null) {
+    // include_paths is NOT the checked boxes. A deselection only counts if
+    // the file was eligible in the first place, so a click landing on a
+    // duplicate before its verdict arrived is discarded here — nothing
+    // else ever removes it from importDeselected. Duplicates must reach
+    // the job or they land in no ledger bucket: skipped_duplicate is only
+    // incremented inside the copy loop over the FILTERED list, so a
+    // duplicate dropped here makes copied + skipped_duplicate fall short
+    // of discovered and a fully-archived card is reported unsafe to
+    // format, blaming the user for deselecting files they never touched.
+    //
+    // Eligibility is read off the rendered cards, like every other
+    // selection readout on this page — see importSelectableCardPaths().
+    // importGridCards() and not importVisibleCards() to match
+    // importCheckedCount(), which walks the same set: checked_count and
+    // include_paths are compared to each other by the route, so they must
+    // be derived from the same cards or the relation between them stops
+    // being a property of the code and becomes a coincidence of which
+    // cards the hide-duplicates checkbox happens to be hiding.
+    const selectable = new Set(importSelectableCardPaths(importGridCards()));
+    const eligibleDeselections = new Set(
+      Array.from(state.importDeselected).filter(p => selectable.has(p)));
+    body.include_paths = state.importPreviewedPaths.filter(
+      p => !eligibleDeselections.has(p));
+    // UNIQUE, for the nested-sources reason on importEligibleCount():
+    // folder-preview appends per source, so /card and /card/DCIM emit the
+    // same file twice and previewed_count would over-count the discovery
+    // the job is asked to compare itself against.
+    body.previewed_count = new Set(state.importPreviewedPaths).size;
+    body.checked_count = importCheckedCount();
+  }
+}
+
+/** @param {string} name @param {ImportCapacity} volume */
+function capacitySummary(name, volume) {
+  const needed = name + ' needs ' + formatBytes(volume.required_bytes);
+  if (volume.free_bytes === null || volume.shortfall_bytes === null) return needed + ' (free space unknown)';
+  return needed + ' (' + formatBytes(volume.free_bytes) + ' free, '
+    + (volume.shortfall_bytes ? formatBytes(volume.shortfall_bytes) + ' short' : 'enough space') + ')';
+}
+
+function storageRequest() {
+  const start = /** @type {HTMLButtonElement} */ (document.getElementById('btnStart'));
+  if (start.disabled || !localProcessingRequest() || !remoteArchiveSelectionReady()) return null;
+  /** @type {ImportRequest} */
+  const body = {
+    sources: state.sources,
+    recursive: /** @type {HTMLInputElement} */ (document.getElementById('chkRecursive')).checked,
+    remote_target_id: importRemoteTargetId(),
+    remote_subpath: normalizeRemoteSubpath(
+      /** @type {HTMLInputElement} */ (document.getElementById('remoteSubpath')).value).value,
+    file_types: selectedFileTypes(),
+  };
+  applyPreviewSelection(body);
+  return JSON.stringify(body);
+}
+
+export async function checkImportSpace() {
+  const button = /** @type {HTMLButtonElement} */ (document.getElementById('checkImportSpace'));
+  const output = /** @type {HTMLElement} */ (document.getElementById('importSpaceResult'));
+  const body = storageRequest();
+  if (!body) {
+    output.textContent = 'Finish choosing the source, destination and photos before checking space.';
+    return;
+  }
+  button.disabled = true;
+  output.textContent = 'Checking this computer and the NAS…';
+  try {
+    const response = await fetch('/api/import/storage-preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    });
+    /** @type {ImportStoragePreview} */ const plan = await response.json();
+    if (!response.ok) throw new Error(plan.error || 'Could not check space.');
+    if (body !== storageRequest()) {
+      output.textContent = 'Selection changed. Check space again.';
+      return;
+    }
+    output.textContent = 'Last check for ' + plan.file_count + ' photos before duplicate checks (videos excluded). '
+      + formatBytes(plan.source_bytes) + ' originals, ' + formatBytes(plan.derived_bytes) + ' temporary files. '
+      + capacitySummary('This computer', plan.staging) + '. ' + capacitySummary('NAS', plan.archive)
+      + '. Each check leaves ' + formatBytes(plan.reserved_free_bytes) + ' in reserve.';
+  } catch (error) {
+    output.textContent = error instanceof Error ? error.message : 'Could not check space.';
+  } finally {
+    button.disabled = false;
+  }
 }
 
 export async function startImport() {
@@ -93,43 +189,7 @@ export async function startImport() {
       body.destination = destination;
     }
     applyCopyOptions(body, fileTypes);
-    // Only a COMPLETED preview describes a file list; with none the import
-    // sends no selection at all and copies everything, which is what the
-    // screen says. This branch is copy-mode only for a second reason:
-    // previewImport() captures the signature BEFORE its `if (!copyMode)`
-    // return, so an in-place preview leaves it non-null and the guard alone
-    // would post a file list to a route that scans whatever is on disk.
-    if (state.importPreviewCapturedSignature !== null) {
-      // include_paths is NOT the checked boxes. A deselection only counts if
-      // the file was eligible in the first place, so a click landing on a
-      // duplicate before its verdict arrived is discarded here — nothing
-      // else ever removes it from importDeselected. Duplicates must reach
-      // the job or they land in no ledger bucket: skipped_duplicate is only
-      // incremented inside the copy loop over the FILTERED list, so a
-      // duplicate dropped here makes copied + skipped_duplicate fall short
-      // of discovered and a fully-archived card is reported unsafe to
-      // format, blaming the user for deselecting files they never touched.
-      //
-      // Eligibility is read off the rendered cards, like every other
-      // selection readout on this page — see importSelectableCardPaths().
-      // importGridCards() and not importVisibleCards() to match
-      // importCheckedCount(), which walks the same set: checked_count and
-      // include_paths are compared to each other by the route, so they must
-      // be derived from the same cards or the relation between them stops
-      // being a property of the code and becomes a coincidence of which
-      // cards the hide-duplicates checkbox happens to be hiding.
-      const selectable = new Set(importSelectableCardPaths(importGridCards()));
-      const eligibleDeselections = new Set(
-        Array.from(state.importDeselected).filter(p => selectable.has(p)));
-      body.include_paths = state.importPreviewedPaths.filter(
-        p => !eligibleDeselections.has(p));
-      // UNIQUE, for the nested-sources reason on importEligibleCount():
-      // folder-preview appends per source, so /card and /card/DCIM emit the
-      // same file twice and previewed_count would over-count the discovery
-      // the job is asked to compare itself against.
-      body.previewed_count = new Set(state.importPreviewedPaths).size;
-      body.checked_count = importCheckedCount();
-    }
+    applyPreviewSelection(body);
   }
   return launchImport(body, copyMode);
 }

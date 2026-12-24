@@ -1625,7 +1625,7 @@ class _ImportPhotosJob:
                 self.source_snapshots = _capture_source_snapshots(files, self.sources)
             if self.include_paths is not None:
                 files = [p for p in files if str(p) in self.include_paths]
-            space = storage_plan(self.vireo_dir, total_file_bytes(files))
+            space = storage_plan(self.vireo_dir, total_file_bytes(list(dict.fromkeys(files))))
             if not space["enough"]:
                 raise ValueError("Not enough free space on this computer for temporary processing. Free up space or import fewer photos.")
             os.makedirs(import_destination, exist_ok=True)
