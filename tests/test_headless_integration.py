@@ -128,6 +128,15 @@ def test_headless_spawn_writes_runtime_and_serves_health(headless_home, tmp_path
         )
         assert resp.status == 200
         assert json.loads(resp.read())["status"] == "ok"
+        identity = _wait_for_http_get(
+            f"http://127.0.0.1:{port}/api/v1/version", data["token"],
+        )
+        assert json.loads(identity.read()) == {
+            "version": data["version"], "build_commit": data["build_commit"],
+        }
+        assert data["build_commit"] == subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=REPO, text=True,
+        ).strip()
     finally:
         proc.send_signal(signal.SIGTERM)
         try:
