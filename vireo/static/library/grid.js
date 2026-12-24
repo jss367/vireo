@@ -48,6 +48,10 @@ function selection(rows, selected, changed) {
     rows.forEach((row,i) => {
       const tick = cards.item(i)?.querySelector('input');
       if (tick) checkCard(tick, row, selected);
+      for (const frame of cards.item(i)?.querySelectorAll('.lv-frame') || []) {
+        const checkbox = frame.querySelector('input');
+        if (checkbox) checkbox.checked = selected.has(Number(frame.getAttribute('data-photo')));
+      }
     });
     changed();
   }
@@ -74,10 +78,14 @@ function selection(rows, selected, changed) {
   function range(row, from) {
     anchor ??= from;
     base ??= new Set(selected);
-    const start = rows.indexOf(anchor), end = rows.indexOf(row);
+    const order = rows.flatMap(item => item.frames ? [item,...item.frames] : [item]);
+    let start = order.indexOf(anchor);
+    const end = order.indexOf(row);
+    if (start < 0) { start = end; anchor = row; }
     selected.clear();
     for (const id of base) selected.add(id);
-    for (const item of rows.slice(Math.min(start,end), Math.max(start,end)+1)) {
+    for (const item of order.slice(Math.min(start,end), Math.max(start,end)+1)) {
+      if (item.frames && item !== row && item !== anchor) continue;
       for (const id of members(item)) selected.add(id);
     }
     paint();
@@ -137,11 +145,31 @@ function adjacent(from, key) {
 export function bindGrid({grid, rows, photos, signal, selected, changed, read, open, review, inspect}) {
   const select = selection(rows, selected, changed);
   signal.addEventListener('abort',select.cancelAll,{once:true});
+  /** @param {Element|null} target */
+  function item(target) {
+    const row = rows[index(target?.closest('.lv-card') || null)];
+    const id = target?.closest('.lv-frame')?.getAttribute('data-photo');
+    return id ? row?.frames?.find(/** @param {Row} frame */ frame => frame.id === Number(id)) : row;
+  }
   const focused = () => document.activeElement?.closest('.lv-card') || null;
+  results.addEventListener('contextmenu', event => {
+    if (!photos || !(event.target instanceof Element)) return;
+    if (event.target.closest('.lv-stack') && !event.target.closest('.lv-frame')) return;
+    const card = event.target.closest('.lv-frame,.lv-card');
+    const row = item(card);
+    if (!row) return;
+    select.start(row);
+    if (!members(row).every(id => selected.has(id))) {
+      selected.clear();
+      select.toggle(row);
+    }
+    focusCard(card);
+  }, {capture:true, signal});
   results.addEventListener('click', event => {
     if (!photos || !(event.target instanceof Element)) return;
-    const card = event.target.closest('.lv-card');
-    const row = rows[index(card)];
+    if (event.target.closest('.lv-stack') && !event.target.closest('.lv-frame')) return;
+    const card = event.target.closest('.lv-frame,.lv-card');
+    const row = item(card);
     if (!row) return;
     if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !(event.target instanceof HTMLInputElement)) {
       select.start(row);
@@ -153,26 +181,27 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     focusCard(card);
   }, {capture:true, signal});
 
-  /** @param {KeyboardEvent} event */
-  async function move(event) {
+  /** @param {string} key */
+  async function move(key, range=false) {
     const from = focused();
-    let target = from ? adjacent(from,event.key) : firstVisibleCard();
+    let target = from ? adjacent(from,key) : firstVisibleCard();
     if (from && !target) {
-      const edge = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? grid.previous : grid.next;
+      const edge = key === 'ArrowLeft' || key === 'ArrowUp' ? grid.previous : grid.next;
       if (!edge.more()) return;
       await edge.load();
       if (signal.aborted || dialog.open || focused() !== from) return;
-      target = adjacent(from,event.key);
+      target = adjacent(from,key);
     }
     const row = rows[index(target)];
     if (!row) return;
-    if (event.shiftKey && photos) select.range(row, rows[index(from)] || row);
+    if (range && photos) select.range(row, rows[index(from)] || row);
     else { select.clear(); select.start(row); }
     focusCard(target);
   }
 
   bindKeys(signal, false, event => {
-    const row = rows[index(focused())];
+    if (document.activeElement?.closest('.lv-stack') && !document.activeElement.closest('.lv-frame')) return false;
+    const row = item(document.activeElement);
     if (photos && matches(event,'select_all')) {
       if (!event.repeat) void select.all(read).catch(failure);
       return true;
@@ -188,7 +217,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
       return true;
     }
     if (!plain(event)) return false;
-    if (event.key.startsWith('Arrow')) void move(event).catch(failure);
+    if (event.key.startsWith('Arrow')) void move(event.key,event.shiftKey).catch(failure);
     else if (event.key === 'Escape' && (selected.size || select.pending())) select.clear();
     else if (event.shiftKey || !row) return false;
     else if (event.key === 'i' && photos) inspect(row.id);
@@ -196,11 +225,14 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     else if (event.key === 'e' || event.key === 'f' ||
              (event.key === 'Enter' && event.target instanceof HTMLInputElement)) {
       select.start(row);
-      if (!event.repeat) void open(row,event.key === 'f').catch(failure);
+      const frame = document.activeElement?.closest('.lv-frame');
+      if (frame) frame.querySelector('button')?.click();
+      else if (!event.repeat) void open(row,event.key === 'f').catch(failure);
     } else return false;
     return true;
   });
-  return select.clear;
+  return {clear:select.clear, step:/** @param {number} delta */ delta =>
+    move(delta < 0 ? 'ArrowLeft' : 'ArrowRight').catch(failure)};
 }
 
 const size = input('viewSize');

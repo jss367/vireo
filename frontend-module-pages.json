@@ -144,6 +144,7 @@
       "getLightboxListPosition",
       "getLightboxOpenOptions",
       "getPhotoMenuOptions",
+      "moveBrowseSelection",
       "openBestBatchForIds",
       "openBrowseCompare",
       "openBrowseShortcutPhoto",

@@ -9,6 +9,7 @@ from flask import jsonify, request
 from library_view import positive
 from services.library_sources import configure
 from services.library_watcher import LibrarySources
+from services.missing_originals import get_folder_health_version
 
 if TYPE_CHECKING:
     from flask import Blueprint
@@ -31,7 +32,7 @@ def register_sources(bp: Blueprint, get_db: GetDb, imports: ImportService) -> No
     def folders() -> ResponseReturnValue:
         db = get_db()
         if request.args.get("activity"):
-            return jsonify(catalog=db.library.catalog(), latest=db.library.latest_import())
+            return jsonify(catalog=db.library.catalog(), latest=db.library.latest_import(), health=get_folder_health_version(db))
         rows = db.library.sources()
         for row in rows:
             row["exclusions"] = json.loads(row["exclusions"])

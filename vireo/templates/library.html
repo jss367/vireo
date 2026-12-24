@@ -11,7 +11,7 @@
 <body>
 {% include '_navbar.html' %}
 <div id="library">
-  <aside>
+  <aside id="librarySidebar">
     <details open>
       <summary>Saved views</summary>
       <input type="search" id="findViews" aria-label="Find saved views" placeholder="Find saved views…">
@@ -41,6 +41,8 @@
       <p>All photos includes offline originals. Each photo appears once, even in overlapping folders. Imports shows recorded, fixed import collections. Cameras and Lenses use recorded equipment names. Grouping and sorting only affect this grid. </p>
     </details>
   </aside>
+  <div id="libraryDivider" role="separator" aria-orientation="vertical" aria-label="Library sidebar width"
+       aria-controls="librarySidebar" aria-valuemin="210" tabindex="0" title="Drag to resize. Double-click to reset."></div>
   <main>
     <div class="lv-title">
       <span id="coverage" role="status"></span>

@@ -13,6 +13,8 @@ const shortcuts = [
   ['With a place tag', {field:'has_location_keyword',op:'is',value:true}],
   ['Missing place tag', {field:'has_location_keyword',op:'is',value:false}],
   ['Edited', {field:'has_edits',op:'is',value:true}],
+  ['Rejected', {field:'flag',op:'is',value:'rejected'}],
+  ['Missing species', {field:'has_species',op:'is',value:false}],
   ['Not yet edited', {field:'has_edits',op:'is',value:false}],
 ];
 

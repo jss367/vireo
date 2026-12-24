@@ -77,6 +77,17 @@ function present(id, image, shown, ...elements) {
   return reveal;
 }
 
+/** @param {AbortSignal} signal @param {()=>void} fit */
+function watchDisplay(signal,fit) {
+  function watchDensity() {
+    const density = window.matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)');
+    density.addEventListener('change', () => { watchDensity(); fit(); }, {once:true, signal});
+  }
+  watchDensity();
+  window.addEventListener('resize', fit, {signal});
+  window.visualViewport?.addEventListener('resize', fit, {signal});
+}
+
 /**
  * @param {{id:number, buttons:HTMLElement, base:string, card:Element|null, filename?:string,
  *   full:boolean, review:import('./keyboard.js').Review, shown:()=>void}} options
@@ -154,13 +165,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     if (size && !failed.has(size)) void load(size);
   }
 
-  function watchDensity() {
-    const density = window.matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)');
-    density.addEventListener('change', () => { watchDensity(); fit(); }, {once:true, signal});
-  }
-  watchDensity();
-  window.addEventListener('resize', fit, {signal});
-  window.visualViewport?.addEventListener('resize', fit, {signal});
+  watchDisplay(signal,fit);
   signal.addEventListener('abort', () => {
     if (!image.complete) image.removeAttribute('src');
     for (const next of pending.values()) next.removeAttribute('src');

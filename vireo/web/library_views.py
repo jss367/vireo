@@ -11,6 +11,7 @@ from photo_payload import attach_location_statuses, attach_prediction_confidence
 from preview_cache import lightbox_fit_preview_sizes
 from services import library_actions, library_highlights
 from services.library_views import ResolvedView, edit_saved
+from services.missing_originals import get_folder_health_version
 from services.navigation import read_navigation
 from web.app_hooks import claim_search_lane
 from web.media_originals import OriginalRoutes
@@ -119,6 +120,7 @@ def create_library_blueprint(
                     return jsonify(ids=resolved.ordered_ids(body))
                 return jsonify(ids=db.library.identities(resolved.rel))
             result = resolved.summary()
+            result["folder_health"] = get_folder_health_version(db)
             if not body.get("preview"):
                 result.update(resolved.page(body))
                 cards = result.get("photos") or result.get("groups") or []

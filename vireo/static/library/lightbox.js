@@ -66,7 +66,7 @@ function session(rows, total, size, grid) {
     else if (before === rows.length && edge.more()) window.showToast('Could not load more photos. Try again.', 'error');
   }
   document.addEventListener('lightbox:navigationboundary', event => {
-    if (!(event instanceof CustomEvent)) return;
+    if (!size || !(event instanceof CustomEvent)) return;
     const {photoId, delta} = event.detail;
     if (Math.abs(delta) === 1 && seen.has(photoId)) void extend(photoId,delta);
   }, {signal});

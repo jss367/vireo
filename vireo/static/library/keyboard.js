@@ -59,7 +59,7 @@ export function saveReview(scope, ids, {action,value}, saved) {
 function occupied(event) {
   const target = event.target;
   if (target instanceof HTMLElement && (target.isContentEditable ||
-      target.closest('textarea,select,input:not(.lv-card > input,.lv-controls input[type=checkbox]),[role=textbox]'))) return true;
+      target.closest('textarea,select,input:not(.lv-card > input,.lv-frame > input,.lv-controls input[type=checkbox]),[role=textbox]'))) return true;
   return document.querySelector('dialog[open]:not(#viewDialog), #commandPalette:not([hidden]), ' +
     '#browseCompareOverlay.active, .vireo-ctx-menu, .modal-overlay.open, .shortcuts-overlay.open, .help-overlay.active, .report-overlay.active, ' +
     '.inspect-overlay.open, .folder-browser-overlay.open, .lightbox-overlay.active');

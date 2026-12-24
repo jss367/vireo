@@ -363,3 +363,14 @@ def test_inspection_crosses_a_page_boundary_and_rejects_a_stale_step(live_server
     expect(page.locator("#lightboxFilename")).to_have_text("bird081.jpg")
     page.keyboard.press("Escape")
     expect(cards.nth(80).locator("button")).to_be_focused()
+
+
+def test_library_photo_link_locates_a_later_page_without_loading_intermediate_pages(live_server, page, large_library):
+    target = live_server["data"]["photos"][0]
+    requests = _pages(page)
+    page.goto(live_server["url"] + f"/library?photo_id={target}")
+    expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
+    expect(page.locator(".lv-position")).to_have_text("167 / 167")
+    page.keyboard.press("Escape")
+    expect(page.locator(f'.lv-card[data-photo="{target}"] button')).to_be_focused()
+    assert requests.count(1) == 1
