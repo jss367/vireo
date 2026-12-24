@@ -171,6 +171,10 @@ function stepProgressHtml(step) {
       job.progress && typeof job.progress.phase_current === 'number' &&
       (job.progress.phase_total || 0) > 0;
 
+    if (isRunning && step.progress?.import_status) {
+      html += '<div class="tree-step-summary">' + escapeHtml(step.progress.import_status) + '</div>';
+    }
+
     // 8: Throughput + ETA for running steps
     if (isRunning && step.progress && (job.progress?.scan_eta || (step.progress.current || 0) > 0) &&
         step.started_at && !importInPlacePhaseActive && step.progress.unit !== 'labels') {

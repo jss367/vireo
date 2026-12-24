@@ -827,6 +827,10 @@ def test_duplicate_only_import_links_matched_folders(tmp_path):
     assert result["copied"] == 0
     assert result["skipped_duplicate"] == 1
     assert result["failed"] == 0
+    assert job["progress"]["import_counts"]["skipped_duplicate"] == 1
+    assert job["progress"]["import_counts"]["verified"] == 0
+    assert any("Checking source files for duplicates" in data.get("import_status", "")
+               for _, _, data in runner.events)
     # The matched folder was linked despite zero fresh copies.
     assert str(dest_dir) in _ws_visible_folder_paths(db, ws_id)
     # Still exactly one photo row — no re-import of known bytes.
@@ -14880,3 +14884,46 @@ def test_import_without_metadata_avoids_an_orphan_sidecar(tmp_path):
     assert result["safe_to_format"]
     assert [row["filename"] for row in _photo_rows(db)] == ["bird_1.jpg"]
     assert orphan.read_bytes() == old
+
+
+def test_live_import_groups_failed_verification_through_next_batch(tmp_path, monkeypatch):
+    from import_job import ImportParams, run_import_job
+    from import_job.remote_view import DestinationUnavailable, RemoteDestination
+
+    ra = _remote_archive_for(tmp_path)
+    _install_fake_remote_rsync(monkeypatch, _remote_calls(ra))
+    card = _make_card(tmp_path, [
+        ("a.jpg", datetime(2026, 7, 3, 10), "red"),
+        ("b.jpg", datetime(2026, 7, 3, 11), "green"),
+        ("c.jpg", datetime(2026, 7, 4, 10), "blue"),
+    ])
+    real_hash = RemoteDestination.hash_files
+
+    def fail_first(self, paths, **kwargs):
+        if len(paths) == 2:
+            raise DestinationUnavailable("ssh: Could not resolve hostname private.example")
+        return real_hash(self, paths, **kwargs)
+
+    monkeypatch.setattr(RemoteDestination, "hash_files", fail_first)
+    db_path = str(tmp_path / "test.db")
+    db = Database(db_path)
+    runner, job = FakeRunner(), _make_job()
+    result = run_import_job(job, runner, db_path, db.catalog_key, ImportParams(
+        sources=[str(card)], destination=ra["mount_base"], remote_target=ra, verify_by_hash=True,
+    ))
+    assert result["failed"] == 2 and result["copied"] == 1
+    events = [e for _, kind, e in runner.events if kind == "progress" and "import_counts" in e]
+    checking = next(e for e in events if e["import_counts"].get("verifying") == 2)
+    assert checking["import_counts"]["verified"] == 0
+    assert checking["import_counts"]["pending"] == 3
+    assert "phase_current" not in checking
+    warning = next(e for e in events if e["import_counts"]["failed"] == 2)
+    assert warning["import_counts"]["pending"] == 1
+    assert "Keep the source connected" in warning["import_status"]
+    assert "private.example" not in warning["import_status"]
+    assert events[0]["import_counts"]["failure_groups"] == {}
+    last = events[-1]["import_counts"]
+    assert last["failure_groups"] == {"Host name lookup failed": 2}
+    assert last["pending"] == 0 and last["verified"] == 1
+    assert job["progress"]["import_counts"] == last
+    assert any(update.get("progress", {}).get("import_counts") == last for _, _, update in runner.step_updates)
