@@ -10,7 +10,7 @@ import { state } from './state.js';
 import { claimBrowseWindow, observeBrowseWindow } from './window-requests.js';
 import {
   speciesNavigation, VireoBrowseCompare, VireoFilter, VireoViewPreferences, _reconcileMissingFoldersInitSnapshot,
-  missingFoldersSnapshotVersion, preferredScrollBehavior, registerPageHooks, safeFetch,
+  confirmInPage, missingFoldersSnapshotVersion, preferredScrollBehavior, registerPageHooks, safeFetch,
   setNativeMenuPhotoIdsOverride, showToast,
 } from './shared.js';
 import { loadUntilPhotoRendered } from './anchors.js';
@@ -509,7 +509,16 @@ async function openLibrarySelection(/** @type {string} */ key) {
   if (transfer.action === 'time') openCaptureTimeModal();
   if (transfer.action === 'export') openExportModal(ids);
   if (transfer.action === 'edit') await openBatchDevelopmentEditor(ids);
-  if (transfer.action === 'prepare') await prepareFullResolutionSelection(ids);
+  if (transfer.action === 'prepare') {
+    const stillCurrent = observeBrowseWindow();
+    const count = ids.length === 1 ? '1 photo' : ids.length.toLocaleString() + ' photos';
+    const confirmed = await confirmInPage({
+      title:'Prepare full-resolution previews and originals for ' + count + '?',
+      message:'This may copy originals to the local cache and use disk space.',
+      confirmLabel:'Prepare',
+    });
+    if (confirmed && stillCurrent()) await prepareFullResolutionSelection(ids);
+  }
   if (transfer.action === 'delete') await batchDelete();
 }
 

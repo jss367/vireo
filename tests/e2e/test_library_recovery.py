@@ -7,6 +7,8 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.in_page_dialogs import DIALOG, accept_dialog, dismiss_dialog
+
 
 def _home(live_server, page, count=5):
     config.save({**config.load(), "setup_complete": True})
@@ -331,16 +333,33 @@ def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server
     expect(page.locator(".lv-card input:checked")).to_have_count(2)
 
 
-def test_prepare_full_resolution_handoff_receives_only_checked_frames(live_server, page):
+@pytest.mark.parametrize("confirm", [False, True])
+def test_prepare_full_resolution_handoff_receives_only_checked_frames(live_server, page, confirm):
     cards = _home(live_server, page)
     cards.first.locator("input").check()
     cards.last.locator("input").check()
     ids = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
-    page.route("**/api/jobs/prepare-full-resolution", lambda route: route.fulfill(status=503, json={"error": "Busy"}))
+    jobs = []
+
+    def prepare(route):
+        jobs.append(route.request.post_data_json["photo_ids"])
+        route.fulfill(status=503, json={"error": "Busy"})
+
+    page.route("**/api/jobs/prepare-full-resolution", prepare)
     page.locator("#actionMenu").click()
-    with page.expect_request("**/api/jobs/prepare-full-resolution") as request:
-        page.locator("#dialogBody").get_by_text("Prepare full-resolution previews and originals").click()
-    assert request.value.post_data_json["photo_ids"] == ids
+    page.locator("#dialogBody").get_by_text("Prepare full-resolution previews and originals").click()
+    question = page.locator(DIALOG)
+    expect(question).to_be_visible()
+    expect(question).to_contain_text("2 photos")
+    assert not jobs
+    if confirm:
+        with page.expect_response("**/api/jobs/prepare-full-resolution"):
+            accept_dialog(page)
+        assert jobs == [ids]
+    else:
+        dismiss_dialog(page)
+        expect(question).to_be_hidden()
+        assert not jobs
 
 
 def test_histogram_follows_rendered_pixels_and_review_note_clears_on_reflag(live_server, page, tmp_path):
