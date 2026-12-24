@@ -58,11 +58,14 @@ def test_editor_photo_menu_respects_export_dialog(live_server, page):
 
 
 @pytest.mark.parametrize("desktop", [False, True])
-def test_add_folder_browse_keeps_parent_dialog(live_server, page, tmp_path, desktop):
+@pytest.mark.parametrize("route", ["/library?folders=1", "/website"])
+def test_add_folder_browse_keeps_parent_dialog(live_server, page, tmp_path, desktop, route):
     page.set_viewport_size({"width": 800, "height": 600})
     child = tmp_path / "Originals"
     child.mkdir()
-    page.goto(live_server["url"] + "/library?folders=1")
+    page.goto(live_server["url"] + route)
+    if route == "/website":
+        page.locator("#libraryFolders").click()
     panel = page.locator("#dialogBody")
     panel.get_by_role("button", name="Add folder", exact=True).click()
     field = panel.get_by_label("Folder path")
@@ -73,6 +76,7 @@ def test_add_folder_browse_keeps_parent_dialog(live_server, page, tmp_path, desk
     browse.click()
     picker = page.locator("#folderBrowser")
     expect(picker).to_be_visible()
+    expect(page.locator("#viewDialog #folderBrowser")).to_be_visible()
     page.keyboard.press("Escape")
     expect(picker).to_be_hidden()
     expect(field).to_be_visible()
@@ -82,6 +86,7 @@ def test_add_folder_browse_keeps_parent_dialog(live_server, page, tmp_path, desk
     expect(page.locator("#folderBrowserPath")).to_have_text(str(child))
     page.locator("#folderBrowserSelectBtn").click()
     expect(field).to_have_value(str(child))
+    expect(page.locator("#viewDialog #folderBrowser")).to_have_count(0)
     if desktop:
         assert page.evaluate("dialogRequests.map(o => o.defaultPath)") == [str(tmp_path)] * 2
 

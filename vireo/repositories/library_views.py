@@ -696,16 +696,20 @@ class LibraryRepository:
             WHERE c.workspace_id=? ORDER BY c.id DESC
         """, (owner,))]
 
-    def bind_review(self, token):
+    def review_target(self, token):
         row = self.conn.execute("""
             SELECT c.workspace_id, r.collection_id FROM library_reviews r
             JOIN collections c ON c.id=r.collection_id WHERE r.token=?
         """, (token,)).fetchone()
-        if not row:
+        return (int(row[0]), int(row[1])) if row else None
+
+    def bind_review(self, token):
+        target = self.review_target(token)
+        if not target:
             return None
         # Never interpolate the URL token. The two numeric keys come from the
         # catalog, and SQLite cannot parameterize a view definition.
-        owner, collection = map(int, row)
+        owner, collection = target
         self.conn.execute(f"""CREATE TEMP VIEW library_input AS
             SELECT photo_id, {owner} AS workspace_id FROM main.library_review_members
             WHERE collection_id={collection}""")

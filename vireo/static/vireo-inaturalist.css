@@ -1,0 +1,30 @@
+#inatComparison h1 { margin: 0 0 18px; }
+#inatComparison #account, #inatComparison .candidate { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#inatComparison #account input, #inatComparison button { font: inherit; padding: 6px 10px; border-radius: 4px;
+    background: var(--bg-secondary); border: 1px solid var(--border-secondary); color: var(--text-primary); }
+#inatComparison button { cursor: pointer; }
+#inatComparison p:not(:empty) { margin: 12px 0; }
+#inatComparison button:disabled { opacity: 0.45; cursor: default; }
+#inatComparison #summary, #inatComparison .details { color: var(--text-secondary); }
+#inatComparison .candidate { border-top: 1px solid var(--border-primary); padding: 14px 0; }
+#inatComparison .candidate h2 { font-size: 1.05rem; margin: 0 0 4px; }
+#inatComparison .candidate img { display: block; width: 112px; height: 84px; object-fit: contain; }
+#inatComparison .candidate .preview { padding: 0; }
+#inatComparison .info { flex: 1 1 200px; }
+#inatComparison .controls { display: flex; align-items: center; gap: 8px; }
+#inatComparison .filters, #inatComparison .sheet { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+#inatComparison .filters > div { display: grid; gap: 4px; }
+#inatComparison .filters select { max-width: 230px; }
+#inatComparison select, #inatComparison input { font: inherit; color: var(--text-primary); background: var(--bg-secondary); }
+#inatComparison .candidate details { flex-basis: 100%; }
+#inatComparison .candidate summary { cursor: pointer; }
+#inatComparison .sheet label { width: 130px; overflow-wrap: anywhere; }
+#inatComparison .controls { flex-wrap: wrap; }
+#inatComparison .preparation { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#inatComparison .preparation:has(.choice) { flex-basis: 100%; padding: 12px; background: var(--bg-secondary); border-radius: 6px; }
+#inatComparison .preparation .ready { color: var(--success); font-size: 13px; font-weight: 600; }
+#inatComparison .preparation .choice { display: flex; flex: 1 1 210px; align-items: center; gap: 10px; text-align: left; font-size: 13px; }
+#inatComparison .preparation .choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#inatComparison .preparation small { flex-basis: 100%; color: var(--text-secondary); }
+#inatComparison .preparation .choice img { width: 84px; height: 64px; }
+#inatComparison #receipt a { color: var(--accent); }

@@ -1,18 +1,10 @@
+export {showComparison} from '../inat-comparison/queue.js';
+export {axes,bindAxes,drawSavedViews} from '../library-sidebar/sidebar.js';
+export {request} from '../library-sidebar/shared.js';
+export {libraryFolders,openFolderDraft} from '../library-sidebar/sources.js';
+export * from '../library-sidebar/controls.js';
+
 export function editNavigation() { return window.vireoEditNav; }
-export const browseForFolder = window.browseForFolder;
-export const createDateOrder = window.createDateOrder;
-
-/** @typedef {Record<string, any>} Data */
-/** @param {string} path @param {Data} [body] @param {AbortSignal} [signal] @param {Record<string,string>} [headers] */
-export async function request(path, body, signal, headers) {
-  const response = await fetch('/api/' + path, {signal, ...(body ? {
-    method:'POST', headers:{'Content-Type':'application/json', ...headers}, body:JSON.stringify(body),
-  } : {})});
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Request failed');
-  return data;
-}
-
 /** The photo ids a native-menu command acts on instead of the selection. */
 export function nativeMenuPhotoIdsOverride() { return window._vireoNativeMenuPhotoIdsOverride; }
 /** @param {number[] | null} ids */

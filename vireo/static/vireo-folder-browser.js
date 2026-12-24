@@ -36,8 +36,12 @@
         logWarn('Native folder picker failed: ' + String(error));
       }
     }
-    if (!input.isConnected) return;
+    const dialog = input.closest('dialog');
+    if (!input.isConnected || (dialog && !dialog.open)) return;
     const browser = pageBrowser || new FolderBrowser({overlayId: 'folderBrowser', modes: {}});
+    // The Library folders dialog makes everything outside it inert. Website
+    // also uses this picker for publishing, so put it back when it closes.
+    if (dialog) dialog.append(browser.overlay);
     browser.options.modes.input = {title, startPath, onSelect: select};
     browser.open('input');
   };
@@ -50,6 +54,7 @@
       if (!this.overlay) {
         throw new Error('Folder browser overlay not found: ' + this.options.overlayId);
       }
+      this.overlayParent = this.overlay.parentElement;
       this.title = /** @type {HTMLElement} */ (this.overlay.querySelector('#folderBrowserTitle'));
       this.pathLabel = /** @type {HTMLElement} */ (this.overlay.querySelector('#folderBrowserPath'));
       this.list = /** @type {HTMLElement} */ (this.overlay.querySelector('#folderBrowserList'));
@@ -131,6 +136,9 @@
 
     close() {
       this.overlay.classList.remove('open');
+      if (this.overlayParent && this.overlay.parentElement !== this.overlayParent) {
+        this.overlayParent.append(this.overlay);
+      }
       if (this.countsAbort) {
         this.countsAbort.abort();
         this.countsAbort = null;

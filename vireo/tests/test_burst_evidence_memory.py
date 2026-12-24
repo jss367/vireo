@@ -204,6 +204,18 @@ class Image:
         self.events.append(("crop", self.kind, box))
         return Image((box[2] - box[0], box[3] - box[1]), self.events, self.kind)
 
+    @property
+    def width(self):
+        return self.size[0]
+
+    @property
+    def height(self):
+        return self.size[1]
+
+    def getpixel(self, point):
+        self.events.append(("pixel", self.kind, point))
+        return 255
+
     def convert(self, mode):
         self.events.append(("convert", mode))
         self.mode = mode
@@ -337,7 +349,7 @@ def focus(photo=None, args=None, size=(3000, 2000), enabled=True, mask_path=None
     nested("web/media_common.py", ns, {"_focus_source_image"})
     nested("web/media_crops.py", ns, {"serve_focus_crop", "_serve_focus_crop", "_focus_mask_bytes", "_validated_focus_source", "_focus_geometry_error",
                                           "_needs_primary_focus_subject", "_requested_focus_mask", "_focus_masked_crop",
-                                          "_focus_response", "_head_response", "_head_selection", "_photo_eye_center"})
+                                          "_focus_response", "_head_response", "_focus_request", "_head_selection", "_photo_eye_center", "_eye_in_mask"})
     route = types.SimpleNamespace(_get_db=ns["get_db"], _config=ns["config"], _db_path=ns["db_path"], _json_error=ns["json_error"],
                                   _stalled_response=lambda db, photo: None)
     route._serve_focus_crop = lambda pid: ns["_serve_focus_crop"](route, pid)

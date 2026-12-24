@@ -81,6 +81,7 @@ RESERVATION_EXEMPT_ENDPOINTS = frozenset({
     "browse.api_selection_wildlife_state",
     "photo_edit_recipes.api_photo_edit_recipe_summary",
     "collections.api_collection_preview",
+    "life_list.api_life_list", "life_list.api_life_list_species",
     "life_list.api_life_list_export",
     "export.api_job_export_site_preflight",
     "edit_suggestions.api_edit_suggestions_status",
@@ -164,7 +165,9 @@ def _review_token() -> str | None:
     # from an explicit review page on this same origin for media requests.
     if not token and request.headers.get("Sec-Fetch-Dest") == "image" and request.referrer:
         ref = urlsplit(request.referrer)
-        if ref.netloc == request.host and ref.path in ("/cull", "/review", "/browse"):
+        if ref.netloc == request.host and ref.path in (
+            "/cull", "/review", "/browse", "/locations/review", "/id-conflicts", "/id-conflicts/review", "/misses",
+        ):
             token = parse_qs(ref.query).get("library_review", [None])[0]
     return token
 
