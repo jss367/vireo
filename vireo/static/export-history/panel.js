@@ -140,13 +140,17 @@ export function exportHistory(photoId, repeat) {
       heading.textContent = 'Export history (' + rows.length + ')';
       const tools = node('div');
       tools.className = 'eh-actions';
-      tools.append(action('Refresh',list,refresh));
+      // History-level actions report into their own status line; clearing
+      // `list` here would wipe every record and these controls.
+      const status = node('div');
+      status.setAttribute('role','status');
+      tools.append(action('Refresh',status,refresh));
       list.replaceChildren(...rows.map(row => record(base,row,repeat,refresh)));
       if (!rows.length) list.append(node('span','No recorded exports for this photo.'));
       if (rows.length) {
         // Fetch through the browser transport so a library review scope
         // (X-Vireo-Review) still applies; a plain link navigation cannot carry it.
-        tools.append(action('Download history (JSON)', list, async () => {
+        tools.append(action('Download history (JSON)', status, async () => {
           const body = await request(base + '?download=1');
           const href = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], {type:'application/json'}));
           const link = node('a');
@@ -159,7 +163,7 @@ export function exportHistory(photoId, repeat) {
           setTimeout(() => URL.revokeObjectURL(href), 0);
         }));
       }
-      list.append(tools);
+      list.append(tools, status);
     } catch (error) {
       if (active === generation) list.textContent = error instanceof Error ? error.message : 'Could not load exports.';
     }

@@ -89,6 +89,10 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
     assert download.value.suggested_filename == f"photo-{pid}-exports.json"
     records = json.loads(download.value.path().read_text())["exports"]
     assert [record["path"] for record in records] == [str(exported), str(moved)]
+    # Downloading must leave the open panel's records and controls in place.
+    expect(history.locator("article")).to_have_count(2)
+    expect(history.get_by_text("Re-export…").first).to_be_visible()
+    expect(history.get_by_role("button", name="Download history (JSON)")).to_be_visible()
     history.get_by_text("Re-export…").first.click()
     expect(page.locator("#dialogBody")).to_contain_text("Quality 78")
     expect(page.get_by_role("button", name="Start export")).to_be_enabled()
