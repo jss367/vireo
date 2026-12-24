@@ -49,6 +49,16 @@ class PhotoExportsRepository:
             for row in rows
         ]
 
+    def latest_jpeg_id(self, photo_id: int) -> str | None:
+        """Read just the menu target, without probing any output volumes."""
+        row = self.conn.execute(
+            """SELECT id FROM photo_exports WHERE photo_id=?
+               AND json_extract(details, '$.settings.format')='jpg'
+               ORDER BY exported_at DESC, rowid DESC LIMIT 1""",
+            (photo_id,),
+        ).fetchone()
+        return row["id"] if row else None
+
     def relink(self, photo_id: int, export_id: str, old_path: str, new_path: str) -> bool:
         return bool(
             self.conn.execute(

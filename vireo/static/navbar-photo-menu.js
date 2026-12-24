@@ -45,17 +45,49 @@ function color(ids, value) {
 }
 
 /** @param {number} id */
-async function reveal(id) {
+function reveal(id) {
   const hook = Vireo.pageHook('revealPhoto') || Vireo.pageHook('revealReviewPhoto');
-  if (hook) return hook(id);
+  return hook ? hook(id) : revealFile('/api/files/reveal', {photo_id:id});
+}
+
+/** @param {string} url @param {object} body */
+async function revealFile(url, body) {
   try {
-    showRevealFeedback(await safeFetch('/api/files/reveal', {
+    showRevealFeedback(await safeFetch(url, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({photo_id: id}),
+      body: JSON.stringify(body),
     }, {toast: false}));
   } catch (error) {
     showToast('Reveal failed: ' + (error instanceof Error ? error.message : 'Request failed'), 'error');
   }
+}
+
+/** @param {number} id @param {PhotoMenuOptions} options @param {string} label
+ * @returns {Promise<PhotoMenuItem[]>} */
+async function jpegActions(id, options, label) {
+  const base = '/api/photos/' + id;
+  /** @type {{paired_jpeg:boolean, jpeg_export:string|null}} */
+  let targets;
+  try {
+    targets = await safeFetch(base + '/reveal-targets', {}, {toast:false});
+  } catch {
+    // The original command is still usable if the optional lookup failed.
+    return [];
+  }
+  const current = () => !options.currentId || options.currentId() === id;
+  if (!current()) return [];
+  /** @type {PhotoMenuItem[]} */
+  const items = [];
+  if (targets.paired_jpeg) items.push({
+    label:label.replace(' in ', ' Paired JPEG in '),
+    onClick:() => current() && revealFile('/api/files/reveal', {photo_id:id, target:'paired_jpeg'}),
+  });
+  const exportId = targets.jpeg_export;
+  if (exportId) items.push({
+    label:label.replace(' in ', ' Latest JPEG Export in '),
+    onClick:() => current() && revealFile(base + '/exports/' + encodeURIComponent(exportId) + '/reveal', {}),
+  });
+  return items;
 }
 
 /** @param {number[]} ids */
@@ -234,6 +266,8 @@ export function buildPhotoMenu(photoIds, options = {}) {
   // even when the workspace cannot open or modify it.
   const revealLabel = window.VIREO_REVEAL_LABEL || 'Reveal in Folder';
   if (options.reveal && unavailable) items.push({label: revealLabel, onClick: options.reveal});
+  else if (!single && !unavailable) items.push({label:revealLabel, onClick:options.reveal || action(reveal),
+    relatedItems:() => jpegActions(id, options, revealLabel)});
   else add(revealLabel, single, options.reveal || action(reveal));
   add(ids.length === 1 ? 'Copy Path' : 'Copy Paths', undefined, options.copy || action((_, photos) => copyPaths(photos)));
   items.push({separator: true});

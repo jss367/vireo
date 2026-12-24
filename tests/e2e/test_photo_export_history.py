@@ -94,4 +94,34 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
     job = wait_for_job_via_runner(live_server["app"]._job_runner, started.value.json()["job_id"])
     assert job["status"] == "completed", job
     assert numbered.is_file() and exported.is_file() and moved.is_file()
-    assert db.photo_exports.records(pid)[0]["path"] == str(numbered)
+    latest = db.photo_exports.records(pid)[0]
+    assert latest["path"] == str(numbered)
+
+    page.goto(f"{root}/browse?photo_id={pid}")
+    card = page.locator(f'.grid-card[data-id="{pid}"]')
+    expect(card).to_be_visible()
+    # A pair discovered after the grid loaded must be reflected at right-click.
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE photos SET filename='hawk1.NEF', extension='.nef', companion_path='hawk1.jpg' WHERE id=?",
+            (pid,),
+        )
+    page.evaluate("window.VIREO_REVEAL_LABEL = 'Reveal in Finder'")
+    menu = page.locator(".vireo-ctx-menu")
+    page.route("**/api/files/reveal", lambda route: route.fulfill(json={"ok": True}))
+    page.route("**/exports/*/reveal", lambda route: route.fulfill(json={"ok": True}))
+    card.click(button="right")
+    expect(menu.get_by_text("Reveal in Finder", exact=True)).to_be_visible()
+    expect(menu.get_by_text("Reveal Latest JPEG Export in Finder")).to_be_visible()
+    with page.expect_request(f"{root}/api/files/reveal") as pair:
+        menu.get_by_text("Reveal Paired JPEG in Finder").click()
+    assert pair.value.post_data_json == {"photo_id": pid, "target": "paired_jpeg"}
+    card.click(button="right")
+    with page.expect_request(f"{root}/api/photos/{pid}/exports/{latest['id']}/reveal"):
+        menu.get_by_text("Reveal Latest JPEG Export in Finder").click()
+    other = live_server["data"]["photos"][1]
+    with page.expect_response(f"{root}/api/photos/{other}/reveal-targets"):
+        page.locator(f'.grid-card[data-id="{other}"]').click(button="right")
+    expect(menu.get_by_text("Reveal in Finder", exact=True)).to_be_visible()
+    expect(menu.get_by_text("JPEG in Finder")).to_have_count(0)
+    expect(menu.get_by_text("JPEG Export in Finder")).to_have_count(0)

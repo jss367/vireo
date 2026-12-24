@@ -4,6 +4,7 @@ import hashlib
 import sqlite3
 import subprocess
 from pathlib import Path
+from unittest.mock import patch
 
 import export
 import pytest
@@ -142,6 +143,42 @@ def test_relink_and_file_actions_verify_contents_and_access(client_with_photo, t
     assert client.post(url + "/open", json={}).status_code == 404
     assert client.post(url + "/relink", json=payload).status_code == 404
     assert calls == [str(file), str(moved)]
+
+
+def test_finder_targets_distinguish_original_pair_and_latest_jpeg(client_with_photo, tmp_path):
+    app, db, pid = client_with_photo
+    client = app.test_client()
+    targets = f"/api/photos/{pid}/reveal-targets"
+    assert client.get(targets).get_json() == {"paired_jpeg": False, "jpeg_export": None}
+    _export(client, pid, tmp_path)
+    _export(client, pid, tmp_path)
+    latest = _rows(client, pid)[0]
+    _export(client, pid, tmp_path, format="png")
+    assert client.get(targets).get_json() == {"paired_jpeg": False, "jpeg_export": latest["id"]}
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE photos SET filename='test.NEF', extension='.nef', companion_path='test.jpg' WHERE id=?",
+            (pid,),
+        )
+    assert client.get(targets).get_json() == {"paired_jpeg": True, "jpeg_export": latest["id"]}
+    paired = {"photo_id": pid, "target": "paired_jpeg"}
+    with patch("web.system.sys.platform", "darwin"), patch("web.system.subprocess.run") as launch:
+        launch.return_value.returncode = 0
+        for body, expected in [({"photo_id": pid}, "test.NEF"), (paired, "test.jpg")]:
+            assert client.post("/api/files/reveal", json=body).get_json()["ok"]
+            assert launch.call_args.args[0] == ["open", "-R", "--", str(tmp_path / "photos" / expected)]
+        url = f"/api/photos/{pid}/exports/{latest['id']}/reveal"
+        assert client.post(url, json={}).get_json()["ok"]
+        assert launch.call_args.args[0] == ["open", "-R", "--", latest["path"]]
+        launch.reset_mock()
+        for name in [None, "test.png", "../test.jpg", "/another/test.jpg"]:
+            with db.transaction():
+                db.conn.execute("UPDATE photos SET companion_path=? WHERE id=?", (name, pid))
+            assert client.post("/api/files/reveal", json=paired).status_code == 404
+        assert not launch.called
+    unlink_library_folders(db)
+    assert client.get(targets).status_code == 404
+    assert client.post("/api/files/reveal", json=paired).status_code == 404
 
 
 def test_export_of_virtual_copy_uses_its_own_edit(client_with_photo, tmp_path):

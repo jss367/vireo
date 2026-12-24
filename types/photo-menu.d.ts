@@ -1,6 +1,7 @@
 // The shared photo menu runs in the navbar. Page adapters supply only the
 // actions that need their own selection, dialog or staged decision model.
 interface PhotoMenuItem {
+  relatedItems?: () => Promise<PhotoMenuItem[]>;
   label?: string;
   title?: string;
   separator?: boolean;

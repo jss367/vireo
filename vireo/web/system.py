@@ -108,6 +108,17 @@ def _application_build_commit() -> str | None:
     return None
 
 
+def _paired_jpeg(photo: sqlite3.Row) -> str | None:
+    """Only a cataloged JPEG next to its RAW can be revealed as a companion."""
+    from image_loader import RAW_EXTENSIONS
+
+    name = photo["companion_path"]
+    if (not name or os.path.basename(name) != name or os.path.splitext(name)[1].lower() not in {".jpg", ".jpeg"}
+            or os.path.splitext(photo["filename"])[1].lower() not in RAW_EXTENSIONS):
+        return None
+    return name
+
+
 def _launch_reveal(path: str, is_folder: bool) -> tuple[subprocess.CompletedProcess[str] | None, str | None]:
     """Run the platform's reveal command for ``path``.
 
@@ -472,6 +483,16 @@ def create_system_blueprint(
             cfg.save(raw)
         return jsonify({"ok": True})
 
+    @blueprint.get("/api/photos/<int:photo_id>/reveal-targets")
+    def photo_reveal_targets(photo_id: int) -> ResponseReturnValue:
+        db = get_db()
+        photo = db.photos.get(photo_id, verify_workspace=True)
+        if not photo:
+            return json_error("photo not found", 404)
+        response = jsonify(paired_jpeg=bool(_paired_jpeg(photo)), jpeg_export=db.photo_exports.latest_jpeg_id(photo_id))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     def _reveal_target(body: JsonDict) -> tuple[str, bool, ErrorResponse | Response | None]:
         """``(path, is_folder, None)`` for a reveal body, or ``("", False, error)``."""
         pid_raw = body.get("photo_id")
@@ -502,7 +523,14 @@ def create_system_blueprint(
             folder_path = folder_row["path"] if folder_row else ""
             if not folder_path or not photo["filename"]:
                 return "", False, jsonify({"ok": False, "reason": "no path"})
-            path = os.path.join(folder_path, photo["filename"])
+            filename = photo["filename"]
+            if body.get("target") == "paired_jpeg":
+                filename = _paired_jpeg(photo)
+                if not filename or duplicate_scope:
+                    return "", False, json_error("No paired JPEG for this photo", 404)
+            elif "target" in body:
+                return "", False, json_error("Unknown photo reveal target")
+            path = os.path.join(folder_path, filename)
         else:
             try:
                 fid_int = int(fid_raw)
@@ -527,6 +555,7 @@ def create_system_blueprint(
         """Reveal a photo or folder in the OS file manager.
 
         Body: {"photo_id": <int>} OR {"folder_id": <int>}
+        Use "target": "paired_jpeg" with a photo ID to reveal its JPEG companion.
         Photo requests with "scope": "duplicates" use catalog-wide duplicate
         membership instead of workspace visibility, like duplicate thumbnails.
 

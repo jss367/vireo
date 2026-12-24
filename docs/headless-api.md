@@ -1212,6 +1212,12 @@ with an empty JSON object. For `/relink`, send the entry's current path as
 `previous_path` and the new absolute filename as `path`. A stale path,
 unavailable file or checksum mismatch returns 409.
 
+For right-click actions, `GET /api/photos/<photo_id>/reveal-targets` returns
+`paired_jpeg` and the latest JPEG export ID in `jpeg_export`, or `null` if
+there is no such export. To reveal a paired JPEG, post `photo_id` and
+`"target": "paired_jpeg"` to `/api/files/reveal`. Omitting `target` selects
+the original.
+
 For new exports, `preset_name` labels the record. Always supply the actual
 settings too. Add `"export_id"` to `metadata_fields` to embed a random XMP
 instance ID for each output. The `export_id` filter accepts the ID with or

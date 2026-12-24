@@ -50,6 +50,7 @@ interface NavEditorNavigation {
   clearWorkspaceScopedCursors(): void;
 }
 interface NavMenuItem {
+  relatedItems?: () => Promise<NavMenuItem[]>;
   heading?: string;
   label?: string;
   title?: string;
