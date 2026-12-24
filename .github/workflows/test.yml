@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       local: ${{ steps.filter.outputs.local }}
+      qa: ${{ steps.filter.outputs.qa }}
       python: ${{ steps.filter.outputs.python }}
       website: ${{ steps.filter.outputs.website }}
       build: ${{ steps.filter.outputs.build }}
@@ -61,7 +62,8 @@ jobs:
             // and the fallback never runs. Notably, the root
             // ``conftest.py`` registers the ``--selected-tests`` plugin and
             // can alter every test; ``test-main.yml`` publishes the map.
-            const python = full || touchesTestWorkflow || paths.some((path) =>
+            const qa = paths.some((path) => path.startsWith("tools/linux-qa/"));
+            const python = full || touchesTestWorkflow || qa || paths.some((path) =>
               path.startsWith("vireo/") ||
               path.startsWith("native/detail/") ||
               path.startsWith("tests/") ||
@@ -108,6 +110,7 @@ jobs:
             const local = python && !full && pr.user.login === "jss367" &&
               pr.head.repo?.full_name === "jss367/vireo" && !paths.includes("pyproject.toml");
             core.setOutput("local", String(local));
+            core.setOutput("qa", String(qa));
             core.setOutput("python", String(python));
             core.setOutput("website", String(website));
             core.setOutput("build", String(build));
@@ -416,19 +419,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/linux_result.py lint
 
+      # The worker lints vireo/ and tests/ only. Changes to the controller
+      # always get its lint and unit checks here, even on a worker pass.
       - name: Set up Python
-        if: steps.worker.outputs.status_id == ''
+        if: steps.worker.outputs.status_id == '' || needs.changes.outputs.qa == 'true'
         uses: actions/setup-python@v6
         with:
           python-version: "3.14"
 
       - name: Install ruff
-        if: steps.worker.outputs.status_id == ''
+        if: steps.worker.outputs.status_id == '' || needs.changes.outputs.qa == 'true'
         run: pip install ruff
 
       - name: Run ruff check
-        if: steps.worker.outputs.status_id == ''
-        run: ruff check vireo/ tests/
+        if: steps.worker.outputs.status_id == '' || needs.changes.outputs.qa == 'true'
+        run: ruff check vireo/ tests/ tools/linux-qa/
+
+      - name: Check the Linux test controller
+        if: steps.worker.outputs.status_id == '' || needs.changes.outputs.qa == 'true'
+        run: python -m unittest discover -s tools/linux-qa
 
   typecheck:
     outputs:
@@ -553,9 +562,18 @@ jobs:
           --browser ${{ matrix.browser }} --reruns 2 --reruns-delay 1 --timeout=90 --timeout-method=thread
 
       - name: Run critical browser journeys
+        id: journeys
         if: steps.worker.outputs.status_id == ''
         shell: bash
         run: bash scripts/browser_smoke.sh ${{ matrix.browser }}
+
+      - name: Save browser failure evidence
+        if: failure() && steps.worker.outputs.status_id == '' && steps.journeys.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-failures-${{ runner.os }}-${{ matrix.browser }}
+          path: test-results/
+          retention-days: 7
 
   rust:
     strategy:

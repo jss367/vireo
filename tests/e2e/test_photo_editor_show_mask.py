@@ -288,3 +288,28 @@ def test_range_detail_is_visible_in_the_live_preview_and_after_reopening(live_se
     assert page.evaluate('pageModules.save.saveRecipe()') is True
     page.reload()
     np.testing.assert_array_equal(displayed_pixels(), preview)
+
+
+def test_local_section_keeps_snapshot_and_ranges_while_off(live_server, page, masked_photo):
+    page.goto(f"{live_server['url']}/edit/{masked_photo}")
+    expect(page.locator('#localBand')).to_be_visible()
+    page.locator('#addRange').click()
+    page.locator('#rangeExposure').fill('1')
+    page.locator('#local_background_shadowsRange').fill('15')
+    eye = page.locator('#localBand .section-eye')
+    expect(page.locator('#maskOverlayImg')).to_be_visible()
+    local = page.evaluate('editorState.recipe.local')
+    assert local['ranges'][0]['adjustments'] == {'exposure': 1}
+    eye.click()
+    expect(page.locator('#maskOverlayImg')).to_be_hidden()
+    assert page.evaluate('pageModules.recipe.previewRecipe()') == {}
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
+    saved = live_server['db'].get_photo_edit_recipe(masked_photo)
+    assert saved['disabled']['local'] == local
+    assert 'local' not in saved
+    page.reload()
+    expect(eye).to_have_attribute('aria-pressed', 'false')
+    expect(page.locator('#rangeExposure')).to_have_value('1')
+    eye.click()
+    assert page.evaluate('pageModules.recipe.previewRecipe().local') == local
+    expect(page.locator('#local_background_shadowsRange')).to_have_value('15')

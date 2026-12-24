@@ -18,6 +18,50 @@ def open_export(page, live_server, view):
     expect(page.locator("#exportSubmitBtn")).to_be_enabled()
 
 
+@pytest.mark.parametrize("view", ["editor", "browse"])
+def test_native_export_folder_selection_and_cancel(live_server, page, view, tmp_path):
+    open_export(page, live_server, view)
+    destination = page.locator("#exportDest")
+    browse = page.locator("#exportOverlay").get_by_role("button", name="Browse…")
+    page.evaluate("""path => {
+        window.dialogRequests = [];
+        window.__TAURI_INTERNALS__ = {async invoke(command, args) {
+            if (command !== 'plugin:dialog|open') return;
+            window.dialogRequests.push(args);
+            return window.dialogRequests.length === 1 ? path : null;
+        }};
+    }""", str(tmp_path))
+
+    browse.click()
+    options = {"directory": True, "multiple": False, "title": "Select export folder"}
+    assert page.evaluate("window.dialogRequests") == [{"options": options}]
+    expect(destination).to_have_value(str(tmp_path))
+    expect(page.locator("#exportPreset")).to_have_value("custom")
+
+    browse.click()
+    assert page.evaluate("window.dialogRequests[1]") == {
+        "options": {**options, "defaultPath": str(tmp_path)}
+    }
+    expect(destination).to_have_value(str(tmp_path))
+    expect(page.locator("#folderBrowser")).to_be_hidden()
+
+
+@pytest.mark.parametrize("view", ["editor", "browse"])
+def test_native_export_picker_failure_opens_folder_browser(live_server, page, view, tmp_path):
+    open_export(page, live_server, view)
+    page.evaluate("""() => {
+        window.__TAURI_INTERNALS__ = {async invoke(command) {
+            if (command === 'plugin:dialog|open') throw new Error('Dialog unavailable');
+        }};
+    }""")
+    page.route("**/api/browse", lambda route: route.fulfill(json={"path": str(tmp_path), "dirs": []}))
+    page.locator("#exportOverlay").get_by_role("button", name="Browse…").click()
+    expect(page.locator("#folderBrowser")).to_be_visible()
+    page.locator("#folderBrowserSelectBtn").click()
+    expect(page.locator("#exportDest")).to_have_value(str(tmp_path))
+    expect(page.locator("#exportPreset")).to_have_value("custom")
+
+
 @pytest.mark.parametrize("source", ["browse", "editor"])
 def test_custom_export_settings_survive_navigation(live_server, page, source, tmp_path):
     open_export(page, live_server, source)

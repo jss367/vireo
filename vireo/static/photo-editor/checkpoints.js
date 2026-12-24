@@ -9,8 +9,9 @@ import { confirmDiscardEdits } from './navigation.js';
 import { updatePreview } from './preview.js';
 import { recipeForSave, recipeKey, syncControls } from './recipe.js';
 import { saveRecipe } from './save.js';
+import { recipeForEditing } from './sections.js';
 import { safeFetch, showToast, VireoTime } from './shared.js';
-import { cloneRecipe, isEditorDirty, setEditorLoading, state } from './state.js';
+import { isEditorDirty, setEditorLoading, state } from './state.js';
 import { editorRecipeUrl } from './versions.js';
 
 export function beforeHistoryChange() {
@@ -66,7 +67,7 @@ export async function restoreRecipe(recipe, prompt = 'Replace unsaved edits with
   if (!(await confirmDiscardEdits(prompt, 'Replace edits'))) return;
   if (seq !== state.loadSeq || state.loading || Object.keys(state.savingPhotoIds).length) return;
   cancelPointColorPicker();
-  state.recipe = cloneRecipe(recipe || {});
+  state.recipe = recipeForEditing(recipe || {});
   ensureCrop(state.recipe);
   // The restored checkpoint's crop needn't match the locked ratio.
   state.cropAspect = null;

@@ -20,6 +20,7 @@ page rules.
 | `state.js` | Page state (the `state` object), the loading freeze, dirty tracking, and status text |
 | `shared.js` | The boundary with shared code: the navbar, `vireo-utils.js`, `tauri-bridge.js` and export-modal globals the page uses, and `registerPageHooks()` |
 | `recipe.js` | Recipe values, save normalization, dirty state, the summary, and control sync |
+| `sections.js` | Adjustment section eye buttons, temporary comparisons, and storage of disabled values |
 | `zoom.js` | Zoom levels, fit/actual sizing, orientation, and the before/after toggle |
 | `preview.js` | Histogram feedback, progressive preview queue, bounded latency samples, and histogram/mask scheduling |
 | `crop-geometry.js` | Crop clamping and how rotation, flip, and straighten carry a crop |
@@ -55,6 +56,20 @@ in that controller's module as an exported object whose fields other files
 read or replace: `editorPreviewQueue` (`preview.js`), `rememberedCropRatio`
 (`crop-ratio.js`), `maskBrush` (`mask-brush.js`), `colorEditor` (`color.js`)
 and `editorHistory` (`history.js`). Nothing the page declares is a global.
+
+## Section comparisons
+
+Click an eye to switch a section off or on. Hold it to see the opposite
+state until release. A press requests the preview immediately. Only a short
+release or keyboard activation records a working edit. The preview queue
+retains one alternate frame for repeated comparisons of the same photo.
+
+The working recipe keeps all control values together and tracks switched-off
+sections in `disabledSections`. For storage, `recipeForSave` moves their
+values into `disabled.adjustments` or `disabled.local`. Only active values
+reach the preview, clipboard and presets. The server validates both sets of
+values and retains disabled mask references. The layout test checks each
+heading’s keys against `ADJUSTMENT_SECTIONS` in `edit_recipe.py`.
 
 ## The shared-code boundary
 
@@ -113,7 +128,8 @@ then, in order:
    data-editor-arg="-90"`), and the Basic, Lens and Detail sliders name their
    recipe key in `data-adjustment`. These listeners are bound first, so each
    is the first listener on its control,
-3. binds the preview's `pagehide` cancellation (`bindPreviewPageHide`),
+3. binds the section eyes (`bindSectionToggles`) and the preview's
+   `pagehide` cancellation (`bindPreviewPageHide`),
 4. binds the mask brush (`bindMaskBrush`),
 5. binds the edit-history busy listener, builds the export folder browser and
    binds the export controls,

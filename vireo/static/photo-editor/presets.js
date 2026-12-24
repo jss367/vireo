@@ -4,8 +4,9 @@
 import { ensureCrop } from './crop-geometry.js';
 import { markChanged } from './crop.js';
 import { recipeForSave, recipeKey, syncControls } from './recipe.js';
+import { recipeForEditing } from './sections.js';
 import { confirmInPage, safeFetch, showToast, VireoBatchEdits } from './shared.js';
-import { cloneRecipe, editorErrorMessage, state } from './state.js';
+import { editorErrorMessage, state } from './state.js';
 
 // --- Presets ---------------------------------------------------------------
 // Presets explicitly select the settings they own; application merges those
@@ -85,7 +86,7 @@ export async function applySelectedPreset() {
       return;
     }
     state.localMaskUpdateSeq++;
-    state.recipe = cloneRecipe(data.recipe || {});
+    state.recipe = recipeForEditing(data.recipe || {});
     if (fields.indexOf('local') !== -1) state.localStale = false;
     ensureCrop(state.recipe);
     state.cropEditing = !recipeForSave(state.recipe).crop;
@@ -99,6 +100,7 @@ export async function applySelectedPreset() {
 
 export async function saveCurrentAsPreset() {
   var current = recipeForSave(state.recipe);
+  delete current.disabled;
   var name = /** @type {HTMLInputElement} */ (document.getElementById('presetNameInput')).value.trim();
   if (!name) {
     showToast('Enter a preset name first', 'error');

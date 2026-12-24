@@ -7,7 +7,7 @@ import os
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from edit_recipe import normalize_recipe
+from edit_recipe import normalize_recipe, stored_local
 from repositories.photo_versions import VersionConflict
 
 if TYPE_CHECKING:
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 def validate_recipe(recipe: Any, photo_id: int, media_dir: str) -> dict[str, Any] | None:
     import local_masks
     result = normalize_recipe(recipe)
-    local = (result or {}).get("local")
+    local = stored_local(result)
     if local and not os.path.isfile(local_masks.ensure_snapshot_for_photo(media_dir, photo_id, local["mask"]["ref"])):
         raise ValueError("The saved subject mask is missing. Refresh the mask before saving this version.")
     if local and any(not os.path.isfile(local_masks.ensure_snapshot_for_photo(media_dir, photo_id, ref))

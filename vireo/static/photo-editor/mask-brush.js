@@ -8,9 +8,9 @@ import { ensureLocalMask, rebuildLocalSection, refreshMaskOverlay, showOverlay }
 import {
   lensProfileInset, lensProfileSourcePending, lensProfileWarp, lensRadialFactor, maskBrushOptics,
 } from './optics.js';
-import { recipeKey } from './recipe.js';
+import { previewRecipeFor, recipeKey } from './recipe.js';
 import { renderHistoryControls, safeFetch } from './shared.js';
-import { cloneRecipe, editorErrorMessage, state } from './state.js';
+import { editorErrorMessage, state } from './state.js';
 import {
   editorImageMatchesZoomRecipe, editorNativeRecipeDimensions, editorPreviewAppliesCrop, toggleBeforePreview,
 } from './zoom.js';
@@ -296,7 +296,8 @@ export function bindMaskBrush() {
     event.preventDefault(); event.stopImmediatePropagation();
     if (maskBrush.busy || state.loading || state.showBefore) return;
     var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
-    if (!img.complete || !img.naturalWidth || !editorImageMatchesZoomRecipe(img) || lensProfileSourcePending(state.recipe)) {
+    var recipe = previewRecipeFor(state.recipe, true);
+    if (!img.complete || !img.naturalWidth || !editorImageMatchesZoomRecipe(img) || lensProfileSourcePending(recipe)) {
       maskBrushStatus('Wait for the current photo preview, then paint.'); return;
     }
     var rect = img.getBoundingClientRect();
@@ -304,7 +305,6 @@ export function bindMaskBrush() {
     var footprint = maskBrushFootprint(img);
     if (!footprint) return;
     var native = footprint.native;
-    var recipe = cloneRecipe(state.recipe);
     var applyCrop = editorPreviewAppliesCrop();
     var screenSize = footprint.screenSize;
     var radius = footprint.radius;

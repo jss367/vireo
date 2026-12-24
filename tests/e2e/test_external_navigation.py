@@ -75,6 +75,28 @@ def _resolve_token_validation(page, held):
     page.wait_for_timeout(50)
 
 
+def test_native_dialog_options_for_multiple_folders_and_filtered_files(live_server, page):
+    page.goto(f"{live_server['url']}/browse")
+    _mock_tauri(page)
+    page.evaluate("""async () => {
+        await pickDirectory('Select source folders', {multiple: true});
+        await pickFile({
+            title: 'Select Lightroom Catalog',
+            filters: [{name: 'Lightroom Catalog', extensions: ['lrcat']}],
+        });
+    }""")
+    assert [
+        call["args"] for call in page.evaluate("window.__externalTest.invokes")
+        if call["command"] == "plugin:dialog|open"
+    ] == [
+        {"options": {"directory": True, "multiple": True, "title": "Select source folders"}},
+        {"options": {
+            "directory": False, "multiple": False, "title": "Select Lightroom Catalog",
+            "filters": [{"name": "Lightroom Catalog", "extensions": ["lrcat"]}],
+        }},
+    ]
+
+
 def test_github_draft_goes_to_the_browser_but_stays_out_of_logs(live_server, page):
     page.goto(f"{live_server['url']}/browse")
     _mock_tauri(page)

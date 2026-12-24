@@ -38,6 +38,7 @@ import { bindPreviewPageHide, retryEditorPreview } from './preview.js';
 import { bindRangeMasks } from './range-masks.js';
 import { resetAllEdits, saveRecipe } from './save.js';
 import { runEditorSearch, scheduleEditorSearch } from './search.js';
+import { bindSectionToggles } from './sections.js';
 import { isEditorDirty, state } from './state.js';
 import { registerPageHooks } from './shared.js';
 import { saveEditorSnapshot } from './versions.js';
@@ -215,6 +216,7 @@ registerPageHooks({
 // one target: the mask brush's capture-phase pointer and key listeners run
 // ahead of Point Color's, and both ahead of the undo/redo key handler.
 bindEditorMarkup();
+bindSectionToggles();
 bindPreviewPageHide();
 bindMaskBrush();
 bindRangeMasks();

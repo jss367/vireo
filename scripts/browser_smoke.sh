@@ -10,6 +10,7 @@ common=(
 case "$1" in
   chromium)
     tests=(
+      @tools/linux-qa/smoke.txt
       tests/e2e/test_navigation.py::test_navbar_links_navigate_to_import
       tests/e2e/test_pipeline.py::test_pipeline_page_loads_with_stages
       tests/e2e/test_review.py::test_review_page_loads_with_predictions
@@ -25,4 +26,5 @@ case "$1" in
     ;;
   *) exit 2 ;;
 esac
-python -m pytest -o addopts='' -q "${tests[@]}" "${common[@]}" --browser "$1" --reruns 2 --reruns-delay 1
+python -m pytest -o addopts='' -q "${tests[@]}" "${common[@]}" --browser "$1" \
+  --tracing=retain-on-failure --screenshot=only-on-failure --reruns 2 --reruns-delay 1

@@ -309,3 +309,99 @@ def test_slider_gesture_with_no_net_change_keeps_oldest_undo(page, editor_photo,
         return true;
     }""") is True
     expect(slider).to_have_value('0')
+
+
+def _displayed_recipe(page):
+    page.wait_for_function("""() => {
+        const img = document.getElementById('editorImg');
+        return img.naturalWidth && pageModules.zoom.editorImageMatchesZoomRecipe(img);
+    }""")
+    return page.locator('#editorImg').evaluate("img => JSON.parse(new URL(img.src).searchParams.get('recipe'))")
+
+
+def test_section_eye_click_history_save_and_reset(page, editor_photo, live_server):
+    eye = page.get_by_role('button', name='Tone Curve enabled')
+    expect(eye).to_be_disabled()
+    set_range(page, 'exposure', 1)
+    set_range(page, 'curve_midtones', 62)
+    page.locator('#curveChannel').select_option('red')
+    page.locator('#curveAddPoint').click()
+    page.locator('#curveOutput').fill('35')
+    page.locator('#curveOutput').press('Tab')
+    original = _displayed_recipe(page)
+    assert set(original['adjustments']) == {'exposure', 'tone_curve', 'point_curves'}
+
+    eye.click()
+    expect(eye).to_have_attribute('aria-pressed', 'false')
+    assert page.locator('#curveChannel').evaluate("el => !!el.closest('[inert]')")
+    assert page.locator('#pointCurveGraph').evaluate("el => !!el.closest('[inert]')")
+    expect(page.locator('#curveOutput')).to_have_value('35')
+    assert _displayed_recipe(page) == {'adjustments': {'exposure': 1}}
+    page.keyboard.press('Control+z')
+    assert _displayed_recipe(page) == original
+    expect(eye).to_have_attribute('aria-pressed', 'true')
+    page.keyboard.press('Control+Shift+z')
+    expect(eye).to_have_attribute('aria-pressed', 'false')
+    set_range(page, 'exposure', 2)
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
+    stored = live_server['db'].get_photo_edit_recipe(editor_photo)
+    assert stored['adjustments'] == {'exposure': 2}
+    assert set(stored['disabled']['adjustments']) == {'tone_curve', 'point_curves'}
+    page.reload()
+    expect(eye).to_have_attribute('aria-pressed', 'false')
+    expect(page.locator('#saveBtn')).to_be_disabled()
+    assert _displayed_recipe(page) == {'adjustments': {'exposure': 2}}
+    eye.press('Space')
+    original['adjustments']['exposure'] = 2
+    assert _displayed_recipe(page) == original
+    page.locator('#beforeBtn').click()
+    expect(eye).to_be_disabled()
+    assert _displayed_recipe(page) == {'adjustments': {'exposure': 2}}
+    page.locator('#beforeBtn').click()
+    eye.press('Enter')
+    expect(page.locator('#saveBtn')).to_be_disabled()
+    page.locator('#resetAllBtn').click()
+    expect(eye).to_be_disabled()
+    assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe)') == {}
+    page.keyboard.press('Control+z')
+    expect(eye).to_have_attribute('aria-pressed', 'false')
+
+
+def test_hold_and_cancel_compare_without_editing_or_rendering_twice(page, editor_photo):
+    eye = page.get_by_role('button', name='Adjustments enabled', exact=True)
+    set_range(page, 'exposure', 1)
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
+    original = _displayed_recipe(page)
+    assert original == {'adjustments': {'exposure': 1}}
+    first = page.locator('#editorImg').get_attribute('src')
+    # Keep the mouse down beyond the click threshold. A pointer press
+    # must already be showing the alternative before release.
+    eye.hover()
+    page.mouse.down()
+    start = page.evaluate('performance.now()')
+    expect(eye).to_have_attribute('aria-pressed', 'false')
+    expect(page.locator('#saveBtn')).to_be_disabled()
+    assert _displayed_recipe(page) == {}
+    other = page.locator('#editorImg').get_attribute('src')
+    assert other != first
+    page.wait_for_function('start => performance.now() - start > 350', arg=start)
+    page.mouse.move(20, 20)
+    page.mouse.up()
+    assert _displayed_recipe(page) == original
+    expect(page.locator('#editorImg')).to_have_attribute('src', first)
+    expect(eye).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#saveBtn')).to_be_disabled()
+    assert page.evaluate('pageModules.history.editorHistory.undo.length') == 0
+
+    eye.click()
+    expect(page.locator('#editorImg')).to_have_attribute('src', other)
+    page.mouse.down()
+    assert _displayed_recipe(page) == original
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    page.mouse.up()
+    assert _displayed_recipe(page) == {}
+    assert page.evaluate('pageModules.history.editorHistory.undo.length') == 1
+    expect(eye).to_have_attribute('aria-pressed', 'false')
+    page.keyboard.press('Control+z')
+    expect(page.locator('#saveBtn')).to_be_disabled()
+    expect(eye).to_have_attribute('aria-pressed', 'true')

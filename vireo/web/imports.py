@@ -1681,6 +1681,16 @@ def create_imports_blueprint(
             "files": files,
         })
 
+    @blueprint.route("/api/import/storage-preview", methods=["POST"])
+    def api_import_storage_preview() -> ResponseReturnValue:
+        """Estimate local processing and remote archive space without starting an import."""
+        from services.import_storage import preview_import_storage
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected an import request", 400)
+        return import_response(preview_import_storage(imports, get_db(), body))
+
     @blueprint.route("/api/import/destination-preview", methods=["POST"])
     def api_import_destination_preview() -> ResponseReturnValue:
         """Preview destination folder structure without copying files."""

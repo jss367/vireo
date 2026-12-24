@@ -131,9 +131,16 @@ export const exportFolderBrowser = new VireoFolderBrowser({
 export async function browseForExportDestination() {
   var destination = /** @type {HTMLInputElement} */ (document.getElementById('exportDest'));
   var seqBeforePicker = exportFolderBrowser.sequence;
-  var result = await pickDirectory('Select export folder', {
-    defaultPath: destination.value.trim() || undefined,
-  });
+  var result;
+  try {
+    result = await pickDirectory('Select export folder', {
+      defaultPath: destination.value.trim() || undefined,
+    });
+  } catch (error) {
+    console.error('Could not open native export folder picker:', error);
+    exportFolderBrowser.open('destination');
+    return;
+  }
   if (result) {
     destination.value = Array.isArray(result) ? result[0] : result;
     VireoExportPresets.markCustom();

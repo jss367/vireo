@@ -670,3 +670,31 @@ def test_reject_malformed_range(invalid):
         normalize_recipe({"local": {
             "mask": {"ref": "a" * 12, "source_digest": "test"}, "ranges": [selection],
         }})
+
+
+def test_disabled_sections_round_trip_without_changing_rendered_pixels():
+    image = Image.new("RGB", (64, 48), (100, 110, 120))
+    mask = Image.new("L", image.size, 255)
+    disabled = {
+        "adjustments": {"exposure": 2, "white_balance": {"tint": -50}, "lens_profile": True,
+                        "vignetting": 70, "noise_reduction": 50, "denoise_mode": "camera"},
+        "local": {"mask": {"ref": "abcdef123456", "source_digest": "test"},
+                  "regions": [{"region": "subject", "adjustments": {"contrast": 50}}]},
+    }
+    for active in ({}, {"adjustments": {"tone_curve": {"midtones": 65}}, "rotation": 90}):
+        stored = normalize_recipe(recipe_to_json({**active, "disabled": disabled}))
+        assert stored == {"version": 1, **active, "disabled": disabled}
+        expected = image_edits.apply_recipe_to_loaded_image(image.copy(), active)
+        rendered = image_edits.apply_recipe_to_loaded_image(image.copy(), stored, local_mask=mask)
+        np.testing.assert_array_equal(np.asarray(rendered), np.asarray(expected))
+    assert normalize_recipe({"disabled": {"adjustments": {"exposure": 0}}}) is None
+
+
+@pytest.mark.parametrize("disabled", [
+    [], {"crop": {}}, {"adjustments": {"exposure": 8}}, {"local": {"regions": "bad"}},
+    {"adjustments": {"white_balance": {"temperature": 20}}},
+    {"adjustments": {"point_curves": {"red": [[0, 20], [100, 100]]}}},
+])
+def test_disabled_settings_must_be_valid_and_separate(disabled):
+    with pytest.raises(RecipeError):
+        normalize_recipe({"adjustments": {"contrast": 10, "tone_curve": {"white": 85}}, "disabled": disabled})
