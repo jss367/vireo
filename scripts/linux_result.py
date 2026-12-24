@@ -1,0 +1,66 @@
+"""Accept only a completed Linux check for this merge, attempt and selection.
+
+All other outcomes leave the job's normal hosted steps enabled. Run with -I
+so the API client cannot import modules from the checkout.
+"""
+
+import hashlib
+import http.client
+import json
+import os
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+# Stable GitHub account ID for jss367. Workflows using GITHUB_TOKEN act as a bot.
+OWNER_ID = 3067731
+WAIT_SECONDS = {"lint": 45, "typecheck": 120, "chromium": 300, "webkit": 300, "unit": 120}
+
+
+def result(statuses, prefix, merge, task, selection):
+    accepted = False
+    for status in statuses:
+        if status["creator"]["id"] != OWNER_ID or status["state"] != "success":
+            continue
+        if status["context"] == prefix + task and status["description"] == (
+            f"{merge} {selection}" if task == "unit" else merge
+        ):
+            return "passed"
+        if status["context"] == prefix + "lint" and status["description"] == merge:
+            accepted = True
+    return "waiting" if accepted else "unavailable"
+
+
+def passed(task):
+    env = os.environ
+    prefix = f"vireo-linux/{env['GITHUB_RUN_ID']}/{env['GITHUB_RUN_ATTEMPT']}/"
+    selection = hashlib.sha256(Path(".test-impact/selected.txt").read_bytes()).hexdigest() if task == "unit" else None
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/jss367/vireo/commits/{env['HEAD_SHA']}/statuses?per_page=100",
+        headers={"Authorization": f"Bearer {env['GH_TOKEN']}"},
+    )
+    start = time.monotonic()
+    while time.monotonic() - start < WAIT_SECONDS[task]:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            state = result(json.load(response), prefix, env["GITHUB_SHA"], task, selection)
+        if state == "passed":
+            return True
+        if state == "unavailable" and time.monotonic() - start >= 30:
+            break
+        # Browser tests take several minutes. Limit requests against the
+        # repository's shared Actions API allowance once lint has passed.
+        time.sleep(20 if state == "waiting" and task in {"chromium", "webkit"} else 6)
+    return False
+
+
+if __name__ == "__main__":
+    try:
+        if passed(sys.argv[1]):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                print("passed=true", file=output)
+            print("Verified the Linux worker's passing result for this merge and workflow attempt.")
+        else:
+            print("No matching pass. Running on GitHub.")
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        print("Linux result unavailable. Running on GitHub.")
