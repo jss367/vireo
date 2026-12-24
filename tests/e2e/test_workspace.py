@@ -37,7 +37,13 @@ def test_work_locally_full_cycle(live_server, page, tmp_path):
     modal = page.locator("#stageLocalFoldersModal")
     expect(modal).to_have_class("modal-overlay open")
     chosen_parent = tmp_path / "chosen-local-storage"
-    modal.locator("[data-local-destination-base]").fill(str(chosen_parent))
+    chosen_parent.mkdir()
+    modal.locator("[data-local-destination-base]").fill(str(tmp_path))
+    modal.locator("[data-browse-local-destination]").click()
+    page.locator(".folder-browser-item", has_text=chosen_parent.name).click()
+    expect(page.locator("#folderBrowserPath")).to_have_text(str(chosen_parent))
+    page.locator("#folderBrowserSelectBtn").click()
+    expect(modal.locator("[data-local-destination-base]")).to_have_value(str(chosen_parent))
     expect(modal.locator("[data-local-destination-preview]")).to_contain_text(
         str(chosen_parent / "nas-src")
     )

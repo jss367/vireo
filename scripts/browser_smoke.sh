@@ -6,6 +6,11 @@ common=(
   tests/e2e/test_browse_panel_retry.py
   tests/e2e/test_jobs_polling.py
   tests/e2e/test_review_photo_actions.py
+  tests/e2e/test_desktop_controls.py
+  tests/e2e/test_export_custom_settings.py::test_native_export_folder_selection_and_cancel
+  tests/e2e/test_export_custom_settings.py::test_native_export_picker_failure_opens_folder_browser
+  tests/e2e/test_external_navigation.py::test_native_dialog_options_for_multiple_folders_and_filtered_files
+  tests/e2e/test_import_page.py::test_copy_mode_with_no_preview_run_sends_no_selection_fields
 )
 case "$1" in
   chromium)

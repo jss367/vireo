@@ -12,7 +12,12 @@ import { addSourcePath, selectedSourceCountOptions } from './sources.js';
 export async function browseForSource() {
   if (hasPickDirectory()) {
     const seqBeforePicker = importFolderBrowser.sequence;
-    const result = await pickDirectory('Select source folders', { multiple: true });
+    let result;
+    try {
+      result = await pickDirectory('Select source folders', { multiple: true });
+    } catch {
+      return openImportFolderBrowser('source');
+    }
     if (result) {
       const paths = Array.isArray(result) ? result : [result];
       paths.forEach(addSourcePath);
@@ -30,7 +35,12 @@ export async function browseForSource() {
 export async function browseForDestination() {
   if (hasPickDirectory()) {
     const seqBeforePicker = importFolderBrowser.sequence;
-    const result = await pickDirectory('Select archive folder');
+    let result;
+    try {
+      result = await pickDirectory('Select archive folder');
+    } catch {
+      return openImportFolderBrowser('destination');
+    }
     if (result) {
       const path = Array.isArray(result) ? result[0] : result;
       if (path) {

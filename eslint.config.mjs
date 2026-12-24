@@ -208,7 +208,10 @@ const classicScriptGlobals = {
     'vireo-api.js': ['safeFetch'],
   },
   'vireo-filter.js': {'vireo-utils.js': ['escapeHtml']},
-  'vireo-folder-browser.js': {'vireo-utils.js': ['escapeHtml']},
+  'vireo-folder-browser.js': {
+    'vireo-utils.js': ['escapeHtml'],
+    'tauri-bridge.js': ['isVireoDesktop', 'pickDirectory', 'logWarn'],
+  },
   'vireo-panorama.js': {'navbar-globals.js': ['safeEventSource', 'showToast'], 'vireo-api.js': ['safeFetch']},
   'vireo-pending-archives.js': {'vireo-utils.js': ['Vireo', 'VireoViewPreferences']},
   'vireo-release-originals.js': {
@@ -226,7 +229,6 @@ const classicScriptGlobals = {
     'vireo-api.js': ['Vireo'],
     'vireo-utils.js': ['Vireo', 'escapeAttr', 'escapeHtml', 'formatBytes'],
     'vireo-page-hooks.js': ['Vireo'],
-    'tauri-bridge.js': ['pickDirectory'],
     'navbar-globals.js': ['safeEventSource', 'showToast'],
   },
 };

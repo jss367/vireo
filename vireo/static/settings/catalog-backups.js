@@ -1,7 +1,7 @@
 // Catalog backup list, Back up now, and preparing or cancelling a restore.
 // ES module.
 
-import { confirmInPage, pickDirectory, escapeAttr, escapeHtml, estimateSuffix, formatBytes, safeEventSource, safeFetch } from './shared.js';
+import { confirmInPage, browseForFolder, escapeAttr, escapeHtml, estimateSuffix, formatBytes, safeEventSource, safeFetch } from './shared.js';
 
 /* ---------- Catalog backups ---------- */
 // The backup list, Back up now, and Restore. Restore runs a job that copies
@@ -284,8 +284,8 @@ export function setupCatalogBackups() {
   document.getElementById('saveSecondary')?.addEventListener('click',()=>configureSecondary());
   document.getElementById('stopSecondary')?.addEventListener('click',()=>configureSecondary(true));
   document.getElementById('browseSecondary')?.addEventListener('click',async ()=>{
-    const folder = await pickDirectory('Choose a secondary backup folder');
-    if (folder) /** @type {HTMLInputElement} */ (document.getElementById('secondaryFolder')).value = String(folder);
+    const input = /** @type {HTMLInputElement} */ (document.getElementById('secondaryFolder'));
+    await browseForFolder(input, 'Choose a secondary backup folder');
   });
   var section = document.getElementById('catalogBackupsSection');
   if (!section) return;

@@ -7,7 +7,7 @@
 // is the one list of what the page uses from shared code.
 //
 // The forwarders look the global up at call time, as a classic script does,
-// so one replaced at runtime (tests stub safeFetch and pickDirectory) is still
+// so one replaced at runtime (tests stub safeFetch) is still
 // the one called, and a shared function that may be absent keeps its guard
 // here. The helpers from vireo-utils.js are pure and loaded first by
 // _navbar.html, so they are bound once.
@@ -111,11 +111,6 @@ export function filterBar() {
   return window.VireoFilter;
 }
 
-/** A folder browser over the shared overlay (vireo-folder-browser.js). @param {SettingsFolderBrowserOptions} options */
-export function createFolderBrowser(options) {
-  return new window.VireoFolderBrowser(options);
-}
-
 /**
  * List the commands that install rsync under a status line (vireo-rsync-help.js).
  * @param {HTMLElement|null} container @param {unknown} commands
@@ -134,10 +129,8 @@ export function isTauri() {
   return typeof window.isVireoDesktop === 'function' && window.isVireoDesktop();
 }
 
-/** The desktop app's folder dialog (tauri-bridge.js). @param {string} title @param {{defaultPath?: string}=} options */
-export function pickDirectory(title, options) {
-  return window.pickDirectory(title, options);
-}
+// Shared native picker with an in-page fallback for directory inputs.
+export const browseForFolder = window.browseForFolder;
 
 /**
  * Hand the page hooks the shared navbar calls to the page-hook registry

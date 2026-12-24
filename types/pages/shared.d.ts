@@ -89,6 +89,7 @@ interface WorkspaceSwitcher {
 }
 interface Window {VireoWorkspaceSwitcher: {create(options: WorkspaceSwitcherOptions): WorkspaceSwitcher};}
 
+interface Window {browseForFolder(input: HTMLInputElement, title: string): Promise<void>;}
 interface FolderBrowserModeBase {
   title?: string | (() => string);
   startPath?: string | (() => string);

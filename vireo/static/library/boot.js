@@ -154,7 +154,7 @@ async function openSaved(id, push = true) {
   grid = undefined;
   dirty = false;
   returnCard = null;
-  clearSelection = () => selected.clear();
+  gridActions = undefined;
   cancel = new AbortController();
   el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','filterChips']) el(key).replaceChildren();
@@ -384,7 +384,8 @@ function media(id, kind='thumbnail') {
 /** @type {Element|null} */ let returnCard = null;
 /** @type {(()=>Promise<void>)|undefined} */ let reopen;
 let dirty = false;
-let clearSelection = () => selected.clear();
+/** @type {ReturnType<typeof bindGrid> | undefined} */
+let gridActions;
 
 function reconcile() {
   const card = returnCard || results.querySelector('.lv-card:focus-within') || firstVisibleCard();
@@ -738,7 +739,7 @@ function render(position) {
     },
   });
   const signal = cancel.signal;
-  clearSelection = bindGrid({grid, rows:result.photos || result.groups, photos:!!result.photos,
+  gridActions = bindGrid({grid, rows:result.photos || result.groups, photos:!!result.photos,
     signal, selected, changed:actionLabel, review, open:(row, full) => detail(row.id,row,full),
     read:async () => (await request('library/resolve',{...scope,ids_only:true,...ordering()},signal)).ids,
   });
@@ -773,7 +774,7 @@ async function load(anchor=0, initial=null, position=undefined) {
   grid = undefined;
   dirty = false;
   returnCard = null;
-  clearSelection = () => selected.clear();
+  gridActions = undefined;
   cancel = new AbortController();
   dialog.close();
   ready = false;
@@ -979,7 +980,8 @@ el('actionMenu').addEventListener('click', () => {
     button('Adjust capture time…',()=>openDetails(ids,'time')),button('Export settings…',()=>openDetails(ids,'export')),
     button('Details and metadata…',()=>openDetails(ids)));
   if (selected.size) box.append(button('Clear selection',()=>{
-    clearSelection();
+    if (gridActions) gridActions.clear();
+    else selected.clear();
     actionLabel();
     dialog.close();
   }));
@@ -1106,6 +1108,16 @@ window.Vireo.registerPageHooks({
   openExportModal: openLibraryExport,
   openLibraryTool: openLibraryTool,
   getActiveSelection: activePhotos,
+  moveBrowseSelection: step => {
+    if (dialog.open) {
+      const next = dialog.querySelector(step < 0 ? '.lv-previous' : '.lv-next');
+      if (next instanceof HTMLButtonElement) next.click();
+      else failure(step < 0 ? 'No previous photo.' : 'No next photo.');
+      return;
+    }
+    if (!ready || !gridActions) return false;
+    return gridActions.move(step < 0 ? 'ArrowLeft' : 'ArrowRight');
+  },
   openBrowseCompare: () => compare(activePhotos()),
   openBestBatchForIds: rank,
   openSelectedInBurstReview: () => burst(activePhotos()),

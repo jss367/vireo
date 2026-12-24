@@ -98,7 +98,9 @@ _EXPOSE = """async ([modules, fields]) => {
   }
   if (!document.querySelector('script[type="module"][src="/static/navbar-boot.js"]')) return false;
   const loaded = {};
-  for (const path of modules) loaded[path] = await import('/static/' + path);
+  // In WebKit an init script resolves relative imports against web-inspector://.
+  // Use the document origin on keyboard and link navigations as well as goto.
+  for (const path of modules) loaded[path] = await import(location.origin + '/static/' + path);
   const define = (name, descriptor) => {
     const own = Object.getOwnPropertyDescriptor(window, name);
     if (own && !own.configurable) return;

@@ -200,6 +200,7 @@ registerPageHooks({
   changeLocalHistory: changeLocalHistory,
   beforeHistoryChange: beforeHistoryChange,
   afterHistoryChange: afterHistoryChange,
+  moveBrowseSelection: editorNav,
   // The navbar's native Export command.
   openExportModal: openExportModal,
   // The export modal's shared controllers.

@@ -4,7 +4,7 @@
 import { saveConfig } from './config.js';
 import { settingsErrorMessage } from './page.js';
 import {
-  appendRsyncInstallCommands, createFolderBrowser, isTauri, pickDirectory, safeFetch, showToast,
+  appendRsyncInstallCommands, browseForFolder, safeFetch, showToast,
 } from './shared.js';
 import { state } from './state.js';
 
@@ -18,41 +18,10 @@ export function _genTargetId() {
 
 export var _rtInputCss = 'background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:12px;';
 
-/** @type {HTMLInputElement|null} */ var _rtFolderInput = null;
-/** @type {VireoFolderBrowser|null} */ var _rtFolderBrowser = null;
-
-export function setupSettingsFolderBrowser() {
-  _rtFolderBrowser = createFolderBrowser({
-    overlayId: 'folderBrowser',
-    modes: {
-      local: {
-        title: function() { return 'Choose ' + _rtFolderInput?.getAttribute('aria-label'); },
-        startPath: function() { return _rtFolderInput?.value.trim() || ''; },
-        onSelect: function(path) { _rtSelectFolder(_rtFolderInput, path); },
-      },
-    },
-  });
-}
-
-/** @param {HTMLInputElement|null} input @param {string|null|undefined} path */ function _rtSelectFolder(input, path) {
-  // A target may have been removed while a native dialog was open.
-  if (!input || !input.isConnected || !path) return;
-  input.value = String(path);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
 /** @param {HTMLInputElement} input @param {HTMLButtonElement} button */ async function _rtBrowseFolder(input, button) {
   button.disabled = true;
   try {
-    if (isTauri()) {
-      var path = await pickDirectory('Choose ' + input.getAttribute('aria-label'), {
-        defaultPath: input.value.trim() || undefined,
-      });
-      _rtSelectFolder(input, Array.isArray(path) ? path[0] : path);
-      return;
-    }
-    _rtFolderInput = input;
-    _rtFolderBrowser?.open('local');
+    await browseForFolder(input, 'Choose ' + input.getAttribute('aria-label'));
   } catch (e) {
     showToast('Could not open folder picker: ' + settingsErrorMessage(e), 'error');
   } finally {

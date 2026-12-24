@@ -6,6 +6,7 @@
 <title>Browse · Vireo</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/static/vireo-base.css">
+<link rel="stylesheet" href="/static/vireo-folder-browser.css">
 <link rel="stylesheet" href="/static/vireo-library.css">
 <link rel="stylesheet" href="/static/vireo-inaturalist.css">
 </head>
@@ -81,6 +82,7 @@
   </main>
   {% include '_library_dialog.html' %}
 </div>
+{% include '_folder_browser.html' %}
 <template id="inatTemplate">
   {% include '_inat_comparison.html' %}
 </template>
@@ -89,6 +91,7 @@
 <script defer src="/static/vireo-browse-compare.js"></script>
 <script defer src="/static/vireo-date-order.js"></script>
 <script defer src="/static/vireo-thumbnail-queue.js"></script>
+<script defer src="/static/vireo-folder-browser.js"></script>
 <script type="module" src="/static/library/boot.js"></script>
 </body>
 </html>

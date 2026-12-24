@@ -115,9 +115,10 @@ function syncReviewOpen() {
 
 // Compare has no focused pane. Its pane menus carry explicit IDs, while
 // the grid selection behind it can contain additional, invisible frames.
-function photoCommandBlocked() {
+function photoCommandBlocked(allowViewer = false) {
+  const dialogs = allowViewer ? 'dialog[open]:not(#viewDialog[data-photo-id])' : 'dialog[open]';
   if (window.VireoDialog?.hasActive() || document.querySelector(
-    'dialog[open], .help-overlay.active, .report-overlay.active, .shortcuts-overlay.open, ' +
+    dialogs + ', .help-overlay.active, .report-overlay.active, .shortcuts-overlay.open, ' +
     '#commandPalette:not([hidden]), .folder-browser-overlay.open, #queuePrompt:not([hidden]), ' +
     '.browse-compare-overlay.active, .similar-overlay.active, .modal-overlay.open, .inspect-overlay.open, .pipeline-overlay.active'
   )) return true;
@@ -514,8 +515,15 @@ async function nativeMenuReviewOrToolCommand(command) {
     case 'review_next':
       var step = command === 'review_previous' ? -1 : 1;
       var moveBrowseSelection = Vireo.pageHook('moveBrowseSelection');
-      if (typeof lightboxNav === 'function' && typeof vireoLightboxSession !== 'undefined' && vireoLightboxSession.requestedPhotoId() != null) lightboxNav(step);
-      else if (moveBrowseSelection) moveBrowseSelection(step);
+      if (photoCommandBlocked(true)) {
+        nativeMenuError('Close the current dialog before switching photos.');
+      } else if (nativeMenuLightboxOpen()) {
+        lightboxNav(step);
+      } else if (!moveBrowseSelection) {
+        nativeMenuError('Open a photo or a photo grid to switch photos.');
+      } else if (await moveBrowseSelection(step) === false) {
+        nativeMenuInfo(step < 0 ? 'No previous photo.' : 'No next photo.');
+      }
       break;
     case 'review_mark_wildlife':
       await nativeMenuSetWildlifeExcluded(false);

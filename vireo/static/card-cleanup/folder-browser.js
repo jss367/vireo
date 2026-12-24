@@ -33,7 +33,12 @@ export async function cardCleanupBrowse() {
   // when the desktop shell offers one, in-page browser otherwise.
   if (hasPickDirectory()) {
     const seqBeforePicker = cardFolderBrowser.sequence;
-    const result = await pickDirectory('Select the card folder');
+    let result;
+    try {
+      result = await pickDirectory('Select the card folder');
+    } catch {
+      return openCardFolderBrowser();
+    }
     if (result) {
       const path = Array.isArray(result) ? result[0] : result;
       if (path) /** @type {HTMLInputElement} */ (document.getElementById('card-cleanup-source')).value = path;

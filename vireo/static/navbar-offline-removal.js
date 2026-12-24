@@ -8,9 +8,10 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
 /** @param {OfflineWarning} warning */
 async function saveOfflineCopies(warning) {
   const title = 'Save offline copies';
+  const enterPath = () => Vireo.prompt({title, label: 'Destination folder path', confirmLabel: 'Save'});
   const destination = typeof pickDirectory === 'function' && typeof isVireoDesktop === 'function' && isVireoDesktop()
-    ? await pickDirectory(title)
-    : await Vireo.prompt({title, label: 'Destination folder path', confirmLabel: 'Save'});
+    ? await pickDirectory(title).catch(enterPath)
+    : await enterPath();
   if (!destination) return;
   if (warning.photo_ids.length > 1) showToast('Saving offline copies…', 'info');
   const result = /** @type {{folder: string}} */ (await safeFetch('/api/batch/save-offline', {

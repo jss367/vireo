@@ -1,12 +1,14 @@
 """The desktop deletion dialog can rescue a real offline original before removal."""
 from pathlib import Path
 
+import pytest
 from offline_cache import cache_photo_original
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 
 
-def test_cancel_save_and_remove_offline_photo(live_server, page, tmp_path):
+@pytest.mark.parametrize("picker_fails", [False, True])
+def test_cancel_save_and_remove_offline_photo(live_server, page, tmp_path, picker_fails):
     db = live_server["db"]
     folder = tmp_path / "source"
     folder.mkdir()
@@ -34,6 +36,13 @@ def test_cancel_save_and_remove_offline_photo(live_server, page, tmp_path):
     expect(page.locator("#deleteModal")).to_be_hidden()
     assert cached.is_file() and db.photos.get(pid) is not None
 
+    # The native picker failed. Recover through a manual destination without
+    # authorizing the pending removal or touching the only surviving copy.
+    if picker_fails:
+        page.evaluate("""() => {
+            window.isVireoDesktop = () => true;
+            window.pickDirectory = async () => { throw new Error('Picker unavailable'); };
+        }""")
     ask()
     dialog.get_by_text("Save a Copy…").click()
     destination = tmp_path / "saved"

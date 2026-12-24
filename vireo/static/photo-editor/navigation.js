@@ -51,9 +51,9 @@ export function updateNavControls() {
   var ids = state.navIds || [];
   var current = Number(state.photoId);
   var idx = ids.indexOf(current);
-  if (idx === -1) return;
+  if (idx === -1) return false;
   var newIdx = idx + delta;
-  if (newIdx < 0 || newIdx >= ids.length) return;
+  if (newIdx < 0 || newIdx >= ids.length) return false;
   if (!(await confirmDiscardEdits('Discard unsaved edits to this photo?'))) return;
   // The answer was about the photo that was open when the question was asked.
   if (Number(state.photoId) !== current) return;

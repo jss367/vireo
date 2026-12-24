@@ -1,4 +1,5 @@
 export const createDateOrder = window.createDateOrder;
+export const browseForFolder = window.browseForFolder;
 
 /** @typedef {Record<string, any>} Data */
 /** @param {string} path @param {Data} [body] @param {AbortSignal} [signal] @param {Record<string,string>} [headers] */
