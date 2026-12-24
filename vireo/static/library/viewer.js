@@ -146,17 +146,21 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   const pending = new Map();
   let displayed = 0;
   let key = '';
-  const failed = new Set();
-  let lastFailure = 0;
+  const failed = new Set(/** @type {number[]} */ ([]));
   const retry = button('Retry image', () => {
-    failed.delete(lastFailure);
     retry.hidden = true;
-    return load(lastFailure);
+    return load(Math.max(...failed));
   });
   retry.hidden = true;
   /** @type {number[]} */ let sizes = [];
   let offline = true;
   function highest() { return Math.max(displayed, ...pending.keys()); }
+  function updateRetry() {
+    // A decoded fallback still leaves the sharper request available for retry.
+    const target = Math.max(0,...failed);
+    retry.hidden = target <= highest();
+    status.textContent = retry.hidden ? '' : target === Infinity ? 'Original unavailable' : 'Higher resolution unavailable';
+  }
   buttons.append(status,retry);
 
   // Keep the last good image visible until the new pixels are decoded. A
@@ -184,16 +188,15 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
       image = next;
       displayed = size;
       zoom.paint();
-      if (size === highest()) { status.textContent = ''; retry.hidden = true; }
+      failed.delete(size);
+      if (size === highest()) updateRetry();
       return;
     }
     if (size < highest()) return;
     failed.add(size);
     const fallback = sizes[0];
     if (!highest() && fallback && size !== fallback) return load(fallback);
-    lastFailure = size;
-    retry.hidden = false;
-    status.textContent = size === Infinity ? 'Original unavailable' : 'Higher resolution unavailable';
+    updateRetry();
   }
 
   function fit() {

@@ -475,3 +475,31 @@ def test_inspector_flag_refuses_a_photo_that_went_offline(live_server, page):
         page.keyboard.press("x")
     assert response.value.status == 409
     assert db.photos.get(pid)["flag"] == "flagged"
+
+
+def test_retry_sharper_preview_keeps_the_fallback_visible(live_server, page, tmp_path):
+    page.set_viewport_size({"width": 1400, "height": 1500})
+    page.add_init_script("Object.defineProperty(window, 'devicePixelRatio', {value: 2})")
+    pid = live_server["data"]["photos"][-1]
+    Image.new("RGB", (300, 200)).save(tmp_path / "thumbs" / f"{pid}.jpg")
+    small = tmp_path / "small.jpg"
+    sharp = tmp_path / "sharp.jpg"
+    Image.new("RGB", (900, 600)).save(small)
+    Image.new("RGB", (1200, 800)).save(sharp)
+    fitted = f"**/api/library/media/*/{pid}/preview?size=2560"
+    held = []
+    page.route(fitted, lambda route: held.append(route))
+    page.route(fitted, lambda route: route.abort(), times=1)
+    page.route(f"**/api/library/media/*/{pid}/preview?size=1920", lambda route: route.fulfill(path=small))
+    cards = _home(live_server, page)
+    cards.first.locator("button").click()
+    photo = page.locator("#dialogBody img.lv-large")
+    expect(photo).to_have_js_property("naturalWidth", 900)
+    retry = page.get_by_role("button", name="Retry image")
+    expect(retry).to_be_visible()
+    with page.expect_request(fitted):
+        retry.click()
+    expect(photo).to_have_js_property("naturalWidth", 900)
+    held.pop().fulfill(path=sharp)
+    expect(photo).to_have_js_property("naturalWidth", 1200)
+    expect(retry).to_be_hidden()
