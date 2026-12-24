@@ -1101,7 +1101,11 @@ def test_recipe_names_match_the_apps():
     read |= set(re.findall(r'adjustments\.get\("([a-z_]+)"', inspect.getsource(edit_recipe._normalize_white_balance)))
     known = read | set(edit_recipe._ADJUSTMENT_RANGES) | set(edit_recipe._WHITE_BALANCE_RANGES)
     assert set(mcp_server.ADJUSTMENT_KEYS) == known
-    top = inspect.getsource(edit_recipe.normalize_recipe) + inspect.getsource(edit_recipe._normalize_geometry)
+    top = (
+        inspect.getsource(edit_recipe.normalize_recipe)
+        + inspect.getsource(edit_recipe._normalize_geometry)
+        + inspect.getsource(edit_recipe._normalize_settings)
+    )
     local = inspect.getsource(edit_recipe._normalize_local)
     nested = {
         "crop": set(re.findall(r'crop\["([a-z]+)"\]', inspect.getsource(edit_recipe._normalize_crop))),

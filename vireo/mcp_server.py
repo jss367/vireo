@@ -217,7 +217,7 @@ DEFAULT_FOCUS_SIZE = 768
 FULL_SCALE = 0.98
 # The names a recipe may use (``edit_recipe``; tests keep them equal). The app
 # ignores a name it does not know, so a misspelled one would save nothing.
-RECIPE_KEYS = ("version", "crop", "rotation", "straighten", "flip", "adjustments", "local")
+RECIPE_KEYS = ("version", "crop", "rotation", "straighten", "flip", "adjustments", "local", "disabled")
 ADJUSTMENT_KEYS = (
     "exposure", "highlights", "shadows", "whites", "blacks", "contrast", "vibrance", "saturation",
     "texture", "clarity", "dehaze", "sharpen", "sharpen_radius", "noise_reduction", "denoise_mode",
