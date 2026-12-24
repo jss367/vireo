@@ -53,3 +53,22 @@ def test_full_frame_and_missing_neighbor():
     frames[2]["regions"] = []
     check = inspect_subjects(frames)[1]
     assert check["warnings"] == ["nearly_full_frame"] and not check["alternatives"]
+
+
+def test_holdout_keeps_enriched_cases_and_unresolved_frames_separate():
+    from subject_holdout import report
+
+    outings = [{"outing": "A", "encounters": [burst()]}]
+    sample = {"outing": "A", "photo_id": 1, "cohort": "sample", "acceptable_ids": [10]}
+    extra = dict(sample, photo_id=2, cohort="extra", acceptable_ids=[50])
+    unknown = {"outing": "A", "photo_id": 3, "cohort": "sample", "excluded": "uncertain"}
+    result = report(outings, [sample, extra, unknown])["A"]
+    assert result["sample"]["labeled"] == 1
+    assert result["sample"]["excluded"] == {"uncertain": 1}
+    assert result["sample"]["regressions"] == 0
+    assert result["extra"]["regressions"] == 1
+    for bad in (sample, dict(extra, outing="B"), dict(extra, excluded="uncertain"), dict(extra, cohort="bad")):
+        with pytest.raises(ValueError):
+            report(outings, [sample, bad])
+    with pytest.raises(ValueError):
+        report([*outings, dict(outings[0], outing="B")], [])

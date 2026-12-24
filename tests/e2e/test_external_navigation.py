@@ -120,26 +120,50 @@ def test_native_quick_open_reviews_checked_metadata_before_opening(live_server, 
     expect(page.locator("#inatModal")).to_have_class("modal-overlay open")
 
 
-def test_missing_token_disables_direct_send_and_offers_inline_setup_and_export(
+def test_missing_token_keeps_setup_in_view_in_place_of_send(
     live_server, page,
 ):
+    page.set_viewport_size({"width": 1000, "height": 650})
     page.goto(f"{live_server['url']}/browse")
     _mock_tauri(page)
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'vireo-gold')")
 
     page.evaluate("item => openInatQuickModal([item], [])", _item())
 
+    # The user can be at the browser upload instructions, well below the photo.
+    page.locator("#inatCards").evaluate("el => { el.scrollTop = el.scrollHeight; }")
+    assert page.locator("#inatCards").evaluate("el => el.scrollTop > 0")
+    expect(page.locator("#inatQuickExportBtn")).to_be_in_viewport()
     expect(page.locator("#inatTokenSetup")).to_contain_text(
         "Direct submission needs an iNaturalist token"
     )
-    expect(page.locator("#inatQuickToken")).to_be_visible()
+    expect(page.get_by_role("link", name="Get a token")).to_be_in_viewport()
+    expect(page.locator("#inatQuickToken")).to_be_in_viewport()
     expect(page.locator("#inatQuickTokenBtn")).to_have_text("Validate & Save")
+    expect(page.locator("#inatQuickTokenBtn")).to_be_in_viewport()
+    expect(page.locator("#inatSubmitBtn")).to_be_hidden()
     expect(page.locator("#inatSubmitBtn")).to_be_disabled()
     expect(page.locator("#inatQuickExportBtn")).to_be_enabled()
+    page.locator("#inatQuickTokenBtn").click()
+    expect(page.locator("#inatQuickTokenStatus")).to_contain_text("Paste a token")
+    expect(page.locator("#inatQuickToken")).to_be_focused()
+    assert _open_commands(page) == []
+    page.get_by_role("link", name="Get a token").click()
+    assert _open_commands(page) == [
+        {"command": "open_external_url", "args": {"url": "https://www.inaturalist.org/users/api_token"}}
+    ]
 
 
 def test_valid_inline_token_switches_modal_to_direct_submission(live_server, page):
     page.goto(f"{live_server['url']}/browse")
     _mock_tauri(page)
+    submissions = []
+
+    def reject_submit(route):
+        submissions.append(route.request)
+        route.abort()
+
+    page.route("**/api/inat/submit", reject_submit)
     page.route(
         "**/api/inat/token",
         lambda route: route.fulfill(
@@ -155,6 +179,17 @@ def test_valid_inline_token_switches_modal_to_direct_submission(live_server, pag
     page.locator("#inatIncludeLocation0").uncheck()
     page.locator("#inatIncludeDescription0").check()
     page.locator("#inatQuickDescription0").fill("Seen beside the trail")
+    page.route(
+        "**/api/inat/token",
+        lambda route: route.fulfill(status=401, json={"error": "Invalid or expired token"}),
+        times=1,
+    )
+    page.locator("#inatQuickToken").fill("expired-token")
+    page.locator("#inatQuickToken").press("Enter")
+    expect(page.locator("#inatQuickTokenStatus")).to_contain_text("Invalid or expired token")
+    expect(page.locator("#inatQuickToken")).to_be_focused()
+    expect(page.locator("#inatSubmitBtn")).to_be_hidden()
+
     page.locator("#inatQuickToken").fill("valid-token")
     page.locator("#inatQuickTokenBtn").click()
 
@@ -163,8 +198,11 @@ def test_valid_inline_token_switches_modal_to_direct_submission(live_server, pag
     expect(page.locator("#inatLat0")).to_have_value("")
     expect(page.locator("#inatLng0")).to_have_value("")
     expect(page.locator("#inatDesc0")).to_have_value("Seen beside the trail")
+    expect(page.locator("#inatTokenSetup")).to_have_count(0)
+    expect(page.locator("#inatSubmitBtn")).to_be_visible()
     expect(page.locator("#inatSubmitBtn")).to_be_enabled()
     expect(page.locator("#inatSubmitBtn")).to_have_text("Send to iNaturalist")
+    assert submissions == []
 
 
 def test_stale_token_validation_does_not_reopen_closed_modal(live_server, page):
@@ -197,7 +235,9 @@ def test_stale_token_validation_does_not_replace_new_quick_modal(live_server, pa
 
     expect(page.locator("#inatQuickToken")).to_be_visible()
     expect(page.locator("#inatCards")).to_contain_text("photo-2.jpg")
+    expect(page.locator("#inatSubmitBtn")).to_be_hidden()
     expect(page.locator("#inatSubmitBtn")).to_be_disabled()
+    expect(page.locator("#inatQuickTokenBtn")).to_be_enabled()
     assert page.evaluate("inatQueue.map(item => item.photo_id)") == [2]
 
 
@@ -525,6 +565,8 @@ def test_batch_quick_uploads_require_explicit_per_item_open(live_server, page):
 
     assert _open_commands(page) == []
     expect(page.locator("#inatModal")).to_have_class("modal-overlay open")
+    expect(page.locator("#inatSubmitBtn")).to_be_hidden()
+    expect(page.locator("#inatQuickTokenBtn")).to_be_in_viewport()
     expect(page.locator("#inatCards a", has_text="Open Upload")).to_have_count(2)
     expect(page.locator("#inatCards button", has_text="Copy URL")).to_have_count(2)
 

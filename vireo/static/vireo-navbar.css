@@ -1689,7 +1689,20 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .sc-footer a:hover { text-decoration: underline; }
 
 /* ---------- iNat Submission Modal ---------- */
-.inat-modal { width: 560px; }
+.inat-modal { width: 560px; display: flex; flex-direction: column; }
+#inatCards { min-height: 0; }
+#inatActions { align-items: flex-end; }
+.inat-modal .modal-btn:disabled { opacity: .5; cursor: default; }
+#inatTokenSetup { flex: 1; min-width: 0; font-size: 13px; }
+#inatTokenSetup a { color: var(--text-primary); font-weight: 600; }
+#inatQuickTokenStatus { color: var(--text-secondary); overflow-wrap: anywhere; }
+#inatQuickTokenStatus.error { color: var(--danger); }
+.inat-token-controls { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+#inatQuickToken {
+  flex: 1 1 160px; min-width: 0; border-radius: 4px; padding: 7px 8px;
+  background: var(--bg-input); color: var(--text-primary);
+  border: 1px solid var(--border-secondary); font-size: 13px;
+}
 .inat-card {
   background: var(--bg-tertiary);
   border: 1px solid var(--border-secondary);

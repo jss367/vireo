@@ -28,6 +28,21 @@ def _open(live_server, page, mode, options):
     expect(page.locator("#inatModal")).to_have_class("modal-overlay open")
 
 
+def test_closing_during_preparation_keeps_the_late_review_closed(live_server, page):
+    pending = []
+    page.route("**/api/inat/prepare/1", lambda route: pending.append(route))
+    page.goto(f"{live_server['url']}/inaturalist")
+    with page.expect_request("**/api/inat/prepare/1"):
+        page.evaluate("() => { window.preparation = submitToInat(1); }")
+    dialog = page.locator("#inatModal")
+    expect(dialog.get_by_role("status")).to_have_text("Preparing photo for review…")
+    expect(dialog.locator("#inatSubmitBtn")).to_be_hidden()
+    dialog.get_by_role("button", name="Close").click()
+    pending[0].fulfill(json=_prepared("direct", OPTIONS))
+    page.evaluate("window.preparation")
+    expect(dialog).to_be_hidden()
+
+
 def test_quick_dialog_says_the_photo_has_two_species_and_sends_the_chosen_one(live_server, page):
     _open(live_server, page, "quick", OPTIONS)
     expect(page.locator("#inatSpeciesNote0")).to_have_text(
