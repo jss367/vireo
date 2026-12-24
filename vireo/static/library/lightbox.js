@@ -138,7 +138,11 @@ export function openInspector(row, rows, total, size, grid, signal, closed) {
     current.controller.abort();
     active = undefined;
   };
-  signal.addEventListener('abort',stop,{once:true,signal:current.controller.signal});
+  signal.addEventListener('abort', () => {
+    // Detach the old grid's focus restoration before closing the overlay.
+    stop();
+    window.closeLightbox();
+  }, {once:true,signal:current.controller.signal});
   document.addEventListener('lightbox:closed', event => {
     stop();
     const id = event instanceof CustomEvent && event.detail.photoId || row.id;

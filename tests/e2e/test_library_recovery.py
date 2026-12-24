@@ -53,6 +53,28 @@ def test_inspect_in_view_order_and_return_to_last_photo(live_server, page):
     assert page.url.endswith("/library")
 
 
+def test_desktop_tool_switch_closes_the_previous_grid_inspector(live_server, page):
+    _pictures(page)
+    cards = _home(live_server, page)
+    cards.first.locator("button").press("i")
+    overlay = page.locator("#lightboxOverlay")
+    expect(overlay).to_be_visible()
+    expect(page.locator("#lightboxFilename")).to_have_text("robin2.jpg")
+
+    page.evaluate("handleNativeMenuCommand('navigate', '/highlights')")
+    expect(page.locator("#toolSummary")).to_contain_text("confirmed")
+    expect(overlay).to_be_hidden()
+    assert page.evaluate("vireoLightboxSession.requestedPhotoId()") is None
+
+    page.evaluate("handleNativeMenuCommand('navigate', '/browse')")
+    expect(cards).to_have_count(5)
+    cards.last.locator("button").press("i")
+    expect(overlay).to_be_visible()
+    expect(page.locator("#lightboxFilename")).to_have_text("hawk1.jpg")
+    page.keyboard.press("Escape")
+    expect(cards.last.locator("button")).to_be_focused()
+
+
 def test_inspector_review_targets_visible_photo_and_updates_grid(live_server, page):
     _pictures(page)
     cards = _home(live_server, page)
