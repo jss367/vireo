@@ -94,3 +94,53 @@ def test_release_tests_the_same_mac_installer_before_review_and_publication():
     run = next(s for s in desktop["steps"] if "scripts/macos_package_smoke.py" in s.get("run", ""))
     assert "installers[0]" in run["run"]
     assert not run.get("continue-on-error") and not desktop.get("continue-on-error")
+
+
+def test_edited_export_requires_saved_rotation_and_rating(tmp_path):
+    source = tmp_path / "library"
+    source.mkdir()
+    original = source / smoke.PHOTO
+    image = Image.new("RGB", smoke.SIZE, smoke.COLOR)
+    image.save(original)
+    digest = hashlib.sha256(original.read_bytes()).digest()
+
+    def check(size, rating):
+        xmp = f'<x xmlns:xmp="http://ns.adobe.com/xap/1.0/"><xmp:Rating>{rating}</xmp:Rating></x>'.encode()
+        Image.new("RGB", size, smoke.COLOR).save(tmp_path / smoke.PHOTO, xmp=xmp)
+        smoke.verify_files(original, digest, tmp_path, edited=True)
+
+    with pytest.raises(RuntimeError, match="full-size"):
+        check(smoke.SIZE, 4)
+    with pytest.raises(RuntimeError, match="rating"):
+        check(smoke.SIZE[::-1], 2)
+    check(smoke.SIZE[::-1], 4)
+
+
+def test_only_the_known_webkit_layout_warning_is_nonfatal(tmp_path, capsys):
+    (tmp_path / "desktop.log").write_text(
+        "Uncaught error: ResizeObserver loop completed with undelivered notifications. (http://localhost/)\n"
+        f"Uncaught error: ResizeObserver failed at {tmp_path}\n"
+        "Unhandled promise rejection: Load failed\n"
+    )
+    assert list(smoke.webview_errors(tmp_path, tmp_path)) == [
+        "Uncaught error: ResizeObserver failed at <test>",
+        "Unhandled promise rejection: Load failed",
+    ]
+    assert "undelivered notifications" in capsys.readouterr().err
+
+
+def test_nightly_audit_uses_a_published_dmg_and_is_opt_in_for_manual_runs():
+    path = Path(__file__).resolve().parents[1] / ".github/workflows/macos-package.yml"
+    workflow = yaml.safe_load(path.read_text())
+    events = workflow[True]  # PyYAML reads "on" as a boolean.
+    assert events["schedule"]
+    assert not events["workflow_dispatch"]["inputs"]["audit"]["default"]
+    assert "audit" not in events["workflow_call"]["inputs"]
+    steps = workflow["jobs"]["desktop"]["steps"]
+    published = next(s for s in steps if "gh release download" in s.get("run", ""))
+    assert "schedule" in published["if"] and "inputs.artifact == ''" in published["if"]
+    assert "gh release list --exclude-drafts" in published["run"]
+    test = next(s for s in steps if "scripts/macos_package_smoke.py" in s.get("run", ""))
+    assert test["env"]["VIREO_RUNNER_ENVIRONMENT"] == "${{ runner.environment }}"
+    assert "github.event_name == 'schedule'" in test["env"]["RUN_AUDIT"]
+    assert "RUN_AUDIT" in test["run"] and "--audit" in test["run"]

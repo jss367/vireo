@@ -1,0 +1,125 @@
+"""Exercise the packaged workflow assertions without controlling a desktop."""
+
+import plistlib
+import runpy
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from scripts import macos_disposable as disposable
+from scripts import macos_package_smoke as smoke
+
+SCRIPTS = Path(smoke.__file__).parent
+
+
+@pytest.mark.parametrize("children", [[], [{"AXRole": "AXSheet", "AXIdentifier": "other-panel"}]])
+def test_browse_fails_when_a_press_does_not_open_the_native_picker(monkeypatch, children):
+    pressed = []
+    ax = SimpleNamespace(
+        AXUIElementCopyAttributeValue=lambda element, key, _: (0, element.get(key)),
+        AXUIElementPerformAction=lambda element, action: pressed.append((element, action)) or 0,
+        AXUIElementCreateApplication=lambda pid: {"AXFrontmost": True},
+        AXUIElementSetMessagingTimeout=lambda app, seconds: None,
+    )
+    monkeypatch.setitem(sys.modules, "ApplicationServices", ax)
+    for module in ("AppKit", "Quartz"):
+        monkeypatch.setitem(sys.modules, module, SimpleNamespace())
+    driver = runpy.run_path(str(SCRIPTS / "macos_accessibility.py"))
+    ui = driver["Desktop"](SimpleNamespace(pid=123))
+    ui.window = lambda: {"AXChildren": children}
+
+    def wait(description, probe):
+        if not probe():
+            raise TimeoutError(description)
+
+    ui.wait = wait
+    with pytest.raises(TimeoutError, match="native macOS Open panel after Export"):
+        ui.pick("Browse", None, "Export")
+    assert pressed == [("Browse", "AXPress")]
+
+
+@pytest.mark.parametrize("initial", [0, 1])
+def test_button_audit_requires_a_change_and_restores_the_initial_value(initial, monkeypatch):
+    button = {"Value": initial}
+    accessibility = SimpleNamespace(attr=dict.get, press=lambda item: None)
+    monkeypatch.setitem(sys.modules, "macos_accessibility", accessibility)
+
+    def value(item, expected):
+        if item["Value"] != expected:
+            raise TimeoutError("state did not change")
+
+    ui = SimpleNamespace(value=value, control=lambda name: button)
+    audit = runpy.run_path(str(SCRIPTS / "macos_button_audit.py"))
+    with pytest.raises(TimeoutError, match="did not change"):
+        audit["toggle"](ui, "test")
+
+    accessibility.press = lambda item: item.update(Value=1 - item["Value"])
+    audit = runpy.run_path(str(SCRIPTS / "macos_button_audit.py"))
+    audit["toggle"](ui, "test")
+    assert button["Value"] == initial
+
+
+def test_restore_must_revert_the_rating_on_the_right_photo(monkeypatch):
+    rows = [
+        {"Role": "AXButton", "Title": f"{smoke.PHOTO} ★ 2 · Pick"},
+        {"Role": "AXButton", "Title": "card.jpg"},
+    ]
+    accessibility = SimpleNamespace(attr=dict.get, descendants=iter, matches_path=None, press=None)
+    monkeypatch.setitem(sys.modules, "macos_accessibility", accessibility)
+    workflows = runpy.run_path(str(SCRIPTS / "macos_workflows.py"))
+    notice = [{"Value": "Restored the backup from yesterday"}]
+
+    def wait(label, probe, **kwargs):
+        if not probe():
+            raise TimeoutError(label)
+
+    ui = SimpleNamespace(
+        wait=wait, find_id=lambda name: rows, window=lambda: notice, menu=lambda *args: None, click=lambda *args: None
+    )
+    with pytest.raises(TimeoutError, match="original ratings"):
+        workflows["verify_restore"](ui, smoke.PHOTO)
+    rows[0]["Title"] = f"{smoke.PHOTO} ★ 4 · Pick"
+    workflows["verify_restore"](ui, smoke.PHOTO)
+    notice.clear()
+    with pytest.raises(TimeoutError, match="restore notice"):
+        workflows["verify_restore"](ui, smoke.PHOTO)
+
+
+def test_system_checks_are_disabled_on_personal_and_self_hosted_macs(monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setenv("VIREO_RUNNER_ENVIRONMENT", "github-hosted")
+    assert not smoke.hosted_desktop()
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("VIREO_RUNNER_ENVIRONMENT", "self-hosted")
+    assert not smoke.hosted_desktop()
+    monkeypatch.setenv("VIREO_RUNNER_ENVIRONMENT", "github-hosted")
+    assert smoke.hosted_desktop()
+
+
+def test_trash_check_rejects_unexpected_mount_and_detaches_only_its_device(tmp_path, monkeypatch):
+    commands = []
+    entities = [{"dev-entry": "/dev/disk99"}, {"mount-point": "/Volumes/existing"}]
+    monkeypatch.setattr(disposable.subprocess, "run", lambda cmd, check: commands.append(cmd))
+    monkeypatch.setattr(
+        disposable.subprocess, "check_output", lambda cmd: plistlib.dumps({"system-entities": entities})
+    )
+    with pytest.raises(RuntimeError, match="fresh disk image"), disposable.test_volume(tmp_path):
+        pytest.fail("Must not use an existing volume")
+    assert commands[-1] == ["hdiutil", "detach", "/dev/disk99"]
+
+
+def test_recovery_requires_exact_bytes_and_an_empty_destination(tmp_path):
+    original = tmp_path / "original"
+    trashed = tmp_path / "trashed"
+    trashed.write_bytes(b"photo")
+    with pytest.raises(RuntimeError, match="intact"):
+        disposable.recover(trashed, original, b"other")
+    original.write_bytes(b"existing")
+    with pytest.raises(RuntimeError, match="intact"):
+        disposable.recover(trashed, original, b"photo")
+    assert original.read_bytes() == b"existing"
+    original.unlink()
+    disposable.recover(trashed, original, b"photo")
+    assert original.read_bytes() == b"photo" and not trashed.exists()
