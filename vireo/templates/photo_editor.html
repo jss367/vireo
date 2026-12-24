@@ -27,6 +27,7 @@ body {
   overflow: hidden;
   background: var(--bg-panel);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   border-right: 1px solid var(--border-primary);
 }
@@ -115,6 +116,8 @@ body {
   font-size: 12px;
   cursor: pointer;
 }
+/* Reserve the longer "Save and export…" label before the first edit. */
+#exportBtn { min-width: 11em; }
 .editor-btn:hover { border-color: var(--accent); }
 .editor-btn.active {
   border-color: var(--accent);
@@ -385,6 +388,16 @@ body {
   color: var(--text-muted);
   font-size: 12px;
 }
+/* A changing progress message must not add or remove a line under the photo.
+   Leave the source warning readable and let the edit summary use spare space. */
+#recipeSummary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#previewSource { flex-shrink: 0; max-width: 34%; }
+#previewStatus { flex: 0 0 28em; min-width: max-content; text-align: right; }
 #previewSource.degraded { color: var(--warning); }
 .editor-panel,
 .history-panel {
@@ -662,6 +675,11 @@ body {
     max-width: calc(100vw - 32px);
     max-height: 70vh;
   }
+}
+@media (max-width: 760px) {
+  .editor-footer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  #previewSource { max-width: none; }
+  #previewStatus { min-width: 0; text-align: left; }
 }
 .editor-version-picker { display:grid; gap:8px; margin:10px 0; }
 .editor-version-picker label { color:var(--text-secondary); font-size:12px; }

@@ -103,6 +103,39 @@ def test_quick_preview_then_native_refinement(page, live_server, preview_photo, 
     record_property('preview_latency_summary', json.dumps(report))
 
 
+@pytest.mark.parametrize('width,with_edits', [(1280, True), (1820, False)])
+def test_exposure_slider_keeps_photo_in_place(page, live_server, preview_photo, width, with_edits):
+    # A long summary competes with the status for footer space. At the wider
+    # size the longer export label can push the toolbar onto a second row.
+    if with_edits:
+        keys = ('highlights', 'shadows', 'whites', 'blacks', 'contrast', 'texture',
+                'clarity', 'dehaze', 'vibrance', 'saturation', 'exposure')
+        db = live_server['db']
+        db.set_photo_edit_recipe(preview_photo, {'adjustments': dict.fromkeys(keys, 1)})
+        db.commit()
+    page.set_viewport_size({'width': width, 'height': 1000})
+    open_photo(page, live_server, preview_photo)
+    page.wait_for_function("document.getElementById('editorImg').dataset.previewSourceKind")
+    # Capture even a quick preview replaced before the next Playwright call.
+    page.evaluate("""() => {
+      const sample = () => {
+        const img = document.getElementById('editorImg');
+        const {x, y, width, height} = img.getBoundingClientRect();
+        window.framesSeen.push({pixels: img.naturalWidth, box: [x, y, width, height]});
+      };
+      window.framesSeen = [];
+      sample();
+      new MutationObserver(sample).observe(document.getElementById('previewStatus'), {childList: true});
+    }""")
+    page.locator('#exposureRange').press('ArrowRight')
+    page.wait_for_function('editorState.previewTimings.some(t => !t.interactive)')
+    frames = page.evaluate('window.framesSeen')
+    assert frames[0]['pixels'] == frames[-1]['pixels'] > 1024
+    assert any(frame['pixels'] == 1024 for frame in frames)
+    for frame in frames[1:]:
+        assert frame['box'] == frames[0]['box'], frames
+
+
 def test_continuous_input_delivers_intermediate_frames(page, live_server, preview_photo):
     open_photo(page, live_server, preview_photo)
     page.route('**/edit-preview?*preview_session=*', fill)

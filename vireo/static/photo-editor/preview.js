@@ -10,7 +10,7 @@ import { safeFetch } from './shared.js';
 import { state, updateFeedbackControls } from './state.js';
 import {
   applyEditorZoom, editorClampCustomZoomToFit, editorFitZoomPercent, editorNativeRecipeDimensions,
-  editorPreviewAppliesCrop, editorZoomRecipe, updateEditorZoomControl,
+  editorPreviewAppliesCrop, editorZoomRecipe, rememberRefinedFrame, updateEditorZoomControl,
 } from './zoom.js';
 
 export function clearHistogramFeedback() {
@@ -243,6 +243,7 @@ export function retryEditorPreview() {
   var status = previewStatusText(image);
   if (request.interactive) status = 'Quick preview — detail will refine when editing pauses';
   /** @type {HTMLElement} */ (document.getElementById('previewStatus')).textContent = status;
+  if (!request.interactive) rememberRefinedFrame();
   applyEditorZoom();
   updateEditorZoomControl();
   renderCropBox();
