@@ -24,8 +24,37 @@ function actionButton(label, action) {
 }
 
 /** @param {HTMLElement} element @param {string} jobId */
-function appendJobLink(element, jobId) {
+function appendExportReveal(element, jobId) {
+  const problem = document.createElement('p');
+  problem.setAttribute('role', 'alert');
+  const reveal = actionButton(window.VIREO_REVEAL_LABEL || 'Reveal in Folder', async () => {
+    reveal.disabled = true;
+    problem.remove();
+    try {
+      const api = window.Vireo?.api;
+      if (!api) throw new Error('Could not reach Vireo to reveal the export.');
+      await api.json('/api/jobs/' + encodeURIComponent(jobId) + '/reveal-export', {method: 'POST'}, {toast: false});
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not reveal the export.';
+      // The history panel covers toasts. Keep the error next to the button there.
+      if (panel && !panel.hidden && panel.contains(element)) {
+        problem.textContent = message;
+        element.appendChild(problem);
+      } else {
+        showToast(message, 'error');
+      }
+    } finally {
+      reveal.disabled = false;
+    }
+  });
+  element.appendChild(reveal);
+}
+
+/** @param {HTMLElement} element @param {import('./navbar-notification-store.js').NotificationEntry} entry */
+function appendJobActions(element, entry) {
+  const {jobId} = entry;
   if (!jobId) return;
+  if (entry.revealExport === true) appendExportReveal(element, jobId);
   const link = document.createElement('a');
   link.href = '/jobs?job=' + encodeURIComponent(jobId);
   link.textContent = 'View job details';
@@ -86,7 +115,7 @@ function renderHistory() {
       row.appendChild(details);
       detailElements.set(entry.id, details);
     }
-    appendJobLink(row, entry.jobId);
+    appendJobActions(row, entry);
     if (!entry.read) row.appendChild(actionButton('Mark read', () => {
       store.markRead([entry.id]); renderHistory(); updateBadge();
     }));
@@ -142,12 +171,13 @@ window.addEventListener('storage', event => {
 updateBadge();
 
 /** @param {string} msg @param {string} [type]
- * @param {{details?: string, jobId?: string}} [options]
+ * @param {{details?: string, jobId?: string, revealExport?: boolean}} [options]
  */
 export function showToast(msg, type, options = {}) {
   type = ['success', 'info', 'warning', 'error'].includes(type || '') ? type : 'info';
   const entry = {id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), message: msg, type: type || 'info',
-    time: Date.now(), read: false, details: options.details || '', jobId: options.jobId || ''};
+    time: Date.now(), read: false, details: options.details || '', jobId: options.jobId || '',
+    revealExport: options.revealExport};
   store.add(entry);
   updateBadge();
   if (panel && !panel.hidden) renderHistory();
@@ -159,7 +189,7 @@ export function showToast(msg, type, options = {}) {
   const message = document.createElement('span');
   message.textContent = msg;
   toast.appendChild(message);
-  appendJobLink(toast, entry.jobId);
+  appendJobActions(toast, entry);
   if (entry.details) toast.appendChild(actionButton('View notification details', () => {
     // Open the panel if needed (renderHistory populates detailElements), then
     // expand the matching row whether it was just rendered or already visible.

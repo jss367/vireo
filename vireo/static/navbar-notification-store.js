@@ -1,4 +1,4 @@
-/** @typedef {{id: string, message: string, type: string, time: number, read: boolean, details: string, jobId: string}} NotificationEntry */
+/** @typedef {{id: string, message: string, type: string, time: number, read: boolean, details: string, jobId: string, revealExport?: boolean}} NotificationEntry */
 export const notificationKey = 'vireo.notifications.v1';
 
 /** A bounded, best-effort browser history; blocked storage must not hide feedback.
