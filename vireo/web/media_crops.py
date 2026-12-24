@@ -198,7 +198,8 @@ def _validated_focus_source(
 ) -> tuple[Image.Image | None, str | None]:
     """Decoding may outlive a source replacement; revalidate pinned evidence."""
     img, source = _focus_source_image(config, photo, db.folders.get(photo["folder_id"]), source_choice,
-                                      args.get("mask") == "1" or args.get("detection_id") is not None)
+                                      args.get("detection_id") is not None or
+                                      (args.get("mask") == "1" and ("basis" in args or "center" in args)))
     if img is not None and args.get("detection_id") is not None:
         try:
             _, analysis = _comparison_media_subject(db, photo, args, effective)
@@ -308,7 +309,7 @@ def _head_selection(db: Database, photo: JsonDict, effective: JsonDict) -> tuple
 
 
 def _head_response(config: AppConfig, db: Database, photo: JsonDict, effective: JsonDict,
-                   source_choice: str, size: int) -> Response:
+                   source_choice: str, size: int) -> Response | None:
     import config as cfg
     from detection_id import detection_prompt_runtime, prompt_frame_id
     from focus_crop import focus_point, head_focus_point, validate_raster_geometry
@@ -322,6 +323,12 @@ def _head_response(config: AppConfig, db: Database, photo: JsonDict, effective: 
     if detection and not frame:
         frame = prompt_frame_id(detection_prompt_runtime(detection))
     aligned = bool(frame and analysis and source_choice != "working")
+    if (not aligned and request.args.get("mask") == "1"
+            and "basis" not in request.args and "detection_id" not in request.args
+            and "analysis_key" not in request.args):
+        # Use the active primary mask snapshot below when there is no aligned
+        # head analysis. A named or pinned comparison may never fall back.
+        return None
     if aligned:
         original = source_path(db, photo)
         # Reading a stalled volume would hold the request; the route reports it.
@@ -511,11 +518,13 @@ class CropRoutes:
         except ValueError as exc:
             return self._json_error(str(exc))
         effective = db.get_effective_config(cfg.load())
-        default_head = ("basis" not in request.args and request.args.get("mask") != "1"
+        default_head = ("basis" not in request.args
                         and ("detection_id" not in request.args or "analysis_key" in request.args))
         if (basis == "head" or default_head) and point is None:
             try:
-                return _head_response(self._config, db, dict(photo), effective, source_choice, size)
+                head = _head_response(self._config, db, dict(photo), effective, source_choice, size)
+                if head is not None:
+                    return head
             except _FocusSourceUnavailable as exc:
                 # source=working never reads the original, so its volume
                 # cannot be why the source is missing.
@@ -539,6 +548,7 @@ class CropRoutes:
             photo = {**dict(photo), "eye_x": None, "eye_y": None, "eye_tenengrad": None,
                      **selected_analysis["features"]}
             boxes = [detection]
+        primary_eye = dict(photo) if default_head and point is None and selected_analysis is None else None
         if selected_analysis is None:
             if basis == "eye" and point is None:
                 return self._json_error("Eye evidence has no subject/generation binding; analyze the selected subject", 404)
@@ -564,11 +574,23 @@ class CropRoutes:
         if geometry_error:
             return self._json_error(geometry_error, 404)
         with img:
+            if primary_eye and mask_bytes and boxes:
+                from focus_crop import photo_eye_on_mask
+                from PIL import Image
+
+                try:
+                    eye = photo_eye_on_mask(primary_eye, boxes[0], mask_bytes, Image)
+                except (OSError, ValueError, Image.DecompressionBombError):
+                    eye = None
+                if eye is not None:
+                    center, used = eye, "photo_eye"
             try:
                 response = _focus_response(img, source, photo, boxes, center, used, size, effective,
                                            mask_bytes, selected_analysis is not None)
             except ValueError as exc:
                 return self._json_error(str(exc), 404)
+        if used == "photo_eye":
+            response.headers["X-Vireo-Focus-Eye-Status"] = "photo_level"
         if selected_analysis:
             response.headers["X-Vireo-Detection-Id"] = str(detection["id"])
             response.headers["X-Vireo-Analysis-Key"] = request.args["analysis_key"]

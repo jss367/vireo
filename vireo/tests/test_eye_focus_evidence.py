@@ -265,3 +265,18 @@ def test_head_crop_stays_on_the_subject_when_the_mask_cannot_be_read(app_and_db,
     assert response.headers["X-Vireo-Focus-Basis"] == "subject"
     assert response.headers["X-Vireo-Focus-Eye-Status"] == "unbound"
 
+
+
+@pytest.mark.parametrize("eye,expected", [((.5, .2), "photo_eye"), ((.9, .2), "subject")])
+def test_default_mask_preserves_the_native_inspection_window(app_and_db, eye, expected):
+    app, _, pid = _perched_photo(app_and_db, eye)
+    client = app.test_client()
+    url = f"/photos/{pid}/focus-crop?size=256&source=working"
+    plain, overlay = client.get(url), client.get(url + "&mask=1")
+    assert plain.status_code == overlay.status_code == 200
+    assert overlay.headers["X-Vireo-Focus-Mask"] == "1"
+    assert overlay.headers["X-Vireo-Focus-Basis"] == expected
+    for key in ("Window", "Center", "Source", "Original-Scale", "Eye-Status", "Detection-Id"):
+        assert overlay.headers["X-Vireo-Focus-" + key] == plain.headers["X-Vireo-Focus-" + key]
+    assert "X-Vireo-Focus-Eye-Detail" not in overlay.headers
+    assert client.get(url + "&mask=1&basis=subject").headers["X-Vireo-Focus-Basis"] == "subject"

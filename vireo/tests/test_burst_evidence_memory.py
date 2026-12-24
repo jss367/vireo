@@ -204,6 +204,18 @@ class Image:
         self.events.append(("crop", self.kind, box))
         return Image((box[2] - box[0], box[3] - box[1]), self.events, self.kind)
 
+    @property
+    def width(self):
+        return self.size[0]
+
+    @property
+    def height(self):
+        return self.size[1]
+
+    def getpixel(self, point):
+        self.events.append(("pixel", self.kind, point))
+        return 255
+
     def convert(self, mode):
         self.events.append(("convert", mode))
         self.mode = mode
