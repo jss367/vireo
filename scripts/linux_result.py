@@ -33,13 +33,16 @@ def result(statuses, prefix, merge, task, selection):
         if context == prefix + task and status["description"] == (
             f"{merge} {selection}" if task == "unit" else merge
         ):
-            return "passed"
+            # Only the exact status record we accepted may satisfy the final gate.
+            status_id = status["id"]
+            if type(status_id) is int and status_id > 0:
+                return status_id
         if context == prefix + "lint" and status["description"] == merge:
             accepted = True
     return "waiting" if accepted else "unavailable"
 
 
-def passed(task):
+def wait_for_pass(task):
     env = os.environ
     prefix = f"vireo-linux/{env['GITHUB_RUN_ID']}/{env['GITHUB_RUN_ATTEMPT']}/"
     selection = hashlib.sha256(Path(".test-impact/selected.txt").read_bytes()).hexdigest() if task == "unit" else None
@@ -51,21 +54,22 @@ def passed(task):
     while time.monotonic() - start < WAIT_SECONDS[task]:
         with urllib.request.urlopen(request, timeout=5) as response:
             state = result(json.load(response), prefix, env["GITHUB_SHA"], task, selection)
-        if state == "passed":
-            return True
+        if isinstance(state, int):
+            return state
         if state == "unavailable" and time.monotonic() - start >= 30:
             break
         # Browser tests take several minutes. Limit requests against the
         # repository's shared Actions API allowance once lint has passed.
         time.sleep(20 if state == "waiting" and task in {"chromium", "webkit"} else 6)
-    return False
+    return None
 
 
 if __name__ == "__main__":
     try:
-        if passed(sys.argv[1]):
+        accepted = wait_for_pass(sys.argv[1])
+        if accepted:
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                print("passed=true", file=output)
+                print(f"status_id={accepted}", file=output)
             print("Verified the Linux worker's passing result for this merge and workflow attempt.")
         else:
             print("No matching pass. Running on GitHub.")
