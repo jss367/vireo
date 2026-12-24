@@ -46,3 +46,18 @@ test('the working-copy phase shows its own rate and ETA', () => {
   assert.equal(importEtaStatusLine({eta_phase: 'working_copies', eta_state: 'ready', eta_seconds: 0}),
     'Working copies complete &middot; finishing import…');
 });
+
+test('Import keeps the verification warning visible at the end of transfer', () => {
+  const els = {progressPhase: {}, progressFill: {style: {}}};
+  const context = vm.createContext({
+    document: {getElementById: id => els[id]},
+    phaseEstimate: () => '',
+  });
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/import/jobs.js', 'utf8')), context);
+  context.renderProgress({
+    phase: 'Verifying', total: 200, current: 200,
+    import_status: 'Host name lookup failed (200) · Keep the source connected',
+  });
+  assert.equal(els.progressFill.style.width, '100%');
+  assert.match(els.progressPhase.textContent, /Host name lookup failed \(200\) · Keep the source connected/);
+});

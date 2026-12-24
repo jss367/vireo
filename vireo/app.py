@@ -1108,6 +1108,7 @@ def _register_core_blueprints(app, w):
     ))
     app.register_blueprint(create_highlights_blueprint(
         _get_db, json_error, w.visual_scope, app._highlight_rankings,
+        get_runner=lambda: app._job_runner, config=app.config,
         suggest_edits=w.suggestion_jobs.start_for_new_choice,
     ))
     app.register_blueprint(create_species_best_blueprint(

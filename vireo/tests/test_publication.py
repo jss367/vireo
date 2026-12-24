@@ -284,3 +284,19 @@ def test_publication_progress_includes_skipped_tiers_and_shared_photos(monkeypat
     assert progress[0] == (0, 0, 5, "1.jpg")
     assert progress[-1] == (2, 3, 5, "")
     assert run.checked == 2
+
+
+@pytest.mark.parametrize(("id_score", "expected"), [(.82, 1), (.90, 2)])
+def test_identification_alternative_requires_material_final_score_gain(monkeypatch, id_score, expected):
+    run = _fake_run(monkeypatch, scores={1: .6, 2: .6})
+    versions = {
+        1: Version(Appearance(.84, 500, 0, 1, identification_score=.80), None, False),
+        2: Version(Appearance(.79, 500, 0, 1, identification_score=id_score), None, False),
+    }
+    monkeypatch.setattr(run, "_version", lambda c: versions[c.pid])
+    entry = _entry(1, 2)
+    assert run.choose(entry)[0]["id"] == 1
+    assert run.alternatives.get(1, (1, 0))[0] == expected
+    entry["photos"][0]["is_highlighted"] = True
+    assert run.choose(entry)[0]["id"] == 1
+    assert not run.alternatives

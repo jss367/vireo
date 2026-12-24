@@ -1,6 +1,8 @@
 # Continuous Vireo testing on Linux
 
-The Linux host runs a private copy of Vireo against disposable catalogs. GitHub Actions uses the same [short list of Library tests](smoke.txt) for pull requests on Linux and Windows. The Mac job continues to exercise WebKit. The private host fetches only the public repository’s main branch. It never accepts jobs from contributors or checks out unmerged branches.
+This service tests the public repository’s main branch against disposable catalogs. It never checks out unmerged branches or accepts jobs from contributors.
+
+The separate [pull request worker](../../docs/DEV_NOTES.md#linux-pull-request-checks) and GitHub Actions use the same [browser script](../../scripts/browser_smoke.sh). Chromium runs the [short list of Library tests](smoke.txt) on Linux and Windows. Routine WebKit checks run on Linux, with macOS WebKit required before release.
 
 ## What runs
 

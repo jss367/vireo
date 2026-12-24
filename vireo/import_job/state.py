@@ -138,6 +138,7 @@ class _ImportRunState:
     skipped_duplicate: int = 0
     unverified_duplicate: int = 0
     failed: int = 0
+    failure_counts: dict[str, int] = field(default_factory=dict)
     emitted: int = 0
     cancelled: bool = False
     # None or a mount-root path string; consumers are truthiness-only
@@ -317,8 +318,29 @@ def _counts(state: _ImportRunState, rel: str) -> dict[str, int]:
     )
 
 
+def _failure_group(reason: str) -> str:
+    """Bound the number of live messages. Keep paths and stderr in the file report."""
+    message = reason.casefold()
+    groups = (
+        ("Host name lookup failed", ("could not resolve", "name or service not known",
+                                     "nodename nor servname", "name resolution", "getaddrinfo")),
+        ("Storage full", ("no space left", "disk quota exceeded")),
+        ("Permission denied", ("permission denied", "operation not permitted")),
+        ("Verification failed", ("hash mismatch", "does not match the card", "verification failed")),
+        ("Archive unavailable", ("nas stopped answering", "nas unreachable", "timed out", "detached")),
+        ("Duplicate check failed", ("duplicate check failed",)),
+        ("Transfer failed", ("rsync failed", "rsync stalled")),
+    )
+    for label, patterns in groups:
+        if any(pattern in message for pattern in patterns):
+            return label
+    return "Other import failures"
+
+
 def _fail(state: _ImportRunState, rel: str, source_file: str | Path, reason: str) -> None:
     state.failed += 1
+    group = _failure_group(reason)
+    state.failure_counts[group] = state.failure_counts.get(group, 0) + 1
     _counts(state, rel)["failed"] += 1
     state.unsafe_files.append({"path": str(source_file), "reason": reason})
     log.warning("%s failed for %s: %s", state.log_label, source_file, reason)

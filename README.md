@@ -76,11 +76,29 @@ storage coverage, and troubleshooting.
 
 ## Preparing photos for publication
 
-**Website** automatically compares candidates before writing the site. Chosen Highlights and your cover take priority, followed by Picks. For other choices Vireo considers the full eligible list, including photos beyond the first page. It uses existing quality scores and checks unscored frames against the originals. Install MegaDetector or run Process first for photos without a located animal. Large unprocessed collections can take time. You can pause the comparison in Jobs.
+On **Highlights**, use **Prepare best photo** on a species row to compare the entire filtered row, including photos beyond the first page. **✓ Ready** means there is a recommendation for that set of photos. Open it to review the choices. Only **Make best** changes your saved Highlight order.
+
+**Highlights**, **Website**, and **iNaturalist** share local measurements and proposed edits. They normally recommend the same photo. Vireo shows a separate iNaturalist choice when another finalist scores at least 3 points higher on a 100-point identification scale, which puts more weight on subject detail and size and less on background distractions. These are photographic preferences. You still need to verify the identification.
+
+When new photos enter a row, Vireo shows how many were added. **Update comparison** means an input changed. **Needs review** means Vireo could not make a reliable choice. Opening a page checks the catalog without decoding originals. Preparing again verifies the source files and reuses measurements where possible. A different trip can have different candidates, and Highlights can include predicted species. Each comparison stays within its own filters. The first comparison after upgrading or clearing the cache may take longer.
+
+**Website** shows how many species rows are ready before publishing. It automatically compares candidates before writing the site. Chosen Highlights and your cover take priority, followed by Picks. For other choices Vireo considers the full eligible list, including photos beyond the first page. It uses existing quality scores and checks unscored frames against the originals. Install MegaDetector or run Process first for photos without a located animal. Large unprocessed collections can take time. You can pause the comparison in Jobs.
 
 Vireo compares rendered finalists for subject detail, exposure, framing, and background distractions. It can try a crop, Auto Tone, noise reduction, sharpening, and shadow recovery. It keeps saved edits and leaves originals and catalog decisions alone. Check the results for changed selections, automatic edits, and photos skipped for review. Turn off automatic preparation to publish the current order with only saved edits.
 
-On the **iNaturalist** species list, choose **Prepare best photo** to compare multiple photos within the current trip filters. The dialog uses the winner’s date and location. **Send this photo** keeps the frame you’re looking at. Inspect the preview and uncheck **Use automatic edit for this photo** to leave the proposed edit out. You still decide when to submit.
+On the **iNaturalist** species list, choose **Prepare best photo** to compare multiple photos within the current trip filters. If the recommendations differ, choose one and select **Review observation**. The dialog uses the selected photo’s date, location, and proposed edit. **Already observed** tracks your iNaturalist observations separately from preparation. **Send this photo** keeps the frame you’re looking at. Inspect the preview and uncheck **Use automatic edit for this photo** to leave the proposed edit out. You still decide when to submit.
+
+### Connecting iNaturalist for automatic token renewal
+
+Open **Settings → Integrations → iNaturalist** on the computer running Vireo. Choose **Connect to iNaturalist**, approve access in your browser, and return to Vireo. You’ll see the connected username before you send an observation. Vireo renews the 24-hour upload token when needed, including after a restart.
+
+If Vireo asks for an application ID, the person maintaining the app needs to register it once. The ID identifies Vireo and can be shared across installations. Each user signs in with their own account.
+
+1. Check [your iNaturalist applications](https://www.inaturalist.org/oauth/applications) for Vireo. If needed, [request app owner access](https://www.inaturalist.org/oauth/app_owner_application) and [register Vireo](https://www.inaturalist.org/oauth/applications/new).
+2. Leave **Confidential** unchecked and set the redirect URI to `http://127.0.0.1/oauth/inaturalist/callback`. Vireo adds its current local port during sign-in.
+3. Enter the public **Application ID** in Vireo. A maintainer can also set `VIREO_INAT_CLIENT_ID` before starting Vireo. Keep the application secret private. Vireo uses [iNaturalist’s authorization code flow with PKCE](https://www.inaturalist.org/pages/api%2Breference#auth).
+
+**Disconnect from this device** removes Vireo’s saved authorization from your system credential store. To revoke access at iNaturalist, visit [authorized applications](https://www.inaturalist.org/oauth/authorized_applications). A previously saved manual token remains available after disconnecting. You can clear it in Settings.
 
 ## Working with videos
 
