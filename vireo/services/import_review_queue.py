@@ -187,6 +187,11 @@ def queue(
     if selected is None:
         raise Conflict("The comparison changed. Refresh the queue before inspecting the group.")
     evidence = _evidence(db, selected, subjects, task, bool(regrouping or selected["partial"]))
+    if task == "quality" and selected["grouped"] and not (regrouping or selected["partial"] or selected["offline_ids"]):
+        from services.subject_inspection import add_checks
+
+        add_checks(db, evidence["frames"], groups, selected, subjects)
+        evidence["version"] = fingerprint([evidence["version"], evidence["frames"]])
     if proposals:
         from services.import_tracks import propose
         if regrouping or selected["partial"] or not selected["grouped"]:

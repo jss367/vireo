@@ -58,6 +58,32 @@ def files_finished(state: _ImportRunState, in_transfer: int = 0) -> int:
     return min(state.emitted, booked + in_transfer)
 
 
+def import_activity(state: _ImportRunState, total: int, activity: str) -> dict[str, Any]:
+    """A file in flight is pending until it has a booked outcome.
+
+    Verified is a subset of copied. Duplicate skips have their own trust
+    policy. None of these live counters authorizes removing a source.
+    """
+    pending = max(0, total - state.copied - state.skipped_duplicate - state.failed)
+    counts = {
+        "copied": state.copied, "verified": state.verified,
+        "skipped_duplicate": state.skipped_duplicate, "unverified_duplicate": state.unverified_duplicate,
+        "failed": state.failed, "pending": pending,
+        "failure_groups": dict(state.failure_counts),
+    }
+    parts = [
+        activity, f"{state.copied} copied ({state.verified} verified)",
+        f"{state.skipped_duplicate} duplicates skipped", f"{pending} pending",
+    ]
+    if state.unverified_duplicate:
+        parts.append(f"{state.unverified_duplicate} unverified duplicates")
+    if state.failed:
+        parts.append(f"{state.failed} failed")
+        parts.extend(f"{name} ({count})" for name, count in state.failure_counts.items())
+    parts.append("Keep the source connected")
+    return {"import_counts": counts, "import_status": " · ".join(parts)}
+
+
 class _ImportEtaEstimator:
     """Estimate import time from completed batches that landed new files.
 
@@ -278,6 +304,10 @@ def _make_working_copy_status(
             "phase_total": phase_total,
             "phase_label": phase_label or "Generating working copies",
             **eta_fields,
+            # Keep the last settled batch snapshot. Deferred rendering
+            # alone has no information about prior transfer outcomes.
+            **{key: job["progress"][key] for key in ("import_counts", "import_status")
+               if key in job["progress"]},
         }
         for key in _IMPORT_ETA_PROGRESS_KEYS:
             job["progress"].pop(key, None)
@@ -309,7 +339,9 @@ def _make_working_copy_status(
     return _working_copy_status
 
 
-def _make_emitter(job: JobDict, runner: JobRunner, state: _ImportRunState, eta: _ImportEtaEstimator) -> Emit:
+def _make_emitter(
+    job: JobDict, runner: JobRunner, state: _ImportRunState, eta: _ImportEtaEstimator, *, skip_duplicates: bool,
+) -> Emit:
     """Build the per-run progress emitter shared by both import paths.
 
     ``state.folder_counts``: live per-folder counters, mutated by the
@@ -342,6 +374,11 @@ def _make_emitter(job: JobDict, runner: JobRunner, state: _ImportRunState, eta: 
         for key in _IMPORT_ETA_PROGRESS_KEYS + _IMPORT_TRANSFER_PROGRESS_KEYS:
             job["progress"].pop(key, None)
         eta_fields.update(live_copy_rate(state))
+        if total > 0:
+            activity = "Checking source files" if is_importing else "Import results so far"
+            if is_importing and skip_duplicates:
+                activity = "Checking source files for duplicates"
+            eta_fields.update(import_activity(state, total, activity))
         job["progress"].update(eta_fields)
         runner.update_step(
             job["id"], "import",

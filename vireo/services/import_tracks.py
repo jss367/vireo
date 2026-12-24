@@ -51,7 +51,12 @@ def _measure(db: Database, photo: JsonDict, region: JsonDict, image: Image.Image
     features = data["features"] if data else {}
     fields = ("subject_detail", "subject_y_median", "subject_tenengrad", "bg_tenengrad", "eye_tenengrad", "eye_x", "eye_y", "eye_conf",
               "eye_status", "eye_measurement_box", "crop_complete", "subject_size", "subject_clip_low", "subject_clip_high")
-    return {"generation": generation, "analysis": status["status"], "runtime": fingerprint(runtime),
+    eye_on_mask = None
+    if data and features.get("eye_status") == "measured":
+        from focus_crop import photo_eye_on_mask
+
+        eye_on_mask = photo_eye_on_mask(features, selected, data["mask_png"], Image) is not None
+    return {"eye_on_mask": eye_on_mask, "generation": generation, "analysis": status["status"], "runtime": fingerprint(runtime),
             "detector": fingerprint([selected["detector_model"], dict(selected).get("runtime_fingerprint")]),
             "mask_shape": _silhouette(data["mask_png"], region) if data else None,
             "values": {k: features.get(k) for k in fields}, "scale": {k: (features.get("analysis") or {}).get(k) for k in ("width", "height", "source")}}
@@ -64,6 +69,12 @@ def _read(db: Database, frame: JsonDict, photo: JsonDict, cfg: JsonDict) -> np.n
         image, identity = render_subject_frame(db, photo["id"], 640)
         with image:
             gray = raster(image)
+            if "subject_check" in frame:
+                from services.subject_inspection import reflection_candidate
+
+                upper = reflection_candidate(gray, frame)
+                if upper is not None:
+                    frame["subject_check"]["reflection_peer"] = upper
             for region in frame["regions"]:
                 try:
                     info = _measure(db, photo, region, image, cfg)
@@ -215,4 +226,5 @@ def propose(db: Database, evidence: JsonDict, group: JsonDict) -> JsonDict:
         frame["timestamp"] = rows[frame["id"]]["timestamp"]
     tracking = assemble((frame, None if frame["id"] in offline else _read(db, frame, rows[frame["id"]], cfg))
                         for frame in frames)
-    return {"tracking": tracking, "version": fingerprint([evidence["version"], tracking])}
+    checks = [f.get("subject_check") for f in frames]
+    return {"tracking": tracking, "version": fingerprint([evidence["version"], tracking, checks])}

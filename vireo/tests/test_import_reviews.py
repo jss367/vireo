@@ -482,3 +482,19 @@ def test_species_comparison_keeps_whole_burst_across_evidence_batches(batch, mon
     subject = frames[-1]["species"]["subjects"][0]
     assert subject["predictions"][0]["species"] == "Robin"
     assert not subject["propagation_verified"]
+
+
+def test_saved_comparison_requires_the_current_quality_group(batch):
+    client, db, ids, scope = batch
+    save_bursts(db, ids, [ids])
+    db.commit()
+    post(client, PATH, scope)
+    group, = queue(client, scope)["groups"]
+    args = dict(group_key=group["key"], saved_subjects="{}")
+    before = summary(client, scope)
+    assert not queue(client, scope, **args)["saved_comparison"]["options"]
+    species, = queue(client, scope, "species")["groups"]
+    queue(client, scope, "species", group_key=species["key"], saved_subjects="{}", status=400)
+    queue(client, scope, group_key=group["key"], saved_subjects='{"9999":123}', status=400)
+    queue(client, scope, saved_subjects="{}", status=400)
+    assert summary(client, scope) == before

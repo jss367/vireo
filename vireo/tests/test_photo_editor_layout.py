@@ -12,10 +12,14 @@ def test_photo_editor_layout_uses_available_image_width(client_with_photo):
     assert "grid-template-columns: minmax(360px, 1fr) 340px;" in html
     panel = html.split('<aside class="editor-panel">', 1)[1].split("</aside>", 1)[0]
     assert panel.index(">Adjustments</div>") < panel.index(">Transform</div>")
-    history = re.search(r'<details\b[^>]*class="history-panel"[^>]*>', panel)
+    assert "history-panel" not in panel
+
+    stage = html.split('<section class="editor-stage">', 1)[1].split("</section>", 1)[0]
+    history = re.search(r'<details\b[^>]*class="history-panel"[^>]*>', stage)
     assert history is not None
     assert not re.search(r"\bopen(?:\s|=|>)", history.group(0))
-    assert panel.index(">Versions</div>") < history.start() < panel.index(">Presets</div>")
-    assert '<summary class="panel-title">Edit History</summary>' in panel
-    assert panel.count('id="historyList"') == 1
+    details = stage[history.end():stage.index("</details>", history.end())]
+    assert "Edit History" in details.split("</summary>", 1)[0]
+    assert 'id="historyList"' in details
+    assert html.count('id="historyList"') == 1
 

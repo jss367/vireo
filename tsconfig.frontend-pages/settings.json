@@ -13,6 +13,7 @@
     "../vireo/static/settings/desktop.js",
     "../vireo/static/settings/events.js",
     "../vireo/static/settings/external-editors.js",
+    "../vireo/static/settings/inat-account.js",
     "../vireo/static/settings/labels.js",
     "../vireo/static/settings/maintenance.js",
     "../vireo/static/settings/models.js",

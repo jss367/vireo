@@ -105,6 +105,42 @@ def test_snapshot_restore_does_not_change_original(live_server, page):
     assert live_server["db"].get_photo_edit_recipe(pid) is None
 
 
+def test_history_panel_refits_the_photo_and_stacks_on_narrow_screens(live_server, page):
+    page.set_viewport_size({"width": 1200, "height": 900})
+    open_editor(live_server, page)
+    history = page.locator(".history-panel")
+    toggle = history.locator("summary")
+    image = page.locator("#editorImg")
+    canvas = page.locator("#editorCanvasWrap")
+    tools = page.locator(".editor-panel")
+    checkpoints = history.locator("#historyList")
+    expect(checkpoints).to_be_hidden()
+    expect(image).to_have_css("width", "600px")
+    initial_tools = tools.bounding_box()
+
+    toggle.press("Enter")
+    expect(checkpoints).to_be_visible()
+    panel = history.bounding_box()
+    assert panel["x"] + panel["width"] <= canvas.bounding_box()["x"]
+    assert tools.bounding_box() == initial_tools
+    page.wait_for_function("""() => {
+        const img = document.getElementById('editorImg');
+        return img.clientWidth > 0 && img.clientWidth < 600 && Math.abs(img.clientWidth - img.clientHeight * 1.5) <= 1;
+    }""")
+    toggle.press("Space")
+    expect(checkpoints).to_be_hidden()
+    expect(image).to_have_css("width", "600px")
+
+    page.set_viewport_size({"width": 700, "height": 900})
+    toggle.click()
+    expect(checkpoints).to_be_visible()
+    panel = history.bounding_box()
+    preview = canvas.bounding_box()
+    assert panel["y"] >= preview["y"] + preview["height"]
+    assert panel["y"] + panel["height"] <= tools.bounding_box()["y"]
+    assert panel["width"] == preview["width"]
+
+
 def test_checkpoint_restore_asks_before_replacing_unsaved_edits(live_server, page):
     pid = open_editor(live_server, page)
     page.evaluate("() => pageModules.crop.rotateRecipe(90)")

@@ -1467,3 +1467,29 @@ def test_record_classifier_match_score_keeps_the_background_match(db):
     db.commit()
     (row,) = db.model_runs.get_match_scores_for_photo(photo_id)
     assert (row["max_match_score"], row["background_score"], row["background_prompt"]) == (0.5, None, None)
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+@pytest.mark.parametrize("bypass", [False, True])
+def test_classification_counts_only_pending_regions_in_partial_flocks(db, fresh, bypass):
+    fid = _folder(db)
+    pid = _photo(db, "flock.jpg", fid)
+    _set_floor(db, 0.5)
+    ids = [_det(db, pid) for _ in range(5)]
+    _usable(db, ids[0])
+    _usable(db, ids[2])
+    detections = [{"id": i, "confidence": 0.9} for i in ids]
+    detections += [
+        {"id": _det(db, pid, conf=0.1), "confidence": 0.1},
+        {"id": _det(db, pid, category="person"), "confidence": 0.9, "category": "person"},
+    ]
+    if fresh:
+        _det(db, pid)  # stale row excluded by this detector pass
+    extra = {}
+    hits = classify_preflight.get_classifier_run_cache_hits(
+        db, [pid], MODEL, "fp-a", extra_regions=extra, bypass_cache=bypass,
+        fresh_detections_by_photo={pid: detections} if fresh else None,
+        fresh_processed_photo_ids={pid} if fresh else None,
+    )
+    assert hits == set()
+    assert extra == {pid: 4 if bypass else 2}

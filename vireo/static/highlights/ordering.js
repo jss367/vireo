@@ -108,6 +108,7 @@ export function findAllHighlightPhotoContainers(photoId) {
 /** @param {HighlightsSection | null | undefined} bucket @param {HighlightsBucketPage | null} page */
 export function applyBucketOrderingKeysFromPage(bucket, page) {
   if (!bucket) return;
+  delete bucket.preparation;
   if (page && Object.prototype.hasOwnProperty.call(page, 'best_score')) {
     bucket.best_score = page.best_score;
   } else if (Array.isArray(bucket.photos)) {
