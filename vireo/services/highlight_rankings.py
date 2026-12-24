@@ -71,7 +71,7 @@ log = logging.getLogger(__name__)
 #: Bump when the ranking of the same catalog values changes: how a photo is
 #: scored or ordered, which species it is put under, or what a stored section
 #: or card row holds. Every stored ranking is then computed again.
-RANKING_VERSION = 7
+RANKING_VERSION = 8
 #: More marked photos than this are ranked as a whole workspace.
 MAX_DIRTY_PHOTOS = 500
 #: Sections holding more photos than this, together, likewise.
