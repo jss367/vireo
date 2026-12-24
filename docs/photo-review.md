@@ -6,12 +6,15 @@ offline fallback can change the image. A naturally dark photo should stay dark.
 
 ## Automatic review and publication
 
-After the full browser suite and all three platform builds pass, GitHub Actions wakes the T3 Code
-task **Review Vireo release photographs**. Codex inspects the gallery and
-records its findings on the protected `photo-review` deployment using the
-maintainer's GitHub account. A passing decision lets publication and the
-website update continue automatically. A clear visual defect blocks
-publication. An inconclusive review leaves it pending for investigation.
+For a version tag or a manual release, **Build & Release** runs the full
+test suite on Linux, macOS and Windows, the browser suite and all three
+platform builds in parallel. Once all checks pass on the release commit,
+GitHub Actions wakes the T3 Code task **Review Vireo release photographs**.
+Codex inspects the gallery and records its findings on the protected
+`photo-review` deployment using the maintainer's GitHub account.
+Approval lets publication and the website update continue automatically.
+A clear visual defect blocks publication. An inconclusive review leaves
+it pending for investigation.
 Artifact-only builds produce the gallery without requesting approval.
 
 The reviewer compares the mixed grid, Nikon cards, opened photos, orientation,
@@ -21,11 +24,16 @@ obscuring overlays. Only the temporary offline view may look darker.
 
 ### If a release is waiting
 
-Check the **Request Codex visual review** job and the T3 task on the
-maintainer's Mac. The Mac must be online with T3 Connect running and GitHub
-CLI authenticated as the reviewer. If the task was interrupted, rerun the
-request job and its dependent publication job. For a real regression, fix the
-rendering and add a regression test before publishing a new candidate.
+A failed or canceled test job blocks review and publication. If a runner
+was unavailable, rerun the affected job in **Build & Release**. The separate
+**Full tests** run on `main` cannot unblock a release.
+
+Once the checks pass, inspect the **Request Codex visual review** job and
+the T3 task on the maintainer's Mac. The Mac must be online with T3 Connect
+running and GitHub CLI authenticated as the reviewer. If the task was
+interrupted, rerun the request job and its dependent publication job.
+For a real regression, fix the rendering and add a regression test before
+publishing a new candidate.
 
 The Linux job summary links to the review artifact. To inspect it, unzip
 the archive and open `index.html`. The artifact name includes the commit
