@@ -140,7 +140,7 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
 
     @blueprint.get("/id-conflicts/review")
     def fixed_id_conflicts() -> ResponseReturnValue:
-        """Keep saved reviews off the classic route, which used to default to All Photos."""
+        """Use a dedicated URL so versions without fixed review support cannot open All Photos."""
         db = get_db()
         token = request.args.get("library_review")
         collection = request.args.get("collection_id", type=int)
