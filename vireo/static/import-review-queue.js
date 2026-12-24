@@ -9,6 +9,8 @@
    * @typedef {{id:number, filename:string, pending:boolean, preview_url:string, original_focus_url:string,
    *   focus_crop_url:string, focus_crop_mask_url:string|null, mask_url:string|null, flag:string, rating:number,
    *   sidecar_pending:boolean, location_path:string[], quality_pct?:number, reasons?:string[], analysis:{explanation:string}|null,
+   *   subject_check?:{measured_id:number|null,reflection_peer?:number,warnings:string[],
+   *     alternatives:{detection_id:number,support:number,aligned_above?:boolean}[]},
    *   regions:{id:number,crop_url:string}[], species_assignments:{species:string}[],
    *   species:{review_reasons:string[],subjects:{detection_id:number,predictions:{candidate:boolean,species:string}[]}[]}|null}} Frame
    * @typedef {{frames:Frame[], retryable_ids:number[], incomplete_ids:number[], version:string,
@@ -113,6 +115,38 @@
     link.append(label);
   }
 
+  /** @param {HTMLElement} box @param {Frame} frame */
+  function subjectCheck(box, frame) {
+    const check = frame.subject_check;
+    if (!check) return;
+    const labels = new Map([
+      ['owner_unavailable', 'No matching animal box for the measured region. Check the full image.'],
+      ['nearly_full_frame', 'The measured region covers almost the whole frame. Check the background.'],
+      ['tiny_region', 'The measured region covers less than 0.01% of the image. Check the intended animal.'],
+      ['comparison_excluded', 'Analysis completed but this frame is excluded from the comparison.'],
+      ['multiple_animals', 'Several detections may cover the same animal or different animals.'],
+    ]);
+    for (const code of check.warnings) {
+      const label = labels.get(code);
+      if (label) add(box, 'p', label);
+    }
+    const measured = frame.regions.findIndex(r => r.id === check.measured_id);
+    if (measured >= 0) add(box, 'small', 'Measured region · Subject ' + (measured + 1));
+    const peer = frame.regions.find(r => r.id === check.reflection_peer);
+    if (peer) add(box, 'a', 'Possible reflection · compare the vertical mirror match above').href = peer.crop_url;
+    if (!check.alternatives.length) return;
+    add(box, 'p', 'These regions overlap detections more consistently in both adjacent frames. Check identity before choosing.');
+    for (const candidate of check.alternatives.slice(0, 3)) {
+      const i = frame.regions.findIndex(r => r.id === candidate.detection_id);
+      const region = frame.regions[i];
+      if (!region) continue;
+      const item = add(box, 'p');
+      add(item, 'a', 'Compare subject ' + (i + 1) + ' · at least ' +
+        Math.floor(candidate.support * 100) + '% overlap').href = region.crop_url;
+      if (candidate.aligned_above) add(item, 'small', ' Directly above the measured region. Check for a reflection.');
+    }
+  }
+
   /** @param {HTMLElement} parent @param {Frame} frame @param {Group} group @param {SpeciesSet} [proposed] */
   function card(parent, frame, group, proposed) {
     const box = add(parent, 'section');
@@ -130,6 +164,7 @@
     const mask = frame.focus_crop_mask_url || frame.mask_url;
     if (mask) add(links, 'a', ' · Mask').href = mask;
     frame.regions.forEach((region, i) => { add(links, 'a', ' · Subject ' + (i + 1)).href = region.crop_url; });
+    subjectCheck(box, frame);
     if (frame.quality_pct != null) add(box, 'p', 'Quality score ' + frame.quality_pct + ' / 100');
     if (frame.reasons?.length) add(box, 'small', frame.reasons.join(' · '));
     add(box, 'small', frame.analysis?.explanation || 'Analysis unavailable');
@@ -232,6 +267,7 @@
           const row = add(order, 'li', names.get(item.photo_id) + ' · ' +
             item.basis.replaceAll('_', ' ') + ' · score ' + item.score.toFixed(2) +
             ' · difference from earlier frames ' + item.difference.toFixed(2));
+          if (!item.eye) add(row, 'small', ' · No verified eye detail used. Check the face.');
           if (item.eye) add(row, 'a', ' · Inspect eye at original scale (' + item.eye.native_window_px + ' px)').href = item.eye.focus_url;
         });
         for (const c of quality.concerns) add(parent, 'p', names.get(c.photo_id) + ' · ' + c.reason);
