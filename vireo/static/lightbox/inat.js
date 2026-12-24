@@ -35,6 +35,7 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
   var taxon = data.scientific_name || data.species || (first ? _inatOptionTaxon(first) : '');
   return {
     photo_id: photoId,
+    oauth_login: data.oauth_login,
     taxon_name: taxon,
     species_options: options,
     location_pick: data.location_pick || null,
@@ -403,8 +404,9 @@ function showInatTokenSetup() {
   form.id = 'inatTokenSetup';
   form.innerHTML =
     '<div>Direct submission needs an iNaturalist token. ' +
-      '<a href="https://www.inaturalist.org/users/api_token" target="_blank" rel="noopener" data-external-link>Get a token</a></div>' +
-    '<div class="inat-card-status" id="inatQuickTokenStatus" role="status">Tokens expire after 24 hours. After validation, review the details before sending.</div>' +
+      '<a href="/settings?category=integrations#inat-account">Connect once in Settings</a> for automatic renewal.</div>' +
+    '<div class="inat-card-status"><a href="https://www.inaturalist.org/users/api_token" target="_blank" rel="noopener" data-external-link>Get a token</a> ' +
+      '<span id="inatQuickTokenStatus" role="status">for 24 hours of manual access.</span></div>' +
     '<div class="inat-token-controls">' +
       '<input id="inatQuickToken" type="password" autocomplete="off" aria-label="iNaturalist token" ' +
         'aria-describedby="inatQuickTokenStatus" placeholder="Paste iNaturalist token">' +
@@ -779,8 +781,10 @@ export async function exportInatQuickPhotos() {
 
 function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
   const title = inatQueue.length === 1 ? 'Submit to iNaturalist' : 'Submit ' + inatQueue.length + ' observations to iNaturalist';
-  const cards = showInatDialog(title, inatQueue.length === 1 ? 'Send to iNaturalist' : 'Send All to iNaturalist');
-  var html = '';
+  const login = inatQueue[0]?.oauth_login;
+  const cards = showInatDialog(login ? title + ' as ' + login : title, inatQueue.length === 1 ? 'Send to iNaturalist' : 'Send All to iNaturalist');
+  var html = login ? '' : '<div class="inat-card-status">Using a manual token. ' +
+    '<a href="/settings?category=integrations#inat-account">Connect in Settings for automatic renewal</a></div>';
   inatQueue.forEach(function(item, idx) {
     var warn = item.comparison?.additionalPhotoIds?.length ? '<div>' + (1 + item.comparison.additionalPhotoIds.length) + ' views of one individual</div>' : '';
     if (item.already_submitted) {
@@ -848,6 +852,7 @@ function readInatSubmission(item, i) {
   const lng = field('inatLng').trim();
   return {
     photo_id: item.photo_id,
+    oauth_login: item.oauth_login,
     publication_token: previewToken(item, i),
     taxon_name: taxon,
     taxon_id: item.comparison?.name === taxon ? item.comparison.id : undefined,

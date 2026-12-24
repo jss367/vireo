@@ -710,3 +710,51 @@ def test_duplicate_quick_upload_does_not_auto_open(live_server, page):
     expect(page.locator("#inatCards")).to_contain_text("Already submitted")
     expect(page.locator("#inatCards", has_text="Open Upload Page")).to_be_visible()
     expect(page.locator("#inatCards button", has_text="Copy URL")).to_be_visible()
+
+
+def test_connect_inaturalist_from_send_dialog_and_disconnect(live_server, page, monkeypatch):
+    from unittest.mock import MagicMock
+    from urllib.parse import parse_qsl, urlsplit
+
+    import inat_oauth
+
+    monkeypatch.delenv("VIREO_INAT_CLIENT_ID", raising=False)
+    store = MagicMock()
+    store.get_password.return_value = "grant"
+    monkeypatch.setattr(inat_oauth, "_system_store", lambda: store)
+    provider = MagicMock(side_effect=[{"access_token": "grant"}, {"api_token": "jwt"}, {"login": "birder42"}])
+    monkeypatch.setattr(inat_oauth, "_request", provider)
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("item => openInatQuickModal([item], [])", _item())
+    page.get_by_role("link", name="Connect once in Settings").click()
+    expect(page.locator("#inatRedirect")).to_have_text("http://127.0.0.1/oauth/inaturalist/callback")
+    _mock_tauri(page)
+    page.locator("#inatConnect").click()
+    expect(page.locator("#inatClientId")).to_be_focused()
+    page.locator("#inatClientId").fill("public-id")
+    page.locator("#inatConnect").click()
+    page.locator("#inatCancel").click()
+    expect(page.locator("#inatConnect")).to_be_enabled()
+    provider.assert_not_called()
+    page.locator("#inatConnect").click()
+    expect(page.locator("#inatCancel")).to_be_visible()
+    url = urlsplit(_open_commands(page)[-1]["args"]["url"])
+    assert url.netloc == "www.inaturalist.org" and url.path == "/oauth/authorize"
+    params = dict(parse_qsl(url.query))
+    assert params["client_id"] == "public-id"
+    assert params["redirect_uri"] == live_server["url"] + inat_oauth.CALLBACK
+    callback = page.request.get(params["redirect_uri"], params={"state": params["state"], "code": "code"})
+    assert callback.ok
+    expect(page.locator("#inatAccountStatus")).to_have_text("Connected as birder42")
+    expect(page.locator("#cfgInatToken")).to_be_hidden()
+    store.set_password.assert_called_once()
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1)")
+    expect(page.locator("#inatModalTitle")).to_contain_text("as birder42")
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+    page.goto(f"{live_server['url']}/settings?category=integrations#inat-account")
+    page.locator("#inatDisconnect").click()
+    expect(page.locator("#inatConnect")).to_be_enabled()
+    expect(page.locator("#inatClientId")).to_have_value("public-id")
+    expect(page.locator("#cfgInatToken")).to_be_visible()
+    store.delete_password.assert_called_once()
