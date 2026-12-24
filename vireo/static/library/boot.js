@@ -7,7 +7,7 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,
 import {createDateOrder,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoHeading} from './photo-actions.js';
 import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
-import {showPhoto,viewerKeys} from './viewer.js';
+import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
 import {burst,compare,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
@@ -665,7 +665,7 @@ function review(ids, edit) {
 
 /** @param {number} id @param {Data} [focus] @param {boolean} [full] */
 async function detail(id, focus={}, full=false) {
-  const seq = panel('Loading photo…');
+  const seq = panel();
   const signal = panelSignal();
   const buttons = node('div','','lv-tools lv-controls');
   const photos = result.photos || result.groups || [];
@@ -697,22 +697,24 @@ async function detail(id, focus={}, full=false) {
       buttons.append(move);
     }
   }
-  const attach = viewerKeys(id,buttons,full,review);
+  // A stack member shares the grid position of its cover, never its pixels.
+  const card = current?.id === id ? returnCard : null;
+  const view = showPhoto({id, buttons, base:media(id, ''), card, filename:card ? current.filename : '', full, review});
   const status = node('span', '', 'lv-marks');
   status.setAttribute('role','status');
-  modal.append(status);
-  const data = await request('library/resolve', {...scope, photo_id:id}, signal);
+  buttons.append(status);
+  const data = await request('library/resolve', {...scope, photo_id:id}, signal).catch(error => {
+    // Without a grid thumbnail the failed request was our only source of pixels.
+    view.reveal();
+    throw error;
+  });
   if (seq !== dialogGeneration || !dialog.open) return;
-  const image = node('img','','lv-large');
-  image.alt = data.filename;
-  const view = showPhoto(image, buttons, media(id, ''), data.preview_sizes, data.status === 'missing', data.render_key);
-  attach(view);
+  view.resolve(data.filename, data.preview_sizes, data.status === 'missing', data.render_key);
   // A shortcut can finish before this detail request returns.
   status.dataset.rating ??= data.rating;
   status.dataset.flag ??= data.flag;
   status.dataset.color_label ??= data.color_label || '';
   status.textContent = marks(status.dataset);
-  buttons.append(status);
   for (const member of current?.members || []) buttons.append(button('#' + member, () => detail(member,current)));
   const highlights = highlightControls(data, scope, highlightsChanged, media, detail, focus);
   const heading = photoHeading(data, photos.map(/** @param {Data} row */ row => row.id), selected,
@@ -724,10 +726,11 @@ async function detail(id, focus={}, full=false) {
   document.addEventListener('vireo:edit-history-changed', () => {
     if (dialog.open) highlightsChanged();
   }, {signal});
-  modal.replaceChildren(heading, view.stage, buttons, highlights.panel,
-    node('p',[data.status === 'missing' ? 'Offline' : '', data.timestamp,data.camera_model,data.lens].filter(Boolean).join(' · ')),
-    node('p','Folder · ' + data.path), node('p','Tags · ' + (data.tags.map(/** @param {Data} t */ t=>t.name).join(', ') || 'None')));
+  view.title.replaceWith(heading);
   const narrow = node('div','','lv-tools');
+  buttons.after(highlights.panel,
+    node('p',[data.status === 'missing' ? 'Offline' : '', data.timestamp,data.camera_model,data.lens].filter(Boolean).join(' · ')),
+    node('p','Folder · ' + data.path), node('p','Tags · ' + (data.tags.map(/** @param {Data} t */ t=>t.name).join(', ') || 'None')), narrow);
   narrow.append(button('Details and metadata…', () => openDetails([id])));
   narrow.append(button('Show in folder',()=>{
     scope = {view:fresh(scope.view.source.id)};
@@ -750,7 +753,6 @@ async function detail(id, focus={}, full=false) {
     refine({field:'keyword_identity',op:'equals',value:tag.identity});
     tool = 'browse'; change();
   }));
-  modal.append(narrow);
 }
 
 // Defer the grid reload while the user compares photos in the viewer.

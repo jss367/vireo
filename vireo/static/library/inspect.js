@@ -4,7 +4,7 @@ import {matches, plain} from './keyboard.js';
 // Fullscreen the dialog's contents. The dialog itself cannot request
 // fullscreen and putting the whole document above it would hide the modal.
 const surface = el('viewSurface');
-function reflectFullscreen() {
+export function reflectFullscreen() {
   const control = dialog.querySelector('.lv-expand');
   if (control) control.textContent = dialog.classList.contains('lv-fullscreen') ? 'Exit fullscreen' : 'Fullscreen';
 }
@@ -70,7 +70,6 @@ export function inspect(stage, tools, upgrade) {
   minus.setAttribute('aria-label','Zoom out');
   plus.setAttribute('aria-label','Zoom in');
   const expand = button('Fullscreen', fullscreen, 'lv-expand');
-  if (dialog.classList.contains('lv-fullscreen')) expand.textContent = 'Exit fullscreen';
   tools.append(minus, plus, fit, native, label, expand);
 
   function paint() {
