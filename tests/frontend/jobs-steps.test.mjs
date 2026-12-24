@@ -85,3 +85,19 @@ test('recent files are isolated across jobs, source changes and expired rows', (
   assert.match(context.renderJobCard(state.activeJobs[0]), /second.jpg/);
   assert.doesNotMatch(context.renderJobCard(row('one', 'new.jpg', 1)), /fourth.jpg/);
 });
+
+test('classification distinguishes processed regions from projected work and legacy steps', () => {
+  const {context, pane} = harness();
+  const progress = {current: 32, total: 40, eta_kind: 'classification', eta_state: 'ready',
+    eta_rate_per_min: 120, eta_seconds: 80};
+  const row = job('one', {id: 'classify:model', started_at: new Date().toISOString(), progress});
+  row.type = 'pipeline';
+  context.renderDetail(row);
+  assert.doesNotMatch(pane.innerHTML, /regions processed/);
+  progress.inference_regions = 32;
+  progress.estimated_remaining_regions = 160;
+  context.renderDetail(row);
+  assert.match(pane.innerHTML, /32 regions processed/);
+  assert.match(pane.innerHTML, /~160 regions left/);
+  assert.match(pane.innerHTML, /ETA 1m 20s/);
+});

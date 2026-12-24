@@ -141,6 +141,7 @@ class ClassificationEtaProgress(Protocol):
         inference_attempts: int, classified: int, elapsed: float,
         cache_overcount: int = ..., unclassifiable_estimate: int = ...,
         unclassifiable_seen: int = ...,
+        inference_regions: int | None = ..., remaining_extra_regions: int = ..., warmup_seconds: float = ...,
     ) -> dict[str, Any]: ...
 
 

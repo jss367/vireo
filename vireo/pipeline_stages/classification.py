@@ -252,6 +252,11 @@ class _SpecPass:
     # model without label_descriptions.json); kept as the step's warning.
     common_names_notice: str | None = None
     cached_est: int = 0
+    # One region is already charged for every projected uncached photo.
+    # Keep only the excess so a batch update never rescans the tail.
+    extra_regions: dict[int, int] = field(default_factory=dict)
+    remaining_extra_regions: int = 0
+    inference_regions: int = 0
     # The full preflight-cached photo id set (not just its count) so
     # overcount attribution can be scoped: recording an overcount for a
     # photo the preflight never counted would deflate the projected
@@ -345,6 +350,7 @@ class _SpecPass:
     # seconds spent preparing images and inside ``_flush_batch`` here so
     # the ETA rate reflects inference throughput only.
     inference_seconds: float = 0.0
+    warmup_seconds: float = 0.0
     sources: PhotoSources | None = None
     source_photo_id: int | None = None
     source_probed: bool = False
@@ -1058,19 +1064,22 @@ class _ClassifyPass:
                 self.thread_db, [p["id"] for p in self.photos], **candidate_scope,
             )
         )
-        if not self._uses_cache():
-            return
+        use_cache = self._uses_cache()
         spec.preflight_cached_ids = (
             classify_preflight.get_classifier_run_cache_hits(
                 self.thread_db, [p["id"] for p in self.photos],
                 spec.model_name,
                 spec.fp,
                 **candidate_scope,
+                extra_regions=spec.extra_regions, bypass_cache=not use_cache,
                 expected_classifier_runtime_by_detector_runtime=(
-                    self._expected_runtime_by_detector_runtime()
+                    self._expected_runtime_by_detector_runtime() if use_cache else None
                 ),
             )
         )
+        for pid in spec.preflight_unclassifiable_ids:
+            spec.extra_regions.pop(pid, None)
+        spec.remaining_extra_regions = sum(spec.extra_regions.values())
         spec.cached_est = len(spec.preflight_cached_ids)
         stage = self.run.stages["classify"]
         stage["cached_estimate"] = stage.get("cached_estimate", 0) + spec.cached_est
@@ -1145,6 +1154,7 @@ class _ClassifyPass:
     def _classify_photo(self, spec: _SpecPass, photo: sqlite3.Row) -> None:
         run = self.run
         spec.processed += 1
+        spec.remaining_extra_regions -= spec.extra_regions.pop(photo["id"], 0)
         run.stages["classify"]["seen"] = run.stages["classify"].get("seen", 0) + 1
         # Photo entered THIS spec's per-photo body; scopes the reclassify
         # clear so unreached photos keep their prior predictions.
@@ -1796,6 +1806,7 @@ class _ClassifyPass:
         spec.has_flushed = True
         attempted_photo_ids = {entry["photo"]["id"] for entry in pending}
         spec.photos_attempted.update(attempted_photo_ids)
+        spec.inference_regions += len(pending)
         removed_cache_hits = self.remove_attempted_cache_hits(
             attempted_photo_ids,
             spec.photos_cached,
@@ -1812,6 +1823,9 @@ class _ClassifyPass:
             self.thread_db, raw_results, top_k=self.top_k, timings=spec.timings,
         )
         spec.inference_seconds += max(time.time() - flush_started, 0.0)
+        if spec.inference_regions == 1:
+            # The first single-crop flush includes one-time model setup.
+            spec.warmup_seconds = spec.inference_seconds
         spec.failed += n_batch_failed
 
         successful_det_ids = {
@@ -1867,12 +1881,14 @@ class _ClassifyPass:
                     cached_estimate=spec.cached_est,
                     cache_hits=len(spec.photos_cached),
                     inference_attempts=len(spec.photos_attempted),
+                    inference_regions=spec.inference_regions,
+                    remaining_extra_regions=spec.remaining_extra_regions,
                     classified=len(spec.photos_inferred),
                     # Inference-active seconds only. Wall time since
                     # ``start_time`` includes the cache-traversal prefix
                     # and would deflate the per-attempt rate on
                     # cache-heavy runs.
-                    elapsed=spec.inference_seconds,
+                    elapsed=spec.inference_seconds, warmup_seconds=spec.warmup_seconds,
                     cache_overcount=len(spec.photos_cache_overcounted),
                     unclassifiable_estimate=len(
                         spec.preflight_unclassifiable_ids

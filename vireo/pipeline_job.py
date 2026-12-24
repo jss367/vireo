@@ -1298,6 +1298,7 @@ def _classification_eta_progress(
     *, total, seen, cached_estimate, cache_hits, inference_attempts,
     classified, elapsed, cache_overcount=0,
     unclassifiable_estimate=0, unclassifiable_seen=0,
+    inference_regions=None, remaining_extra_regions=0, warmup_seconds=0,
 ):
     """Return step-progress fields for a cache-aware classification ETA.
 
@@ -1307,20 +1308,10 @@ def _classification_eta_progress(
     entered an inference batch, while using the preflight cache count to
     subtract cache hits that are still expected later in the collection.
 
-    ``elapsed`` must be inference-active seconds only — the wall time
-    spent preparing images (open/decode/crop/resize) plus the wall time
-    inside ``_flush_batch`` — not the wall time since the per-spec
-    start. Passing walltime here would let the cache-traversal prefix
-    bleed into the denominator: on a spec that spends thirty seconds
-    walking a cached prefix before ever hitting inference, ``elapsed``
-    would be ~30s while ``inference_attempts`` is still zero, and by the
-    time the first inference lands the effective rate is derated by that
-    entire prefix. The runtime tracks an ``inference_seconds`` accumulator
-    that only ticks around ``_prepare_image`` calls for photos entering
-    the batch and around ``_flush_batch`` itself, and passes it here.
-    Excluding ``_prepare_image`` cost would understate the ETA on
-    RAW/JPEG-heavy or slow-storage runs where preparation dominates
-    per-photo latency.
+    Use active seconds for crop preparation and model batches only.
+    Wall time would count the cache walk against the inference rate.
+    With region counts, estimate each pending crop at the average cost
+    of crops already attempted. Photo rates and warm-up stay photo-based.
 
     ``cache_overcount`` is the count of photos where the preflight assumed
     a cache hit (a classifier_runs row existed) but runtime found no cached
@@ -1330,17 +1321,9 @@ def _classification_eta_progress(
     preflight overcounts because it can't see the empty-predictions case
     (e.g. a prior pass wrote ``category == 'match'`` with no predictions).
 
-    ``unclassifiable_estimate`` / ``unclassifiable_seen`` count photos the
-    runtime skips at the ``raw_real_dets`` continue branch (has real
-    detections but none above the classify floor and not a contextual-weak
-    rescue). Runtime never enters an inference batch for them, so the
-    unvisited share of them is subtracted from ``remaining_uncached`` —
-    otherwise a tail of below-threshold photos inflates a numeric ETA
-    that the runtime will actually traverse without work.
-
-    The first classifier call is deliberately flushed as a one-photo batch
-    for cancellation responsiveness and includes model warm-up.  Wait for a
-    normal batch's worth of attempts before publishing a numeric ETA.
+    Subtract the unvisited share of known skips. Keep the initial warm-up
+    gate photo-based and exclude the single-crop startup cost from the
+    regional rate once subsequent inference has been timed.
     """
     total = max(int(total or 0), 0)
     seen = min(max(int(seen or 0), 0), total)
@@ -1381,7 +1364,7 @@ def _classification_eta_progress(
         "inference_attempts": inference_attempts,
         "remaining_uncached": remaining_uncached,
     }
-    return _resolve_classification_eta_state(
+    fields = _resolve_classification_eta_state(
         fields,
         total=total,
         seen=seen,
@@ -1391,6 +1374,19 @@ def _classification_eta_progress(
         elapsed=elapsed,
         remaining_uncached=remaining_uncached,
     )
+
+    # Preserve the photo-based warm-up, cache corrections and public photo
+    # rate. Price the remaining crops at measured active seconds per region.
+    if inference_regions is not None:
+        remaining = remaining_uncached + remaining_extra_regions if seen < total else 0
+        fields["inference_regions"] = inference_regions
+        fields["estimated_remaining_regions"] = remaining
+        if fields["eta_state"] == "ready" and inference_regions > 0:
+            if inference_regions > 1 and 0 < warmup_seconds < elapsed:
+                elapsed -= warmup_seconds
+                inference_regions -= 1
+            fields["eta_seconds"] = round(remaining * elapsed / inference_regions)
+    return fields
 
 
 def _stage_fraction(info):

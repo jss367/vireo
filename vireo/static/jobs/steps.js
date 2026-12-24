@@ -4,6 +4,16 @@ import { LEAF_MAX, stepView } from './state.js';
 import { formatElapsed, statusIcon, toggleIcon } from './format.js';
 import { escapeAttr, escapeHtml } from './shared.js';
 
+/** @param {JobsProgress} progress @returns {string[]} */
+function classificationRegionParts(progress) {
+  if (progress.inference_regions == null) return [];
+  var parts = [progress.inference_regions.toLocaleString() + ' regions processed'];
+  if (progress.estimated_remaining_regions) {
+    parts.push('~' + progress.estimated_remaining_regions.toLocaleString() + ' regions left');
+  }
+  return parts;
+}
+
 // Seconds a running step has spent working: wall clock since it started,
 // less the time the job has spent paused since then. Without the pauses
 // taken out, a step resumed after an hour's pause divides its files by that
@@ -182,7 +192,7 @@ function stepProgressHtml(step) {
         // decode and infer uncached ones. Use the backend's model-work ETA;
         // current / elapsed would turn a cache-heavy prefix into a wildly
         // optimistic prediction for the uncached tail.
-        var classifyParts = [];
+        var classifyParts = classificationRegionParts(step.progress);
         var cacheHits = Number(step.progress.cache_hits) || 0;
         var classified = Number(step.progress.classified) || 0;
         if (cacheHits > 0) {
