@@ -82,9 +82,11 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
     # The download goes through fetch (which carries any review scope header),
     # not a plain link navigation to the API.
     expect(history.locator('a[href*="/exports?download=1"]')).to_have_count(0)
-    with page.expect_request(f"{root}/api/photos/{pid}/exports?download=1") as fetched:
-        with page.expect_download() as download:
-            history.get_by_role("button", name="Download history (JSON)").click()
+    with (
+        page.expect_request(f"{root}/api/photos/{pid}/exports?download=1") as fetched,
+        page.expect_download() as download,
+    ):
+        history.get_by_role("button", name="Download history (JSON)").click()
     assert fetched.value.resource_type == "fetch"
     assert download.value.suggested_filename == f"photo-{pid}-exports.json"
     records = json.loads(download.value.path().read_text())["exports"]
