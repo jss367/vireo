@@ -153,20 +153,20 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     focusCard(card);
   }, {capture:true, signal});
 
-  /** @param {KeyboardEvent} event */
-  async function move(event) {
+  /** @param {string} key @param {boolean} [extend] */
+  async function move(key, extend = false) {
     const from = focused();
-    let target = from ? adjacent(from,event.key) : firstVisibleCard();
+    let target = from ? adjacent(from,key) : firstVisibleCard();
     if (from && !target) {
-      const edge = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? grid.previous : grid.next;
-      if (!edge.more()) return;
+      const edge = key === 'ArrowLeft' || key === 'ArrowUp' ? grid.previous : grid.next;
+      if (!edge.more()) return false;
       await edge.load();
       if (signal.aborted || dialog.open || focused() !== from) return;
-      target = adjacent(from,event.key);
+      target = adjacent(from,key);
     }
     const row = rows[index(target)];
-    if (!row) return;
-    if (event.shiftKey && photos) select.range(row, rows[index(from)] || row);
+    if (!row) return false;
+    if (extend && photos) select.range(row, rows[index(from)] || row);
     else { select.clear(); select.start(row); }
     focusCard(target);
   }
@@ -188,7 +188,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
       return true;
     }
     if (!plain(event)) return false;
-    if (event.key.startsWith('Arrow')) void move(event).catch(failure);
+    if (event.key.startsWith('Arrow')) void move(event.key, event.shiftKey).catch(failure);
     else if (event.key === 'Escape' && (selected.size || select.pending())) select.clear();
     else if (event.shiftKey || !row) return false;
     else if (event.key === ' ' && photos) select.toggle(row);
@@ -199,7 +199,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     } else return false;
     return true;
   });
-  return select.clear;
+  return {clear:select.clear, move};
 }
 
 const size = input('viewSize');

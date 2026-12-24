@@ -1,7 +1,7 @@
 // Desktop preferences and native file pickers.
 // ES module.
 
-import { isTauri, pickDirectory, readUpdateChannel, saveUpdateChannel } from './shared.js';
+import { browseForFolder, isTauri, readUpdateChannel, saveUpdateChannel } from './shared.js';
 import { settingsElement } from './page.js';
 
 /* ---------- Native file picker ---------- */
@@ -14,10 +14,8 @@ export function setupSettingsNativeFilePickers() {
 }
 
 export async function browseForWeights() {
-  var path = await pickDirectory('Select an ONNX model folder');
-  if (path) {
-    /** @type {HTMLInputElement} */ (document.getElementById('customModelPath')).value = String(path);
-  }
+  const input = /** @type {HTMLInputElement} */ (settingsElement('customModelPath'));
+  await browseForFolder(input, 'Select an ONNX model folder');
 }
 
 // The native updater owns this preference across workspaces.

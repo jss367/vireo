@@ -7,7 +7,7 @@ interface Window {
   matchesShortcut(event:KeyboardEvent, shortcut:string): boolean;
   doUndo(): Promise<unknown>;
   doRedo(): Promise<unknown>;
-  pickDirectory?(title:string,options:{defaultPath?:string}):Promise<string|string[]|null>;
+  browseForFolder(input: HTMLInputElement, title: string): Promise<void>;
   Vireo: VireoPageHookRegistry & {api:{searchLaneHeaders(lane:string, sequence:number):Record<string,string>}};
   VireoViewPreferences: {
     read(key: string): string | null;

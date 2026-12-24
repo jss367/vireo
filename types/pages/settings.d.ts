@@ -34,8 +34,6 @@ interface SettingsStreamCallbacks {onProgress?(progress: SettingsJobProgress): v
 // The filter bar's rule helpers (vireo-filter.js).
 interface SettingsFilterBar {describeRule(rule: SettingsRule, fields: Record<string,SettingsFieldSpec>): string; opLabels(): Record<string,string>;}
 // The shared folder browser (vireo-folder-browser.js).
-interface SettingsFolderBrowserOptions {overlayId: string; modes: Record<string,{title: string | (() => string); startPath: () => string; onSelect: (path: string) => void}>;}
-declare class VireoFolderBrowser {constructor(options: SettingsFolderBrowserOptions); sequence: number; open(mode: string, options?: {skipInitialBrowse: boolean}): void;}
 // The pipeline defaults and their slider conversions (vireo-utils.js).
 interface SettingsPipelineConfig {pipelineFromConfig(config: SettingsConfig): Record<string,number|boolean>; percent(value: unknown, key: string): number; asNumber(value: unknown, key: string): number; embeddingThresholdToDistancePercent(value: unknown): number; embeddingDistancePercentToThreshold(value: number): number; buildSliderDefaults(): {grouping: {burst_embedding_distance: number}}; defaultPipeline(): Record<string,number|boolean>;}
 // The shared globals the page's shared.js reads, and the page-hook registry
@@ -58,13 +56,12 @@ interface Window {
   vireoSetNumberedNavigationMode(mode: string): void;
   VIREO_EDITOR_PATH_PLACEHOLDER: string;
   VireoFilter?: SettingsFilterBar;
-  VireoFolderBrowser: typeof VireoFolderBrowser;
   VireoPipelineConfig: SettingsPipelineConfig;
   appendRsyncInstallCommands(container: HTMLElement | null, commands: unknown): void;
   checkPendingSync?(): void;
   isVireoDesktop?(): boolean;
   pickFile(options: {title: string}): Promise<string | null>;
-  pickDirectory(title: string, options?: {defaultPath?: string}): Promise<string | null>;
+  browseForFolder(input: HTMLInputElement, title: string): Promise<void>;
   Vireo: VireoPageHookRegistry & VireoInPageDialogs;
 }
 

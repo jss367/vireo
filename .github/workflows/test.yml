@@ -470,6 +470,17 @@ jobs:
           tests/e2e/test_review_photo_actions.py
           --reruns 2 --reruns-delay 1
 
+      - name: Verify desktop controls and dialog recovery
+        if: needs.changes.outputs.python == 'true'
+        run: >-
+          python -m pytest -o addopts='' -q
+          tests/e2e/test_desktop_controls.py
+          tests/e2e/test_export_custom_settings.py::test_native_export_folder_selection_and_cancel
+          tests/e2e/test_export_custom_settings.py::test_native_export_picker_failure_opens_folder_browser
+          tests/e2e/test_external_navigation.py::test_native_dialog_options_for_multiple_folders_and_filtered_files
+          tests/e2e/test_import_page.py::test_copy_mode_with_no_preview_run_sends_no_selection_fields
+          --browser ${{ matrix.browser }} --reruns 2 --reruns-delay 1
+
       - name: Verify Mac frontend controls
         if: needs.changes.outputs.python == 'true' && matrix.browser == 'webkit'
         run: >-

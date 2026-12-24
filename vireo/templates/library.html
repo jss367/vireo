@@ -6,6 +6,7 @@
 <title>Browse · Vireo</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/static/vireo-base.css">
+<link rel="stylesheet" href="/static/vireo-folder-browser.css">
 <link rel="stylesheet" href="/static/vireo-library.css">
 </head>
 <body>
@@ -79,6 +80,7 @@
       <div id="dialogBody"></div>
       <div id="dialogError" role="alert"></div>
     </div>
+    {% include '_folder_browser.html' %}
   </dialog>
 </div>
 {% include '_photo_compare.html' %}
@@ -86,6 +88,7 @@
 <script defer src="/static/vireo-browse-compare.js"></script>
 <script defer src="/static/vireo-date-order.js"></script>
 <script defer src="/static/vireo-thumbnail-queue.js"></script>
+<script defer src="/static/vireo-folder-browser.js"></script>
 <script type="module" src="/static/library/boot.js"></script>
 </body>
 </html>

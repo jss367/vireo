@@ -302,7 +302,13 @@ def test_folder_tree_work_locally_copies_selected_root(live_server, page, tmp_pa
     modal = page.locator("#stageLocalFoldersModal")
     expect(modal).to_have_class("modal-overlay open")
     destination = tmp_path / "fast-storage"
-    modal.locator("[data-local-destination-base]").fill(str(destination))
+    destination.mkdir()
+    modal.locator("[data-local-destination-base]").fill(str(tmp_path))
+    modal.locator("[data-browse-local-destination]").click()
+    page.locator(".folder-browser-item", has_text=destination.name).click()
+    expect(page.locator("#folderBrowserPath")).to_have_text(str(destination))
+    page.locator("#folderBrowserSelectBtn").click()
+    expect(page.locator("#exportDest")).to_have_value("")
     expect(modal.locator("[data-local-destination-preview]")).to_contain_text(
         str(destination / "nas-source")
     )

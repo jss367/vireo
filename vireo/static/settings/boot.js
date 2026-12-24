@@ -27,7 +27,7 @@ import { addCustomModel, addHfModel, loadModels, verifyAllModels } from './model
 import { closeNasWizard, nwBack, nwNext, openNasWizard } from './nas-setup.js';
 import { goToSettings, loadThemePicker, openSettingsFind, setupSettingsFind, toggleSection } from './page.js';
 import { addFilterShortcut, markShortcutLabelEdited, restoreDefaultFilterShortcuts } from './quick-filters.js';
-import { addRemoteTarget, setupSettingsFolderBrowser } from './remote-targets.js';
+import { addRemoteTarget } from './remote-targets.js';
 import { openExternalLink, registerPageHooks } from './shared.js';
 import {
   checkMcpConnection, copyMcpSnippet, loadLocationWriteStatus, loadMcpConnectInfo,
@@ -173,7 +173,6 @@ loadCatalogBackups();
 loadLocationWriteStatus();
 
 setupSettingsFind();
-setupSettingsFolderBrowser();
 
 if (location.hash === '#nas-setup') {
   // Deep link from the Import page's "Move to NAS unavailable" hint.

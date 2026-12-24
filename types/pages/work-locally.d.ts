@@ -21,6 +21,6 @@ declare function formatBytes(value:number):string;
 declare function escapeHtml(value:string):string;
 declare function escapeAttr(value:string):string;
 declare function showToast(message:string,kind:string):void;
-declare function pickDirectory(title:string,options:{defaultPath:string}):Promise<string|string[]|null>;
+interface Window {browseForFolder(input: HTMLInputElement, title: string): Promise<void>;}
 declare function safeEventSource(url:string,handlers:{onProgress(progress:WorkLocalProgress):void;onComplete(event:{status:string;errors?:string[];result?:WorkLocalSyncResult|null}):void;onError():void}):EventSource;
 interface Window {formatJobType?:(type:string)=>string;vireoLocalFolderData:WorkLocalData|null;vireoLocalFolders:{load():Promise<WorkLocalData|null>;busy():boolean;statusFor(folderId:number):WorkLocalFolder|null;jobFor(folderId:number):WorkLocalJob|null;blockingJob():WorkLocalBlocker|null|undefined;blockingJobFor(folderId:number):WorkLocalBlocker|null;blockingMessage(job?:WorkLocalBlocker|null):string;stage(folderId:number):Promise<boolean>;sync(folderId:number):Promise<void>;discard(folderId:number):Promise<void>}}

@@ -43,7 +43,7 @@ def page_module_names(directory):
     return sorted(path.stem for path in (STATIC / directory).glob("*.js"))
 
 
-_EXPOSE = """async ([directory, names, stateName]) => {
+_EXPOSE = r"""async ([directory, names, stateName]) => {
   if (document.readyState === 'loading') {
     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once: true}));
   }
@@ -51,7 +51,7 @@ _EXPOSE = """async ([directory, names, stateName]) => {
   window.pageModules = window.pageModules || {};
   for (const name of names) {
     const key = name.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
-    window.pageModules[key] = await import(`/static/${directory}/${name}.js`);
+    window.pageModules[key] = await import(`${location.origin}/static/${directory}/${name}.js`);
   }
   if (stateName) window[stateName] = window.pageModules.state.state;
   return true;

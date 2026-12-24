@@ -327,11 +327,15 @@ export function updateStartGate() {
   btn.title = problem ? problem.message : '';
   btn.setAttribute('aria-disabled', btn.disabled ? 'true' : 'false');
   const checked = importCheckedCount();
-  btn.textContent = reason
+  const label = reason
     || (copyMode && state.importPreviewCapturedSignature !== null
         ? 'Start import (' + checked.toLocaleString() + ' file'
           + (checked === 1 ? '' : 's') + ')'
         : 'Start import');
+  // Leaving the destination field fires change between mouse down and up.
+  // Replacing the pressed text node, even with identical text, drops the
+  // first click in WebKit.
+  if (btn.textContent !== label) btn.textContent = label;
   const summary = /** @type {HTMLElement} */ (document.getElementById('importActionSummary'));
   if (summary) {
     // Use the same current selection and lifecycle gate as the action.

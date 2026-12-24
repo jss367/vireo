@@ -46,11 +46,17 @@ export function lrShowPhase(n) {
 }
 
 export async function browseForCatalog() {
-  var path = await pickFile({
-    title: 'Select Lightroom Catalog',
-    filters: [{ name: 'Lightroom Catalog', extensions: ['lrcat'] }],
-  });
-  if (path) {
-    /** @type {HTMLInputElement} */ (byId('catalogInput')).value = path;
+  const input = /** @type {HTMLInputElement} */ (byId('catalogInput'));
+  const error = byId('lrPickerError');
+  error.textContent = '';
+  try {
+    const path = await pickFile({
+      title: 'Select Lightroom Catalog',
+      filters: [{ name: 'Lightroom Catalog', extensions: ['lrcat'] }],
+    });
+    if (path) input.value = path;
+  } catch {
+    error.textContent = 'Could not open the file picker. Enter the path to your .lrcat file or try Browse again.';
+    input.focus();
   }
 }

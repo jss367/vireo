@@ -1,4 +1,5 @@
 export function editNavigation() { return window.vireoEditNav; }
+export const browseForFolder = window.browseForFolder;
 export const createDateOrder = window.createDateOrder;
 
 /** @typedef {Record<string, any>} Data */

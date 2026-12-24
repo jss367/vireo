@@ -13,6 +13,35 @@
     return count.toLocaleString() + ' photo' + (count === 1 ? '' : 's');
   }
 
+  // Browse also uses this overlay for exports and panoramas. Bind its buttons
+  // once and change the target for each request.
+  /** @type {FolderBrowser | undefined} */
+  let pageBrowser;
+
+  /** @param {HTMLInputElement} input @param {string} title */
+  global.browseForFolder = async function(input, title) {
+    const startPath = input.value.trim();
+    /** @param {string} path */
+    function select(path) {
+      if (!input.isConnected || !path) return;
+      input.value = path;
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+    if (isVireoDesktop()) {
+      try {
+        const picked = await pickDirectory(title, {defaultPath: startPath || undefined});
+        if (picked) select(Array.isArray(picked) ? picked[0] || '' : picked);
+        return; // A cancellation is final.
+      } catch (error) {
+        logWarn('Native folder picker failed: ' + String(error));
+      }
+    }
+    if (!input.isConnected) return;
+    const browser = pageBrowser || new FolderBrowser({overlayId: 'folderBrowser', modes: {}});
+    browser.options.modes.input = {title, startPath, onSelect: select};
+    browser.open('input');
+  };
+
   class FolderBrowser {
     /** @param {FolderBrowserOptions} options */
     constructor(options) {
@@ -40,6 +69,7 @@
       this.selectedPaths = [];
       this.selectAnchorPath = '';
       this._bindChrome();
+      if (this.overlay.id === 'folderBrowser') pageBrowser = this;
     }
 
     get sequence() { return this.seq; }
@@ -82,11 +112,16 @@
       this.overlay.onclick = function (event) {
         if (event.target === self.overlay) self.close();
       };
-      if (this.escHandler) document.removeEventListener('keydown', this.escHandler);
+      if (this.escHandler) document.removeEventListener('keydown', this.escHandler, true);
       this.escHandler = function (event) {
-        if (event.key === 'Escape') self.close();
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        self.close();
       };
-      document.addEventListener('keydown', this.escHandler);
+      document.addEventListener('keydown', this.escHandler, true);
+      this.previousOverflow = document.body.style.overflow;
+      this.opener = document.activeElement;
       document.body.style.overflow = 'hidden';
       var firstAction = this.overlay.querySelector('button');
       if (firstAction) firstAction.focus();
@@ -101,10 +136,12 @@
         this.countsAbort = null;
       }
       if (this.escHandler) {
-        document.removeEventListener('keydown', this.escHandler);
+        document.removeEventListener('keydown', this.escHandler, true);
         this.escHandler = null;
       }
-      document.body.style.overflow = '';
+      document.body.style.overflow = this.previousOverflow || '';
+      if (this.opener instanceof HTMLElement) this.opener.focus();
+      if (this.modeName === 'input') delete this.options.modes.input;
     }
 
     /** @param {string} message */
@@ -134,7 +171,8 @@
         if (!this.homePath) {
           try {
             var homeResp = await fetch('/api/browse');
-            if (seq !== this.seq || !homeResp.ok) return;
+            if (seq !== this.seq) return;
+            if (!homeResp.ok) throw new Error('Could not find the Pictures folder.');
             /** @type {FolderBrowserListing} */
             var home = await homeResp.json();
             this.homePath = home.path || '';
@@ -148,7 +186,8 @@
         if (navigator.userAgent.indexOf('Mac') < 0) {
           try {
             var volumesResp = await fetch('/api/volumes');
-            if (seq !== this.seq || !volumesResp.ok) return;
+            if (seq !== this.seq) return;
+            if (!volumesResp.ok) throw new Error('Could not list volumes.');
             /** @type {FolderBrowserDirectory[]} */
             var volumes = await volumesResp.json();
             this.path = '';

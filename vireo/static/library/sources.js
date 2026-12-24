@@ -1,5 +1,5 @@
 import {button, dialogGeneration, el, entry, modal, node, panel, select} from './controls.js';
-import {request} from './shared.js';
+import {browseForFolder, request} from './shared.js';
 
 /** @typedef {Record<string, any>} Data */
 const modes = new Map([['review','Review first'],['auto','Automatically add new photos'],['paused','Paused']]);
@@ -37,10 +37,7 @@ async function edit(data,row) {
   for (const suggestion of data.suggestions) recent.append(new Option(suggestion,suggestion));
   path.setAttribute('list',recent.id);
   modal.append(node('p','Add photos in place. Vireo keeps your originals where they are.'),recent,path);
-  if (window.pickDirectory) modal.append(button('Browse…', async () => {
-    const picked = await window.pickDirectory?.('Choose an originals folder',{defaultPath:path.value});
-    if (picked) path.value = Array.isArray(picked) ? picked[0] || '' : picked;
-  }));
+  modal.append(button('Browse…', () => browseForFolder(path, 'Choose an originals folder')));
   const recursive = node('input');
   recursive.type = 'checkbox';
   recursive.checked = row.recursive === undefined || Boolean(row.recursive);

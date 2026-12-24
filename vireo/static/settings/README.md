@@ -48,9 +48,9 @@ rows and field specs (`quick-filters.js`), the backup list and its watched job
 (`catalog-backups.js`), the selected place (`labels.js`), the model table
 (`models.js`), the saved credentials (`config.js`), the override timer and its
 loaded flag (`workspace.js`), the Advanced scope, row statuses and save
-generations (`all-settings.js`), the save chains and generation counter
-(`autosave.js`) and the open folder browser (`remote-targets.js`). Nothing the page declares is a
-global.
+generations (`all-settings.js`), and the save chains and generation counter
+(`autosave.js`). The shared folder browser manages the active destination
+input for remote targets, backups and custom models.
 
 ## The shared-code boundary
 

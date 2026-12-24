@@ -1190,14 +1190,7 @@
       if (!button) return;
       var id = button.dataset.browseLocalDestination;
       var input = document.querySelector(/** @type {'input'} */ ('[data-local-destination-base="' + id + '"]'));
-      if (!input || typeof pickDirectory !== 'function') return;
-      var chosen = await pickDirectory('Choose a location for ' + input.dataset.folderName, {
-        defaultPath: input.value.trim()
-      });
-      if (!chosen || Array.isArray(chosen)) return;
-      input.value = chosen;
-      updateStageDestinationPreview(input);
-      scheduleStagePreflight(0);
+      if (input) await window.browseForFolder(input, 'Choose a location for ' + input.dataset.folderName);
     });
   }
   var syncSelectedButton = /** @type {HTMLButtonElement|null} */ (document.getElementById('syncSelectedLocalFolders'));
