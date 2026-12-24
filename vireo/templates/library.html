@@ -12,6 +12,14 @@
 {% include '_navbar.html' %}
 <div id="library">
   <aside id="librarySidebar">
+    <div class="lv-row lv-home">
+      <button type="button" class="lv-grow" id="allPhotos" data-view-id="0" disabled>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M1.5 1.5h5v5h-5zM9.5 1.5h5v5h-5zM1.5 9.5h5v5h-5zM9.5 9.5h5v5h-5z"/>
+        </svg>
+        All photos
+      </button>
+    </div>
     <details open>
       <summary>Saved views</summary>
       <input type="search" id="findViews" aria-label="Find saved views" placeholder="Find saved views…">
@@ -36,7 +44,8 @@
     </details>
     <details>
       <summary>About library views</summary>
-      <p>Switch views beside the Vireo logo. Choose a tab or open Pages to find more tools for this view. Use Actions to export a selection or the whole view.</p>
+      <p>Switch views here or beside the Vireo logo. To return to All photos, click the active view in the sidebar again or click the × beside its name above the photos.</p>
+      <p>Choose a tab or open Pages to find more tools for this view. Use Actions to export a selection or the whole view.</p>
       <p>Combine dates, places, folders and species across your library. Trips suggests periods with several capture days, allowing one day off. Choose one and save it to name your trip. Search inside a section to find a hidden parent. Save a live view to include future matches, or a snapshot to keep today’s membership.</p>
       <p>All photos includes offline originals. Each photo appears once, even in overlapping folders. Imports shows recorded, fixed import collections. Cameras and Lenses use recorded equipment names. Grouping and sorting only affect this grid. </p>
     </details>
@@ -68,7 +77,10 @@
       <button id="detailsView" title="Open the full Browse grid with metadata, keywords, collections, calendar and batch tools">Details…</button>
       <button id="actionMenu">Actions…</button>
     </div>
-    <div id="refinements"></div>
+    <div id="refinements">
+      <button type="button" id="activeViewChip" hidden><span id="activeViewName"></span> <span aria-hidden="true">×</span></button>
+      <div id="filterChips"></div>
+    </div>
     <div id="toolSummary"></div>
     <div id="viewError" role="alert" hidden></div>
     <div id="earlierResults" class="lv-loading" role="status"></div>

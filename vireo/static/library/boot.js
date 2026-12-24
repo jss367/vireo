@@ -1,7 +1,7 @@
 import './sidebar.js';
 import {disclosure} from './stacks.js';
 import {libraryFolders,openFolderDraft} from './sources.js';
-import {bindPicker,populatePicker,showView} from './view-picker.js';
+import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {mapView} from './map.js';
 import {drawRows,moveFocus,folders} from './tree.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
@@ -89,7 +89,6 @@ async function reopenReview() {
 el('reopenReview').addEventListener('click',()=>reopenReview().catch(failure));
 /** @param {number} id */
 function chooseView(id) {
-
   if (id) return openSaved(id);
   reset();
 }
@@ -157,7 +156,7 @@ async function openSaved(id, push = true) {
   clearSelection = () => selected.clear();
   cancel = new AbortController();
   el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
-  for (const key of ['coverage','toolSummary','earlierResults','laterResults','refinements']) el(key).replaceChildren();
+  for (const key of ['coverage','toolSummary','earlierResults','laterResults','filterChips']) el(key).replaceChildren();
   selected.clear();
   dialog.close();
   results.replaceChildren();
@@ -242,14 +241,14 @@ function syncView() {
     catalog.origins.find(/** @param {Data} row */ row => row.id === view.source.id)?.name;
   if (id) {
     if (!name) return showView(undefined, 'View unavailable');
-    showView(id, savedCopy === JSON.stringify(view) ? '' : name + ' · Modified');
+    showView(id, savedCopy === JSON.stringify(view) ? '' : name + ' · Modified', name);
   } else {
     showView(undefined, filtered ? (name ? name + ' · Filtered' : 'Filtered photos') : name);
   }
 }
 function chips() {
   syncView();
-  const bar = el('refinements');
+  const bar = el('filterChips');
   bar.replaceChildren();
   for (const [axis, choice] of Object.entries(scope.view.choices)) {
     const title = labels.get(axis) || String(choice.id);
@@ -288,9 +287,10 @@ function chips() {
     const id = scope.saved_id;
     bar.append(button('Reset saved view', () => openSaved(id)));
   }
-  if (scope.saved_id || hasFilters()) {
-    const label = scope.saved_id ? (scope.view.source.id ? 'Leave saved view' : 'Show all photos') : 'Clear filters';
-    bar.append(button(label, () => reset(scope.view.source.id,true)));
+  if (scope.saved_id && scope.view.source.id) {
+    bar.append(button('Leave saved view', () => reset(scope.view.source.id)));
+  } else if (!scope.saved_id && hasFilters()) {
+    bar.append(button('Clear filters', () => reset(scope.view.source.id,true)));
   }
 }
 /** @param {Data} rule */
@@ -492,9 +492,9 @@ function savedRows() {
       groups.set(key,group);
     }
     const div = node('div', '', 'lv-row');
-    const open = button((row.pin_order ? '★ ' : '') + row.name, () => chooseView(row.id), 'lv-grow');
+    const open = node('button', (row.pin_order ? '★ ' : '') + row.name, 'lv-grow');
+    open.type = 'button';
     open.dataset.viewId = String(row.id);
-    if (!opening && scope?.saved_id === row.id) open.setAttribute('aria-current','true');
     open.disabled = !!row.deleted;
     open.append(node('small',origin + (row.snapshot ? ' · Snapshot' : ' · Live')));
     const menu = button(row.deleted ? 'Restore' : '•••', () => row.deleted ? edit('restore',row) : manage(row));
@@ -503,6 +503,7 @@ function savedRows() {
     (groups.get(key) || box).append(div);
   }
   if (!box.childElementCount) box.append(node('small', query ? 'No matching views' : 'Save a view to revisit it here.'));
+  syncSidebar();
 }
 async function catalogInfo() {
   const data = await request('library/views');
@@ -546,7 +547,7 @@ function saveView() {
   if (!result.saved?.snapshot) actions.append(button('Save new live view', () => edit('create',null,text.value),'lv-primary'));
   actions.append(button('Save snapshot', () => edit('snapshot',null,text.value)));
   if (result.saved && !result.saved.snapshot) actions.append(button('Update ' + result.saved.name, () => edit('update',null)));
-  const constraints = Array.from(el('refinements').querySelectorAll('button'))
+  const constraints = Array.from(el('filterChips').querySelectorAll('button'))
     .map(b=>b.textContent || '').filter(s=>s.endsWith(' ×')).map(s=>s.slice(0,-2));
   if (!pausedBar()) {
     for (const chip of document.querySelectorAll('#libraryFilters .vf-chip > span:first-child')) {

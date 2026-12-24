@@ -97,6 +97,10 @@ fn describe(error: &SidecarStartError) -> Value {
             "Catalog busy",
             "Another Vireo process is using the catalog. It may still be upgrading your library. Give it a few minutes, then choose Retry startup.",
         ),
+        SidecarStartError::IncompatibleServer { .. } => (
+            "Vireo needs a matching server",
+            "Wait for any jobs to finish, then quit the other copy of Vireo or stop its background server. If a service keeps restarting it, pause that service. Choose Retry startup to check again.",
+        ),
         SidecarStartError::Generic(message) => guidance_for(&message.to_ascii_lowercase()),
     };
     // Build the clipboard text from a closed set of fields. The separate
@@ -108,6 +112,7 @@ fn describe(error: &SidecarStartError) -> Value {
         std::env::consts::ARCH
     );
     json!({"category": category, "guidance": guidance, "detail": error.to_string(), "summary": summary,
+           "serverMismatch": matches!(error, SidecarStartError::IncompatibleServer { .. }),
            "newer": matches!(error, SidecarStartError::IncompatibleDatabase { newer: true, .. })})
 }
 
@@ -222,6 +227,11 @@ async fn run(
     let app = window.app_handle();
     let state = app.state::<Recovery>();
     let status = describe(&*state.failure.lock().map_err(|e| e.to_string())?);
+    if status["serverMismatch"] == true
+        && matches!(action, Action::Defaults | Action::Backups | Action::Restore)
+    {
+        return Err("Stop the other Vireo server and retry startup first.".into());
+    }
     match action {
         Action::Status => return Ok(status),
         Action::Retry => return retry(window, false).await,
@@ -315,6 +325,27 @@ mod tests {
         let info = describe(&SidecarStartError::BackendBusy);
         assert_eq!(info["category"], "Catalog busy");
         assert!(info["guidance"].as_str().unwrap().contains("Retry startup"));
+    }
+
+    #[test]
+    fn incompatible_server_identifies_both_builds_and_explains_automatic_restarts() {
+        let info = describe(&SidecarStartError::IncompatibleServer {
+            port: 12345,
+            version: "0.1.0".into(),
+            build: "123456789abc".into(),
+        });
+        assert_eq!(info["serverMismatch"], true);
+        assert_eq!(info["newer"], false);
+        let detail = info["detail"].as_str().unwrap();
+        assert!(detail.contains(env!("CARGO_PKG_VERSION")));
+        assert!(detail.contains("port 12345"));
+        assert!(detail.contains("0.1.0"));
+        assert!(detail.contains("123456789abc"));
+        let guidance = info["guidance"].as_str().unwrap();
+        assert!(guidance.contains("jobs"));
+        assert!(guidance.contains("service"));
+        assert!(guidance.contains("Retry startup"));
+        assert!(!info["summary"].as_str().unwrap().contains("123456789abc"));
     }
 
     #[test]
