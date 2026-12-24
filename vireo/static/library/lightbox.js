@@ -81,7 +81,7 @@ function session(rows, total, size, grid) {
     }
     else list.push(...batch);
     if (batch.length && window.vireoLightboxSession.requestedPhotoId() === id) window.lightboxNav(delta);
-    else if (before === rows.length && edge.more()) window.showToast('Could not load more photos. Try again.', 'error');
+    else if (before === rows.length && edge.more()) window.showToast?.('Could not load more photos. Try again.', 'error');
   }
   document.addEventListener('lightbox:navigationboundary', event => {
     if (!size || !(event instanceof CustomEvent)) return;

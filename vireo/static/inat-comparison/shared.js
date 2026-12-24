@@ -18,7 +18,7 @@ export function submitToInat(id, comparison) {
   return window.submitToInat(id, comparison);
 }
 
-/** @type {Window['openLightbox']} */
+/** @param {number} id @param {string} filename @param {CandidatePhoto[]} photos */
 export function openLightbox(id, filename, photos) {
   window.openLightbox(id, filename, photos);
 }

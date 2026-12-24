@@ -157,7 +157,7 @@ async function openSaved(id, push = true) {
   grid = undefined;
   dirty = false;
   returnCard = null;
-  clearSelection = () => selected.clear();
+  gridActions = undefined;
   cancel = new AbortController();
   el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','filterChips']) el(key).replaceChildren();
@@ -439,9 +439,8 @@ function media(id, kind='thumbnail') {
 /** @type {Element|null} */ let returnCard = null;
 /** @type {(()=>Promise<void>)|undefined} */ let reopen;
 let dirty = false;
-let clearSelection = () => selected.clear();
-/** @type {((delta:number)=>void)|undefined} */
-let stepGrid;
+/** @type {ReturnType<typeof bindGrid> | undefined} */
+let gridActions;
 
 function reconcile() {
   if (inspecting()) return;
@@ -567,14 +566,16 @@ function inspectPhoto(id) {
   return true;
 }
 
-/** @param {number} id @param {Data} [focus] @param {boolean} [full] */
-async function detail(id, focus={}, full=false) {
+/** @param {number} id @param {Data} [row] @param {boolean} [full] */
+async function detail(id, row={}, full=false) {
   const seq = panel();
   const signal = panelSignal();
   const buttons = node('div','','lv-tools lv-controls');
   const photos = result.photos || result.groups || [];
   // A card or neighbor passes its own row. Highlight comparisons pass a
   // focus that only names the species group.
+  /** @type {Data} */
+  const focus = row.cover || row;
   const current = photos.includes(focus) ? focus : photos.find(/** @param {Data} p */ p =>
     p.id === id && (!focus.identity || p.identity === focus.identity));
   const targetCard = current ? results.getElementsByClassName('lv-card').item(photos.indexOf(current)) : null;
@@ -704,7 +705,7 @@ function card(row) {
   div.dataset.photo = String(row.id);
   tint(div,row);
   div.toggleAttribute('data-offline',row.folder_status === 'missing');
-  const open = button('', () => detail(row.id, row.cover || row));
+  const open = button('', () => detail(row.id, row));
   const preview = node('span', '', 'lv-thumbnail');
   const placeholder = node('span', 'Loading thumbnail…');
   const img = node('img');
@@ -867,12 +868,11 @@ function render(position) {
     },
   });
   const signal = cancel.signal;
-  const controls = bindGrid({grid, rows:result.photos || result.groups, photos:!!result.photos,
-    signal, selected, changed:actionLabel, review, inspect:inspectPhoto, open:(row, full) => detail(row.id,row.cover || row,full),
+  gridActions = bindGrid({grid, rows:result.photos || result.groups, photos:!!result.photos,
+    signal, selected, changed:actionLabel, review, open:(row, full) => detail(row.id,row,full),
+    inspect:inspectPhoto,
     read:async () => (await request('library/resolve',{...scope,ids_only:true,...ordering()},signal)).ids,
   });
-  clearSelection = controls.clear;
-  stepGrid = controls.step;
   if (position) void grid.restore(position);
   if (!results.childElementCount && tool === 'browse' && !result.total &&
       !scope.saved_id && !scope.view.source.id && !hasFilters()) {
@@ -912,7 +912,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   grid = undefined;
   dirty = false;
   returnCard = null;
-  clearSelection = () => selected.clear();
+  gridActions = undefined;
   cancel = new AbortController();
   dialog.close();
   ready = false;
@@ -1131,7 +1131,8 @@ el('actionMenu').addEventListener('click', () => {
     button('Prepare full-resolution previews and originals',()=>openDetails(ids,'prepare')),
     button('Delete…',()=>openDetails(ids,'delete')));
   if (selected.size) box.append(button('Clear selection',()=>{
-    clearSelection();
+    if (gridActions) gridActions.clear();
+    else selected.clear();
     actionLabel();
     dialog.close();
   }));
@@ -1277,13 +1278,6 @@ for (const event of ['lightbox:flagchanged','lightbox:photodeleted','lightbox:re
   document.addEventListener(event, metadataChanged);
 }
 window.Vireo.registerPageHooks({
-  moveBrowseSelection: delta => {
-    if (!ready || inspecting()) return;
-    if (dialog.open) {
-      const button = modal.querySelector(delta < 0 ? '.lv-previous' : '.lv-next');
-      if (button instanceof HTMLButtonElement) button.click();
-    } else if (grid) stepGrid?.(delta);
-  },
   removeDeletedLightboxPhoto: (id,result) => {
     removePhoto(id,result);
     selected.delete(id);
@@ -1297,6 +1291,16 @@ window.Vireo.registerPageHooks({
   openExportModal: openLibraryExport,
   openLibraryTool: openLibraryTool,
   getActiveSelection: activePhotos,
+  moveBrowseSelection: step => {
+    if (dialog.open) {
+      const next = dialog.querySelector(step < 0 ? '.lv-previous' : '.lv-next');
+      if (next instanceof HTMLButtonElement) next.click();
+      else failure(step < 0 ? 'No previous photo.' : 'No next photo.');
+      return;
+    }
+    if (!ready || !gridActions) return false;
+    return gridActions.move(step < 0 ? 'ArrowLeft' : 'ArrowRight');
+  },
   openBrowseCompare: () => compare(activePhotos()),
   openBestBatchForIds: rank,
   openSelectedInBurstReview: () => burst(activePhotos()),

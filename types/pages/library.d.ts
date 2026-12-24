@@ -49,5 +49,5 @@ interface Window {
   lightboxNav(delta:number):void;
   refreshLightboxCounter():void;
   vireoLightboxSession: {capture():unknown;isCurrent(token:unknown):boolean;requestedPhotoId():number|null;displayedPhotoId():number|null};
-  showToast(message:string, kind:string):void;
+  showToast?(message:string,kind?:string):void;
 }

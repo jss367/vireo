@@ -181,20 +181,20 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     focusCard(card);
   }, {capture:true, signal});
 
-  /** @param {string} key */
-  async function move(key, range=false) {
+  /** @param {string} key @param {boolean} [extend] */
+  async function move(key, extend = false) {
     const from = focused();
     let target = from ? adjacent(from,key) : firstVisibleCard();
     if (from && !target) {
       const edge = key === 'ArrowLeft' || key === 'ArrowUp' ? grid.previous : grid.next;
-      if (!edge.more()) return;
+      if (!edge.more()) return false;
       await edge.load();
       if (signal.aborted || dialog.open || focused() !== from) return;
       target = adjacent(from,key);
     }
     const row = rows[index(target)];
-    if (!row) return;
-    if (range && photos) select.range(row, rows[index(from)] || row);
+    if (!row) return false;
+    if (extend && photos) select.range(row, rows[index(from)] || row);
     else { select.clear(); select.start(row); }
     focusCard(target);
   }
@@ -217,7 +217,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
       return true;
     }
     if (!plain(event)) return false;
-    if (event.key.startsWith('Arrow')) void move(event.key,event.shiftKey).catch(failure);
+    if (event.key.startsWith('Arrow')) void move(event.key, event.shiftKey).catch(failure);
     else if (event.key === 'Escape' && (selected.size || select.pending())) select.clear();
     else if (event.shiftKey || !row) return false;
     else if (event.key === 'i' && photos) inspect(row.id);
@@ -231,8 +231,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     } else return false;
     return true;
   });
-  return {clear:select.clear, step:/** @param {number} delta */ delta =>
-    move(delta < 0 ? 'ArrowLeft' : 'ArrowRight').catch(failure)};
+  return {clear:select.clear, move};
 }
 
 const size = input('viewSize');

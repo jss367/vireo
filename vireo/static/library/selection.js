@@ -90,7 +90,7 @@ async function copySettings(row) {
     }
     const meta = {source:row.filename, unsaved:false, at:Date.now()};
     if (await nav.setCopiedRecipeIfCurrent(recipe,meta,token)) {
-      window.showToast('Copied saved edits from ' + row.filename,'success');
+      window.showToast?.('Copied saved edits from ' + row.filename,'success');
     }
   } catch (error) {
     if (await nav.cancelCopiedRecipe(token)) failure(error);
@@ -105,7 +105,7 @@ async function pasteSettings(ids) {
   try {
     const data = await window.VireoBatchEdits.paste(ids.slice());
     if (data) {
-      window.showToast(window.VireoBatchEdits.resultMessage(data),data.skipped?.length ? 'warning' : 'success');
+      window.showToast?.(window.VireoBatchEdits.resultMessage(data),data.skipped?.length ? 'warning' : 'success');
       document.dispatchEvent(new Event('photo:metadatachanged'));
     }
   } catch (error) { failure(error); }
