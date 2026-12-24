@@ -3,7 +3,9 @@
   "files": [
     "../types/pages/inaturalist.d.ts",
     "../vireo/static/inaturalist/shared.js",
-    "../vireo/static/inaturalist/review.js",
-    "../vireo/static/inaturalist/boot.js"
+    "../vireo/static/inaturalist/boot.js",
+    "../vireo/static/inat-comparison/queue.js",
+    "../vireo/static/inat-comparison/review.js",
+    "../vireo/static/inat-comparison/shared.js"
   ]
 }

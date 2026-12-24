@@ -219,3 +219,35 @@ def test_unmounted_volume_gets_the_routes_ordinary_answer(app_and_db, touched, r
     response = app.test_client().get(f"/photos/{photo_id}/{route}")
     assert response.status_code != 503, response.get_data(as_text=True)
     assert "Retry-After" not in response.headers
+
+
+@pytest.mark.parametrize("source", ["auto", "working"])
+def test_default_focus_and_overlay_use_local_evidence_on_stalled_volume(app_and_db, touched, source):
+    from test_eye_focus_evidence import _subject_with_mask
+
+    app, db = app_and_db
+    pid = _photo(db)
+    working_dir = os.path.join(os.path.dirname(app.config["THUMB_CACHE_DIR"]), "working")
+    os.makedirs(working_dir, exist_ok=True)
+    Image.new("RGB", (900, 600), "blue").save(os.path.join(working_dir, f"{pid}.jpg"))
+    db.conn.execute("UPDATE photos SET working_copy_path=?, width=900, height=600 WHERE id=?",
+                    (f"working/{pid}.jpg", pid))
+    _subject_with_mask(app, db, pid, {"x": .4, "y": .1, "w": .2, "h": .8}, (410, 68, 614, 615))
+    client = app.test_client()
+    url = f"/photos/{pid}/focus-crop?size=256&source={source}"
+    overlay = client.get(url + "&mask=1")
+    plain = client.get(url)
+    assert overlay.status_code == plain.status_code == 200
+    assert overlay.headers["X-Vireo-Focus-Source"] == "working_copy"
+    assert overlay.headers["X-Vireo-Focus-Window"] == plain.headers["X-Vireo-Focus-Window"]
+    assert touched == []
+
+
+def test_stalled_mask_request_does_not_substitute_a_working_copy_for_pinned_evidence(app_and_db, touched):
+    app, db = app_and_db
+    pid = _photo(db)
+    url = f"/photos/{pid}/focus-crop?mask=1"
+    client = app.test_client()
+    _assert_not_responding(client.get(url + "&source=original"))
+    _assert_not_responding(client.get(url + "&analysis_key=pinned&mask_digest=exact&detection_id=7"))
+    assert touched == []

@@ -8,6 +8,15 @@
     "../vireo/static/website/shared.js",
     "../vireo/static/website/site-export.js",
     "../vireo/static/website/source.js",
-    "../vireo/static/website/state.js"
+    "../vireo/static/website/source-sidebar.js",
+    "../vireo/static/website/state.js",
+    "../types/pages/library.d.ts",
+    "../types/page-hooks.d.ts",
+    "../vireo/static/vireo-date-order.js",
+    "../vireo/static/library-sidebar/controls.js",
+    "../vireo/static/library-sidebar/shared.js",
+    "../vireo/static/library-sidebar/sidebar.js",
+    "../vireo/static/library-sidebar/sources.js",
+    "../vireo/static/library-sidebar/tree.js"
   ]
 }

@@ -59,7 +59,17 @@ export async function loadCollections() {
       sel.appendChild(opt);
     });
     var all = data.find(function(/** @type {{id: number, name: string, count_error?: unknown, has_visual?: boolean}} */ c) { return c.name === 'All Photos' && !c.count_error && !c.has_visual; });
-    if (all) {
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get('collection_id');
+    if (requested !== null) {
+      // A stale or inaccessible fixed review must never open All Photos.
+      sel.value = requested;
+      if (!sel.value || sel.selectedOptions[0]?.disabled) {
+        throw new Error('Collection unavailable');
+      }
+      sel.disabled = params.has('library_review');
+      loadComparison();
+    } else if (all) {
       sel.value = String(all.id);
       loadComparison();
     }

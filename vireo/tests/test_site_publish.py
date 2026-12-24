@@ -1740,6 +1740,22 @@ def test_saved_site_survives_renaming_its_saved_view(tmp_path, monkeypatch):
     db.close()
 
 
+def test_inat_preparation_respects_library_view_before_comparing_candidates(tmp_path, monkeypatch):
+    client, db, winner, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    source = {"view": {"version": 1, "source": {"kind": "library"},
+                       "choices": {"dates": {"op": "under", "id": "2024-01-16"}}}}
+    data = {"species": "Northern Cardinal", "taxon_id": taxon, "photo_id": winner, "library_source": source}
+    url = "/api/jobs/prepare-inat?trip=1"
+    assert client.post(url, json={**data, "library_source": None}).status_code == 400
+    response = client.post(url, json=data)
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["result"]["photo_id"] == winner and job["result"]["preparation"]["compared"] == 1
+    response = client.post(url, json={**data, "photo_id": 1})
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert not job["result"]["ok"]
+    db.close()
+
+
 def _prepare_cardinal(client, taxon, filters=""):
     response = client.post("/api/jobs/prepare-inat?trip=1" + filters, json={
         "species": "Northern Cardinal", "taxon_id": taxon, "photo_id": 1,

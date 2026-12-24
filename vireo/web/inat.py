@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from float_image import FloatImage
     from PIL import Image
     from services.service_types import JobDict, JsonDict, JsonError
+    from services.visual_scope import VisualScope
     from species_identity import SpeciesIdentity
     from web.background_jobs import JobLaunch
     from web.web_types import AppConfig, GetDb, GetRunner
@@ -553,6 +554,7 @@ def create_inat_blueprint(
     config: AppConfig,
     *,
     token_generation: InatTokenGeneration,
+    visual: VisualScope,
 ) -> Blueprint:
     """Build the iNaturalist blueprint.
 
@@ -613,7 +615,10 @@ def create_inat_blueprint(
         from web.life_list import trip_scope
 
         data = request.get_json(silent=True) or {}
-        trip = trip_scope(get_db())
+        try:
+            trip = trip_scope(get_db(), visual, preparing=True)
+        except ValueError as exc:
+            return json_error(str(exc))
         if (trip is None or not isinstance(data, dict) or not isinstance(data.get("species"), str)
                 or not data["species"].strip() or type(data.get("taxon_id")) is not int
                 or type(data.get("photo_id")) is not int):

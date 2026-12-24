@@ -368,6 +368,27 @@ def _placeholders(values):
     return ", ".join("?" for _ in values) or "NULL"
 
 
+def _life_list_trip_filter(trip):
+    """Narrow candidates before ranking, pagination, and observation preparation."""
+    sql = ""
+    params = ()
+    relation = trip.get("relation")
+    if relation is not None and not relation.entire_library:
+        sql += f" AND p.id IN ({relation.sql})"
+        params += tuple(relation.params)
+    if trip.get("folder_ids") is not None:
+        sql += " AND p.folder_id IN (SELECT value FROM json_each(?))"
+        params += (json.dumps(trip["folder_ids"]),)
+    for key, operator in (("date_from", ">="), ("date_to", "<=")):
+        if trip.get(key):
+            sql += f" AND substr(p.timestamp, 1, 10) {operator} ?"
+            params += (trip[key],)
+    if trip.get("location_id"):
+        sql += " AND EXISTS (SELECT 1 FROM photo_keywords loc WHERE loc.photo_id=p.id AND loc.keyword_id=?)"
+        params += (trip["location_id"],)
+    return sql, params
+
+
 class SpeciesCurationRepository:
     def __init__(self, conn, resolve_workspace_id):
         self.conn = conn
@@ -645,6 +666,15 @@ class SpeciesCurationRepository:
                       p.subject_y_median, p.noise_estimate,
                       p.eye_tenengrad, p.eye_x, p.eye_y, p.eye_conf,
                       p.subject_detail, p.subject_detail_px,
+                      CASE WHEN pm.prompt_x IS NOT NULL AND p.quality_score IS NOT NULL
+                           THEN (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(md.id) END
+                                 FROM detections md
+                                 WHERE md.photo_id = p.id AND md.category = 'animal'
+                                   AND md.detector_model = pm.detector_model
+                                   AND md.detector_model != 'full-image'
+                                   AND md.box_x = pm.prompt_x AND md.box_y = pm.prompt_y
+                                   AND md.box_w = pm.prompt_w AND md.box_h = pm.prompt_h)
+                      END AS measured_detection_id,
                       pm.prompt_w AS subject_box_w,
                       pm.prompt_h AS subject_box_h,
                       {EMPTY_MASK_COLUMN},
@@ -839,16 +869,9 @@ class SpeciesCurationRepository:
             species_filter = ""
             params = (ws,)
         if trip:
-            if trip.get("folder_ids") is not None:
-                species_filter += " AND p.folder_id IN (SELECT value FROM json_each(?))"
-                params += (json.dumps(trip["folder_ids"]),)
-            for key, operator in (("date_from", ">="), ("date_to", "<=")):
-                if trip.get(key):
-                    species_filter += f" AND substr(p.timestamp, 1, 10) {operator} ?"
-                    params += (trip[key],)
-            if trip.get("location_id"):
-                species_filter += " AND EXISTS (SELECT 1 FROM photo_keywords loc WHERE loc.photo_id=p.id AND loc.keyword_id=?)"
-                params += (trip["location_id"],)
+            trip_filter, trip_params = _life_list_trip_filter(trip)
+            species_filter += trip_filter
+            params += trip_params
         return self.conn.execute(
             f"""SELECT p.id, p.folder_id, p.filename, p.timestamp,
                       p.rating, p.flag, p.quality_score,

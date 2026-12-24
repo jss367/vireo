@@ -233,6 +233,12 @@ def test_selected_mask_focus_and_measurements_share_generation(comparison_librar
     crop = Image.open(io.BytesIO(manual.data))
     assert abs(crop.getpixel((70, 80))[0] - subject_pixel) < 15
     assert abs(crop.getpixel((240, 80))[0] - background_pixel * .35) < 15
+    # A current generation alone cannot authorize an overlay with a stale mask.
+    url = card["focus_crop_mask_url"] + center
+    assert "mask_digest=" in url
+    stale = client.get(url.replace("mask_digest=", "mask_digest=wrong"))
+    assert stale.status_code == 404
+    assert "mask changed" in stale.get_json()["error"]
     # Foreign detection ids and a different generation cannot borrow the primary mask.
     assert client.get(card["mask_url"].replace(card["subject"]["analysis_key"], "wrong")).status_code == 404
     assert client.get(card["focus_crop_url"].replace(f"detection_id={ids[card['id']][0]}", f"detection_id={ids[pids[0]][1]}&unused=1")).status_code == 404

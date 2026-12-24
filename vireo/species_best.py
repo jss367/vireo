@@ -84,6 +84,7 @@ def _photo_entry(photo):
         "is_analyzed": bool(photo.get("is_analyzed")),
         "scored_region_is_background": bool(photo.get("scored_region_is_background")),
         "scored_on_other_subject": bool(photo.get("scored_on_other_subject")),
+        "score_region": photo.get("score_region"),
         "highlight_score": photo.get("highlight_score"),
         "reasons": photo.get("reasons") or [],
         "is_highlighted": bool(photo.get("is_highlighted")),
