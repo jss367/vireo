@@ -94,7 +94,28 @@ export function editorPreviewAppliesCrop() {
   return {width: width, height: height};
 }
 
+// Each preview rounds to whole pixels independently. Keep the refined
+// frame's dimensions across tone edits so the quick tier cannot resize it.
+/** @type {{key:string; dimensions:{width:number; height:number}} | null} */
+var refinedFrame = null;
+
+function editorFrameKey() {
+  var recipe = editorZoomRecipe();
+  return JSON.stringify([state.loadSeq, state.photo?.width, state.photo?.height,
+    recipe.rotation || 0, editorPreviewAppliesCrop() && recipe.crop]);
+}
+
+export function rememberRefinedFrame() {
+  var dimensions = measureEditorDisplayDimensions();
+  refinedFrame = dimensions && {key: editorFrameKey(), dimensions: dimensions};
+}
+
 export function editorNativeDisplayDimensions() {
+  if (refinedFrame && refinedFrame.key === editorFrameKey()) return refinedFrame.dimensions;
+  return measureEditorDisplayDimensions();
+}
+
+function measureEditorDisplayDimensions() {
   var recipe = editorZoomRecipe() || {};
   var dims = editorNativeRecipeDimensions(recipe, editorPreviewAppliesCrop());
   var width = dims ? dims.width : 0;

@@ -189,7 +189,9 @@ function updateRecipeSummary() {
       parts.push('local ' + entry.region);
     });
   }
-  /** @type {HTMLElement} */ (document.getElementById('recipeSummary')).textContent = parts.length ? parts.join(' | ') : 'No edits';
+  var summary = /** @type {HTMLElement} */ (document.getElementById('recipeSummary'));
+  summary.textContent = parts.length ? parts.join(' | ') : 'No edits';
+  summary.title = summary.textContent;
 }
 
 export function syncControls() {
