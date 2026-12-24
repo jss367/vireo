@@ -85,13 +85,14 @@ window.addEventListener('unhandledrejection', function(event) {
 async function pickDirectory(title, opts) {
   if (!isVireoDesktop()) return null;
   opts = opts || {};
-  /** @type {string | string[] | null} */
-  var result = await requireTauriBridge().invoke('plugin:dialog|open', {
+  var options = {
     directory: true,
     multiple: !!opts.multiple,
     title: title || 'Select Folder',
-    defaultPath: opts.defaultPath || undefined,
-  });
+    ...(opts.defaultPath ? { defaultPath: opts.defaultPath } : {}),
+  };
+  /** @type {string | string[] | null} */
+  var result = await requireTauriBridge().invoke('plugin:dialog|open', { options });
   return result || null;
 }
 
@@ -105,13 +106,14 @@ async function pickDirectory(title, opts) {
 async function pickFile(opts) {
   if (!isVireoDesktop()) return null;
   opts = opts || {};
-  /** @type {string | null} */
-  var result = await requireTauriBridge().invoke('plugin:dialog|open', {
+  var options = {
     directory: false,
     multiple: false,
     title: opts.title || 'Select File',
     filters: opts.filters || [],
-  });
+  };
+  /** @type {string | null} */
+  var result = await requireTauriBridge().invoke('plugin:dialog|open', { options });
   return result || null;
 }
 
