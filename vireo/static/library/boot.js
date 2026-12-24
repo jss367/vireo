@@ -4,7 +4,7 @@ import {mapView} from './map.js';
 import {drawRows,moveFocus,folders} from './tree.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
-import {createDateOrder,request} from './shared.js';
+import {createDateOrder,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoHeading} from './photo-actions.js';
 import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
 import {showPhoto,viewerKeys} from './viewer.js';
@@ -827,6 +827,13 @@ function card(row) {
 }
 function activePhotos() {
   if (!ready || el('actionMenu').inert) return [];
+  // The shared photo menu records the photo it was opened on (e.g. one
+  // Compare image) before calling a page hook; that target wins over the grid.
+  const override = nativeMenuPhotoIdsOverride();
+  if (Array.isArray(override) && override.length) {
+    setNativeMenuPhotoIdsOverride(null);
+    return override.slice();
+  }
   if (dialog.open) return dialog.dataset.photoId ? [Number(dialog.dataset.photoId)] : [];
   if (selected.size) return [...selected];
   const id = Number(document.activeElement?.closest('.lv-card')?.getAttribute('data-photo'));

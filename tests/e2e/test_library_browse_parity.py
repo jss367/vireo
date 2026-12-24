@@ -132,6 +132,29 @@ def test_details_grid_receives_only_the_selected_photos(live_server, page):
     assert sorted(page.locator(".lv-card:has(input:checked)").evaluate_all("cards => cards.map(c => c.dataset.photo)")) == sorted(chosen)
 
 
+def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
+    cards, _ = _open(live_server, page)
+    cards.first.locator("input").check()
+    cards.nth(2).locator("input").check()
+    cards.first.locator("button").focus()
+    page.keyboard.press("c")
+    compared = page.locator("#browseCompareImgA")
+    expect(page.locator("#browseCompareOverlay")).to_be_visible()
+    clicked = compared.get_attribute("data-photo-id")
+    compared.click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_text("Add Keyword…", exact=True).click()
+    expect(page.locator("#batchKeywordInput")).to_be_visible()
+    expect(page.locator("#batchKeywordTitle")).to_contain_text("1 photos")
+    expect(page.locator(".grid-card")).to_have_count(1)
+    expect(page.locator(".grid-card")).to_have_attribute("data-id", clicked)
+    page.go_back()
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    page.locator("#actionMenu").click()
+    page.get_by_role("button", name="Add keyword…", exact=True).click()
+    expect(page.locator("#batchKeywordTitle")).to_contain_text("2 photos")
+    expect(page.locator(".grid-card")).to_have_count(2)
+
+
 def test_details_grid_carries_active_filters_without_creating_a_collection(live_server, page):
     cards, search = _open(live_server, page)
     search.fill("red tailed hawk")

@@ -150,7 +150,9 @@
       "openPhotoExportModal",
       "openSelectedInBurstReview"
     ],
-    "sharedWrites": []
+    "sharedWrites": [
+      "_vireoNativeMenuPhotoIdsOverride"
+    ]
   },
   "life-list": {
     "route": "/life-list",

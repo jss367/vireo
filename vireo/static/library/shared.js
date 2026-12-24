@@ -12,6 +12,11 @@ export async function request(path, body, signal, headers) {
   return data;
 }
 
+/** The photo ids a native-menu command acts on instead of the selection. */
+export function nativeMenuPhotoIdsOverride() { return window._vireoNativeMenuPhotoIdsOverride; }
+/** @param {number[] | null} ids */
+export function setNativeMenuPhotoIdsOverride(ids) { window._vireoNativeMenuPhotoIdsOverride = ids; }
+
 export function undo() { return window.doUndo(); }
 export function redo() { return window.doRedo(); }
 
