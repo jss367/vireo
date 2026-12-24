@@ -23,6 +23,7 @@ from pipeline_job import (
     _weighted_progress,
     run_pipeline_job,
 )
+from pipeline_stages.classification import ClassificationRegions
 from repositories.masks_features import PipelineFeatures
 from reviewer_helpers import confirmed_reviewer_box, original_frame_detections
 from services import detection_store, photo_ingest, subject_masks, workspace_folders
@@ -21020,26 +21021,26 @@ def test_classification_eta_accounts_for_a_dense_tail_after_single_birds():
     inputs = dict(total=48, seen=32, cached_estimate=4, cache_hits=0,
                   unclassifiable_estimate=4, inference_attempts=32, classified=32, elapsed=16)
     assert _classification_eta_progress(**inputs)["eta_seconds"] == 4
-    fields = _classification_eta_progress(**inputs, inference_regions=32, remaining_extra_regions=8 * 19)
+    fields = _classification_eta_progress(**inputs, regions=ClassificationRegions(32, 8 * 19))
     assert fields["remaining_uncached"] == 8
     assert fields["estimated_remaining_regions"] == 160
     assert fields["eta_seconds"] == 80
     assert fields["eta_rate_per_min"] == 120
     # One slow first crop should not price every crop in the flock.
     slow = _classification_eta_progress(
-        **dict(inputs, elapsed=46), inference_regions=32, remaining_extra_regions=8 * 19, warmup_seconds=30.5,
+        **dict(inputs, elapsed=46), regions=ClassificationRegions(32, 8 * 19, warmup_seconds=30.5),
     )
     assert slow["eta_seconds"] == 80 and slow["inference_regions"] == 32
     # Halfway through the flock, the rate stays measured per region.
     inputs.update(seen=36, inference_attempts=36, classified=36, elapsed=56)
-    fields = _classification_eta_progress(**inputs, inference_regions=112, remaining_extra_regions=4 * 19)
+    fields = _classification_eta_progress(**inputs, regions=ClassificationRegions(112, 4 * 19))
     assert fields["inference_regions"] == 112
     assert fields["eta_seconds"] == 40
 
 
 def test_classification_regions_keep_warmup_and_finish_states():
     inputs = dict(total=80, seen=1, cached_estimate=0, cache_hits=0, inference_attempts=1,
-                  classified=1, elapsed=2, inference_regions=34, remaining_extra_regions=33)
+                  classified=1, elapsed=2, regions=ClassificationRegions(34, 33))
     fields = _classification_eta_progress(**inputs)
     assert fields["eta_state"] == "estimating"
     assert fields["eta_seconds"] is None

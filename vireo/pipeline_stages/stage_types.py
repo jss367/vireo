@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, Protocol, TypedDict
 if TYPE_CHECKING:
     from classifier import Classifier
     from db import Database
+    from pipeline_stages.classification import ClassificationRegions
     from taxonomy import Taxonomy
     from timm_classifier import TimmClassifier
 
@@ -140,8 +141,7 @@ class ClassificationEtaProgress(Protocol):
         self, *, total: int, seen: int, cached_estimate: int, cache_hits: int,
         inference_attempts: int, classified: int, elapsed: float,
         cache_overcount: int = ..., unclassifiable_estimate: int = ...,
-        unclassifiable_seen: int = ...,
-        inference_regions: int | None = ..., remaining_extra_regions: int = ..., warmup_seconds: float = ...,
+        unclassifiable_seen: int = ..., regions: ClassificationRegions | None = ...,
     ) -> dict[str, Any]: ...
 
 

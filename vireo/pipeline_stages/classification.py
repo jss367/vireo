@@ -75,6 +75,21 @@ class _InferenceEntry(TypedDict):
 _PROGRESS_BATCH_SIZE = 32
 
 
+@dataclass(frozen=True)
+class ClassificationRegions:
+    """Animal-region counts that price the classification ETA per crop.
+
+    ``inference_regions`` crops have entered inference so far,
+    ``remaining_extra_regions`` crops beyond one per photo remain in photos
+    not yet visited, and ``warmup_seconds`` is the single-crop startup cost
+    to drop from the measured rate.
+    """
+
+    inference_regions: int
+    remaining_extra_regions: int = 0
+    warmup_seconds: float = 0.0
+
+
 def classify_stage(
     run: PipelineRun,
     *,
@@ -1881,14 +1896,17 @@ class _ClassifyPass:
                     cached_estimate=spec.cached_est,
                     cache_hits=len(spec.photos_cached),
                     inference_attempts=len(spec.photos_attempted),
-                    inference_regions=spec.inference_regions,
-                    remaining_extra_regions=spec.remaining_extra_regions,
+                    regions=ClassificationRegions(
+                        inference_regions=spec.inference_regions,
+                        remaining_extra_regions=spec.remaining_extra_regions,
+                        warmup_seconds=spec.warmup_seconds,
+                    ),
                     classified=len(spec.photos_inferred),
                     # Inference-active seconds only. Wall time since
                     # ``start_time`` includes the cache-traversal prefix
                     # and would deflate the per-attempt rate on
                     # cache-heavy runs.
-                    elapsed=spec.inference_seconds, warmup_seconds=spec.warmup_seconds,
+                    elapsed=spec.inference_seconds,
                     cache_overcount=len(spec.photos_cache_overcounted),
                     unclassifiable_estimate=len(
                         spec.preflight_unclassifiable_ids

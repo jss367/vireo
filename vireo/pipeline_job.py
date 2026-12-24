@@ -1297,8 +1297,7 @@ def _resolve_classification_eta_state(
 def _classification_eta_progress(
     *, total, seen, cached_estimate, cache_hits, inference_attempts,
     classified, elapsed, cache_overcount=0,
-    unclassifiable_estimate=0, unclassifiable_seen=0,
-    inference_regions=None, remaining_extra_regions=0, warmup_seconds=0,
+    unclassifiable_estimate=0, unclassifiable_seen=0, regions=None,
 ):
     """Return step-progress fields for a cache-aware classification ETA.
 
@@ -1310,8 +1309,9 @@ def _classification_eta_progress(
 
     Use active seconds for crop preparation and model batches only.
     Wall time would count the cache walk against the inference rate.
-    With region counts, estimate each pending crop at the average cost
-    of crops already attempted. Photo rates and warm-up stay photo-based.
+    With region counts (``regions``, a ``classification.ClassificationRegions``),
+    estimate each pending crop at the average cost of crops already
+    attempted. Photo rates and warm-up stay photo-based.
 
     ``cache_overcount`` is the count of photos where the preflight assumed
     a cache hit (a classifier_runs row existed) but runtime found no cached
@@ -1377,8 +1377,10 @@ def _classification_eta_progress(
 
     # Preserve the photo-based warm-up, cache corrections and public photo
     # rate. Price the remaining crops at measured active seconds per region.
-    if inference_regions is not None:
-        remaining = remaining_uncached + remaining_extra_regions if seen < total else 0
+    if regions is not None:
+        inference_regions = regions.inference_regions
+        warmup_seconds = regions.warmup_seconds
+        remaining = remaining_uncached + regions.remaining_extra_regions if seen < total else 0
         fields["inference_regions"] = inference_regions
         fields["estimated_remaining_regions"] = remaining
         if fields["eta_state"] == "ready" and inference_regions > 0:
