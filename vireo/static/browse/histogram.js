@@ -1,11 +1,12 @@
 /* Sample the displayed detail preview, including its current crop and edits. */
+import { measurePreviewHistogram, previewHistogram } from './shared.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
 
 /** @type {number | null} */
 let histogramPhotoId = null;
 
-export const measureHistogram = window.measurePreviewHistogram;
+export const measureHistogram = measurePreviewHistogram;
 
 /** @param {string} message */
 function resetHistogram(message) {
@@ -31,9 +32,9 @@ function updateHistogram() {
   const img = /** @type {HTMLImageElement | null} */ (document.getElementById('detailImg'));
   const canvas = /** @type {HTMLCanvasElement | null} */ (document.getElementById('browseHistogram'));
   if (!img || !canvas || !img.complete) return;
-  const result = window.previewHistogram(img,canvas);
+  const result = previewHistogram(img, canvas);
   if (!result) return resetHistogram('Preview histogram unavailable.');
-  const {low,high} = result;
+  const { low, high } = result;
   const shadow = document.getElementById('browseHistogramLow');
   const highlight = document.getElementById('browseHistogramHigh');
   if (shadow) shadow.textContent = 'Near black ' + low;
