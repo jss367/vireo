@@ -75,6 +75,10 @@
     shortcuts: [],       // configured quick filters, rendered as the button row
   });
 
+  // Library owns the expression in each window's view and supplies the full
+  // scope for counts, including snapshots, folder exclusions and place tags.
+  /** @type {FilterInitOptions['viewScope']} */
+  let viewScope;
   let rootEl = /** @type {HTMLElement | null} */ (null);
   let snapshots = /** @type {FilterSnapshot[]} */ ([]);
   let persistTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
@@ -700,10 +704,13 @@
     // "would match" counter must reflect what unpausing would apply, not
     // an AND-flattened version of an any/none root.
     const rules = composeWithContext(context, appliedRoot());
-    /** @type {Promise<{total: number}>} */ (fetchJson('/api/photos/query', {
+    const body = viewScope ? {...viewScope(Array.isArray(rules) ? {mode:'all',rules} : rules, state.visual), preview: true}
+      : { ...state.getScope?.(), rules, per_page: 1, visual: state.visual || undefined };
+    state.wouldMatch = null;
+    /** @type {Promise<{total: number}>} */ (fetchJson(viewScope ? '/api/library/resolve' : '/api/photos/query', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...(state.getScope ? state.getScope() : {}), rules, per_page: 1, visual: state.visual || undefined }),
+      body: JSON.stringify(body),
     })).then((data) => {
       if (epoch !== wouldMatchEpoch || !state.muted) return;
       state.wouldMatch = data.total;
@@ -961,7 +968,7 @@
     }, 150);
   }
 
-  function syncQuickSearchInput() {
+  function syncQuickSearchInput(force = false) {
     const input = /** @type {HTMLInputElement} */ ($('.vf-search input'));
     if (!input) return;
     const group = quickSearchGroup();
@@ -969,7 +976,7 @@
     // preserve focused/pending text without leaving its next search in an
     // unrelated stored scope. An explicit toggle remains authoritative.
     if (group && !scopeExplicit) searchScope = groupScope(group);
-    if (quickSearchTimer !== null || document.activeElement === input || input.getAttribute('aria-invalid') === 'true') return;
+    if (!force && (quickSearchTimer !== null || document.activeElement === input || input.getAttribute('aria-invalid') === 'true')) return;
     input.value = group ? group._qs_text || '' : (state.visual ? state.visual.prompt : '');
   }
 
@@ -1614,7 +1621,7 @@
     const scope = state.getScope ? state.getScope() : null;
     const visual = (state.visual && !state.muted) ? state.visual : null;
     const video = node.field === 'species' ? state.videoSpecies?.(scopedRules, picker.query.trim()) : undefined;
-    const parts = { f: node.field, rules: scopedRules, scope, visual, video, q: /** @type {string | undefined} */ (undefined) };
+    const parts = { f: node.field, rules: scopedRules, scope, view: viewScope?.(scopedRules, visual), visual, video, q: /** @type {string | undefined} */ (undefined) };
     if (node.field !== 'folder') parts.q = picker.query.trim();
     return JSON.stringify(parts);
   }
@@ -1748,6 +1755,16 @@
   // is still merged as if it had no photos.
   const MIXED_PHOTO_FACET_LIMIT = 500;
 
+  /** @param {URLSearchParams} params @param {FilterGroup} rules @returns {Promise<{values: FilterFacet[]}>} */
+  function photoFacets(params, rules) {
+    if (!viewScope) return /** @type {Promise<{values: FilterFacet[]}>} */ (fetchJson(`/api/filters/values?${params}`));
+    const facet = {field:params.get('field'), q:params.get('q'), limit:Number(params.get('limit'))};
+    return /** @type {Promise<{values: FilterFacet[]}>} */ (fetchJson('/api/library/resolve', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...viewScope(rules, state.muted ? null : state.visual), facet}),
+    }));
+  }
+
   // Browse has the clip library in memory. Other pages use photo facets alone.
   async function requestFacets(/** @type {URLSearchParams} */ params, /** @type {FilterGroup} */ rules) {
     const video = params.get('field') === 'species' ? state.videoSpecies?.(rules, params.get('q') || '') : undefined;
@@ -1759,7 +1776,7 @@
     // apply the caller's limit after merging.
     const photoParams = new URLSearchParams(params);
     if (video?.values.length) photoParams.set('limit', String(Math.max(limit, MIXED_PHOTO_FACET_LIMIT)));
-    const {values} = /** @type {{values: FilterFacet[]}} */ (await fetchJson(`/api/filters/values?${photoParams}`));
+    const {values} = await photoFacets(photoParams, rules);
     if (!video?.values.length) return {media: 'photos', values};
     const combined = new Map(values.map(entry => [entry.value.toLowerCase(), entry]));
     for (const entry of video.values) {
@@ -1838,11 +1855,11 @@
       // not silently truncated past the typeahead's 50-cap when the
       // workspace has many scoped folders.
       let scopedPromise = /** @type {Promise<{values: FilterFacet[]} | null>} */ (Promise.resolve(null));
-      if (scopeActive) {
+      if (scopeActive || viewScope) {
         const params = scopeParams();
         params.set('limit', '10000');
         params.delete('q');  // folder search is client-side
-        scopedPromise = /** @type {Promise<{values: FilterFacet[]}>} */ (fetchJson(`/api/filters/values?${params}`)).catch(() => null);
+        scopedPromise = photoFacets(params, scopedRules).catch(() => null);
       }
       Promise.all([foldersPromise, scopedPromise]).then(([folders, scoped]) => {
         const paths = scoped && scoped.values
@@ -2510,6 +2527,7 @@
   function installDocumentEvents() {
     const searchInput = /** @type {HTMLInputElement} */ ($('.vf-search input'));
     document.addEventListener('keydown', (e) => { const eventTarget = e.target; if (!(eventTarget instanceof HTMLElement)) return;
+      if (viewScope && (rootEl?.closest('[inert]') || document.querySelector('dialog[open], #browseCompareOverlay.active'))) return;
       const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(eventTarget.tagName) || eventTarget.isContentEditable;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
@@ -2713,6 +2731,7 @@
   window.VireoFilter = {
     init(options) {
       configurePage(options);
+      viewScope = options.viewScope;
       rootEl = typeof options.root === 'string' ? /** @type {HTMLElement} */ (document.querySelector(options.root)) : options.root || null;
       if (!rootEl) return Promise.reject(new Error('VireoFilter: missing root element'));
       // The search box is already editable while its event handlers wait
@@ -2740,6 +2759,11 @@
       return Promise.all([loadRegistry(), loadShortcuts()]).then(() => {
         installEvents();
         searchInput.removeEventListener('input', rememberEarlySearch);
+        if (viewScope || options.skipRestore) {
+          state.ready = true;
+          render();
+          return true;
+        }
         const urlParams = new URLSearchParams(window.location.search);
         let fromUrl = false;
         // Use ``has`` rather than truthiness: ``/misses?filters=`` (or
@@ -2804,6 +2828,25 @@
         }
         return restorePersisted().then(finish);
       });
+    },
+    snapshot() {
+      return clone({root: appliedRoot(), muted: state.muted, visual: state.visual});
+    },
+    restore(saved) {
+      cancelQuickSearchTimer();
+      clearTimeout(editDebounce ?? undefined);
+      clearUnappliedQuickSearchText();
+      snapshots = [];
+      $('.vf-toast').hidden = true;
+      scopeExplicit = false;
+      state.root = clone(saved.root);
+      state.visual = clone(saved.visual);
+      state.muted = saved.muted;
+      state.visualInfo = null;
+      state.wouldMatch = null;
+      syncQuickSearchInput(true);
+      render();
+      if (state.muted) refreshWouldMatch();
     },
     getMediaType,
     setVideoTotal(total) {

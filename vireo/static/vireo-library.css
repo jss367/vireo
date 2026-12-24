@@ -3,13 +3,13 @@
 #library [hidden] { display:none !important; }
 #library :is(main,aside) { min-width:0; overflow:auto; padding:16px 20px 48px; }
 #library aside { border-right:1px solid var(--border-secondary); padding:18px 14px 44px; background:var(--bg-secondary); }
-#library :is(select,button,input:not([type=checkbox])) { border:1px solid var(--border-secondary); color:inherit;
+#library :is(select,button,input:not([type=checkbox])):not(:where(.vf-bar *)) { border:1px solid var(--border-secondary); color:inherit;
   background:var(--bg-tertiary); border-radius:6px; font:inherit; padding:5px 9px; min-width:0; max-width:100%; }
 #library :is(button,select,summary) { cursor:pointer; }
-#library button:hover { background:color-mix(in srgb,var(--accent) 14%,var(--bg-secondary)); border-color:var(--accent); }
+#library button:hover:not(:where(.vf-bar *)) { background:color-mix(in srgb,var(--accent) 14%,var(--bg-secondary)); border-color:var(--accent); }
 #library button:disabled { opacity:.5; cursor:default; }
 #library :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-#library :is(button.lv-primary,button[aria-pressed=true]) { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
+#library :is(button.lv-primary,button[aria-pressed=true]):not(:where(.vf-bar *)) { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
 #library :is(.lv-title,.lv-search,form,#refinements,.lv-loading,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 #library .lv-title { margin-bottom:12px; }
 #library #savedViews button[aria-current=true] { background:color-mix(in srgb,var(--accent) 12%,transparent); color:var(--accent); }
@@ -29,8 +29,13 @@
 #library .lv-grow small { display:block; }
 #library .lv-grow { flex:1; }
 #library .lv-row small { flex:none; font-variant-numeric:tabular-nums; }
-#library #viewSearch { flex:1 1 320px; min-width:0; }
-#findPhotos { flex:1; }
+#libraryFilters { margin-bottom:6px; }
+#libraryFilters .vf-search-suggest { position:static; margin-top:4px; box-shadow:none; }
+#libraryFilters .vf-primary { align-items:flex-start; }
+#libraryFilters .vf-search-suggest button { overflow-wrap:anywhere; }
+#libraryFilters :is(.vf-scope-chip,.vf-total) { display:none; }
+#libraryFilters .vf-secondary:not(:has(.vf-chip)) { display:none; }
+#libraryFilters .vf-popover { max-height:min(58dvh,640px); }
 #refinements { margin-top:9px; }
 #library #refinements button { border-radius:16px; color:var(--accent); }
 #toolSummary { margin:10px 0; }

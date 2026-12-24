@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from library_view import AXES, EXTRA_AXES, LibraryView, digest, positive
-from repositories.collections import SnapshotMembers
+from repositories.collections import SnapshotMembers, normalize_browse_stack_config
 from services import library_highlights
 from services.library_sections import extra_rules, section_nodes
 from services.navigation import date_navigation, place_navigation
@@ -78,6 +78,14 @@ def from_collection(db: Database, body: JsonDict) -> JsonDict:
     return raw
 
 
+def _browse_rule(rule: JsonDict, catalog_key: int) -> JsonDict:
+    if "rules" in rule:
+        return {**rule, "rules": [_browse_rule(child, catalog_key) for child in rule["rules"]]}
+    if rule.get("field") in (*AXES.values(), "direct_folder"):
+        return {**rule, "workspace_id": catalog_key}
+    return rule
+
+
 class ResolvedView:
     def __init__(self, db: Database, body: JsonDict, visual: VisualScope, skip: str = "") -> None:
         from models import get_active_model
@@ -111,6 +119,7 @@ class ResolvedView:
         self.rel = db.library.relation(self.rules, self.folder)
         self.model = get_active_model()
         self.coverage: JsonDict | None = None
+        self.ranked: list[int] | None = None
         clause = validate_visual_arg(data.get("visual"))
         if clause:
             if not self.model or self.model.get("model_type") == "timm":
@@ -123,6 +132,7 @@ class ResolvedView:
                 if ids is None:
                     raise ValueError("Visual search could not resolve this view. Check index coverage.")
                 self.coverage = info
+                self.ranked = ids
                 self.rules.append({"field": "photo_ids", "value": ids})
                 self.rel = db.library.relation(self.rules, self.folder)
 
@@ -141,7 +151,28 @@ class ResolvedView:
             "saved": {k: saved[k] for k in ("id", "name", "revision", "snapshot")} if saved else None,
         }
 
-    def page(self, body: JsonDict) -> JsonDict:
+    def browse_rules(self, selection: object) -> list[JsonDict]:
+        """Open the same scope in the detailed grid without saving a collection."""
+        if selection is not None:
+            if not isinstance(selection, list) or not selection:
+                raise ValueError("Select at least one photo")
+            ids = list(dict.fromkeys(positive(pid) for pid in selection))
+            rule = {"field": "photo_ids", "op": "in", "value": ids, "value_label": "Library selection"}
+            rel = self.db.library.relation([*self.rules, rule], self.folder)
+            if len(self.db.library.identities(rel)) != len(ids):
+                raise ValueError("Some photos left this view. Select them again.")
+            return [rule]
+        if self.saved and self.saved["snapshot"]:
+            # SnapshotMembers is an internal predicate, never a client rule.
+            return [{"field": "photo_ids", "op": "in", "value": self.db.library.identities(self.rel),
+                     "value_label": self.saved["name"]}]
+        rules = [*self.rules]
+        if self.folder is not None:
+            rules.append(dict(field="direct_folder", op="under", value=self.folder))
+        return [_browse_rule(rule, self.db.catalog_key) for rule in rules]
+
+    @staticmethod
+    def _order(body: JsonDict) -> str:
         sort = body.get("sort", "date_desc")
         group = body.get("group", "")
         # Prediction scores use the catalog's detector settings, so every view can sort by them.
@@ -155,6 +186,60 @@ class ResolvedView:
             "folder",
         ):
             raise ValueError("Unknown ordering")
+        return f"{group}:{sort}" if group else sort
+
+    def _visual_cards(self, body: JsonDict) -> list[tuple[int, list[int]]]:
+        """Keep similarity order within each group, including offline singles."""
+        ids = self.ranked or []
+        repo = self.db.library.source()
+        if body.get("stacks") is True:
+            statuses = self.db.photos.get_folder_statuses(ids)
+            items = repo.collapse_browse_stack_photo_ids(
+                ids, standalone_ids=[pid for pid in ids if statuses.get(pid) not in ("ok", "partial")],
+                stack_config=normalize_browse_stack_config(self.db.effective_config()),
+            )
+            cards = [(item["cover_id"], item["member_ids"]) for item in items]
+        else:
+            cards = [(pid, []) for pid in ids]
+        if body.get("group"):
+            labels = repo.group_labels(body["group"], ids)
+            cards.sort(key=lambda card: labels[card[0]])
+        return cards
+
+    def _visual_page(self, body: JsonDict, page: int, size: int) -> JsonDict:
+        cards = self._visual_cards(body)
+        if "anchor" in body:
+            anchor = positive(body["anchor"])
+            for index, (cover, members) in enumerate(cards):
+                if anchor == cover or anchor in members:
+                    page = index // size + 1
+                    break
+        batch = cards[(page - 1) * size:page * size]
+        photos = []
+        if batch:
+            # Only hydrate the already scoped covers on this page. SQL sorting
+            # would discard the ranking produced by the visual model.
+            rule = {"field": "photo_ids", "value": [cover for cover, _ in batch]}
+            rows = self.db.library.page([rule], None, self._order(body), 1, size, False)["photos"]
+            by_id = {row["id"]: row for row in rows}
+            photos = [{**by_id[cover], "members": members} for cover, members in batch]
+        return {"photos": photos, "page": page, "card_total": len(cards)}
+
+    def ordered_ids(self, body: JsonDict) -> list[int]:
+        repo = self.db.library.source()
+        order = self._order(body)
+        if self.ranked is not None:
+            return [pid for cover, members in self._visual_cards(body)
+                    for pid in (cover, *(m for m in members if m != cover))]
+        if body.get("stacks") is True:
+            return repo._stacked_photo_ids(
+                self.rules, sort=order, folder_id=self.folder, include_offline_folders=True,
+                stack_config=normalize_browse_stack_config(self.db.effective_config()),
+            )
+        return repo.query_photo_ids(self.rules, sort=order, folder_id=self.folder, include_offline_folders=True)
+
+    def page(self, body: JsonDict) -> JsonDict:
+        order = self._order(body)
         page = positive(body.get("page", 1))
         size = positive(body.get("size", 80))
         if size > 250 or page > 10000000:
@@ -172,14 +257,17 @@ class ResolvedView:
             return result
         if tool not in ("browse", "review", "cull", "process", "export"):
             raise ValueError("Unknown tool")
+        if self.ranked is not None:
+            return self._visual_page(body, page, size)
         return repo.page(
             self.rules,
             self.folder,
-            f"{group}:{sort}" if group else sort,
+            order,
             page,
             size,
             body.get("stacks") is True,
             positive(body["anchor"]) if "anchor" in body else None,
+            stack_config=normalize_browse_stack_config(self.db.effective_config()) if body.get("stacks") is True else None,
         )
 
     def navigation(self, section: str) -> JsonDict:

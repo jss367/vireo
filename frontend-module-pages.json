@@ -134,10 +134,21 @@
     "route": "/library",
     "template": "library.html",
     "pageHooks": [
+      "addToCollection",
       "afterHistoryChange",
+      "batchAddKeyword",
+      "batchSetFlag",
+      "batchSetRating",
       "beforeHistoryChange",
+      "getActiveSelection",
+      "getPhotoMenuOptions",
+      "openBestBatchForIds",
+      "openBrowseCompare",
+      "openCaptureTimeModal",
       "openExportModal",
-      "openLibraryTool"
+      "openLibraryTool",
+      "openPhotoExportModal",
+      "openSelectedInBurstReview"
     ],
     "sharedWrites": []
   },

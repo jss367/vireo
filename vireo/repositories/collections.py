@@ -1489,7 +1489,7 @@ class CollectionRepository:
 
     def _stacked_photo_ids(self, rules, sort="date",
                            collection_id=None, folder_id=None,
-                           stack_config=None):
+                           stack_config=None, include_offline_folders=False):
         """Shared cover-first stacked ID projection used by every select-all
         endpoint that honors Stacks. For each stack (in the same order
         ``query_browse_stacks`` places covers) emits the cover ID first, then
@@ -1498,7 +1498,7 @@ class CollectionRepository:
         """
         ranked, params = self._ranked_stack_query(
             rules, sort=sort, collection_id=collection_id, folder_id=folder_id,
-            stack_config=stack_config,
+            stack_config=stack_config, include_offline_folders=include_offline_folders,
         )
         order = self._stack_sort_clause(sort)
         query = ranked + f"""
@@ -1865,7 +1865,7 @@ class CollectionRepository:
         return aggregate(self.conn, query, params)
 
     def get_filter_field_values(self, field, rules=None, q=None, limit=20,
-                                 folder_id=None, collection_id=None):
+                                 folder_id=None, collection_id=None, *, include_offline_folders=False):
         """Distinct values (with photo counts) for a suggest-capable field.
 
         Counts respect the supplied rule tree, so the caller can pass the
@@ -1880,7 +1880,7 @@ class CollectionRepository:
         for fields without value suggestions or malformed rules.
         """
         folder_join, join_clause, where, params = self.build_query_from_rules(
-            rules if rules is not None else []
+            rules if rules is not None else [], include_offline_folders=include_offline_folders,
         )
         where, params = self._append_collection_restriction(collection_id, where, params)
         where, params = self._append_folder_restriction(folder_id, where, params)

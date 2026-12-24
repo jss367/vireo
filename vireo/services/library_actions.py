@@ -39,7 +39,7 @@ def _selected(raw: object) -> list[int]:
 def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
     view = ResolvedView(db, body, visual)
     action = body.get("action")
-    if action not in ("process", "export", "collection", "rating", "flag"):
+    if action not in ("process", "export", "collection", "rating", "flag", "color_label"):
         raise ValueError("Choose an action")
     repo = db.library
     rel = view.rel
@@ -138,6 +138,7 @@ def materialize(db: Database, body: JsonDict) -> JsonDict:
 
 def apply_batch(db: Database, body: JsonDict, action: str) -> list[int]:
     """Own validation, one history entry, sidecar work and token consumption together."""
+    from services.photo_labels import PhotoLabelService
     from services.photo_review import PhotoReviewService
 
     if set(body) != {action, "library_manifest"}:
@@ -147,6 +148,8 @@ def apply_batch(db: Database, body: JsonDict, action: str) -> list[int]:
         review = PhotoReviewService(db)
         if action == "rating":
             updated = review.set_ratings(ids, body["rating"])
+        elif action == "color_label":
+            updated = PhotoLabelService(db).set_labels(ids, body["color_label"])
         else:
             updated = review.set_flags(ids, body["flag"])
         if updated != len(ids):

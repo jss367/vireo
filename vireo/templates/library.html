@@ -48,12 +48,10 @@
       <button id="refreshView">Refresh</button>
       <button id="saveView" class="lv-primary">Save view…</button>
     </div>
+    <div id="libraryFilters" inert>
+      {% include '_filterbar.html' %}
+    </div>
     <div class="lv-search">
-      <form id="viewSearch">
-        <input id="findPhotos" aria-label="Search photos" type="search" placeholder="Search photos…">
-        <select id="matchMode" aria-label="Search mode"><option value="metadata">Metadata</option><option value="visual">Visual</option></select>
-        <button>Search</button>
-      </form>
       <select id="viewFilter" aria-label="Add filter"><option value="">Add filter…</option></select>
       <select id="viewSort" aria-label="Photo order">
         <option value="date_desc">Newest</option><option value="date">Oldest</option>
@@ -65,6 +63,7 @@
       </select>
       <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
       <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
+      <button id="detailsView" title="Open the full Browse grid with metadata, keywords, collections, calendar and batch tools">Details…</button>
       <button id="actionMenu">Actions…</button>
     </div>
     <div id="refinements"></div>
@@ -82,6 +81,9 @@
     </div>
   </dialog>
 </div>
+{% include '_photo_compare.html' %}
+<link rel="stylesheet" href="/static/vireo-browse-compare.css">
+<script defer src="/static/vireo-browse-compare.js"></script>
 <script defer src="/static/vireo-date-order.js"></script>
 <script defer src="/static/vireo-thumbnail-queue.js"></script>
 <script type="module" src="/static/library/boot.js"></script>

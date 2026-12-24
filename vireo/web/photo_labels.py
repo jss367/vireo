@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from config import settings_write_lock
 from flask import Blueprint, jsonify, request
 from repositories.photo_labels import VALID_COLOR_LABELS
+from services.library_actions import apply_batch
 from services.photo_labels import PhotoLabelService
 
 if TYPE_CHECKING:
@@ -69,6 +70,16 @@ def create_photo_labels_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
     @blueprint.post("/api/batch/color_label")
     def set_labels() -> ResponseReturnValue:
         body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return json_error("Expected a label change")
+        if "library_manifest" in body:
+            if body.get("color_label") is not None and body["color_label"] not in VALID_COLOR_LABELS:
+                return json_error(f"color must be one of {VALID_COLOR_LABELS}")
+            try:
+                ids = apply_batch(get_db(), body, "color_label")
+            except ValueError as exc:
+                return json_error(str(exc), 409)
+            return jsonify(ok=True, updated=len(ids))
         photo_ids = body.get("photo_ids", [])
         color = body.get("color")
         if color is not None and color not in VALID_COLOR_LABELS:

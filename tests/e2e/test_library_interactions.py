@@ -100,6 +100,7 @@ def test_grid_shortcuts_require_a_target_and_respect_fields_and_custom_bindings(
     keys.press("ArrowRight")
     expect(search).to_be_focused()
     expect(search).to_have_value("5px")
+    search.clear()  # Finish the live search before selecting cards.
     expect(page.locator(".lv-card input:checked")).to_have_count(0)
     cards.first.locator("input").check()
     cards.nth(2).locator("input").check()

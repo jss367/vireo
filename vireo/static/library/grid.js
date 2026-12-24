@@ -1,4 +1,5 @@
 import {dialog, el, failure, input, results} from './controls.js';
+import {compare} from './selection.js';
 import {bindKeys, matches, plain, reviewKey} from './keyboard.js';
 import {firstVisibleCard, keepPosition} from './scroll.js';
 
@@ -17,7 +18,9 @@ export function focusCard(card) {
 }
 
 /** @param {Row} row @returns {number[]} */
-function members(row) { return row.members?.length ? row.members : [row.id]; }
+export function members(row) {
+  return row.members?.length ? [row.id, ...row.members.filter(/** @param {number} id */ id => id !== row.id)] : [row.id];
+}
 
 /** @param {HTMLInputElement} tick @param {Row} row @param {Set<number>} selected */
 export function checkCard(tick, row, selected) {
@@ -174,6 +177,10 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
       if (!event.repeat) void select.all(read).catch(failure);
       return true;
     }
+    if (photos && matches(event,'compare') && selected.size > 1) {
+      if (!event.repeat && !select.pending()) void compare([...selected]);
+      return true;
+    }
     const edit = photos && reviewKey(event);
     if (edit && select.pending()) return true;
     if (edit && (selected.size || row)) {
@@ -199,7 +206,12 @@ const size = input('viewSize');
 function resize() {
   results.style.setProperty('--lv-size', size.value + 'px');
 }
-size.value = localStorage.getItem('vireo.library.viewSize') || size.value;
-resize();
+
+/** @param {number} initial */
+export function initSize(initial) {
+  size.value = localStorage.getItem('vireo.library.viewSize') || window.VireoViewPreferences.read('vireo.browse.thumbSize') ||
+    String(initial || size.value);
+  resize();
+}
 size.addEventListener('input', () => keepPosition(resize));
 size.addEventListener('change', () => localStorage.setItem('vireo.library.viewSize', size.value));
