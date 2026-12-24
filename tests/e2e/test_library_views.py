@@ -687,3 +687,30 @@ def test_inaturalist_direct_link_defaults_to_library_and_keeps_classic_available
     _enter_classic_tool(page)
     expect(page.locator("#folder")).to_be_visible()
     expect(page.locator("#viewAxes")).to_have_count(0)
+
+
+def test_inaturalist_compares_only_species_in_the_selected_date(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        for inat_id, name in [(100, "Red-tailed Hawk"), (200, "American Robin")]:
+            taxon = db.conn.execute(
+                "INSERT INTO taxa (inat_id, name, common_name, rank) VALUES (?, ?, ?, 'species')",
+                (inat_id, name, name),
+            ).lastrowid
+            db.conn.execute("UPDATE keywords SET taxon_id=?, is_species=1 WHERE name=?", (taxon, name))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    page.goto(live_server["url"] + "/library?tool=inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh observations").click()
+    headings = page.locator("#queue h2")
+    expect(headings).to_have_text(["American Robin", "Red-tailed Hawk"])
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.get_by_label("Dates display").select_option("list")
+    page.locator('#viewAxes button[data-row="2024-03-10"]').click()
+    expect(headings).to_have_text(["Red-tailed Hawk"])
+    page.locator('#viewAxes button[data-row="2024-06-15"]').click()
+    expect(headings).to_have_text(["American Robin"])
+    page.locator("#navPhotoView").select_option(label="All photos")
+    expect(headings).to_have_text(["American Robin", "Red-tailed Hawk"])
