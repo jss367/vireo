@@ -398,7 +398,9 @@ def test_a_pick_is_labeled_for_the_species_the_photo_is_of(live_server, page):
     expect(behind.locator(".pick-flag-badge.other-subject")).to_have_text(
         "Pick for Red-tailed Hawk", ignore_case=True,
     )
-    expect(behind.locator(".card-chip.presence")).to_have_text("Not the subject")
+    expect(behind.locator(".card-chip.presence")).to_have_text(
+        ["Not the subject", "Score association uncertain"]
+    )
     expect(robin.locator(".bucket-decision")).to_contain_text("ranked by Vireo's score")
 
 

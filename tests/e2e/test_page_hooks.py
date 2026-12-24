@@ -51,6 +51,7 @@ EXPECTED_HOOKS = {
     "/life-list": {"afterHistoryChange", "openExportModal"},
     "/edit": _HISTORY | _EXPORT_MODAL | {
         "openExportModal", "localHistoryStatus", "changeLocalHistory", "getLightboxBrowseDisabledHint",
+        "moveBrowseSelection",
     },
     "/pipeline/rapid-review": _HISTORY | {
         "changeLocalHistory", "localHistoryStatus", "getLightboxBrowseDisabledHint",
