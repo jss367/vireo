@@ -127,3 +127,18 @@ test('the exact species preview requires a separate click to apply, without clie
   await root.tree().find(n => n.tag === 'button' && n.textContent.startsWith('Apply')).click();
   assert.deepEqual(page.posts[1], {expected_workspace_id:9, run_key:'test', token:'frozen', mode:'assist', actor:'photographer'});
 });
+
+test('incomplete quality groups offer a separate read-only comparison before retry', async () => {
+  const group = {key:'burst', grouped:true, number:1, photo_ids:[1,2], pending_ids:[1,2], offline_ids:[]};
+  const queue = {workspace_id:9, run_key:'shoot', task:'quality', grouping_jobs:[], group,
+    evidence:{frames:[], comparison:{incomplete:true}, retryable_ids:[1]}};
+  const pages = ['queue-title','queue-status','queue-results'];
+  const first = await render('import-review-queue.js', pages, '', [queue]);
+  assert.ok(first.nodes.some(n => n.href?.includes('saved_subjects=%7B%7D')));
+  const saved_comparison = {options:[{photo_id:1}], undecided:[], complete:false, total:2, baseline:1,
+    eligible:1, frames:[{filename:'bird.jpg',focus_crop_url:'/saved',id:1}], leader:1};
+  const next = await render('import-review-queue.js', pages, '', [{...queue,saved_comparison}]);
+  assert.ok(next.nodes.some(n => n.href === '/saved'));
+  assert.ok(!next.nodes.some(n => n.textContent?.includes('Provisional leader')));
+  assert.equal(next.posts.length, 0);
+});

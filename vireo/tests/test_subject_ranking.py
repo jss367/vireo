@@ -1003,3 +1003,31 @@ def test_repair_rechecks_choice_after_inference(comparison_library, monkeypatch,
     else:
         assert guard.detected == {pid}
         assert not db.model_runs.reviewed_predictions([pid])
+
+
+def test_saved_measurement_preview_reuses_current_generations_without_editing(comparison_library):
+    import config as cfg
+    from services.saved_comparison import preview
+    app, db, ids, detections = comparison_library
+    _analyze(db, ids, SubjectComparison(TARGET), cfg.load())
+    group = dict(photo_ids=ids, grouped=True, partial=False, offline_ids=[])
+    frames = [dict(id=pid, has_quality=i > 0) for i, pid in enumerate(ids)]
+    # Temporary scoring tables may change. The catalog must remain byte-identical.
+    before = db.conn.serialize()
+    result = preview(db, group, frames, {})
+    assert result["complete"] and result["eligible"] == 3 and result["baseline"] == 2, result
+    assert db.conn.serialize() == before
+    assert all(f["saved"] and "mask_digest=" in f["focus_crop_mask_url"] for f in result["frames"])
+    assert all(app.test_client().get(f["focus_crop_mask_url"]).status_code == 200 for f in result["frames"])
+    for change in (dict(grouped=False), dict(partial=True), dict(offline_ids=ids[:1])):
+        with pytest.raises(ValueError):
+            preview(db, {**group, **change}, frames, {})
+    with pytest.raises(ValueError):
+        preview(db, group, frames, {ids[0]: detections[ids[1]][0]})
+    _analyze(db, ids[:1], SubjectComparison(OTHER), cfg.load())
+    assert preview(db, group, frames, {})["undecided"] == ids[:1]
+    assert preview(db, group, frames, {ids[0]: detections[ids[0]][0]})["complete"]
+    from subject_ranking import source_path
+    Image.new("RGB", (320, 160)).save(source_path(db, db.photos.get(ids[1])))
+    stale = preview(db, group, frames, {ids[0]: detections[ids[0]][0]})
+    assert not stale["complete"] and stale["leader"] is None and stale["eligible"] == 2

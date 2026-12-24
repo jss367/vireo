@@ -14,7 +14,7 @@
    *   regions:{id:number,crop_url:string}[], species_assignments:{species:string}[],
    *   species:{review_reasons:string[],subjects:{detection_id:number,predictions:{candidate:boolean,species:string}[]}[]}|null}} Frame
    * @typedef {{frames:Frame[], retryable_ids:number[], incomplete_ids:number[], version:string,
-   *   comparison:{ranking_status:string, ranked_candidate_id:number|null, reason:string|null}|null}} Evidence
+   *   comparison:{incomplete:boolean, ranking_status:string, ranked_candidate_id:number|null, reason:string|null}|null}} Evidence
    * @typedef {{photo_id:number, all_subjects_supported:boolean, existing_assignment:boolean,
    *   subjects:{identity:{name:string}|null, reason:string, basis:string}[]}} SpeciesSet
    * @typedef {{alternatives:{photo_id:number, basis:string, difference:number, score:number, eye:{focus_url:string,native_window_px:number}|null}[],
@@ -22,6 +22,9 @@
    * @typedef {{token:string, blind:boolean, changes:{photo_id:number, species:string}[], review_ids:number[], policy:{mode:string}}} Preview
    * @typedef {{workspace_id:number, run_key:string, task:string, revision:number, unavailable:number,
    *   show:string, grouping_error:string|null, grouping_jobs:{id:string}[], groups:Group[], next_cursor:string|null,
+   *   saved_comparison?:{total:number,eligible:number,baseline:number,complete:boolean,leader:number|null,
+   *     options:{photo_id:number,detection_ids:number[],urls:string[]}[],undecided:number[],
+   *     frames:{id:number,filename:string,saved:boolean,eligible:boolean,reason:string|null,focus_crop_url:string|null,focus_crop_mask_url:string|null}[]},
    *   group?:Group, evidence?:Evidence, proposals?:{quality?:Quality,species?:{photos:SpeciesSet[],unresolved:number,conflicts:{reason:string}[]},tracking:{links:number,tracks:{members:{photo_id:number,detection_id:number}[]}[]}}, matching_groups:number,
    *   counts:{groups:number, open_groups:number, pending:number, unchecked:number, sidecar_pending:number,
    *     missing_subjects:number, affected_frames:number, deferred_missing_subjects:number, deferred_affected_frames:number,
@@ -241,6 +244,73 @@
   }
 
   /** @param {HTMLElement} parent @param {Queue} queue @param {Group} group @param {Evidence} evidence */
+  function savedMeasurements(parent, queue, group, evidence) {
+    if (queue.task !== 'quality' || !group.grouped || group.partial || group.offline_ids.length ||
+        group.photo_ids.length < 2 || queue.grouping_jobs.length) return;
+    const saved = queue.saved_comparison;
+    if (!saved) {
+      if (evidence.comparison?.incomplete) {
+        add(parent, 'a', 'Check saved measurements for the whole burst').href =
+          url(queue, {group_key:group.key, saved_subjects:'{}'});
+      }
+      return;
+    }
+    const box = add(parent, 'section');
+    box.className = 'section';
+    add(box, 'h3', 'Saved measurement preview');
+    add(box, 'p', 'Check that each crop shows the intended animal. The original comparison and flags stay unchanged.');
+    if (!saved.options.length) {
+      add(box, 'p', 'No current saved measurements are available for this burst.');
+      return;
+    }
+    if (saved.undecided.length) {
+      const choices = new Map();
+      for (const option of saved.options) {
+        if (option.detection_ids.length < 2) continue;
+        const photo = evidence.frames.find(f => f.id === option.photo_id);
+        const row = add(box, 'div');
+        add(row, 'strong', photo?.filename);
+        const select = add(row, 'select');
+        select.setAttribute('aria-label', 'Choose subject for ' + photo?.filename);
+        add(select, 'option', 'Choose an animal').value = '';
+        option.detection_ids.forEach((id, index) => {
+          const label = 'Subject ' + (index + 1);
+          add(select, 'option', label).value = String(id);
+          const link = add(row, 'a', ' Inspect ' + label);
+          link.href = option.urls[index] || '';
+          link.target = '_blank';
+          link.rel = 'noopener';
+        });
+        choices.set(option.photo_id, select);
+      }
+      const button = add(box, 'button', 'Compare selected subjects');
+      const message = add(box, 'p');
+      button.addEventListener('click', () => {
+        const ids = {};
+        for (const [pid, select] of choices) {
+          if (!select.value) { message.textContent = 'Choose one subject for each photo listed.'; return; }
+          ids[pid] = Number(select.value);
+        }
+        location.href = url(queue, {group_key:group.key, saved_subjects:JSON.stringify(ids)});
+      });
+      return;
+    }
+    add(box, 'p', 'Comparable frames · ' + saved.baseline + ' of ' + saved.total + ' originally · ' +
+      saved.eligible + ' of ' + saved.total + ' in this preview');
+    const leader = saved.frames.find(f => f.id === saved.leader);
+    if (saved.complete && leader) add(box, 'p', 'Provisional leader · ' + leader.filename);
+    if (!saved.complete) add(box, 'p', 'Comparison still incomplete. Check the missing measurements before choosing.');
+    const details = add(box, 'details');
+    add(details, 'summary', 'Inspect the comparison frame by frame');
+    for (const frame of saved.frames) {
+      const row = add(details, 'p', frame.filename + (frame.saved ? ' · Saved subject' : ' · Default subject'));
+      if (frame.reason) add(row, 'span', ' · ' + frame.reason);
+      if (frame.focus_crop_url) add(row, 'a', ' · Focus').href = frame.focus_crop_url;
+      if (frame.focus_crop_mask_url) add(row, 'a', ' · Mask').href = frame.focus_crop_mask_url;
+    }
+  }
+
+  /** @param {HTMLElement} parent @param {Queue} queue @param {Group} group @param {Evidence} evidence */
   function detail(parent, queue, group, evidence) {
     add(parent, 'a', '← Open groups').href = url(queue);
     add(parent, 'h2', 'Group ' + group.number + ' · ' + group.photo_ids.length + ' frames');
@@ -283,6 +353,7 @@
       if (best) add(parent, 'p', 'Provisional leader · ' + best.filename + '. Check every frame before deciding.').className = 'marked';
     }
     if (queue.task === 'species') add(parent, 'p', 'Check each subject. Matching suggestions do not establish that two frames show the same animal.');
+    savedMeasurements(parent, queue, group, evidence);
     if (evidence.retryable_ids.length) add(parent, 'p', evidence.retryable_ids.length + ' open frames can retry analysis.');
     const grid = add(parent, 'div');
     grid.className = 'frames';
