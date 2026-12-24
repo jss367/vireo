@@ -42,7 +42,7 @@ export function options(id) {
   if (row?.inspection_read_only) return {readOnly:true, readOnlyMessage:'Finish local work or pending archive changes first.'};
   // Navigation inherits the previous photo's read-only state unless told
   // otherwise, so an editable inspected photo must clear it explicitly.
-  return row ? {readOnly:false} : null;
+  return row ? {readOnly:false, requireEditable:true} : null;
 }
 
 /**

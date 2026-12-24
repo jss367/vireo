@@ -8,7 +8,7 @@ interface Window {
     getCopiedRecipe():{recipe:Record<string,unknown>}|null;
   };
   VireoBatchEdits: {
-    paste(ids:number[]):Promise<{count:number;skipped?:number[]}|null>;
+    paste(ids:number[], options?:{requireEditable?:boolean}):Promise<{count:number;skipped?:number[]}|null>;
     resultMessage(result:{count:number;skipped?:number[]}):string;
   };
   _vireoShortcuts?: {browse?: Record<string, string>};

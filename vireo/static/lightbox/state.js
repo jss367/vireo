@@ -124,9 +124,11 @@ export function _lbPageDetailPhotoId() {
   return detailPhotoId ? detailPhotoId() : null;
 }
 
-export function _lbGuardReadOnly() {
-  if (!lbState.readOnly) return false;
-  if (typeof showToast === 'function') showToast(lbState.readOnlyMessage, 'warning');
+/** @param {LightboxOpenOptions | null} [current] Updated page restrictions since the photo opened. */
+export function _lbGuardReadOnly(current) {
+  if (!lbState.readOnly && !current?.readOnly) return false;
+  const message = lbState.readOnly ? lbState.readOnlyMessage : current?.readOnlyMessage;
+  if (typeof showToast === 'function') showToast(message || 'This photo is read-only', 'warning');
   return true;
 }
 

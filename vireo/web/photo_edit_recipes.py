@@ -23,6 +23,7 @@ from render_source import (
 from services.render_cache import queue_edit_recipe_sync
 from web.photo_review import flag_provenance
 from web.responses import photo_not_found_error
+from web.review_guards import check_editable
 
 if TYPE_CHECKING:
     from sqlite3 import Row
@@ -561,7 +562,13 @@ def create_photo_edit_recipes_blueprint(
         has_local = bool(recipe.get("local")) and (fields is None or "local" in fields)
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
 
-        visible_ids = db.photo_visibility.visible_photo_ids(ids)
+        require_editable = body.get("require_editable") is True
+        if require_editable:
+            # Reject a changed Library selection before creating any mask snapshots.
+            check_editable(db, ids)
+            visible_ids = ids
+        else:
+            visible_ids = db.photo_visibility.visible_photo_ids(ids)
         visible_set = set(visible_ids)
         old_recipes = db.edits.get_photo_recipes(visible_ids)
         # Slider edits need no photo metadata. Geometry and local masks use
@@ -578,7 +585,9 @@ def create_photo_edit_recipes_blueprint(
         if items:
             # Commit recipes, sidecar intents, and the single undo record
             # together. A failed write rolls back the whole adjustment.
-            with db.transaction():
+            with db.transaction(immediate=require_editable):
+                if require_editable:
+                    check_editable(db, ids)
                 for item in items:
                     pid = item["photo_id"]
                     db.set_photo_edit_recipe(pid, applied_recipes[str(pid)], verify_workspace=False)

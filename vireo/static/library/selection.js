@@ -103,7 +103,7 @@ async function pasteSettings(ids) {
   if (pasting) return;
   pasting = true;
   try {
-    const data = await window.VireoBatchEdits.paste(ids.slice());
+    const data = await window.VireoBatchEdits.paste(ids.slice(), {requireEditable:true});
     if (data) {
       window.showToast?.(window.VireoBatchEdits.resultMessage(data),data.skipped?.length ? 'warning' : 'success');
       document.dispatchEvent(new Event('photo:metadatachanged'));

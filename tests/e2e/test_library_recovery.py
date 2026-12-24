@@ -3,6 +3,7 @@
 import io
 
 import config
+import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
@@ -264,7 +265,8 @@ def test_empty_reject_filter_can_be_cleared_and_missing_species_is_scoped(live_s
     expect(cards.locator("strong")).to_have_text(["robin2.jpg", "hawk3.jpg", "hawk2.jpg"])
 
 
-def test_copy_saved_edits_from_clicked_photo_and_paste_only_to_checked_photos(live_server, page):
+@pytest.mark.parametrize("go_offline", [False, True])
+def test_copy_saved_edits_from_clicked_photo_and_paste_only_to_checked_photos(live_server, page, go_offline):
     cards = _home(live_server, page)
     source = cards.nth(1).get_attribute("data-photo")
     url = live_server["url"]
@@ -284,10 +286,19 @@ def test_copy_saved_edits_from_clicked_photo_and_paste_only_to_checked_photos(li
     menu.get_by_text("Paste edit settings", exact=True).click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text("robin1.jpg")
+    db = live_server["db"]
+    if go_offline:
+        with db.transaction():
+            db.conn.execute("UPDATE folders SET status='missing' WHERE id=(SELECT folder_id FROM photos WHERE id=?)", (targets[-1],))
     with page.expect_response("**/api/photos/edit-recipe/apply") as applied:
         dialog.get_by_role("button", name="Apply selected settings").click()
-    assert applied.value.ok
     assert applied.value.request.post_data_json["photo_ids"] == targets
+    if go_offline:
+        assert applied.value.status == 409
+        expect(page.locator("#viewError")).to_contain_text("online")
+        assert all(not db.get_photo_edit_recipe(target) for target in targets)
+        return
+    assert applied.value.ok
     for target in targets:
         assert page.request.get(f"{url}/api/photos/{target}/edit-recipe").json()["recipe"]["adjustments"]["exposure"] == 1.5
 
@@ -420,3 +431,47 @@ def test_inspector_removes_only_the_visible_catalog_record_and_recounts(live_ser
     expect(cards.first.locator("button")).to_be_focused()
     expect(cards.last.locator("input")).to_be_checked()
     expect(page.locator("#coverage")).to_contain_text("4 photos")
+
+
+def test_inspector_blocks_flag_keys_for_pending_archive(live_server, page):
+    _pictures(page)
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][-1]
+    folder = db.folders.get(db.photos.get(pid)["folder_id"])
+    with db.transaction():
+        db.pending_archives.register("move", "/safe", folder["path"], {})
+    cards = _home(live_server, page)
+    before = db.photos.get(pid)["flag"]
+    cards.first.locator("button").press("i")
+    expect(page.locator("#lightboxImg")).to_be_visible()
+    expect(page.locator("#lightboxFlagBtn")).to_be_disabled()
+    expect(page.locator("#lightboxRejectBtn")).to_be_disabled()
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.url.endswith("/flag") else None)
+    for key in ("x", "p", "u"):
+        page.keyboard.press(key)
+    expect(page.get_by_text("Finish local work or pending archive changes first.", exact=True).first).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(cards.first.locator("button")).to_be_focused()
+    assert not writes
+    assert db.photos.get(pid)["flag"] == before
+
+
+def test_inspector_flag_refuses_a_photo_that_went_offline(live_server, page):
+    _pictures(page)
+    db = live_server["db"]
+    cards = _home(live_server, page)
+    pid = int(cards.first.get_attribute("data-photo"))
+    cards.first.locator("button").press("i")
+    expect(page.locator("#lightboxImg")).to_be_visible()
+    expect(page.locator("#lightboxRejectBtn")).to_be_enabled()
+    with page.expect_response(f"**/api/photos/{pid}/flag") as saved:
+        page.keyboard.press("p")
+    assert saved.value.ok
+    assert db.photos.get(pid)["flag"] == "flagged"
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=(SELECT folder_id FROM photos WHERE id=?)", (pid,))
+    with page.expect_response(f"**/api/photos/{pid}/flag") as response:
+        page.keyboard.press("x")
+    assert response.value.status == 409
+    assert db.photos.get(pid)["flag"] == "flagged"

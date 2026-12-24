@@ -997,3 +997,40 @@ def test_retained_selection_is_limited_to_requested_visible_ids_in_scope(shared)
     assert set(data["retained"]) == {1, remote}
     assert data["total"] == 3
     assert set(post(client, view=view(), retain=selected)["retained"]) == {1, 2, remote}
+
+
+def test_library_paste_checks_for_a_transfer_started_during_composition(shared, monkeypatch):
+    from web import photo_edit_recipes
+
+    client, db, _, _, _ = shared
+    compose = photo_edit_recipes._compose_bulk_targets
+
+    def start_transfer(*args, **kwargs):
+        targets = compose(*args, **kwargs)
+        with db.transaction():
+            db.pending_archives.register("move", "/safe", "/photos/2024", {})
+        return targets
+
+    monkeypatch.setattr(photo_edit_recipes, "_compose_bulk_targets", start_transfer)
+    history = db.edit_history.list_recent()
+    changes = db.pending_changes.list_all()
+    res = client.post("/api/photos/edit-recipe/apply", json={
+        "require_editable": True, "photo_ids": [1, 2], "recipe": {"rotation": 90},
+    })
+    assert res.status_code == 409
+    assert res.get_json()["code"] == "photos_unavailable"
+    assert not db.edits.get_photo_recipes([1, 2])
+    assert db.edit_history.list_recent() == history
+    assert db.pending_changes.list_all() == changes
+
+
+def test_library_edits_reject_a_missing_target_without_changing_other_callers(shared):
+    client, db, _, offline, hidden = shared
+    paste = {"photo_ids": [1, hidden], "recipe": {"rotation": 90}}
+    url = "/api/photos/edit-recipe/apply"
+    assert client.post(url, json={**paste, "require_editable": True}).status_code == 409
+    assert not db.get_photo_edit_recipe(1)
+    assert client.post(url, json=paste).get_json()["applied"] == [1]
+    flag = f"/api/photos/{offline}/flag"
+    assert client.post(flag, json={"flag": "rejected", "require_editable": True}).status_code == 409
+    assert client.post(flag, json={"flag": "rejected"}).status_code == 200
