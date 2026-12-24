@@ -35,6 +35,10 @@ BURST_MODULES = {
     "../burst-review/comparison.js", "../burst-review/frames.js", "../burst-review/ranking.js",
 }
 PREVIEW_MODULE = "../burst-review/previews.js"
+SHARED_TOOLS = {
+    "inat-comparison": ({"inaturalist", "library"}, {"queue.js"}),
+    "library-sidebar": ({"library", "website"}, {"sidebar.js", "controls.js", "sources.js", "shared.js"}),
+}
 
 
 def test_module_page_list_is_not_empty():
@@ -99,6 +103,9 @@ def test_every_page_module_is_reached_from_boot(page, contract):
         shared = [p for p in (STATIC / "burst-review").glob("*.js")
                   if p.name != "previews.js" or page in PREVIEW_PAGES]
         on_disk = sorted([*on_disk, *shared])
+    for tool, (pages, _) in SHARED_TOOLS.items():
+        if page in pages:
+            on_disk = sorted([*on_disk, *(STATIC / tool).glob("*.js")])
     reached = module_graph(directory / "boot.js")
     assert sorted(reached) == on_disk, (
         "unreached: " + str(sorted(p.name for p in set(on_disk) - set(reached)))
@@ -108,11 +115,16 @@ def test_every_page_module_is_reached_from_boot(page, contract):
 
 @pytest.mark.parametrize("page, contract", PAGES, ids=PAGE_IDS)
 def test_page_modules_import_only_siblings_except_at_shared_boundary(page, contract):
-    """Only the review adapters can import the shared comparison library.
-    Other page modules still use sibling imports exclusively."""
+    """Pages import shared tools only through shared.js and their public entry points."""
     directory = STATIC / page
     for path in sorted(directory.glob("*.js")):
         for specifier in module_imports(path):
+            if path.name == "shared.js" and any(
+                page in pages and specifier in {f"../{tool}/{entry}" for entry in entries}
+                for tool, (pages, entries) in SHARED_TOOLS.items()
+            ):
+                assert (directory / specifier).is_file()
+                continue
             if page in BURST_PAGES and path.name == "shared.js" and (
                 specifier in BURST_MODULES or (page in PREVIEW_PAGES and specifier == PREVIEW_MODULE)
             ):
@@ -123,9 +135,11 @@ def test_page_modules_import_only_siblings_except_at_shared_boundary(page, contr
             assert specifier != "./boot.js", f"{path.name} imports the entry module"
 
 
-def test_burst_comparison_library_has_no_page_dependencies():
-    directory = STATIC / "burst-review"
-    assert {"../burst-review/" + p.name for p in directory.glob("*.js")} == BURST_MODULES | {PREVIEW_MODULE}
+@pytest.mark.parametrize("tool", ["burst-review", *SHARED_TOOLS])
+def test_shared_tools_have_no_page_dependencies(tool):
+    directory = STATIC / tool
+    if tool == "burst-review":
+        assert {"../burst-review/" + p.name for p in directory.glob("*.js")} == BURST_MODULES | {PREVIEW_MODULE}
     for path in directory.glob("*.js"):
         for specifier in module_imports(path):
             assert re.fullmatch(r"\./[\w.-]+\.js", specifier), (path.name, specifier)

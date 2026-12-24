@@ -576,3 +576,34 @@ def test_site_after_narrowing_a_saved_view(live_server, page, tmp_path):
     page.locator("#siteProfiles").select_option(label=site)
     expect(page.locator("#siteScope")).to_contain_text("Saved site")
     expect(page.locator("#siteScope")).to_contain_text("1 source photo")
+
+
+def test_website_sidebar_filters_the_site_without_changing_browse(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='2021-02-01' WHERE id=1")
+    page.goto(live_server["url"] + "/library?source=library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#saveView").click()
+    page.get_by_label("View name").fill("All sightings")
+    page.get_by_text("Save new live view").click()
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("All sightings")
+    page.get_by_test_id("nav-website").click()
+    expect(page.locator("#siteScope")).to_contain_text("5 source photos")
+    page.locator("#savedViews").get_by_text("All sightings").click()
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.locator('#viewAxes button[data-row="2021-02-01"]').click()
+    expect(page.locator("#siteScope")).to_contain_text("1 source photo")
+    expect(page.locator("#navPhotoView option:checked")).to_contain_text("Modified")
+    with page.expect_request("**/api/jobs/export-site/preflight") as preview:
+        page.locator("#exportView").click()
+    source = preview.value.post_data_json["library_source"]
+    assert source["saved_id"] and source["view"]["choices"]["dates"]["id"] == "2021-02-01"
+    page.locator("#siteExportModal").get_by_text("Cancel", exact=True).click()
+    page.locator("#refinements button").first.click()
+    expect(page.locator("#siteScope")).to_contain_text("5 source photos")
+    page.locator('#viewAxes button[data-row="2021-02-01"]').click()
+    expect(page.locator("#siteScope")).to_contain_text("1 source photo")
+    page.get_by_test_id("nav-browse").click()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("All sightings")

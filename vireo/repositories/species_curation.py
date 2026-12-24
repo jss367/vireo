@@ -839,6 +839,10 @@ class SpeciesCurationRepository:
             species_filter = ""
             params = (ws,)
         if trip:
+            relation = trip.get("relation")
+            if relation is not None and not relation.entire_library:
+                species_filter += f" AND p.id IN ({relation.sql})"
+                params += tuple(relation.params)
             if trip.get("folder_ids") is not None:
                 species_filter += " AND p.folder_id IN (SELECT value FROM json_each(?))"
                 params += (json.dumps(trip["folder_ids"]),)

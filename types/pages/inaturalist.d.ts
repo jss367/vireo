@@ -6,7 +6,7 @@ interface Window {
   photoThumbnailUrl(photo: CandidatePhoto): string;
   openLightbox(id: number, filename: string, photos: CandidatePhoto[]): void;
   openExternalLink(event: MouseEvent, url: string): void;
-  safeFetch<T>(url: string, options?: RequestInit): Promise<T>;
+  safeFetch<T>(url: string, options?: RequestInit, feedback?: {toast:boolean}): Promise<T>;
   safeEventSource(url:string, callbacks: {
     onProgress(progress:VireoEtaProgress & {current:number;total:number}):void;
     onComplete(done:{status:string;error?:string;result?:{photo_id?:number;publication_token?:string;errors?:string[];

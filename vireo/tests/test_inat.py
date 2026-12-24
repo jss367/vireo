@@ -1740,3 +1740,38 @@ def test_grouped_upload_checks_every_view_before_creating_observation(app_and_db
         response = app.test_client().post("/api/inat/submit", json={"photo_id": pid, "additional_photo_ids": [hidden]})
     assert response.status_code == 404
     create.assert_not_called()
+
+
+def test_trip_uses_library_snapshot_for_ranking_and_alternates(app_and_db):
+    app, db, pid = app_and_db
+    client = app.test_client()
+    other = _another_view(db, pid)
+    for photo in (pid, other):
+        client.post(f"/api/photos/{photo}/keywords", json={"name": "Northern Cardinal", "type": "taxonomy"})
+    db.photo_labels.set(other, "purple")
+    db.commit()
+    catalog = db.library.catalog()
+    view = {"version": 1, "source": {"kind": "library"}, "catalog": catalog,
+            "rules": [{"field": "metadata", "op": "contains", "value": "purple"}]}
+    saved = client.post("/api/library/views", json={
+        "action": "snapshot", "catalog": catalog, "name": "Side views", "view": view,
+    }).get_json()
+    db.photo_labels.remove(other)
+    db.photo_labels.set(pid, "purple")
+    db.commit()
+    source = {"saved_id": saved["id"], "revision": saved["revision"], "catalog": catalog}
+    body = {"library_source": source}
+    url = "/api/life-list?trip=1"
+    entry, = client.post(url, json=body).get_json()["species"]
+    assert entry["photo_count"] == 1 and entry["best"]["id"] == other
+    page = client.post(
+        "/api/life-list/species", query_string={"trip": 1, "species": entry["species"]}, json=body,
+    )
+    assert [p["id"] for p in page.get_json()["photos"]] == [other]
+    assert client.post(url + "&date_to=2024-06-01", json=body).get_json()["species"] == []
+    live, = client.post(url, json={"library_source": {"view": view}}).get_json()["species"]
+    assert live["best"]["id"] == pid and live["photo_count"] == 1
+    for invalid in (None, {}, {**source, "revision": 900}, {**source, "catalog": "wrong"}):
+        assert client.post(url, json={"library_source": invalid}).status_code == 400
+    assert client.post(url, json={}).status_code == 400
+    assert client.post("/api/life-list", json=body).status_code == 400

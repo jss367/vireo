@@ -164,7 +164,9 @@ def _review_token() -> str | None:
     # from an explicit review page on this same origin for media requests.
     if not token and request.headers.get("Sec-Fetch-Dest") == "image" and request.referrer:
         ref = urlsplit(request.referrer)
-        if ref.netloc == request.host and ref.path in ("/cull", "/review", "/browse"):
+        if ref.netloc == request.host and ref.path in (
+            "/cull", "/review", "/browse", "/locations/review", "/id-conflicts", "/misses",
+        ):
             token = parse_qs(ref.query).get("library_review", [None])[0]
     return token
 

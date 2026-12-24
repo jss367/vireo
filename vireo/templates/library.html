@@ -7,19 +7,13 @@
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/static/vireo-base.css">
 <link rel="stylesheet" href="/static/vireo-library.css">
+<link rel="stylesheet" href="/static/vireo-inaturalist.css">
 </head>
 <body>
 {% include '_navbar.html' %}
 <div id="library">
   <aside>
-    <details open>
-      <summary>Saved views</summary>
-      <input type="search" id="findViews" aria-label="Find saved views" placeholder="Find saved views…">
-      <div id="savedViews"></div>
-    </details>
-    <h2 class="lv-kicker">Browse by</h2>
-    <div id="viewAxes"></div>
-    <button type="button" id="libraryFolders">Library folders…</button>
+    {% include '_library_sidebar.html' %}
     <details id="libraryMaintenance">
       <summary>Library tools</summary>
       <div class="lv-tools">
@@ -73,14 +67,11 @@
     <div id="viewResults" aria-live="polite"></div>
     <div id="laterResults" class="lv-loading" role="status"></div>
   </main>
-  <dialog id="viewDialog" aria-label="Library view">
-    <div id="viewSurface">
-      <button id="closeViewDialog" aria-label="Close">×</button>
-      <div id="dialogBody"></div>
-      <div id="dialogError" role="alert"></div>
-    </div>
-  </dialog>
+  {% include '_library_dialog.html' %}
 </div>
+<template id="inatTemplate">
+  {% include '_inat_comparison.html' %}
+</template>
 {% include '_photo_compare.html' %}
 <link rel="stylesheet" href="/static/vireo-browse-compare.css">
 <script defer src="/static/vireo-browse-compare.js"></script>

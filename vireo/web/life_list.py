@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from ebird_names import add_ebird_names
 from flask import Blueprint, jsonify, make_response, request
 from highlights_payload import build_life_list_payload
+from services.library_views import ResolvedView
 from video_sightings import confirmed_rows
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from flask import Response
     from flask.typing import ResponseReturnValue
     from services.service_types import JsonDict, JsonError
+    from services.visual_scope import VisualScope
     from web.web_types import GetDb
 
 _EXPLORER_RANKS = ["order", "family", "genus", "species"]
@@ -290,19 +292,34 @@ def _build_explorer_rank(db: Database, rank: str, root_id: int | None = None) ->
     }
 
 
-def trip_scope(db: Database) -> JsonDict | None:
+def trip_scope(db: Database, visual: VisualScope, *, preparing: bool = False) -> JsonDict | None:
+    """Combine the iNaturalist trip controls with the tab's exact Library selection.
+
+    Classic reads are GETs. A POST read must carry a view, even for All photos.
+    Only the server-compiled relation reaches the candidate query.
+    """
+    data = request.get_json(silent=True) if request.method == "POST" else None
+    scoped = request.method == "POST" and (not preparing or isinstance(data, dict) and "library_source" in data)
     if request.args.get("trip") != "1":
+        if scoped:
+            raise ValueError("Choose an iNaturalist trip and photo view.")
         return None
     folder = request.args.get("folder_id", type=int)
-    return {
+    trip: JsonDict = {
         "folder_ids": db.folders.subtree_ids(folder) if folder else None,
         "date_from": request.args.get("date_from"),
         "date_to": request.args.get("date_to"),
         "location_id": request.args.get("location_id", type=int),
     }
+    if scoped:
+        source = data.get("library_source") if isinstance(data, dict) else None
+        if not isinstance(source, dict):
+            raise ValueError("Choose a photo view.")
+        trip["relation"] = ResolvedView(db, source, visual).rel
+    return trip
 
 
-def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
+def create_life_list_blueprint(get_db: GetDb, json_error: JsonError, visual: VisualScope) -> Blueprint:
     """Build the life-list blueprint.
 
     ``highlights_payload.build_life_list_payload`` assembles the numbered
@@ -311,20 +328,28 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
     """
     blueprint = Blueprint("life_list", __name__)
 
-    @blueprint.route("/api/life-list")
+    @blueprint.route("/api/life-list", methods=["GET", "POST"])
     def api_life_list() -> ResponseReturnValue:
         db = get_db()
+        try:
+            trip = trip_scope(db, visual)
+        except ValueError as exc:
+            return json_error(str(exc))
         payload = build_life_list_payload(
             db,
-            trip=trip_scope(db), include_videos=True,
+            trip=trip, include_videos=True,
             photos_per_species=request.args.get("photos_per_species", 100, type=int),
         )
         add_ebird_names(payload["species"])
         return jsonify(payload)
 
-    @blueprint.route("/api/life-list/species")
+    @blueprint.route("/api/life-list/species", methods=["GET", "POST"])
     def api_life_list_species() -> ResponseReturnValue:
         db = get_db()
+        try:
+            trip = trip_scope(db, visual)
+        except ValueError as exc:
+            return json_error(str(exc))
         species = (request.args.get("species") or "").strip()
         if not species:
             return json_error("species required")
@@ -346,7 +371,7 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
             species_filter=species,
             taxon_id=taxon_id,
             unlinked_only=taxon_arg == "none",
-            trip=trip_scope(db), include_videos=True,
+            trip=trip, include_videos=True,
         )
         if not payload["species"]:
             return json_error("species not found", 404)
