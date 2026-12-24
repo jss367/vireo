@@ -11,6 +11,7 @@ for the legacy ``purpose=highlights``, an ordered highlight).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import Callable
@@ -19,6 +20,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import settings_source
+from app_paths import media_root
+from db import Database
 from flask import Blueprint, jsonify, request
 from highlights_payload import (
     UNDECIDED_STAT_FIELDS,
@@ -35,6 +38,7 @@ from highlights_payload import (
     is_other_section_key,
     normalize_highlight_confirmation_filter,
     ranked_highlight_cards,
+    ranked_highlights,
     species_canonicalizer,
     split_undecided,
     workspace_card_payload,
@@ -53,6 +57,7 @@ from services.pending_changes import queue_keyword_add, queue_keyword_remove
 from services.species_choices import PhotoScope
 from services.visual_scope import VisualScope, collection_rules_state
 from species_memberships import photo_species_memberships, subject_from_row
+from web.background_jobs import JobLaunch, make_background_job
 from web.photo_review import flag_provenance
 from web.request_args import request_bool_arg
 from web.species_best import scope_from
@@ -60,12 +65,11 @@ from web.species_best import scope_from
 if TYPE_CHECKING:
     from sqlite3 import Row
 
-    from db import Database
     from flask import Response
     from flask.typing import ResponseReturnValue
     from repositories.catalog_read_cache import CatalogReadCache
-    from services.service_types import ErrorResponse, JsonDict, JsonError
-    from web.web_types import GetDb, SuggestEdits
+    from services.service_types import ErrorResponse, JobDict, JsonDict, JsonError
+    from web.web_types import AppConfig, GetDb, GetRunner, SuggestEdits
 
 
 class _HighlightsRelabel:
@@ -659,7 +663,7 @@ class _HighlightWrite:
 
 def create_highlights_blueprint(
     get_db: GetDb, json_error: JsonError, visual_scope: VisualScope, rankings: CatalogReadCache | None = None,
-    *, suggest_edits: SuggestEdits | None = None,
+    *, get_runner: GetRunner, config: AppConfig, suggest_edits: SuggestEdits | None = None,
 ) -> Blueprint:
     """Build the highlights / photo-preferences blueprint.
 
@@ -671,6 +675,7 @@ def create_highlights_blueprint(
     the shared writer lock through ``services.prediction_decisions``.
     """
     blueprint = Blueprint("highlights", __name__)
+    background_job = make_background_job(get_runner, get_db, config["DB_PATH"], Database)
 
     def _parse_highlight_photo_ids(body: JsonDict) -> tuple[list[int], str | None]:
         """``(photo_ids, None)``, or ``([], message)``."""
@@ -1041,6 +1046,29 @@ def create_highlights_blueprint(
             highlight_filter=request.args.get("highlight_selection") or "all",
         )
 
+    def preparation_bucket(db: Database, query: HighlightsQuery, species: str) -> JsonDict | None:
+        # Use the indexed row for the whole library. Rehydrate its candidates
+        # to retain eligibility fields omitted by the small browser cards.
+        if highlight_rankings.storable(db, query):
+            try:
+                section = highlight_rankings.ranked_section(db, query, species, 0, 2**31 - 1)
+            except highlight_rankings.RankingUnavailable:
+                pass
+            else:
+                if not section:
+                    return None
+                ids = [card[0] for card in section["photos"]]
+                rows = db.species_curation.get_highlights_candidates(None, query.min_quality, photo_ids=ids)
+                buckets, _ = collect_highlight_buckets(
+                    rows, query.confidence_threshold, normalize_highlight_confirmation_filter(query.confirmation_filter),
+                    canonicalize_species=species_canonicalizer(db),
+                )
+                buckets = [b for b in buckets if b["species"] == species]
+                apply_highlight_preferences(db, buckets, only_these=True)
+                return buckets[0] if buckets else None
+        ranked = ranked_highlights(db, query)
+        return next((b for b in ranked["buckets"] if b["species"] == species), None)
+
     def workspace_ranking(db: Database, query: HighlightsQuery) -> JsonDict:
         """The workspace ranking with at least each section's first page."""
         if highlight_rankings.storable(db, query):
@@ -1102,17 +1130,69 @@ def create_highlights_blueprint(
         return (request.args.get("view") == "cards" and query.scope == "workspace"
                 and query.collection_id is None and query.rules is None)
 
+    @blueprint.post("/api/jobs/prepare-highlights")
+    @background_job
+    def prepare_highlights(ctx: JobLaunch) -> ResponseReturnValue:
+        """Resolve the complete filtered species row, even if only its first page was loaded."""
+        from publication import Publication
+
+        query = highlights_query(get_db())
+        if not isinstance(query, HighlightsQuery):
+            return query
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not isinstance(data.get("species"), str) or not data["species"].strip():
+            return json_error("Select a species in Highlights.")
+        species = data["species"]
+        cache_dir = config["THUMB_CACHE_DIR"]
+
+        def work(job: JobDict) -> JsonDict:
+            def progress(checked: int, skipped: int, total: int, filename: str) -> None:
+                ctx.runner.push_event(job["id"], "progress", {
+                    "phase": "Comparing photos for Highlights", "current_file": filename,
+                    "current": checked + skipped, "total": total,
+                })
+
+            with contextlib.closing(ctx.thread_db()) as db:
+                entry = preparation_bucket(db, query, species)
+                if not entry or not entry["photos"] or entry["photos"][0]["id"] != data.get("photo_id"):
+                    return {"ok": False, "errors": ["The selection changed. Reload Highlights."]}
+                attach_edit_recipes(db, entry["photos"])
+                run = Publication(db, media_root(cache_dir), db.effective_config(), cache_dir=cache_dir,
+                                  checkpoint=lambda: ctx.checkpoint(job), progress=progress)
+                return run.prepare_for_review(entry, life=False)
+
+        return ctx.start("prepare-highlights", work, pausable=True)
+
     @blueprint.route("/api/highlights")
     def api_highlights() -> ResponseReturnValue:
         db = get_db()
         query = highlights_query(db)
         if not isinstance(query, HighlightsQuery):
             return query
+        from publication import preparation_status
+
+        preparation = preparation_status(db, config["THUMB_CACHE_DIR"]) if request_bool_arg("preparation") else None
         try:
             if wants_workspace_cards(query):
-                payload = workspace_card_payload(db, query, workspace_ranking(db, query))
+                ranked = workspace_ranking(db, query)
+                payload = workspace_card_payload(db, query, ranked)
+                if preparation:
+                    by_name = {b["species"]: b for b in ranked["buckets"]}
+                    for bucket in payload["buckets"]:
+                        name = bucket["species"]
+                        if not preparation.known(name):
+                            continue
+                        section = by_name[name]
+                        count = section["photo_count"]
+                        if len(section["photos"]) < count:
+                            # Only the stored workspace ranking pages rows at the database.
+                            rows = db.highlight_rankings.rows(name)
+                            if len(rows) != count or rows[:len(section["photos"])] != section["photos"]:
+                                continue
+                            section = {**section, "photos": rows}
+                        preparation.attach(bucket, highlight_card_page(section, 0, count)["photos"])
             else:
-                payload = build_highlights_payload(db, query, split_unidentified=True)
+                payload = build_highlights_payload(db, query, split_unidentified=True, preparation=preparation)
         except ValueError as exc:
             return json_error(str(exc), 400)
         if request_bool_arg("include_collections"):

@@ -13,7 +13,7 @@ import os
 import secrets
 from collections import Counter
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import detector
 from config import DEFAULTS, config_value
@@ -22,6 +22,7 @@ from export import load_export_image
 from image_loader import RAW_DECODE_ALIGNED, load_image
 from itsdangerous import BadData, URLSafeTimedSerializer
 from job_contract import ProgressInterval
+from photo_preparation import PreparationCache
 from PIL import Image
 from publication_quality import Appearance, measure, native_focus, projected, projected_mask
 from publication_species import WebsiteSubjects
@@ -32,6 +33,9 @@ from site_selections import SiteSelections, selection_key
 
 log = logging.getLogger(__name__)
 _PROBE_SIZE = 960
+# Keep one recommendation unless another finalist improves the identification
+# score by at least three points on the final 100-point scale.
+_IDENTIFICATION_MARGIN = .03
 _NO_SUBJECT = "Could not locate the animal reliably"
 _PREVIEWS = URLSafeTimedSerializer(secrets.token_bytes(32), salt="publication-preview")
 _STALE = "This photo or its edits changed. Prepare it again before publishing."
@@ -76,6 +80,7 @@ class Candidate:
     box: dict | None
     detected: bool = False
     score: float = 0
+    identification_score: float = 0
     source: str | None = None
 
     @property
@@ -163,7 +168,7 @@ class Publication:
     """One cancellable run. Retain recipes and measurements, never decoded images."""
 
     def __init__(self, db, media_dir, settings, *, identification=False, checkpoint=lambda: None,
-                 progress=None, selections: SiteSelections | None = None):
+                 progress=None, selections: SiteSelections | None = None, cache_dir=None):
         self.db = db
         self.media_dir = media_dir
         self.identification = identification
@@ -178,6 +183,9 @@ class Publication:
         self.reported = None
         self.filenames = {}
         self.selections = selections
+        self.prepared = PreparationCache(self, cache_dir) if cache_dir else None
+        self.recommendation = {}
+        self.alternatives = {}
         self.reused = 0
         self.reused_edits = {}
         self.unreliable = set()
@@ -207,6 +215,13 @@ class Publication:
         pid = row["id"]
         if pid in self.samples:
             return self.samples[pid]
+        cached = self.prepared and self.prepared.get(pid, "sample")
+        if cached:
+            sample = tuple(cached) if isinstance(cached, list) else None
+            if not sample:
+                self.unmeasured[cached] += 1
+            self.samples[pid] = sample
+            return sample
         self.probed += 1
         sample = None
         # A rejected region must never come back through a fresh detection.
@@ -234,6 +249,8 @@ class Publication:
                 log.warning("Detection failed for photo %d", pid, exc_info=True)
                 self.unreliable.add(pid)
                 reason = "Animal detection failed"
+        if self.prepared and pid not in self.unreliable:
+            self.prepared.put(pid, "sample", sample or reason)
         self.samples[pid] = sample
         if sample is None:
             self.unmeasured[reason] += 1
@@ -299,6 +316,14 @@ class Publication:
         self.revisions.setdefault(pid, _revision(self.db, pid))
         folder = self.db.folders.get(photo["folder_id"])
         saved = self.db.get_photo_edit_recipe(pid)
+        cached = self.prepared and self.prepared.get(pid, "render")
+        if (cached and cached["box"] == candidate.box and cached["detected"] == candidate.detected
+                and cached["revision"] == self.revisions[pid]):
+            recipe = cached["override"]
+            version = Version(Appearance(**cached["appearance"]), recipe or saved, bool(recipe))
+            self.versions[pid] = version
+            return version
+        before = len(self.review)
         with ExitStack() as stack:
             mask = None
             if candidate.box and not candidate.detected:
@@ -308,6 +333,11 @@ class Publication:
                     if mask is not None:
                         stack.callback(mask.close)
             best = self._best_render(candidate, photo, folder, saved, mask)
+        if self.prepared and len(self.review) == before and pid not in self.unreliable:
+            self.prepared.put(pid, "render", {
+                "box": candidate.box, "detected": candidate.detected, "revision": self.revisions[pid],
+                "appearance": asdict(best.appearance), "override": best.recipe if best.automatic else None,
+            })
         self.versions[pid] = best
         return best
 
@@ -352,6 +382,10 @@ class Publication:
     def _focus(self, candidate, taxon_class):
         if not candidate.source or not candidate.box:
             return None
+        key = f"focus:{taxon_class}"
+        cached = self.prepared and self.prepared.get(candidate.pid, key)
+        if cached and cached["box"] == candidate.box:
+            return cached["score"]
         self.checkpoint()
         try:
             image = load_image(candidate.source, max_size=None, raw_decode=RAW_DECODE_ALIGNED)
@@ -361,7 +395,10 @@ class Publication:
             with image:
                 detail, eye = native_focus(image, candidate.box, taxon_class, self.pipeline)
                 self.eyes += int(eye)
-                return detail / (detail + 12000)
+                score = float(detail / (detail + 12000))
+                if self.prepared:
+                    self.prepared.put(candidate.pid, key, {"box": candidate.box, "score": score})
+                return score
         except (OSError, ValueError):
             self.unreliable.add(candidate.pid)
             return None
@@ -378,6 +415,7 @@ class Publication:
             try:
                 version = self._version(candidate)
             except (OSError, ValueError) as exc:
+                self.unreliable.add(candidate.pid)
                 self.review.append(f"{candidate.photo['filename']} — {exc}")
                 continue
             if version is None:
@@ -389,12 +427,23 @@ class Publication:
             # Favor finished pixels while retaining the catalog's eye focus,
             # noise and rating evidence. An edit by itself is not a quality vote.
             candidate.score = .75 * version.appearance.score + .25 * candidate.priority
+            identification = version.appearance.identification_score
+            if identification is None:
+                identification = version.appearance.score
+            candidate.identification_score = .75 * identification + .25 * candidate.priority
             if len(candidates) > 1:
                 focus = self._focus(candidate, taxon_class)
                 if focus is not None:
                     candidate.score = .78 * candidate.score + .22 * focus
+                    candidate.identification_score = .78 * candidate.identification_score + .22 * focus
             ready.append(candidate)
         ready.sort(key=lambda c: -c.score)
+        if ready:
+            primary = ready[0]
+            alternate = max(ready, key=lambda c: c.identification_score)
+            gain = alternate.identification_score - primary.identification_score
+            if gain >= _IDENTIFICATION_MARGIN:
+                self.alternatives[primary.pid] = (alternate.pid, round(100 * gain, 1))
         if len(ready) > limit and abs(ready[limit-1].score - ready[limit].score) < .0001:
             self.review.append(f"{ready[limit-1].photo['filename']} — indistinguishable finalists")
             end = limit - 1
@@ -416,7 +465,7 @@ class Publication:
     def _site_selection(self, entry, limit, cover, life):
         # Cache only the result of photographic ranking. Every automatic
         # winner still goes through the live subject check, even on a hit.
-        if not self.selections:
+        if not self.selections and not self.prepared:
             return self._select(entry, limit, cover)
         photos = entry["photos"]
         candidates = photos
@@ -427,7 +476,7 @@ class Publication:
                 candidates = first
         self._report(photos[0]["filename"])
         key = selection_key(self, entry, candidates, limit, cover, life)
-        if key is None:
+        if key is None or not self.selections:
             return self._select(entry, limit, cover)
         choices = self.selections.lookup(key, candidates, limit)
         if choices and all(_revision(self.db, pid) == rev for pid, rev, _ in choices):
@@ -492,6 +541,9 @@ class Publication:
             self.candidate_total = len(photos)
         self._compared_ids.clear()
         self._reused_ids.clear()
+        self.alternatives.clear()
+        if self.prepared:
+            self.prepared.begin(entry)
         if subjects and photos:
             selected = self._site_selection(entry, limit, cover, life)
         else:
@@ -508,9 +560,54 @@ class Publication:
             self._report("")
         if cover and len(selected) > 1 and selected[0]["id"] == cover and photos[0]["id"] != cover:
             selected.append(selected.pop(0))
+        if self.prepared and not cover and not self._reused_ids:
+            self._recommend(entry, selected, subjects)
         if selected and selected[0]["id"] != photos[0]["id"]:
             self.changed.append(f"{name} — {photos[0]['filename']} → {selected[0]['filename']}")
         return selected
+
+    def _recommend(self, entry, selected, subjects):
+        if not selected:
+            self.recommendation = {"state": "review"}
+        else:
+            primary = selected[0]["id"]
+            alternate, gain = self.alternatives.get(primary, (primary, 0))
+            if primary != alternate and subjects:
+                check = next(subjects.check(entry, [alternate], self.overrides([alternate])))[1]
+                if check.conflict:
+                    alternate = primary
+            self.recommendation = {"state": "ready", "primary": primary, "inat": alternate}
+            if primary != alternate:
+                self.recommendation["reason"] = (
+                    f"The iNaturalist photo scores {gain:g} points higher out of 100 for identification. "
+                    "That score gives more weight to detail and size, and less to a clean background."
+                )
+        if self.unreliable.intersection(self._compared_ids):
+            self.recommendation["state"] = "review"
+        self.prepared.remember(entry, self.recommendation)
+
+    def save_preparation(self):
+        if self.selections:
+            self.selections.save()
+        if self.prepared:
+            self.prepared.save()
+
+    def prepare_for_review(self, entry, *, life):
+        """Prepare both recommendations, without publishing or promoting a Highlight."""
+        selected = self.choose(entry, life=life, subjects=WebsiteSubjects(self.db, self.checkpoint))
+        result = self.recommendation
+        ids = {result["primary"], result["inat"]} if selected else set()
+        self.validate(ids)
+        self.checkpoint()
+        self.save_preparation()
+        summary = self.summary(ids)
+        if not selected:
+            return {"ok": False, "errors": self.review, "preparation": summary, "recommendation": result}
+        photos = [dict(id=p["id"], filename=p["filename"], timestamp=p.get("timestamp"),
+                       location_name=p.get("location_name"), token=self.preview(p["id"]))
+                  for p in entry["photos"] if p["id"] in ids]
+        return {"ok": True, "photo_id": result["inat"], "publication_token": self.preview(result["inat"]),
+                "recommendation": {**result, "photos": photos}, "preparation": summary}
 
     def explicit(self, pid):
         """Prepare a specific observation without substituting a different encounter."""
@@ -569,12 +666,22 @@ class Publication:
             if adjustments.get("sharpen"):
                 steps.append("Sharpened")
             details.append(f"{self.filenames[pid]} — {' · '.join(steps)}")
-        return {"edits": details, "reused": self.reused, "compared": self.checked, "inspected": self.probed,
+        return {"edits": details, "measurements_reused": len(self.prepared.hits) if self.prepared else 0,
+                "reused": self.reused, "compared": self.checked, "inspected": self.probed,
                 "eyes": self.eyes, "unmeasured": self.unavailable,
                 "measurement_note": self._measurement_note(),
                 "retried": self.retried, "recovered": self.recovered, "unmeasured_reasons": dict(self.unmeasured),
                 "automatic_edits": len(edits), "automatic_crops": sum(bool(r.get("crop")) for r in edits.values()),
                 "changed": self.changed, "review": self.review}
+
+
+def preparation_status(db, cache_dir):
+    """Read-only readiness for the current catalog. Never analyze photos on page load."""
+    from app_paths import media_root
+
+    if not os.path.isdir(os.path.join(cache_dir, "photo-preparation")):
+        return None
+    return Publication(db, media_root(cache_dir), db.effective_config(), cache_dir=cache_dir).prepared
 
 
 def prepare_site(run, life_list, highlights, options):

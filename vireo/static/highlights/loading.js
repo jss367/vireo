@@ -91,6 +91,7 @@ function unpackWorkspaceCards(data) {
 export async function loadHighlights(refreshCollections = false) {
   var params = highlightsScopeParams();
   var scope = params.toString();
+  params.set('preparation', '1');
   highlightsLoadStatus().start('Loading highlights…', {
     hint: params.get('scope') === 'workspace' ? WORKSPACE_LOAD_HINT : '',
   });

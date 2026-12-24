@@ -75,3 +75,5 @@ export function registerPageHooks(hooks) {
 export function confirmAction(options) {
   return window.Vireo.confirm(options);
 }
+
+export const safeEventSource = window.safeEventSource;

@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from services.service_types import JsonDict
 
 
-RECIPE = "inspection-order-1"
+RECIPE = "inspection-order-2"
 
 
 def _number(value: object) -> float:
@@ -25,7 +25,7 @@ def _eye(frame: JsonDict, region: JsonDict) -> JsonDict | None:
     visual = region.get("visual") or {}
     v = visual.get("values", {})
     window = v.get("eye_measurement_box")
-    if (not visual.get("generation") or v.get("eye_status") != "measured"
+    if (visual.get("eye_on_mask") is False or not visual.get("generation") or v.get("eye_status") != "measured"
             or _number(v.get("eye_conf")) < .75 or not window or len(window) != 4):
         return None
     x, y, w, h = map(_number, window)
@@ -134,6 +134,8 @@ def propose_keepers(frames: list[JsonDict], comparison: JsonDict) -> JsonDict:
         gates.append({"photo_id": pid, "assessment": gate})
         box = _box(frame)
         visual = box.get("visual") or {}
+        if visual.get("eye_on_mask") is False:
+            concerns.append({"photo_id": pid, "reason": "The eye could not be verified on the mask. Check the face."})
         if (not visual.get("generation") or not visual.get("mask_shape") or len(frame["regions"]) != 1
                 or box is not frame["regions"][0] or not box.get("id")
                 or frame.get("selection_eligible") is not True or frame.get("flag_confirmation_status") == "confirmed"

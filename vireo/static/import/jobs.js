@@ -260,7 +260,7 @@ function renderProgress(data) {
   let phaseText =
     (data.phase || '') + (data.current_file ? ' · ' + data.current_file : '');
   if (typeof data.copy_mib_per_second === 'number') {
-    phaseText += ' · Copy rate: ' + data.copy_mib_per_second.toFixed(1) + ' MiB/s';
+    phaseText += ' · Average copy rate: ' + data.copy_mib_per_second.toFixed(1) + ' MiB/s';
   }
   // Remote imports report the current batch's network transfer as sub-phase
   // progress. The overall counter beside it counts files that are done
@@ -271,6 +271,7 @@ function renderProgress(data) {
       (data.phase_current || 0) + ' / ' + data.phase_total;
     if ((data.total || 0) > 0) phaseText += ' · Overall: ' + (data.current || 0) + ' / ' + data.total;
   }
+  if (data.import_status) phaseText += ' · ' + data.import_status;
   const estimate = phaseEstimate(data);
   /** @type {HTMLElement} */ (document.getElementById('progressPhase')).textContent = phaseText + (estimate ? ' · ' + estimate : '');
   // Once indexing finishes, working-copy generation becomes the active phase.

@@ -63,7 +63,8 @@ _lock_fd: int | None = None
 
 
 def write_runtime_json(
-    *, port: int, pid: int, version: str, db_path: str, token: str, mode: str
+    *, port: int, pid: int, version: str, db_path: str, token: str, mode: str,
+    build_commit: str | None = None,
 ) -> None:
     """Atomically write runtime.json with 0600 permissions."""
     path = _runtime_path()
@@ -72,6 +73,7 @@ def write_runtime_json(
         "port": port,
         "pid": pid,
         "version": version,
+        "build_commit": build_commit,
         "db_path": db_path,
         "started_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "mode": mode,
