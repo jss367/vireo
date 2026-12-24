@@ -78,7 +78,7 @@ def test_lens_controls_save_reload_reset_undo_and_server_preview(page, live_serv
     # Basic/Detail resets retain lens settings; the lens reset is independent.
     page.evaluate("pageModules.adjustments.resetAdjustments(); pageModules.adjustments.resetDetail()")
     assert page.evaluate("pageModules.recipe.recipeForSave(editorState.recipe).adjustments") == settings
-    page.locator("#opticsBand button").click()
+    page.get_by_role("button", name="Reset Lens Corrections").click()
     assert page.evaluate("pageModules.recipe.recipeForSave(editorState.recipe).adjustments || null") is None
     assert page.evaluate("doUndo()") is True
     assert page.evaluate("pageModules.recipe.recipeForSave(editorState.recipe).adjustments") == settings

@@ -15,6 +15,7 @@ import os
 from typing import TYPE_CHECKING, Any, cast
 
 from app_paths import media_root
+from edit_recipe import stored_local
 from flask import Blueprint, jsonify, request
 from render_source import (
     recipe_source_dimensions as _recipe_source_dimensions,
@@ -110,12 +111,13 @@ def _create_current_local_mask_snapshot(
 
 
 def _local_mask_stale(db: Database, photo_id: int, recipe: JsonDict | None) -> bool:
-    if not recipe or not recipe.get("local"):
+    local = stored_local(recipe)
+    if not local:
         return False
     import local_masks
     variant = db.masks_features.active_variant(photo_id)
     mask_row = db.masks_features.get_mask(photo_id, variant) if variant else None
-    return local_masks.is_stale(recipe, mask_row)
+    return local_masks.is_stale({"local": local}, mask_row)
 
 
 def _unique_photo_ids(raw_ids: list[object]) -> list[int] | None:
@@ -388,7 +390,7 @@ def create_photo_edit_recipes_blueprint(
             return json_error(str(e))
         if "expected_recipe" in body and normalized is None:
             return json_error("Every value in the recipe is neutral, so there is no edit to save.")
-        local: JsonDict | None = (normalized or {}).get("local")
+        local = stored_local(normalized)
         if local:
             import local_masks
             root = media_root(config["THUMB_CACHE_DIR"])

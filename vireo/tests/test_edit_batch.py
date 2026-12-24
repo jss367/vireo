@@ -388,3 +388,17 @@ def test_radius_and_local_preset_preserves_radius_for_sharpened_destination(regi
     assert 'sharpen' not in recipe['adjustments']
     result = compose_recipe({'adjustments': {'sharpen': 30, 'sharpen_radius': 1.5}}, recipe, fields, 'merge')
     assert result['adjustments'] == {'sharpen': 30, 'sharpen_radius': 2}
+
+
+def test_edit_selected_section_keeps_other_sections_off_and_never_copies_disabled_masks():
+    disabled = {
+        "adjustments": {"exposure": 1, "contrast": 15, "sharpen": 20},
+        "local": {"mask": {"ref": "abcdef123456", "source_digest": "test"},
+                  "regions": [{"region": "subject", "adjustments": {"exposure": 1}}]},
+    }
+    current = {"disabled": disabled, "rotation": 90}
+    result = compose_recipe(current, {"adjustments": {"exposure": 0.5}}, ["adjustments.exposure"], "relative")
+    assert result["adjustments"] == {"exposure": 1.5, "contrast": 15}
+    assert result["disabled"] == {"adjustments": {"sharpen": 20}, "local": disabled["local"]}
+    assert compose_recipe({}, current) == {"version": 1, "rotation": 90}
+    assert compose_recipe(current, {}, ["local"], "merge")["disabled"] == {"adjustments": disabled["adjustments"]}

@@ -20,7 +20,12 @@ interface EditorRangeMask {
 interface EditorLocalRegion {region:'subject'|'background';adjustments:Record<string,number>}
 type EditorColorGrading = Partial<Record<EditorGradeZone,Record<string,number>>> & {balance?:number};
 type EditorAdjustments = Partial<Record<EditorNumericKey,number>> & {white_balance?:Record<string,number>;tone_curve?:Record<string,number>;hsl?:Record<string,Record<string,number>>;color_grading?:EditorColorGrading;denoise_mode?:string;lens_profile?:boolean;point_curves?:Record<string,[number,number][]>;point_color?:EditorPointColor[]};
-interface EditorRecipe {version?:number;rotation?:number;straighten?:number;flip?:EditorFlip;crop?:EditorCrop;adjustments?:EditorAdjustments;local?:{mask:EditorMask;regions:EditorLocalRegion[];ranges?:EditorRangeMask[];background_denoise?:number}}
+interface EditorSettings {adjustments?:EditorAdjustments;local?:{mask:EditorMask;regions:EditorLocalRegion[];ranges?:EditorRangeMask[];background_denoise?:number}}
+interface EditorRecipe extends EditorSettings {
+  version?:number; rotation?:number; straighten?:number; flip?:EditorFlip; crop?:EditorCrop;
+  disabled?: EditorSettings;
+  disabledSections?: string[];
+}
 interface EditorLensProfile {matched:boolean;lens:string;message:string;warp:number[]|null;vignette:number[]|null}
 interface EditorPhoto {original_is_raw?:boolean;lens_profile?:EditorLensProfile;id:number;filename:string;width?:number;height?:number;timestamp?:string;species?:string[];rating?:number;folder_name?:string;metadata?:unknown;edit_recipe?:EditorRecipe;denoise_profile?:{camera_model?:string;camera_make?:string;iso?:number;source?:string;match?:string;profile_iso?:number[]}}
 interface EditorPreset {id:number;name:string;recipe?:EditorRecipe;fields?:string[]}

@@ -180,3 +180,39 @@ def test_export_name_pills_insert_their_own_variable(live_server, page):
     page.locator(".export-var-pill", has_text="{seq}").click()
     expect(template).to_have_value("{species}{seq}")
     assert errors == []
+
+
+def test_each_eye_isolates_its_settings_and_keeps_geometry(live_server, page):
+    errors = _open_editor(live_server, page)
+    groups = {
+        'adjustments': {'exposure': 1, 'white_balance': {'tint': 5}, 'texture': -5},
+        'tone_curve': {'tone_curve': {'black': 2}, 'point_curves': {'blue': [[0, 10], [100, 100]]}},
+        'color_mixer': {'hsl': {'red': {'saturation': 20}, 'orange': {'hue': 10}}},
+        'point_color': {'point_color': [{'sample': [120, 50, 50], 'hue': 10}]},
+        'color_grading': {'color_grading': {'shadows': {'hue': 220, 'saturation': 15}, 'balance': 8}},
+        'optics': {'distortion': 4, 'defringe_green': 10, 'lens_profile': True},
+        'detail': {'sharpen': 10, 'sharpen_radius': 2, 'noise_reduction': 5, 'denoise_mode': 'camera'},
+    }
+    adjustments = {key: value for group in groups.values() for key, value in group.items()}
+    page.evaluate("""adjustments => {
+        editorState.recipe = {adjustments, rotation: 90};
+        pageModules.recipe.syncControls();
+        pageModules.crop.markChanged(true);
+    }""", adjustments)
+    expect(page.locator('.section-eye')).to_have_count(8)
+    remaining = adjustments.copy()
+    for name, group in groups.items():
+        eye = page.locator(f'[data-section="{name}"] .section-eye')
+        eye.click()
+        expect(eye).to_have_attribute('aria-pressed', 'false')
+        for key in group:
+            del remaining[key]
+        expected = {'rotation': 90}
+        if remaining:
+            expected['adjustments'] = remaining
+        assert page.evaluate('pageModules.recipe.previewRecipe()') == expected
+    assert _recipe(page) == {'rotation': 90, 'disabled': {'adjustments': adjustments}}
+    for name in groups:
+        page.locator(f'[data-section="{name}"] .section-eye').click()
+    assert _recipe(page) == {'rotation': 90, 'adjustments': adjustments}
+    assert errors == []

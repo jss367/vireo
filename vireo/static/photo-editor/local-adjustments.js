@@ -7,7 +7,7 @@ import { cancelMaskBrush, maskBrush } from './mask-brush.js';
 import { lensProfileSourcePending } from './optics.js';
 import { editorPreviewSession, previewRenderSize, scheduleMaskOverlayRefresh } from './preview.js';
 import { syncRangeControls, syncRangeOverlayButton } from './range-masks.js';
-import { recipeForSave } from './recipe.js';
+import { previewRecipeFor } from './recipe.js';
 import { renderHistoryControls, safeFetch, showToast } from './shared.js';
 import { editorErrorMessage, setButtonActive, state } from './state.js';
 import { editorPreviewAppliesCrop } from './zoom.js';
@@ -346,11 +346,11 @@ export function refreshMaskOverlay() {
   // dimensions and the overlay halo would drift from the pixels the
   // saved cropped render actually weights.
   var source = state.showBefore ? state.savedRecipe : state.recipe;
-  var recipe = recipeForSave(source || {});
+  var recipe = previewRecipeFor(source, true);
   // With no local section yet, the endpoint previews the photo's active
   // mask at the Feather slider's value — the mask the first local slider
   // would freeze — so the user can check it before adjusting anything.
-  var previewActiveMask = !recipe.local && state.localAvailable;
+  var previewActiveMask = !source.local && state.localAvailable;
   const range = state.rangeOverlay ? recipe.local?.ranges?.[state.rangeIndex] : null;
   if (!state.maskOverlay || !(recipe.local || previewActiveMask) || lensProfileSourcePending(recipe) ||
       (state.rangeOverlay && (!range || state.showBefore))) {

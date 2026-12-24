@@ -6,6 +6,7 @@ import { markChanged } from './crop.js';
 import { refreshMaskOverlay } from './local-adjustments.js';
 import { maskBrush, updateMaskBrushCursor } from './mask-brush.js';
 import { editorPreviewSession } from './preview.js';
+import { previewRecipeFor } from './recipe.js';
 import { safeFetch } from './shared.js';
 import { cloneRecipe, state } from './state.js';
 import { editorImageMatchesZoomRecipe } from './zoom.js';
@@ -19,7 +20,7 @@ export function syncLensProfileControls() {
   if (!profile) { status.textContent = 'Lens metadata is unavailable.'; return; }
   var message = (profile.lens ? profile.lens + '. ' : '') + profile.message;
   if (profile.matched) {
-    if (!enabled) message += ' Profile corrections are off.';
+    if (!previewRecipeFor(state.showBefore ? state.savedRecipe : state.recipe, true).adjustments?.lens_profile) message += ' Profile corrections are off.';
     else {
       var image = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
       if (!editorImageMatchesZoomRecipe(image) || !image.dataset.previewSourceKind) message += ' Checking the rendered source…';
@@ -81,7 +82,7 @@ export function syncLensProfileControls() {
 // Masks and lens geometry need the receipt even for interactive renders.
 // Keep every refined receipt for masks enabled after the image loads.
 /** @param {EditorPreviewRequest} request @param {HTMLImageElement} image */ export async function loadPreviewSource(request, image) {
-  var needsSource = geometryNeedsSource(state.showBefore ? state.savedRecipe : state.recipe);
+  var needsSource = geometryNeedsSource(previewRecipeFor(state.showBefore ? state.savedRecipe : state.recipe, true));
   if (!needsSource && request.interactive) return;
   if (image.dataset.previewSourceOrigin && image.dataset.previewSourceKind) {
     // A reused render already has its receipt; the line may have been cleared since.
@@ -110,7 +111,7 @@ export function syncLensProfileControls() {
   } catch (_) {
     if (!current()) return;
     showPreviewSource(null);
-    if (!state.photo?.original_is_raw && !geometryNeedsSource(state.recipe)) return;
+    if (!state.photo?.original_is_raw && !needsSource) return;
     /** @type {HTMLElement} */ (document.getElementById('lensProfileStatus')).textContent =
       'Could not verify the preview source. Retry the preview before painting masks.';
     /** @type {HTMLButtonElement} */ (document.getElementById('previewRetryBtn')).hidden = false;

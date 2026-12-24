@@ -21,6 +21,7 @@ export async function copyEditSettings() {
   var nav = editNav();
   if (!state.photoId || !nav) return;
   var recipe = recipeForSave(state.recipe);
+  delete recipe.disabled;
   if (!recipe || Object.keys(recipe).length === 0) {
     if (hasToast()) showToast('No edits to copy', 'error');
     else setStatus('No edits to copy', true);
@@ -176,7 +177,7 @@ export function buildPhotoEditorContextMenu() {
     { separator: true },
     {
       label: 'Copy edit settings',
-      disabled: unavailable || !hasEdits,
+      disabled: unavailable || !Object.keys(recipe).some(key => key !== 'disabled'),
       disabledHint: unavailable ? 'No photo is ready to edit' : 'There are no edit settings to copy',
       onClick: copyEditSettings,
     },

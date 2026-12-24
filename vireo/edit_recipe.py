@@ -49,6 +49,18 @@ _DETAIL_KEYS = frozenset({"sharpen", "sharpen_radius", "noise_reduction", "denoi
 _PRESENCE_KEYS = frozenset({"texture", "clarity", "dehaze"})
 _OPTICS_KEYS = frozenset({"distortion", "vignetting", "defringe_purple", "defringe_green", "lens_profile"})
 
+# The editor and field-scoped edits share the boundaries of each eye toggle.
+ADJUSTMENT_SECTIONS = {
+    "adjustments": (*sorted(_ADJUSTMENT_RANGES.keys() - _DETAIL_KEYS - _OPTICS_KEYS), "white_balance"),
+    "tone_curve": ("tone_curve", "point_curves"),
+    "color_mixer": ("hsl",),
+    "point_color": ("point_color",),
+    "color_grading": ("color_grading",),
+    "optics": tuple(sorted(_OPTICS_KEYS)),
+    "detail": tuple(sorted(_DETAIL_KEYS)),
+}
+
+
 # Local (mask-weighted) adjustments — see
 # docs/plans/2026-07-03-local-adjustments-design.md. Region values are deltas
 # on top of the global adjustments and share the global ranges; the v1 set
@@ -461,6 +473,37 @@ def normalize_recipe(recipe) -> dict[str, Any] | None:
     if crop is not None:
         out["crop"] = crop
 
+    _normalize_settings(recipe, out)
+
+    # Keep switched-off values away from every render path, including older
+    # readers that only understand top-level adjustments and local masks.
+    disabled = recipe.get("disabled")
+    if disabled is not None:
+        if not isinstance(disabled, dict) or set(disabled) - {"adjustments", "local"}:
+            raise RecipeError("disabled must contain only adjustments or local edits")
+        inactive: dict[str, Any] = {}
+        _normalize_settings(disabled, inactive)
+        for keys in ADJUSTMENT_SECTIONS.values():
+            if any(key in out.get("adjustments", {}) for key in keys) and any(
+                key in inactive.get("adjustments", {}) for key in keys
+            ):
+                raise RecipeError("An adjustment section cannot be both enabled and disabled")
+        if "local" in inactive and "local" in out:
+            raise RecipeError("Local adjustments cannot be both enabled and disabled")
+        if inactive:
+            out["disabled"] = inactive
+
+    return out if len(out) > 1 else None
+
+
+def stored_local(recipe: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Include disabled masks for snapshot validation and staleness checks."""
+    if not recipe:
+        return None
+    return recipe.get("local") or recipe.get("disabled", {}).get("local")
+
+
+def _normalize_settings(recipe, out):
     adjustments = recipe.get("adjustments")
     if adjustments is None:
         adjustments = {}
@@ -475,8 +518,6 @@ def normalize_recipe(recipe) -> dict[str, Any] | None:
         normalized_local = _normalize_local(local)
         if normalized_local is not None:
             out["local"] = normalized_local
-
-    return out if len(out) > 1 else None
 
 
 _RANGE_MASK_KEYS = frozenset({

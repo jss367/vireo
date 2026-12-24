@@ -111,6 +111,28 @@ def test_version_export_renders_its_crop_and_captures_recipe(app_and_db, tmp_pat
         export_version_options(db, [pid], {"version_id": version["id"], "version_revision": version["revision"]})
 
 
+def test_export_uses_only_enabled_sections_after_save(app_and_db, tmp_path):
+    from export import export_photos
+
+    app, db = app_and_db
+    photo = db.photos.list_page()[0]
+    pid = photo["id"]
+    source = tmp_path / photo["filename"]
+    Image.new("RGB", (80, 60), (80, 110, 145)).save(source)
+    db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(tmp_path), photo["folder_id"]))
+    db.commit()
+    recipe = {"rotation": 90, "disabled": {"adjustments": {"exposure": 3}}}
+    saved = app.test_client().put(f"/api/photos/{pid}/edit-recipe", json={"recipe": recipe})
+    assert saved.status_code == 200
+    assert db.get_photo_edit_recipe(pid)["disabled"] == recipe["disabled"]
+    result = export_photos(db, str(tmp_path), [pid], str(tmp_path / "output"),
+                           options={"format": "png", "metadata_fields": [], "collect_files": True})
+    assert not result["errors"], result
+    with Image.open(result["files"][0]) as image, Image.open(source) as original:
+        assert image.size == (60, 80)
+        assert image.getpixel((0, 0)) == original.getpixel((0, 0))
+
+
 def test_versions_survive_xmp_sync_and_rebuild(app_and_db, tmp_path):
     from sync import sync_to_xmp
     from xmp.readers import read_sync_preview_metadata
@@ -133,7 +155,21 @@ def test_versions_survive_xmp_sync_and_rebuild(app_and_db, tmp_path):
     assert db.photo_versions.get(pid, version["id"])["recipe"]["rotation"] == 90
 
 
-def test_masks_referenced_only_by_versions_survive_cleanup(app_and_db, tmp_path):
+def test_disabled_local_section_still_requires_a_valid_photo_snapshot(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    pid = db.photos.list_page()[0]["id"]
+    local = {"mask": {"ref": "abcdef123456", "source_digest": "test"},
+             "regions": [{"region": "subject", "adjustments": {"exposure": 1}}]}
+    body = {"recipe": {"disabled": {"local": local}}}
+    assert client.put(f"/api/photos/{pid}/edit-recipe", json=body).status_code == 400
+    assert client.post(f"/api/photos/{pid}/versions", json=body).status_code == 400
+    assert db.get_photo_edit_recipe(pid) is None
+    assert db.photo_versions.list(pid) == []
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_masks_referenced_only_by_versions_survive_cleanup(app_and_db, tmp_path, disabled):
     import hashlib
 
     import local_masks
@@ -150,7 +186,7 @@ def test_masks_referenced_only_by_versions_survive_cleanup(app_and_db, tmp_path)
     brush = local_masks._publish_snapshot(str(tmp_path), pid, b"separate brush")
     brush_path = local_masks.snapshot_path(str(tmp_path), pid, brush)
     recipe["local"]["ranges"] = [{"region": "subject", "name": "Eye", "brush": {"ref": brush}}]
-    version = db.photo_versions.create(pid, recipe)
+    version = db.photo_versions.create(pid, {"disabled": recipe} if disabled else recipe)
     db.commit()
     local_masks.gc_edit_masks(db, str(tmp_path), grace_seconds=0)
     assert os.path.exists(path) and os.path.exists(brush_path)
