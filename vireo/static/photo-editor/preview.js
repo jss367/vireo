@@ -176,6 +176,10 @@ export var editorPreviewSession = Array.from(crypto.getRandomValues(new Uint8Arr
   return value.toString(16).padStart(2, '0');
 }).join('');
 var editorPreviewServerSequence = 0;
+// Keep at most the other side of a section comparison. Switching back
+// can reuse its decoded pixels and render receipt, even at 100% zoom.
+/** @type {HTMLImageElement|null} */
+let comparisonFrame = null;
 
 function cancelServerPreview() {
   safeFetch('/api/edit-preview/cancel', {
@@ -208,7 +212,7 @@ function hidePreviewRetry() {
 
 export function retryEditorPreview() {
   if (state.loading || !state.photoId) return;
-  if (lensProfileSourcePending(state.recipe)) delete /** @type {HTMLImageElement} */ (document.getElementById('editorImg')).dataset.previewUrl;
+  if (lensProfileSourcePending(previewRecipe())) delete /** @type {HTMLImageElement} */ (document.getElementById('editorImg')).dataset.previewUrl;
   cancelEditorPreview({abortActive: true});
   updatePreview();
 }
@@ -221,7 +225,10 @@ export function retryEditorPreview() {
   state.previewRefineTimer = null;
   editorPreviewQueue.pending = null;
   hidePreviewRetry();
-  if (options && options.abortActive) detachEditorPreview(true);
+  if (options && options.abortActive) {
+    comparisonFrame = null;
+    detachEditorPreview(true);
+  }
 }
 
 /** @param {EditorPreviewRequest} request @param {HTMLImageElement} image */ function presentEditorPreview(request, image) {
@@ -231,11 +238,8 @@ export function retryEditorPreview() {
     // Move the decoded element into the document: assigning its URL to the old
     // element could fetch/render the same uncached recipe a second time.
     Array.from(old.attributes).forEach(function(attr) {
-      if (attr.name !== 'src') image.setAttribute(attr.name, attr.value);
+      if (attr.name !== 'src' && !attr.name.startsWith('data-preview-')) image.setAttribute(attr.name, attr.value);
     });
-    delete image.dataset.previewSourceKind;
-    delete image.dataset.previewSourceOrigin;
-    delete image.dataset.previewOriginalRaw;
     old.replaceWith(image);
   }
   image.dataset.previewUrl = request.url;
@@ -307,7 +311,7 @@ function pumpEditorPreview() {
     '&preview_seq=' + request.serverSequence;
 }
 
-/** @param {{scheduled?:boolean;interactive?:boolean;started?:number|null}=} options */ export function updatePreview(options) {
+/** @param {{scheduled?:boolean;interactive?:boolean;started?:number|null;comparison?:boolean}=} options */ export function updatePreview(options) {
   if (!state.photoId || state.loading) return;
   options = options || {};
   if (!options.scheduled) cancelEditorPreview();
@@ -328,6 +332,12 @@ function pumpEditorPreview() {
     started: options.started || performance.now(),
   };
   var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
+  if (!options.comparison) comparisonFrame = null;
+  if (options.comparison && img.dataset.previewUrl !== url) {
+    const other = comparisonFrame;
+    comparisonFrame = img;
+    if (other?.dataset.previewUrl === url) img = other;
+  }
   if ((img.dataset.previewUrl || img.getAttribute('src')) === url && img.complete && img.naturalWidth) {
     // Reusing the displayed result also supersedes any slower in-flight tier.
     // Keep the timers: reusing a quick preview must still allow refinement.

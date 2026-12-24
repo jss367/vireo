@@ -19,3 +19,15 @@ def test_photo_editor_layout_uses_available_image_width(client_with_photo):
     assert '<summary class="panel-title">Edit History</summary>' in panel
     assert panel.count('id="historyList"') == 1
 
+
+def test_section_toggles_match_recipe_groups(client_with_photo):
+    from edit_recipe import ADJUSTMENT_SECTIONS
+
+    app, _db, photo_id = client_with_photo
+    html = app.test_client().get(f"/edit/{photo_id}").get_data(as_text=True)
+    sections = re.findall(r'data-section="([^"]+)" data-keys="([^"]*)"', html)
+    assert len(sections) == len(ADJUSTMENT_SECTIONS) + 1
+    assert {name: set(keys.split()) for name, keys in sections} == {
+        **{name: set(keys) for name, keys in ADJUSTMENT_SECTIONS.items()},
+        "local": set(),
+    }

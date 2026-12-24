@@ -21,9 +21,10 @@ import { showPreviewSource } from './optics.js';
 import { loadPresets } from './presets.js';
 import { cancelEditorPreview, clearHistogramFeedback, updatePreview } from './preview.js';
 import { recipeForSave, syncControls } from './recipe.js';
+import { recipeForEditing } from './sections.js';
 import { editNav, refreshNavigationHrefs, safeFetch, showToast } from './shared.js';
 import {
-  cloneRecipe, editorErrorMessage, setButtonActive, setEditorLoading, setStatus, state,
+  editorErrorMessage, setButtonActive, setEditorLoading, setStatus, state,
   updateFeedbackControls,
 } from './state.js';
 import { editorRecipeUrl, loadEditorVersions } from './versions.js';
@@ -124,9 +125,9 @@ export async function loadPhoto(photoId, opts) {
       photo.edit_recipe = versionData.recipe || undefined;
     }
     state.photo = photo;
-    state.savedRecipe = cloneRecipe(photo.edit_recipe || {});
+    state.savedRecipe = recipeForEditing(photo.edit_recipe || {});
     state.savedRecipeSeq++;
-    state.recipe = cloneRecipe(photo.edit_recipe || {});
+    state.recipe = recipeForEditing(photo.edit_recipe || {});
     ensureCrop(state.recipe);
     state.cropEditing = !recipeForSave(state.recipe).crop;
     state.localMask = null;
@@ -153,7 +154,7 @@ export async function loadPhoto(photoId, opts) {
           refreshMaskOverlay();
         }
       }).catch(function() {});
-    if (photo.edit_recipe && photo.edit_recipe.local) {
+    if (state.savedRecipe.local) {
       var localStaleSavedRecipeSeq = state.savedRecipeSeq;
       safeFetch(editorRecipeUrl(photoId, versionId), {}, {toast: false})
         .then(/** @param {{active?:unknown;local_mask_stale?:boolean}} d */ function(d) {

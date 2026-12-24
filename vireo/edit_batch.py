@@ -5,7 +5,7 @@ import json
 import math
 from typing import Any
 
-from edit_recipe import _ADJUSTMENT_RANGES, _OPTICS_KEYS, RecipeError, _number, normalize_recipe
+from edit_recipe import _ADJUSTMENT_RANGES, _OPTICS_KEYS, ADJUSTMENT_SECTIONS, RecipeError, _number, normalize_recipe
 
 # Explicit paths make a missing source value mean "reset this setting", while
 # settings outside the selection always retain the destination's value.
@@ -177,12 +177,34 @@ def _transform_retained_crop(current, result, native_size):
     result["crop"] = bounds
 
 
+def _enable_selected_sections(result, fields):
+    """An explicit edit reactivates that panel and keeps its other sliders."""
+    disabled = result.get("disabled")
+    if not disabled:
+        return
+    if "local" in fields:
+        disabled.pop("local", None)
+    inactive = disabled.get("adjustments", {})
+    selected = {path.split(".")[1] for path in fields if path.startswith("adjustments.")}
+    for keys in ADJUSTMENT_SECTIONS.values():
+        if selected.intersection(keys):
+            for key in keys:
+                if key in inactive:
+                    result.setdefault("adjustments", {})[key] = inactive.pop(key)
+
+
 def compose_recipe(current, source, fields=None, mode="replace", *, native_size=None) -> dict[str, Any] | None:
     """Compose without rebinding masks; the caller owns target mask access."""
     fields, normalized = _prepare_operation(source, fields, mode)
     if fields is None:
+        # Inactive settings belong to the source photo, including any
+        # snapshot references that would otherwise escape mask rebinding.
+        if normalized and "disabled" in normalized:
+            normalized.pop("disabled")
+            return normalize_recipe(normalized)
         return normalized
     result = copy.deepcopy(current or {})
+    _enable_selected_sections(result, fields)
     for path in fields:
         value = get_value(normalized, path)
         if path == "adjustments.sharpen_radius" and mode != "relative":
@@ -193,7 +215,7 @@ def compose_recipe(current, source, fields=None, mode="replace", *, native_size=
                 value = _number(value, path, 0.5, 3)
         if mode == "relative":
             field = FIELD_MAP[path]
-            value += get_value(current, path, field["default"])
+            value += get_value(result, path, field["default"])
             value = max(field["min"], min(field["max"], value))
         put_value(result, path, value)
     if "crop" not in fields and (current or {}).get("crop") and {"rotation", "flip"}.intersection(fields):

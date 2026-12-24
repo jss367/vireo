@@ -66,6 +66,10 @@ function autoToneButtons() {
 
 /** @param {string} style */ export async function autoTone(style) {
   if (!state.photoId) return;
+  if (state.recipe.disabledSections?.includes('adjustments')) {
+    showToast('Turn on Adjustments to use Auto Tone.', 'info');
+    return;
+  }
   if (!AUTO_TONE_STYLES[style]) style = 'balanced';
   var photoId = state.photoId;
   var loadSeq = state.loadSeq;

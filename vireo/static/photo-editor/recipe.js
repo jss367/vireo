@@ -7,6 +7,7 @@ import { clampCrop, isFullCrop } from './crop-geometry.js';
 import { renderCropBox, updateAspectButtons } from './crop.js';
 import { syncLocalControls } from './local-adjustments.js';
 import { syncLensProfileControls } from './optics.js';
+import { recipeDuringComparison, recipeForEditing, separateDisabledSettings, syncSectionControls } from './sections.js';
 import { cloneRecipe, setStatus, state } from './state.js';
 import { editorPreviewAppliesCrop } from './zoom.js';
 
@@ -57,7 +58,7 @@ var HSL_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 
 }
 
 /** @param {EditorRecipe} recipe */ export function recipeForSave(recipe) {
-  var out = cloneRecipe(recipe);
+  var out = recipeForEditing(recipe);
   delete out.version;
   if (!Number(out.rotation)) delete out.rotation;
   else out.rotation = ((Number(out.rotation) % 360) + 360) % 360;
@@ -141,6 +142,7 @@ var HSL_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 
   canonicalPointControls(out.adjustments || {}, adj);
   if (Object.keys(adj).length) out.adjustments = adj;
   else delete out.adjustments;
+  separateDisabledSettings(out);
   return out;
 }
 
@@ -160,6 +162,7 @@ export function updateDirtyState() {
 
 function updateRecipeSummary() {
   var r = recipeForSave(state.recipe);
+  syncSectionControls(r);
   var parts = [];
   if (r.rotation) parts.push('rotate ' + r.rotation);
   if (r.flip && r.flip.horizontal) parts.push('flip H');
@@ -188,6 +191,10 @@ function updateRecipeSummary() {
     r.local.regions.forEach(function(entry) {
       parts.push('local ' + entry.region);
     });
+  }
+  if (r.disabled) {
+    const count = state.recipe.disabledSections?.length || 0;
+    parts.push(count + (count === 1 ? ' section off' : ' sections off'));
   }
   var summary = /** @type {HTMLElement} */ (document.getElementById('recipeSummary'));
   summary.textContent = parts.length ? parts.join(' | ') : 'No edits';
@@ -243,7 +250,8 @@ export function syncControls() {
 }
 
 /** @param {EditorRecipe} recipe @param {boolean} applyCrop */ export function previewRecipeFor(recipe, applyCrop) {
-  var r = recipeForSave(recipe || {});
+  var r = recipeForSave(recipeDuringComparison(recipe || {}));
+  delete r.disabled;
   if (!applyCrop) delete r.crop;
   return r;
 }

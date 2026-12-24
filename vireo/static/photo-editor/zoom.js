@@ -7,6 +7,7 @@ import { positionMaskOverlay } from './local-adjustments.js';
 import { updateMaskBrushCursor } from './mask-brush.js';
 import { editorFitRenderSize, schedulePreview, updatePreview } from './preview.js';
 import { previewRecipeFor, recipeKey } from './recipe.js';
+import { finishSectionComparison, syncSectionControls } from './sections.js';
 import { state, updateFeedbackControls } from './state.js';
 
 var EDITOR_MAX_ZOOM_PERCENT = 400;
@@ -363,7 +364,9 @@ export function setEditorZoomToActual() {
 }
 
 export function toggleBeforePreview() {
+  finishSectionComparison();
   state.showBefore = !state.showBefore;
+  syncSectionControls();
   updateFeedbackControls();
   updatePreview();
 }

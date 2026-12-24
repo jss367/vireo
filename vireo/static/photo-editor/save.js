@@ -9,8 +9,9 @@ import { finishEditorHistoryGesture, resetEditorHistory } from './history.js';
 import { cancelMaskBrush, maskBrush } from './mask-brush.js';
 import { updatePreview } from './preview.js';
 import { recipeForSave, recipeKey, syncControls, updateDirtyState } from './recipe.js';
+import { recipeForEditing } from './sections.js';
 import { refreshEditRecipeCache, renderHistoryControls, safeFetch, showToast } from './shared.js';
-import { cloneRecipe, editorErrorMessage, setStatus, state } from './state.js';
+import { editorErrorMessage, setStatus, state } from './state.js';
 import { editorRecipeUrl, loadEditorVersions } from './versions.js';
 
 export function resetAllEdits() {
@@ -68,7 +69,7 @@ export function resetAllEdits() {
     if (state.loadSeq !== savedLoadSeq) return false;
     if (data.version) state.version = data.version;
     loadEditorVersions();
-    state.savedRecipe = cloneRecipe(data.recipe || {});
+    state.savedRecipe = recipeForEditing(data.recipe || {});
     state.savedRecipeSeq++;
     if (recipeKey(state.recipe) !== sentKey) {
       // The user kept editing while the PUT was in flight. What we sent is
@@ -81,7 +82,7 @@ export function resetAllEdits() {
       loadHistory();
       return false;
     }
-    state.recipe = cloneRecipe(data.recipe || {});
+    state.recipe = recipeForEditing(data.recipe || {});
     state.savedLocalStale = !!data.local_mask_stale;
     state.localStale = state.savedLocalStale;
     ensureCrop(state.recipe);
