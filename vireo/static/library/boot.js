@@ -4,12 +4,13 @@ import {mapView} from './map.js';
 import {drawRows,moveFocus,folders} from './tree.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
-import {createDateOrder,request} from './shared.js';
+import {createDateOrder,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoHeading} from './photo-actions.js';
-import {initFilters,describe} from './filters.js';
+import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
 import {showPhoto,viewerKeys} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
-import {bindGrid,checkCard,focusCard} from './grid.js';
+import {burst,compare,photoMenu,rank} from './selection.js';
+import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,marks,saveReview} from './keyboard.js';
 import {firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
 /** @typedef {Record<string, any>} Data */
@@ -112,7 +113,7 @@ function transfer(old) {
 }
 function remember(push = false) {
   if (push && grid) savePosition();
-  const state = {scope, tool, page, savedCopy, catalog:catalog.catalog, labels:[...labels.entries()]};
+  const state = {scope, tool, page, savedCopy, paused:pausedBar(), catalog:catalog.catalog, labels:[...labels.entries()]};
   const addr = new URL('/library', location.href);
   if (scope.saved_id) {
     addr.searchParams.set('view', String(scope.saved_id));
@@ -132,6 +133,7 @@ function remember(push = false) {
 function restore(state) {
   if (state.catalog !== catalog.catalog) throw new Error('Catalog changed. Choose a source.');
   scope = state.scope;
+  restoreBar(scope.view,state.paused);
   savedCopy = state.savedCopy || '';
   tool = state.tool;
   page = state.page || 1;
@@ -143,6 +145,7 @@ async function openSaved(id, push = true) {
   if (push && grid) savePosition();
   const seq = ++generation;
   opening = id;
+  el('libraryFilters').inert = true;
   ready = false;
   cancel.abort();
   grid = undefined;
@@ -150,7 +153,7 @@ async function openSaved(id, push = true) {
   returnCard = null;
   clearSelection = () => selected.clear();
   cancel = new AbortController();
-  el('actionMenu').inert = el('saveView').inert = el('viewAxes').inert = true;
+  el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','refinements']) el(key).replaceChildren();
   selected.clear();
   dialog.close();
@@ -163,6 +166,7 @@ async function openSaved(id, push = true) {
     if (generation !== seq) return;
     labels.clear();
     scope = {saved_id:id, revision:data.saved.revision, view:{...data.view, catalog:catalog.catalog, choices:data.view.choices || {}}};
+    restoreBar(scope.view);
     savedCopy = JSON.stringify(scope.view);
     page = 1;
     remember(push);
@@ -176,6 +180,7 @@ async function openSaved(id, push = true) {
 }
 function reset(id = 0) {
   scope = {view:fresh(id)};
+  restoreBar(scope.view);
   labels.clear();
   change();
 }
@@ -202,6 +207,7 @@ function toolbar() {
   document.title = (tools.get(tool) || 'Browse') + ' · Vireo';
   const grid = ['browse','cull','review','process','export'].includes(tool);
   for (const id of ['viewGroup','viewSort','stackLabel']) el(id).hidden = !grid;
+  el('detailsView').hidden = !grid;
   el('sizeLabel').hidden = ['dashboard','map','compare'].includes(tool);
   chips();
 }
@@ -240,16 +246,32 @@ function chips() {
   const rules = scope.view.rules;
   if (rules) {
     const fields = Array.isArray(rules) ? rules : [rules];
-    fields.forEach((rule,index)=>bar.append(button(describe(rule) + ' ×',()=>{
-      fields.splice(index,1);
-      if (fields.length) scope.view.rules = fields;
-      else delete scope.view.rules;
-      change();
-    })));
+    const editable = window.VireoFilter.isReady() ? barIndex(scope.view) : -1;
+    fields.forEach((rule,index)=>{
+      if (index === editable) return;
+      function remove() {
+        fields.splice(index,1);
+        if (fields.length) scope.view.rules = fields;
+        else delete scope.view.rules;
+      }
+      bar.append(button(describe(rule) + ' ×',()=>{ remove(); change(); }));
+      // Old search chips are indistinguishable from intentional literal
+      // metadata filters. Offer to reinterpret one without editing its source.
+      if (window.VireoFilter.isReady() && rule.field === 'metadata' && rule.op === 'contains' && typeof rule.value === 'string' &&
+          /\s/.test(rule.value) && editable === -1 && !scope.view.visual && !pausedBar()) {
+        bar.append(button('Search as separate words',()=>{
+          const text = rule.value;
+          try { window.VireoSearch.parse(text,{field:'metadata'}); }
+          catch (error) { failure(error); return; }
+          remove();
+          window.VireoFilter.quickSearch(text);
+        }));
+      }
+    });
   }
-  if (scope.view.visual) bar.append(button('Visual · ' + scope.view.visual.prompt + ' ×', () => {
-    delete scope.view.visual; change();
-  }));
+  if (!window.VireoFilter.isReady() && scope.view.visual) {
+    bar.append(node('span', 'Visual · ' + scope.view.visual.prompt));
+  }
   if (scope.saved_id && savedCopy !== JSON.stringify(scope.view)) {
     const id = scope.saved_id;
     bar.append(button('Reset saved view', () => openSaved(id)));
@@ -259,16 +281,6 @@ function chips() {
     bar.append(button(label, () => reset(scope.view.source.id)));
   }
 }
-el('viewSearch').addEventListener('submit', event => {
-  event.preventDefault();
-  if (!ready) return;
-  const value = input('findPhotos').value.trim();
-  if (!value) return;
-  if (input('matchMode').value === 'visual') scope.view.visual = {prompt:value, strength:'balanced'};
-  else refine({field:'metadata', op:'contains', value});
-  input('findPhotos').value = '';
-  change();
-});
 /** @param {Data} rule */
 function refine(rule) {
   const base = scope.view.rules;
@@ -281,9 +293,10 @@ initFilters(/** @type {HTMLSelectElement} */(el('viewFilter')),rule=>{
 });
 for (const key of ['viewSort','viewGroup','viewStacks']) {
   const field = input(key);
-  const saved = localStorage.getItem('vireo.library.' + key);
-  if (key === 'viewStacks') field.checked = saved === 'true';
-  else if (saved) field.value = saved;
+  const legacy = key === 'viewStacks' ? 'vireo.browse.stacks' : key === 'viewSort' ? 'vireo.browse.sort' : '';
+  const saved = localStorage.getItem('vireo.library.' + key) ?? (legacy && window.VireoViewPreferences.read(legacy));
+  if (key === 'viewStacks') field.checked = saved === 'true' || saved === '1';
+  else if (saved && field instanceof HTMLSelectElement && [...field.options].some(o => o.value === saved)) field.value = saved;
   field.addEventListener('change', () => {
     localStorage.setItem('vireo.library.' + key, key === 'viewStacks' ? String(field.checked) : field.value);
     const anchor = results.querySelector('.lv-card:focus-within') || firstVisibleCard();
@@ -397,7 +410,8 @@ function section(axis) {
     list.inert = true;
     list.setAttribute('aria-busy','true');
     try {
-      const data = await request('library/navigation', {...scope,section:axis}, cancel.signal);
+      const data = await request('library/navigation', {...scope,section:axis}, cancel.signal,
+        window.Vireo.api.searchLaneHeaders('library-' + axis, mine));
       if (gen !== generation || mine !== seq) return;
       if (axis === 'folders') {
         direct.checked = choice?.op === 'exact';
@@ -481,6 +495,7 @@ function savedRows() {
 async function catalogInfo() {
   const data = await request('library/views');
   if (catalog && data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
+  if (!catalog) initSize(data.thumb_default);
   catalog = data;
   populatePicker(catalog.saved);
   savedRows();
@@ -521,6 +536,11 @@ function saveView() {
   if (result.saved && !result.saved.snapshot) actions.append(button('Update ' + result.saved.name, () => edit('update',null)));
   const constraints = Array.from(el('refinements').querySelectorAll('button'))
     .map(b=>b.textContent || '').filter(s=>s.endsWith(' ×')).map(s=>s.slice(0,-2));
+  if (!pausedBar()) {
+    for (const chip of document.querySelectorAll('#libraryFilters .vf-chip > span:first-child')) {
+      constraints.push(chip.textContent || '');
+    }
+  }
   modal.append(node('p',result.source + ' · ' + photoCount(result.total) + ' · ' + result.offline.toLocaleString() + ' offline'),
     node('p',constraints.join(' · ')),text,
     node('p','Live views include future matches. Snapshots retain just the photos matching now.'),actions);
@@ -561,8 +581,38 @@ function afterHistoryChange() {
   return reconcile();
 }
 
+/** @type {Record<string,string>} */
+const locations = {reviewed_gps:'Reviewed GPS', exif:'EXIF GPS', assigned:'Assigned map location', none:'No coordinates'};
+
+/** @param {Data} row @param {string} field */
+function cardField(row, field) {
+  switch (field) {
+    case 'location_status': return locations[row.location_status];
+    case 'rating': return marks({rating:row.rating});
+    case 'flag': return marks({flag:row.flag});
+    case 'sharpness': return row.sharpness != null && 'Sharpness ' + Math.round(row.sharpness);
+    case 'species': return row.species?.join(', ');
+    case 'dimensions': return row.width && row.height && row.width + ' × ' + row.height;
+    case 'file_size': return row.file_size && window.formatBytes(row.file_size);
+    case 'capture_date': return row.timestamp && window.VireoTime.captureDateTime(row.timestamp);
+    case 'extension': return [...new Set([row.extension,row.companion_extension].filter(Boolean)
+      .map(ext => ext.replace(/^\./,'').toUpperCase()))].join(' + ');
+    case 'quality_score': return row.quality_score != null && 'Quality ' + row.quality_score.toFixed(2);
+    case 'prediction_confidence': {
+      const score = 'stack_confidence' in row ? row.stack_confidence : row.prediction_confidence;
+      const lead = 'stack_confidence' in row && row.members.length > 1;
+      return score != null && (lead ? 'Stack leader ' : 'Species score ') + (score * 100).toFixed(2) + '%';
+    }
+  }
+}
+
 /** @param {Data} row */
 function cardInfo(row) {
+  if (row.filename && Array.isArray(catalog.card_fields)) {
+    return [row.folder_status === 'missing' && 'Offline', row.members?.length > 1 && row.members.length + ' in stack',
+      row.color_label && row.color_label + ' label', ...catalog.card_fields.map((/** @type {string} */ field) => cardField(row,field))]
+      .filter(Boolean).join(' · ');
+  }
   const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
   return [choice, row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
     row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), marks(row),
@@ -572,6 +622,12 @@ function cardInfo(row) {
 /** @type {import('./keyboard.js').Review} */
 function review(ids, edit) {
   const signal = cancel.signal;
+  if (edit.action === 'color_label' && ids.length === 1 && edit.value) {
+    const displayed = dialog.open && Number(dialog.dataset.photoId) === ids[0]
+      ? modal.querySelector('.lv-marks')?.getAttribute('data-color_label')
+      : result.photos?.find(/** @param {Data} row */ row => row.id === ids[0])?.color_label;
+    if (displayed === edit.value) edit = {action:'color_label',value:''};
+  }
   // Filters edit the scope in place, so compare a snapshot to tell whether the
   // user moved to another view while this edit waited in the write queue.
   const view = JSON.stringify(scope);
@@ -587,7 +643,7 @@ function review(ids, edit) {
         if (!targets.has(row.id)) return;
         row[edit.action] = edit.value;
         const label = cards.item(i)?.querySelector('small');
-        if (label) label.textContent = cardInfo(row);
+        if (label) label.title = label.textContent = cardInfo(row);
       });
     }
     const label = modal.querySelector('.lv-marks');
@@ -654,6 +710,7 @@ async function detail(id, focus={}, full=false) {
   // A shortcut can finish before this detail request returns.
   status.dataset.rating ??= data.rating;
   status.dataset.flag ??= data.flag;
+  status.dataset.color_label ??= data.color_label || '';
   status.textContent = marks(status.dataset);
   buttons.append(status);
   for (const member of current?.members || []) buttons.append(button('#' + member, () => detail(member,current)));
@@ -671,8 +728,10 @@ async function detail(id, focus={}, full=false) {
     node('p',[data.status === 'missing' ? 'Offline' : '', data.timestamp,data.camera_model,data.lens].filter(Boolean).join(' · ')),
     node('p','Folder · ' + data.path), node('p','Tags · ' + (data.tags.map(/** @param {Data} t */ t=>t.name).join(', ') || 'None')));
   const narrow = node('div','','lv-tools');
+  narrow.append(button('Details and metadata…', () => openDetails([id])));
   narrow.append(button('Show in folder',()=>{
     scope = {view:fresh(scope.view.source.id)};
+    restoreBar(scope.view);
     labels.clear();
     scope.view.choices.folders = {id:data.folder_id,op:'exact'};
     labels.set('folders',data.path);
@@ -719,7 +778,13 @@ function card(row) {
   img.addEventListener('error', () => { placeholder.textContent = 'Thumbnail unavailable'; });
   img.addEventListener('load', () => { placeholder.hidden = true; });
   preview.append(img, placeholder);
-  open.append(preview,node('strong',row.filename || row.label),node('small',cardInfo(row)));
+  open.append(preview);
+  if (!row.filename || !catalog.card_fields || catalog.card_fields.includes('filename')) {
+    open.append(node('strong',row.filename || row.label));
+  } else open.setAttribute('aria-label',row.filename);
+  const info = node('small',cardInfo(row));
+  info.title = info.textContent || '';
+  open.append(info);
   div.append(open);
   if (row.contenders) {
     div.append(button((row.confirmed ? 'Confirmed' : 'Suggested') + ' · Top ' + row.contenders.length,()=>{
@@ -743,6 +808,15 @@ function card(row) {
       change();
     }));
   } else {
+    div.addEventListener('contextmenu', event => {
+      const group = members(row);
+      const ids = group.every(id => selected.has(id)) ? [...selected] : group;
+      photoMenu(event, ids, row, {
+        open:() => detail(row.id,row), review, exportPhotos:() => previewAction('export',ids),
+        details:action => openDetails(ids, action),
+        narrow:() => { refine({field:'photo_ids',value:group}); change(); },
+      });
+    });
     const tick = node('input');
     tick.type = 'checkbox';
     tick.setAttribute('aria-label','Select ' + row.filename);
@@ -751,6 +825,36 @@ function card(row) {
   }
   return div;
 }
+function activePhotos() {
+  if (!ready || el('actionMenu').inert) return [];
+  // The shared photo menu records the photo it was opened on (e.g. one
+  // Compare image) before calling a page hook; that target wins over the grid.
+  const override = nativeMenuPhotoIdsOverride();
+  if (Array.isArray(override) && override.length) {
+    setNativeMenuPhotoIdsOverride(null);
+    return override.slice();
+  }
+  if (dialog.open) return dialog.dataset.photoId ? [Number(dialog.dataset.photoId)] : [];
+  if (selected.size) return [...selected];
+  const id = Number(document.activeElement?.closest('.lv-card')?.getAttribute('data-photo'));
+  const row = result.photos?.find(/** @param {Data} r */ r => r.id === id);
+  return row ? members(row) : [];
+}
+
+/** @param {number[]} ids @param {string} [action] */
+function openDetails(ids, action) {
+  if (!ready || el('actionMenu').inert || (action && !ids.length)) return;
+  try {
+    const key = crypto.randomUUID();
+    const transfer = {key, scope, ids:ids.length ? ids : undefined, action, ...ordering()};
+    sessionStorage.setItem('vireo.browse.transfer', JSON.stringify(transfer));
+    const detailsReturn = {...ordering(), selected:[...selected]};
+    history.replaceState({...history.state, detailsReturn}, '');
+    location.assign('/browse?library_selection=' + key);
+  } catch (error) { failure(error); }
+}
+el('detailsView').addEventListener('click', () => openDetails([...selected]));
+
 function actionLabel() {
   el('actionMenu').textContent = selected.size ? 'Actions · ' + selected.size + ' selected' : 'Actions…';
 }
@@ -804,7 +908,7 @@ function render(position) {
   const signal = cancel.signal;
   clearSelection = bindGrid({grid, rows:result.photos || result.groups, photos:!!result.photos,
     signal, selected, changed:actionLabel, review, open:(row, full) => detail(row.id,row,full),
-    read:async () => (await request('library/resolve',{...scope,ids_only:true},signal)).ids,
+    read:async () => (await request('library/resolve',{...scope,ids_only:true,...ordering()},signal)).ids,
   });
   if (position) void grid.restore(position);
   if (!results.childElementCount && tool === 'browse' && !result.total &&
@@ -817,18 +921,20 @@ function render(position) {
   }
   if (!results.childElementCount) results.append(node('p','No matching photos in this view.'));
 }
+function ordering() {
+  return {sort:input('viewSort').value, group:input('viewGroup').value, stacks:input('viewStacks').checked};
+}
 /** @param {Data} target @param {number} index */
 function readPage(target, index, anchor=0) {
-  const sort = input('viewSort').value;
   return request('library/resolve', {...target, tool, size, page:index, ...(anchor ? {anchor} : {}),
-    group:input('viewGroup').value, sort, stacks:input('viewStacks').checked}, cancel.signal);
+    ...ordering()}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
 }
 /** @typedef {{photo:string, group?:string, top:number}} GridPosition */
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
 async function load(anchor=0, initial=null, position=undefined) {
   const gen = ++generation;
   refreshCovers = false;
-  const checkSelection = dirty && selected.size && scope.view.rules;
+  const checkSelection = dirty && selected.size;
   opening = 0;
   cancel.abort();
   grid = undefined;
@@ -845,7 +951,7 @@ async function load(anchor=0, initial=null, position=undefined) {
   el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
   el('coverage').textContent = 'Loading photos…';
-  el('actionMenu').inert = el('saveView').inert = el('viewAxes').inert = true;
+  el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
   toolbar();
   try {
     let data = initial || await readPage(scope, page, anchor);
@@ -866,10 +972,14 @@ async function load(anchor=0, initial=null, position=undefined) {
     }
     if (scope.collection_id) {
       scope = {view:data.view};
+      restoreBar(scope.view);
       remember();
     }
     if (data.page && data.page !== page) { page = data.page; remember(); }
     result = data;
+    el('libraryFilters').inert = false;
+    window.VireoFilter.setResultTotal(data.total);
+    window.VireoFilter.setVisualInfo(data.coverage);
     const index = data.coverage ? data.coverage.indexed + ' of ' + data.coverage.candidates + ' indexed'
       : data.model ? data.indexed.toLocaleString() + ' indexed' : 'Visual index unavailable';
     el('coverage').textContent = photoCount(data.total) + ' · ' + data.available.toLocaleString() + ' available · ' +
@@ -880,7 +990,7 @@ async function load(anchor=0, initial=null, position=undefined) {
     for (const fn of reloadAxes.values()) fn();
     results.inert = false;
     results.setAttribute('aria-busy','false');
-    el('actionMenu').inert = el('saveView').inert = el('viewAxes').inert = false;
+    el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = false;
     if (anchor && data.photos) {
       const target = data.photos.find(/** @param {Data} p */ p => p.id === anchor || p.members.includes(anchor));
       const card = target && results.querySelector('[data-photo="' + target.id + '"]');
@@ -895,6 +1005,7 @@ async function load(anchor=0, initial=null, position=undefined) {
     if (dirty && !dialog.open) void reconcile();
   } catch (error) {
     if (gen !== generation) return;
+    el('libraryFilters').inert = false;
     el('coverage').textContent = 'Results unavailable · previous results may be stale';
     failure(error);
     errorBox.append(button('Retry',refresh),button('Clear view',()=>reset()));
@@ -928,13 +1039,15 @@ async function previewAction(action,ids=[...selected],version='') {
     modal.append(node('p','Finish local work or pending archive changes before using this selection.'));
     return;
   }
-  if (action === 'rating' || action === 'flag') {
-    const options = action === 'flag' ? [['flagged','Pick'],['rejected','Reject'],['none','Clear flag']] :
+  if (action === 'rating' || action === 'flag' || action === 'color_label') {
+    const label = action === 'color_label' ? 'color label' : action;
+    const options = action === 'color_label' ? [['red','Red'],['yellow','Yellow'],['green','Green'],
+      ['blue','Blue'],['purple','Purple'],['','Clear color label']] : action === 'flag' ? [['flagged','Pick'],['rejected','Reject'],['none','Clear flag']] :
       Array.from({length:6},(_,n)=>[String(n),n ? n + ' ★' : 'Clear rating']);
-    const field = select(action,options);
-    const submit = button('Apply ' + action,async () => {
+    const field = select(label,options);
+    const submit = button('Apply ' + label,async () => {
       submit.disabled = true;
-      await request('batch/' + action,{library_manifest:data.token,[action]:action === 'flag' ? field.value : Number(field.value)});
+      await request('batch/' + action,{library_manifest:data.token,[action]:action === 'rating' ? Number(field.value) : field.value || null});
       if (seq === dialogGeneration) { selected.clear(); await load(); }
     },'lv-primary');
     modal.append(node('p','Shared photo metadata changes everywhere. Undo is recorded with these settings.'),field,submit);
@@ -1014,7 +1127,8 @@ async function reviewJob(action,body) {
 // must not silently turn into a request to inspect every original.
 function openLibraryExport() {
   if (!ready || dialog.open) return;
-  if (selected.size) return previewAction('export').catch(failure);
+  const ids = [...selected];
+  if (ids.length) return previewAction('export',ids).catch(failure);
   panel('Export photos');
   modal.append(node('p', 'No photos selected. Select photos in Browse or preview the entire view.'));
   if (result.total) modal.append(button('Preview all ' + photoCount(result.total), () => previewAction('export')));
@@ -1023,9 +1137,15 @@ el('actionMenu').addEventListener('click', () => {
   if (!ready) return;
   panel(selected.size ? selected.size + ' selected' : 'All ' + photoCount(result.total) + ' in view');
   const box = node('div','','lv-tools');
-  for (const [key,title] of Object.entries({export:'Export',process:'Process',rating:'Set rating',flag:'Set flag',collection:'Fixed collection'})) {
+  for (const [key,title] of Object.entries({export:'Export',process:'Process',rating:'Set rating',flag:'Set flag',color_label:'Set color label',collection:'Fixed collection'})) {
     box.append(button(title + '…',()=>previewAction(key)));
   }
+  const ids = [...selected];
+  if (ids.length > 1) box.append(button('Compare in pairs',()=>compare(ids)),button('Review as a burst',()=>burst(ids)));
+  if (ids.length) box.append(button(ids.length > 1 ? 'Rank these photos' : 'Rank related frames',()=>rank(ids)),
+    button('Add keyword…',()=>openDetails(ids,'keyword')),button('Add to collection…',()=>openDetails(ids,'collection')),
+    button('Adjust capture time…',()=>openDetails(ids,'time')),button('Export settings…',()=>openDetails(ids,'export')),
+    button('Details and metadata…',()=>openDetails(ids)));
   if (selected.size) box.append(button('Clear selection',()=>{
     clearSelection();
     actionLabel();
@@ -1035,12 +1155,15 @@ el('actionMenu').addEventListener('click', () => {
 });
 
 async function loadFromHistory() {
-  const back = history.state?.editorReturn;
+  const editor = history.state?.editorReturn;
+  const back = editor || history.state?.detailsReturn;
+  if (!editor && back) dirty = true;
   // Leaving for the editor fires pagehide, which saves the grid position
   // and its batch. Fall back to anchoring on the edited photo without one.
   const position = history.state?.position;
   remember();
   selected.clear();
+  if (!input('viewSort').value) input('viewSort').value = 'date_desc';
   if (back) {
     // Native form restoration can use the wrong select when the sidebar
     // is still being rebuilt. Use the ordering of the grid we left.
@@ -1052,7 +1175,7 @@ async function loadFromHistory() {
   const loading = load(position ? 0 : back?.id || 0, null, position);
   const gen = generation;
   await loading;
-  if (!back || gen !== generation || !ready || dialog.open) return;
+  if (!editor || gen !== generation || !ready || dialog.open) return;
   if (!position) {
     const main = el('library').querySelector('main');
     if (main && back.top != null) main.scrollTop = back.top;
@@ -1062,6 +1185,26 @@ async function loadFromHistory() {
 
 async function start() {
   bindPicker(chooseView);
+  // The saved expression belongs to the view. Fetch the grid even if the
+  // field registry is slow or unavailable, keeping the controls inert until ready.
+  const bar = el('vireoFilterBar');
+  bar.inert = true;
+  initBar(() => scope, reason => {
+    if (opening || !scope) return;
+    const anchor = ['filterRemoved','quickSearchCleared','filtersCleared','filtersPaused'].includes(reason || '')
+      ? firstVisibleCard() : null;
+    selected.clear();
+    page = 1;
+    remember(true);
+    void load(Number(anchor?.dataset.photo || 0));
+  }).then(() => {
+    bar.inert = false;
+    if (ready) chips();
+  }).catch(() => {
+    bar.hidden = true;
+    el('libraryFilters').append(node('span','Search filters couldn’t load. '), button('Reload filters',()=>location.reload()));
+    if (ready) chips();
+  });
   await catalogInfo();
   for (const axis of axes) section(axis);
   const stored = sessionStorage.getItem(sessionKey());
@@ -1074,6 +1217,7 @@ async function start() {
     sessionStorage.removeItem('vireo.library.transfer');
     if (!raw) throw new Error('Reopen this view from Browse.');
     transfer(JSON.parse(raw));
+    restoreBar(scope.view);
   } else if (query.get('source') === 'library') scope = {view:fresh()};
   else if (sessionStorage.getItem('vireo.library.active')) {
     if (!stored || sessionStorage.getItem('vireo.library.active') !== catalog.catalog) throw new Error('Choose a source for this catalog.');
@@ -1112,11 +1256,33 @@ window.addEventListener('pageshow',event=>{
 document.addEventListener('vireo:edit-history-changed', () => {
   if (ready && !dialog.open) void load();
 });
+// The shared photo menu (e.g. on a Compare image) writes ratings, color labels
+// and flags itself; flags settle through `lightbox:flagchanged`. Membership,
+// order and selection may change, so reload the grid.
+// A load in flight may have read before this write; it reconciles when done.
+const metadataChanged = () => {
+  dirty = true;
+  if (ready && !dialog.open) void reconcile();
+};
+document.addEventListener('photo:metadatachanged', metadataChanged);
+document.addEventListener('lightbox:flagchanged', metadataChanged);
 window.Vireo.registerPageHooks({
   beforeHistoryChange: canChangeHistory,
   afterHistoryChange: afterHistoryChange,
   openExportModal: openLibraryExport,
   openLibraryTool: openLibraryTool,
+  getActiveSelection: activePhotos,
+  openBrowseCompare: () => compare(activePhotos()),
+  openBestBatchForIds: rank,
+  openSelectedInBurstReview: () => burst(activePhotos()),
+  batchSetRating: value => review(activePhotos(), {action:'rating',value}),
+  batchSetFlag: value => review(activePhotos(), {action:'flag',value}),
+  batchAddKeyword: () => openDetails(activePhotos(),'keyword'),
+  addToCollection: () => openDetails(activePhotos(),'collection'),
+  openCaptureTimeModal: () => openDetails(activePhotos(),'time'),
+  openPhotoExportModal: ids => previewAction('export',ids),
+  getPhotoMenuOptions: (_id,target) => target.closest('#browseCompareOverlay')
+    ? {closePreview:() => el('browseCompareOverlay').click()} : undefined,
 });
 start().catch(error => {
   showView(undefined, 'View unavailable');

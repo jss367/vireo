@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from filter_fields import SUGGEST_FIELDS
 from flask import Blueprint, jsonify, request
 from library_view import LibraryView, positive
-from photo_payload import render_key_for_recipe
+from photo_payload import attach_location_statuses, attach_prediction_confidence, attach_species, render_key_for_recipe
 from preview_cache import lightbox_fit_preview_sizes
 from services import library_actions, library_highlights
 from services.library_views import ResolvedView, edit_saved
 from services.navigation import read_navigation
+from web.app_hooks import claim_search_lane
 from web.media_originals import OriginalRoutes
 from web.media_previews import _PreviewServer
 from web.media_thumbnails import _serve_photo_thumbnail
@@ -59,8 +61,11 @@ def create_library_blueprint(
         if request.args.get("reviews") == "1":
             owner = db.catalog_key
             return jsonify(catalog=db.library.catalog(), active=owner, reviews=db.library.reviews(owner))
+        settings = db.effective_config()
         return jsonify(
             catalog=db.library.catalog(),
+            card_fields=settings.get("browse_card_fields"),
+            thumb_default=settings.get("browse_thumb_default"),
             origins=db.library.origins(),
             saved=db.library.list_saved(),
         )
@@ -75,10 +80,25 @@ def create_library_blueprint(
     @bp.post("/api/library/resolve")
     def resolve_view() -> ResponseReturnValue:
         db = get_db()
+        claim_search_lane(db)
         body = _body()
         with db.transaction():
             db.hold_read_snapshot()
             resolved = ResolvedView(db, body, visual)
+            if body.get("browse_rules") is True:
+                return jsonify(rules=resolved.browse_rules(body.get("selection")))
+            if "facet" in body:
+                facet = body["facet"]
+                if not isinstance(facet, dict) or not isinstance(facet.get("field"), str) or facet["field"] not in SUGGEST_FIELDS:
+                    raise ValueError("Unknown filter field")
+                query = facet.get("q")
+                if query is not None and not isinstance(query, str):
+                    raise ValueError("Expected a filter search term")
+                values = db.library.source().get_filter_field_values(
+                    facet["field"], rules=resolved.rules, folder_id=resolved.folder,
+                    q=query, limit=positive(facet.get("limit", 20)), include_offline_folders=True,
+                )
+                return jsonify(values=values)
             if "photo_id" in body:
                 pid = positive(body["photo_id"])
                 detail = db.library.details(resolved.rel, pid)
@@ -87,6 +107,7 @@ def create_library_blueprint(
                     detail["preview_sizes"] = sorted(cached & previews.allowed_preview_sizes())
                 else:
                     detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
+                detail["color_label"] = db.photo_labels.get(pid)
                 detail["versions"] = [
                     {"id": v["id"], "name": v.get("name"), "kind": v["kind"]} for v in db.photo_versions.list(pid)
                 ]
@@ -94,14 +115,27 @@ def create_library_blueprint(
                 detail["highlights"] = library_highlights.viewer_choices(db, resolved.rel, pid)
                 return jsonify(detail)
             if body.get("ids_only") is True:
+                if resolved.ranked is not None or "sort" in body or "group" in body or body.get("stacks"):
+                    return jsonify(ids=resolved.ordered_ids(body))
                 return jsonify(ids=db.library.identities(resolved.rel))
             result = resolved.summary()
             if not body.get("preview"):
                 result.update(resolved.page(body))
                 cards = result.get("photos") or result.get("groups") or []
+                if result.get("photos"):
+                    fields = db.effective_config().get("browse_card_fields") or []
+                    if "species" in fields:
+                        attach_species(db, cards)
+                    if "location_status" in fields:
+                        attach_location_statuses(db, cards)
+                    if "prediction_confidence" in fields:
+                        attach_prediction_confidence(db, cards)
                 if cards:
-                    recipes = db.edits.get_photo_recipes([card["id"] for card in cards])
+                    ids = [card["id"] for card in cards]
+                    recipes = db.edits.get_photo_recipes(ids)
+                    labels = db.photo_labels.get_for_photos(ids)
                     for card in cards:
+                        card["color_label"] = labels.get(card["id"])
                         card["render_key"] = render_key_for_recipe(recipes.get(card["id"]))
             return jsonify(result)
 
@@ -119,6 +153,7 @@ def create_library_blueprint(
     @bp.post("/api/library/navigation")
     def navigate() -> ResponseReturnValue:
         db = get_db()
+        claim_search_lane(db)
         body = _body()
         section = body.get("section")
         if not isinstance(section, str):

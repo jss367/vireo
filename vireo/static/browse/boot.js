@@ -2,12 +2,12 @@
    hooks and start the grid, folder-health subscription and photo deep link.
    The video dialog loads separately. See browse/README.md. */
 import { openBestBatchForIds } from './best-batch.js';
-import { openSelectedInBurstReview } from './batch-bar.js';
+import { openSelectedInBurstReview, updateBatchBar } from './batch-bar.js';
 import { videoLibraryUnavailable, videoSpecies } from './media-grid.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
-import { claimBrowseWindow } from './window-requests.js';
+import { claimBrowseWindow, observeBrowseWindow } from './window-requests.js';
 import {
   speciesNavigation, VireoBrowseCompare, VireoFilter, VireoViewPreferences, _reconcileMissingFoldersInitSnapshot,
   missingFoldersSnapshotVersion, preferredScrollBehavior, registerPageHooks, safeFetch,
@@ -48,8 +48,8 @@ import { bindPhotoPins } from './photo-pins.js';
 import { ensureViewportHydrated, observer, rearmInfiniteScrollObserver } from './scroll.js';
 import { bindBrowseMarkup } from './markup.js';
 import { bindSelectionPanelActions } from './selection-panel-events.js';
-import { browseCompare, openBrowseCompare } from './selection-panel.js';
-import { getActiveSelection } from './selection.js';
+import { browseCompare, openBrowseCompare, openBatchDevelopmentEditor } from './selection-panel.js';
+import { getActiveSelection, refreshCardSelectionVisuals, selectPhoto } from './selection.js';
 import {
   filterByCollection, loadCollectionCounts, loadCollections, renderCollectionList,
   syncSidebarHighlights,
@@ -132,6 +132,7 @@ bindBrowseHistogram();
 VireoViewPreferences.restoreAll(/** @type {HTMLElement | null} */ (document.querySelector('.browse-view-controls')));
 updateThumbSize(/** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider')).value);
 bindFolderPresentation();
+const fromLibrary = new URLSearchParams(location.search).get('library_selection');
 bootstrapBrowse().catch(showBrowseStartupError);
 startBrowseVideos();
 
@@ -230,7 +231,7 @@ async function bootstrapBrowse() {
     const filtersReady = startBrowseFilterBar();
     // The scroll observer must not fetch a page before the saved expression
     // has joined the species predicate.
-    if (speciesNavigation.selection()) await filtersReady;
+    if (fromLibrary || speciesNavigation.selection()) await filtersReady;
     else filtersReady.catch(error => showBrowseStartupError(error, 'Browse filters couldn’t load.'));
     bootstrapSucceeded = true;
   } catch(e) {
@@ -294,7 +295,7 @@ function browseInitQuery() {
   // reloads through /api/photos/query — the bootstrap endpoint is
   // scope-only (Phase 5 removed its legacy filter params).
   var initParams = new URLSearchParams();
-  if (speciesNavigation.selection()) initParams.set('defer_photos', '1');
+  if (fromLibrary || speciesNavigation.selection()) initParams.set('defer_photos', '1');
   initParams.set('sort', /** @type {HTMLSelectElement} */ (document.getElementById('sortSelect')).value);
   if (browseStacksEnabled()) initParams.set('stacks', '1');
   if (state.activeFolderId) initParams.set('folder_id', String(state.activeFolderId));
@@ -347,7 +348,7 @@ async function loadBootstrapPage(/** @type {number} */ healthSeq, /** @type {() 
     // newer load owns the grid — otherwise a sort change during init would
     // leave Browse with no folder/keyword/collection lists at all.
     renderInitSidebars(data);
-    if (!speciesNavigation.selection()) {
+    if (!fromLibrary && !speciesNavigation.selection()) {
       if (windowIsCurrent()) paintBootstrapGrid(data, windowIsCurrent);
       loadSummary();
     }
@@ -416,7 +417,7 @@ function mountSpeciesNavigation() {
 
 function startBrowseFilterBar() {
   state.browseFilterInitPromise = VireoFilter.init({
-    page: 'browse',
+    page: 'browse', skipRestore: !!fromLibrary,
     root: document.getElementById('vireoFilterBar'),
     scopeLabel: 'Workspace \u00b7 All available media',
     onChange: onBrowseFilterChange,
@@ -434,6 +435,7 @@ function startBrowseFilterBar() {
   // later selection.
   var bootstrapScopeGen = state.browseScopeGen;
   return state.browseFilterInitPromise.then(function() {
+    if (fromLibrary && state.browseScopeGen === bootstrapScopeGen) return openLibrarySelection(fromLibrary);
     // A user sidebar click (folder/keyword/collection) may have changed
     // scope while init was pending. Their newer selection is authoritative
     // for the collection deep-link replay below, which must not reopen the
@@ -458,6 +460,55 @@ function startBrowseFilterBar() {
     } else replayStartupScope(state.browseScopeGen !== bootstrapScopeGen);
     mountSpeciesNavigation();
   });
+}
+
+// A tab-local transfer keeps large selections out of URLs and saved filters.
+// Resolve membership again here, before showing or selecting any photos.
+async function openLibrarySelection(/** @type {string} */ key) {
+  const stored = sessionStorage.getItem('vireo.browse.transfer');
+  const transfer = history.state?.librarySelection || (stored && JSON.parse(stored));
+  if (!transfer || transfer.key !== key) throw new Error('Reopen this selection from Library.');
+  history.replaceState({...history.state, librarySelection:{...transfer, action:undefined}}, '');
+  if (stored && JSON.parse(stored).key === key) sessionStorage.removeItem('vireo.browse.transfer');
+  const current = observeBrowseWindow();
+  const data = await safeFetch('/api/library/resolve', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({...transfer.scope, selection:transfer.ids, browse_rules:true}),
+  });
+  if (!current()) return;
+  const sort = /** @type {HTMLSelectElement} */ (document.getElementById('sortSelect'));
+  sort.value = transfer.sort;
+  const stacks = /** @type {HTMLInputElement} */ (document.getElementById('browseStacksToggle'));
+  stacks.checked = transfer.stacks;
+  const group = /** @type {HTMLSelectElement} */ (document.getElementById('groupBy'));
+  group.value = transfer.group;
+  // Preserve Library's offline inventory as read-only placeholders.
+  state.libraryAvailability = true;
+  state.showOfflineCollectionPhotos = true;
+  VireoFilter.restore({root:{mode:'all',rules:data.rules}, muted:false, visual:null});
+  mountSpeciesNavigation();
+  loadSummary();
+  if (await resetAndLoad() !== true || !transfer.ids) return;
+  /** @type {number[]} */
+  const ids = transfer.ids;
+  if (pagination.underlyingTotal !== ids.length || state.collectionOfflineTotal > 0) {
+    showToast('Some selected photos are unavailable. No actions were started.', 'warning');
+    return;
+  }
+  if (ids.length === 1 && ids[0]) {
+    const index = state.photos.findIndex(p => p.id === ids[0]);
+    if (index < 0) return;
+    selectPhoto({shiftKey:false,metaKey:false,ctrlKey:false}, ids[0], index, {stackAware:false});
+  } else {
+    selection.selectBatch(ids, -1);
+    refreshCardSelectionVisuals();
+    updateBatchBar();
+  }
+  if (transfer.action === 'keyword') batchAddKeyword();
+  if (transfer.action === 'collection') await addToCollection();
+  if (transfer.action === 'time') openCaptureTimeModal();
+  if (transfer.action === 'export') openExportModal(ids);
+  if (transfer.action === 'edit') await openBatchDevelopmentEditor(ids);
 }
 
 function replayStartupScope(/** @type {boolean} */ scopeChanged) {

@@ -1145,7 +1145,8 @@ def test_collection_signatures_unchanged():
         "folder_id=None, include_offline_folders=False, stack_config=None)"
     )
     assert sig("get_filter_field_values") == (
-        "(self, field, rules=None, q=None, limit=20, folder_id=None, collection_id=None)"
+        "(self, field, rules=None, q=None, limit=20, folder_id=None, collection_id=None, "
+        "*, include_offline_folders=False)"
     )
     assert sig("collapse_browse_stack_photo_ids") == (
         "(self, photo_ids, standalone_ids=None, stack_config=None)"

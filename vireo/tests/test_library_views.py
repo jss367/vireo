@@ -141,6 +141,8 @@ def test_saved_views_revisions_and_snapshot(shared):
     db.commit()
     assert post(client, **ref)["total"] == 4
     assert post(client, saved_id=fixed["id"])["total"] == 3
+    rules = post(client, saved_id=fixed["id"], browse_rules=True)["rules"]
+    assert rules[0]["field"] == "photo_ids" and set(rules[0]["value"]) == {1, 2, 3}
     assert edit("delete", **ref).status_code == 200
     assert client.post("/api/library/resolve", json=dict(saved_id=ref["saved_id"])).status_code == 400
     assert edit("restore", saved_id=ref["saved_id"], revision=3).status_code == 200
@@ -700,6 +702,17 @@ def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared
     assert data["coverage"]["indexed"] == 2
     assert data["coverage"]["candidates"] == 4
 
+    # The older photo scores higher. A date sort would put it last.
+    with db.transaction():
+        db.conn.execute("UPDATE photo_embeddings SET embedding=? WHERE photo_id=?",
+                        (np.array([0.5, 0.0], dtype=np.float32).tobytes(), remote))
+    for stacks in (False, True):
+        opts = dict(view=query, sort="date_desc", stacks=stacks)
+        assert post(client, **opts, size=1)["photos"][0]["id"] == 1
+        second = post(client, **opts, size=1, anchor=remote)
+        assert second["page"] == 2 and second["photos"][0]["id"] == remote
+        assert post(client, **opts, ids_only=True)["ids"] == [1, remote]
+
     ids = [1, remote, sibling]
     assert [pid for pid, _ in db.masks_features.iter_embeddings("demo", photo_ids=ids)] == [1]
     with db.transaction():
@@ -926,6 +939,7 @@ def test_library_photo_orders_and_position_use_same_source(shared, stacked):
         data = post(client, view=view(), sort=order, stacks=stacked)
         ids = [row["id"] for row in data["photos"]]
         assert set(ids) == {1, 2, 3, photo}
+        assert post(client, view=view(), sort=order, stacks=stacked, ids_only=True)["ids"] == ids
         assert post(client, view=view(), sort=order, stacks=stacked, size=1, anchor=ids[2])["page"] == 3
     restricted = view(source={"kind": "imported", "id": owner})
     for order in ("prediction_confidence", "prediction_confidence_asc"):
@@ -933,3 +947,31 @@ def test_library_photo_orders_and_position_use_same_source(shared, stacked):
         assert {row["id"] for row in rows} == {1, 2, 3, photo}
         rows = post(client, view=restricted, sort=order, stacks=stacked)["photos"]
         assert {row["id"] for row in rows} == {1, 2, 3}
+
+
+def test_library_picker_and_detail_scope_respect_grants_and_offline_photos(shared):
+    client, _, owner, photo, sibling = shared
+    year = view(choices={"dates": {"op": "under", "id": "2026"}})
+    assert post(client, view=year, facet={"field": "extension"})["values"] == [{"value": ".jpg", "count": 1}]
+    assert post(client, view=year, browse_rules=True)["rules"] == [
+        {"field": "capture_period", "op": "under", "value": "2026", "workspace_id": owner},
+    ]
+    assert post(client, view=year, browse_rules=True, selection=[photo])["rules"][0]["value"] == [photo]
+    for invalid in ([], [photo, sibling], [1]):
+        result = client.post("/api/library/resolve", json=dict(view=year, selection=invalid, browse_rules=True))
+        assert result.status_code == 400
+
+
+def test_library_uses_configured_stack_time_gap_and_cover_first_order(shared):
+    client, db, owner, _, _ = shared
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='2025-10-01T05:00:00', quality_score=0 WHERE id=1")
+        db.conn.execute("UPDATE photos SET timestamp='2025-10-01T05:00:08', quality_score=1 WHERE id=3")
+    options = dict(view=view(rules=[{"field": "photo_ids", "value": [1, 3]}]), sort="date", group="day", stacks=True)
+    assert post(client, **options)["card_total"] == 2
+    db.catalog_settings.update(owner, config_overrides={"browse_stack_time_gap": 10})
+    db.commit()
+    data = post(client, **options)
+    assert data["card_total"] == 1
+    assert data["photos"][0]["id"] == 3
+    assert post(client, **options, ids_only=True)["ids"] == [3, 1]

@@ -1,0 +1,310 @@
+"""Exercise the Browse controls on the Library landing page with real catalog queries."""
+
+from playwright.sync_api import expect
+from services import keyword_tagging
+
+
+def _open(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    return cards, page.get_by_role("searchbox", name="Search photos")
+
+
+def test_library_species_search_and_saved_place(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"]
+    with db.transaction():
+        species = db.keywords.add("Swallow-tailed hummingbird", is_species=True)
+        for pid in (ids[0], ids[2]):
+            keyword_tagging.tag_photo(db, pid, species)
+        db.conn.execute("INSERT INTO keywords (id,name,type,place_id) VALUES (501,'Brazil','location','br')")
+        db.conn.executemany("INSERT INTO photo_keywords (photo_id,keyword_id) VALUES (?,501)", [(ids[0],), (ids[3],)])
+    import config
+
+    config.save({**config.load(), "setup_complete": True})
+    page.goto(live_server["url"] + "/")
+    page.wait_for_url("**/library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    search = page.get_by_role("searchbox", name="Search photos")
+    page.locator("#viewAxes summary", has_text="Places").click()
+    page.locator('#viewAxes [data-row="place:br"]').press("Enter")
+    expect(cards).to_have_count(2)
+    page.keyboard.press("ControlOrMeta+f")
+    expect(search).to_be_focused()
+    search.fill("swallow tailed humm")
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("hawk1.jpg")
+    search.fill("swallow-tailed humm")
+    search.press("Enter")
+    expect(cards).to_have_count(1)
+    search.fill('"swallow tailed humm"')
+    expect(cards).to_have_count(0)
+    search.fill("swallow tailed humm")
+    expect(cards).to_have_count(1)
+    page.locator("#saveView").click()
+    page.get_by_label("View name").fill("Hummingbirds in Brazil")
+    page.get_by_text("Save new live view").click()
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("Hummingbirds in Brazil")
+    link = page.url
+    page.locator("#navPhotoView").select_option("0")
+    expect(cards).to_have_count(5)
+    expect(search).to_have_value("")
+    page.goto(link)
+    expect(cards).to_have_count(1)
+    expect(search).to_have_value("swallow tailed humm")
+    page.locator(".vf-chip-x").click()
+    expect(cards).to_have_count(2)
+
+
+def test_library_live_search_error_pause_and_keywords(live_server, page):
+    cards, search = _open(live_server, page)
+    search.fill("(hawk OR robin) NOT hawk2")
+    expect(cards).to_have_count(4)
+    search.fill("hawk OR (")
+    search.press("Enter")
+    expect(search).to_have_attribute("aria-invalid", "true")
+    expect(page.locator(".vf-search-error")).to_be_visible()
+    expect(cards).to_have_count(4)
+    search.fill("hawk")
+    expect(cards).to_have_count(3)
+    expect(page.locator(".vf-search-error")).to_be_hidden()
+    page.locator(".vf-search-scope").click()
+    expect(cards).to_have_count(1)
+    page.reload()
+    expect(cards).to_have_count(1)
+    expect(page.locator(".vf-search-scope")).to_have_attribute("aria-pressed", "true")
+    page.locator(".vf-mute").click()
+    expect(cards).to_have_count(5)
+    page.locator(".vf-mute").click()
+    expect(cards).to_have_count(1)
+    page.locator(".vf-clear").click()
+    expect(cards).to_have_count(5)
+    page.locator(".vf-filters-btn").click()
+    page.locator('.vf-quick-rating [data-rating="4"]').click()
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("hawk1.jpg")
+
+
+def test_compare_and_review_shortcuts_follow_the_sorted_library(live_server, page):
+    cards, _ = _open(live_server, page)
+    page.locator("#viewSort").select_option("name_desc")
+    expect(cards.first).to_contain_text("robin2.jpg")
+    order = cards.evaluate_all("cards => cards.map(c => Number(c.dataset.photo))")
+    cards.first.locator("button").focus()
+    page.keyboard.press("ControlOrMeta+a")
+    expect(page.locator(".lv-card input:checked")).to_have_count(5)
+    page.keyboard.press("c")
+    expect(page.locator("#browseCompareOverlay")).to_be_visible()
+    expect(page.locator("#browseCompareImgA")).to_have_attribute("data-photo-id", str(order[0]))
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#browseCompareImgA")).to_have_attribute("data-photo-id", str(order[1]))
+    page.keyboard.press("6")
+    page.keyboard.press("Escape")
+    expect(page.locator("#browseCompareOverlay")).to_be_hidden()
+    expect(page.locator(".lv-card input:checked")).to_have_count(5)
+    assert not live_server["db"].photo_labels.get_for_photos(order)
+    page.keyboard.press("Escape")
+    cards.first.locator("input").check()
+    cards.nth(2).locator("input").check()
+    page.keyboard.press("6")
+    expect(page.locator(".lv-card small", has_text="red label")).to_have_count(2)
+    assert live_server["db"].photo_labels.get_for_photos(order) == {order[0]: "red", order[2]: "red"}
+    page.keyboard.press("ControlOrMeta+z")
+    expect(page.locator(".lv-card small", has_text="red label")).to_have_count(0)
+    assert not live_server["db"].photo_labels.get_for_photos(order)
+
+
+def test_details_grid_receives_only_the_selected_photos(live_server, page):
+    cards, _ = _open(live_server, page)
+    cards.first.locator("input").check()
+    cards.nth(2).locator("input").check()
+    chosen = cards.evaluate_all("cards => [cards[0].dataset.photo, cards[2].dataset.photo]")
+    cards.first.click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_text("Add Keyword…", exact=True).click()
+    expect(page.locator("#batchKeywordInput")).to_be_visible()
+    expect(page.locator("#batchKeywordTitle")).to_contain_text("2 photos")
+    expect(page.locator(".grid-card.selected")).to_have_count(2)
+    assert sorted(page.locator(".grid-card").evaluate_all("cards => cards.map(c => c.dataset.id)")) == sorted(chosen)
+    page.go_back()
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    assert sorted(page.locator(".lv-card:has(input:checked)").evaluate_all("cards => cards.map(c => c.dataset.photo)")) == sorted(chosen)
+
+
+def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
+    cards, _ = _open(live_server, page)
+    cards.first.locator("input").check()
+    cards.nth(2).locator("input").check()
+    cards.first.locator("button").focus()
+    page.keyboard.press("c")
+    compared = page.locator("#browseCompareImgA")
+    expect(page.locator("#browseCompareOverlay")).to_be_visible()
+    clicked = compared.get_attribute("data-photo-id")
+    compared.click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_text("Add Keyword…", exact=True).click()
+    expect(page.locator("#batchKeywordInput")).to_be_visible()
+    expect(page.locator("#batchKeywordTitle")).to_contain_text("1 photos")
+    expect(page.locator(".grid-card")).to_have_count(1)
+    expect(page.locator(".grid-card")).to_have_attribute("data-id", clicked)
+    page.go_back()
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    page.locator("#actionMenu").click()
+    page.get_by_role("button", name="Add keyword…", exact=True).click()
+    expect(page.locator("#batchKeywordTitle")).to_contain_text("2 photos")
+    expect(page.locator(".grid-card")).to_have_count(2)
+
+
+def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
+    db = live_server["db"]
+    db.photo_review.set_rating(live_server["data"]["photos"][1], 4)
+    cards, _ = _open(live_server, page)
+    page.locator(".vf-filters-btn").click()
+    page.locator('.vf-quick-rating [data-rating="4"]').click()
+    expect(cards).to_have_count(2)
+    cards.first.locator("button").focus()
+    page.keyboard.press("ControlOrMeta+a")
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    page.keyboard.press("c")
+    compared = page.locator("#browseCompareImgA")
+    expect(page.locator("#browseCompareOverlay")).to_be_visible()
+    lowered = compared.get_attribute("data-photo-id")
+    compared.click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_role("button", name="Rate 1", exact=True).click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#browseCompareOverlay")).to_be_hidden()
+    expect(cards).to_have_count(1)
+    kept = cards.first.get_attribute("data-photo")
+    assert kept != lowered
+    checked = page.locator(".lv-card:has(input:checked)").evaluate_all("cards => cards.map(c => c.dataset.photo)")
+    assert checked in ([], [kept])
+
+
+def test_compare_menu_flag_reconciles_the_filtered_library(live_server, page):
+    db = live_server["db"]
+    db.photo_review.set_rating(live_server["data"]["photos"][1], 4)
+    cards, _ = _open(live_server, page)
+    page.evaluate(
+        "VireoFilter.loadExpression({mode: 'all', rules: ["
+        "  {field: 'rating', op: '>=', value: 4},"
+        "  {field: 'flag', op: 'in', value: ['none', 'flagged']}]})"
+    )
+    expect(cards).to_have_count(2)
+    cards.first.locator("button").focus()
+    page.keyboard.press("ControlOrMeta+a")
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    page.keyboard.press("c")
+    compared = page.locator("#browseCompareImgA")
+    expect(page.locator("#browseCompareOverlay")).to_be_visible()
+    rejected = compared.get_attribute("data-photo-id")
+    compared.click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_role("button", name="Reject photo immediately", exact=True).click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#browseCompareOverlay")).to_be_hidden()
+    expect(cards).to_have_count(1)
+    kept = cards.first.get_attribute("data-photo")
+    assert kept != rejected
+    checked = page.locator(".lv-card:has(input:checked)").evaluate_all("cards => cards.map(c => c.dataset.photo)")
+    assert rejected not in checked
+
+
+def test_details_grid_carries_active_filters_without_creating_a_collection(live_server, page):
+    cards, search = _open(live_server, page)
+    search.fill("red tailed hawk")
+    expect(cards).to_have_count(3)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(cards).to_have_count(1)
+    page.locator("#detailsView").click()
+    expect(page.locator(".grid-card")).to_have_count(1)
+    expect(page.locator(".grid-card")).to_have_attribute("data-id", str(live_server["data"]["photos"][0]))
+    page.go_back()
+    expect(cards).to_have_count(1)
+    expect(search).to_have_value("red tailed hawk")
+
+
+def test_library_honors_browse_card_and_thumbnail_settings(live_server, page):
+    db = live_server["db"]
+    db.catalog_settings.update(db.catalog_key, config_overrides={
+        "browse_thumb_default": 270,
+        "browse_card_fields": ["species", "rating", "extension", "capture_date", "file_size"],
+    })
+    db.commit()
+    cards, search = _open(live_server, page)
+    expect(page.locator("#viewSize")).to_have_value("270")
+    expect(cards.locator("strong")).to_have_count(0)
+    search.fill("hawk1")
+    expect(cards).to_have_count(1)
+    expect(cards).to_contain_text("Red-tailed Hawk")
+    expect(cards).to_contain_text("JPG")
+    expect(cards).to_contain_text("★ 4")
+    expect(cards.locator("button")).to_have_accessible_name("hawk1.jpg")
+
+
+def test_literal_chip_from_older_library_can_be_retried_without_rewriting_saved_view(live_server, page):
+    url = live_server["url"]
+    catalog = page.request.get(url + "/api/library/views").json()["catalog"]
+    saved = page.request.post(url + "/api/library/views", data={
+        "action": "create", "catalog": catalog, "name": "Existing filter",
+        "view": {"version": 1, "source": {"kind": "library"},
+                 "rules": [{"field": "metadata", "op": "contains", "value": "red tailed hawk"}]},
+    }).json()
+    page.goto(f"{url}/library?view={saved['id']}&catalog={catalog}")
+    expect(page.locator("#viewResults")).to_contain_text("No matching photos")
+    page.get_by_role("button", name="Search as separate words").click()
+    expect(page.locator(".lv-card")).to_have_count(3)
+    expect(page.locator("#findPhotos")).to_have_value("red tailed hawk")
+    page.get_by_role("button", name="Reset saved view").click()
+    expect(page.locator("#viewResults")).to_contain_text("No matching photos")
+
+
+def test_details_keeps_offline_cards_read_only_and_declines_partial_action(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
+    cards, _ = _open(live_server, page)
+    cards.filter(has_text="hawk1.jpg").locator("input").check()
+    cards.filter(has_text="robin1.jpg").locator("input").check()
+    page.locator("#actionMenu").click()
+    page.get_by_role("button", name="Add keyword…", exact=True).click()
+    expect(page.locator(".grid-card")).to_have_count(2)
+    expect(page.locator(".grid-card.offline")).to_have_count(1)
+    expect(page.locator(".grid-card.selected")).to_have_count(0)
+    expect(page.locator("#batchKeywordInput")).to_be_hidden()
+
+
+def test_library_hands_checked_photos_to_burst_review(live_server, page):
+    cards, _ = _open(live_server, page)
+    cards.first.locator("input").check()
+    cards.nth(2).locator("input").check()
+    page.locator("#actionMenu").click()
+    page.get_by_role("button", name="Review as a burst").click()
+    expect(page.locator("#grmOverlay.open #grmTitle")).to_have_text("Review Selected Photos")
+    expect(page.locator("#grmCount")).to_contain_text("unsorted")
+
+
+def test_library_rank_command_preserves_selected_order(live_server, page):
+    cards, _ = _open(live_server, page)
+    page.locator("#viewSort").select_option("name_desc")
+    expect(cards.first).to_contain_text("robin2.jpg")
+    ids = cards.evaluate_all("cards => cards.slice(0,2).map(c => Number(c.dataset.photo))")
+    cards.first.locator("input").check()
+    cards.nth(1).locator("input").check()
+    page.locator("#actionMenu").click()
+    with page.expect_request("**/api/photos/best-batch", timeout=5000) as request:
+        page.get_by_role("button", name="Rank these photos").click()
+    assert request.value.post_data_json["photo_ids"] == ids
+
+
+def test_library_loads_filtered_grid_even_when_filter_controls_are_unavailable(live_server, page):
+    cards, search = _open(live_server, page)
+    search.fill("hawk1")
+    expect(cards).to_have_count(1)
+    held = []
+    page.route("**/api/filters/fields", lambda route: held.append(route))
+    page.reload()
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("hawk1.jpg")
+    held[0].fulfill(status=503, json={"error": "Unavailable"})
+    expect(page.get_by_role("button", name="Reload filters")).to_be_visible()
+    expect(cards).to_have_count(1)
+    expect(page.locator("#refinements")).to_contain_text("hawk1")

@@ -34,7 +34,69 @@ export function describe(rule) {
     return mode + ' (' + rule.rules.map(describe).join(', ') + ')';
   }
   if (rule.field === 'photo_ids') return rule.value.length + ' specific photos';
-  if (rule.field === 'metadata') return 'Search · ' + rule.value;
+  if (rule.field === 'metadata' && rule.op === 'contains') return 'Exact text · ' + rule.value;
   const preset = shortcuts.find(([,s])=>s.field === rule.field && s.op === rule.op && s.value === rule.value);
   return preset?.[0] || [rule.field.replaceAll('_',' '),rule.op,String(rule.value)].filter(Boolean).join(' ');
+}
+
+// A library view can also contain imported collection expressions and
+// sidebar refinements. Keep them outside the editable group, so Clear and
+// Pause in the filter bar never discard those constraints.
+const bar = window.VireoFilter;
+
+/** @param {Rule} view */
+function fields(view) {
+  return Array.isArray(view.rules) ? view.rules : view.rules ? [view.rules] : [];
+}
+
+/** @param {Rule} view */
+export function barIndex(view) {
+  return fields(view).findIndex(rule => rule._library_filters === true && Array.isArray(rule.rules));
+}
+
+/** @param {Rule} view @param {FilterSnapshot} filters */
+function apply(view, {root, visual, muted}) {
+  const rules = fields(view).slice();
+  const index = barIndex(view);
+  if (index !== -1) rules.splice(index, 1);
+  if (!muted && root.rules.length) rules.push({...root, _library_filters:true});
+  if (rules.length) view.rules = rules;
+  else delete view.rules;
+  if (!muted && visual) view.visual = visual;
+  else delete view.visual;
+}
+
+/** @param {()=>Rule} current @param {(reason:string|null)=>void} changed */
+export function initBar(current, changed) {
+  const host = /** @type {HTMLElement} */ (document.getElementById('vireoFilterBar'));
+  const input = /** @type {HTMLInputElement} */ (host.querySelector('.vf-search input'));
+  input.id = 'findPhotos';
+  // Saving and switching tools must include the Library scope too.
+  host.querySelectorAll('.vf-save-collection,.vf-save-modal,.vf-save-backdrop,.vf-handoff-wrap')
+    .forEach(element => element.remove());
+  return bar.init({
+    root:host, page:'browse',
+    viewScope(root, visual) {
+      const scope = structuredClone(current());
+      apply(scope.view, {root, visual, muted:false});
+      return scope;
+    },
+    onChange({reason}) {
+      apply(current().view, bar.snapshot());
+      changed(reason);
+    },
+  });
+}
+
+/** @param {Rule} view @param {FilterSnapshot} [paused] */
+export function restoreBar(view, paused) {
+  const group = fields(view)[barIndex(view)];
+  bar.restore(paused || {
+    root:group ? {mode:group.mode, rules:group.rules} : {mode:'all', rules:[]},
+    visual:view.visual || null, muted:false,
+  });
+}
+
+export function pausedBar() {
+  return bar.isMuted() ? bar.snapshot() : undefined;
 }

@@ -2,7 +2,7 @@
 
 import json
 import os
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from repositories.collections import CollectionRepository
 from repositories.keyword_identity_sql import identity_sql
@@ -239,7 +239,8 @@ class LibraryRepository:
         order = PHOTO_DATE_DESC_ORDER.removeprefix("p.timestamp IS NULL, ")
         return self.conn.execute(
             f"""
-            SELECT p.id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status
+            SELECT p.id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
+                   p.sharpness, p.width, p.height, p.file_size, p.extension, p.companion_path, p.quality_score
             FROM photos p INDEXED BY idx_photos_timestamp {folders} {joins}
             {where}
             ORDER BY {order} LIMIT ? OFFSET ?
@@ -247,10 +248,12 @@ class LibraryRepository:
             [*params, size, (page - 1) * size],
         ).fetchall()
 
-    def page(self, rules, folder, sort, page, size, stacks, anchor=None):
+    def page(self, rules, folder, sort, page, size, stacks, anchor=None, stack_config=None):
         repo = self.source()
         read = repo.query_browse_stacks if stacks else repo.query_photos
-        args = dict(folder_id=folder, include_offline_folders=True)
+        args: dict[str, Any] = dict(folder_id=folder, include_offline_folders=True)
+        if stacks:
+            args["stack_config"] = stack_config
         if anchor is not None:
             locate = repo.query_browse_stack_position_first if stacks else repo.query_photo_position_first
             hit = locate(rules, [anchor], sort=sort, **args)
@@ -277,9 +280,18 @@ class LibraryRepository:
                             "flag",
                             "folder_status",
                             "browse_group",
+                            "width",
+                            "height",
+                            "file_size",
+                            "extension",
+                            "sharpness",
+                            "quality_score",
                         )
                     },
+                    "companion_extension": os.path.splitext(item.get("companion_path") or "")[1],
                     "members": [int(v) for v in members.split(",")] if members else [],
+                    **({"stack_confidence": item["_stack_lead_prediction_confidence"]}
+                       if "_stack_lead_prediction_confidence" in item else {}),
                 }
             )
         total = repo.browse_stack_totals(rules, **args)["total"] if stacks else None
