@@ -40,7 +40,9 @@ export function options(id) {
   const row = active?.list.find(item => item.id === id);
   if (row?.folder_status === 'missing') return {readOnly:true, readOnlyMessage:'Original offline'};
   if (row?.inspection_read_only) return {readOnly:true, readOnlyMessage:'Finish local work or pending archive changes first.'};
-  return null;
+  // Navigation inherits the previous photo's read-only state unless told
+  // otherwise, so an editable inspected photo must clear it explicitly.
+  return row ? {readOnly:false} : null;
 }
 
 /**
