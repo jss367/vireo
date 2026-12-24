@@ -95,3 +95,6 @@ interface ImportState {
   importRecoveryGeneration: number;
   afterImportResolved: boolean;
 }
+
+interface ImportCapacity { required_bytes: number; free_bytes: number | null; shortfall_bytes: number | null; enough: boolean | null; }
+interface ImportStoragePreview { file_count: number; source_bytes: number; derived_bytes: number; reserved_free_bytes: number; staging: ImportCapacity; archive: ImportCapacity; error?: string; }

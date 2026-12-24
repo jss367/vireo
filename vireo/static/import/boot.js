@@ -11,7 +11,7 @@ import { browseForDestination, browseForSource, createImportFolderBrowser } from
 import {
   addImportTagFromInput, handleImportTagKeydown, updateFileTypeControls, updateImportMode, updateStartGate,
 } from './form.js';
-import { bindImportRecoveryRefresh, retryFailedImport, startImport } from './jobs.js';
+import { bindImportRecoveryRefresh, checkImportSpace, retryFailedImport, startImport } from './jobs.js';
 import { initImportPage } from './loading.js';
 import { onHideDuplicatesToggle } from './preview-grid.js';
 import { previewImport } from './preview.js';
@@ -52,6 +52,7 @@ const IMPORT_HANDLERS = {
   openCardCleanupPage: () => openCardCleanupPage(),
   // data-import-retry="direct" retries the failed files straight to the NAS.
   retryFailedImport: (_event, el) => (el.dataset.importRetry === 'direct' ? retryFailedImport(true) : retryFailedImport()),
+  checkImportSpace: () => checkImportSpace(),
   startImport: () => startImport(),
 };
 

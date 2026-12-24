@@ -381,6 +381,7 @@ POST         /api/import/orphaned-staging/verify
 POST         /api/import/pending-archives/<archive_id>/discard
 POST         /api/import/pending-archives/<archive_id>/send
 POST         /api/import/preview
+POST         /api/import/storage-preview
 POST         /api/inat/export
 POST         /api/inat/oauth/disconnect
 POST         /api/inat/oauth/finish

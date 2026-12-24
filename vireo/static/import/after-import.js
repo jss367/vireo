@@ -263,11 +263,18 @@ export function deferNasTransferRequest() {
   return localProcessingRequest() && !!/** @type {HTMLInputElement} */ (document.getElementById('chkDeferNasTransfer'))?.checked;
 }
 
+function updateLocalProcessingOptions() {
+  const active = localProcessingRequest();
+  /** @type {HTMLElement} */ (document.getElementById('deferNasTransferRow')).style.display = active ? '' : 'none';
+  const result = document.getElementById('importSpaceResult');
+  if (result && !active) result.textContent = '';
+}
+
 export function updateAfterMoveUI() {
   updateImportClassifierWarning();
   const localAvailable = localProcessingAvailable();
   /** @type {HTMLElement} */ (document.getElementById('localProcessingRow')).style.display = localAvailable ? '' : 'none';
-  /** @type {HTMLElement} */ (document.getElementById('deferNasTransferRow')).style.display = localProcessingRequest() ? '' : 'none';
+  updateLocalProcessingOptions();
   updateDestinationModeHint();
   const row = /** @type {HTMLElement} */ (document.getElementById('afterMoveRow'));
   const unavailable = /** @type {HTMLElement} */ (document.getElementById('afterMoveUnavailable'));
