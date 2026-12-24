@@ -673,7 +673,7 @@ async function detail(id, focus={}, full=false) {
   // focus that only names the species group.
   const current = photos.includes(focus) ? focus : photos.find(/** @param {Data} p */ p =>
     p.id === id && (!focus.identity || p.identity === focus.identity));
-  returnCard = current ? results.getElementsByClassName('lv-card').item(photos.indexOf(current)) : null;
+  const targetCard = current ? results.getElementsByClassName('lv-card').item(photos.indexOf(current)) : null;
   reopen = () => detail(id, current || focus);
   signal.addEventListener('abort', () => { reopen = undefined; }, {once:true});
   if (current && grid) {
@@ -698,8 +698,9 @@ async function detail(id, focus={}, full=false) {
     }
   }
   // A stack member shares the grid position of its cover, never its pixels.
-  const card = current?.id === id ? returnCard : null;
-  const view = showPhoto({id, buttons, base:media(id, ''), card, filename:card ? current.filename : '', full, review});
+  const card = current?.id === id ? targetCard : null;
+  const view = showPhoto({id, buttons, base:media(id, ''), card, filename:card ? current.filename : '', full, review,
+    shown:() => { returnCard = targetCard; }});
   const status = node('span', '', 'lv-marks');
   status.setAttribute('role','status');
   buttons.append(status);

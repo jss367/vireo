@@ -2,6 +2,7 @@
 
 import re
 
+import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
@@ -80,7 +81,8 @@ def test_viewer_shows_the_next_thumbnail_while_details_are_pending(live_server, 
     expect(viewer.locator("h2")).to_have_text("robin2.jpg")
 
 
-def test_viewer_keeps_the_last_frame_until_an_uncached_thumbnail_arrives(live_server, page):
+@pytest.mark.parametrize("close_early", [False, True])
+def test_viewer_keeps_the_last_frame_until_an_uncached_thumbnail_arrives(live_server, page, close_early):
     second = live_server["data"]["photos"][-2]
     thumbnail = f"**/api/library/media/*/{second}/thumbnail?*"
     # Leave the second card without cached pixels, as when stepping beyond the grid viewport.
@@ -100,6 +102,12 @@ def test_viewer_keeps_the_last_frame_until_an_uncached_thumbnail_arrives(live_se
     expect(photo).to_have_attribute("alt", "robin2.jpg")
     expect(viewer).to_have_js_property("inert", True)
     assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == []
+    if close_early:
+        page.keyboard.press("Escape")
+        held.pop().abort()
+        expect(cards.first.locator("button")).to_be_focused()
+        assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == [live_server["data"]["photos"][-1]]
+        return
     page.keyboard.press("5")
     page.keyboard.press("f")
     held.pop().continue_()

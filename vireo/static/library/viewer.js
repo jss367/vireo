@@ -15,13 +15,14 @@ function displayPixels(image) {
 
 // Build the next frame offscreen so its title, pixels and controls move
 // together. Arrow keys can still skip ahead while a thumbnail is in flight.
-/** @param {number} id @param {HTMLImageElement} image @param {HTMLElement[]} elements */
-function present(id, image, ...elements) {
+/** @param {number} id @param {HTMLImageElement} image @param {()=>void} shown @param {HTMLElement[]} elements */
+function present(id, image, shown, ...elements) {
   const signal = panelSignal();
   const frame = document.createDocumentFragment();
   frame.append(...elements);
   function reveal() {
-    if (signal.aborted || !frame.firstChild) return;
+    if (signal.aborted || !dialog.open || !frame.firstChild) return;
+    shown();
     dialog.dataset.photoId = String(id);
     modal.inert = false;
     modal.replaceChildren(frame);
@@ -39,9 +40,9 @@ function present(id, image, ...elements) {
 
 /**
  * @param {{id:number, buttons:HTMLElement, base:string, card:Element|null, filename?:string,
- *   full:boolean, review:import('./keyboard.js').Review}} options
+ *   full:boolean, review:import('./keyboard.js').Review, shown:()=>void}} options
  */
-export function showPhoto({id, buttons, base, card, filename = '', full, review}) {
+export function showPhoto({id, buttons, base, card, filename = '', full, review, shown}) {
   const signal = panelSignal();
   const title = node('div','','lv-photo-title');
   title.append(node('h2',filename));
@@ -116,7 +117,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review}
   const thumb = card?.querySelector('img');
   const url = thumb?.dataset.thumbnailSrc;
   if (url) image.src = thumb.naturalWidth ? thumb.currentSrc : url;
-  const reveal = present(id, image, title, stage, buttons);
+  const reveal = present(id, image, shown, title, stage, buttons);
   viewerKeys(id, buttons, full, review, zoom.key);
 
   // The grid can supply the first frame. Only the detail response knows
