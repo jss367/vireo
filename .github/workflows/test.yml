@@ -7,6 +7,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  statuses: read
 
 concurrency:
   group: tests-${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -17,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      local: ${{ steps.filter.outputs.local }}
       python: ${{ steps.filter.outputs.python }}
       website: ${{ steps.filter.outputs.website }}
       build: ${{ steps.filter.outputs.build }}
@@ -63,6 +65,7 @@ jobs:
               path.startsWith("vireo/") ||
               path.startsWith("native/detail/") ||
               path.startsWith("tests/") ||
+              path === "scripts/browser_smoke.sh" ||
               path.startsWith(".basedpyright/") ||
               path.startsWith(".github/actions/") ||
               path === ".github/workflows/build-release.yml" ||
@@ -100,6 +103,11 @@ jobs:
                ".github/workflows/build-release.yml"].includes(path)
             );
 
+            // Only the owner's same-repository PRs are eligible. Keep explicit
+            // full-suite runs and dependency changes entirely on GitHub.
+            const local = python && !full && pr.user.login === "jss367" &&
+              pr.head.repo?.full_name === "jss367/vireo" && !paths.includes("pyproject.toml");
+            core.setOutput("local", String(local));
             core.setOutput("python", String(python));
             core.setOutput("website", String(website));
             core.setOutput("build", String(build));
@@ -146,6 +154,13 @@ jobs:
   # only on its rerun surfaced as a warning annotation). macOS stays
   # post-merge only; it has not been the one to break main.
   unit:
+    # Matrix outputs with empty values do not overwrite another job's value.
+    # Each Linux shard records its own decision, even on a mixed hosted run.
+    outputs:
+      worker_1: ${{ matrix.shard == 1 && steps.worker.outputs.status_id || '' }}
+      worker_2: ${{ matrix.shard == 2 && steps.worker.outputs.status_id || '' }}
+      worker_3: ${{ matrix.shard == 3 && steps.worker.outputs.status_id || '' }}
+      worker_4: ${{ matrix.shard == 4 && steps.worker.outputs.status_id || '' }}
     needs: changes
     if: needs.changes.outputs.python == 'true'
     # Linux keeps its original ``unit (K)`` check names; Windows shards are
@@ -164,9 +179,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # Keep credentialed model setup ahead of any PR scripts. Only the
+      # package installation can be deferred until the hosted fallback.
       - uses: ./.github/actions/setup-python-tests
         with:
           hf-token: ${{ secrets.HF_TOKEN }}
+          defer-package: ${{ runner.os == 'Linux' && needs.changes.outputs.local == 'true' }}
 
       # ``key`` hits exactly when main hasn't moved since the map was built;
       # ``restore-keys`` otherwise picks the newest map published by any
@@ -202,7 +220,7 @@ jobs:
             echo "mode: full (full-suite override)" | tee .test-impact/select.log
           else
             set +e
-            python scripts/select_tests.py --explain --own-base "$PR_BASE_SHA" \
+            python scripts/select_tests.py --explain --head "$GITHUB_SHA" --own-base "$PR_BASE_SHA" \
               --output .test-impact/selected.txt \
               > .test-impact/mode.txt 2> .test-impact/select.log
             status=$?
@@ -229,11 +247,27 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: test-selection
+          include-hidden-files: true
           path: |
             .test-impact/select.log
             .test-impact/selected.txt
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Check for a matching Linux result
+        id: worker
+        continue-on-error: true
+        if: runner.os == 'Linux' && needs.changes.outputs.local == 'true' && steps.select.outputs.mode == 'subset'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_result.py unit
+
+      - name: Install Vireo for hosted Linux tests
+        if: >-
+          runner.os == 'Linux' && needs.changes.outputs.local == 'true' &&
+          steps.worker.outputs.status_id == '' && steps.select.outputs.mode != 'none'
+        run: pip install -e .
 
       # Cap xdist workers at 2 for the same reason as the post-merge run:
       # several heavy ML/pipeline tests loading models on parallel workers
@@ -246,7 +280,7 @@ jobs:
       # retry per failing test, with every test that passed only on its
       # rerun surfaced as a warning annotation.
       - name: Run tests
-        if: (steps.select.outputs.mode == 'subset' || steps.select.outputs.mode == 'full')
+        if: steps.worker.outputs.status_id == '' && (steps.select.outputs.mode == 'subset' || steps.select.outputs.mode == 'full')
         shell: bash
         run: >-
           python -m pytest tests/ vireo/tests/
@@ -313,6 +347,35 @@ jobs:
             exit 1
           fi
 
+      # Recheck only passes that replaced hosted work. A replacement status
+      # has a different ID, even if it uses the same context and description.
+      - name: Confirm accepted Linux results are still current
+        if: needs.changes.outputs.local == 'true'
+        uses: actions/github-script@v8
+        env:
+          ACCEPTED_STATUS_IDS: >-
+            ${{ needs.lint.outputs.worker }} ${{ needs.typecheck.outputs.worker }}
+            ${{ needs.unit.outputs.worker_1 }} ${{ needs.unit.outputs.worker_2 }}
+            ${{ needs.unit.outputs.worker_3 }} ${{ needs.unit.outputs.worker_4 }}
+            ${{ needs.e2e-smoke.outputs.chromium }} ${{ needs.e2e-smoke.outputs.webkit }}
+        with:
+          script: |
+            const accepted = new Set((process.env.ACCEPTED_STATUS_IDS || "").split(/\s+/).filter(Boolean));
+            if (!accepted.size) return;
+            const { data } = await github.rest.repos.listCommitStatusesForRef({
+              ...context.repo, ref: context.payload.pull_request.head.sha, per_page: 100,
+            });
+            const seen = new Set();
+            for (const status of data) {
+              const key = status.context.toLowerCase();
+              if (seen.has(key)) continue;
+              seen.add(key);
+              if (status.state === "success") accepted.delete(String(status.id));
+            }
+            if (accepted.size) {
+              core.setFailed("An accepted Linux result was replaced or could not be verified. Apply ci-full-suite and rerun all jobs on GitHub.");
+            }
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -330,6 +393,8 @@ jobs:
         run: npm run check:frontend
 
   lint:
+    outputs:
+      worker: ${{ steps.worker.outputs.status_id }}
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.python == 'true'
@@ -340,18 +405,34 @@ jobs:
         with:
           persist-credentials: false
 
+      # The Linux worker discovers eligible jobs from this step, then verifies
+      # the merge ref and both parents before running anything.
+      - name: Check for a matching Linux result at ${{ github.sha }}
+        id: worker
+        continue-on-error: true
+        if: runner.os == 'Linux' && needs.changes.outputs.local == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_result.py lint
+
       - name: Set up Python
+        if: steps.worker.outputs.status_id == ''
         uses: actions/setup-python@v6
         with:
           python-version: "3.14"
 
       - name: Install ruff
+        if: steps.worker.outputs.status_id == ''
         run: pip install ruff
 
       - name: Run ruff check
+        if: steps.worker.outputs.status_id == ''
         run: ruff check vireo/ tests/
 
   typecheck:
+    outputs:
+      worker: ${{ steps.worker.outputs.status_id }}
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.python == 'true'
@@ -362,7 +443,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check for a matching Linux result
+        id: worker
+        continue-on-error: true
+        if: runner.os == 'Linux' && needs.changes.outputs.local == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_result.py typecheck
+
       - name: Set up Python
+        if: steps.worker.outputs.status_id == ''
         uses: actions/setup-python@v6
         with:
           python-version: "3.14"
@@ -370,15 +461,20 @@ jobs:
       # The runtime dependencies resolve third-party imports. Installing them
       # directly skips building the package and its Rust extension.
       - name: Install runtime dependencies and basedpyright
+        if: steps.worker.outputs.status_id == ''
         run: |
           python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > "$RUNNER_TEMP/vireo-typecheck-requirements.txt"
           python -m pip install "basedpyright==1.40.2" -r "$RUNNER_TEMP/vireo-typecheck-requirements.txt"
 
       # Fails only on errors missing from .basedpyright/baseline.json.
       - name: Run basedpyright
+        if: steps.worker.outputs.status_id == ''
         run: basedpyright
 
   e2e-smoke:
+    outputs:
+      chromium: ${{ matrix.browser == 'chromium' && steps.worker.outputs.status_id || '' }}
+      webkit: ${{ matrix.browser == 'webkit' && steps.worker.outputs.status_id || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -387,7 +483,7 @@ jobs:
             browser: chromium
           - os: windows-latest
             browser: chromium
-          - os: macos-latest
+          - os: ubuntu-latest
             browser: webkit
     runs-on: ${{ matrix.os }}
     needs: changes
@@ -399,12 +495,23 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check for a matching Linux result
+        id: worker
+        continue-on-error: true
+        if: runner.os == 'Linux' && needs.changes.outputs.local == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/linux_result.py ${{ matrix.browser }}
+
       - name: Set up Python
+        if: steps.worker.outputs.status_id == ''
         uses: actions/setup-python@v6
         with:
           python-version: "3.14"
 
       - name: Install Vireo and browser
+        if: steps.worker.outputs.status_id == ''
         shell: bash
         run: |
           pip install -e ".[dev]"
@@ -419,7 +526,7 @@ jobs:
           fi
 
       - name: Compare camera pixels and browser screenshots
-        if: runner.os != 'Windows'
+        if: steps.worker.outputs.status_id == '' && runner.os != 'Windows'
         id: photos
         run: python -m pytest -o addopts='' -q tests/e2e/test_photo_quality.py --browser ${{ matrix.browser }} --timeout=90 --timeout-method=thread
 
@@ -434,37 +541,9 @@ jobs:
           retention-days: 7
 
       - name: Run critical browser journeys
-        if: matrix.browser == 'chromium'
-        run: >-
-          python -m pytest -o addopts='' -q
-          tests/e2e/test_navigation.py::test_navbar_links_navigate_to_import
-          tests/e2e/test_pipeline.py::test_pipeline_page_loads_with_stages
-          tests/e2e/test_review.py::test_review_page_loads_with_predictions
-          tests/e2e/test_browse_single_select.py::test_single_click_reveals_batch_bar
-          tests/e2e/test_browse_lightbox.py::test_browse_lightbox_arrows_navigate
-          tests/e2e/test_settings.py::test_settings_system_info_renders
-          tests/e2e/test_browser_security.py::test_browser_transport_authenticates_internal_mutations
-          tests/e2e/test_dialog_accessibility.py
-          tests/e2e/test_browse_panel_retry.py
-          tests/e2e/test_jobs_polling.py
-          tests/e2e/test_review_photo_actions.py
-          --reruns 2 --reruns-delay 1
-
-      - name: Verify Mac frontend controls
-        if: matrix.browser == 'webkit'
-        run: >-
-          python -m pytest -o addopts='' -q
-          tests/e2e/test_dialog_accessibility.py tests/e2e/test_browse_panel_retry.py tests/e2e/test_jobs_polling.py tests/e2e/test_review_photo_actions.py --browser webkit
-          --reruns 2 --reruns-delay 1
-
-      # WebKit rejects a leaving page's requests earlier than Chromium does,
-      # so the notice for an unreachable server is checked in both engines.
-      - name: Verify the unreachable-server notice in WebKit
-        if: matrix.browser == 'webkit'
-        run: >-
-          python -m pytest -o addopts='' -q
-          tests/e2e/test_unreachable_notice.py --browser webkit
-          --reruns 2 --reruns-delay 1
+        if: steps.worker.outputs.status_id == ''
+        shell: bash
+        run: bash scripts/browser_smoke.sh ${{ matrix.browser }}
 
   rust:
     strategy:

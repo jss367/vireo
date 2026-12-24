@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -110,6 +111,18 @@ def seed_e2e_data(db, thumb_dir):
         db.commit()
 
     return {"photos": photos, "folders": [f1, f2]}
+
+
+@pytest.fixture(scope="session")
+def browser_type_launch_args(browser_type_launch_args, browser_name, connect_options):
+    """Use the same sans-serif metrics on hosted and local Linux WebKit."""
+    if sys.platform != "linux" or browser_name != "webkit" or connect_options:
+        return browser_type_launch_args
+    # DejaVu Sans wraps Highlights onto a fourth toolbar row at 1440px.
+    # Playwright's Linux dependencies include Liberation Sans on both runners.
+    config = Path(__file__).with_name("webkit-fonts.conf").resolve()
+    env = browser_type_launch_args.get("env", os.environ)
+    return {**browser_type_launch_args, "env": {**env, "FONTCONFIG_FILE": str(config)}}
 
 
 @pytest.fixture()

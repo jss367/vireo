@@ -66,8 +66,10 @@ python -m pytest -o addopts='' -q tests/e2e/test_photo_quality.py --browser chro
 python -m pytest -q tests/test_photo_quality_gates.py
 ```
 
-Relevant pull requests run the browser checks on Linux Chromium and macOS
-WebKit. The tests start with an empty temporary catalog. A simulated Nikon
+Relevant pull requests run the photo checks in Chromium and WebKit on Linux.
+The [Linux worker](DEV_NOTES.md#linux-pull-request-checks) can supply both
+photo and browser journey results. Releases also require WebKit on macOS.
+The tests start with an empty temporary catalog. A simulated Nikon
 file offers a camera JPEG and a much darker working copy. The gallery also
 uses Vireo's existing eagle and robin images and the shaded facade in the Z9
 frame. Browser screenshots include any CSS effects and overlays.
