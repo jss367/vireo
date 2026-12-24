@@ -48,8 +48,9 @@ Output:
 
 Use an unlocked Apple silicon Mac with an English keyboard layout. Allow the
 terminal or runner to use **System Settings → Privacy & Security → Accessibility**.
-Restart that process after granting access. Leave the test window alone while
-it drives the native dialogs. Run one test at a time on a desktop.
+Restart that process after granting access. Reserve the desktop for the run.
+Vireo comes to the foreground, so typing or dictation can enter its window.
+Run one test at a time and keep the Mac unlocked until the driver exits.
 
 ```bash
 python3.14 -m venv build/macos-test-env
@@ -63,14 +64,24 @@ read-only, copies the app to a temporary directory, checks its code signature,
 and launches its executable with a fresh home and WebKit profile. It verifies
 that the bundled server belongs to that launch and uses the temporary catalog.
 It uses macOS Accessibility to operate the app by process ID. The temporary
-profile, app copy and generated photo are removed when the test finishes.
+profiles, app copy and generated photos are removed when the test finishes.
 
-The test imports a generated JPEG in place, marks it as a pick, quits and
-checks the pick after relaunch. It opens the photo editor, chooses a folder
-through **Export → Browse**, reopens the native panel and cancels. It checks
-the destination, the exported JPEG and the unchanged original. It also returns
-to **Library folders → Add folder** and checks that Browse fills in the path.
-An in-page fallback cannot satisfy either native dialog check.
+The release check verifies changes in the app and the resulting files.
+
+- Import a generated JPEG in place, mark it as a pick, relaunch, rate it with
+  the keyboard and check undo and redo. Rotate it, save an export preset,
+  reopen the editor and verify the JPEG dimensions, color and four-star XMP
+  rating. Confirm the original is unchanged.
+- Copy a simulated memory card into an archive and check both files byte for
+  byte. Filter to picks, then show both photos again.
+- Exercise the 16 native file and folder pickers across the editor, Library
+  folders, Import, Settings, Card Cleanup, Lightroom, Website, Work Locally,
+  Classic Browse, iNaturalist and offline recovery. A web fallback cannot pass
+  the native panel check. Canceling **Export → Browse** must preserve the path.
+  The driver never publishes a site or submits an observation.
+- Disconnect the generated archive and save an identical copy from the offline
+  cache. Back up the catalog, change a rating, restore the backup and verify
+  both photos and the original rating after another relaunch.
 
 Changes to the driver check hosted macOS Accessibility on pull requests.
 The release workflow tests the uploaded DMG on a separate Mac before photo
@@ -79,6 +90,20 @@ on macOS** in Actions with its release tag. The default runner is
 `macos-latest`. If the runner lacks Accessibility permission, the check fails.
 Set the repository variable `MACOS_PACKAGE_RUNNER` to the label of a dedicated
 Mac with an authorized, logged-in desktop to use that runner instead.
+
+The nightly run downloads the newest published DMG, including prereleases.
+It adds `--audit`, also available locally or through the manual workflow.
+The audit checks native menu destinations, search options, culling settings,
+notification history and import modes. To add a control, check its specific
+visible effect and restore its starting state. Keep the list explicit so a
+new upload or destructive action cannot get pressed accidentally.
+
+Only the audit on a GitHub-hosted Mac exercises the system clipboard, Finder,
+local iNaturalist JPEG creation and Trash. It imports a single generated photo
+into a separate profile from a fresh disk image. The driver verifies the file
+in that volume's Trash and moves it back, then detaches the image. It never
+accepts a permanent deletion prompt. These system checks are skipped on
+personal Macs and self-hosted runners.
 
 On failure, check the last printed step and any uncaught webview errors.
 `--diagnostics` saves the exposed control IDs for UI failures. With Screen

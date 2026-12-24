@@ -2,6 +2,7 @@
 
 import subprocess
 import time
+from pathlib import Path
 
 import AppKit
 import ApplicationServices as ax
@@ -9,6 +10,9 @@ import Quartz
 
 
 def preflight():
+    session = Quartz.CGSessionCopyCurrentDictionary()
+    if not session or session.get("CGSSessionScreenIsLocked"):
+        raise RuntimeError("Unlock the test desktop before running the macOS UI checks")
     if not ax.AXIsProcessTrusted():
         raise RuntimeError(
             "Accessibility permission required. Allow the test runner in System Settings → "
@@ -21,6 +25,12 @@ def attr(element, name):
         return None
     error, value = ax.AXUIElementCopyAttributeValue(element, "AX" + name, None)
     return value if not error else None
+
+
+def matches_path(element, path):
+    # AppKit can return either /tmp or /private/tmp for the same selection.
+    value = attr(element, "Value")
+    return isinstance(value, str) and value.startswith("/") and Path(value).resolve() == path.resolve()
 
 
 def descendants(element, depth=40):
@@ -60,6 +70,15 @@ class Desktop:
         return next((w for w in attr(self.app, "Windows") or [] if attr(w, "Subrole") == "AXStandardWindow"), None)
 
     def find_id(self, name):
+        # A focused field in a WebKit modal can be visible via AXFocusedUIElement
+        # while the old AXChildren tree is still cached.
+        focused = attr(self.app, "FocusedUIElement")
+        for _ in range(5):
+            if focused is None or attr(focused, "Role") in ("AXWebArea", "AXWindow"):
+                break
+            if attr(focused, "DOMIdentifier") == name:
+                return focused
+            focused = attr(focused, "Parent")
         return next((e for e in descendants(self.window()) if attr(e, "DOMIdentifier") == name), None)
 
     def control(self, name, timeout=15):
@@ -71,7 +90,7 @@ class Desktop:
 
     def named(self, name, role="AXButton", within="viewDialog"):
         def lookup():
-            root = self.find_id(within) if within else self.window()
+            root = self.find_id(within) if isinstance(within, str) else within or self.window()
             for item in descendants(root):
                 if (
                     attr(item, "Role") == role
@@ -80,13 +99,79 @@ class Desktop:
                 ):
                     return item
 
-        return self.wait(f"{name!r} in #{within}" if within else repr(name), lookup)
+        return self.wait(f"{name!r} in #{within}" if isinstance(within, str) else repr(name), lookup)
 
     def fill(self, field, text):
         check(ax.AXUIElementSetAttributeValue(field, "AXFocused", True), "focus field")
         self.wait("field focus", lambda: attr(field, "Focused"))
         check(ax.AXUIElementSetAttributeValue(field, "AXValue", text), "enter path")
         self.wait("path in field", lambda: attr(field, "Value") == text)
+
+    def activate(self):
+        if not attr(self.app, "Frontmost"):
+            running = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(self.process.pid)
+            if running is None:
+                raise RuntimeError("Vireo quit before activation")
+            running.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+            self.wait("test application to have focus", lambda: attr(self.app, "Frontmost"))
+
+    def shortcut(self, code, target=None):
+        """Send a physical key only to the test application's webview."""
+        self.activate()
+        if target is not None:
+            check(ax.AXUIElementSetAttributeValue(target, "AXFocused", True), "focus control")
+            self.wait("keyboard focus", lambda: attr(target, "Focused"))
+        source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateHIDSystemState)
+        for down in (True, False):
+            event = Quartz.CGEventCreateKeyboardEvent(source, code, down)
+            Quartz.CGEventSetFlags(event, 0)
+            Quartz.CGEventPostToPid(self.process.pid, event)
+
+    def menu(self, name, bar="View"):
+        self.activate()
+
+        def lookup():
+            for top in attr(attr(self.app, "MenuBar"), "Children") or []:
+                if attr(top, "Title") == bar:
+                    for item in descendants(top, 2):
+                        if attr(item, "Role") == "AXMenuItem" and attr(item, "Title") == name and attr(item, "Enabled"):
+                            return item
+
+        press(self.wait(f"{bar} → {name}", lookup))
+
+    def show_menu(self, item):
+        check(ax.AXUIElementPerformAction(item, "AXShowMenu"), "open context menu")
+
+    def expand(self, name):
+        summary = self.named(name, "AXDisclosureTriangle", None)
+        if not attr(summary, "Expanded"):
+            # WebKit summaries expose keyboard focus but no AXPress action.
+            self.shortcut(49, summary)  # Space
+            self.wait(f"{name} to expand", lambda: attr(summary, "Expanded"))
+
+    def text(self, value, within=None):
+        def lookup():
+            root = self.find_id(within) if within else self.window()
+            return next(
+                (e for e in descendants(root) if attr(e, "Role") == "AXStaticText" and attr(e, "Value") == value), None
+            )
+
+        return self.wait(repr(value), lookup)
+
+    def click(self, name, role="AXButton", within=None):
+        press(self.named(name, role, within))
+
+    def value(self, field, expected):
+        self.wait(
+            f"{attr(field, 'DOMIdentifier') or attr(field, 'Title')} to be {expected!r}",
+            lambda: attr(field, "Value") == expected,
+        )
+
+    def selected_path(self, field, path):
+        self.wait(
+            f"the chosen path in {attr(field, 'DOMIdentifier') or attr(field, 'Title')}",
+            lambda: matches_path(field, path),
+        )
 
     def key(self, character, code):
         # Target the launched PID, never the system-wide focused window.
@@ -104,8 +189,14 @@ class Desktop:
         )
 
     def browse(self, within, folder=None):
-        press(self.named("Browse…", within=within))
-        sheet = self.wait(f"native macOS Open panel after Browse in #{within}", self.sheet)
+        self.pick(self.named("Browse…", within=within), folder, f"Browse in #{within}")
+
+    def pick(self, control, path, label):
+        """Exercise a specific picker. None means open it and cancel."""
+        print(f"  {label} — {'select' if path else 'cancel'}")
+        self.activate()
+        press(control)
+        sheet = self.wait(f"native macOS Open panel after {label}", self.sheet)
 
         # All the native controls we need are near the top. Don't enumerate
         # files or sidebar entries, which might include personal folders.
@@ -117,7 +208,9 @@ class Desktop:
         self.wait("Open panel controls", lambda: attr(native("CancelButton"), "Enabled"))
         time.sleep(0.5)
         button = "CancelButton"
-        if folder is not None:
+        if path is not None:
+            folder = path if path.is_dir() else path.parent
+            self.activate()
             self.key("/", 44)  # Go to Folder
             self.wait("Go to Folder sheet", lambda: native("GoToWindow"))
 
@@ -126,14 +219,21 @@ class Desktop:
                 return field if attr(field, "Identifier") == "PathTextField" else None
 
             field = self.wait("Go to Folder path", path_field)
-            self.fill(field, str(folder) + "/")
+            self.fill(field, str(path) + ("/" if path.is_dir() else ""))
             time.sleep(0.4)  # Allow Go to Folder to resolve the path.
             self.key("\r", 36)
             self.wait(
                 "selected folder in Open panel",
-                lambda: not native("GoToWindow") and attr(native("where popup"), "Value") == folder.name,
+                lambda: (
+                    (self.window() and not self.sheet())
+                    or (not native("GoToWindow") and attr(native("where popup"), "Value") == folder.name)
+                ),
             )
             time.sleep(0.4)  # Close Go to Folder before confirming the parent sheet.
+            # Some versions accept the path directly on Return. The caller
+            # still checks the selected path in Vireo or the resulting file.
+            if self.window() and not self.sheet():
+                return
             button = "OKButton"
         self.wait(button, lambda: attr(native(button), "Enabled"))
         press(native(button))

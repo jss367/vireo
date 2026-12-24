@@ -6,9 +6,10 @@ on:
   pull_request:
     paths:
       - .github/workflows/macos-package.yml
-      - scripts/macos_accessibility.py
-      - scripts/macos_package_smoke.py
+      - scripts/macos_*.py
       - scripts/macos_package_requirements.txt
+  schedule:
+    - cron: '37 10 * * *'
   workflow_call:
     inputs:
       artifact:
@@ -21,13 +22,17 @@ on:
         description: Published Vireo release tag to test
         required: true
         type: string
+      audit:
+        description: Include the nightly button audit and system checks on GitHub-hosted Macs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   desktop:
-    name: ${{ github.event_name == 'pull_request' && 'Check hosted macOS Accessibility' || 'Import, flag, restart and export on macOS' }}
+    name: ${{ github.event_name == 'pull_request' && 'Check hosted macOS Accessibility' || 'Exercise packaged macOS workflows' }}
     if: github.event_name != 'pull_request' || vars.MACOS_PACKAGE_RUNNER == ''
     # A dedicated Mac with an unlocked desktop can be selected by runner label.
     runs-on: ${{ vars.MACOS_PACKAGE_RUNNER || 'macos-latest' }}
@@ -52,21 +57,30 @@ jobs:
           name: ${{ inputs.artifact }}
           path: package
       - name: Download a published installer
-        if: github.event_name == 'workflow_dispatch' && inputs.artifact == ''
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && inputs.artifact == ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            TAG=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          fi
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "Testing $TAG"
           gh release download "$TAG" --pattern '*.dmg' --dir package
-      - name: Test the packaged app and native folder chooser
+      - name: Test the packaged app and native dialogs
         if: github.event_name != 'pull_request'
+        env:
+          RUN_AUDIT: ${{ github.event_name == 'schedule' || inputs.audit == true }}
+          VIREO_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           installers=()
           while IFS= read -r -d '' file; do installers+=("$file"); done < <(find package -type f -name '*.dmg' -print0)
           [[ ${#installers[@]} == 1 ]] || { echo "Expected exactly one Vireo DMG"; exit 1; }
           shasum -a 256 "${installers[0]}"
-          python -u scripts/macos_package_smoke.py "${installers[0]}" --diagnostics package-diagnostics
+          args=("${installers[0]}" --diagnostics package-diagnostics)
+          if [[ "$RUN_AUDIT" == true ]]; then args+=(--audit); fi
+          python -u scripts/macos_package_smoke.py "${args[@]}"
         shell: bash
       - name: Upload failed desktop check
         if: failure()

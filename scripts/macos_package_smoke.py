@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
@@ -106,6 +107,8 @@ def session(executable, home, diagnostics):
     try:
         ui = Desktop(process)
         server = ui.wait("isolated bundled server", lambda: check_runtime(runtime, process.pid), timeout=90)
+        ui.wait("desktop window", ui.window, timeout=30)
+        ui.activate()
         yield ui
         ui.quit()
     except Exception as failure:
@@ -183,27 +186,73 @@ def photo_card(ui, picked=False):
 def export_photo(ui, destination):
     from macos_accessibility import attr, press
 
-    print("Check saved flag after restart and open the photo editor")
+    print("Check saved pick, rate by keyboard, undo and redo")
     press(ui.wait("saved pick in library", lambda: photo_card(ui, picked=True), timeout=45))
+    ui.named("Edit photo")
+    ui.shortcut(21)  # 4
+    ui.text("★ 4 · Pick", "viewDialog")
+    press(ui.control("closeViewDialog"))
+
+    def check_rating(expected):
+        def matches():
+            card = photo_card(ui, picked=True)
+            return card and ("★ 4" in attr(card, "Title")) == expected
+
+        ui.wait(f"four-star rating present = {expected}", matches)
+
+    check_rating(True)
+    press(ui.control("historyUndoBtn"))
+    check_rating(False)
+    press(ui.control("historyRedoBtn"))
+    check_rating(True)
+    print("Save a rotation in the photo editor")
+    press(photo_card(ui, picked=True))
     press(ui.named("Edit photo"))
-    press(ui.control("exportBtn", timeout=30))
+    ui.control("exportBtn", timeout=30)
+    ui.click("Rotate Right")
+    ui.text("rotate 90")
+    press(ui.control("saveBtn"))
+    ui.wait(
+        "edit saved",
+        lambda: not attr(ui.find_id("saveBtn"), "Enabled") and attr(ui.find_id("exportBtn"), "Title") == "Export…",
+    )
+    press(ui.control("exportBtn"))
     field = ui.control("exportDest")
     if attr(field, "Value"):
         raise RuntimeError("Expected an empty custom destination in the new profile")
     print("Use Export → Browse and choose a folder in the macOS Open panel")
     ui.browse("exportOverlay", destination)
-    ui.wait("destination field to reflect selection", lambda: attr(field, "Value") == str(destination))
+    ui.selected_path(field, destination)
     print("Reopen the native chooser and cancel")
     ui.browse("exportOverlay")
-    if attr(field, "Value") != str(destination):
-        raise RuntimeError("Cancel changed the export destination")
-    print("Export a JPEG to the chosen folder")
+    ui.selected_path(field, destination)
+    print("Save a preset with rating metadata, reopen the editor and export")
+    rating = ui.control("exportMetadataRating")
+    if not attr(rating, "Value"):
+        press(rating)
+    ui.value(rating, 1)
+    press(ui.control("exportPresetSaveBtn"))
+    # WebKit exposes the modal input via focus before it appears in AXChildren.
+    ui.wait(
+        "preset name field", lambda: attr(attr(ui.app, "FocusedUIElement"), "DOMIdentifier") == "exportPresetDialogName"
+    )
+    ui.fill(attr(ui.app, "FocusedUIElement"), "Desktop test")
+    ui.shortcut(36)  # Return submits the preset form.
+    ui.value(ui.control("exportPreset"), "Desktop test")
+    ui.click("Cancel", within="exportOverlay")
+    ui.click("Back")
+    press(ui.named("Edit photo"))
+    ui.text("rotate 90")
+    press(ui.control("exportBtn"))
+    ui.value(ui.control("exportPreset"), "Desktop test")
+    ui.selected_path(ui.control("exportDest"), destination)
+    ui.value(ui.control("exportMetadataRating"), 1)
     press(ui.control("exportSubmitBtn"))
     ui.wait("export to finish", lambda: (destination / PHOTO).is_file() and not ui.find_id("exportOverlay"), timeout=60)
 
 
 def check_library_picker(ui, destination):
-    from macos_accessibility import attr, press
+    from macos_accessibility import press
 
     print("Return to the viewer and check Browse in Library folders")
     press(ui.named("Back", within=None))
@@ -213,25 +262,66 @@ def check_library_picker(ui, destination):
     press(ui.named("Add folder"))
     ui.browse("viewDialog", destination)
     path = ui.named("Folder path", "AXTextField")
-    ui.wait("library folder selection", lambda: attr(path, "Value") == str(destination))
+    ui.selected_path(path, destination)
     press(ui.named("Cancel"))
     ui.named("Add folder")
+    press(ui.control("closeViewDialog"))
 
 
-def verify_files(original, digest, destination):
+def verify_files(original, digest, destination, *, edited=False):
     if hashlib.sha256(original.read_bytes()).digest() != digest or set(original.parent.iterdir()) != {original}:
         raise RuntimeError("Export modified the source directory or original photo")
     with Image.open(destination / PHOTO) as result:
         result.load()
+        expected_size = SIZE[::-1] if edited else SIZE
         if (
             result.format != "JPEG"
-            or result.size != SIZE
-            or any(abs(a - b) > 5 for a, b in zip(result.getpixel((256, 160)), COLOR, strict=True))
+            or result.size != expected_size
+            or any(
+                abs(a - b) > 5
+                for a, b in zip(result.getpixel((result.width // 2, result.height // 2)), COLOR, strict=True)
+            )
         ):
             raise RuntimeError("Export is not the expected full-size JPEG")
+        if edited:
+            xmp = ET.fromstring(result.info.get("xmp", b"<empty/>"))
+            if xmp.findtext(".//{http://ns.adobe.com/xap/1.0/}Rating") != "4":
+                raise RuntimeError("The saved preset did not export the four-star rating")
 
 
-def run(package, root, diagnostics):
+def webview_errors(home, root):
+    log = home / "desktop.log"
+    if not log.is_file():
+        return
+    for line in log.read_text(errors="replace").splitlines():
+        if "Unhandled promise rejection:" not in line and "Uncaught error:" not in line:
+            continue
+        line = line.replace(str(root), "<test>")
+        # WebKit reports this layout warning during transitions. Keep other
+        # errors (including other ResizeObserver errors) fatal.
+        if "Uncaught error: ResizeObserver loop completed with undelivered notifications." in line:
+            print(line, file=sys.stderr)
+            continue
+        yield line
+
+
+def system_actions(executable, root, home, original, diagnostics):
+    from macos_disposable import check_system_actions, test_volume
+
+    with test_volume(root) as volume:
+        directory = volume / "Photos"
+        directory.mkdir()
+        photo = directory / PHOTO
+        photo.write_bytes(original.read_bytes())
+        home.mkdir()
+        with session(executable, home, diagnostics) as ui:
+            import_and_flag(ui, directory)
+            check_system_actions(ui, volume, photo)
+
+
+def run(package, root, diagnostics, *, audit=False):
+    import macos_workflows as workflows
+
     executable = copy_package(package, root)
     source = root / "Photo library"
     source.mkdir()
@@ -242,21 +332,30 @@ def run(package, root, diagnostics):
     destination.mkdir()
     home = root / "profile"
     home.mkdir()
-    log = home / "desktop.log"
+    system_home = root / "system-profile"
+    disposable = audit and hosted_desktop()
     try:
         with session(executable, home, diagnostics) as ui:
             import_and_flag(ui, source)
+            if audit:
+                from macos_button_audit import audit_buttons
+
+                audit_buttons(ui)
         with session(executable, home, diagnostics) as ui:
             export_photo(ui, destination)
             check_library_picker(ui, destination)
-        verify_files(original, digest, destination)
+            verify_files(original, digest, destination, edited=True)
+            workflows.run(ui, root, home, disposable=disposable)
+        with session(executable, home, diagnostics) as ui:
+            workflows.verify_restore(ui, PHOTO)
+        if disposable:
+            system_actions(executable, root, system_home, original, diagnostics)
+        elif audit:
+            print("Skipping clipboard, Finder and Trash checks outside a disposable GitHub-hosted Mac")
+        verify_files(original, digest, destination, edited=True)
     finally:
         # Only surface webview errors. Never upload the profile or runtime token.
-        errors = [
-            line.replace(str(root), "<test>")
-            for line in log.read_text(errors="replace").splitlines()
-            if "Unhandled promise rejection:" in line or "Uncaught error:" in line
-        ]
+        errors = [line for profile in (home, system_home) for line in webview_errors(profile, root)]
         if errors:
             print(*errors, sep="\n", file=sys.stderr)
             if diagnostics:
@@ -266,11 +365,20 @@ def run(package, root, diagnostics):
     print("PASS — exported the expected JPEG and preserved the source")
 
 
+def hosted_desktop():
+    return os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("VIREO_RUNNER_ENVIRONMENT") == "github-hosted"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, help="Path to a trusted Vireo.app or Vireo DMG")
     parser.add_argument(
         "--diagnostics", type=Path, help="Save accessibility identifiers and an optional window capture on failure"
+    )
+    parser.add_argument(
+        "--audit",
+        action="store_true",
+        help="Also exercise reversible controls and, on GitHub-hosted Macs, system actions",
     )
     args = parser.parse_args()
     if sys.platform != "darwin":
@@ -281,7 +389,7 @@ def main():
     if args.diagnostics:
         args.diagnostics.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="vireo-package-") as directory:
-        run(args.package.resolve(strict=True), Path(directory), args.diagnostics)
+        run(args.package.resolve(strict=True), Path(directory), args.diagnostics, audit=args.audit)
 
 
 if __name__ == "__main__":
