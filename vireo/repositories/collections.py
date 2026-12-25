@@ -39,6 +39,13 @@ import re
 import sqlite3
 from typing import TypedDict
 
+from metadata_search import (
+    has_metadata_rule,
+    photo_metadata_predicates,
+    prediction_search_values,
+    term_binds,
+    values_contain,
+)
 from repositories import UNSET, chunks
 from repositories.candidate_subjects import (
     PERSON_VEHICLE_CHECKED_SQL,
@@ -410,6 +417,12 @@ _COMPLETE_REVIEW = """NOT EXISTS (
 )"""
 
 
+_WORKSPACE_MEMBERSHIP = """(
+    p.folder_id IN (SELECT folder_id FROM workspace_folders WHERE workspace_id=?)
+    OR p.id IN (SELECT photo_id FROM workspace_photos WHERE workspace_id=?)
+)"""
+
+
 class CollectionRepository:
     def __init__(self, conn, resolve_workspace_id):
         self.conn = conn
@@ -693,6 +706,11 @@ class CollectionRepository:
             # straight after the joins, so its workspace ids still bind first.
             condition = f"{photo_visible_in_workspace_sql('p.id')} AND ({condition})"
             params[0:0] = [self.workspace_id, self.workspace_id]
+        elif has_metadata_rule(root):
+            # Test visibility on the scan's covering index. Joining the union
+            # would fetch the full photo row before testing a search term.
+            condition = f"{_WORKSPACE_MEMBERSHIP} IS TRUE AND ({condition})"
+            params[0:0] = [self.workspace_id, self.workspace_id]
         else:
             folder_join += (
                 " JOIN photo_workspace_visibility wf"
@@ -942,6 +960,33 @@ class CollectionRepository:
             [*params, self.workspace_id, *statuses, auto_match_marker],
         ).fetchone()[0]
 
+    def _scoped_rules(self, rules, collection_id, folder_id, include_offline_folders):
+        folder_join, join_clause, where, params = self.build_query_from_rules(
+            rules, include_offline_folders=include_offline_folders,
+        )
+        where, params = self._append_collection_restriction(
+            collection_id,
+            where,
+            params,
+            include_offline_folders=include_offline_folders,
+        )
+        where, params = self._append_folder_restriction(folder_id, where, params)
+        return folder_join, join_clause, where, params
+
+    def search_page_rules(self, rules, *, collection_id=None, folder_id=None, include_offline_folders=False):
+        """Resolve search once for the counts, position and rows of a single page.
+
+        The caller holds one read snapshot. Keep even a library-wide result in
+        one parameter instead of expanding thousands of IDs into the SQL.
+        """
+        folders, joins, where, params = self._scoped_rules(
+            rules, collection_id, folder_id, include_offline_folders,
+        )
+        ids = self.conn.execute(
+            f"SELECT json_group_array(p.id) FROM photos p {folders} {joins} {where}", params,
+        ).fetchone()[0]
+        return [_SearchMatches(ids)]
+
     def count_photos_for_rules(
         self,
         rules,
@@ -956,16 +1001,9 @@ class CollectionRepository:
         Raises ValueError on malformed input (propagated from
         ``build_query_from_rules``).
         """
-        folder_join, join_clause, where, params = self.build_query_from_rules(
-            rules, include_offline_folders=include_offline_folders,
+        folder_join, join_clause, where, params = self._scoped_rules(
+            rules, collection_id, folder_id, include_offline_folders,
         )
-        where, params = self._append_collection_restriction(
-            collection_id,
-            where,
-            params,
-            include_offline_folders=include_offline_folders,
-        )
-        where, params = self._append_folder_restriction(folder_id, where, params)
         query = f"""
             SELECT COUNT(DISTINCT p.id) FROM photos p
             {folder_join}
@@ -1049,16 +1087,9 @@ class CollectionRepository:
         ``build_query_from_rules``); ``count_photos_for_rules`` gives the
         matching total. Raises ValueError on malformed rules.
         """
-        folder_join, join_clause, where, params = self.build_query_from_rules(
-            rules, include_offline_folders=include_offline_folders,
+        folder_join, join_clause, where, params = self._scoped_rules(
+            rules, collection_id, folder_id, include_offline_folders,
         )
-        where, params = self._append_collection_restriction(
-            collection_id,
-            where,
-            params,
-            include_offline_folders=include_offline_folders,
-        )
-        where, params = self._append_folder_restriction(folder_id, where, params)
         order, order_params = self._photo_sort_clause(sort)
         page = max(1, page)
         offset = (page - 1) * per_page
@@ -1207,14 +1238,9 @@ class CollectionRepository:
           decide where the stack ends.
         """
         settings = normalize_browse_stack_config(stack_config)
-        folder_join, join_clause, where, params = self.build_query_from_rules(
-            rules, include_offline_folders=include_offline_folders,
+        folder_join, join_clause, where, params = self._scoped_rules(
+            rules, collection_id, folder_id, include_offline_folders,
         )
-        where, params = self._append_collection_restriction(
-            collection_id, where, params,
-            include_offline_folders=include_offline_folders,
-        )
-        where, params = self._append_folder_restriction(folder_id, where, params)
         pcols = ", ".join(f"p.{c.strip()}" for c in PHOTO_COLS.split(","))
         if include_offline_folders:
             pcols += ", f.status AS folder_status"
@@ -1705,16 +1731,9 @@ class CollectionRepository:
         display order — the rules analog of ``get_photo_ids`` (select-all,
         visual-search candidate scope). Raises ValueError on malformed rules.
         """
-        folder_join, join_clause, where, params = self.build_query_from_rules(
-            rules, include_offline_folders=include_offline_folders,
+        folder_join, join_clause, where, params = self._scoped_rules(
+            rules, collection_id, folder_id, include_offline_folders,
         )
-        where, params = self._append_collection_restriction(
-            collection_id,
-            where,
-            params,
-            include_offline_folders=include_offline_folders,
-        )
-        where, params = self._append_folder_restriction(folder_id, where, params)
         order, order_params = self._photo_sort_clause(sort)
         query = f"""
             SELECT DISTINCT p.id FROM photos p
@@ -1761,16 +1780,9 @@ class CollectionRepository:
         ids = [int(pid) for pid in dict.fromkeys(photo_ids)]
         if not ids:
             return None
-        folder_join, join_clause, where, params = self.build_query_from_rules(
-            rules, include_offline_folders=include_offline_folders,
+        folder_join, join_clause, where, params = self._scoped_rules(
+            rules, collection_id, folder_id, include_offline_folders,
         )
-        where, params = self._append_collection_restriction(
-            collection_id,
-            where,
-            params,
-            include_offline_folders=include_offline_folders,
-        )
-        where, params = self._append_folder_restriction(folder_id, where, params)
         order, order_params = self._photo_sort_clause(sort)
         # Rank exactly the row set ``query_photos`` pages through, DISTINCT
         # included. Today every rule predicate compiles to an EXISTS subquery
@@ -1832,8 +1844,7 @@ class CollectionRepository:
         # arm multiplies rows, so facets can aggregate without DISTINCT or
         # materializing the workspace's full union first.
         ws = self.workspace_id
-        membership = """(p.folder_id IN (SELECT folder_id FROM workspace_folders WHERE workspace_id=?)
-                OR p.id IN (SELECT photo_id FROM workspace_photos WHERE workspace_id=?))"""
+        membership = _WORKSPACE_MEMBERSHIP
         # For small workspaces the OR can seek directly to the granted rows.
         # For broad ones, constructing both ID lists costs more than walking
         # the tag or capture index. Estimate with covering indexes only. The
@@ -2447,6 +2458,13 @@ def _is_scalar(value):
     return value is None or isinstance(value, str | int | float | bool)
 
 
+class _SearchMatches(dict):
+    """Internal ID set. A client cannot submit a precomputed search."""
+
+    def __init__(self, ids):
+        super().__init__(field="photo_ids", value=ids)
+
+
 class SnapshotMembers(dict):
     """Internal rule for a resolved snapshot. JSON filters cannot construct one."""
 
@@ -2611,6 +2629,17 @@ def _keyword_not_exists(predicate, predicate_params):
 
 
 def _species_exists(name_op):
+    return (
+        "EXISTS (SELECT 1 FROM photo_keywords pk "
+        "JOIN keywords k ON k.id = pk.keyword_id "
+        "LEFT JOIN taxa t ON t.id = k.taxon_id "
+        "WHERE pk.photo_id = p.id AND "
+        + _species_name_matches(name_op)
+        + ")"
+    )
+
+
+def _species_name_matches(name_op):
     """``name_op`` is a SQL fragment with ``{name_col}`` for
     the column reference — e.g. ``{name_col} = ?`` or
     ``{name_col} LIKE ?``. Formatted four times, once per
@@ -2653,11 +2682,7 @@ def _species_exists(name_op):
     # them (and ``is not`` would silently include them).
     leaf_no_root_pred = name_op.format(name_col="k.name")
     return (
-        "EXISTS (SELECT 1 FROM photo_keywords pk "
-        "JOIN keywords k ON k.id = pk.keyword_id "
-        "LEFT JOIN taxa t ON t.id = k.taxon_id "
-        "WHERE pk.photo_id = p.id "
-        "AND (k.is_species = 1 OR k.type = 'taxonomy') "
+        "(k.is_species = 1 OR k.type = 'taxonomy') "
         "AND (t.rank = 'species' OR t.rank IS NULL) "
         "AND ("
         f"(k.taxon_id IS NULL AND {legacy_pred})"
@@ -2681,7 +2706,7 @@ def _species_exists(name_op):
         "AND rootless.parent_id IS NULL "
         "AND (rootless.is_species = 1 OR rootless.type = 'taxonomy')"
         f") AND {leaf_no_root_pred})"
-        "))))))"
+        ")))))"
     )
 
 
@@ -2771,6 +2796,8 @@ class _RuleQueryBuilder:
         return self.build_leaf(node)
 
     def build_leaf(self, rule):
+        if isinstance(rule, _SearchMatches):
+            return "p.id IN (SELECT value FROM json_each(?))", [rule["value"]]
         if isinstance(rule, SnapshotMembers):
             # Intersect with current visibility and the other filters as usual.
             return "p.id IN (SELECT photo_id FROM library_snapshot_members WHERE view_id=?)", [rule["value"]]
@@ -2911,32 +2938,20 @@ class _RuleQueryBuilder:
         )
 
     def _metadata_rule(self, field, op, value, rule):
-        from metadata_search import (
-            photo_metadata_predicates,
-            prediction_search_values,
-            term_binds,
-            values_contain,
-        )
-
         if op not in ("contains", "not_contains") or not isinstance(value, str) or not value.strip():
             raise ValueError("metadata search requires contains/not_contains and a nonempty string")
         if len(value) > 4096:
             raise ValueError("metadata search is limited to 4,096 characters")
         like = f"%{escape_like(value)}%"
-        parts, params = photo_metadata_predicates(like, value)
+        # Include the displayed species spelling even on a hierarchy leaf.
+        species = _species_name_matches("{name_col} LIKE ? ESCAPE '\\'")
+        parts, params = photo_metadata_predicates(like, value, species, [like] * 4)
         parts.append(
             "EXISTS (SELECT 1 FROM photo_color_labels search_color "
             "WHERE search_color.photo_id = p.id AND search_color.workspace_id = ? "
             "AND search_color.color LIKE ? ESCAPE '\\')"
         )
         params.extend([self._repo.workspace_id, like])
-        # Preserve the displayed canonical species-name lookup from
-        # quick search, including hierarchy leaves linked to a root.
-        species_sql, species_params = self.build_leaf(
-            {"field": "species", "op": "contains", "value": value}
-        )
-        parts.append(species_sql)
-        params.extend(species_params)
         if self._repo.workspace_id is None:
             condition = "(" + " OR ".join(parts) + ")"
             return (f"NOT {condition}" if op == "not_contains" else condition), params

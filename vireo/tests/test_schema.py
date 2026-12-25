@@ -1199,3 +1199,18 @@ def test_version_69_keeps_partial_folders_without_inventing_a_cause(tmp_path):
     schema.ensure_schema(path)
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT status, partial_scan FROM folders").fetchall() == [("partial", None)]
+
+
+def test_version_82_builds_metadata_index_for_existing_photos(tmp_path):
+    path = str(tmp_path / "catalog.db")
+    with Database(path) as db:
+        folder = workspace_folders.add_folder(db, "/photos", name="Photos")
+        photo = photo_ingest.add_photo(db, folder_id=folder, filename="swallow.jpg",
+                                       extension=".jpg", file_size=100, file_mtime=1.0)
+        db.commit()
+        db.conn.execute("DROP INDEX idx_photos_metadata")
+        db.conn.execute("PRAGMA user_version=82")
+        schema._apply_pending(db.conn)
+        assert db.collections.query_photo_ids([
+            {"field": "metadata", "op": "contains", "value": "swallo"},
+        ]) == [photo]

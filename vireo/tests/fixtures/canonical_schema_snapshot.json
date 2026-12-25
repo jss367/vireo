@@ -1195,6 +1195,12 @@
    "CREATE INDEX idx_photo_exports_photo ON photo_exports(photo_id, exported_at DESC)"
   ],
   [
+   "index",
+   "idx_photos_metadata",
+   "photos",
+   "CREATE INDEX idx_photos_metadata ON photos(id, filename, extension, timestamp, flag, camera_make, camera_model, lens, companion_path, width, height, rating, focal_length, aperture, shutter_speed, iso, latitude, longitude)"
+  ],
+  [
    "table",
    "species_choices",
    "species_choices",

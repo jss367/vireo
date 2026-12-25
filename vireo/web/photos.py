@@ -43,6 +43,7 @@ from db import Database
 from file_replace import replace_file
 from flask import Blueprint, after_this_request, jsonify, request
 from highlights_payload import photo_highlight_entries
+from metadata_search import has_metadata_rule
 from photo_payload import (
     attach_detections,
     attach_edit_recipes,
@@ -922,30 +923,20 @@ def create_photos_blueprint(
 
         if payload.get("ids_only"):
             return query.rules_ids_response(visual_info)
-        # A target sitting on a page boundary can move onto the adjacent
-        # page when ingestion or deletion commits between the position lookup
-        # and the page fetch below. The response would still carry a valid
-        # ``focus_page`` while the rows it returns omit the photo — and
-        # Browse deliberately does not page towards a focused target, so it
-        # would clear the very selection this path exists to preserve. Hold
-        # one SQLite read snapshot across the lookup, the counts and the page,
-        # the same guarantee ``/api/browse/init`` gives its focused first
-        # paint. Opt-in, so ordinary Browse paging keeps its
-        # transaction-free behaviour.
-        #
-        # ``try``/``finally`` rather than ``/api/browse/init``'s rollback
-        # before each error return: the enrichers and count queries below can
-        # raise something other than ValueError, and the snapshot has to be
-        # released on those paths too.
-        focus_snapshot = query.focus_photo_id is not None
-        if focus_snapshot and not db.in_transaction:
+        # An insert or delete can move the focused photo across a page
+        # boundary. Keep its position, the counts and the page on one
+        # snapshot. A search also reuses matching IDs across these reads.
+        # Release a snapshot we opened even if a page enricher fails.
+        page_snapshot = query.focus_photo_id is not None
+        if not db.in_transaction and (page_snapshot or has_metadata_rule(query.rules)):
             db.begin()
+            page_snapshot = True
         try:
             return query.rules_page_response(visual_info)
         finally:
             # rollback(), not commit(): this endpoint is read-only, and the
             # rollback is what releases the snapshot.
-            if focus_snapshot and db.in_transaction:
+            if page_snapshot and db.in_transaction:
                 db.rollback()
 
     @blueprint.route("/api/photos/ids")
@@ -2399,9 +2390,13 @@ class _PhotosQuery:
         return jsonify(payload_out)
 
     def rules_page_response(self, visual_info: JsonDict | None) -> ErrorResponse | Response:
-        """Serve one page of the rule tree's matches; runs inside the
-        focused request's read snapshot."""
+        """Serve one page of matches, sharing the snapshot for focus and search."""
         try:
+            if has_metadata_rule(self.rules):
+                self.rules = self.db.collections.search_page_rules(
+                    self.rules, collection_id=self.collection_id, folder_id=self.folder_id,
+                    include_offline_folders=self.include_offline or self.include_availability,
+                )
             result = self._query_rules_page()
         except ValueError as exc:
             return self.json_error(str(exc), 400)
