@@ -22,7 +22,7 @@
       "photos",
       "directory"
     ],
-    "answer": "Choose Import to add photos in place or copy them to an archive. For automatic imports, open Library folders in Browse, add a folder, leave Include subfolders checked and choose Automatically add new photos. Review the folder and enable automatic import."
+    "answer": "Choose Import to add photos in place or copy them to an archive. For automatic imports, expand Folders in Browse, choose Library folders, add a folder, leave Include subfolders checked and choose Automatically add new photos. Review the folder and enable automatic import."
   },
   {
     "question": "How do I classify my photos?",
@@ -191,8 +191,66 @@
     "answer": "Collections group photos across folders. Create a fixed collection from a selection in Browse or save a live view to include future matches."
   },
   {
+    "question": "How do I switch views or return to All photos?",
+    "category": "Library views",
+    "keywords": [
+      "view",
+      "switch",
+      "all photos",
+      "saved view",
+      "sidebar",
+      "picker"
+    ],
+    "answer": "Choose a saved view in the Library sidebar or in the picker beside the Vireo logo. To return to All photos, click the active view in the sidebar again or click the × beside its name above the photos."
+  },
+  {
+    "question": "Which tools work with the current view?",
+    "category": "Library views",
+    "keywords": [
+      "view",
+      "tools",
+      "tabs",
+      "pages",
+      "actions",
+      "export"
+    ],
+    "answer": "Choose a tab or open Pages to find more tools for this view. Use Actions to export a selection or the whole view."
+  },
+  {
+    "question": "How do I build and save a view?",
+    "category": "Library views",
+    "keywords": [
+      "view",
+      "save",
+      "live",
+      "snapshot",
+      "trips",
+      "dates",
+      "places",
+      "species",
+      "browse by"
+    ],
+    "answer": "Combine dates, places, folders and species across your library. Trips suggests periods with several capture days, allowing one day off. Choose one and save it to name your trip. Search inside a section to find a hidden parent. Save a live view to include future matches, or a snapshot to keep today’s membership."
+  },
+  {
+    "question": "What do the Browse by sections show?",
+    "category": "Library views",
+    "keywords": [
+      "browse by",
+      "sections",
+      "imports",
+      "cameras",
+      "lenses",
+      "offline",
+      "folders",
+      "sort",
+      "group"
+    ],
+    "answer": "All photos includes offline originals. Each photo appears once, even in overlapping folders. Imports shows recorded, fixed import collections. Cameras and Lenses use recorded equipment names. Grouping and sorting only affect this grid."
+  },
+  {
     "question": "Which photos can a view use?",
-    "category": "Browsing",
+    "category": "Library views",
     "keywords": [
       "view",
       "library",
@@ -203,14 +261,17 @@
   },
   {
     "question": "How do I combine folders in a view?",
-    "category": "Browsing",
+    "category": "Library views",
     "keywords": [
       "view",
       "folders",
+      "combine",
+      "exclude",
+      "subfolder",
       "archive",
       "filter"
     ],
-    "answer": "In Browse, expand Folders, choose Combine folders and select the folders. Exclude any unwanted subfolders, apply your other filters, then choose Save view."
+    "answer": "In Browse, expand Folders and click a folder to open it. Command-click more folders (Ctrl-click on Windows and Linux) to combine them. To leave a subfolder out, point at its row and choose ⊘. The line above the folders counts the set and Clear empties it. Apply your other filters, then choose Save view."
   },
   {
     "question": "Do I need an internet connection?",

@@ -18,6 +18,19 @@ export function dateLabel(choice) {
   return id.length === 10 ? days.format(new Date(id)) : id;
 }
 
+/** A trip row's id holds its first and last day. Returns '' for any other id.
+ * @param {string} id */
+export function tripLabel(id) {
+  try {
+    const [first,last] = JSON.parse(id);
+    const span = days.formatRange(new Date(first), new Date(last));
+    // Within one month the days read as one figure: Nov 2–3, 2025.
+    return first.slice(0,7) === last.slice(0,7) ? span.replace(/\s–\s/,'–') : span;
+  } catch {
+    return '';
+  }
+}
+
 /** @param {Choice|undefined} choice */
 function bounds(choice) {
   if (!choice || choice.id === 'none') return ['', ''];

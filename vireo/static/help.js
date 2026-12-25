@@ -6,6 +6,8 @@
   var modal = /** @type {HTMLElement} */ (document.getElementById('helpModal'));
   var input = /** @type {HTMLInputElement} */ (document.getElementById('helpSearchInput'));
   var results = /** @type {HTMLElement} */ (document.getElementById('helpResults'));
+  // The category a link asked for, kept until the help entries have loaded.
+  var pendingCategory = '';
 
   // Load help data and init Fuse
   fetch('/static/help.json')
@@ -22,6 +24,7 @@
         includeMatches: true
       });
       renderGrouped(helpData);
+      if (pendingCategory && modal.classList.contains('active')) showCategory(pendingCategory);
     })
     .catch(function() {
       results.innerHTML = '<div class="help-empty">Failed to load help data. Please try again later.</div>';
@@ -93,8 +96,21 @@
   input.addEventListener('input', onSearch);
   window._helpSearchRefresh = onSearch;
 
-  // Open / close
-  window.openHelpModal = function() {
+  // Put one category's heading at the top of the list, for a link that opens Help on a topic.
+  /** @param {string} category */
+  function showCategory(category) {
+    var headings = results.querySelectorAll('.help-category');
+    for (var i = 0; i < headings.length; i++) {
+      var heading = /** @type {HTMLElement} */ (headings[i]);
+      if (heading.textContent !== category) continue;
+      results.scrollTop += heading.getBoundingClientRect().top - results.getBoundingClientRect().top - 8;
+      return;
+    }
+  }
+
+  // Open / close. A category name opens the list at that category.
+  /** @param {string} [category] */
+  window.openHelpModal = function(category) {
     // A managed VireoDialog on the stack has made this overlay's branch inert
     // via updateBackground(), so showing the help modal would present a
     // panel whose search input and controls cannot be focused. Treat the F1
@@ -119,6 +135,9 @@
     }
     input.value = '';
     onSearch();
+    pendingCategory = typeof category === 'string' ? category : '';
+    if (pendingCategory) showCategory(pendingCategory);
+    else results.scrollTop = 0;
     input.focus();
   };
 

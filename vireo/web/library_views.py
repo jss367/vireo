@@ -142,6 +142,7 @@ def create_library_blueprint(
                 else:
                     detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
                 detail["color_label"] = db.photo_labels.get(pid)
+                detail["inspection_read_only"] = pid in db.library.inspection_restrictions([pid])
                 detail["flag_note"] = flag_note(db, pid, detail["flag"])
                 detail["versions"] = [
                     {"id": v["id"], "name": v.get("name"), "kind": v["kind"]} for v in db.photo_versions.list(pid)

@@ -17,6 +17,9 @@ const defaults = window.vireoShortcutDefaults('browse');
 /** @param {string} name */
 export function binding(name) { return window._vireoShortcuts?.browse?.[name] ?? defaults[name] ?? ''; }
 
+/** @param {string} keys */
+export function shortcutText(keys) { return window.formatShortcut(keys); }
+
 export {exportHistory} from '../export-history/panel.js';
 
 /** @param {VireoConfirmOptions} options */
