@@ -9,6 +9,7 @@ import pytest
 import services.local_workspace as local_workspace
 from db import Database
 from fake_trash import FakeTrash
+from job_type_names import job_type_name
 from repositories.folders import FolderRepository
 from services import photo_ingest, workspace_folders
 from services.local_workspace import (
@@ -2402,8 +2403,7 @@ def test_scan_endpoint_refuses_while_transition_job_is_pending(tmp_path, monkeyp
             (other / "kestrel.jpg").write_bytes(b"another root")
             blocked = client.post("/api/jobs/scan", json={"root": str(other)})
             assert blocked.status_code == 409
-            body = blocked.get_json()["error"].lower()
-            assert 'the "copy photos for local work" job' in body
+            assert f'the "{job_type_name("work-locally-stage")}" job' in blocked.get_json()["error"]
         finally:
             hold.set()
         wait_for_job_via_client(client, job_id)
@@ -2459,8 +2459,7 @@ def test_move_folder_endpoint_refuses_while_transition_job_is_pending(tmp_path, 
                 json={"folder_id": folder_id, "destination": str(destination)},
             )
             assert blocked.status_code == 409
-            body = blocked.get_json()["error"].lower()
-            assert 'the "copy photos for local work" job' in body
+            assert f'the "{job_type_name("work-locally-stage")}" job' in blocked.get_json()["error"]
         finally:
             hold.set()
         wait_for_job_via_client(client, job_id)
@@ -2522,8 +2521,7 @@ def test_stage_endpoint_refuses_while_scan_is_paused(tmp_path, monkeypatch):
                 "/api/catalog/local-copy/stage", json={}
             )
             assert blocked.status_code == 409
-            body = blocked.get_json()["error"].lower()
-            assert "scan" in body
+            assert f'the "{job_type_name("scan")}" job' in blocked.get_json()["error"]
         finally:
             runner.cancel_job(job_id)
         wait_for_job_via_client(client, job_id)

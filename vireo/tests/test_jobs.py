@@ -7,6 +7,7 @@ import threading
 import time
 
 import pytest
+from job_type_names import job_type_name
 from testing.waits import synchronization_timeout
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -148,7 +149,7 @@ def test_job_admitted_beside_a_transfer_still_keeps_the_next_transfer_out():
     try:
         release_transfer.set()
         wait_for_job_via_runner(runner, transfer)
-        with pytest.raises(WorkspaceBusyError, match=r'busy with the "Import photos" job'):
+        with pytest.raises(WorkspaceBusyError, match=f'busy with the "{job_type_name("import")}" job'):
             runner.start_singleton("send-to-nas", lambda job: None, singleton_key="next",
                                    workspace_id=1, exclusive_workspace=True,
                                    workspace_paths=[os.path.join(os.sep, "other")])
@@ -319,7 +320,7 @@ def test_waiting_transfer_names_the_jobs_it_waits_for():
     try:
         assert reported.wait(synchronization_timeout(10))
         assert not admitted.wait(0.3)
-        assert phrases == ['the "Scan folders for photos" job (running)']
+        assert phrases == [f'the "{job_type_name("scan")}" job (running)']
         assert waiting_seen == [[{"id": scan, "type": "scan", "status": "running"}]]
         scan_release.set()
         finished = wait_for_job_via_runner(runner, move_id)
@@ -327,7 +328,7 @@ def test_waiting_transfer_names_the_jobs_it_waits_for():
         assert finished["result"] == {"waiting_on_after": None}
         assert "waiting_on" not in finished
         # The phrase is published once per change, not on every poll.
-        assert phrases == ['the "Scan folders for photos" job (running)']
+        assert phrases == [f'the "{job_type_name("scan")}" job (running)']
     finally:
         scan_release.set()
         wait_for_job_via_runner(runner, scan)
@@ -479,7 +480,7 @@ def test_busy_rejection_names_running_jobs():
     release = threading.Event()
     export = runner.start("export", lambda job: release.wait(synchronization_timeout(10)), workspace_id=1)
     try:
-        with pytest.raises(WorkspaceBusyError, match=r'busy with the "Export photos" job \(running'):
+        with pytest.raises(WorkspaceBusyError, match=rf'busy with the "{job_type_name("export")}" job \(running'):
             runner.start_singleton("send-to-nas", lambda job: None, singleton_key="archive",
                                    workspace_id=1, exclusive_workspace=True)
     finally:
@@ -496,9 +497,9 @@ def test_describe_job_and_durations():
     assert format_duration(3 * 3600 + 120) == "3 h 2 min"
     assert format_duration(7200) == "2 h"
     assert describe_job({"type": "missing_originals_scan", "status": "queued"}) == (
-        'the "Check for missing originals" job (queued)')
+        f'the "{job_type_name("missing_originals_scan")}" job (queued)')
     assert describe_jobs([{"type": "export", "status": "paused"}, {"type": "batch-delete", "status": "queued"}]) == (
-        'the "Export photos" job (paused) and the "Delete photos" job (queued)')
+        f'the "{job_type_name("export")}" job (paused) and the "{job_type_name("batch-delete")}" job (queued)')
 
 
 def test_job_runner_shutdown_cancels_and_joins_workers():
