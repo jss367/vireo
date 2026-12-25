@@ -1,5 +1,7 @@
 export const createDateOrder = window.createDateOrder;
 export const browseForFolder = window.browseForFolder;
+/** Opens Help scrolled to one of its categories. @param {string} category */
+export function openHelp(category) { window.openHelpModal(category); }
 
 /** @typedef {Record<string, any>} Data */
 /** @param {string} path @param {Data} [body] @param {AbortSignal} [signal] @param {Record<string,string>} [headers] */

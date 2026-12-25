@@ -1,4 +1,4 @@
-import {button, dialogGeneration, el, entry, modal, node, panel, select} from './controls.js';
+import {button, dialogGeneration, entry, modal, node, panel, select} from './controls.js';
 import {browseForFolder, request} from './shared.js';
 
 /** @typedef {Record<string, any>} Data */
@@ -146,5 +146,3 @@ export async function libraryFolders() {
     modal.append(previous);
   }
 }
-
-el('libraryFolders').addEventListener('click',libraryFolders);
