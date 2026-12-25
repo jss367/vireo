@@ -14,6 +14,12 @@ def _open_page(page, label):
     expect(page.locator("#navOverflowMenu")).to_be_hidden()
 
 
+def _return_to_library(page):
+    # The tab strip renders after the navbar has bound its buttons.
+    expect(page.locator(".nav-tab.active")).to_have_count(1)
+    page.locator("#navLibrary").click()
+
+
 def _enter_classic_tool(page):
     if page.locator("#libraryMaintenance").get_attribute("open") is None:
         page.locator("#libraryMaintenance summary").click()
@@ -265,22 +271,23 @@ def test_open_fixed_selection_in_native_tool(live_server, page, tool, label, pic
     page.set_default_timeout(5000)
     page.goto(live_server["url"] + "/library?source=library")
     expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator(".lv-card input").first.check()
     _open_page(page, label)
     expect(page.locator(".nav-tab.active")).to_have_attribute("data-nav-id", tool)
-    page.locator(".lv-card input").first.check()
-    page.locator("#toolSummary").get_by_text("Prepare collection").click()
-    page.get_by_label("Collection name").fill("Frames to check")
-    page.locator("#dialogBody").get_by_text("Create collection").click()
-    page.locator("#dialogBody").get_by_text("Open collection in " + label).click()
-    expect(page.locator(picker + " option:checked")).to_have_text("Frames to check")
+    expect(page.locator(".lv-card input:checked")).to_have_count(1)
+    page.get_by_role("button", name="Review the 1 selected photo in " + label).click()
+    name = re.compile(r"^1 photo from All photos · ")
+    expect(page.locator(picker + " option:checked")).to_have_text(name)
     assert "?collection_id=" in page.url
     link = page.url
-    page.goto(live_server["url"] + "/library")
+    _return_to_library(page)
+    expect(page.locator(".lv-card")).to_have_count(5)
     page.locator("#libraryMaintenance summary").click()
     page.locator("#reopenReview").click()
+    expect(page.locator("#dialogBody")).to_contain_text(re.compile(r"1 photo · made "))
     page.locator("#dialogBody").get_by_role("button", name=label, exact=True).click()
     expect(page).to_have_url(link)
-    expect(page.locator(picker + " option:checked")).to_have_text("Frames to check")
+    expect(page.locator(picker + " option:checked")).to_have_text(name)
 
 
 def test_library_tools_do_not_offer_a_workspace_switcher(live_server, page):
@@ -817,12 +824,8 @@ def test_review_tools_open_only_the_prepared_collection(live_server, page, name,
     expect(page.locator(".lv-card")).to_have_count(1)
     _open_page(page, name)
     expect(page.locator("#viewAxes")).to_be_visible()
-    page.get_by_text("Prepare collection…").click()
-    expect(page.locator("#dialogBody")).to_contain_text("1 photo ·")
-    page.get_by_placeholder("Collection name").fill("Review one")
-    page.get_by_text("Create collection", exact=True).click()
     with page.expect_response("**" + api) as capture:
-        page.get_by_text("Open collection in " + name, exact=True).click()
+        page.get_by_role("button", name="Review this photo in " + name).click()
     response = capture.value
     assert response.ok, response.text()
     db = live_server["db"]
@@ -908,3 +911,67 @@ def test_inaturalist_compares_only_species_in_the_selected_date(live_server, pag
     expect(headings).to_have_text(["American Robin"])
     page.locator("#navPhotoView").select_option(label="All photos")
     expect(headings).to_have_text(["American Robin", "Red-tailed Hawk"])
+
+
+def test_review_tab_on_all_photos_opens_the_tool_and_library_returns_to_the_grid(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "Identify")
+    expect(page).to_have_url(url + "/review?from=library")
+    expect(page.locator("#collectionFilter option:checked")).to_have_text("All collections")
+    assert not live_server["db"].library.reviews(live_server["db"].catalog_key)
+    _return_to_library(page)
+    expect(page).to_have_url(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    # Arriving at the tab from another page opens the tool the same way, and Back leaves it.
+    page.goto(url + "/jobs")
+    page.goto(url + "/library?tool=locations")
+    expect(page).to_have_url(url + "/locations/review?scope=all&from=library")
+    page.go_back()
+    expect(page).to_have_url(url + "/jobs")
+
+
+def test_review_tab_on_a_filtered_view_starts_one_review_set_and_continues_it(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    assert not db.library.reviews(db.catalog_key)
+    page.get_by_role("button", name="Review this photo in Identify").click()
+    expect(page.locator("#collectionFilter option:checked")).to_have_text(re.compile(r"^Four stars and up · "))
+    review, = db.library.reviews(db.catalog_key)
+    assert review["count"] == 1
+    assert page.url == f"{url}/review?collection_id={review['collection']}&library_review={review['review']}"
+
+    _return_to_library(page)
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator("#filterChips")).to_contain_text("Four stars and up")
+    _open_page(page, "By species")
+    summary = page.locator("#toolSummary")
+    expect(summary).to_contain_text("The fixed set has 1 photo and was made on")
+    expect(summary.get_by_role("button", name="Start a new review of this photo")).to_be_visible()
+    summary.get_by_role("button", name="Continue review of " + review["name"]).click()
+    expect(page.locator("#cullCollection option:checked")).to_have_text(review["name"])
+    assert f"/cull?collection_id={review['collection']}&" in page.url
+    assert len(db.library.reviews(db.catalog_key)) == 1
+
+
+def test_process_preview_without_saved_processes_links_to_the_process_page(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    with db.transaction():
+        db.conn.execute("DELETE FROM saved_processes")
+    page.set_default_timeout(6000)
+    page.goto(url + "/library?tool=process")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.get_by_role("button", name="Preview process…").click()
+    body = page.locator("#dialogBody")
+    expect(body).to_contain_text("No saved processes. Save one on the Process page, then preview again.")
+    body.get_by_role("link", name="Open Process").click()
+    expect(page).to_have_url(url + "/pipeline?from=library")
+    expect(page.locator("#navLibrary")).to_be_visible()

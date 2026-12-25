@@ -53,10 +53,10 @@ export function reviewChoices({tool, total, picked, whole, existing, open, start
       tool + ' opens on your whole library. Check photos here first to review only those.');
   }
   if (!total) return [node('p', 'No photos in this view to review in ' + tool + '.')];
-  const fresh = 'Review these ' + photos(total) + ' in ' + tool;
-  if (!existing) return choices([button(fresh, start, 'lv-primary')], fixed);
+  const these = total === 1 ? 'this photo' : 'these ' + photos(total);
+  if (!existing) return choices([button('Review ' + these + ' in ' + tool, start, 'lv-primary')], fixed);
   return choices([button('Continue review of ' + existing.name, resume, 'lv-primary'),
-    button('Start a new review of these ' + photos(total), start)],
+    button('Start a new review of ' + these, start)],
     'The fixed set has ' + photos(existing.count) + (existing.created ? ' and was made on ' + reviewDate(existing.created) : '') +
     '. This view has ' + photos(total) + ' now.');
 }
