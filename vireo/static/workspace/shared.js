@@ -1,5 +1,5 @@
 // The Workspace page's boundary with shared code: the navbar (safeFetch,
-// showToast, formatDuration, the workspace switcher and edit-navigation
+// showToast, formatDuration, formatJobType, the workspace switcher and edit-navigation
 // cursors), vireo-utils.js, and vireo-work-locally.js (the Work Locally panel
 // and the per-folder local-copy state, `window.vireoLocalFolders`). Page
 // modules import these names from here instead of reaching for globals, so
@@ -30,6 +30,11 @@ export function showToast(message, kind) {
 /** @param {number} seconds */
 export function formatDuration(seconds) {
   return window.formatDuration(seconds);
+}
+
+/** The navbar's on-screen name for a job type. @param {string} type */
+export function formatJobType(type) {
+  return window.formatJobType(type);
 }
 
 /** The Work Locally controller from vireo-work-locally.js, or null before it loads. */

@@ -3,7 +3,7 @@
 // ES module.
 
 import { byId } from './state.js';
-import { escapeHtml, formatDuration, safeFetch } from './shared.js';
+import { escapeHtml, formatDuration, formatJobType, safeFetch } from './shared.js';
 
 /** A raw result object as "key: value" pairs, arrays and objects summarized. @param {unknown} raw */
 function resultKeysText(raw) {
@@ -69,7 +69,7 @@ export async function loadHistory() {
       if (r.origin === 'user') {
         startedBy = ' <span style="color:var(--text-muted);" title="User-started operation">(User)</span>';
       }
-      html += '<tr><td>' + escapeHtml(r.type) + startedBy + '</td><td class="' + cls + '">' + r.status + '</td>' +
+      html += '<tr><td>' + escapeHtml(formatJobType(r.type)) + startedBy + '</td><td class="' + cls + '">' + r.status + '</td>' +
         '<td>' + started + '</td><td>' + duration + '</td><td style="' + (r.status === 'failed' ? 'color:var(--danger);' : '') + '">' + escapeHtml(result) + '</td></tr>';
     });
     html += '</tbody></table>';

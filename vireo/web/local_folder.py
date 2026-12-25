@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from db import Database
 from flask import Blueprint, jsonify, request
+from job_type_names import job_type_name
 from services import workspace_folders
 from services.local_folder import (
     LOCAL_FOLDER_JOB_TYPES,
@@ -568,7 +569,7 @@ def create_local_folder_blueprint(
         return None
 
     def _busy_job_error(job: JobDict) -> str:
-        return f"Wait for the {job['type']} job to finish before working locally"
+        return f'Wait for the "{job_type_name(job["type"])}" job to finish before working locally'
 
     def _legacy_error(db: Database, workspace_id: int) -> ErrorResponse | None:
         if legacy_local_state(db, workspace_id):
@@ -1172,7 +1173,7 @@ def create_local_folder_blueprint(
         with transition_lock:
             busy = _busy_job(db, root_ids, workspace_id)
             if busy:
-                return json_error(f"Wait for the {busy['type']} job to finish before syncing", 409)
+                return json_error(f'Wait for the "{job_type_name(busy["type"])}" job to finish before syncing', 409)
             job_id = runner.start(
                 "work-locally-folder-sync",
                 work,
@@ -1231,7 +1232,7 @@ def create_local_folder_blueprint(
             busy = _busy_job(db, root_ids, workspace_id)
             if busy:
                 return json_error(
-                    f"Wait for the {busy['type']} job to finish before discarding", 409
+                    f'Wait for the "{job_type_name(busy["type"])}" job to finish before discarding', 409
                 )
             job_id = runner.start(
                 "work-locally-folder-discard",

@@ -303,6 +303,8 @@ interface Window {
   Fuse?: typeof Fuse;
   VIREO_FILE_MANAGER_NAME?: string;
   VIREO_REVEAL_LABEL?: string;
+  /** Job type to on-screen name, from vireo/job_type_names.py. */
+  VIREO_JOB_TYPE_NAMES?: Record<string, string>;
   VireoTextSearch?: typeof VireoTextSearch;
 }
 // The navbar modules' exports, typed once here and referenced with

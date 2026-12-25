@@ -24,6 +24,7 @@ from app_paths import media_root
 from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from flask import Blueprint, current_app, jsonify, request
+from job_type_names import job_type_name
 from preview_cache import lightbox_fit_preview_sizes, paired_preview_ready
 from runtime_warnings import (
     build_cpu_runtime_warning,
@@ -677,7 +678,7 @@ def create_job_launchers_blueprint(
                 pending = pending_local_workspace_transition(ctx.workspace_id)
                 if pending:
                     return json_error(
-                        f"Wait for the {pending['type']} job to finish before scanning; "
+                        f'Wait for the "{job_type_name(pending["type"])}" job to finish before scanning; '
                         "otherwise the scan would add folder rows the workspace's local "
                         "manifest doesn't cover.",
                         409,
