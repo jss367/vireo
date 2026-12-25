@@ -325,6 +325,7 @@ interface PublicationPreview {
   publication_warning?:string;
 }
 interface InatPreparedPhoto extends PublicationPreview {
+  tag_options?: string[];
   oauth_login?: string;
   error?: string; mode?: string; scientific_name?: string; species?: string;
   species_options?: InatSpeciesOption[];
@@ -335,6 +336,8 @@ interface InatPreparedPhoto extends PublicationPreview {
   existing_observation_url?: string; upload_url?: string;
 }
 interface InatQueueItem extends PublicationPreview {
+  cardIndex: number;
+  tags: {name: string; included: boolean}[];
   oauth_login?: string;
   comparison?: {login: string; name: string; id: number; additionalPhotoIds?: number[]; preparation?:string; note?:string};
   photo_id: number; taxon_name: string; observed_on: string; species_options?: InatSpeciesOption[];

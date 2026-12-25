@@ -82,6 +82,12 @@ Open **iNaturalist** and choose a saved view or narrow the photos in the Library
 
 The same filters apply to **Next**, **Select views of the same individual**, and **Prepare best photo**. Changing the Library view refreshes the comparison and clears the previous photo choices. You can review the observation before submitting it.
 
+In the review dialog, **Add observation** opens a photo picker for the whole library. Choose a thumbnail to edit that observation. **Remove observation** takes it out of this submission and leaves the photo in your library.
+
+Photo keywords start crossed out. Click a tag to include it, or type a new tag and press Enter. Click a checked tag to leave it out. These choices apply only to the submission. When exporting for browser upload, Vireo writes selected tags to the JPEG.
+
+Uncheck **Include coordinates** to withhold the location. **Obscured** and **Private** still send the exact coordinates to iNaturalist. Geoprivacy does not hide place names you include in tags or notes.
+
 ## Publish a view
 
 Open **Website** from Browse. The photo view picker carries the current view and its temporary filters. Use the Library sidebar on Website to change the source for publishing or export. Your Browse view stays intact. Checking thumbnails in Browse does not change the source. The first count shows the size of the source. The publication summary shows which photos qualify for the chosen content. **Export view photos and metadata** uses the entire selected view.

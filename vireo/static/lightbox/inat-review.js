@@ -1,0 +1,256 @@
+import {safeFetch} from '../navbar-shared-helpers.js';
+import {vireoThumbnailUrl} from './edits.js';
+
+/** @param {InatQueueItem} item */
+export function photoPreview(item) {
+  const idx = item.cardIndex;
+  const note = item.publication_warning || item.comparison?.note;
+  const thumbnail = vireoThumbnailUrl({id: item.photo_id, edit_recipe: item.edit_recipe});
+  const automatic = item.publication_recipe;
+  const params = new URLSearchParams({size: '720', apply_crop: '1', recipe: JSON.stringify(automatic)});
+  const src = automatic ? '/photos/' + item.photo_id + '/edit-preview?' + params : thumbnail;
+  const alt = automatic ? 'Automatic edit preview' : item.edit_recipe ? 'Saved edit' : 'Original photo';
+  const extra = item.comparison?.additionalPhotoIds || [];
+  return `<div class="inat-photo">
+    <img class="inat-preview" loading="lazy" src="${escapeAttr(src)}" alt="${alt}">
+    ${automatic ? `<label class="inat-auto"><input type="checkbox" checked id="inatAuto${idx}"> Use automatic edit</label>
+      <figure><img class="inat-original" loading="lazy" src="${escapeAttr(thumbnail)}" alt=""><figcaption>Original photo</figcaption></figure>`
+    : `<span class="inat-caption">${alt}</span>`}
+    <span class="inat-filename">${escapeHtml(item.filename)}</span>
+    ${extra.length ? `<div class="inat-views">${extra.map(id =>
+      `<img src="/thumbnails/${id}.jpg" alt="Additional view">`).join('')}</div>
+      <span>${1 + extra.length} views of one individual</span>` : ''}
+    ${note ? `<div class="inat-card-status${item.publication_warning ? ' warning' : ''}">${escapeHtml(note)}</div>` : ''}
+  </div>`;
+}
+
+/** @param {HTMLElement} card */
+export function bindPreview(card) {
+  const choice = card.querySelector('input[id^="inatAuto"]');
+  if (!(choice instanceof HTMLInputElement)) return;
+  const image = /** @type {HTMLImageElement} */ (card.querySelector('.inat-preview'));
+  const edited = image.src;
+  choice.addEventListener('change', () => {
+    image.src = choice.checked ? edited : edited.split('?')[0] + '?size=720&recipe=%7B%7D';
+    image.alt = choice.checked ? 'Automatic edit preview' : 'Original photo';
+    const original = card.querySelector('figure');
+    if (original) original.hidden = !choice.checked;
+  });
+}
+
+/** @param {HTMLElement} card @param {InatQueueItem} item @param {boolean} quick */
+export function bindTags(card, item, quick) {
+  const section = /** @type {HTMLElement} */ (card.querySelector('.inat-tags'));
+  section.innerHTML = `<label for="inatTag${item.cardIndex}">${quick ? 'JPEG tags' : 'Tags'}</label>
+    <div class="inat-tag-list"></div>
+    <form><input id="inatTag${item.cardIndex}" placeholder="Add a tag" aria-label="New tag" autocomplete="off" maxlength="256">
+      <button class="inat-secondary" type="submit">Add</button></form>
+    <div class="inat-card-status error" role="alert"></div>`;
+  const list = /** @type {HTMLElement} */ (section.querySelector('.inat-tag-list'));
+  const input = /** @type {HTMLInputElement} */ (section.querySelector('input'));
+  const add = /** @type {HTMLButtonElement} */ (section.querySelector('form button'));
+
+  const problem = /** @type {HTMLElement} */ (section.querySelector('[role=alert]'));
+  function validate() {
+    const selected = item.tags.filter(tag => tag.included).map(tag => tag.name);
+    problem.textContent = selected.some(name => [...name].length > 256 || /[\r\n\0]/.test(name))
+      ? 'Use single-line tags of up to 256 characters.'
+      : [...selected.join(', ')].length > 750 ? 'Shorten the selected tags to 750 characters in total.' : '';
+  }
+
+  /** @param {InatQueueItem['tags'][number]} tag */
+  function chip(tag) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'inat-tag';
+    button.textContent = tag.name;
+    button.setAttribute('aria-label', tag.name);
+    function refresh() {
+      button.setAttribute('aria-pressed', String(tag.included));
+      button.title = tag.included ? 'Included · Click to omit' : 'Omitted · Click to include';
+    }
+    refresh();
+    button.addEventListener('click', () => {
+      tag.included = !tag.included;
+      refresh();
+      validate();
+    });
+    list.append(button);
+  }
+  item.tags.forEach(chip);
+  validate();
+  add.disabled = true;
+  input.addEventListener('input', () => { add.disabled = !input.value.trim(); });
+  section.querySelector('form')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = input.value.trim();
+    if (!name || add.disabled) return;
+    const existing = item.tags.findIndex(tag => tag.name.toLowerCase() === name.toLowerCase());
+    if (existing < 0) {
+      const tag = {name, included: true};
+      item.tags.push(tag);
+      chip(tag);
+    } else if (!item.tags[existing]?.included) {
+      /** @type {HTMLButtonElement} */ (list.children[existing]).click();
+    }
+    validate();
+    input.value = '';
+    add.disabled = true;
+    input.focus();
+  });
+}
+
+/** @param {InatQueueItem} item */
+export function directFields(item) {
+  const idx = item.cardIndex;
+  return `<div class="inat-field-row">
+      <label>Species / Taxon<input id="inatTaxon${idx}" value="${escapeAttr(item.taxon_name)}"></label>
+      <label>Date observed<input id="inatDate${idx}" type="date" value="${escapeAttr(item.observed_on)}"></label>
+    </div>
+    <div class="inat-tags"></div>
+    <label>Notes<textarea id="inatDesc${idx}" placeholder="Optional" rows="2">${escapeHtml(item.description)}</textarea></label>
+    <div class="inat-coordinates">
+      <label><input type="checkbox" id="inatIncludeLocation${idx}" checked> Include coordinates</label>
+      <div class="inat-geo-fields">
+        <label>Latitude<input id="inatLat${idx}" inputmode="decimal" aria-describedby="inatGeoHint${idx}" value="${escapeAttr(item.latitude)}"></label>
+        <label>Longitude<input id="inatLng${idx}" inputmode="decimal" aria-describedby="inatGeoHint${idx}" value="${escapeAttr(item.longitude)}"></label>
+        <label>Geoprivacy<select id="inatGeo${idx}" aria-describedby="inatGeoHint${idx}">
+          <option value="open">Open</option><option value="obscured">Obscured</option><option value="private">Private</option>
+        </select></label>
+      </div>
+      <div class="inat-hint" id="inatGeoHint${idx}" aria-live="polite"></div>
+    </div>`;
+}
+
+/** @param {HTMLElement} card @param {InatQueueItem} item @param {boolean} quick */
+export function bindCoordinates(card, item, quick) {
+  const box = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatIncludeLocation"]'));
+  const hint = /** @type {HTMLElement} */ (card.querySelector('.inat-hint'));
+  if (quick) {
+    const refresh = () => {
+      hint.hidden = !box.checked;
+      const link = card.querySelector('a[data-inat-upload]');
+      // Remove cached coordinates even for the browser's Copy Link action.
+      if (link instanceof HTMLAnchorElement && !box.checked) link.href = link.href.split('?')[0] || link.href;
+    };
+    box.addEventListener('change', refresh);
+    refresh();
+    return;
+  }
+  const latitude = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatLat"]'));
+  const longitude = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatLng"]'));
+  const privacy = /** @type {HTMLSelectElement} */ (card.querySelector('select[id^="inatGeo"]'));
+  box.checked = item.latitude !== '' || item.longitude !== '';
+  function refresh() {
+    latitude.disabled = longitude.disabled = !box.checked;
+    const lat = latitude.value.trim();
+    const lng = longitude.value.trim();
+    const empty = !box.checked || (!lat && !lng);
+    const badLat = !empty && !(lat && Math.abs(Number(lat)) <= 90);
+    const badLng = !empty && !(lng && Math.abs(Number(lng)) <= 180);
+    const invalid = badLat || badLng;
+    privacy.disabled = empty || invalid;
+    latitude.setAttribute('aria-invalid', String(badLat));
+    longitude.setAttribute('aria-invalid', String(badLng));
+    hint.classList.toggle('error', invalid);
+    hint.textContent = invalid ? 'Enter a valid latitude and longitude or clear both.'
+      : empty ? 'No coordinates will be sent.'
+      : privacy.value === 'private' ? 'iNaturalist receives the exact location and hides it from public view.'
+      : privacy.value === 'obscured' ? 'iNaturalist receives the exact location and shows a nearby point publicly.'
+      : 'Anyone may see the exact location.';
+  }
+  for (const field of [box, latitude, longitude, privacy]) field.addEventListener('input', refresh);
+  refresh();
+}
+
+/** @typedef {{id: number, filename: string, timestamp?: string}} LibraryPhoto */
+
+/**
+ * Keep the review controls mounted so switching to the library cannot reset edits.
+ * @param {HTMLButtonElement} add @param {InatQueueItem[]} queue
+ * @param {(photoId: number) => Promise<InatQueueItem>} prepare
+ * @param {(item: InatQueueItem) => void} append
+ */
+export function chooseObservation(add, queue, prepare, append) {
+  const panel = document.createElement('div');
+  panel.id = 'inatPicker';
+  panel.innerHTML = `<form><input type="search" placeholder="Search by filename" aria-label="Search by filename">
+    <button class="inat-secondary">Search</button></form>
+    <p role="status"></p><div class="inat-library"></div>
+    <div class="inat-pages"><button class="inat-secondary">Previous</button>
+      <button class="inat-secondary">Next</button></div>`;
+  document.getElementById('inatCards')?.before(panel);
+  add.textContent = 'Back to review';
+  const search = /** @type {HTMLInputElement} */ (panel.querySelector('input'));
+  const status = /** @type {HTMLElement} */ (panel.querySelector('p'));
+  const grid = /** @type {HTMLElement} */ (panel.querySelector('.inat-library'));
+  const previous = /** @type {HTMLButtonElement} */ (panel.querySelector('.inat-pages button'));
+  const next = /** @type {HTMLButtonElement} */ (panel.querySelector('.inat-pages button:last-child'));
+  const used = new Set(queue.flatMap(item => [item.photo_id, ...(item.comparison?.additionalPhotoIds || [])]));
+  let page = 1;
+  let query = '';
+  let request = 0;
+  function back() {
+    panel.remove();
+    add.textContent = 'Add observation';
+    add.onclick = () => chooseObservation(add, queue, prepare, append);
+    add.focus();
+  }
+  add.onclick = back;
+
+  /** @param {number} id */
+  async function select(id) {
+    panel.inert = true;
+    status.textContent = 'Preparing photo for review…';
+    try {
+      const item = await prepare(id);
+      if (!panel.isConnected) return;
+      back();
+      append(item);
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : 'Could not prepare this photo.';
+      panel.inert = false;
+    }
+  }
+
+  /** @param {number} target */
+  async function load(target) {
+    const current = ++request;
+    previous.disabled = next.disabled = true;
+    grid.replaceChildren();
+    status.textContent = 'Loading library…';
+    const rules = query ? [{field: 'filename', op: 'contains', value: query}] : [];
+    try {
+      const result = await /** @type {Promise<{photos: LibraryPhoto[], total: number}>} */ (safeFetch('/api/photos/query', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({rules, page: target, per_page: 12, sort: 'date_desc'}),
+      }, {toast: false}));
+      if (current !== request || !panel.isConnected) return;
+      page = target;
+      previous.disabled = page === 1;
+      next.disabled = page * 12 >= result.total;
+      panel.querySelector('.inat-pages')?.toggleAttribute('hidden', previous.disabled && next.disabled);
+      status.textContent = result.total ? 'Choose a photo for a new observation.' : 'No matching photos.';
+      for (const photo of result.photos) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.disabled = used.has(photo.id);
+        button.innerHTML = `<img src="/thumbnails/${photo.id}.jpg" alt=""><span>${escapeHtml(photo.filename)}</span>
+          <small>${button.disabled ? 'Already added' : escapeHtml(photo.timestamp?.slice(0, 10) || '')}</small>`;
+        button.addEventListener('click', () => select(photo.id));
+        grid.append(button);
+      }
+    } catch (error) {
+      if (current === request) status.textContent = error instanceof Error ? error.message : 'Could not load photos.';
+    }
+  }
+  panel.querySelector('form')?.addEventListener('submit', event => {
+    event.preventDefault();
+    query = search.value.trim();
+    load(1);
+  });
+  previous.onclick = () => load(page - 1);
+  next.onclick = () => load(page + 1);
+  search.focus();
+  load(1);
+}

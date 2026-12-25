@@ -1689,49 +1689,132 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .sc-footer a:hover { text-decoration: underline; }
 
 /* ---------- iNat Submission Modal ---------- */
-.inat-modal { width: 560px; display: flex; flex-direction: column; }
-#inatCards { min-height: 0; }
-#inatActions { align-items: flex-end; }
-.inat-modal .modal-btn:disabled { opacity: .5; cursor: default; }
+.modal.inat-modal {
+  width: min(880px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+  box-sizing: border-box; display: flex; flex-direction: column;
+  padding: 0; border-radius: 12px; font-size: 13px; color: var(--text-primary);
+}
+#inatModal [hidden], .inat-modal:has(#inatPicker) :is(#inatCards, #inatStrip, #inatActions) { display: none; }
+.inat-heading, #inatActions, #inatStrip:not([hidden]), .inat-links, .inat-pages {
+  display: flex; align-items: center; gap: 10px;
+}
+.inat-heading { justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--border-primary); }
+.inat-heading h3 { margin: 0; font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
+#inatCards, #inatPicker { overflow-y: auto; min-height: 0; padding: 20px 22px; overscroll-behavior: contain; }
+#inatActions { padding: 14px 22px; border-top: 1px solid var(--border-primary); margin: 0; }
+#inatActions:has(#inatTokenSetup) { align-items: flex-end; }
+#inatActions > .modal-btn-cancel { order: 1; }
+#inatSubmitBtn { order: 2; }
+#inatAccount { margin-right: auto; color: var(--text-muted); font-size: 12px; }
+.inat-modal a { color: var(--text-secondary); text-underline-offset: 3px; }
+.inat-modal button { font-family: inherit; }
+.inat-modal button:disabled { opacity: .5; cursor: default; }
+.inat-modal :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.inat-secondary, .inat-tag, .inat-library button, .inat-tabs button {
+  cursor: pointer; background: var(--bg-secondary); color: var(--text-primary);
+  border: 1px solid var(--border-secondary); border-radius: 6px; padding: 7px 12px; font-size: 13px;
+}
+.inat-secondary:hover:enabled, .inat-tag:hover:enabled, .inat-library button:hover:enabled, .inat-tabs button:hover {
+  border-color: var(--accent); background: var(--accent-dim);
+}
+#inatAdd { flex: none; }
+.inat-modal:not(:has(#inatPicker)) #inatAdd::before { content: '+'; margin-right: 6px; }
+#inatStrip:not([hidden]) { padding: 10px 22px; border-bottom: 1px solid var(--border-primary); background: var(--bg-panel); }
+.inat-tabs { display: flex; gap: 8px; flex: 1; overflow-x: auto; padding: 2px; }
+.inat-tabs button { position: relative; padding: 2px; }
+.inat-tabs button[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.inat-tabs img { display: block; width: 68px; height: 46px; border-radius: 3px; object-fit: cover; }
+.inat-tabs span {
+  position: absolute; bottom: 4px; left: 4px; font-size: 11px; background: rgb(0 0 0 / 70%);
+  color: white; padding: 1px 4px; border-radius: 3px;
+}
+.inat-tabs .success span::after { content: ' ✓'; }
+.inat-tabs .error span { background: var(--danger); color: var(--danger-text); }
+.inat-tabs .error span::after { content: ' !'; }
+#inatRemove { border-color: transparent; background: transparent; color: var(--text-secondary); font-size: 12px; }
+#inatRemove:hover { color: var(--danger); }
+.inat-card:not([hidden]) {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr); gap: 14px 24px; align-items: start;
+}
+.inat-photo {
+  display: flex; flex-direction: column; align-items: center; padding: 14px; gap: 8px; text-align: center;
+  background: var(--bg-panel); border-radius: 9px; color: var(--text-secondary); font-size: 12px;
+}
+.inat-preview { max-width: 100%; max-height: 300px; border-radius: 5px; display: block; }
+.inat-photo figure { margin: 4px 0 0; }
+.inat-original { display: block; max-width: 108px; max-height: 72px; margin: 0 auto 5px; border-radius: 4px; }
+.inat-filename { max-width: 100%; overflow-wrap: anywhere; color: var(--text-muted); }
+.inat-caption, .inat-photo figcaption { font-weight: 550; }
+.inat-views { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+.inat-views img { width: 60px; height: 48px; object-fit: contain; }
+.inat-card-fields, .inat-quick { display: flex; flex-direction: column; min-width: 0; gap: 15px; }
+.inat-field-row, .inat-geo-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(146px, 38%); gap: 10px; }
+.inat-geo-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 10px 0 6px; }
+.inat-coordinates, .inat-handoff { padding-top: 14px; border-top: 1px solid var(--border-primary); }
+.inat-card-fields label, .inat-quick legend { display: block; color: var(--text-secondary); font-size: 13px; font-weight: 550; min-width: 0; }
+.inat-modal label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.inat-auto { color: var(--text-primary); font-size: 13px; padding: 4px 0; }
+.inat-modal input[type=checkbox] { margin: 0; cursor: pointer; }
+.inat-modal :is(input:not([type=checkbox]), select, textarea) {
+  display: block; font: inherit; font-weight: 400; color: var(--text-primary);
+  width: 100%; min-width: 0; box-sizing: border-box; background: var(--bg-input);
+  border: 1px solid var(--border-secondary); border-radius: 5px; padding: 7px 9px;
+}
+.inat-modal label > :is(input:not([type=checkbox]), select, textarea) { margin-top: 5px; }
+.inat-modal :is(input:not([type=checkbox]), select):disabled { background: var(--bg-tertiary); color: var(--text-muted); }
+.inat-modal textarea { resize: vertical; min-height: 50px; line-height: 1.4; }
+.inat-hint, .inat-handoff p, .inat-species-choice p { font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.inat-hint.error { color: var(--danger); }
+.inat-tags, .inat-tags form, #inatPicker form, .inat-tag-list:not(:empty) { display: flex; gap: 7px; }
+.inat-tags { flex-direction: column; }
+.inat-tag-list { flex-wrap: wrap; }
+.inat-tag-list:empty { display: none; }
+.inat-tag { overflow-wrap: anywhere; border-radius: 18px; padding: 5px 10px; font-size: 12px; }
+.inat-tag[aria-pressed=false] { border-style: dashed; text-decoration: line-through; color: var(--text-muted); }
+.inat-tag[aria-pressed=true] { background: var(--accent-dim); border-color: var(--accent); }
+.inat-tag[aria-pressed=true]::before { content: '✓'; margin-right: 5px; }
+.inat-quick { border: 0; padding: 0; margin: 0; gap: 9px; }
+.inat-quick legend, .inat-species-choice p { margin: 0 0 8px; }
+.inat-quick label span { font-weight: 400; overflow-wrap: anywhere; }
+.inat-links { justify-content: flex-end; }
+.inat-handoff { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 18px; }
+.inat-handoff > div:first-child { flex: 1 1 220px; }
+.inat-handoff p { margin: 4px 0 0; }
 #inatTokenSetup { flex: 1; min-width: 0; font-size: 13px; }
 #inatTokenSetup a { color: var(--text-primary); font-weight: 600; }
 #inatQuickTokenStatus { color: var(--text-secondary); overflow-wrap: anywhere; }
 #inatQuickTokenStatus.error { color: var(--danger); }
 .inat-token-controls { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-#inatQuickToken {
-  flex: 1 1 160px; min-width: 0; border-radius: 4px; padding: 7px 8px;
-  background: var(--bg-input); color: var(--text-primary);
-  border: 1px solid var(--border-secondary); font-size: 13px;
-}
-.inat-card {
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-secondary);
-  border-radius: 6px;
-  padding: 12px;
-  margin-bottom: 10px;
-}
-.inat-card-header { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
-.inat-card-thumb { width: 80px; height: 80px; object-fit: cover; border-radius: 4px; }
-.inat-card-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.inat-card-fields label { font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 2px; }
-.inat-card-fields input, .inat-card-fields select, .inat-card-fields textarea {
-  width: 100%; background: var(--bg-secondary); color: var(--text-primary);
-  border: 1px solid var(--border-secondary); border-radius: 3px;
-  padding: 5px 8px; font-size: 12px; outline: none; box-sizing: border-box;
-}
-.inat-card-fields textarea { grid-column: 1 / -1; resize: vertical; min-height: 36px; }
-.inat-species-choice { margin-bottom: 10px; }
-.inat-species-choice p { font-size: 12px; line-height: 1.5; color: var(--text-secondary); margin: 0 0 6px; }
-.inat-species-choice select {
-  width: 100%; background: var(--bg-secondary); color: var(--text-primary);
-  border: 1px solid var(--border-secondary); border-radius: 3px;
-  padding: 5px 8px; font-size: 12px; box-sizing: border-box;
-}
-.inat-card-status { font-size: 12px; margin-top: 6px; }
-.inat-card-status.success { color: var(--accent); }
+#inatQuickToken { flex: 1 1 160px; }
+.inat-card-status { font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.inat-card > .inat-card-status, #inatQuickExportStatus { grid-column: 1 / -1; flex-basis: 100%; }
+.inat-card-status:empty { display: none; }
+.inat-card-status.success { color: var(--success); }
 .inat-card-status.error { color: var(--danger); }
 .inat-card-status.warning { color: var(--warning); }
-.inat-progress { margin-top: 12px; }
+#inatCards > .inat-card-status { margin-bottom: 12px; }
+.inat-modal .inat-progress { margin: 0 22px 14px; }
+#inatPicker p { margin: 12px 0; color: var(--text-secondary); }
+.inat-library { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px; }
+.inat-library button { padding: 8px; }
+.inat-library img { width: 100%; height: 100px; object-fit: contain; }
+.inat-library span { display: block; overflow-wrap: anywhere; margin: 4px 0; }
+.inat-library small { color: var(--text-muted); }
+.inat-pages { justify-content: flex-end; margin-top: 10px; }
+@media (max-width: 760px) {
+  .inat-card:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .inat-preview { max-height: 220px; }
+  #inatActions { flex-wrap: wrap; }
+  #inatAccount { flex-basis: 100%; }
+  #inatCards, #inatPicker, #inatActions, .inat-heading, #inatStrip:not([hidden]) { padding: 12px; }
+}
+@media (max-width: 470px) {
+  .inat-field-row, .inat-geo-fields { grid-template-columns: minmax(0, 1fr); }
+  .inat-heading h3 { font-size: 15px; }
+  .inat-heading { flex-wrap: wrap; }
+  #inatTokenSetup { flex-basis: 100%; }
+  #inatActions .modal-btn { padding: 7px 10px; }
+}
 .inat-progress-bar {
   height: 8px; background: var(--bg-tertiary); border-radius: 4px; overflow: hidden;
 }

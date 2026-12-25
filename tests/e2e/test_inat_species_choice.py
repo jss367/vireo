@@ -343,34 +343,49 @@ def test_quick_dialog_keeps_edit_opt_out_when_switching_to_direct(live_server, p
         page.evaluate("submitToInat(1)")
     assert request.value.headers["x-vireo-publication"] == "auto"
     page.get_by_label("Use automatic edit").uncheck()
+    page.locator("#inatTag0").fill("Perched")
+    page.locator("#inatTag0").press("Enter")
     page.locator("#inatQuickToken").fill("valid-token")
     page.locator("#inatQuickTokenBtn").click()
     expect(page.locator("#inatTaxon0")).to_be_visible()
     expect(page.locator("#inatAuto0")).to_have_count(0)
     with page.expect_request("**/api/inat/submit") as submit:
         page.locator("#inatSubmitBtn").click()
+    assert submit.value.post_data_json["tags"] == ["Perched"]
     assert "publication_token" not in submit.value.post_data_json
     assert submit.value.post_data_json["photo_id"] == 1
 
 
-def test_location_summary_distinguishes_obscuring_from_omission(live_server, page):
+def test_geoprivacy_explains_only_the_active_setting_and_omission_is_reversible(live_server, page):
     _open(live_server, page, "direct", OPTIONS)
-    summary = page.locator("#inatLocationSummary")
-    expect(summary).to_contain_text("This photo has GPS")
-    page.locator("#inatLat0").fill("12oops")
-    expect(summary).not_to_contain_text("still send coordinates")
-    expect(summary).to_contain_text("Enter a valid latitude")
-    page.locator("#inatLat0").fill("91")
-    expect(summary).to_contain_text("Enter a valid latitude")
-    page.locator("#inatLat0").fill("0")
-    expect(summary).to_contain_text("full coordinates for 1")
-    page.locator("#inatGeo0").select_option("obscured")
-    expect(summary).to_contain_text("0 set to Open")
-    expect(summary).to_contain_text("still send coordinates")
-    page.get_by_role("button", name="Omit all coordinates").click()
-    expect(page.locator("#inatLat0")).to_have_value("")
-    expect(page.locator("#inatLng0")).to_have_value("")
-    expect(summary).to_have_text("This photo has GPS coordinates. Vireo will omit coordinates and place keywords.")
+    dialog = page.locator("#inatModal")
+    expect(dialog.locator("#inatLocationSummary")).to_have_count(0)
+    expect(dialog.get_by_role("button", name="Omit all coordinates")).to_have_count(0)
+    hint = dialog.locator("#inatGeoHint0")
+    privacy = dialog.get_by_label("Geoprivacy")
+    expect(hint).to_have_text("Anyone may see the exact location.")
+    for invalid in ["12oops", "91", ""]:
+        dialog.get_by_label("Latitude").fill(invalid)
+        expect(hint).to_contain_text("Enter a valid latitude")
+        expect(privacy).to_be_disabled()
+    dialog.get_by_label("Latitude").fill("0")
+    privacy.select_option("obscured")
+    expect(hint).to_contain_text("receives the exact location and shows a nearby point")
+    privacy.select_option("private")
+    expect(hint).to_contain_text("receives the exact location and hides it")
+    include = dialog.get_by_label("Include coordinates")
+    include.uncheck()
+    expect(hint).to_have_text("No coordinates will be sent.")
+    expect(privacy).to_be_disabled()
+    expect(dialog.get_by_label("Longitude")).to_be_disabled()
+    include.check()
+    expect(privacy).to_have_value("private")
+    expect(dialog.get_by_label("Latitude")).to_have_value("0")
+    expect(dialog.get_by_label("Longitude")).to_have_value("-117.1")
+    dialog.get_by_label("Latitude").fill("")
+    dialog.get_by_label("Longitude").fill("")
+    expect(hint).to_have_text("No coordinates will be sent.")
+    expect(privacy).to_be_disabled()
 
 
 def test_quick_dialog_skips_coordinate_warning_for_photo_without_gps(live_server, page):
@@ -378,34 +393,142 @@ def test_quick_dialog_skips_coordinate_warning_for_photo_without_gps(live_server
     page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=prepared))
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("submitToInat(1)")
-    expect(page.locator("#inatLocationSummary")).to_have_text(
-        "This photo has no GPS coordinates. Vireo will omit place keywords."
-    )
+    expect(page.locator("#inatIncludeLocation0")).to_be_disabled()
+    expect(page.locator("#inatCard0 .inat-hint")).to_be_hidden()
 
 
-def test_quick_location_omission_updates_summary_and_checkbox(live_server, page):
-    _open(live_server, page, "quick", OPTIONS)
-    summary = page.locator("#inatLocationSummary")
-    expect(summary).to_contain_text("Anyone with the JPEG or upload link can read the coordinates.")
-    page.get_by_role("button", name="Omit all coordinates").click()
-    location = page.locator("#inatIncludeLocation0")
-    expect(location).not_to_be_checked()
-    expect(summary).to_have_text("This photo has GPS coordinates. Vireo will omit coordinates and place keywords.")
-    location.check()
-    expect(summary).to_contain_text("Anyone with the JPEG or upload link can read the coordinates.")
-
-
-def test_quick_batch_warns_until_last_location_is_unchecked(live_server, page):
+def test_quick_batch_warns_next_to_each_shared_location(live_server, page):
     page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("quick", OPTIONS)))
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("submitToInatBatch([1, 2])")
-    summary = page.locator("#inatLocationSummary")
-    expect(summary).to_contain_text("Full coordinates will be included for 2 photos.")
+    expect(page.locator("#inatCard0 .inat-hint")).to_contain_text("Anyone with the JPEG or upload link")
     page.locator("#inatIncludeLocation0").uncheck()
-    expect(summary).to_contain_text("Full coordinates will be included for 1 photo.")
-    expect(summary).to_contain_text("Anyone with the JPEG or upload link")
-    page.locator("#inatIncludeLocation1").uncheck()
-    expect(summary).to_have_text("2 of 2 photos have GPS coordinates. Vireo will omit coordinates and place keywords.")
+    expect(page.locator("#inatCard0 .inat-hint")).to_be_hidden()
+    page.locator("#inatTab1").click()
+    expect(page.locator("#inatCard1 .inat-hint")).to_be_visible()
+    page.locator("#inatTab0").click()
+    expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
+    page.locator("#inatIncludeLocation0").check()
+    expect(page.locator("#inatCard0 .inat-hint")).to_be_visible()
+
+
+def test_add_observation_preserves_each_photos_tags_and_coordinates(live_server, page):
+    posted = []
+
+    def prepare(route):
+        pid = int(route.request.url.rsplit("/", 1)[1])
+        route.fulfill(json={**_prepared("direct", OPTIONS), "filename": f"hawk{pid}.jpg",
+                            "tag_options": ["Backyard", "In flight", "For <review>"]})
+
+    def submit(route):
+        posted.append(route.request.post_data_json)
+        route.fulfill(json={"observation_url": "https://www.inaturalist.org/observations/1"})
+
+    page.route("**/api/inat/prepare/*", prepare)
+    page.route("**/api/inat/submit", submit)
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1)")
+    dialog = page.locator("#inatModal")
+    first = dialog.locator("#inatCard0")
+    tag = first.get_by_role("button", name="Backyard")
+    expect(tag).to_have_attribute("aria-pressed", "false")
+    tag.click()
+    expect(tag).to_have_attribute("aria-pressed", "true")
+    tag.click()
+    first.get_by_role("button", name="In flight").click()
+    first.get_by_label("New tag").fill("  Adult  ")
+    first.get_by_label("New tag").press("Enter")
+    first.get_by_label("New tag").fill("adult")
+    first.get_by_role("button", name="Add", exact=True).click()
+    expect(first.get_by_role("button", name="Adult")).to_have_attribute("aria-pressed", "true")
+    first.get_by_label("Include coordinates").uncheck()
+    first.get_by_label("Notes").fill("First bird")
+    dialog.get_by_role("button", name="Add observation").click()
+    expect(dialog.locator("#inatSubmitBtn")).to_be_hidden()
+    expect(dialog.get_by_role("button", name="hawk1.jpg")).to_be_disabled()
+    dialog.get_by_label("Search by filename").fill("hawk2")
+    dialog.get_by_label("Search by filename").press("Enter")
+    expect(dialog.locator(".inat-library button")).to_have_count(1)
+    dialog.get_by_role("button", name="hawk2.jpg").click()
+    expect(dialog.locator("#inatStrip img")).to_have_count(2)
+    expect(dialog.locator("#inatTab1")).to_have_attribute("aria-current", "true")
+    second = dialog.locator("#inatCard1")
+    second.get_by_role("button", name="For <review>").click()
+    second.get_by_label("Geoprivacy").select_option("private")
+    second.get_by_label("Longitude").fill("0")
+    dialog.locator("#inatTab0").click()
+    expect(first.get_by_label("Notes")).to_have_value("First bird")
+    expect(first.get_by_label("Include coordinates")).not_to_be_checked()
+    expect(tag).to_have_attribute("aria-pressed", "false")
+    dialog.get_by_role("button", name="Send 2 observations").click()
+    expect(dialog.locator("#inatProgressText")).to_contain_text("2 succeeded")
+    assert [item["photo_id"] for item in posted] == [1, 2]
+    assert posted[0]["tags"] == ["In flight", "Adult"]
+    assert posted[0]["latitude"] is posted[0]["longitude"] is None
+    assert posted[1]["tags"] == ["For <review>"]
+    assert (posted[1]["latitude"], posted[1]["longitude"], posted[1]["geoprivacy"]) == (32.7, 0, "private")
+
+
+def test_removing_observation_keeps_remaining_fields_and_prevents_invalid_batch(live_server, page):
+    posted = []
+
+    def submit(route):
+        posted.append(route.request.post_data_json)
+        route.fulfill(status=502, json={"error": "Photo upload failed"})
+
+    page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
+    page.route("**/api/inat/submit", submit)
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInatBatch([1, 2, 3])")
+    page.locator("#inatTab1").click()
+    page.locator("#inatLat1").fill("91")
+    page.locator("#inatTab0").click()
+    page.locator("#inatRemove").click()
+    page.locator("#inatTab2").click()
+    page.locator("#inatDesc2").fill("Last bird")
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatCard1")).to_be_visible()
+    expect(page.locator("#inatGeoHint1")).to_contain_text("Enter a valid latitude")
+    assert not posted
+    page.locator("#inatRemove").click()
+    expect(page.locator("#inatStrip")).to_be_hidden()
+    page.locator("#inatSpecies2").select_option("0")
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatStatus2")).to_contain_text("Photo upload failed")
+    assert [(s["photo_id"], s["description"], s["taxon_name"]) for s in posted] == [
+        (3, "Last bird", "Haemorhous mexicanus"),
+    ]
+
+
+def test_invalid_tags_stop_the_whole_batch_before_upload(live_server, page):
+    prepared = {**_prepared("direct", []), "tag_options": ["X" * 257]}
+    page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=prepared))
+    posted = []
+    page.route("**/api/inat/submit", lambda route: posted.append(route.request.post_data_json))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInatBatch([1, 2])")
+    page.locator("#inatTab1").click()
+    page.locator("#inatCard1 .inat-tag").click()
+    page.locator("#inatTab0").click()
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatCard1 [role=alert]")).to_be_visible()
+    assert not posted
+    page.locator("#inatCard1 .inat-tag").click()
+    expect(page.locator("#inatCard1 [role=alert]")).to_be_hidden()
+
+
+def test_back_from_library_discards_late_preparation(live_server, page):
+    pending = []
+    _open(live_server, page, "direct", [])
+    page.route("**/api/inat/prepare/2", lambda route: pending.append(route))
+    page.locator("#inatAdd").click()
+    with page.expect_request("**/api/inat/prepare/2"):
+        page.locator("#inatPicker").get_by_role("button", name="hawk2.jpg").click()
+    page.get_by_role("button", name="Back to review").click()
+    with page.expect_response("**/api/inat/prepare/2"):
+        pending[0].fulfill(json=_prepared("direct", []))
+    expect(page.locator("#inatStrip")).to_be_hidden()
+    expect(page.locator("#inatSubmitBtn")).to_have_text("Send to iNaturalist")
 
 
 def test_ready_species_compares_destinations_and_binds_the_chosen_edit(live_server, page):

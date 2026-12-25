@@ -163,7 +163,7 @@ function prepareBest(entry, login, scope) {
             display();
           }
           const prep = result?.preparation;
-          const note = prep ? prep.compared.toLocaleString() + ' candidates checked'
+          const note = prep ? prep.compared.toLocaleString() + (prep.compared === 1 ? ' candidate checked' : ' candidates checked')
             + (prep.measurements_reused ? ' · Reused measurements for ' + prep.measurements_reused
               + (prep.measurements_reused === 1 ? ' photo' : ' photos') : '')
             + (prep.measurement_note ? ' · ' + prep.measurement_note : '') : '';

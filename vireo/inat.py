@@ -64,7 +64,7 @@ def validate_token(token):
 
 def create_observation(token, taxon_name=None, observed_on=None,
                        latitude=None, longitude=None,
-                       description=None, geoprivacy="open", taxon_id=None):
+                       description=None, geoprivacy="open", taxon_id=None, tags=None):
     """Create an iNaturalist observation. Returns observation dict."""
     obs = {}
     if taxon_name:
@@ -78,6 +78,9 @@ def create_observation(token, taxon_name=None, observed_on=None,
         obs["longitude"] = longitude
     if description:
         obs["description"] = description
+    if tags:
+        # The Rails observation endpoint expects a comma-delimited tag_list.
+        obs["tag_list"] = ", ".join(f'"{tag}"' if "," in tag else tag for tag in tags)
     if geoprivacy and geoprivacy != "open":
         obs["geoprivacy"] = geoprivacy
 
@@ -117,7 +120,7 @@ def upload_photo(token, observation_id, photo_path):
 
 def submit_observation(token, photo_path, taxon_name=None, observed_on=None,
                        latitude=None, longitude=None,
-                       description=None, geoprivacy="open", taxon_id=None):
+                       description=None, geoprivacy="open", taxon_id=None, tags=None):
     """Create observation + upload photo. Returns (observation_id, observation_url).
 
     Note: If create_observation succeeds but upload_photo fails, the observation
@@ -127,7 +130,7 @@ def submit_observation(token, photo_path, taxon_name=None, observed_on=None,
         token, taxon_name=taxon_name, observed_on=observed_on,
         taxon_id=taxon_id,
         latitude=latitude, longitude=longitude,
-        description=description, geoprivacy=geoprivacy,
+        description=description, geoprivacy=geoprivacy, tags=tags,
     )
     obs_id = obs["id"]
     obs_url = obs.get("uri")
