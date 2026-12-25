@@ -219,6 +219,13 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library .lv-histogram canvas { display:block; width:min(320px,100%); background:#151719; border-radius:5px; }
 #library .lv-histogram small { display:block; margin-top:5px; }
 /* The inspector shares the grid's viewport, independent of its scroll position. */
+/* The selection count hangs on the button's corner, out of the row's flow, so
+   checking photos never changes the toolbar's width or height. */
+#library #actionMenu { position:relative; white-space:nowrap; }
+#selectedCount { position:absolute; top:-6px; right:-6px; padding:0 5px; border-radius:8px; pointer-events:none;
+  font-size:10.5px; line-height:15px; font-weight:700; font-variant-numeric:tabular-nums;
+  background:var(--accent); color:var(--accent-text,#111); }
+#library #actionMenu[aria-expanded=true] { color:var(--accent); border-color:var(--accent); }
 #library #toggleInspector { display:inline-flex; align-items:center; gap:6px; margin-left:auto; }
 #library #toggleInspector[aria-expanded=true] { color:var(--accent); border-color:var(--accent); }
 #inspectorDivider { cursor:col-resize; touch-action:none; user-select:none; }

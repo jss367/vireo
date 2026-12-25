@@ -265,6 +265,15 @@ function _renderItem(item){
   if (item.chips) {
     const row = document.createElement('div');
     row.className = 'vireo-ctx-chips';
+    // A labeled row says what its glyphs set ("Rating", "Flag").
+    if (item.label) {
+      const name = document.createElement('span');
+      name.className = 'vireo-ctx-chips-label';
+      name.textContent = item.label;
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', item.label);
+      row.appendChild(name);
+    }
     item.chips.forEach(c => {
       const b = document.createElement('span');
       b.className = 'vireo-ctx-chip' + (c.active ? ' is-active' : '') +

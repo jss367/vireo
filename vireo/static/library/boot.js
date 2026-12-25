@@ -7,7 +7,8 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoHeading} from './photo-actions.js';
-import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
+import {describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
+import {editLabel,openActions,showSelection} from './actions-menu.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
@@ -225,7 +226,6 @@ function toolbar() {
   const grid = reviewTools.has(tool) || ['browse','process','export'].includes(tool);
   for (const id of ['viewGroup','viewSort','stackLabel']) el(id).hidden = !grid;
   el('detailsView').hidden = !grid;
-  el('refreshView').textContent = tool === 'inaturalist' ? 'Reload view' : 'Refresh';
   el('sizeLabel').hidden = ['dashboard','map','compare','inaturalist'].includes(tool);
   chips();
 }
@@ -306,11 +306,6 @@ function refine(rule) {
   const base = scope.view.rules;
   scope.view.rules = [...(Array.isArray(base) ? base : base ? [base] : []), rule];
 }
-initFilters(/** @type {HTMLSelectElement} */(el('viewFilter')),rule=>{
-  if (!ready) return;
-  refine(rule);
-  change();
-});
 // Until the user picks an order, each view uses its own: oldest first within
 // a date, trip or folder, newest first elsewhere. The server decides, since a
 // saved view's definition is unknown here until its first page arrives.
@@ -866,7 +861,7 @@ el('detailsView').addEventListener('click', () => openDetails([...selected]));
 
 function actionLabel() {
   updateInspector();
-  el('actionMenu').textContent = selected.size ? 'Actions · ' + selected.size + ' selected' : 'Actions…';
+  showSelection(selected.size);
 }
 /** @param {string[]} headings @param {(string|number|HTMLElement)[][]} rows */
 function table(headings,rows) {
@@ -1060,8 +1055,8 @@ async function refresh() {
 el('refreshView').addEventListener('click', () => refresh().catch(failure));
 
 
-/** @param {string} action @param {number[]} [ids] @param {Data} [previous] */
-async function previewAction(action,ids=[...selected],version='',previous) {
+/** @param {string} action @param {number[]} [ids] @param {Data} [previous] @param {import('./keyboard.js').Edit} [edit] */
+async function previewAction(action,ids=[...selected],version='',previous,edit) {
   if (!ready) return;
   const seq = panel('Review targets');
   const data = await request('library/preview',{...scope,action,
@@ -1077,23 +1072,7 @@ async function previewAction(action,ids=[...selected],version='',previous) {
   if (!data.token || (ids.length && data.count + (job ? data.offline : 0) !== ids.length)) {
     throw new Error('Selection changed. Select the photos again.');
   }
-  if (action === 'rating' || action === 'flag' || action === 'color_label') {
-    const label = action === 'color_label' ? 'color label' : action;
-    const options = action === 'color_label' ? [['red','Red'],['yellow','Yellow'],['green','Green'],
-      ['blue','Blue'],['purple','Purple'],['','Clear color label']] : action === 'flag' ? [['flagged','Pick'],['rejected','Reject'],['none','Clear flag']] :
-      Array.from({length:6},(_,n)=>[String(n),n ? n + ' ★' : 'Clear rating']);
-    const field = select(label,options);
-    const submit = button('Apply ' + label,async () => {
-      submit.disabled = true;
-      try {
-        await request('batch/' + action,{library_manifest:data.token,[action]:action === 'rating' ? Number(field.value) : field.value || null});
-        if (seq === dialogGeneration && dialog.open) { selected.clear(); await load(); }
-        else metadataChanged();
-      } finally { submit.disabled = false; }
-    },'lv-primary');
-    modal.append(node('p','Shared photo metadata changes everywhere. Undo is recorded with these settings.'),field,submit);
-    return;
-  }
+  if (edit) return confirmEdit(seq,data,edit);
   if (!job) return createSet(data);
   if (action === 'process') {
     const processes = await request('processes');
@@ -1125,6 +1104,20 @@ async function previewAction(action,ids=[...selected],version='',previous) {
     if (!destination.value.trim()) throw new Error('Enter a destination folder');
     return reviewJob(action,{...options(),preset_name:preset.value,library_manifest:data.token,destination:destination.value.trim()});
   }));
+}
+// An edit to the whole view or a large selection states its target count and
+// waits for this button. The manifest token fixes that set of photos.
+/** @param {number} seq @param {Data} data @param {import('./keyboard.js').Edit} edit */
+function confirmEdit(seq,data,{action,value}) {
+  const submit = button(editLabel({action,value}) + ' on ' + photoCount(data.count),async () => {
+    submit.disabled = true;
+    try {
+      await request('batch/' + action,{library_manifest:data.token,[action]:value === '' ? null : value});
+      if (seq === dialogGeneration && dialog.open) { selected.clear(); await load(); }
+      else metadataChanged();
+    } finally { submit.disabled = false; }
+  },'lv-primary');
+  modal.append(node('p','Shared photo metadata changes everywhere. Undo is recorded with these settings.'),submit);
 }
 /** @param {Data} data */
 function createSet(data) {
@@ -1183,29 +1176,37 @@ function openLibraryExport() {
   modal.append(node('p', 'No photos selected. Select photos in Browse or preview the entire view.'));
   if (result.total) modal.append(button('Preview all ' + photoCount(result.total), () => previewAction('export')));
 }
+// A rating, flag or color chosen in the menu changes up to this many checked
+// photos at once. A larger selection, or the whole view, confirms its count first.
+const directEditLimit = 100;
+/** @param {import('./keyboard.js').Edit} edit */
+function menuEdit(edit) {
+  const ids = [...selected];
+  if (ids.length && ids.length <= directEditLimit) return review(ids,edit);
+  return previewAction(edit.action,ids,'',undefined,edit);
+}
 el('actionMenu').addEventListener('click', () => {
   if (!ready) return;
-  panel(selected.size ? selected.size + ' selected' : 'All ' + photoCount(result.total) + ' in view');
-  const box = node('div','','lv-tools');
-  for (const [key,title] of Object.entries({export:'Export',process:'Process',rating:'Set rating',flag:'Set flag',color_label:'Set color label',collection:'Fixed collection'})) {
-    box.append(button(title + '…',()=>previewAction(key)));
-  }
   const ids = [...selected];
-  if (ids.length > 1) box.append(button('Compare in pairs',()=>compare(ids)),button('Review as a burst',()=>burst(ids)));
-  if (ids.length) box.append(button(ids.length > 1 ? 'Rank these photos' : 'Rank related frames',()=>rank(ids)),
-    button('Add keyword…',()=>openDetails(ids,'keyword')),button('Add to collection…',()=>openDetails(ids,'collection')),
-    button('Adjust capture time…',()=>openDetails(ids,'time')),button('Export settings…',()=>openDetails(ids,'export')),
-    button('Details and metadata…',()=>openDetails(ids)),button('Show on map',()=>showOnMap(ids)),
-    button('Edit selected photos…',()=>openDetails(ids,'edit')),
-    button('Prepare full-resolution previews and originals',()=>openDetails(ids,'prepare')),
-    button('Delete…',()=>openDetails(ids,'delete')));
-  if (selected.size) box.append(button('Clear selection',()=>{
-    if (gridActions) gridActions.clear();
-    else selected.clear();
-    actionLabel();
-    dialog.close();
-  }));
-  modal.append(box);
+  /** @type {[string, (() => unknown)?][]} */
+  const commands = [['Export…',()=>previewAction('export')],['Process…',()=>previewAction('process')],
+    ['Fixed collection…',()=>previewAction('collection')]];
+  if (ids.length) commands.push(['']);
+  if (ids.length > 1) commands.push(['Compare in pairs',()=>compare(ids)],['Review as a burst',()=>burst(ids)]);
+  if (ids.length) commands.push([ids.length > 1 ? 'Rank these photos' : 'Rank related frames',()=>rank(ids)],
+    ['Add keyword…',()=>openDetails(ids,'keyword')],['Add to collection…',()=>openDetails(ids,'collection')],
+    ['Adjust capture time…',()=>openDetails(ids,'time')],['Export settings…',()=>openDetails(ids,'export')],
+    ['Details and metadata…',()=>openDetails(ids)],['Show on map',()=>showOnMap(ids)],
+    ['Edit selected photos…',()=>openDetails(ids,'edit')],
+    ['Prepare full-resolution previews and originals',()=>openDetails(ids,'prepare')],
+    ['Delete…',()=>openDetails(ids,'delete')],[''],
+    ['Clear selection',()=>{
+      if (gridActions) gridActions.clear();
+      else selected.clear();
+      actionLabel();
+    }]);
+  openActions(ids.length ? ids.length === 1 ? '1 selected photo' : ids.length.toLocaleString() + ' selected photos'
+    : 'All ' + photoCount(result.total) + ' in view', menuEdit, commands);
 });
 
 async function loadFromHistory() {

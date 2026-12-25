@@ -25,6 +25,11 @@ interface Window {
   };
 }
 
+/** The Actions menu adds a first line that names its targets. */
+interface LibraryMenuItem extends PhotoMenuItem {
+  heading?: string;
+}
+
 interface LibraryComparison {
   open(ids: number[]): Promise<void> | void;
   close(): void;
@@ -33,7 +38,8 @@ interface LibraryComparison {
 }
 
 interface Window {
-  openContextMenu(event: MouseEvent, items: PhotoMenuItem[]): void;
+  openContextMenu(event: MouseEvent | {clientX: number; clientY: number; target: EventTarget}, items: LibraryMenuItem[],
+    options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
   VireoBrowseCompare: {
     create(options: {
       findPhoto(id: number): null;

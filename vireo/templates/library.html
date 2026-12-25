@@ -59,7 +59,6 @@
       {% include '_filterbar.html' %}
     </div>
     <div class="lv-search">
-      <select id="viewFilter" aria-label="Add filter"><option value="">Add filter…</option></select>
       <select id="viewSort" aria-label="Photo order">
         <option value="date_desc">Newest</option><option value="date">Oldest</option>
         <option value="rating">Rating</option><option value="quality">Quality</option>
@@ -71,7 +70,7 @@
       <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
       <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
       <button id="detailsView" title="Open the full Browse grid with metadata, keywords, collections, calendar and batch tools">Details…</button>
-      <button id="actionMenu">Actions…</button>
+      <button type="button" id="actionMenu" aria-haspopup="menu" aria-expanded="false">Actions <span aria-hidden="true">▾</span><span id="selectedCount" aria-hidden="true" hidden></span></button>
       <button type="button" id="toggleInspector" aria-controls="libraryInspector" aria-expanded="false" hidden>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
           <rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M9.5 2v12"/>

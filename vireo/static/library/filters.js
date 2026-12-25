@@ -1,5 +1,8 @@
 /** @typedef {Record<string, any>} Rule */
 
+// Chip wording for the rules an earlier toolbar menu stored in a view, outside
+// the filter bar's group. The Filters panel offers the same rules under the
+// same names (PANEL_PRESETS in vireo-filter.js).
 /** @type {[string, Rule][]} */
 const shortcuts = [
   ['Picked', {field:'flag',op:'is',value:'flagged'}],
@@ -19,17 +22,6 @@ const shortcuts = [
   ['Missing species', {field:'has_species',op:'is',value:false}],
   ['Not yet edited', {field:'has_edits',op:'is',value:false}],
 ];
-
-/** @param {HTMLSelectElement} field @param {(rule:Rule)=>void} apply */
-export function initFilters(field,apply) {
-  shortcuts.forEach(([label],i)=>field.add(new Option(label,String(i))));
-  field.addEventListener('change',()=>{
-    if (!field.value) return;
-    const option = shortcuts[Number(field.value)];
-    field.value = '';
-    if (option) apply(option[1]);
-  });
-}
 
 /** @param {Rule} rule @returns {string} */
 export function describe(rule) {

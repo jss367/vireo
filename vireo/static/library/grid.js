@@ -1,4 +1,5 @@
 import {dialog, el, failure, input, results} from './controls.js';
+import {showSelection} from './actions-menu.js';
 import {compare} from './selection.js';
 import {bindKeys, matches, plain, reviewKey} from './keyboard.js';
 import {firstVisibleCard, keepPosition} from './scroll.js';
@@ -96,7 +97,7 @@ function selection(rows, selected, changed) {
     selecting = true;
     changed();
     menu.inert = true;
-    menu.textContent = 'Selecting photos…';
+    showSelection(selected.size, true);
     try {
       const ids = await read();
       if (seq !== revision || dialog.open) return;
