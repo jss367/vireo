@@ -1,5 +1,7 @@
 """Cross-section scope, calendar, grouping and physical folder navigation."""
 
+import re
+
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 
@@ -277,3 +279,109 @@ def test_website_keeps_browse_only_section_when_reordering(live_server, page):
     expect(sections).to_have_text([
         "Folders", "Dates", "Species", "Places", "Predicted species", "Trips", "Imports", "Cameras", "Lenses",
     ])
+
+
+def _library_section(page, title):
+    section = page.locator("#viewAxes details:not(.lv-range)", has=page.locator("summary", has_text=title))
+    if section.get_attribute("open") is None:
+        section.locator("summary").click()
+    return section
+
+
+def test_library_folders_combine_and_exclude_without_a_mode(live_server, page):
+    db = live_server["db"]
+    park, yard = live_server["data"]["folders"]
+    birds = workspace_folders.add_folder(db, "/photos/park/birds", parent_id=park, workspace_root=False)
+    db.conn.execute("UPDATE photos SET folder_id = ? WHERE id = ?", (birds, live_server["data"]["photos"][0]))
+    db.commit()
+    page.goto(live_server["url"] + "/library?source=library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    folders = _library_section(page, "Folders")
+    expect(page.get_by_role("button", name="Library folders…")).to_have_count(1)
+    expect(folders.locator("#libraryFolders")).to_be_visible()
+    expect(folders.get_by_label("Choose folders")).to_have_count(0)
+    expect(folders.locator(".lv-hint")).to_contain_text("-click to combine folders.")
+    chosen = folders.locator(".lv-chosen")
+    expect(chosen).to_be_hidden()
+
+    row = folders.locator(f'.lv-grow[data-row="{park}"]')
+    expect(row).to_have_text("park")
+    expect(row).to_have_attribute("title", "/photos/park")
+    folders.get_by_label("Folders display").select_option("full")
+    expect(row).to_contain_text("/photos/park")
+    folders.get_by_label("Folders display").select_option("tree")
+
+    row.click()
+    expect(cards).to_have_count(3)
+    expect(chosen).to_contain_text("1 folder ·")
+    other = folders.locator(f'.lv-grow[data-row="{yard}"]')
+    other.click(modifiers=["ControlOrMeta"])
+    expect(cards).to_have_count(5)
+    expect(chosen).to_contain_text("2 folders ·")
+    expect(row).to_have_attribute("aria-pressed", "true")
+    expect(other).to_have_attribute("aria-pressed", "true")
+    expect(other).to_be_focused()
+
+    folders.get_by_role("button", name="Expand park").click()
+    omit = folders.get_by_role("button", name="Exclude birds")
+    expect(omit).to_have_css("opacity", "0")
+    expect(folders.get_by_role("button", name="Exclude park")).to_have_count(0)
+    folders.locator(f'.lv-grow[data-row="{birds}"]').hover()
+    expect(omit).to_have_css("opacity", "1")
+    omit.click()
+    expect(cards).to_have_count(4)
+    expect(chosen).to_contain_text("2 folders, 1 excluded ·")
+    expect(omit).to_have_attribute("aria-pressed", "true")
+    expect(omit).to_be_focused()
+    expect(folders.locator(".lv-excluded")).to_contain_text("Excluded")
+
+    page.reload()
+    folders = _library_section(page, "Folders")
+    expect(cards).to_have_count(4)
+    expect(chosen).to_contain_text("2 folders, 1 excluded ·")
+    expect(folders.locator(".lv-excluded")).to_contain_text("birds")
+    expect(row).to_have_attribute("aria-pressed", "true")
+
+    other.focus()
+    other.press("ControlOrMeta+Enter")
+    expect(cards).to_have_count(2)
+    expect(chosen).to_contain_text("1 folder, 1 excluded ·")
+    expect(other).to_have_attribute("aria-pressed", "false")
+    chosen.get_by_role("button", name="Clear").click()
+    expect(cards).to_have_count(5)
+    expect(chosen).to_be_hidden()
+
+
+def test_library_sidebar_says_what_each_empty_section_lacks(live_server, page):
+    db = live_server["db"]
+    db.conn.execute(
+        "UPDATE photos SET timestamp = '2024-03-11T08:00:00' WHERE id = ?", (live_server["data"]["photos"][1],),
+    )
+    db.commit()
+    page.goto(live_server["url"] + "/library?source=library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(_library_section(page, "Trips").locator(".lv-grow")).to_contain_text("Mar 10–11, 2024")
+    for title, empty in [
+        ("Imports", "No imports recorded"),
+        ("Cameras", "No camera names recorded"),
+        ("Lenses", "No lens names recorded"),
+    ]:
+        section = _library_section(page, title)
+        expect(section.locator(".lv-list")).to_have_text(empty)
+        section.get_by_role("searchbox").fill("zzz")
+        expect(section.locator(".lv-list")).to_have_text("No matches")
+
+    tools = page.locator("#libraryMaintenance")
+    tools.locator("summary").click()
+    expect(tools.locator("li")).to_have_text([
+        "Reopen review…", "Import photos", "Storage", "Classic Browse",
+        "Folders, local copies and history", "Rescan folders…", "Manage videos…",
+    ])
+    expect(page.locator("#librarySidebar summary", has_text="About library views")).to_have_count(0)
+    page.get_by_role("button", name="About library views").click()
+    expect(page.locator("#helpModal")).to_have_class(re.compile("active"))
+    heading = page.locator("#helpResults .help-category", has_text="Library views")
+    expect(heading).to_be_in_viewport()
+    assert heading.evaluate("el => el.getBoundingClientRect().top - el.parentElement.getBoundingClientRect().top") < 40
+    expect(page.locator("#helpResults")).to_contain_text("What do the Browse by sections show?")

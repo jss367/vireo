@@ -62,7 +62,7 @@ export function inspect(stage, tools, upgrade) {
   const label = node('label',' Keep zoom');
   label.prepend(lock);
   const view = lock.checked ? {...previous} : centered();
-  let scale = view.scale, width = 0, height = 0;
+  let scale = view.scale, width = 0, height = 0, enlarged = false;
   const fit = button('Fit', () => zoom(1));
   const native = button('1:1', () => zoom(1, true));
   const minus = button('−', () => zoom(scale / 1.4));
@@ -77,6 +77,9 @@ export function inspect(stage, tools, upgrade) {
     if (!image?.naturalWidth || !stage.clientWidth || !stage.clientHeight) return;
     const w = stage.clientWidth, h = stage.clientHeight;
     const ratio = Math.min(w / image.naturalWidth, h / image.naturalHeight);
+    // A photo smaller than the stage is already enlarged at Fit. Zoom never
+    // goes below Fit, so 1:1 cannot show such a photo pixel for pixel.
+    enlarged = ratio * window.devicePixelRatio > 1;
     scale = view.actual ? Math.max(1, 1 / (ratio * window.devicePixelRatio)) : view.scale;
     width = image.naturalWidth * ratio * scale;
     height = image.naturalHeight * ratio * scale;
@@ -142,5 +145,5 @@ export function inspect(stage, tools, upgrade) {
     else return false;
     return true;
   }
-  return {paint, key, factor:() => view.actual ? Infinity : scale};
+  return {paint, key, factor:() => view.actual ? Infinity : scale, enlarged:() => view.actual && enlarged};
 }

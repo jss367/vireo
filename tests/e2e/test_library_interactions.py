@@ -72,11 +72,11 @@ def test_viewer_shows_the_next_thumbnail_while_details_are_pending(live_server, 
     assert stage.bounding_box() == bounds
     expect(edit).to_have_count(0)
     page.keyboard.press("p")
-    expect(viewer.locator(".lv-marks")).to_have_text("Pick")
+    expect(viewer.locator(".lv-pick")).to_have_attribute("aria-pressed", "true")
     expect(cards.nth(1).locator("small")).to_contain_text("Pick")
     held.pop().continue_()
     expect(edit).to_be_visible()
-    expect(viewer.locator(".lv-marks")).to_have_text("Pick")
+    expect(viewer.locator(".lv-pick")).to_have_attribute("aria-pressed", "true")
     assert stage.bounding_box() == bounds
     page.keyboard.press("ArrowLeft")
     expect(viewer.locator("h2")).to_have_text("robin2.jpg")
@@ -118,7 +118,7 @@ def test_viewer_keeps_the_last_frame_until_an_uncached_thumbnail_arrives(live_se
     expect(viewer).to_have_js_property("inert", False)
     assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == [second]
     page.keyboard.press("p")
-    expect(viewer.locator(".lv-marks")).to_have_text("Pick")
+    expect(viewer.locator(".lv-pick")).to_have_attribute("aria-pressed", "true")
     db = live_server["db"]
     assert not db.conn.execute("SELECT id FROM photos WHERE rating=5").fetchall()
 
@@ -134,12 +134,13 @@ def test_viewer_reviews_only_the_photo_on_screen_and_undo_keeps_it_open(live_ser
     keys.press("ControlOrMeta+a")
     expect(page.locator(".lv-card input:checked")).to_have_count(5)
     cards.first.locator("img").click()
-    marks = page.locator(".lv-marks")
-    expect(marks).to_have_count(1)
+    pick = page.locator("#dialogBody .lv-pick")
+    reject = page.locator("#dialogBody .lv-reject")
+    expect(pick).to_have_count(1)
     keys.press("5")
     keys.press("ArrowRight")
     keys.press("p")
-    expect(marks).to_have_text("Pick")
+    expect(pick).to_have_attribute("aria-pressed", "true")
     expect(cards.first.locator("small")).to_contain_text("★ 5")
     assert targets == [[ids[-1]], [ids[-2]]]
     assert [r[0] for r in db.conn.execute("SELECT id FROM photos WHERE rating=5")] == [ids[-1]]
@@ -152,13 +153,83 @@ def test_viewer_reviews_only_the_photo_on_screen_and_undo_keeps_it_open(live_ser
     assert not db.conn.execute("SELECT id FROM photos WHERE flag='flagged'").fetchall()
     keys.press("ControlOrMeta+Shift+z")
     held.pop().continue_()
-    expect(marks).to_have_text("Pick")
+    expect(pick).to_have_attribute("aria-pressed", "true")
     keys.press("x")
-    expect(marks).to_have_text("Rejected")
+    expect(reject).to_have_attribute("aria-pressed", "true")
+    expect(pick).to_have_attribute("aria-pressed", "false")
     keys.press("u")
-    expect(marks).to_have_text("")
+    expect(page.locator("#dialogBody .lv-review [aria-pressed=true]")).to_have_count(0)
     keys.press("Escape")
     expect(cards.nth(1).locator("button")).to_be_focused()
+
+
+def test_viewer_review_row_writes_like_the_shortcuts_and_follows_undo(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][-1]
+    cards = _open(live_server, page)
+    cards.first.locator("img").click()
+    row = page.locator("#dialogBody .lv-review")
+    pick = row.get_by_role("button", name="Pick", exact=True)
+    reject = row.get_by_role("button", name="Reject", exact=True)
+    four = row.get_by_role("button", name="4 stars", exact=True)
+    green = row.get_by_role("button", name="Green label", exact=True)
+    expect(pick).to_be_enabled()
+    expect(pick).to_have_attribute("title", "Pick (P)")
+    expect(four).to_have_attribute("title", "4 stars (4)")
+    expect(row.locator("[aria-pressed=true]")).to_have_count(0)
+
+    pick.click()
+    expect(pick).to_have_attribute("aria-pressed", "true")
+    expect(pick).to_have_attribute("title", "Clear flag (U)")
+    expect(cards.first.locator("small")).to_contain_text("Pick")
+    four.click()
+    expect(four).to_have_attribute("aria-pressed", "true")
+    expect(row.locator(".lv-stars .lv-on")).to_have_count(4)
+    expect(cards.first.locator("small")).to_contain_text("★ 4")
+    green.click()
+    expect(green).to_have_attribute("aria-pressed", "true")
+    expect(cards.first).to_have_attribute("data-color-label", "green")
+    photo = db.photos.get(pid)
+    assert (photo["flag"], photo["rating"], db.photo_labels.get(pid)) == ("flagged", 4, "green")
+
+    # Each click was its own Undo step, and the row follows history.
+    page.keyboard.press("ControlOrMeta+z")
+    expect(green).to_have_attribute("aria-pressed", "false")
+    expect(four).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("x")
+    expect(reject).to_have_attribute("aria-pressed", "true")
+    expect(pick).to_have_attribute("aria-pressed", "false")
+
+    # Clicking the current value clears it.
+    reject.click()
+    expect(reject).to_have_attribute("aria-pressed", "false")
+    four.click()
+    expect(row.locator("[aria-pressed=true]")).to_have_count(0)
+    photo = db.photos.get(pid)
+    assert (photo["flag"], photo["rating"], db.photo_labels.get(pid)) == ("none", 0, None)
+
+    facts = page.locator("#dialogBody .lv-facts")
+    expect(facts.locator("dt")).to_have_text(["Captured", "Folder", "Tags"])
+    expect(facts.locator("dd").first).to_contain_text("2024-06-15 10:01:00")
+    expect(facts).not_to_contain_text("T10:01")
+
+
+def test_viewer_review_row_is_disabled_with_its_reason_for_pending_archive(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][-1]
+    folder = db.folders.get(db.photos.get(pid)["folder_id"])
+    with db.transaction():
+        db.pending_archives.register("move", "/safe", folder["path"], {})
+    cards = _open(live_server, page)
+    cards.first.locator("img").click()
+    row = page.locator("#dialogBody .lv-review")
+    reason = "Finish local work or pending archive changes before editing this photo."
+    expect(row.locator("small")).to_have_text("Read only. " + reason)
+    expect(row.locator("button")).to_have_count(12)
+    expect(row.locator("button:disabled")).to_have_count(12)
+    expect(row.get_by_role("button", name="Pick", exact=True)).to_have_attribute("title", reason)
+    expect(page.get_by_role("button", name="Edit photo")).to_be_visible()
+    expect(row.locator("button:disabled")).to_have_count(12)
 
 
 def test_grid_shortcuts_require_a_target_and_respect_fields_and_custom_bindings(live_server, page):
@@ -246,7 +317,7 @@ def test_stack_selection_and_individual_member_review(live_server, page):
     page.get_by_role("button", name=f"#{ids[1]}", exact=True).click()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk2.jpg")
     page.keyboard.press("5")
-    expect(page.locator(".lv-marks")).to_have_text("★ 5")
+    expect(page.get_by_role("button", name="5 stars")).to_have_attribute("aria-pressed", "true")
     assert [r[0] for r in live_server["db"].conn.execute("SELECT id FROM photos WHERE rating=5")] == [ids[1]]
     page.keyboard.press("ArrowLeft")
     expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
@@ -332,7 +403,7 @@ def test_review_shortcut_stops_on_mismatched_targets(live_server, page):
     page.keyboard.press("5")
     expect(page.locator("#dialogError")).to_contain_text("Selection changed")
     assert not writes
-    expect(page.locator(".lv-marks")).to_have_text("")
+    expect(page.locator("#dialogBody .lv-review [aria-pressed=true]")).to_have_count(0)
 
 
 def test_fullscreen_without_native_support_keeps_controls_and_keyboard(live_server, page):
