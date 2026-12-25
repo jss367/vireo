@@ -78,7 +78,7 @@ export function reviewRow(change) {
     stars.forEach((star, i) => {
       const n = i + 1, current = shown.rating === n;
       star.classList.toggle('lv-on', n <= (shown.rating || 0));
-      reflect(star, current, current ? hint('Clear rating','rate_0') : hint(n === 1 ? '1 star' : n + ' stars','rate_' + n));
+      reflect(star, current, current ? 'Clear rating' : hint(n === 1 ? '1 star' : n + ' stars','rate_' + n));
     });
     labels.forEach((label, i) => {
       const color = colors[i] || '', current = shown.color_label === color;

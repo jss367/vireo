@@ -88,6 +88,8 @@ def test_change_highlight_order_and_refresh_group(live_server, page, tmp_path):
     strip = controls.locator(".lv-highlight-strip button")
     expect(strip).to_have_count(2)
     expect(strip.first.locator("img")).to_have_attribute("data-thumbnail-src", re.compile(rf"/{old}/thumbnail"))
+    # Thumbnails load only near the visible part of the viewer.
+    strip.first.scroll_into_view_if_needed()
     expect(strip.first.locator("img")).to_have_attribute("src", re.compile(r"^blob:"))
     expect(strip.last).to_have_attribute("aria-current", "true")
     controls.get_by_role("button", name="Move up").click()
