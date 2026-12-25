@@ -687,7 +687,7 @@ def test_api_folder_get_returns_linked_folder(app_and_db):
 def test_api_folder_get_rejects_unlinked_folder(app_and_db):
     """GET /api/folders/<id> must 404 when folder is not linked to the active
     workspace — otherwise absolute paths leak across workspace boundaries via
-    the folder-tree Copy Path action.
+    the folder-tree Copy path action.
     """
     app, db = app_and_db
     db.commit()
@@ -9997,7 +9997,7 @@ def test_scan_job_invalidates_missing_originals_cache(app_and_db, tmp_path):
 
     Regression: the scan work function only invalidated the cache when
     ``folders.check_health`` returned a nonzero change count. But a
-    normal scan (e.g. Browse's "Rescan this Folder" after the user
+    normal scan (e.g. Browse's "Rescan this folder" after the user
     restored an original) still commits photo rows and can make a
     ready missing-originals payload stale. Without a post-scan
     invalidation, ``GET /api/photos/missing`` would keep serving the

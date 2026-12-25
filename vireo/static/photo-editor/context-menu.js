@@ -105,7 +105,7 @@ export function buildPhotoEditorContextMenu() {
     !!state.savingPhotoIds[String(state.photoId)];
   var recipe = unavailable ? {} : recipeForSave(state.recipe);
   var hasEdits = Object.keys(recipe || {}).length > 0;
-  var beforeLabel = state.showBefore ? 'Show Current Edits' : 'Show Saved Version';
+  var beforeLabel = state.showBefore ? 'Show current edits' : 'Show saved version';
 
   /** @param {string} label @param {() => unknown} onClick */
   function editAction(label, onClick) {
@@ -114,7 +114,7 @@ export function buildPhotoEditorContextMenu() {
   }
   return [
     {
-      label: 'Save Changes',
+      label: 'Save changes',
       disabled: !dirty || savePending,
       disabledHint: unavailable
         ? 'No photo is ready to edit'
@@ -122,7 +122,7 @@ export function buildPhotoEditorContextMenu() {
       onClick: function() { saveRecipe(); },
     },
     {
-      label: 'Revert to Saved',
+      label: 'Revert to saved',
       disabled: !dirty || savePending,
       disabledHint: unavailable
         ? 'No photo is ready to edit'
@@ -137,7 +137,7 @@ export function buildPhotoEditorContextMenu() {
       onClick: toggleBeforePreview,
     },
     {
-      label: 'Fit to Window',
+      label: 'Fit to window',
       disabled: unavailable || state.zoomMode === 'fit',
       disabledHint: unavailable ? 'No photo is ready to edit' : 'Already fit to the window',
       onClick: setEditorZoomToFit,
@@ -149,11 +149,11 @@ export function buildPhotoEditorContextMenu() {
       onClick: setEditorZoomToActual,
     },
     { separator: true },
-    editAction('Auto Tone', () => autoTone('balanced')),
-    editAction('Auto Tone: Subject', () => autoTone('subject')),
-    editAction('Auto Tone: Gentle', () => autoTone('gentle')),
+    editAction('Auto tone', () => autoTone('balanced')),
+    editAction('Auto tone: subject', () => autoTone('subject')),
+    editAction('Auto tone: gentle', () => autoTone('gentle')),
     {
-      label: 'Edit Crop',
+      label: 'Edit crop',
       disabled: unavailable || savePending || state.cropEditing || state.showBefore,
       disabledHint: unavailable
         ? 'No photo is ready to edit'
@@ -163,17 +163,17 @@ export function buildPhotoEditorContextMenu() {
       onClick: beginCropEdit,
     },
     {
-      label: 'Full Frame',
+      label: 'Full frame',
       disabled: unavailable || savePending || !recipe.crop,
       disabledHint: unavailable
         ? 'No photo is ready to edit'
         : (savePending ? 'Saving changes' : 'The full frame is already selected'),
       onClick: resetCrop,
     },
-    editAction('Rotate Left', () => rotateRecipe(-90)),
-    editAction('Rotate Right', () => rotateRecipe(90)),
-    editAction('Flip Horizontal', () => flipRecipe('horizontal')),
-    editAction('Flip Vertical', () => flipRecipe('vertical')),
+    editAction('Rotate left', () => rotateRecipe(-90)),
+    editAction('Rotate right', () => rotateRecipe(90)),
+    editAction('Flip horizontal', () => flipRecipe('horizontal')),
+    editAction('Flip vertical', () => flipRecipe('vertical')),
     { separator: true },
     {
       label: 'Copy edit settings',
@@ -182,7 +182,7 @@ export function buildPhotoEditorContextMenu() {
       onClick: copyEditSettings,
     },
     {
-      label: 'Reset All Edits',
+      label: 'Reset all edits',
       disabled: unavailable || savePending || !hasEdits,
       disabledHint: unavailable
         ? 'No photo is ready to edit'

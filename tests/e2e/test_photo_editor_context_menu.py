@@ -31,26 +31,26 @@ def test_photo_editor_right_click_opens_useful_menu(live_server, page):
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
     for label in (
-        "Save Changes",
-        "Revert to Saved",
-        "Show Saved Version",
-        "Fit to Window",
+        "Save changes",
+        "Revert to saved",
+        "Show saved version",
+        "Fit to window",
         "View at 100%",
-        "Auto Tone",
-        "Edit Crop",
-        "Full Frame",
-        "Rotate Left",
-        "Rotate Right",
-        "Flip Horizontal",
-        "Flip Vertical",
+        "Auto tone",
+        "Edit crop",
+        "Full frame",
+        "Rotate left",
+        "Rotate right",
+        "Flip horizontal",
+        "Flip vertical",
         "Copy edit settings",
-        "Reset All Edits",
+        "Reset all edits",
         "Export…",
         "Send to iNaturalist",
     ):
         expect(menu.get_by_text(label, exact=True)).to_be_attached()
 
-    expect(menu.get_by_text("Save Changes", exact=True)).to_have_class(
+    expect(menu.get_by_text("Save changes", exact=True)).to_have_class(
         re.compile(r"vireo-ctx-disabled")
     )
 
@@ -72,14 +72,14 @@ def test_photo_editor_context_transform_updates_recipe(live_server, page):
     _open_editor(live_server, page)
 
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
-    page.locator(".vireo-ctx-menu").get_by_text("Rotate Right", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Rotate right", exact=True).click()
 
     expect(page.locator(".vireo-ctx-menu")).to_be_hidden()
     assert page.evaluate("() => editorState.recipe.rotation") == 90
     expect(page.locator("#saveBtn")).to_be_enabled()
 
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
-    save_item = page.locator(".vireo-ctx-menu").get_by_text("Save Changes", exact=True)
+    save_item = page.locator(".vireo-ctx-menu").get_by_text("Save changes", exact=True)
     expect(save_item).not_to_have_class(re.compile(r"vireo-ctx-disabled"))
 
 
@@ -104,9 +104,9 @@ def test_photo_editor_context_disables_save_while_request_is_pending(
     pending_items = page.evaluate(
         """() => {
           const wanted = new Set([
-            'Save Changes', 'Revert to Saved', 'Auto Tone', 'Edit Crop',
-            'Full Frame', 'Rotate Left', 'Rotate Right', 'Flip Horizontal',
-            'Flip Vertical', 'Reset All Edits', 'Save and export…', 'Send to iNaturalist'
+            'Save changes', 'Revert to saved', 'Auto tone', 'Edit crop',
+            'Full frame', 'Rotate left', 'Rotate right', 'Flip horizontal',
+            'Flip vertical', 'Reset all edits', 'Save and export…', 'Send to iNaturalist'
           ]);
           return pageModules.contextMenu.buildPhotoEditorContextMenu()
             .filter(entry => wanted.has(entry.label))
@@ -118,16 +118,16 @@ def test_photo_editor_context_disables_save_while_request_is_pending(
         }"""
     )
     assert {item["label"] for item in pending_items} == {
-        "Save Changes",
-        "Revert to Saved",
-        "Auto Tone",
-        "Edit Crop",
-        "Full Frame",
-        "Rotate Left",
-        "Rotate Right",
-        "Flip Horizontal",
-        "Flip Vertical",
-        "Reset All Edits",
+        "Save changes",
+        "Revert to saved",
+        "Auto tone",
+        "Edit crop",
+        "Full frame",
+        "Rotate left",
+        "Rotate right",
+        "Flip horizontal",
+        "Flip vertical",
+        "Reset all edits",
         "Save and export…",
         "Send to iNaturalist",
     }
@@ -159,7 +159,7 @@ def test_photo_editor_context_disables_save_while_request_is_pending(
     expect(page.locator("#saveBtn")).to_be_enabled()
     assert page.evaluate(
         """() => pageModules.contextMenu.buildPhotoEditorContextMenu()
-          .find(item => item.label === 'Save Changes').disabled"""
+          .find(item => item.label === 'Save changes').disabled"""
     ) is False
 
 
@@ -233,7 +233,7 @@ def test_photo_editor_context_revert_restores_saved_recipe(live_server, page):
 
     answer_dialogs(page, times=1)
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
-    page.locator(".vireo-ctx-menu").get_by_text("Revert to Saved", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Revert to saved", exact=True).click()
 
     page.wait_for_function("() => !pageModules.state.isEditorDirty()")
     assert page.evaluate("() => Number(editorState.recipe.rotation || 0)") == 0
@@ -255,7 +255,7 @@ def test_photo_editor_context_revert_restores_saved_stale_mask_state(
 
     answer_dialogs(page, times=1)
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
-    page.locator(".vireo-ctx-menu").get_by_text("Revert to Saved", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Revert to saved", exact=True).click()
 
     assert page.evaluate("() => editorState.localStale") is True
     expect(page.locator("#localStaleBanner")).to_be_visible()
@@ -298,7 +298,7 @@ def test_photo_editor_context_revert_ignores_pending_mask_update(
 
     answer_dialogs(page, times=1)
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
-    page.locator(".vireo-ctx-menu").get_by_text("Revert to Saved", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Revert to saved", exact=True).click()
 
     page.wait_for_function("() => !pageModules.state.isEditorDirty()")
     page.evaluate(

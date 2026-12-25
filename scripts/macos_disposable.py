@@ -62,7 +62,7 @@ def check_system_actions(ui, volume, original):
     expected = original.read_bytes()
     classic_browse(ui, original.name)
 
-    print("Check Copy Path on the disposable clipboard")
+    print("Check Copy path on the disposable clipboard")
     board = AppKit.NSPasteboard.generalPasteboard()
     before = board.changeCount()
     photo_menu(ui, "Copy path", original.name)

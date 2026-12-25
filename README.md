@@ -46,7 +46,7 @@ Vireo runs on Apple Silicon Macs, 64-bit Windows 11 PCs, and x86-64 Linux PCs ru
 - **Classic tools** — Access library settings, predictions, collections and history
 - **Lightroom migration** — Import keyword hierarchies from `.lrcat` catalogs via XMP sidecars
 - **[Verified transfers to network storage](docs/verifying-network-copies.md)** — Verify copied originals on the storage server over SSH when available, with full byte comparison as a fallback
-- **Transparent by design** — Live log panel, job progress streaming, pipeline inspector, and full audit system
+- **Transparent by design** — Live log panel, job progress streaming, the processing steps behind each photo, and full audit system
 
 ## Philosophy
 

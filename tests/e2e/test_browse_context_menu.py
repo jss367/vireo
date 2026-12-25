@@ -829,7 +829,7 @@ def test_right_click_updates_shift_range_anchor(live_server, page):
 
 
 def test_copy_path_menu_item_tolerates_missing_paths(live_server, page):
-    """Clicking Copy Path must not throw even if the API omits `path`.
+    """Clicking Copy path must not throw even if the API omits `path`.
 
     Regression guard for the Promise.allSettled refactor: the old
     Promise.all + .catch would swallow errors silently but a single
@@ -845,7 +845,7 @@ def test_copy_path_menu_item_tolerates_missing_paths(live_server, page):
     cards = page.locator(".grid-card")
     cards.first.wait_for(state="visible")
 
-    # Collect JS page errors; clicking Copy Path must not surface any.
+    # Collect JS page errors; clicking Copy path must not surface any.
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
 

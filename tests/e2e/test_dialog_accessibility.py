@@ -359,7 +359,7 @@ def test_edit_rules_context_menu_restores_focus_to_collection_row(live_server, p
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     expect(dialog.get_by_role("textbox", name="Collection name")).to_have_value("Right-click target")
     page.keyboard.press("Escape")
@@ -709,7 +709,7 @@ def test_save_collection_refocuses_replacement_row_after_refresh(live_server, pa
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Edit focus target")
@@ -752,7 +752,7 @@ def test_save_collection_preserves_focus_moved_during_pending_refresh(live_serve
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Keep user focus")
@@ -882,7 +882,7 @@ def test_save_collection_restores_focus_after_superseding_render(live_server, pa
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Supersede target")
@@ -944,7 +944,7 @@ def test_save_collection_preserves_focus_moved_to_sibling_row_during_pending_ref
         f'#collectionList .tree-item[data-collection-id="{first_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Sibling source")
@@ -1008,7 +1008,7 @@ def test_save_collection_restores_focus_after_slow_superseding_render(live_serve
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Slow supersede")

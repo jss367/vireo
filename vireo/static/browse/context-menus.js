@@ -856,7 +856,7 @@ document.addEventListener('contextmenu', function(e) {
     { label: 'Filter by this folder', onClick: function() { filterByFolder(fid); } },
     { separator: true },
     { label: revealLabel(), onClick: function() { revealFolder(fid); } },
-    { label: 'Copy Path', onClick: function() { copyFolderPath(fid); } },
+    { label: 'Copy path', onClick: function() { copyFolderPath(fid); } },
     { separator: true },
     archiveFolderAction(fid) || localFolderAction(fid),
     { label: 'Release cached originals in this folder and subfolders…', disabled: VireoReleaseOriginals.isRunning(),
@@ -864,7 +864,7 @@ document.addEventListener('contextmenu', function(e) {
         VireoReleaseOriginals.release({folder_id: fid}, 'this folder and its subfolders');
       } },
     { label: 'Move folder on disk…', onClick: function() { moveFolder(fid); } },
-    { label: 'Rescan this Folder', onClick: function() { rescanFolder(fid); } },
+    { label: 'Rescan this folder', onClick: function() { rescanFolder(fid); } },
   ];
   if (ti.dataset.workspaceRoot === '1') {
     items.push({ separator: true });
@@ -961,7 +961,7 @@ document.addEventListener('contextmenu', function(e) {
   // can fix or discard the row.
   var items = [];
   if (!isUnavailable) {
-    items.push({ label: 'Filter by this Collection',
+    items.push({ label: 'Filter by this collection',
       onClick: function() { filterByCollection(cid); } });
     if (canReviewCollectionLocations(meta)) {
       items.push({ label: 'Name locations from GPS',
@@ -977,18 +977,18 @@ document.addEventListener('contextmenu', function(e) {
   // Escape or Cancel.
   var editReturnFocus = ti;
   var editActions = [
-    { label: 'Edit Rules',
+    { label: 'Edit rules',
       onClick: function() { editCollection(cid, editReturnFocus); } },
     { label: 'Rename',
       onClick: function() { renameCollection(cid, name); } },
     { label: 'Duplicate',
       onClick: function() { duplicateCollection(cid); } },
     { separator: true },
-    { label: 'Delete Collection',
+    { label: 'Delete collection',
       onClick: function() { deleteCollectionById(cid, name); } },
   ];
   // Only emit a leading separator when there are filter/review actions above it
-  // to divide from — for degraded rows the menu starts at Edit Rules.
+  // to divide from — for degraded rows the menu starts at Edit rules.
   if (items.length) items.push({ separator: true });
   items = items.concat(editActions);
   openContextMenu(e, items);
