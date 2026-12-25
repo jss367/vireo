@@ -62,6 +62,33 @@ def test_menu_labels_every_control_and_escape_closes_it(live_server, page):
     expect(toggle).to_be_focused()
 
 
+def test_keys_in_the_open_menu_do_not_reach_page_shortcuts(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    # Stand-ins for page bindings such as rapid review's arrow-key burst
+    # navigation and its p/x decisions, which Keymap dispatches in capture.
+    page.evaluate("""() => {
+        window.__pageShortcuts = [];
+        for (const key of ['arrowdown', 'arrowup', 'p']) {
+            Keymap.register('menu-test', {key, action: () => { window.__pageShortcuts.push(key); }});
+        }
+        Keymap.setScope('menu-test');
+    }""")
+    menu = _open_menu(page)
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(menu.get_by_role("menuitem", name="Report an issue", exact=True)).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(menu.get_by_role("menuitem", name="Keyboard shortcuts ?", exact=True)).to_be_focused()
+    page.keyboard.press("p")
+    assert page.evaluate("window.__pageShortcuts") == []
+    expect(menu).to_be_visible()
+    # Once the menu is closed the page's shortcuts work again.
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    page.keyboard.press("p")
+    assert page.evaluate("window.__pageShortcuts") == ["p"]
+
+
 @pytest.mark.parametrize(("item", "opened"), [
     ("Help F1", "#helpModal.active"),
     ("Keyboard shortcuts ?", "#shortcutsCheatSheet.open"),

@@ -74,7 +74,16 @@ menu?.addEventListener('click', event => {
   if (item) closeMenu({restoreFocus: false});
 });
 
-menu?.addEventListener('keydown', event => {
+// Keys pressed inside the open menu belong to the menu. This listens on
+// window in the capture phase, ahead of Keymap's capture listener on document,
+// so page shortcuts (rapid review's arrow keys and p/x decisions, for example)
+// cannot act behind the menu. Escape still reaches the Keymap Esc stack, which
+// closes the menu, and F1 still opens Help. Other keys keep their default, so
+// Enter, Space and Tab still work on the items.
+window.addEventListener('keydown', event => {
+  if (!menu || menu.hidden || !menu.contains(/** @type {Node} */ (event.target))) return;
+  if (event.key === 'Escape' || event.key === 'F1') return;
+  event.stopPropagation();
   const all = items();
   const index = all.indexOf(/** @type {HTMLElement} */ (document.activeElement));
   /** @type {Record<string, number>} */
@@ -88,7 +97,7 @@ menu?.addEventListener('keydown', event => {
   if (next === undefined) return;
   event.preventDefault();
   all[next]?.focus();
-});
+}, true);
 
 document.addEventListener('click', event => {
   if (!(/** @type {Element} */ (event.target)).closest('.nav-help')) closeMenu({restoreFocus: false});
