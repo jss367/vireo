@@ -470,7 +470,7 @@ async function testAsyncModalOwnership() {
     isVireoDesktop: () => false, showToast() {}, escapeAttr: s => s,
   });
   vm.runInContext(['previewToken', 'usableInatCoordinates', 'readInatSubmission', 'checkedSubmissions',
-    'reserveInatTab', 'lockInatActions', 'openInatResult', 'inatDoSubmit'].map(name => fn(navbar, name)).join('\n'), ctx);
+    'reserveInatTab', 'lockInatActions', 'openInatResult', 'inatDoSubmit', 'finishInatSubmit'].map(name => fn(navbar, name)).join('\n'), ctx);
   const pending = ctx.inatDoSubmit();
   // Close the old modal and open another while its request is in flight.
   ctx._inatModalGeneration++;
