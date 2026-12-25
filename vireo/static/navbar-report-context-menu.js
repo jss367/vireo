@@ -323,7 +323,15 @@ function _renderItem(item){
   menu.setAttribute('aria-label', 'Actions');
   menu.addEventListener('keydown', navigateContextMenu);
   menu.style.visibility = 'hidden';
-  items.forEach(it => menu.appendChild(_renderItem(it)));
+  items.forEach(it => {
+    const row = _renderItem(it);
+    menu.appendChild(row);
+    // Optional file actions resolve after the menu opens. A second right-click
+    // must never add the first photo's commands to the replacement menu.
+    it.relatedItems?.().then(related => {
+      if (menu === _ctxEl && menu.isConnected) row.after(...related.map(_renderItem));
+    });
+  });
   // Only descendants of a native modal can receive clicks while it is open.
   const dialog = event.target instanceof Element ? event.target.closest('dialog[open]') : null;
   // A fullscreen lightbox covers siblings of the fullscreen element.
@@ -341,7 +349,7 @@ function _renderItem(item){
   menu.style.left = x + 'px';
   menu.style.top  = y + 'px';
   // Leave room for sections expanded after measuring the closed menu.
-  if (items.some(item => item.children)) {
+  if (items.some(item => item.children || item.relatedItems)) {
     menu.style.maxHeight = 'calc(100vh - ' + (y + 4) + 'px)';
     menu.style.maxWidth = 'calc(100vw - ' + (x + 4) + 'px)';
   }

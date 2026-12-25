@@ -98,6 +98,7 @@ if TYPE_CHECKING:
     from repositories.model_runs import ModelRunsRepository
     from repositories.moves_merge import MovesMergeRepository
     from repositories.pending_archives import PendingArchiveRepository
+    from repositories.photo_exports import PhotoExportsRepository
     from repositories.photo_keywords import PhotoKeywordRepository
     from repositories.photo_labels import PhotoLabelRepository
     from repositories.photo_metadata import PhotoMetadataRepository
@@ -1645,6 +1646,12 @@ class Database:
         needs a workspace; each method reads the one active when it runs.
         """
         return self._photo_label_repository()
+
+    @property
+    def photo_exports(self) -> PhotoExportsRepository:
+        """Permanent export history for each source photo."""
+        from repositories.photo_exports import PhotoExportsRepository
+        return PhotoExportsRepository(self.conn)
 
     @property
     def photo_versions(self) -> PhotoVersionsRepository:

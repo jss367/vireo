@@ -77,6 +77,7 @@ def test_custom_export_settings_survive_navigation(live_server, page, source, tm
     page.locator("#exportFormat").select_option("tiff")
     page.locator("#exportMetadataLocation").check()
     page.locator("#exportMetadataSpecies").check()
+    page.locator("#exportMetadataId").check()
     page.locator("#exportMetadataCaptureDate").check()
     if source == "browse":
         page.locator("#exportMetadataCaptureTime").check()
@@ -96,6 +97,7 @@ def test_custom_export_settings_survive_navigation(live_server, page, source, tm
         expect(page.locator("#exportQuality")).to_have_value("81")
         expect(page.locator("#exportMetadataLocation")).to_be_checked()
         expect(page.locator("#exportMetadataSpecies")).to_be_checked()
+        expect(page.locator("#exportMetadataId")).to_be_checked()
         expect(page.locator("#exportMetadataCaptureDate")).to_be_checked()
         expect(page.locator("#exportMetadataCaptureTime")).to_be_checked(checked=source == "browse")
         page.locator("#exportTemplate").fill("{original}_share")

@@ -57,6 +57,11 @@ export function createExportFolderBrowser() {
 }
 
 export async function openExportModal() {
+  return reviewExport();
+}
+
+/** @param {import('../export-history/panel.js').ExportRecord} [previous] */
+export async function reviewExport(previous) {
   if (!state.photoId || !state.photo || state.loading) return;
   const loadSeq = state.loadSeq;
   const versionId = state.versionId;
@@ -102,7 +107,9 @@ export async function openExportModal() {
   /** @type {HTMLElement} */ (document.getElementById('exportOverlay')).classList.add('open');
   // Re-applies the last-used preset (saved or built-in) over the defaults
   // set above; async but near-instant locally.
-  VireoExportPresets.modalOpened();
+  const title = /** @type {HTMLElement} */ (document.getElementById('exportTitle'));
+  title.textContent = previous ? 'Re-export · ' + (previous.version?.name || 'Current edit') : 'Export Photo';
+  VireoExportPresets.modalOpened(previous);
   updateExportPreview();
 }
 
@@ -291,6 +298,7 @@ export async function startExport() {
     }
   }
   var exportRequest = buildExportPreflightRequest(); if (!exportRequest) return;
+  exportRequest.preset_name = VireoExportPresets.selectedSavedName();
   exportRequest.quality = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('exportQuality')).value, 10) || 92;
   exportRequest.reveal_after_export = /** @type {HTMLInputElement} */ (document.getElementById('exportRevealAfter')).checked;
   button.disabled = true;

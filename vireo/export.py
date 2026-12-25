@@ -6,10 +6,12 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 from config import config_value
 from edit_recipe import recipe_to_json
@@ -30,6 +32,7 @@ from render_source import (
 from render_source import (
     recipe_source_dimensions as _recipe_source_dimensions,
 )
+from services import export_history
 from working_copy_cache import working_copy_publication_guard
 
 log = logging.getLogger(__name__)
@@ -54,6 +57,7 @@ EXPORT_METADATA_FIELDS = frozenset({
     "rating",
     "location",
     "camera",
+    "export_id",
 })
 
 
@@ -200,7 +204,7 @@ def export_metadata_selection(fields):
     labels = {
         "species": "Species keywords", "capture_date": "Capture date",
         "capture_time": "Capture time", "rating": "Rating",
-        "location": "Location (GPS)", "camera": "Camera & exposure",
+        "location": "Location (GPS)", "camera": "Camera & exposure", "export_id": "Export ID",
     }
     return {
         "requested_fields": fields,
@@ -229,7 +233,7 @@ class _ExportMetadataReport:
         }
         self.pending = {}
 
-    def prepare(self, path, photo, species, camera, location, *, source_metadata=None, report=None):
+    def prepare(self, path, photo, species, camera, location, *, source_metadata=None, report=None, export_id=None):
         fields = self.summary["requested_fields"]
         # Generate the complete command first, including combined date/time tags.
         # The report dict carries per-field provenance for the real command;
@@ -241,6 +245,14 @@ class _ExportMetadataReport:
         assignments = set(args)
         available = []
         for field in fields:
+            if field == "export_id":
+                # Generated per finished copy. The random ID is intentionally
+                # outside the deterministic preview of the source metadata.
+                args.append("-XMP-xmpMM:InstanceID=xmp.iid:" + export_id)
+                available.append(field)
+                if report is not None:
+                    report["export_id"] = "generated"
+                continue
             without_field = _export_metadata_args(
                 [other for other in fields if other != field], photo, species, camera, location,
                 source_metadata=source_metadata,
@@ -693,7 +705,7 @@ def export_photos(db, vireo_dir, photo_ids, destination=None, options=None,
                 working copy can satisfy the requested max_size.
             metadata_fields: list of metadata names to embed in each rendered
                 file. Supported values are species, capture_date,
-                capture_time, rating, location, and camera. The default is an
+                capture_time, rating, location, camera, and export_id. The default is an
                 empty list, preserving the existing metadata-free export.
             expected_content: dict -- photo id to the ``(path, content_key)``
                 ``describe_export_files`` gave it. When any differs now, the
@@ -893,6 +905,18 @@ class _PhotoExportBatch:
         self.expected_content = options.get("expected_content")
         self.previewed_sources = {}
 
+        self.db = db
+        self.record_history = options.get("record_history", True)
+        self.version = options.get("export_version")
+        self.preset = options.get("preset_name")
+        self.settings = {
+            "destination": str(destination or ""), "export_to_subfolder": bool(self.subfolder),
+            "subfolder_name": self.subfolder or DEFAULT_EXPORT_SUBFOLDER,
+            "format": self.output_ext, "quality": self.quality, "max_size": self.max_size,
+            "metadata_fields": self.metadata_fields, "naming_template": self.template,
+            "reveal_after_export": bool(options.get("reveal_after_export")),
+        }
+        self.outputs = {}
         self._load_catalog(db)
 
         # Track sequence numbers per subdirectory
@@ -902,6 +926,7 @@ class _PhotoExportBatch:
         self.renamed_outputs = []
         self.exported_files = [] if collect_files else None
         self.errors = []
+        self.history_error_count = 0
         self.metadata_jobs = []
         self.metadata_report = _ExportMetadataReport(self.metadata_fields, len(self.photo_ids))
         self.metadata_reports = {}
@@ -1107,6 +1132,7 @@ class _PhotoExportBatch:
             try:
                 out_path, output_stream = self._claim_output(photo, requested_out_path)
                 claimed_out_path = out_path
+                self.outputs[out_path] = (pid, str(uuid.uuid4()), img.size)
                 try:
                     _save_export_image(
                         img, output_stream, self.format_info, self.quality,
@@ -1125,7 +1151,7 @@ class _PhotoExportBatch:
                         self.camera_data_map.get(pid, {}),
                         self.location_map.get(pid, {}),
                         source_metadata=self.exif_data_map.get(pid),
-                        report=report,
+                        report=report, export_id=self.outputs[out_path][1],
                     )
                     self.metadata_reports[out_path] = {"photo_id": pid, "fields": report}
                 except Exception:  # broad: remove the untagged output on any failure, then re-raise
@@ -1156,7 +1182,24 @@ class _PhotoExportBatch:
             self.errors.append(f"{photo['filename']}: {exc}")
 
     def _record_success(self, out_path, photo_destination):
-        """Count a finished output and retain a lone file for manual reveal."""
+        """Publish one history entry and count a finished output.
+
+        Runs only after pixels and requested metadata succeed. A lone finished
+        file is retained in ``single_file`` for manual reveal.
+        """
+        pid, export_id, size = self.outputs.pop(out_path)
+        if self.record_history:
+            try:
+                photo = self.photos_map[pid]
+                export_history.record(
+                    self.db, photo, self.folders[photo["folder_id"]], export_id, out_path, size, self.settings,
+                    self.edit_recipes.get(pid), self.version, self.preset,
+                )
+            except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+                # A catalog failure must never delete a finished image.
+                log.warning("Could not save export history for %s", out_path, exc_info=True)
+                self.history_error_count += 1
+                self.errors.append(f"{out_path} was written but its export history could not be saved: {exc}")
         self.metadata_report.finish(out_path, True)
         self.exported += 1
         self.single_file = out_path if self.exported == 1 else None
@@ -1170,7 +1213,7 @@ class _PhotoExportBatch:
     def _finish_metadata(self):
         """Count only metadata successes, retaining cancellation and pause boundaries."""
         if self.metadata_jobs:
-            _, metadata_errors, metadata_success_paths = _write_export_metadata_batch(
+            _count, metadata_errors, metadata_success_paths = _write_export_metadata_batch(
                 self.metadata_jobs, cancel_check=self.cancel_only_check or self.cancel_check,
             )
             # The subprocess has exited, so a pending pause can now park safely.
@@ -1219,6 +1262,8 @@ class _PhotoExportBatch:
             "subfolder": self.subfolder,
             "metadata": self.metadata_report.summary,
         }
+        if self.history_error_count:
+            result["history_error_count"] = self.history_error_count
         if self.single_file is not None:
             result["single_file"] = self.single_file
         if self.exported_files is not None:

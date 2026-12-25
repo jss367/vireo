@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../vireo/static/export-history/panel.js",
     "../types/species-navigation.d.ts",
     "../vireo/static/vireo-date-order.js",
     "../vireo/static/vireo-preview-histogram.js",

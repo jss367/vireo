@@ -12,6 +12,8 @@ const shortcuts = [
   ['Missing GPS', {field:'has_gps',op:'is',value:false}],
   ['With a place tag', {field:'has_location_keyword',op:'is',value:true}],
   ['Missing place tag', {field:'has_location_keyword',op:'is',value:false}],
+  ['Exported', {field:'has_exports',op:'is',value:true}],
+  ['Not yet exported', {field:'has_exports',op:'is',value:false}],
   ['Edited', {field:'has_edits',op:'is',value:true}],
   ['Rejected', {field:'flag',op:'is',value:'rejected'}],
   ['Missing species', {field:'has_species',op:'is',value:false}],

@@ -1,10 +1,11 @@
 /* Browse: single-photo detail panel, metadata, summary panel, undo/redo. ES module (see
    browse/README.md). */
+import { openExportModal } from './export.js';
 import { selection } from './selection-state.js';
 import {renderSpeciesProvenance, speciesDisplayLabel} from './species-provenance.js';
 import { searchLaneSeq, state } from './state.js';
 import {
-  VireoFilter, VireoTextSearch, VireoTime, doRedo, doUndo, escapeHtml, exposureSummaryParts, safeFetch,
+  VireoFilter, VireoTextSearch, VireoTime, doRedo, doUndo, escapeHtml, exportHistory, exposureSummaryParts, safeFetch,
   searchLaneHeaders, showToast,
   vireoRememberPhotoEditRecipe, vireoRememberPhotoPair, vireoThumbnailUrl,
   vireoUpdatePairSourceControls,
@@ -142,6 +143,8 @@ function renderDetail(/** @type {BrowsePhoto} */ photo) {
   var detailThumb = vireoThumbnailUrl(photo);
   /** @type {HTMLImageElement} */ (document.getElementById('detailImg')).src = detailThumb;
   /** @type {HTMLElement} */ (document.getElementById('detailFilename')).textContent = photo.filename;
+  document.getElementById('detailExports')?.replaceChildren(
+    exportHistory(photo.id, row => openExportModal([photo.id], row)));
   renderCoordinateStatus(photo);
 
   // Rating stars

@@ -1,6 +1,7 @@
 // Loading a photo, the empty state, and editor initialization.
 // ES module.
 
+import { reviewExport } from './export.js';
 import { loadHistory } from './checkpoints.js';
 import { cancelPointColorPicker } from './color.js';
 import { initEditorContextMenu } from './context-menu.js';
@@ -22,7 +23,7 @@ import { loadPresets } from './presets.js';
 import { cancelEditorPreview, clearHistogramFeedback, updatePreview } from './preview.js';
 import { recipeForSave, syncControls } from './recipe.js';
 import { recipeForEditing } from './sections.js';
-import { editNav, refreshNavigationHrefs, safeFetch, showToast } from './shared.js';
+import { editNav, exportHistory, refreshNavigationHrefs, safeFetch, showToast } from './shared.js';
 import {
   editorErrorMessage, setButtonActive, setEditorLoading, setStatus, state,
   updateFeedbackControls,
@@ -72,6 +73,7 @@ function editorEmptyState() {
   state.version = null;
   var versionId = state.versionId;
   state.photo = null;
+  document.getElementById('editorExports')?.replaceChildren();
   // Reset recipe state so a Save click during the load window can't write the
   // previous (possibly dirty) photo's recipe onto the new photoId. syncControls
   // re-runs updateDirtyState after the new photo loads, restoring Save state.
@@ -170,6 +172,13 @@ export async function loadPhoto(photoId, opts) {
     setEditorLoading(false);
     syncControls();
     updatePreview();
+    document.getElementById('editorExports')?.replaceChildren(exportHistory(photoId, row => {
+      if (state.photoId !== photoId || state.loading) return;
+      if ((row.version?.id || null) !== state.versionId) {
+        throw new Error('Select the matching version first, or re-export from the Library.');
+      }
+      return reviewExport(row);
+    }));
     loadHistory(photoId);
     loadEditorVersions();
   } catch (e) {

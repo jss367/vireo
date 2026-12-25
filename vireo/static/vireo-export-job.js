@@ -12,7 +12,7 @@
 /* exported VireoExportJob */
 
 /**
- * @typedef {{exported?: number, errors?: string[], renamed?: number,
+ * @typedef {{exported?: number, errors?: string[], renamed?: number, history_error_count?: number,
  *   destination?: string, destinations?: string[],
  *   written_destinations?: string[], metadata?: {metadata_free: boolean,
  *   description: string, categories: Record<string, {requested: number,
@@ -53,7 +53,7 @@ var VireoExportJob = (function() {
     /** @type {Record<string, string>} */
     var labels = {species: 'Species keywords', capture_date: 'Capture date',
       capture_time: 'Capture time', rating: 'Rating', location: 'Location (GPS)',
-      camera: 'Camera & exposure'};
+      camera: 'Camera & exposure', export_id: 'Export ID'};
     return '. Metadata (photo counts): ' + Object.entries(metadata.categories).map(function(entry) {
       var field = entry[0];
       var counts = entry[1];
@@ -114,7 +114,9 @@ var VireoExportJob = (function() {
     if (exported && result.renamed) {
       message += ' (' + result.renamed.toLocaleString() + ' saved with a numbered name)';
     }
-    if (errors.length) {
+    if (result.history_error_count) {
+      message += '. ' + errorDetail(errors);
+    } else if (errors.length) {
       message += '. ' + photos(errors.length) + ' failed: ' + errorDetail(errors);
     }
     message += metadataDetail(result);
@@ -128,7 +130,7 @@ var VireoExportJob = (function() {
   function metadataWarning(result) {
     /** @type {Record<string, string>} */
     var labels = {species: 'Species keywords', capture_date: 'Capture date',
-      capture_time: 'Capture time', rating: 'Rating', location: 'GPS location', camera: 'Camera metadata'};
+      capture_time: 'Capture time', rating: 'Rating', location: 'GPS location', camera: 'Camera metadata', export_id: 'Export ID'};
     var missing = Object.entries(result.metadata?.categories || {}).filter(function(entry) {
       return entry[1].unavailable || entry[1].failed || entry[1].not_attempted;
     });
@@ -149,7 +151,9 @@ var VireoExportJob = (function() {
     var message = done.status === 'cancelled'
       ? (count ? 'Export stopped after exporting ' + photos(count) : 'Export stopped before any photo was exported')
       : count ? 'Exported ' + photos(count) : 'Nothing was exported';
-    if (result.errors?.length) message += '. ' + photos(result.errors.length) + ' failed';
+    var failed = (result.errors?.length || 0) - (result.history_error_count || 0);
+    if (failed > 0) message += '. ' + photos(failed) + ' failed';
+    if (result.history_error_count) message += '. Could not save export history for ' + photos(result.history_error_count);
     if (missingMetadata(result)) message += '. ' + metadataWarning(result);
     else if (result.metadata?.metadata_free) message += '. No metadata selected';
     return message + '.';
@@ -161,6 +165,11 @@ var VireoExportJob = (function() {
     safeEventSource('/api/jobs/' + encodeURIComponent(jobId) + '/stream', {
       /** @param {ExportJobDone} done */
       onComplete: function(done) {
+        if (typeof document !== 'undefined') {
+          document.querySelectorAll('.export-history[open]').forEach(panel => {
+            panel.dispatchEvent(new Event('vireo:exports-changed'));
+          });
+        }
         var toast = outcome(done);
         showToast(summary(done), toast.type, {
           details: toast.message, jobId: jobId, revealExport: (done.result?.exported || 0) > 0,

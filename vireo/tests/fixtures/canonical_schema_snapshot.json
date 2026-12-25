@@ -1178,6 +1178,24 @@
   ],
   [
    "table",
+   "photo_exports",
+   "photo_exports",
+   "CREATE TABLE photo_exports (\n        id TEXT PRIMARY KEY NOT NULL,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        exported_at TEXT NOT NULL,\n        path TEXT NOT NULL,\n        details TEXT NOT NULL\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_photo_exports_1",
+   "photo_exports",
+   null
+  ],
+  [
+   "index",
+   "idx_photo_exports_photo",
+   "photo_exports",
+   "CREATE INDEX idx_photo_exports_photo ON photo_exports(photo_id, exported_at DESC)"
+  ],
+  [
+   "table",
    "species_choices",
    "species_choices",
    "CREATE TABLE species_choices (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        species TEXT NOT NULL,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        source TEXT,\n        reason TEXT,\n        created_at TEXT NOT NULL DEFAULT (datetime('now'))\n    )"

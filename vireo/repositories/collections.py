@@ -3598,6 +3598,15 @@ class _RuleQueryBuilder:
             return "(p.file_hash IS NULL OR p.file_hash != ?)", [value]
         return None
 
+    def _export_id_rule(self, field, op, value, rule):
+        if op != "is" or not isinstance(value, str):
+            return None
+        export_id = value.strip().lower().removeprefix("xmp.iid:")
+        return "p.id IN (SELECT photo_id FROM photo_exports WHERE id = ?)", [export_id]
+
+    def _has_exports_rule(self, field, op, value, rule):
+        return _boolean_predicate("EXISTS (SELECT 1 FROM photo_exports WHERE photo_id = p.id)", op, value)
+
     def _has_edits_rule(self, field, op, value, rule):
         has = ("EXISTS (SELECT 1 FROM photo_edit_recipes per "
                "WHERE per.photo_id = p.id)")
@@ -3707,6 +3716,8 @@ _LEAF_RULE_BUILDERS = {
     "burst_id": _RuleQueryBuilder._burst_id_rule,
     "in_burst": _RuleQueryBuilder._in_burst_rule,
     "duplicate_group": _RuleQueryBuilder._duplicate_group_rule,
+    "export_id": _RuleQueryBuilder._export_id_rule,
+    "has_exports": _RuleQueryBuilder._has_exports_rule,
     "has_edits": _RuleQueryBuilder._has_edits_rule,
     "has_visual_index": _RuleQueryBuilder._has_visual_index_rule,
     "species": _RuleQueryBuilder._species_rule,

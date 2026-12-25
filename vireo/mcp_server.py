@@ -1721,7 +1721,7 @@ def _export_body(client, photo_ids, preset, destination, subfolder, include_loca
     presets = {p["name"]: p["settings"] for p in client.get_json("/api/export/presets")["presets"]}
     if preset is not None and preset not in presets:
         raise VireoError(f"no export preset named {preset!r}; saved presets: {sorted(presets)}")
-    body = dict(presets[preset]) if preset is not None else {}
+    body = dict(presets[preset], preset_name=preset) if preset is not None else {}
     fields = [field for field in body.get("metadata_fields") or [] if field != "location"]
     body["metadata_fields"] = [*fields, "location"] if include_location else fields
     if destination is not None:

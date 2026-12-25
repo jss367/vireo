@@ -136,3 +136,5 @@ export const VireoBatchEdits = window.VireoBatchEdits;
 export function buildPhotoMenu(ids, options) {
   return window.buildPhotoMenu(ids, options);
 }
+
+export {exportHistory} from '../export-history/panel.js';

@@ -46,6 +46,7 @@ from canonical_schema import (
     create_location_checklists,
     create_location_picks,
     create_origin_tables,
+    create_photo_exports,
     create_photo_versions,
     create_reviewed_gps,
     create_same_shot_reviews,
@@ -1242,6 +1243,7 @@ MIGRATIONS = (
     Migration(79, "library_sources", _upgrade_library_sources),
     Migration(80, "one_library", unify, deletes=ARCHIVED),
     Migration(81, "library_review_scopes", _restore_library_scopes),
+    Migration(82, "photo_exports", create_photo_exports),
 )
 
 

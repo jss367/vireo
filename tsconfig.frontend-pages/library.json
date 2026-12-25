@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../vireo/static/export-history/panel.js",
     "../types/pages/library.d.ts",
     "../types/pages/inaturalist.d.ts",
     "../types/pages/filter.d.ts",

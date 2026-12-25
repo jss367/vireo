@@ -42,6 +42,12 @@ test('only folders that received a file are counted', () => {
   }}), {message: 'Exported 2 photos to 2 folders', type: 'success'});
 });
 
+test('a catalog failure preserves the count of written photos', () => {
+  same(outcome({status: 'failed', result: {
+    exported: 1, errors: ['History unavailable'], history_error_count: 1,
+  }}), {message: 'Exported 1 photo. History unavailable', type: 'error'});
+});
+
 test('numbered names are counted', () => {
   same(outcome({status: 'completed', result: {
     exported: 2, renamed: 1, errors: [], destinations: ['/out'],

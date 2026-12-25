@@ -219,7 +219,7 @@ var VireoExportPresets = (function() {
   }
 
   /** @param {SavedExportSettings} [settings] */
-  function applySettings(settings) {
+  function applySettings(settings, persist = true) {
     settings = settings || {};
     $('exportDest').value = settings.destination || '';
     $('exportSubfolder').checked = !!settings.export_to_subfolder;
@@ -252,7 +252,7 @@ var VireoExportPresets = (function() {
       input.checked = fields.includes(input.value);
     });
     syncSubfolderNameState();
-    persistPresetAffectedPreferences();
+    if (persist) persistPresetAffectedPreferences();
     var updateFormat = Vireo.pageHook('updateExportFormatControls');
     if (updateFormat) updateFormat();
     var updatePreview = Vireo.pageHook('updateExportPreview');
@@ -644,6 +644,7 @@ var VireoExportPresets = (function() {
       ['exportMetadataRating', 'metadata.rating'],
       ['exportMetadataLocation', 'metadata.location'],
       ['exportMetadataCamera', 'metadata.camera'],
+      ['exportMetadataId', 'metadata.exportId'],
       ['exportMetadataCaptureDate', 'metadata.captureDate'],
       ['exportMetadataCaptureTime', 'metadata.captureTime'],
     ].forEach(function(entry) {
@@ -676,7 +677,7 @@ var VireoExportPresets = (function() {
     if (value.max_size !== null && (typeof value.max_size !== 'number' ||
         !Number.isInteger(value.max_size) || value.max_size <= 0)) return false;
     // Match export.py's EXPORT_METADATA_FIELDS before changing any controls.
-    var metadataFields = ['species', 'capture_date', 'capture_time', 'rating', 'location', 'camera'];
+    var metadataFields = ['species', 'capture_date', 'capture_time', 'rating', 'location', 'camera', 'export_id'];
     return Array.isArray(value.metadata_fields) && value.metadata_fields.every(function(field) {
       return typeof field === 'string' && metadataFields.indexOf(field) !== -1;
     });
@@ -699,7 +700,8 @@ var VireoExportPresets = (function() {
   /* Called by the host page after it resets the modal to defaults and
    * restores its view preferences: fetches the current preset list, then
    * re-applies the last selected preset or custom settings. */
-  async function modalOpened() {
+  /** @param {{settings:SavedExportSettings,preset:string|null}} [previous] */
+  async function modalOpened(previous) {
     var openGeneration = ++modalOpenGeneration;
     var editGeneration = modalEditGeneration;
     var restorationComplete = false;
@@ -716,6 +718,17 @@ var VireoExportPresets = (function() {
       // Do not replace a destination, template, or other control the user
       // changed while the preset request was in flight.
       if (editGeneration !== modalEditGeneration) {
+        restorationComplete = true;
+        updateButtons();
+        return;
+      }
+      if (previous) {
+        // One-off reuse must leave the last selection and saved presets intact.
+        const saved = previous.preset && findPreset(previous.preset);
+        const keys = Object.keys(previous.settings).sort();
+        const matches = saved && JSON.stringify(saved.settings, keys) === JSON.stringify(previous.settings, keys);
+        presetSelect().value = matches ? SAVED_PREFIX + previous.preset : 'custom';
+        applySettings(previous.settings, false);
         restorationComplete = true;
         updateButtons();
         return;
@@ -829,6 +842,7 @@ var VireoExportPresets = (function() {
 
   return {
     modalOpened: modalOpened,
+    selectedSavedName: selectedSavedName,
     migrateExportCaptureDateTimePreference: migrateExportCaptureDateTimePreference,
     subfolderName: subfolderName,
     markCustom: markCustom,

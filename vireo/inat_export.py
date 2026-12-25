@@ -217,6 +217,7 @@ def export_inat_photo(
                 "working_copy_max_size": working_copy_max_size,
                 "recipe_overrides": {photo_id: recipe_override} if recipe_override else {},
                 "collect_files": True,
+                "record_history": False,  # This intermediate is removed when staging ends.
             },
         )
         files = result.get("files") or []
