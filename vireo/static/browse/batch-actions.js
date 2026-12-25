@@ -602,7 +602,7 @@ export async function addToCollection(/** @type {Element | null | undefined} */ 
   bindBrowseMarkup(collectionList);
   /** @type {HTMLInputElement} */ (document.getElementById('batchCollectionNewName')).value = '';
   // While the /api/collections request was in flight, the help
-  // overlay (F1 / ? icon), the Report Issue overlay (⚠ nav icon), the
+  // overlay (F1 / the ? menu), the report form (the ? menu), the
   // command palette (Ctrl/Cmd+K), and the shared lightbox (grid dblclick)
   // all saw no managed dialog on the stack via hasActive() and could have
   // opened — F1 via openHelpModal's own guard, Ctrl/Cmd+K via

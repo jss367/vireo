@@ -1,0 +1,155 @@
+"""The navbar's ? menu, the status bar's panel toggle and the names of jobs.
+
+The ? in the navbar opens a menu with a text label for each control: Help,
+Keyboard shortcuts, Report an issue, Advanced mode and Theme. The icons and the
+status bar text take their color from theme tokens that stay readable on every
+theme's bar.
+"""
+
+import pytest
+from playwright.sync_api import expect
+
+THEMES = ["vireo-dark", "vireo-light", "classic-dark", "vireo-gold", "high-contrast"]
+
+# WCAG contrast of an element's text color against the bar it sits on.
+CONTRAST = """([selector, barSelector]) => {
+    const channel = value => {
+        const c = value / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    };
+    const luminance = color => {
+        const [r, g, b] = color.match(/[\\d.]+/g).map(Number);
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+    const text = luminance(getComputedStyle(document.querySelector(selector)).color);
+    const bar = luminance(getComputedStyle(document.querySelector(barSelector)).backgroundColor);
+    return (Math.max(text, bar) + 0.05) / (Math.min(text, bar) + 0.05);
+}"""
+
+
+def _open_menu(page):
+    toggle = page.get_by_role("button", name="Help and options", exact=True)
+    toggle.click()
+    menu = page.get_by_role("menu", name="Help and options", exact=True)
+    expect(menu).to_be_visible()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    return menu
+
+
+def test_menu_labels_every_control_and_escape_closes_it(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    toggle = page.get_by_role("button", name="Help and options", exact=True)
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    menu = _open_menu(page)
+
+    expect(menu.get_by_role("menuitem")).to_have_text(
+        ["Help F1", "Keyboard shortcuts ?", "Report an issue"])
+    expect(menu.get_by_role("menuitemcheckbox", name="Advanced mode Off", exact=True)).to_be_visible()
+    theme_group = menu.get_by_role("group", name="Theme", exact=True)
+    expect(theme_group.get_by_role("menuitemradio")).to_have_text(
+        ["Vireo Dark", "Vireo Light", "Classic Dark", "Vireo Gold", "High Contrast"])
+    expect(menu.get_by_role("menuitemradio", checked=True)).to_have_text("Vireo Gold")
+    # The first item has focus, and the arrow keys walk the items.
+    expect(menu.get_by_role("menuitem", name="Help F1", exact=True)).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(menu.get_by_role("menuitemradio", name="High Contrast", exact=True)).to_be_focused()
+
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(toggle).to_be_focused()
+
+
+@pytest.mark.parametrize(("item", "opened"), [
+    ("Help F1", "#helpModal.active"),
+    ("Keyboard shortcuts ?", "#shortcutsCheatSheet.open"),
+    ("Report an issue", "#reportModal.active"),
+])
+def test_item_opens_its_surface_and_closes_the_menu(live_server, page, item, opened):
+    page.goto(live_server["url"] + "/browse")
+    menu = _open_menu(page)
+    menu.get_by_role("menuitem", name=item, exact=True).click()
+    expect(page.locator(opened)).to_be_visible()
+    expect(menu).to_be_hidden()
+
+
+def test_f1_opens_help_without_the_menu(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    page.keyboard.press("F1")
+    expect(page.locator("#helpModal.active")).to_be_visible()
+    expect(page.get_by_role("menu", name="Help and options", exact=True)).to_be_hidden()
+    expect(page.locator("#helpSearchInput")).to_be_focused()
+
+
+def test_advanced_mode_shows_its_state_and_keeps_the_menu_open(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    menu = _open_menu(page)
+    item = menu.locator("#devModeToggle")
+    expect(item).to_have_attribute("aria-checked", "false")
+    item.click()
+    expect(item).to_have_attribute("aria-checked", "true")
+    expect(item).to_have_text("Advanced mode On")
+    expect(page.locator("html")).to_have_attribute("data-advanced-mode", "true")
+    expect(menu).to_be_visible()
+    # The state is read again when another page opens the menu.
+    page.goto(live_server["url"] + "/browse")
+    expect(_open_menu(page).locator("#devModeToggle")).to_have_text("Advanced mode On")
+
+
+def test_theme_is_chosen_by_name(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    menu = _open_menu(page)
+    menu.get_by_role("menuitemradio", name="Vireo Light", exact=True).click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "vireo-light")
+    expect(menu.get_by_role("menuitemradio", checked=True)).to_have_text("Vireo Light")
+    expect(menu).to_be_visible()
+    assert page.evaluate("localStorage.getItem('vireo_theme')") == "vireo-light"
+    # A theme set elsewhere (Settings) is the one the menu marks.
+    page.evaluate("window.setTheme('classic-dark')")
+    expect(menu.get_by_role("menuitemradio", checked=True)).to_have_text("Classic Dark")
+
+
+def test_panel_toggles_say_what_they_open(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    arrow = page.locator("#bpArrow")
+    icon = page.locator("#navPanelToggle")
+    for control in (arrow, icon):
+        expect(control).to_have_role("button")
+        expect(control).to_have_accessible_name("Show jobs, history and logs")
+        expect(control).to_have_attribute("title", "Show jobs, history and logs")
+        expect(control).to_have_attribute("aria-expanded", "false")
+    arrow.click()
+    expect(page.locator("#bottomPanel.open")).to_be_visible()
+    for control in (arrow, icon):
+        expect(control).to_have_accessible_name("Hide jobs, history and logs")
+        expect(control).to_have_attribute("aria-expanded", "true")
+    # The open state is restored, with its labels, on the next page.
+    page.goto(live_server["url"] + "/browse")
+    expect(page.locator("#bpArrow")).to_have_attribute("aria-expanded", "true")
+    page.locator("#navPanelToggle").click()
+    expect(page.locator("#bpArrow")).to_have_accessible_name("Show jobs, history and logs")
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_icons_and_status_text_are_readable_in_every_theme(live_server, page, theme):
+    page.goto(live_server["url"] + "/browse")
+    # The icons fade between colors; read the color the theme settles on.
+    page.add_style_tag(content="* { transition: none !important; }")
+    page.evaluate("theme => window.setTheme(theme)", theme)
+    expect(page.locator("#jobSummary")).to_have_text("No active jobs")
+    for selector in ("#notificationsToggle", "#helpToggle", "#navPanelToggle"):
+        assert page.evaluate(CONTRAST, [selector, ".navbar"]) >= 4.5, selector
+    for selector in ("#jobSummary", "#bpArrow"):
+        assert page.evaluate(CONTRAST, [selector, "#bottomToggle"]) >= 4.5, selector
+
+
+def test_jobs_are_named_in_plain_words(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    names = page.evaluate(
+        "['new_images_walk', 'duplicate-scan', 'download-bioclip-2', 'retired_nas_job'].map(formatJobType)")
+    assert names == [
+        "Check folders for new photos",
+        "Find duplicate photos",
+        "Download a model (bioclip-2)",
+        "Retired NAS job",
+    ]

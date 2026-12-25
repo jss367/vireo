@@ -333,23 +333,23 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   height: 28px;
   user-select: none;
 }
-.bottom-toggle span { font-size: 11px; color: var(--text-muted); }
+.bottom-toggle span { font-size: 11px; color: var(--text-secondary); }
 .bottom-toggle .toggle-arrow {
   background: none; border: 0; padding: 4px 6px; margin: 0 -6px; font: inherit;
-  font-size: 10px; color: var(--text-muted); cursor: pointer; border-radius: 4px;
+  font-size: 10px; color: var(--text-secondary); cursor: pointer; border-radius: 4px;
 }
 .bottom-toggle .toggle-arrow span { display: inline-block; font-size: 10px; color: inherit; transition: transform 0.2s; }
 .bottom-toggle .toggle-arrow:hover { color: var(--text-primary); }
 .bottom-toggle .toggle-arrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bottom-toggle.open .toggle-arrow span { transform: rotate(180deg); }
-/* A running job reads in the primary text color and an idle bar in the muted
-   one: the accent and the fainter text tokens fall below readable contrast on
-   the bar in the light themes. */
+/* A running job reads in the primary text color and an idle bar in the
+   secondary one: the accent and the fainter text tokens fall below readable
+   contrast on the bar in the light themes. */
 .bottom-toggle .job-summary {
   font-size: 11px; color: var(--text-primary); margin-left: 8px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
 }
-.bottom-toggle .job-summary.idle { color: var(--text-muted); }
+.bottom-toggle .job-summary.idle { color: var(--text-secondary); }
 .history-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .history-controls .history-description { color: var(--text-secondary); max-width: 32vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history-controls button { background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-primary); border-radius: 4px; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
