@@ -3,6 +3,7 @@
   "files": [
     "../vireo/static/export-history/panel.js",
     "../types/pages/library.d.ts",
+    "../types/in-page-dialogs.d.ts",
     "../types/pages/inaturalist.d.ts",
     "../types/pages/filter.d.ts",
     "../types/page-hooks.d.ts",
@@ -13,6 +14,8 @@
     "../vireo/static/library/filters.js",
     "../vireo/static/library/grid.js",
     "../vireo/static/library/inspect.js",
+    "../vireo/static/library/inspector.js",
+    "../vireo/static/library/inspector-tags.js",
     "../vireo/static/library/keyboard.js",
     "../vireo/static/library/lightbox.js",
     "../vireo/static/library/map.js",

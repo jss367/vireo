@@ -18,3 +18,6 @@ const defaults = window.vireoShortcutDefaults('browse');
 export function binding(name) { return window._vireoShortcuts?.browse?.[name] ?? defaults[name] ?? ''; }
 
 export {exportHistory} from '../export-history/panel.js';
+
+/** @param {VireoConfirmOptions} options */
+export function confirmInPage(options) { return window.Vireo.confirm(options); }

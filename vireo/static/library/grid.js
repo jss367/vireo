@@ -94,6 +94,7 @@ function selection(rows, selected, changed) {
   async function all(read) {
     const seq = ++revision;
     selecting = true;
+    changed();
     menu.inert = true;
     menu.textContent = 'Selecting photos…';
     try {
@@ -231,7 +232,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     } else return false;
     return true;
   });
-  return {clear:select.clear, move};
+  return {clear:select.clear, pending:select.pending, move};
 }
 
 const size = input('viewSize');

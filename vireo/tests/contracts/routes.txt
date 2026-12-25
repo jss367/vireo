@@ -115,6 +115,7 @@ GET          /api/labels/search-places
 GET          /api/labels/taxon-groups
 GET          /api/library/folders
 GET          /api/library/history
+GET          /api/library/keyword-choices
 GET          /api/library/media/<catalog>/<int:photo_id>/<kind>
 GET          /api/library/views
 GET          /api/life-list/explorer
@@ -448,6 +449,7 @@ POST         /api/keywords/reconcile-location
 POST         /api/labels/active
 POST         /api/library/collections
 POST         /api/library/folders
+POST         /api/library/inspector
 POST         /api/library/navigation
 POST         /api/library/preview
 POST         /api/library/resolve

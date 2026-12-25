@@ -58,7 +58,17 @@ To reuse adjustments, right-click the source frame and choose **Copy edit settin
 
 Use **Actions** to open the batch editor, prepare full-resolution files or review a deletion. These commands open the detailed grid with the chosen photos. Confirm the targets and file options before deleting.
 
-Choose **Details** for the full metadata panel, keyword editing, collections, calendar and batch tools. With nothing checked, Details opens the current view. With photos checked, it opens just those photos. Offline photos appear as read-only cards. Use **Back** to return to the Library grid.
+### Inspect and tag photos in the grid
+
+Choose **Inspector** in the Browse toolbar to show or hide the right panel. Drag its left edge to resize it, or focus the divider and use the arrow keys. Double-click the divider to reset its width. Vireo remembers your desktop layout. On a narrow window, the panel opens over the grid.
+
+With no photos checked, the panel summarizes the current view, including its most common species and places. Check one photo for its filename, capture time and tags. Check several to see every assigned keyword and how many photos carry it. **Mixed** means the selected photos have different ratings, flags or color labels. Changing one of those controls sets that field for all checked photos.
+
+- To tag a whole outing, type a place under **Location** or choose a saved place. **Fill missing** keeps existing locations. **Set on all** asks before replacing any assigned locations. Species and other keywords stay in place. You can assign a location to the entire selection, including photos beyond the loaded grid. One **Undo** restores all previous locations.
+- Type in **Add keyword** to choose an existing tag or enter a new one. **Add to** fills in a tag on the photos missing it. The **×** beside a tag asks before removing it from the checked photos that have it.
+- If any selected photo is offline or has a pending transfer, you can read the selection’s metadata. Uncheck those photos to edit the others. Use **Undo** to reverse an edit.
+
+Choose **Details** for the full metadata panel, collections, calendar and additional batch tools. With nothing checked, Details opens the current view. With photos checked, it opens just those photos. Offline photos appear as read-only cards. Use **Back** to return to the Library grid.
 
 **While a photo is open, a shortcut edits only that photo**, even when the grid has a selection. In the grid, shortcuts edit the checked photos or, if none are checked, the focused card. With neither a selection nor a focused card, rating and flag shortcuts do nothing.
 

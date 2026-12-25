@@ -620,9 +620,45 @@ class LibraryRepository:
         ).fetchall()
         return {"points": [dict(r) for r in rows], "located": rows[0]["located"] if rows else 0, "limit": limit}
 
+    def selection_targets(self, ids):
+        return self.targets(Relation("SELECT value AS id FROM json_each(?)", [json.dumps(ids)]))
+
+    @staticmethod
+    def editable_targets(rows):
+        return all(r["status"] in ("ok", "partial") and not r["local_state"] and not r["staged"] for r in rows)
+
     def can_edit(self, ids):
-        page = Relation("SELECT value AS id FROM json_each(?)", [json.dumps(ids)])
-        return all(r["status"] in ("ok", "partial") and not r["local_state"] and not r["staged"] for r in self.targets(page))
+        return self.editable_targets(self.selection_targets(ids))
+
+    def top_tags(self, rel: Relation) -> list[dict]:
+        """Show the most frequent assigned species and places across all matching pages."""
+        return [dict(row) for row in self.conn.execute(
+            f"""WITH counts AS (
+                    SELECT k.id, k.name, k.type, COUNT(*) AS total
+                    FROM ({rel.sql}) s JOIN photo_keywords pk ON pk.photo_id=s.id
+                    JOIN keywords k ON k.id=pk.keyword_id
+                    WHERE k.type IN ('taxonomy', 'location') GROUP BY k.id
+                ), ranked AS (
+                    SELECT *, row_number() OVER (
+                        PARTITION BY type ORDER BY total DESC, name COLLATE NOCASE, id
+                    ) AS position FROM counts
+                )
+                SELECT name, type, total FROM ranked WHERE position <= 5 ORDER BY type, position""",
+            rel.params,
+        )]
+
+    def keyword_choices(self, term: str, location: bool) -> list[dict]:
+        """Suggest saved tags without computing subtree counts for the entire catalog."""
+        return [dict(row) for row in self.conn.execute(
+            f"""SELECT k.id, k.name, k.type, parent.name AS parent
+               FROM keywords k LEFT JOIN keywords parent ON parent.id=k.parent_id
+               WHERE (k.type='location')=? AND instr(lower(k.name),lower(?))
+                 AND EXISTS (SELECT 1 FROM photo_keywords pk JOIN photos p ON p.id=pk.photo_id
+                             WHERE pk.keyword_id=k.id AND {_VISIBLE} IS TRUE)
+               ORDER BY k.name=? COLLATE NOCASE DESC, instr(lower(k.name),lower(?)),
+                        k.name COLLATE NOCASE, k.id LIMIT 8""",
+            (location, term, term, term),
+        )]
 
     def preparation_sources(self, ids: list[int]) -> list[tuple]:
         """Catalog identities for a validated selection, independent of display order and ratings."""
@@ -638,8 +674,7 @@ class LibraryRepository:
         """Use the same local and archive restrictions as Library actions, one page at a time."""
         if not self.conn.execute("SELECT EXISTS(SELECT 1 FROM local_folders) OR EXISTS(SELECT 1 FROM pending_archives)").fetchone()[0]:
             return set()
-        page = Relation("SELECT value AS id FROM json_each(?)", [json.dumps(ids)])
-        return {r["id"] for r in self.targets(page) if r["local_state"] or r["staged"]}
+        return {r["id"] for r in self.selection_targets(ids) if r["local_state"] or r["staged"]}
 
     def targets(self, rel):
         return [

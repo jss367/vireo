@@ -37,39 +37,16 @@ from web.location_edits import (
     serialize_photo_location,
 )
 from web.request_args import MAX_SELECTION_PHOTOS, parse_selection_photo_ids, too_many_photo_ids
-from web.review_guards import check_location
+from web.review_guards import check_location, inspector_targets
 
 if TYPE_CHECKING:
     from db import Database
     from flask import Response
     from flask.typing import ResponseReturnValue
     from services.gps_locations import ValueOrError
-    from services.service_types import JsonDict, JsonError
+    from services.service_types import ErrorResponse, JsonDict, JsonError
     from web.location_edits import LocationErrors
     from web.web_types import GetDb, InvalidateMissingOriginals, RunBatchDelete
-
-
-def _batch_location_photo_ids(raw_ids: object) -> tuple[list[int], str | None]:
-    """``(photo_ids, error message)`` for a batch location edit.
-
-    The ids are deduplicated in request order; ``[]`` beside an error.
-    """
-    if not isinstance(raw_ids, list) or not raw_ids:
-        return [], "photo_ids required"
-
-    photo_ids: list[int] = []
-    seen: set[int] = set()
-    for raw in raw_ids:
-        if isinstance(raw, bool) or not isinstance(raw, int):
-            return [], "photo_ids must contain only integers"
-        if raw not in seen:
-            photo_ids.append(raw)
-            seen.add(raw)
-    if not photo_ids:
-        return [], "photo_ids required"
-    if len(photo_ids) > MAX_SELECTION_PHOTOS:
-        return [], too_many_photo_ids(len(photo_ids), MAX_SELECTION_PHOTOS)
-    return photo_ids, None
 
 
 def _finish_batch_location(db: Database, photo_ids: list[int], items: list[JsonDict], location_name: str, new_value: str) -> Response:
@@ -112,14 +89,37 @@ def create_batch_blueprint(
     """
     blueprint = Blueprint("batch", __name__)
 
+    def location_targets(db: Database, body: JsonDict) -> tuple[list[int], ErrorResponse | None]:
+        """Validate the whole selection before either location route writes to it."""
+        raw_ids = body.get("photo_ids", [])
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return [], json_error("photo_ids required", 400)
+        if any(isinstance(pid, bool) or not isinstance(pid, int) for pid in raw_ids):
+            return [], json_error("photo_ids must contain only integers", 400)
+        ids = list(dict.fromkeys(raw_ids))
+
+        # Plain ID lists stay capped. For the inspector, verify visibility and
+        # tags in bulk under the writer lock so the full edit has one undo step.
+        inspected = "inspector_revision" in body
+        if not inspected and len(ids) > MAX_SELECTION_PHOTOS:
+            return [], json_error(too_many_photo_ids(len(ids), MAX_SELECTION_PHOTOS), 400)
+        targets = inspector_targets(db, body, ids, location=True)
+        if not inspected:
+            for pid in targets:
+                error = location_errors.photo_location_edit_error(db, pid)
+                if error is not None:
+                    return [], error
+        return targets, None
+
     @blueprint.route("/api/batch/location/text", methods=["POST"])
     @atomic_edit(get_db)
     def api_batch_set_photo_location_text() -> ResponseReturnValue:
         """Attach one free-text location keyword to multiple photos."""
         body = request.get_json(silent=True) or {}
-        photo_ids, invalid = _batch_location_photo_ids(body.get("photo_ids", []))
-        if invalid is not None:
-            return json_error(invalid, 400)
+        db = get_db()
+        photo_ids, error = location_targets(db, body)
+        if error is not None:
+            return error
 
         name = body.get("name") or ""
         if not name.strip():
@@ -149,12 +149,6 @@ def create_batch_blueprint(
             ):
                 return json_error("invalid coordinates", 400)
 
-        db = get_db()
-        for pid in photo_ids:
-            edit_error = location_errors.photo_location_edit_error(db, pid)
-            if edit_error is not None:
-                return edit_error
-
         check_location(db, body, photo_ids)
         try:
             leaf_id = db.get_or_create_text_location(stripped)
@@ -178,20 +172,15 @@ def create_batch_blueprint(
     def api_batch_set_photo_location() -> ResponseReturnValue:
         """Attach one Google place location to multiple photos."""
         body = request.get_json(silent=True) or {}
-        photo_ids, invalid = _batch_location_photo_ids(body.get("photo_ids", []))
-        if invalid is not None:
-            return json_error(invalid, 400)
+        db = get_db()
+        photo_ids, error = location_targets(db, body)
+        if error is not None:
+            return error
 
         keyword_id = extract_keyword_id(body)
         place_id = extract_place_id(body)
         if keyword_id is None and not place_id:
             return json_error("missing place_id", 400)
-
-        db = get_db()
-        for pid in photo_ids:
-            edit_error = location_errors.photo_location_edit_error(db, pid)
-            if edit_error is not None:
-                return edit_error
 
         if keyword_id is not None:
             check_location(db, body, photo_ids)
@@ -199,13 +188,10 @@ def create_batch_blueprint(
             if keyword_error is not None:
                 return keyword_error
 
-            location_name = "unknown"
+            location_name = db.keywords.name_of(keyword_id) or "unknown"
             items = []
             for pid in photo_ids:
                 item = change_photo_location(db, pid, keyword_id)
-                loc = serialize_photo_location(db, pid)
-                if loc and location_name == "unknown":
-                    location_name = loc.get("name") or "unknown"
                 if item is not None:
                     items.append(item)
             return _finish_batch_location(
@@ -431,6 +417,7 @@ def create_batch_blueprint(
         })
 
     @blueprint.route("/api/batch/keyword", methods=["POST"])
+    @atomic_edit(get_db)
     def api_batch_keyword() -> ResponseReturnValue:
         db = get_db()
         body = request.get_json(silent=True) or {}
@@ -441,6 +428,7 @@ def create_batch_blueprint(
         )
         if error is not None:
             return error
+        inspector_targets(db, body, photo_ids)
         keyword_id = body.get("keyword_id")
         name = body.get("name", "")
         name = name.strip() if isinstance(name, str) else ""
@@ -476,6 +464,8 @@ def create_batch_blueprint(
             if stored is not None:
                 name = stored
 
+        if "inspector_revision" in body and db.keywords.get_row(kid)["type"] == "location":
+            return json_error("Use Location to assign a place.", 400)
         already_tagged = db.photo_keywords.photo_ids_tagged_with(kid, photo_ids)
         added_ids = [pid for pid in photo_ids if pid not in already_tagged]
 
@@ -567,6 +557,7 @@ def create_batch_blueprint(
         })
 
     @blueprint.route("/api/batch/keyword-remove", methods=["POST"])
+    @atomic_edit(get_db)
     def api_batch_keyword_remove() -> ResponseReturnValue:
         db = get_db()
         body = request.get_json(silent=True) or {}
@@ -588,6 +579,7 @@ def create_batch_blueprint(
         if not clean_ids:
             return json_error("photo_ids required")
 
+        inspector_targets(db, body, clean_ids)
         keyword_row = db.keywords.get_row(keyword_id)
         if keyword_row is None:
             return json_error("keyword not found", 404)
