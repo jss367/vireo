@@ -18,7 +18,8 @@ has no Jinja values to hand over, and its controls name their handlers in
 | --- | --- |
 | `state.js` | Page state: the `state` object (the last `/api/highlights` response, expanded rows, the folder name, the debounce timer, collections, the species modal, the lightbox photo, the reject undo and the load and refetch sequences) and `WORKSPACE_SCOPE` |
 | `shared.js` | The boundary with shared code: every navbar, lightbox and `vireo-utils.js` global the page uses, and `registerPageHooks()` |
-| `scope.js` | Score formatting, the scope and filter request parameters, the selected folder or collection, and what a highlight write claimed (`topHighlightToast`, `addedHighlightToast`) |
+| `library-view.js` | The photo view the tab holds in the Library: reading it from the Library's session state, the navbar photo view picker, the line that names the view, and writing the picker's choice back |
+| `scope.js` | Score formatting, the scope and filter request parameters (the tab's Library view, or the selected folder or collection), and what a highlight write claimed (`topHighlightToast`, `addedHighlightToast`) |
 | `preparation.js` | Compare the complete species row for Website and iNaturalist, review recommendations, and promote a photo with the scoped Make best action |
 | `comparisons.js` | Side-by-side choices between tied leaders in the filtered view, using the shared Browse comparison viewer |
 | `loading.js` | `loadHighlights()` with its reject-prune guard and the loading line (`#highlightsStatus`: the wait, its seconds, a failure with a retry), bucket sorting, the advanced-mode sort options, `debounceLoad`, and the undo/redo hook |
@@ -33,6 +34,29 @@ has no Jinja values to hand over, and its controls name their handlers in
 | `suggestions.js` | Suggested edits on the cards: `refreshSuggestions()` (one status read per set of loaded photos, with its sequence guard), the line that counts suggestions to review and photos without one, the Prepare and Cancel buttons, and polling while the job runs |
 | `suggestion-review.js` | The review dialog: the adjusted frame with its crop outlined, the cropped and before views, Accept, Discard with its Undo, and stepping through the page's suggestions |
 | `boot.js` | The entry module: registering the page hooks, the `data-highlights-on` handler table, the filter control listeners, the lightbox event listeners, restoring view preferences, and the first load |
+
+## Which photos the page shows
+
+The Highlights tab always opens this page. A tab that has opened the Library
+carries a photo view (All photos, a saved view or a filtered view), which the
+Library keeps in `sessionStorage` (`vireo.library.active` and
+`vireo.library.<catalog>`). `library-view.js` reads it, and then:
+
+- the navbar's photo view picker shows the view and offers All photos and the
+  saved views. A choice is written back to the Library's session state, so
+  Browse opens on the same photos;
+- every read and every highlight write sends the view as `library_view`
+  (`selectedScope`). The server turns it into the rules the ranking already
+  takes (`web/highlights.py`, `library_view_rules`). All photos sends nothing
+  and reads the stored ranking;
+- the page's own folder, capture year and species controls are hidden
+  (`html[data-library-mode]` in the template) and species navigation is not
+  mounted, so one control chooses the photos.
+
+A tab that never opened the Library has no view to read. There the page keeps
+its own controls and the picker stays hidden. `/library?tool=highlights`
+(older links, and the "Entire library" link beside those controls) sets the
+tab's view in the Library and then opens this page.
 
 ## State
 

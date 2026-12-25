@@ -110,3 +110,12 @@ def test_a_view_the_page_cannot_read_is_refused(library, patch, args):
     assert _highlights(client, {**scope, **patch}, **args).status_code == 400
     assert client.get("/api/highlights", query_string={"library_view": "[1]"}).status_code == 400
     assert client.get("/api/highlights", query_string={"library_view": "{"}).status_code == 400
+
+
+def test_a_text_search_in_the_view_narrows_the_ranking(library):
+    client, db, scope = library
+    name = db.conn.execute("SELECT filename FROM photos WHERE id=2").fetchone()[0]
+    search = {**scope, "view": {**scope["view"], "rules": [{"field": "metadata", "op": "contains", "value": name}]}}
+    resolved = client.post("/api/library/resolve", json={**search, "ids_only": True}).json["ids"]
+    assert 2 in resolved
+    assert _finch(_highlights(client, search)) == [pid for pid in (1, 3, 2) if pid in resolved]
