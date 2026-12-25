@@ -1,5 +1,6 @@
-import { _lbGuardReadOnly } from './state.js';
-import { vireoThumbnailUrl } from './edits.js';
+import { _lbGuardReadOnly, _lbPageBrowseDisabledHint } from './state.js';
+import { bindPublicationPreviews, publicationPreview } from './inat-preview.js';
+import { editInatReview, takeInatReview } from '../navbar-edit-nav.js';
 import { bindExternalLinks, safeEventSource, safeFetch, showToast } from '../navbar-shared-helpers.js';
 
 /* ---------- iNat Submission ---------- */
@@ -265,29 +266,85 @@ function copyInatQuickUploadUrl(/** @type {number} */ idx) {
   return copyExternalUrl(_inatQuickUploadUrl(idx));
 }
 
-/** @param {InatQueueItem} item @param {number} idx */
-function publicationPreview(item, idx) {
-  const note = item.publication_warning || item.comparison?.note;
-  const summary = note ? '<div class="inat-card-status">' + escapeHtml(note) + '</div>' : '';
-  if (!item.publication_recipe) return summary;
-  const params = new URLSearchParams({size: '720', apply_crop: '1', recipe: JSON.stringify(item.publication_recipe)});
-  const url = '/photos/' + item.photo_id + '/edit-preview?' + params;
-  return summary + '<label><input type="checkbox" checked data-publication id="inatAuto' + idx +
-    '"> Use automatic edit for this photo</label>' +
-    '<img style="width:100%;max-height:270px;object-fit:contain" src="' + escapeAttr(url) +
-    '" alt="Automatic edit preview">';
+// Only observation fields belong to the draft. The manual token lives in
+// the separate account form and must never travel with the photos.
+function reviewFields() {
+  return document.querySelectorAll(/** @type {'input'} */ ('#inatCards input[id], #inatCards select[id], #inatCards textarea[id]'));
 }
 
-/** @param {HTMLElement} cards */
-function bindPublicationPreviews(cards) {
-  cards.querySelectorAll('input[data-publication]').forEach(input => {
-    const choice = /** @type {HTMLInputElement} */ (input);
-    const image = /** @type {HTMLImageElement} */ (choice.parentElement?.nextElementSibling);
-    const edited = image.src;
-    choice.addEventListener('change', () => {
-      image.src = choice.checked ? edited : edited.split('?')[0] + '?size=720&recipe=%7B%7D';
-      image.alt = choice.checked ? 'Automatic edit preview' : 'Original photo';
+/** @param {number} index @param {boolean} quick @param {InatPreparationFailure[]} failures */
+function editInatPhoto(index, quick, failures) {
+  const item = inatQueue[index];
+  if (!item || _inatSubmitting || _lbGuardReadOnly()) return;
+  const hint = _lbPageBrowseDisabledHint(item.photo_id);
+  if (hint) return showToast(hint, 'warning');
+  if (document.querySelector('#inatQuickExportBtn:disabled, #inatQuickTokenBtn:disabled')) {
+    return showToast('Wait for the current action to finish before editing.', 'warning');
+  }
+  /** @type {Record<string,string|boolean>} */
+  const fields = {};
+  reviewFields().forEach(field => {
+    fields[field.id] = field.type === 'checkbox' ? field.checked : field.value;
+  });
+  try {
+    editInatReview({index, quick, failures, items:inatQueue, fields});
+  } catch {
+    showToast('Could not keep this observation open while editing. Free up browser storage and try again.', 'error');
+  }
+}
+
+/** @param {string} key */
+async function resumeInatReview(key) {
+  const review = takeInatReview(key);
+  const item = review?.items[review.index];
+  if (!review || !item) return;
+  const current = ++preparationRequest;
+  showInatPreparation();
+  try {
+    /** @type {{recipe:LightboxRecipe|null}} */
+    const saved = await safeFetch('/api/photos/' + item.photo_id + '/edit-recipe', {}, {toast:false});
+    if (current !== preparationRequest) return;
+    // A save supersedes the signed suggestion. Discarding the draft leaves
+    // the original suggestion available to accept or decline as before.
+    if (saved.recipe) {
+      item.edit_recipe = saved.recipe;
+      delete item.publication_recipe;
+      delete item.publication_token;
+      if (item.comparison) delete item.comparison.preparation;
+    }
+    inatQueue = review.items;
+    if (review.quick) openInatQuickModal(inatQueue, review.failures);
+    else openInatModal(review.failures);
+    reviewFields().forEach(field => {
+      const value = review.fields[field.id];
+      if (typeof value === 'boolean') {
+        if (field.checked === value) return;
+        field.checked = value;
+        field.dispatchEvent(new Event('change'));
+      } else if (typeof value === 'string') field.value = value;
     });
+    // Recompute the location disclosure after restoring all privacy choices.
+    document.querySelector('#inatCards input[id^="inatIncludeLocation"], #inatCards input[id^="inatLat"]')
+      ?.dispatchEvent(new Event('input'));
+    document.querySelector('[data-inat-preview="' + review.index + '"]')?.scrollIntoView({block:'nearest'});
+  } catch (error) {
+    if (current !== preparationRequest) return;
+    closeInatModal();
+    showToast('Could not reopen the observation. ' + _inatErrorMessage(error), 'error');
+  }
+}
+
+export function bindInatReviewReturn() {
+  // Library rebuilds its own history state during startup. Capture the key
+  // before that happens, including when the browser restores a cached page.
+  const initial = history.state?.inatReview;
+  window.addEventListener('pageshow', event => {
+    const key = event.persisted ? history.state?.inatReview : initial;
+    if (!key) return;
+    const {inatReview, ...rest} = history.state || {};
+    if (inatReview === key) history.replaceState(rest, '');
+    // Let the page finish restoring its controls and closing old overlays.
+    setTimeout(() => resumeInatReview(key), 0);
   });
 }
 
@@ -445,17 +502,11 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
   var html = '';
   if (items.length === 1 && items[0]) {
     html += '<div class="inat-card">' +
-      '<div class="inat-card-header">' +
-        '<img class="inat-card-thumb" src="/thumbnails/' + items[0].photo_id + '.jpg" alt="">' +
-        '<div style="flex:1;min-width:0;">' +
-          '<div style="font-size:13px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(items[0].filename) + '</div>' +
-          _inatAlreadySubmittedWarning(items[0]) +
-        '</div>' +
-      '</div>' +
+      publicationPreview(items[0], 0, _inatAlreadySubmittedWarning(items[0])) +
       '<div style="font-size:13px;line-height:1.5;color:var(--text-secondary);">' +
         'Choose which details Vireo should add to the exported JPEG and upload link.' +
       '</div>' +
-      publicationPreview(items[0], 0) + _inatQuickOptions(items[0], 0) +
+      _inatQuickOptions(items[0], 0) +
       '<div style="margin-top:12px;">' +
         '<a class="modal-btn modal-btn-primary" href="' + escapeAttr(items[0].upload_url || 'https://www.inaturalist.org/observations/upload') + '" target="_blank" rel="noopener" data-inat-upload="0" style="display:inline-block;text-decoration:none;">Open Upload Page</a>' +
         '<button type="button" class="modal-btn" data-inat-copy-url="0" style="margin-left:8px;">Copy URL</button>' +
@@ -468,15 +519,14 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
       '</div>';
     items.forEach(function(item, idx) {
       html += '<div style="display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid var(--border-primary);">' +
+        publicationPreview(item, idx, _inatAlreadySubmittedWarning(item)) +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
-          '<span style="font-size:13px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(item.filename) + '</span>' +
           '<span style="display:flex;align-items:center;gap:8px;white-space:nowrap;">' +
             '<a href="' + escapeAttr(item.upload_url || 'https://www.inaturalist.org/observations/upload') + '" target="_blank" rel="noopener" data-inat-upload="' + idx + '" style="color:var(--accent);font-size:12px;">Open Upload</a>' +
             '<button type="button" data-inat-copy-url="' + idx + '" style="border:0;background:none;color:var(--text-secondary);font-size:12px;cursor:pointer;padding:0;">Copy URL</button>' +
           '</span>' +
         '</div>' +
-        publicationPreview(item, idx) + _inatQuickOptions(item, idx) +
-        _inatAlreadySubmittedWarning(item) +
+        _inatQuickOptions(item, idx) +
       '</div>';
     });
     html += '</div>';
@@ -534,6 +584,7 @@ function bindInatLocationSummary(cards, quick) {
       }
     });
     omit.disabled = !included && !incomplete;
+    omit.hidden = !available && omit.disabled;
     let message = inatQueue.length === 1
       ? (available ? 'This photo has GPS coordinates.' : 'This photo has no GPS coordinates.')
       : available + ' of ' + inatQueue.length + ' photos have GPS coordinates.';
@@ -564,7 +615,7 @@ function bindInatLocationSummary(cards, quick) {
 function _inatRenderQuickCards(cards, html) {
   cards.innerHTML = html;
   bindExternalLinks(cards);
-  bindPublicationPreviews(cards);
+  bindPublicationPreviews(cards, inatQueue, idx => editInatPhoto(idx, true, _inatQuickFailures));
   _inatBindSpeciesChoices(cards, _inatQuickSpeciesChanged);
   bindInatLocationSummary(cards, true);
   cards.querySelectorAll('[data-inat-upload]').forEach(function(link) {
@@ -804,16 +855,8 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
     if (item.already_submitted) {
       warn += '<div class="inat-card-status warning">&#9888; Already submitted: <a href="' + escapeAttr(item.existing_url || '') + '" target="_blank" data-external-link style="color:var(--warning);">' + escapeHtml(item.existing_url || '') + '</a></div>';
     }
-    var thumbUrl = vireoThumbnailUrl ? vireoThumbnailUrl({id: item.photo_id, edit_recipe: item.edit_recipe}) : '/thumbnails/' + item.photo_id + '.jpg';
     html += '<div class="inat-card" id="inatCard' + idx + '">' +
-      '<div class="inat-card-header">' +
-        '<img class="inat-card-thumb" src="' + escapeAttr(thumbUrl) + '" alt="">' +
-        '<div style="flex:1;min-width:0;">' +
-          '<div style="font-size:13px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(item.filename) + '</div>' +
-          warn +
-        '</div>' +
-      '</div>' +
-      publicationPreview(item, idx) + _inatSpeciesChoiceHtml(item, idx) +
+      publicationPreview(item, idx, warn) + _inatSpeciesChoiceHtml(item, idx) +
       _inatLocationPickHtml(item, idx) +
       '<div class="inat-card-fields">' +
         '<div><label>Species / Taxon</label><input id="inatTaxon' + idx + '" value="' + escapeAttr(item.taxon_name) + '"></div>' +
@@ -834,7 +877,7 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
   }
   cards.innerHTML = html;
   bindExternalLinks(cards);
-  bindPublicationPreviews(cards);
+  bindPublicationPreviews(cards, inatQueue, idx => editInatPhoto(idx, false, failures));
   _inatBindSpeciesChoices(cards, _inatDirectSpeciesChanged);
   bindInatLocationSummary(cards, false);
 }

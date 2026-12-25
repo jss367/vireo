@@ -13,7 +13,7 @@ import {
   writeCommittedCropRatioPreference,
 } from './crop-ratio.js';
 import { updateAspectButtons } from './crop.js';
-import { refreshEditorHistoryLocalStaleness, resetEditorHistory } from './history.js';
+import { recordEditorHistory, refreshEditorHistoryLocalStaleness, resetEditorHistory } from './history.js';
 import { initEditorKeyboard } from './keyboard.js';
 import { buildLocalControls, refreshMaskOverlay, updateLocalBandVisibility } from './local-adjustments.js';
 import { cancelMaskBrush } from './mask-brush.js';
@@ -55,7 +55,10 @@ function editorEmptyState() {
   return true;
 }
 
-/** @param {number} photoId @param {{skipUrl?:boolean;versionId?:string|null}=} opts */ function beginEditorPhotoLoad(photoId, opts) {
+/** @typedef {{skipUrl?:boolean;versionId?:string|null;inatDraft?:EditorRecipe|null}} PhotoLoadOptions */
+
+/** @param {number} photoId @param {PhotoLoadOptions=} opts */
+function beginEditorPhotoLoad(photoId, opts) {
   cancelPointColorPicker();
   cancelMaskBrush();
   cancelEditorPreview({abortActive: true});
@@ -77,6 +80,7 @@ function editorEmptyState() {
   // Reset recipe state so a Save click during the load window can't write the
   // previous (possibly dirty) photo's recipe onto the new photoId. syncControls
   // re-runs updateDirtyState after the new photo loads, restoring Save state.
+  state.inatDraft = false;
   state.savedRecipe = {};
   state.savedRecipeSeq++;
   state.recipe = {};
@@ -110,7 +114,7 @@ function editorEmptyState() {
   return {seq: seq, versionId: versionId};
 }
 
-/** @param {number} photoId @param {{skipUrl?:boolean;versionId?:string|null}=} opts */
+/** @param {number} photoId @param {PhotoLoadOptions=} opts */
 export async function loadPhoto(photoId, opts) {
   photoId = Number(photoId);
   if (!Number.isInteger(photoId) || photoId <= 0) return;
@@ -138,6 +142,7 @@ export async function loadPhoto(photoId, opts) {
     state.localStale = false;
     state.savedLocalStale = false;
     resetEditorHistory();
+    if (opts?.inatDraft && !versionId) loadInatDraft(photo, opts.inatDraft);
     state.maskOverlay = false;
     state.rangeOverlay = false;
     state.rangeIndex = 0;
@@ -194,6 +199,23 @@ export async function loadPhoto(photoId, opts) {
   }
 }
 
+// Keep the catalog edit as the clean baseline. The suggestion is one
+// undoable working change and only an explicit save makes it permanent.
+/** @param {EditorPhoto} photo @param {EditorRecipe} draft */
+function loadInatDraft(photo, draft) {
+  const back = document.querySelector('[data-editor-on="click:goBackToBrowse"]');
+  if (back) back.textContent = 'Back to iNaturalist';
+  if (photo.edit_recipe) {
+    showToast('This photo has changed. Showing your saved edits.', 'warning');
+    return;
+  }
+  state.inatDraft = true;
+  state.recipe = recipeForEditing(draft);
+  ensureCrop(state.recipe);
+  state.cropEditing = !recipeForSave(state.recipe).crop;
+  recordEditorHistory();
+}
+
 export async function initEditor() {
   setEditorLoading(true);
   var pending = pendingCropRatioPreference();
@@ -239,8 +261,6 @@ export async function initEditor() {
   setZoomMode('fit');
   loadPresets();
   var nav = editNav();
-  if (nav) state.navIds = nav.getList() || [];
-  state.baseNavIds = (state.navIds || []).slice();
   var match = window.location.pathname.match(/\/edit\/(\d+)/);
   var photoId = match
     ? Number(match[1])
@@ -249,5 +269,9 @@ export async function initEditor() {
     editorEmptyState();
     return;
   }
-  await loadPhoto(photoId, {skipUrl: !!match, versionId: new URLSearchParams(window.location.search).get('version')});
+  const versionId = new URLSearchParams(window.location.search).get('version');
+  const inatDraft = match && !versionId ? nav?.getInatDraft(photoId) : null;
+  state.navIds = inatDraft ? [] : nav?.getList() || [];
+  state.baseNavIds = state.navIds.slice();
+  await loadPhoto(photoId, {skipUrl: !!match, versionId, inatDraft});
 }

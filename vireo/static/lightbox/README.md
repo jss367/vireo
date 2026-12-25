@@ -36,7 +36,8 @@ The viewport controller owns zoom, pan, saved views and interaction lifecycle.
 | `open-detail.js` | The incoming photo's detail request: pair, recipe, geometry, flag and overlays |
 | `controls.js` | Zoom button adapters, closing, and context menus |
 | `delete.js` | Deletion confirmation, job progress, and lightbox reconciliation |
-| `inat.js` | iNaturalist upload/export queues and modal lifecycle |
+| `inat.js` | iNaturalist upload/export queues, modal lifecycle and return from the editor |
+| `inat-preview.js` | Original and outgoing previews, automatic edit selection and retry |
 | `keyboard.js` | Lightbox keyboard handling (`bindLightboxKeyboard()`) and the shortcut helpers |
 | `source-loading.js` | Image-load status (`lbDetailStatus`), source selection and source-tier presentation |
 

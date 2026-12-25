@@ -1689,8 +1689,15 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .sc-footer a:hover { text-decoration: underline; }
 
 /* ---------- iNat Submission Modal ---------- */
-.inat-modal { width: 560px; display: flex; flex-direction: column; }
-#inatCards { min-height: 0; }
+.inat-modal { width: 560px; max-width: 95vw; max-height: 92vh; display: flex; flex-direction: column; }
+#inatCards { min-height: 0; overflow-y: auto; }
+.inat-location-summary {
+  display: flex; align-items: center; gap: 12px; font-size: 13px; line-height: 1.4;
+  color: var(--text-primary); margin-bottom: 10px;
+}
+.inat-location-summary p { margin: 0; }
+.inat-location-summary button { flex-shrink: 0; }
+#inatCards > .inat-card-status { margin: 0 0 10px; }
 #inatActions { align-items: flex-end; }
 .inat-modal .modal-btn:disabled { opacity: .5; cursor: default; }
 #inatTokenSetup { flex: 1; min-width: 0; font-size: 13px; }
@@ -1710,8 +1717,36 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   padding: 12px;
   margin-bottom: 10px;
 }
-.inat-card-header { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
-.inat-card-thumb { width: 80px; height: 80px; object-fit: cover; border-radius: 4px; }
+.inat-preview { margin-bottom: 12px; }
+.inat-card-header { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.inat-card-header figure { margin: 0; text-align: center; font-size: 11px; color: var(--text-secondary); }
+.inat-card-thumb { width: 96px; height: 64px; margin-bottom: 3px; }
+.inat-photo-info { min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--text-primary); }
+.inat-photo-info .inat-card-status { line-height: 1.4; color: var(--text-secondary); }
+.inat-preview-heading {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 6px;
+  font-size: 13px; font-weight: 600; color: var(--text-primary);
+}
+.inat-edit-label {
+  background: var(--bg-secondary); color: var(--text-secondary); border: 1px solid var(--border-secondary);
+  border-radius: 12px; padding: 2px 8px; font-size: 11px; font-weight: 500;
+}
+.inat-link {
+  background: none; color: var(--text-primary); border: 0; padding: 3px; font: inherit;
+  font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+.inat-preview-heading .inat-link { margin-left: auto; }
+.inat-card-thumb, .inat-outgoing {
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center;
+  border-radius: 4px; background: var(--bg-secondary);
+}
+.inat-outgoing { width: 100%; height: min(34vh, 320px); }
+.inat-preview img { width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; border-radius: 4px; }
+.inat-preview img, .inat-preview .inat-loading { grid-area: 1 / 1; }
+.inat-loading { color: var(--text-secondary); font-size: 12px; }
+.inat-preview [aria-busy="true"] img { opacity: 0; }
+.inat-preview [aria-busy="false"] .inat-loading { display: none; }
+.inat-auto-choice { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; color: var(--text-secondary); }
 .inat-card-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .inat-card-fields label { font-size: 11px; color: var(--text-muted); display: block; margin-bottom: 2px; }
 .inat-card-fields input, .inat-card-fields select, .inat-card-fields textarea {
