@@ -208,8 +208,9 @@ function chipRows(options, action, reason, staged) {
       ids.forEach(id => _lbApplyFlag(id, value));
     }, true)};
   }
-  const colors = {chips: [colorChip(null, 'Clear color label'), ...['red', 'yellow', 'green', 'blue', 'purple']
-    .map(c => colorChip(c, 'Set ' + c + ' label'))]};
+  const colors = {chips: [colorChip(null, 'Clear color label'), colorChip('red', 'Set red label'),
+    colorChip('yellow', 'Set yellow label'), colorChip('green', 'Set green label'),
+    colorChip('blue', 'Set blue label'), colorChip('purple', 'Set purple label')]};
   if (options.hasToolbarActions) return [colors];
   const flags = photoFlagTitles(staged);
   return [

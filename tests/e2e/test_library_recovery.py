@@ -371,12 +371,19 @@ def test_map_action_is_off_when_no_chosen_photo_has_coordinates(live_server, pag
 
 
 def test_map_action_stays_on_when_the_grid_does_not_load_coordinates(live_server, page):
-    """Without the location card field the rows cannot say, so the command stays available."""
+    """Without the location card field the rows cannot say, so the command stays
+    available and the map explains the missing coordinates."""
     config.save({**config.load(), "browse_card_fields": ["filename", "rating"]})
     cards = _home(live_server, page)
-    cards.first.locator("img").click(button="right")
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    cards.last.locator("img").click(button="right")
     item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
     expect(item).to_have_attribute("aria-disabled", "false")
+    with page.expect_request("**/api/library/resolve"):
+        item.click()
+    expect(page.locator("#viewResults")).to_contain_text("no coordinates")
+    expect(page.locator("#coverage")).to_contain_text("2 photos")
 
 
 def test_photo_menu_names_inspect_and_sets_delete_apart(live_server, page):
