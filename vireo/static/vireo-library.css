@@ -1,5 +1,6 @@
-#library { height:calc(100dvh - 80px); display:grid; grid-template-columns:var(--lv-sidebar,clamp(225px,22vw,330px)) 5px 1fr;
+#library { height:calc(100dvh - 80px); display:grid; grid-template-columns:clamp(225px,22vw,330px) 1fr;
   grid-template-rows:minmax(0,1fr); color:var(--text-primary); font-size:13px; line-height:1.45; }
+#library:has(> #libraryDivider) { grid-template-columns:var(--lv-sidebar,clamp(225px,22vw,330px)) 5px 1fr; }
 #libraryDivider { cursor:col-resize; touch-action:none; user-select:none; }
 #libraryDivider:is(:focus-visible,:hover,:active) { background:var(--accent); }
 #library:has(#libraryDivider:active) { user-select:none; }
