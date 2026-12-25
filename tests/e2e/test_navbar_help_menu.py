@@ -192,3 +192,109 @@ def test_settings_picker_follows_a_theme_chosen_in_the_menu(live_server, page):
     expect(page.locator('#themePicker button[data-theme-id="classic-dark"]')).to_have_attribute(
         "style", re.compile(r"border:\s*2px solid var\(--accent\)"))
     expect(page.get_by_text("You can also choose a theme from the ? menu in the nav bar.")).to_be_visible()
+
+
+# Counts the keys a page would act on: a Keymap shortcut (document capture),
+# and plain page listeners on the window and the document.
+WATCH_KEYS = """() => {
+    window.__seen = [];
+    for (const key of ['a', 'ArrowDown', ' ', 'Enter']) {
+        window.Keymap.register('global', {key, action: () => { window.__seen.push('keymap:' + key); }});
+    }
+    window.addEventListener('keydown', event => window.__seen.push('window:' + event.key), true);
+    document.addEventListener('keydown', event => window.__seen.push('document:' + event.key));
+}"""
+
+
+def test_open_menu_owns_the_keyboard_on_any_page(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    page.evaluate(WATCH_KEYS)
+    menu = _open_menu(page)
+    for key in ("ArrowDown", "a", "Home", "End"):
+        page.keyboard.press(key)
+    expect(menu.get_by_role("menuitemradio", name="High Contrast", exact=True)).to_be_focused()
+    # With focus on nothing (a click on a menu item in Safari leaves it there),
+    # the menu still owns the keys, and an arrow key enters it again.
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.press("a")
+    page.keyboard.press("Space")
+    page.keyboard.press("ArrowDown")
+    expect(menu.get_by_role("menuitem", name="Help F1", exact=True)).to_be_focused()
+    assert page.evaluate("window.__seen") == []
+    # Enter presses the focused item and the page does not see the key.
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.locator("#shortcutsCheatSheet.open")).to_be_visible()
+    expect(menu).to_be_hidden()
+    assert page.evaluate("window.__seen") == []
+    page.keyboard.press("Escape")
+    expect(page.locator("#shortcutsCheatSheet.open")).to_be_hidden()
+    # Closed, the menu passes keys to the page again.
+    page.evaluate("document.activeElement.blur(); window.__seen = []")
+    page.keyboard.press("a")
+    assert page.evaluate("window.__seen") == ["window:a", "keymap:a", "document:a"]
+
+
+def test_tab_and_command_keys_close_the_menu(live_server, page, browser_name):
+    page.goto(live_server["url"] + "/browse")
+    menu = _open_menu(page)
+    page.keyboard.press("Tab")
+    expect(menu).to_be_hidden()
+    # Tab leaves from the ? button. WebKit's Tab skips buttons, so only the
+    # other browsers land on the next icon.
+    expect(page.locator("#helpToggle")).not_to_be_focused()
+    if browser_name != "webkit":
+        expect(page.locator("#navPanelToggle")).to_be_focused()
+
+    menu = _open_menu(page)
+    page.keyboard.press("ControlOrMeta+k")
+    expect(menu).to_be_hidden()
+    expect(page.locator("#cmdPaletteInput")).to_be_focused()
+
+
+def test_focus_moving_elsewhere_closes_the_menu(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    menu = _open_menu(page)
+    page.evaluate("document.activeElement.blur()")
+    page.evaluate("document.getElementById('notificationsToggle').focus()")
+    expect(menu).to_be_hidden()
+
+
+def test_shortcuts_sheet_from_the_menu_holds_focus_and_returns_it(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    menu = _open_menu(page)
+    menu.get_by_role("menuitem", name="Keyboard shortcuts ?", exact=True).click()
+    sheet = page.locator("#shortcutsCheatSheet")
+    close = sheet.get_by_role("button", name="Close keyboard shortcuts", exact=True)
+    edit = sheet.get_by_role("link", name="Edit shortcuts")
+    expect(close).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(edit).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(close).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(edit).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#shortcutsCheatSheet.open")).to_be_hidden()
+    expect(page.locator("#helpToggle")).to_be_focused()
+
+
+def test_shortcuts_sheet_from_its_key_returns_focus_to_where_it_was(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    opener = page.locator("#navPanelToggle")
+    opener.focus()
+    page.keyboard.press("?")
+    sheet = page.locator("#shortcutsCheatSheet")
+    close = sheet.get_by_role("button", name="Close keyboard shortcuts", exact=True)
+    expect(page.locator("#shortcutsCheatSheet.open")).to_be_visible()
+    expect(close).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(sheet.get_by_role("link", name="Edit shortcuts")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(close).to_be_focused()
+    # Enter presses the focused close button; the panel icon under the sheet
+    # is not pressed.
+    page.keyboard.press("Enter")
+    expect(page.locator("#shortcutsCheatSheet.open")).to_be_hidden()
+    expect(opener).to_be_focused()
+    expect(page.locator("#bottomPanel.open")).to_be_hidden()

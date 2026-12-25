@@ -324,7 +324,7 @@ interface NavbarApi {
   pinTab(navId: string): Promise<NavTabState | void>;
   toggleOverflowMenu(event?: Event): void;
   _applyNavHotkeyHints?: () => void;
-  openShortcutsSheet(): void;
+  openShortcutsSheet(returnFocusTo?: HTMLElement | null): void;
   closeShortcutsSheet(): void;
   vireoEditNav: NavEditorNavigation;
   vireoWorkspaceSwitcher: WorkspaceSwitcher;
@@ -371,7 +371,7 @@ declare function isAdvancedMode(): boolean;
 declare function closeContextMenu(): void;
 declare function openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
 declare function openHelpModal(): void;
-declare function openShortcutsSheet(): void;
+declare function openShortcutsSheet(returnFocusTo?: HTMLElement | null): void;
 declare function closeShortcutsSheet(): void;
 declare function switchBpTab(tab: string): void;
 declare function addLpLine(record: NavLogRecord, bulk?: boolean): void;

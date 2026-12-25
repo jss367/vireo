@@ -71,7 +71,8 @@ const HANDLERS = {
   openReportModal: function() { openReportModal(); },
   // help.js is a classic script; it publishes openHelpModal itself.
   openHelpModal: function() { window.openHelpModal(); },
-  openShortcutsSheet: function() { openShortcutsSheet(); },
+  // From the ? menu, whose items are hidden once one is chosen: focus returns to the ? button.
+  openShortcutsSheet: function() { openShortcutsSheet(document.getElementById('helpToggle')); },
   toggleAdvancedMode: function() { toggleAdvancedMode(); },
   toggleBottomPanel: function() { toggleBottomPanel(); },
   dismissRuntimeWarning: function() { dismissRuntimeWarning(); },
