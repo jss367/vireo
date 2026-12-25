@@ -128,6 +128,44 @@ function watchImage(signal,current,pending,fit) {
 }
 
 /**
+ * The line beside the zoom controls. It names a load in progress or a failed
+ * one. 1:1 promises the original's own pixels, so it also says when 1:1 shows
+ * something else.
+ * @param {{zoom:{factor():number, enlarged():boolean}, pending:Map<number,HTMLImageElement>,
+ *   failed:Set<number>, slow:Set<number>, load:(size:number)=>unknown}} parts
+ * @param {()=>{displayed:number, offline:boolean, known:boolean}} shown
+ */
+function loadStatus({zoom, pending, failed, slow, load}, shown) {
+  const status = node('small');
+  status.setAttribute('role', 'status');
+  const retry = button('Retry image', () => {
+    retry.hidden = true;
+    return load(Math.max(...failed));
+  });
+  retry.hidden = true;
+  /** @param {number} displayed @param {boolean} offline */
+  function standIn(displayed, offline) {
+    if (offline) {
+      return displayed ? 'Original offline. 1:1 shows the cached ' + displayed.toLocaleString() + ' px preview.' :
+        'Original offline. 1:1 shows the thumbnail.';
+    }
+    return displayed === Infinity && zoom.enlarged() ? 'This photo is smaller than the window, so 1:1 shows it enlarged.' : '';
+  }
+  function report() {
+    const {displayed, offline, known} = shown();
+    // A decoded fallback still leaves the sharper request available for retry.
+    const target = Math.max(0,...failed);
+    const waiting = Math.max(displayed, ...pending.keys());
+    retry.hidden = target <= waiting;
+    const text = !retry.hidden ? (target === Infinity ? 'Original unavailable' : 'Higher resolution unavailable') :
+      pending.size ? (!slow.has(waiting) ? '' : waiting === Infinity ? 'Loading full resolution…' : 'Loading preview…') :
+        known && zoom.factor() === Infinity ? standIn(displayed, offline) : '';
+    if (status.textContent !== text) status.textContent = text;
+  }
+  return {status, retry, report};
+}
+
+/**
  * @param {{id:number, buttons:HTMLElement, base:string, card:Element|null, filename?:string,
  *   full:boolean, review:import('./keyboard.js').Review, shown:()=>void}} options
  */
@@ -140,27 +178,17 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   const stage = node('div','','lv-stage');
   stage.append(image);
   const zoom = inspect(stage, buttons, fit);
-  const status = node('small');
-  status.setAttribute('role', 'status');
   /** @type {Map<number, HTMLImageElement>} */
   const pending = new Map();
   let displayed = 0;
   let key = '';
   const failed = new Set(/** @type {number[]} */ ([]));
-  const retry = button('Retry image', () => {
-    retry.hidden = true;
-    return load(Math.max(...failed));
-  });
-  retry.hidden = true;
   /** @type {number[]} */ let sizes = [];
-  let offline = true;
+  let offline = true, known = false;
+  // Requests that have run long enough to mention, or that 1:1 is waiting on.
+  const slow = new Set(/** @type {number[]} */ ([]));
   function highest() { return Math.max(displayed, ...pending.keys()); }
-  function updateRetry() {
-    // A decoded fallback still leaves the sharper request available for retry.
-    const target = Math.max(0,...failed);
-    retry.hidden = target <= highest();
-    status.textContent = retry.hidden ? '' : target === Infinity ? 'Original unavailable' : 'Higher resolution unavailable';
-  }
+  const {status, retry, report} = loadStatus({zoom, pending, failed, slow, load}, () => ({displayed, offline, known}));
   buttons.append(status,retry);
 
   // Keep the last good image visible until the new pixels are decoded. A
@@ -174,13 +202,18 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     next.alt = image.alt;
     next.className = image.className;
     if (!next.src) next.src = url;
+    // At 1:1 the image on screen is a stand-in until the original arrives.
+    if (size === Infinity && zoom.factor() === Infinity) slow.add(size);
+    report();
     const timer = setTimeout(() => {
-      if (signal.aborted || size !== highest()) return;
-      status.textContent = size === Infinity ? 'Loading full resolution…' : 'Loading preview…';
+      if (signal.aborted) return;
+      slow.add(size);
+      report();
     }, 250);
     const decoded = await next.decode().then(() => true, () => false);
     clearTimeout(timer);
     pending.delete(size);
+    slow.delete(size);
     if (signal.aborted || displayed >= size) return;
     if (decoded) {
       if (!displayed && !offline && sizes[0]) preload(card,sizes[0],signal);
@@ -189,14 +222,14 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
       displayed = size;
       zoom.paint();
       failed.delete(size);
-      if (size === highest()) updateRetry();
+      report();
       return;
     }
     if (size < highest()) return;
     failed.add(size);
     const fallback = sizes[0];
     if (!highest() && fallback && size !== fallback) return load(fallback);
-    updateRetry();
+    report();
   }
 
   function fit() {
@@ -205,6 +238,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     const needed = displayPixels(image) * zoom.factor();
     const size = sizes.find(edge => edge >= needed) ?? (offline ? sizes.at(-1) : Infinity);
     if (size && !failed.has(size)) void load(size);
+    report();
   }
 
   watchImage(signal,()=>image,pending,fit);
@@ -222,12 +256,12 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
     key = renderKey;
     sizes = previews;
     offline = missing;
-    if (!offline) status.before(button('Full resolution', () => load(Infinity)));
+    known = true;
     const source = base + 'thumbnail?v=' + encodeURIComponent(renderKey);
     if (source !== url) image.src = source;
     else fit();
   }
-  return {title, reveal, resolve};
+  return {title, status, reveal, resolve};
 }
 
 /**

@@ -46,6 +46,30 @@ export function photoHeading(data, ids, selected, comparison, exportPhoto) {
   return header;
 }
 
+/** Who flagged the photo and why, until the flag changes. @param {Data} data */
+export function photoFlagNote(data) {
+  if (!data.flag_note) return '';
+  const {source,reason,at} = data.flag_note;
+  return [source,reason,at?.slice(0,10)].filter(Boolean).join(' · ');
+}
+
+/** The facts under the viewer's controls, one labeled row each. @param {Data} data */
+export function photoFacts(data) {
+  const facts = node('dl','','lv-facts');
+  /** @param {string} label @param {string} [value] */
+  function fact(label, value) {
+    if (value) facts.append(node('dt',label), node('dd',value));
+  }
+  fact('Original', data.status === 'missing' ? 'Offline' : '');
+  // Burst frames are a second apart, so keep the seconds the cards leave out.
+  fact('Captured', data.timestamp && window.VireoTime.captureDateTime(data.timestamp, true));
+  fact('Camera', data.camera_model);
+  fact('Lens', data.lens);
+  fact('Folder', data.path);
+  fact('Tags', data.tags.map(/** @param {Data} tag */ tag => tag.name).join(', ') || 'None');
+  return facts;
+}
+
 /** @param {Order} order @param {number} index */
 function rankText(order, index) {
   const id = order.ids[index];
