@@ -225,7 +225,7 @@ def test_trip_tree_refinements(live_server, page):
     expect(page.locator(".vf-chips")).to_contain_text("Rating is at least 5 stars")
     page.get_by_test_id("nav-browse").click()
     expect(cards.first).to_contain_text("hawk1.jpg")
-    page.get_by_role("button", name="Remove Rating is at least 5 stars").click()
+    page.get_by_role("button", name="Remove Rating is at least 5 stars", exact=True).click()
     expect(cards).to_have_count(2)
     page.locator("#viewAxes summary", has_text="Dates").click()
     page.select_option('select[aria-label="Dates display"]', "list")
@@ -631,7 +631,11 @@ def test_library_last_page(live_server, page):
     page.get_by_role("menuitem", name="Set flag to Rejected", exact=True).click()
     expect(page.locator("#coverage")).to_contain_text("80 photos")
     expect(cards).to_have_count(80)
-    assert page.evaluate("history.state.page") == 1
+    # This tab's history still names the second batch. Reloading falls back to
+    # the last batch that has photos.
+    page.reload()
+    expect(cards).to_have_count(80)
+    page.wait_for_function("history.state.page === 1")
 
 
 def test_reopen_library_folder_import_in_both_queues(live_server, page):

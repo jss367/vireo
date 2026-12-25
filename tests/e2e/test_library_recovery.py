@@ -741,7 +741,7 @@ def test_grid_inspector_selects_every_matching_frame_beyond_loaded_cards(live_se
     location.press("Enter")
     accept_dialog(page)
     expect(inspector.locator(".li-tag").filter(has_text="Marsh")).to_contain_text("On all 1349")
-    expect(page.locator("#selectedCount")).to_have_text("1349")
+    expect(page.locator("#selectedCount")).to_have_text("1,349")
     cards.first.locator("button").press("ControlOrMeta+z")
     expect(wetlands).to_contain_text("On all 1349")
     cards.first.locator("button").press("ControlOrMeta+z")
