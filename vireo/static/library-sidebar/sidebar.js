@@ -243,6 +243,7 @@ function section(axis,context,details,title) {
         list.inert = false;
         list.removeAttribute('aria-busy');
         refocus();
+        refocus = () => {};
       }
     }
   };

@@ -271,7 +271,7 @@
       "archive",
       "filter"
     ],
-    "answer": "In Browse, expand Folders and click a folder to open it. Command-click more folders (Ctrl-click on Windows and Linux) to combine them. To leave a subfolder out, point at its row and choose the exclude button. The line above the folders counts the set and Clear empties it. Apply your other filters, then choose Save view."
+    "answer": "In Browse, expand Folders and click a folder to open it. Command-click more folders (Ctrl-click on Windows and Linux) to combine them. To leave a subfolder out, point at its row and choose ⊘. The line above the folders counts the set and Clear empties it. Apply your other filters, then choose Save view."
   },
   {
     "question": "Do I need an internet connection?",
