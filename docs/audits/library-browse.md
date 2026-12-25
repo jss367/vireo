@@ -13,12 +13,13 @@ The new page previously turned the entire search box into one literal metadata c
 | Reopen a search | Search text and scope survive saving, reloading and Back. Old literal conditions have an explicit option to retry as separate words. | Saved views |
 | Arrange results | Thumbnail and card preferences, configured burst intervals and cover-first selection order apply in the grid. Visual matches retain their relevance order through paging and selection. | Thumbnail slider, grouping, sorting and Stacks |
 | Review a selection | Comparison, color labels, undo, ranking and burst review are accessible from the grid. Export Selected requires checked photos. | Keyboard, Actions and the context menu |
-| Inspect and edit | Details opens the existing full Browse tools with the active scope or checked photos. The server rechecks membership. Incomplete or offline selections cannot launch a partial batch action. | Details, keyword dialog and Back |
+| Inspect and edit in the grid | The resizable Inspector shows the current view, one checked photo or the full selection. Review marks, partial keywords and missing locations can be edited without leaving the grid. | Inspector, selection counts and Undo |
+| Open additional tools | Details opens the existing full Browse tools with the active scope or checked photos. The server rechecks membership. Incomplete or offline selections cannot launch a partial batch action. | Details, keyword dialog and Back |
 | Keep the current photo visible | Loading an earlier batch preserves the focused card if it is onscreen. Scrolling away keeps the reader’s new position. | Reverse the order in a long grid |
 
 ## Scope and limits
 
-This audit covers the photo workflows affected by the change in default page. Library retains its cross-folder navigation, saved views, snapshots, checked selections and single-click photo viewer. The full metadata inspector, advanced editing dialogs and calendar remain in the detailed grid. The independent **Classic Browse** entry still opens its own browsing state.
+This audit covers the photo workflows affected by the change in default page. Library retains its cross-folder navigation, saved views, snapshots, checked selections and single-click photo viewer. The detailed grid still offers advanced metadata tools, editing dialogs and the calendar. The independent **Classic Browse** entry still opens its own browsing state.
 
 The automated checks use isolated catalogs and Chromium. They cover the default entry point, the Library grid, the original Browse page and the transfer between them. They do not certify every native menu, model, storage device or platform. Ranking and burst review use the existing destination pages. The audit does not evaluate their scoring algorithms.
 

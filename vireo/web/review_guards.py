@@ -6,6 +6,7 @@ import json
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from services.library_views import selection_keywords
 from services.photo_review import flag_note
 from services.review_groups import saved_groups
 from web.review_snapshots import (
@@ -105,23 +106,42 @@ def check_editable(db: Database, ids: list[int]) -> None:
         )
 
 
+def inspector_targets(db: Database, body: JsonDict, ids: list[int], *, location: bool = False) -> list[int]:
+    """Recheck the displayed tags and target availability in the edit transaction."""
+    observed = "inspector_revision" in body or "only_unlocated" in body
+    if not observed and body.get("require_editable") is not True:
+        return ids
+    db.hold_writer_lock()
+    check_editable(db, ids)
+    if not observed:
+        return ids
+    revision, _, unlocated = selection_keywords(db, ids)
+    if revision != body.get("inspector_revision"):
+        raise ReviewConflict("Photos or keywords changed. Refresh before editing.", "keywords_changed", ids)
+    if "only_unlocated" in body:
+        if not location or body["only_unlocated"] is not True or not unlocated:
+            raise ReviewConflict("No missing locations to fill.", "invalid_selection", ids, 400)
+        return unlocated
+    return ids
+
+
 @contextmanager
 def metadata_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
     """Keep the inspector's eligibility check and metadata write in one transaction."""
-    if body.get("require_editable") is not True:
+    if body.get("require_editable") is not True and "inspector_revision" not in body:
         yield
         return
     if not isinstance(ids, list) or not all(map(valid_id, ids)):
         raise ReviewConflict("Expected a list of photo IDs", "invalid_request", [], 400)
     with db.transaction(immediate=True):
-        check_editable(db, ids)
+        inspector_targets(db, body, ids)
         yield
 
 
 @contextmanager
 def flag_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
     guard = _guard(body, ids, groups=True)
-    require_editable = body.get("require_editable") is True
+    require_editable = body.get("require_editable") is True or "inspector_revision" in body
     if guard is None and not require_editable:
         yield
         return
@@ -138,7 +158,7 @@ def flag_guard(db: Database, body: JsonDict, ids: list[int]) -> Iterator[None]:
             if guard is not None:
                 _check_rows(db, guard, ids, FLAG_FIELDS)
             if require_editable:
-                check_editable(db, ids)
+                inspector_targets(db, body, ids)
             yield
     finally:
         if lock is not None:

@@ -1,16 +1,17 @@
 <section id="inatComparison">
   <h1>Species to upload</h1>
+  <p id="comparisonScope" hidden></p>
   <form id="account">
     <label for="login">iNaturalist username</label>
     <input id="login" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false">
     <button>Refresh</button>
   </form>
   <div class="filters">
-    <div><label for="folder">Folder</label><select id="folder"><option value="">All folders</option></select></div>
-    <div><label for="date-from">From</label><input id="date-from" type="date"></div>
-    <div><label for="date-to">Through</label><input id="date-to" type="date"></div>
-    <div><label for="location">Location</label><select id="location"><option value="">All locations</option></select></div>
-    <div><label for="view">Show</label><select id="view"><option value="missing">Missing species</option>
+    <div data-classic-filter><label for="folder">Folder</label><select id="folder"><option value="">All folders</option></select></div>
+    <div data-classic-filter><label for="date-from">From</label><input id="date-from" type="date"></div>
+    <div data-classic-filter><label for="date-to">Through</label><input id="date-to" type="date"></div>
+    <div id="comparisonArea"><label for="location">Location</label><select id="location"><option value="">All locations</option></select></div>
+    <div id="comparisonView"><label for="view">Show</label><select id="view"><option value="missing">Missing species</option>
       <option value="observed">Already observed</option>
       <option value="places">New places</option><option value="unmatched">Unmatched labels</option></select></div>
   </div>

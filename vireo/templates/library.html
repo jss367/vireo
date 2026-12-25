@@ -72,6 +72,12 @@
       <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
       <button id="detailsView" title="Open the full Browse grid with metadata, keywords, collections, calendar and batch tools">Details…</button>
       <button id="actionMenu">Actions…</button>
+      <button type="button" id="toggleInspector" aria-controls="libraryInspector" aria-expanded="false" hidden>
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M9.5 2v12"/>
+        </svg>
+        Inspector
+      </button>
     </div>
     <div id="refinements">
       <button type="button" id="activeViewChip" hidden><span id="activeViewName"></span> <span aria-hidden="true">×</span></button>
@@ -83,6 +89,15 @@
     <div id="viewResults" aria-live="polite"></div>
     <div id="laterResults" class="lv-loading" role="status"></div>
   </main>
+  <div id="inspectorDivider" role="separator" aria-orientation="vertical" aria-label="Inspector width"
+       aria-controls="libraryInspector" aria-valuemin="270" tabindex="0" title="Drag to resize. Double-click to reset." hidden></div>
+  <section id="libraryInspector" role="complementary" aria-label="Photo inspector" hidden>
+    <header>
+      <h2 id="inspectorTitle" aria-live="polite">Inspector</h2>
+      <button type="button" id="closeInspector" aria-label="Close inspector" title="Close inspector">×</button>
+    </header>
+    <div id="inspectorBody"></div>
+  </section>
   {% include '_library_dialog.html' %}
 </div>
 {% include '_folder_browser.html' %}

@@ -717,12 +717,14 @@ def test_publication_reuses_open_tone_but_respects_dismissal_and_saved_edit(pick
     row = db.edit_suggestions.get(pid)
     photo = db.photos.get(pid)
     folder = db.folders.get(photo["folder_id"])
-    recipe = edit_suggestions.publication_recipe(db, photo, folder, directory)
+    plan = edit_suggestions.publication_plan(db, photo, folder, directory)
+    assert plan.subject is not None
+    recipe = plan.balanced
     assert recipe["adjustments"]["exposure"] == json.loads(row["adjustments"])["adjustments"]["exposure"]
     assert recipe["crop"]["w"] > json.loads(row["crop"])["w"]
     assert db.edit_suggestions.get(pid) == row
     edit_suggestions.discard(db, pid, row["revision"])
-    assert edit_suggestions.publication_recipe(db, photo, folder, directory) is None
+    assert edit_suggestions.publication_plan(db, photo, folder, directory) is None
     db.set_photo_edit_recipe(pid, {"rotation": 90})
     version = Publication(db, directory, db.effective_config()).explicit(pid)
     assert version.recipe["rotation"] == 90 and not version.automatic

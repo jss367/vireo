@@ -85,13 +85,17 @@ When new photos enter a row, Vireo shows how many were added. **Update compariso
 
 **Website** shows how many species rows are ready before publishing. It automatically compares candidates before writing the site. Chosen Highlights and your cover take priority, followed by Picks. For other choices Vireo considers the full eligible list, including photos beyond the first page. It uses existing quality scores and checks unscored frames against the originals. Install MegaDetector or run Process first for photos without a located animal. Large unprocessed collections can take time. You can pause the comparison in Jobs.
 
-Vireo compares rendered finalists for subject detail, exposure, framing, and background distractions. It can try a crop, Auto Tone, noise reduction, sharpening, and shadow recovery. It keeps saved edits and leaves originals and catalog decisions alone. Check the results for changed selections, automatic edits, and photos skipped for review. Turn off automatic preparation to publish the current order with only saved edits.
+Vireo ranks photos using the original or your saved edit. For each unedited finalist it compares the original with gentle and balanced adjustments. When it can identify a single subject, it can also try a subject exposure, a higher-detail version, and a crop. With a reliable mask it can tone down bright foliage and smooth background noise while preserving fur or feather detail.
+
+Vireo scores these edits separately from the photo ranking. It checks subject brightness, eye or subject detail, distracting backgrounds, clipped shadows and highlights, color, noise, sharpening, and framing. Close calls keep the original. Automatic edits apply only to the prepared output and leave your saved edits and catalog decisions alone. Check the results for changed selections, automatic edits, and photos skipped for review. Turn off automatic preparation to publish the current order with only saved edits.
 
 In **iNaturalist**, use the [Library sidebar](docs/library-views.md#compare-a-view-with-inaturalist) and trip filters to choose photos. **Prepare all** works through the species shown in the background, skipping rows marked **✓ Ready**. **Prepare best photo** compares one species. Neither action uploads anything.
 
 If the recommendations differ, choose one and select **Review observation**. The dialog uses the selected photo’s date and location. **Already observed** tracks your iNaturalist observations separately from preparation. **Send this photo** keeps the frame you’re looking at.
 
 Compare the small **Original** with the larger **Photo to send**. **Your edits** means Vireo will use the crop and adjustments you saved. If you see **Automatic edits**, you can uncheck **Use automatic edits for this photo** to send the original or choose **Keep editing** to open the suggestion in the editor. Choose **Save Changes**, then **Back to iNaturalist** to review the result before sending.
+
+Choose **Add observation** to include another photo as a separate observation. Select each thumbnail to review its tags, coordinates, and geoprivacy before sending.
 
 ### Connecting iNaturalist for automatic token renewal
 

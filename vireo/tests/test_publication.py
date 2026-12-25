@@ -1,9 +1,11 @@
 """Publication ranks the complete eligible set and compares actual rendered variants."""
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import publication
 import pytest
+from edit_quality import measure_edit
 from PIL import Image
 from publication import Candidate, Publication, Version
 from publication_quality import Appearance, measure, native_focus, projected
@@ -105,21 +107,27 @@ def test_uncertain_and_cancelled_comparisons_never_choose_the_first_id(monkeypat
 
 def test_new_crop_must_keep_subject_and_avoid_new_clipping(monkeypatch):
     run = _fake_run(monkeypatch)
-    original = _render(.6)
+    original = _render(.6).appearance
     cropped = {"crop": {"x": .5, "y": .2, "w": .4, "h": .6}, "adjustments": {"exposure": .5}}
     box = projected(BOX, cropped)
     with Image.new("RGB", (400, 300), "white") as image:
         clipped = measure(image, box)
         assert clipped.visible == pytest.approx(.5) and not clipped.usable
+        evidence = measure_edit(image, BOX)
+    better = replace(evidence, middle=115., highlights=0.)
+    tone = {"adjustments": cropped["adjustments"]}
+    # A high-scoring edit is still ineligible when clipping or losing
+    # subject area. Also exercise both crop-only and crop-plus-tone.
     monkeypatch.setattr(run, "_measure", Mock(side_effect=[
-        Appearance(.99, 500, 0, .5), Appearance(.8, 500, .25, 1), Appearance(.9, 500, 0, .5),
+        (Appearance(.9, 500, .25, 1), better), (Appearance(.9, 500, 0, .5), better),
     ]))
-    assert run._compare_edits({}, {}, BOX, original, cropped) == original
+    args = ({}, {}, BOX, original, evidence, [tone], cropped["crop"], None, None)
+    assert run._compare_edits(*args) is None
     monkeypatch.setattr(run, "_measure", Mock(side_effect=[
-        Appearance(.99, 500, 0, .5), Appearance(.7, 500, 0, 1), Appearance(.6, 500, 0, 1),
+        (Appearance(.5, 500, 0, 1), better), (Appearance(.9, 500, 0, .5), better),
+        (Appearance(.95, 500, 0, 1, frame_clipping=.03), better),
     ]))
-    result = run._compare_edits({}, {}, BOX, original, cropped)
-    assert result.automatic and "crop" not in result.recipe
+    assert run._compare_edits(*args) == tone
 
 
 def test_native_focus_respects_eye_setting_confidence_and_region(monkeypatch):

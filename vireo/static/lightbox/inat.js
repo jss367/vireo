@@ -1,12 +1,13 @@
 import { _lbGuardReadOnly, _lbPageBrowseDisabledHint } from './state.js';
-import { bindPublicationPreviews, publicationPreview } from './inat-preview.js';
+import {bindCoordinates, bindPreview, bindTags, bindViews, chooseObservation, choosePhoto, directFields, photoPreview} from './inat-review.js';
+import { bindPublicationPreviews } from './inat-preview.js';
 import { editInatReview, takeInatReview } from '../navbar-edit-nav.js';
 import { bindExternalLinks, safeEventSource, safeFetch, showToast } from '../navbar-shared-helpers.js';
 
 /* ---------- iNat Submission ---------- */
 /** @type {number | null} */ var _inatEscToken = null;
 
-/** @type {InatQueueItem[]} */ export var inatQueue = [];  // [{photo_id, taxon_name, observed_on, latitude, longitude, description, geoprivacy, filename, already_submitted, existing_url}]
+/** @type {InatQueueItem[]} */ export var inatQueue = [];
 var _inatSubmitOwner = 0;
 var _inatSubmitting = false;  // true while inatDoSubmit's loop is running
 var _inatCancelled = false;   // set by closeInatModal to stop the loop gracefully
@@ -36,6 +37,8 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
   var taxon = data.scientific_name || data.species || (first ? _inatOptionTaxon(first) : '');
   return {
     photo_id: photoId,
+    cardIndex: 0,
+    tags: [...new Set(data.tag_options || [])].map(name => ({name, included: false})),
     oauth_login: data.oauth_login,
     taxon_name: taxon,
     species_options: options,
@@ -46,6 +49,8 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
     description: '',
     geoprivacy: 'open',
     filename: data.filename,
+    folder_id: data.folder_id,
+    additional_photo_ids: [],
     edit_recipe: data.edit_recipe,
     publication_recipe: data.publication_recipe,
     publication_token: data.publication_token,
@@ -78,7 +83,7 @@ function _inatLocationPickText(item) {
 /** Show the chosen species' sentence, or hide the note when no list chose it. @param {number} idx */
 function _inatShowLocationPick(idx) {
   var note = document.getElementById('inatLocationPick' + idx);
-  var item = inatQueue[idx];
+  var item = inatQueue.find(entry => entry.cardIndex === idx);
   if (!note || !item) return;
   note.textContent = _inatLocationPickText(item);
   note.hidden = !item.location_pick;
@@ -126,7 +131,7 @@ function _inatBindSpeciesChoices(root, onChange) {
   root.querySelectorAll('select[data-inat-species]').forEach(function(node) {
     var select = /** @type {HTMLSelectElement} */ (node);
     var idx = Number(select.getAttribute('data-inat-species'));
-    const item = inatQueue[idx];
+    const item = inatQueue.find(entry => entry.cardIndex === idx);
     if (!item) return;
     const options = item.species_options || [];
     select.addEventListener('change', function() {
@@ -137,7 +142,7 @@ function _inatBindSpeciesChoices(root, onChange) {
       onChange(idx, item.taxon_name);
     });
     // A typed identification can also clear or replace the selection.
-    const input = /** @type {HTMLInputElement | null} */ (document.getElementById('inatTaxon' + idx));
+    const input = /** @type {HTMLInputElement | null} */ (root.querySelector('#inatTaxon' + idx));
     input?.addEventListener('input', function() {
       item.taxon_name = input.value.trim();
       const match = options.findIndex(option => _inatOptionTaxon(option) === item.taxon_name);
@@ -179,24 +184,24 @@ function _inatQuickOptions(item, idx) {
   var locationText = hasLocation
     ? String(item.latitude) + ', ' + String(item.longitude)
     : 'No location';
-  return '<fieldset style="border:0;padding:0;margin:12px 0 0;display:flex;flex-direction:column;gap:8px;">' +
-    '<legend style="font-size:13px;color:var(--text-primary);margin-bottom:7px;">Include with this photo</legend>' +
-    _inatSpeciesChoiceHtml(item, idx) +
-    _inatLocationPickHtml(item, idx) +
-    '<label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:8px;">' +
-      '<input id="inatIncludeTaxon' + idx + '" type="checkbox"' + (hasTaxon ? ' checked' : ' disabled') + '> Taxon: <span id="inatTaxonText' + idx + '">' + escapeHtml(taxonText) + '</span>' +
-    '</label>' +
-    '<label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:8px;">' +
-      '<input id="inatIncludeDate' + idx + '" type="checkbox"' + (hasDate ? ' checked' : ' disabled') + '> Date: ' + escapeHtml(dateText) +
-    '</label>' +
-    '<label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:8px;">' +
-      '<input id="inatIncludeLocation' + idx + '" type="checkbox"' + (hasLocation ? ' checked' : ' disabled') + '> Location: ' + escapeHtml(locationText) +
-    '</label>' +
-    '<label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:8px;">' +
-      '<input id="inatIncludeDescription' + idx + '" type="checkbox"> Description' +
-    '</label>' +
-    '<textarea id="inatQuickDescription' + idx + '" aria-label="Description" placeholder="Description (optional)" style="width:100%;min-height:48px;box-sizing:border-box;background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:3px;padding:6px 8px;font-size:12px;resize:vertical;"></textarea>' +
-  '</fieldset>';
+  return `<fieldset class="inat-quick">
+    <legend>Include with this photo</legend>
+    <label><input id="inatIncludeTaxon${idx}" type="checkbox"${hasTaxon ? ' checked' : ' disabled'}>
+      Taxon <span id="inatTaxonText${idx}">${escapeHtml(taxonText)}</span></label>
+    <label><input id="inatIncludeDate${idx}" type="checkbox"${hasDate ? ' checked' : ' disabled'}>
+      Date <span>${escapeHtml(dateText)}</span></label>
+    <label><input id="inatIncludeLocation${idx}" type="checkbox"${hasLocation ? ' checked' : ' disabled'}>
+      Location <span>${escapeHtml(locationText)}</span></label>
+    <div class="inat-hint">Anyone with the JPEG or upload link can read the coordinates.</div>
+    <label><input id="inatIncludeDescription${idx}" type="checkbox"> Description</label>
+    <textarea id="inatQuickDescription${idx}" aria-label="Description" placeholder="Optional" rows="2"></textarea>
+  </fieldset>
+  <div class="inat-tags"></div>
+  <div class="inat-links">
+    <a href="${escapeAttr(item.upload_url || 'https://www.inaturalist.org/observations/upload')}" target="_blank" rel="noopener"
+      data-inat-upload="${idx}">Open Upload Page</a>
+    <button type="button" class="inat-secondary" data-inat-copy-url="${idx}">Copy URL</button>
+  </div>`;
 }
 
 async function _inatOpenUrl(/** @type {string} */ url) {
@@ -209,7 +214,7 @@ async function _inatOpenUrl(/** @type {string} */ url) {
 }
 
 function _inatQuickUploadUrl(/** @type {number} */ idx) {
-  var item = inatQueue[idx]; if (!item) return 'https://www.inaturalist.org/observations/upload';
+  var item = inatQueue.find(entry => entry.cardIndex === idx); if (!item) return 'https://www.inaturalist.org/observations/upload';
   var base = (item && item.upload_url) || 'https://www.inaturalist.org/observations/upload';
   base = base.split('?')[0] || base;
   var params = [];
@@ -272,19 +277,25 @@ function reviewFields() {
   return document.querySelectorAll(/** @type {'input'} */ ('#inatCards input[id], #inatCards select[id], #inatCards textarea[id]'));
 }
 
-/** @param {number} index @param {boolean} quick @param {InatPreparationFailure[]} failures */
-function editInatPhoto(index, quick, failures) {
-  const item = inatQueue[index];
-  if (!item || _inatSubmitting || _lbGuardReadOnly()) return;
+/** @param {InatQueueItem} item @param {boolean} quick @param {InatPreparationFailure[]} failures */
+function editInatPhoto(item, quick, failures) {
+  const index = inatQueue.indexOf(item);
+  if (index < 0 || _inatSubmitting || _lbGuardReadOnly()) return;
   const hint = _lbPageBrowseDisabledHint(item.photo_id);
   if (hint) return showToast(hint, 'warning');
   if (document.querySelector('#inatQuickExportBtn:disabled, #inatQuickTokenBtn:disabled')) {
     return showToast('Wait for the current action to finish before editing.', 'warning');
   }
+  // Cards are renumbered in queue order when the review reopens, so store
+  // each field under its observation's queue position.
+  const position = new Map(inatQueue.map((entry, i) => [String(entry.cardIndex), i]));
   /** @type {Record<string,string|boolean>} */
   const fields = {};
   reviewFields().forEach(field => {
-    fields[field.id] = field.type === 'checkbox' ? field.checked : field.value;
+    const match = /^(.*?)(\d+)$/.exec(field.id);
+    const at = match && position.get(/** @type {string} */ (match[2]));
+    if (!match || at == null) return;
+    fields[/** @type {string} */ (match[1]) + at] = field.type === 'checkbox' ? field.checked : field.value;
   });
   try {
     editInatReview({index, quick, failures, items:inatQueue, fields});
@@ -323,10 +334,13 @@ async function resumeInatReview(key) {
         field.dispatchEvent(new Event('change'));
       } else if (typeof value === 'string') field.value = value;
     });
-    // Recompute the location disclosure after restoring all privacy choices.
-    document.querySelector('#inatCards input[id^="inatIncludeLocation"], #inatCards input[id^="inatLat"]')
-      ?.dispatchEvent(new Event('input'));
-    document.querySelector('[data-inat-preview="' + review.index + '"]')?.scrollIntoView({block:'nearest'});
+    // Recompute each card's location hint after restoring all privacy choices.
+    document.querySelectorAll('#inatCards input[id^="inatIncludeLocation"]').forEach(box => {
+      box.dispatchEvent(new Event('input'));
+      box.dispatchEvent(new Event('change'));
+    });
+    const reopened = inatQueue[review.index];
+    if (reopened) selectObservation(reopened.cardIndex);
   } catch (error) {
     if (current !== preparationRequest) return;
     closeInatModal();
@@ -359,11 +373,24 @@ function showInatDialog(title, sendLabel = '') {
   _inatModalGeneration++;
   _closeInatExportStream();
   if (_inatEscToken) Keymap.popEsc(_inatEscToken);
-  _inatEscToken = Keymap.pushEsc(closeInatModal);
+  _inatEscToken = Keymap.pushEsc(() => {
+    if (document.getElementById('inatPicker')) document.getElementById('inatAdd')?.click();
+    else closeInatModal();
+  });
 
   document.getElementById('inatTokenSetup')?.remove();
+  document.getElementById('inatPicker')?.remove();
+  document.getElementById('inatAccount')?.remove();
   const cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
   cards.replaceChildren();
+  const strip = /** @type {HTMLElement} */ (document.getElementById('inatStrip'));
+  strip.replaceChildren();
+  strip.hidden = true;
+  const add = /** @type {HTMLButtonElement} */ (document.getElementById('inatAdd'));
+  add.hidden = true;
+  add.disabled = false;
+  add.onclick = null;
+  add.textContent = 'Add observation';
   cards.scrollTop = 0;
   /** @type {HTMLElement} */ (document.getElementById('inatModalTitle')).textContent = title;
   /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
@@ -403,6 +430,7 @@ export async function submitToInat(photoId, comparison) {
     if (comparison) {
       item.comparison = comparison;
       item.taxon_name = comparison.name;
+      item.additional_photo_ids = comparison.additionalPhotoIds?.slice() || [];
     }
     if (data.mode === 'quick') {
       await openInatQuickModal([item], []);
@@ -467,7 +495,7 @@ function _inatAlreadySubmittedWarning(/** @type {InatQueueItem} */ item) {
   var linkOrText = item.existing_url
     ? '<a href="' + escapeAttr(item.existing_url || '') + '" target="_blank" rel="noopener" data-external-link style="color:var(--warning);">' + escapeHtml(item.existing_url || '') + '</a>'
     : 'no observation URL recorded';
-  return '<div class="inat-card-status warning" style="margin-top:6px;">&#9888; Already submitted to iNaturalist: ' + linkOrText + '. Opening a new upload will create a duplicate observation.</div>';
+  return '<div class="inat-card-status warning">&#9888; Already submitted to iNaturalist · ' + linkOrText + '. Sending again will create a duplicate observation.</div>';
 }
 
 /**
@@ -521,8 +549,9 @@ function showInatTokenRetry(message, login) {
 function reopenInatSubmission() {
   const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
   const pending = inatQueue.filter(item => !item.submitted).length;
-  inatQueue.forEach((item, idx) => {
+  inatQueue.forEach(item => {
     if (item.submitted) return;
+    const idx = item.cardIndex;
     document.querySelectorAll(/** @type {'input'} */ (
       '#inatCard' + idx + ' input, #inatCard' + idx + ' select, #inatCard' + idx + ' textarea, #inatCard' + idx + ' button'))
       .forEach(control => { control.disabled = false; });
@@ -532,162 +561,37 @@ function reopenInatSubmission() {
   /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
   btn.disabled = false;
   btn.textContent = inatQueue.length === 1 ? 'Publish now'
-    : pending === 1 ? 'Send to iNaturalist' : 'Send All to iNaturalist';
+    : pending === 1 ? 'Send to iNaturalist' : 'Send ' + pending + ' observations';
   const cancel = document.querySelector('#inatActions .modal-btn-cancel'); if (cancel) cancel.textContent = 'Cancel';
 }
 
 export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /** @type {InatPreparationFailure[]} */ failures) {
+  // Callers outside this module may build items without the views list.
+  items.forEach(item => { item.additional_photo_ids ??= []; });
   inatQueue = items.slice();
   _inatQuickFailures = (failures || []).slice();
-  const title = items.length === 1 ? 'Send to iNaturalist' : 'Send ' + items.length + ' photos to iNaturalist';
-  const cards = showInatDialog(title);
+  const cards = showInatDialog('Send to iNaturalist');
   showInatTokenSetup('Direct submission needs an iNaturalist token.', 'for 24 hours of manual access.', () => {
-    if (!inatQueue[0]?.comparison?.additionalPhotoIds?.length) _inatApplyQuickChoicesToQueue();
+    if (!inatQueue[0]?.additional_photo_ids.length) _inatApplyQuickChoicesToQueue();
     openInatModal(_inatQuickFailures);
   });
-  const additional = items[0]?.comparison?.additionalPhotoIds;
-  if (additional?.length) {
-    cards.textContent = (1 + additional.length) + ' views of one individual';
+  if (items[0]?.additional_photo_ids.length) {
+    const first = items[0];
+    if (first) {
+      cards.innerHTML = photoPreview({...first, publication_recipe: undefined});
+      bindPublicationPreviews(cards, () => undefined, () => {});
+    }
     return;
   }
-  var html = '';
-  if (items.length === 1 && items[0]) {
-    html += '<div class="inat-card">' +
-      publicationPreview(items[0], 0, _inatAlreadySubmittedWarning(items[0])) +
-      '<div style="font-size:13px;line-height:1.5;color:var(--text-secondary);">' +
-        'Choose which details Vireo should add to the exported JPEG and upload link.' +
-      '</div>' +
-      _inatQuickOptions(items[0], 0) +
-      '<div style="margin-top:12px;">' +
-        '<a class="modal-btn modal-btn-primary" href="' + escapeAttr(items[0].upload_url || 'https://www.inaturalist.org/observations/upload') + '" target="_blank" rel="noopener" data-inat-upload="0" style="display:inline-block;text-decoration:none;">Open Upload Page</a>' +
-        '<button type="button" class="modal-btn" data-inat-copy-url="0" style="margin-left:8px;">Copy URL</button>' +
-      '</div>' +
-    '</div>';
-  } else {
-    html += '<div class="inat-card">' +
-      '<div style="font-size:13px;line-height:1.5;color:var(--text-secondary);margin-bottom:10px;">' +
-        'To upload through your browser, export the JPEGs and open an upload page for each photo.' +
-      '</div>';
-    items.forEach(function(item, idx) {
-      html += '<div style="display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid var(--border-primary);">' +
-        publicationPreview(item, idx, _inatAlreadySubmittedWarning(item)) +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
-          '<span style="display:flex;align-items:center;gap:8px;white-space:nowrap;">' +
-            '<a href="' + escapeAttr(item.upload_url || 'https://www.inaturalist.org/observations/upload') + '" target="_blank" rel="noopener" data-inat-upload="' + idx + '" style="color:var(--accent);font-size:12px;">Open Upload</a>' +
-            '<button type="button" data-inat-copy-url="' + idx + '" style="border:0;background:none;color:var(--text-secondary);font-size:12px;cursor:pointer;padding:0;">Copy URL</button>' +
-          '</span>' +
-        '</div>' +
-        _inatQuickOptions(item, idx) +
-      '</div>';
-    });
-    html += '</div>';
-  }
-
-  if (failures && failures.length) {
-    html += '<div class="inat-card-status error" style="margin-top:10px;">' +
-      escapeHtml(failures.length + ' photo' + (failures.length === 1 ? '' : 's') + ' could not be prepared.') +
-      '</div>';
-  }
-
-  var exportLabel = items.length === 1 ? 'Export JPEG\u2026' : 'Export ' + items.length + ' JPEGs\u2026';
-  html += '<div class="inat-card">' +
-    '<div style="font-size:13px;color:var(--text-primary);font-weight:600;margin-bottom:5px;">Upload through your browser</div>' +
-    '<div style="font-size:12px;line-height:1.5;color:var(--text-secondary);margin-bottom:9px;">' +
-      'Export edited JPEG' + (items.length === 1 ? '' : 's') + ' with only the checked metadata, then add ' + (items.length === 1 ? 'it' : 'them') + ' on the iNaturalist upload page.' +
-    '</div>' +
-    '<button type="button" class="modal-btn modal-btn-primary" id="inatQuickExportBtn">' + escapeHtml(exportLabel) + '</button>' +
-    '<div class="inat-card-status" id="inatQuickExportStatus"></div>' +
-  '</div>';
-
-  _inatRenderQuickCards(cards, html);
-}
-
-/** @param {HTMLElement} cards @param {boolean} quick */
-function bindInatLocationSummary(cards, quick) {
-  if (quick && !cards.querySelector('[id^="inatIncludeLocation"]')) return;
-  const panel = document.createElement('div');
-  panel.className = 'inat-location-summary';
-  const summary = document.createElement('p');
-  summary.id = 'inatLocationSummary';
-  summary.setAttribute('aria-live', 'polite');
-  const omit = document.createElement('button');
-  omit.type = 'button';
-  omit.className = 'modal-btn modal-btn-cancel';
-  omit.textContent = 'Omit all coordinates';
-  panel.append(summary, omit);
-  cards.prepend(panel);
-
-  function refresh() {
-    let available = 0;
-    let included = 0;
-    let open = 0;
-    let incomplete = false;
-    inatQueue.forEach((item, idx) => {
-      if (usableInatCoordinates(item)) available++;
-      if (quick) {
-        if (/** @type {HTMLInputElement} */ (document.getElementById('inatIncludeLocation' + idx)).checked) included++;
-      } else {
-        const observation = readInatSubmission(item, idx);
-        if (usableInatCoordinates(observation)) {
-          included++;
-          if (observation.geoprivacy === 'open') open++;
-        } else if (observation.latitude !== null || observation.longitude !== null) incomplete = true;
-      }
-    });
-    omit.disabled = !included && !incomplete;
-    omit.hidden = !available && omit.disabled;
-    const review = /** @type {HTMLButtonElement | null} */ (document.getElementById('inatReviewBtn'));
-    const hint = document.getElementById('inatReviewHint');
-    if (review && hint) {
-      review.disabled = included > open;
-      hint.textContent = review.disabled
-        ? 'iNaturalist’s form can’t preset geoprivacy. Omit coordinates to review, or publish directly with this setting.'
-        : 'Review uploads the photo with any notes. You save the observation on iNaturalist.' +
-          (included ? ' The link includes exact coordinates.' : '');
-    }
-    let message = inatQueue.length === 1
-      ? (available ? 'This photo has GPS coordinates.' : 'This photo has no GPS coordinates.')
-      : available + ' of ' + inatQueue.length + ' photos have GPS coordinates.';
-    message += available && !included && !incomplete
-      ? ' Vireo will omit coordinates and place keywords.'
-      : ' Vireo will omit place keywords.';
-    if (included && quick) {
-      message += ' Full coordinates will be included for ' + included + (included === 1 ? ' photo.' : ' photos.') +
-        ' Anyone with the JPEG or upload link can read the coordinates. Opening the link sends them to iNaturalist.';
-    } else if (included) {
-      message += ' iNaturalist receives full coordinates for ' + included + (included === 1 ? ' observation. ' : ' observations. ') +
-        open + ' set to Open. Obscured and Private limit public display but still send coordinates.';
-    }
-    if (incomplete) message += ' Enter a valid latitude and longitude or clear both.';
-    summary.textContent = message;
-  }
-  omit.addEventListener('click', () => {
-    cards.querySelectorAll(/** @type {'input'} */ ('input[id^="inatIncludeLocation"]')).forEach(box => { box.checked = false; });
-    cards.querySelectorAll(/** @type {'input'} */ ('input[id^="inatLat"], input[id^="inatLng"]')).forEach(field => { field.value = ''; });
-    refresh();
-  });
-  cards.querySelectorAll('input[id^="inatIncludeLocation"], input[id^="inatLat"], input[id^="inatLng"], select[id^="inatGeo"]')
-    .forEach(control => control.addEventListener('input', refresh));
-  refresh();
-}
-
-/** @param {HTMLElement} cards @param {string} html */
-function _inatRenderQuickCards(cards, html) {
-  cards.innerHTML = html;
-  bindExternalLinks(cards);
-  bindPublicationPreviews(cards, inatQueue, idx => editInatPhoto(idx, true, _inatQuickFailures));
-  _inatBindSpeciesChoices(cards, _inatQuickSpeciesChanged);
-  bindInatLocationSummary(cards, true);
-  cards.querySelectorAll('[data-inat-upload]').forEach(function(link) {
-    var idx = Number(link.getAttribute('data-inat-upload'));
-    link.addEventListener('click', function(event) { openInatQuickUpload(/** @type {MouseEvent} */ (event), idx); });
-  });
-  cards.querySelectorAll('[data-inat-copy-url]').forEach(function(button) {
-    var idx = Number(button.getAttribute('data-inat-copy-url'));
-    button.addEventListener('click', function() { copyInatQuickUploadUrl(idx); });
-  });
-  var exportButton = document.getElementById('inatQuickExportBtn');
-  if (exportButton) exportButton.addEventListener('click', function() { exportInatQuickPhotos(); });
+  const handoff = document.createElement('div');
+  handoff.className = 'inat-handoff';
+  handoff.innerHTML = `<div><strong>Upload through your browser</strong>
+    <p>Export the selected details and tags with each JPEG, then add it on the upload page.</p></div>
+    <button type="button" class="modal-btn modal-btn-primary" id="inatQuickExportBtn"></button>
+    <div class="inat-card-status" id="inatQuickExportStatus"></div>`;
+  handoff.querySelector('button')?.addEventListener('click', exportInatQuickPhotos);
+  cards.append(handoff);
+  reviewObservations(cards, true, failures);
 }
 
 async function validateAndSaveInatToken(/** @type {() => void} */ onSaved) {
@@ -704,6 +608,7 @@ async function validateAndSaveInatToken(/** @type {() => void} */ onSaved) {
     return;
   }
   input.disabled = button.disabled = true;
+  lockObservationList(true);
   button.textContent = 'Validating\u2026';
   status.className = 'inat-card-status';
   status.textContent = 'Checking with iNaturalist\u2026';
@@ -726,16 +631,28 @@ async function validateAndSaveInatToken(/** @type {() => void} */ onSaved) {
     status.className = 'inat-card-status error';
     status.textContent = '\u2717 ' + failure.message;
     input.disabled = button.disabled = false;
+    lockObservationList(false);
     button.textContent = 'Validate & Save';
     input.focus();
   }
 }
 
+function validInatTags() {
+  const problem = document.querySelector('#inatCards .inat-tags [role=alert]:not(:empty)');
+  if (!problem) return true;
+  const card = problem.closest('.inat-card');
+  selectObservation(Number(card?.id.slice('inatCard'.length)));
+  card?.querySelector('input[aria-label="New tag"]')?.scrollIntoView({block: 'center'});
+  return false;
+}
+
 function _inatQuickExportSubmissions() {
-  return inatQueue.map(function(item, idx) {
+  return inatQueue.map(function(item) {
+    const idx = item.cardIndex;
     var description = /** @type {HTMLTextAreaElement} */ (document.getElementById('inatQuickDescription' + idx));
     return {
       photo_id: item.photo_id,
+      tags: item.tags.filter(tag => tag.included).map(tag => tag.name),
       publication_token: previewToken(item, idx),
       taxon_name: item.taxon_name || '',
       observed_on: item.observed_on || '',
@@ -781,6 +698,7 @@ function _inatApplyQuickChoicesToQueue() {
 function _inatExportFailed(/** @type {InatExportRun} */ run, /** @type {string} */ message) {
   run.status.className = 'inat-card-status error';
   run.status.textContent = '✗ ' + message;
+  lockObservationList(false);
   run.button.disabled = false;
   run.button.textContent = run.label;
 }
@@ -813,6 +731,7 @@ function _inatReportExportResult(/** @type {InatExportRun} */ run, /** @type {In
       (failed ? '; ' + failed + ' failed.' : '.') +
       (result.revealed ? ' Revealed in the file manager.' : '');
   }
+  lockObservationList(false);
   run.button.disabled = false;
   run.button.textContent = run.label;
 }
@@ -852,7 +771,7 @@ function _inatWatchExport(/** @type {InatExportRun} */ run, /** @type {number} *
 export async function exportInatQuickPhotos() {
   var status = /** @type {HTMLElement} */ (document.getElementById('inatQuickExportStatus'));
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('inatQuickExportBtn'));
-  if (!button || button.disabled) return;
+  if (!button || button.disabled || !validInatTags()) return;
   var queue = inatQueue;
   var itemCount = queue.length;
   /** @type {InatExportRun} */ var run = {
@@ -862,6 +781,7 @@ export async function exportInatQuickPhotos() {
   var submissions = _inatQuickExportSubmissions();
   var destination;
   button.disabled = true;
+  lockObservationList(true);
   button.textContent = 'Choosing folder…';
   try {
     destination = await _inatPickExportFolder();
@@ -873,6 +793,7 @@ export async function exportInatQuickPhotos() {
   if (!destination) {
     if (run.generation === _inatModalGeneration && inatQueue === queue) {
       button.disabled = false;
+      lockObservationList(false);
       button.textContent = run.label;
     }
     return;
@@ -904,49 +825,183 @@ export async function exportInatQuickPhotos() {
 }
 
 function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
-  const title = inatQueue.length === 1 ? 'Submit to iNaturalist' : 'Submit ' + inatQueue.length + ' observations to iNaturalist';
-  const login = inatQueue[0]?.oauth_login;
-  const single = inatQueue.length === 1;
-  const cards = showInatDialog(login ? title + ' as ' + login : title, single ? 'Publish now' : 'Send All to iNaturalist');
-  if (single) addSingleActions(!inatQueue[0]?.comparison?.additionalPhotoIds?.length);
-  var html = login ? '' : '<div class="inat-card-status">Using a manual token. ' +
-    '<a href="/settings?category=integrations#inat-account">Connect in Settings for automatic renewal</a></div>';
-  inatQueue.forEach(function(item, idx) {
-    var warn = item.comparison?.additionalPhotoIds?.length ? '<div>' + (1 + item.comparison.additionalPhotoIds.length) + ' views of one individual</div>' : '';
-    if (item.already_submitted) {
-      warn += '<div class="inat-card-status warning">&#9888; Already submitted: <a href="' + escapeAttr(item.existing_url || '') + '" target="_blank" data-external-link style="color:var(--warning);">' + escapeHtml(item.existing_url || '') + '</a></div>';
-    }
-    html += '<div class="inat-card" id="inatCard' + idx + '">' +
-      publicationPreview(item, idx, warn) + _inatSpeciesChoiceHtml(item, idx) +
-      _inatLocationPickHtml(item, idx) +
-      '<div class="inat-card-fields">' +
-        '<div><label>Species / Taxon</label><input id="inatTaxon' + idx + '" value="' + escapeAttr(item.taxon_name) + '"></div>' +
-        '<div><label>Date observed</label><input id="inatDate' + idx + '" type="date" value="' + escapeAttr(item.observed_on) + '"></div>' +
-        '<div><label>Latitude</label><input id="inatLat' + idx + '" value="' + escapeAttr(String(item.latitude)) + '"></div>' +
-        '<div><label>Longitude</label><input id="inatLng' + idx + '" value="' + escapeAttr(String(item.longitude)) + '"></div>' +
-        '<div><label>Geoprivacy</label><select id="inatGeo' + idx + '"><option value="open">Open</option><option value="obscured">Obscured</option><option value="private">Private</option></select></div>' +
-        '<div></div>' +
-        '<textarea id="inatDesc' + idx + '" placeholder="Notes (optional)">' + escapeHtml(item.description || '') + '</textarea>' +
-      '</div>' +
-      '<div class="inat-card-status" id="inatStatus' + idx + '"></div>' +
-    '</div>';
-  });
-  if (failures && failures.length) {
-    html += '<div class="inat-card-status error" style="margin-top:10px;">' +
-      escapeHtml(failures.length + ' photo' + (failures.length === 1 ? '' : 's') + ' could not be prepared.') +
-      '</div>';
+  const cards = showInatDialog('Submit to iNaturalist', 'Publish now');
+  if (!inatQueue[0]?.oauth_login) {
+    const account = document.createElement('span');
+    account.id = 'inatAccount';
+    account.innerHTML = 'Manual token · <a href="/settings?category=integrations#inat-account">Set up automatic renewal</a>';
+    document.getElementById('inatActions')?.prepend(account);
   }
-  cards.innerHTML = html;
-  bindExternalLinks(cards);
-  bindPublicationPreviews(cards, inatQueue, idx => editInatPhoto(idx, false, failures));
-  _inatBindSpeciesChoices(cards, _inatDirectSpeciesChanged);
-  bindInatLocationSummary(cards, false);
+  addSingleActions();
+  reviewObservations(cards, false, failures);
+  // Tags, views, coordinates and geoprivacy decide whether review is possible.
+  if (!cards.dataset.inatReviewBound) {
+    cards.dataset.inatReviewBound = 'true';
+    for (const type of ['input', 'change', 'click', 'submit']) cards.addEventListener(type, updateInatReview);
+  }
+  updateInatReview();
+}
+
+/**
+ * Pick another photo of the same animal for ``item``'s observation, starting
+ * from the photo's own folder at the frames around it.
+ * @param {InatQueueItem} item @param {() => void} redraw
+ */
+function addView(item, redraw) {
+  const add = /** @type {HTMLButtonElement} */ (document.getElementById('inatAdd'));
+  const used = new Set(inatQueue.flatMap(entry => [entry.photo_id, ...entry.additional_photo_ids]));
+  const button = () => /** @type {HTMLElement | null} */ (
+    document.querySelector('#inatCard' + item.cardIndex + ' [data-inat-add-view]'));
+  choosePhoto(add, {
+    used,
+    prompt: 'Choose another photo of the animal in ' + item.filename + '. It joins the same observation.',
+    folderId: item.folder_id,
+    focusId: item.photo_id,
+    returnFocus: button,
+  }, async photoId => photoId, photoId => {
+    item.additional_photo_ids = [...item.additional_photo_ids, photoId];
+    redraw();
+    updateInatReview();
+    button()?.focus();
+  });
+}
+
+/** @param {InatQueueItem} item @param {boolean} quick @param {InatPreparationFailure[]} failures */
+function observationCard(item, quick, failures) {
+  const idx = item.cardIndex;
+  const card = document.createElement('section');
+  card.className = 'inat-card';
+  card.id = 'inatCard' + idx;
+  card.hidden = true;
+  card.innerHTML = `<div class="inat-card-status" id="inatStatus${idx}" role="status"></div>
+    ${photoPreview(item, !quick)}
+    <div class="inat-card-fields">
+      ${_inatAlreadySubmittedWarning(item)}
+      ${_inatSpeciesChoiceHtml(item, idx)}
+      ${_inatLocationPickHtml(item, idx)}
+      ${quick ? _inatQuickOptions(item, idx) : directFields(item)}
+    </div>`;
+  bindExternalLinks(card);
+  bindPreview(card, item, entry => editInatPhoto(entry, quick, failures));
+  if (!quick) bindViews(card, item, addView);
+  bindTags(card, item, quick);
+  bindCoordinates(card, item, quick);
+  _inatBindSpeciesChoices(card, quick ? _inatQuickSpeciesChanged : _inatDirectSpeciesChanged);
+  card.querySelector('a[data-inat-upload]')?.addEventListener('click', event => {
+    openInatQuickUpload(/** @type {MouseEvent} */ (event), idx);
+  });
+  card.querySelector('[data-inat-copy-url]')?.addEventListener('click', () => copyInatQuickUploadUrl(idx));
+  return card;
+}
+
+/** Keep field IDs stable when an observation is removed. @param {number} idx */
+function selectObservation(idx) {
+  const cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
+  cards.querySelectorAll('.inat-card').forEach(card => card.toggleAttribute('hidden', card.id !== 'inatCard' + idx));
+  cards.scrollTop = 0;
+  const strip = /** @type {HTMLElement} */ (document.getElementById('inatStrip'));
+  strip.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  const tab = document.getElementById('inatTab' + idx);
+  tab?.setAttribute('aria-current', 'true');
+  tab?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+}
+
+/** @param {boolean} busy */
+function lockObservationList(busy) {
+  for (const id of ['inatAdd', 'inatRemove']) {
+    document.getElementById(id)?.toggleAttribute('disabled', busy);
+  }
+}
+
+/** @param {boolean} quick @param {number} current */
+function refreshObservations(quick, current) {
+  const count = inatQueue.length;
+  const exportStatus = document.getElementById('inatQuickExportStatus');
+  if (exportStatus) exportStatus.textContent = '';
+  const login = inatQueue[0]?.oauth_login;
+  const title = quick ? 'Send to iNaturalist' : 'Submit to iNaturalist';
+  const heading = /** @type {HTMLElement} */ (document.getElementById('inatModalTitle'));
+  heading.textContent = login ? title + ' as ' + login : title;
+  const button = /** @type {HTMLButtonElement} */ (document.getElementById(quick ? 'inatQuickExportBtn' : 'inatSubmitBtn'));
+  button.textContent = quick ? (count === 1 ? 'Export JPEG…' : 'Export ' + count + ' JPEGs…')
+    : count === 1 ? 'Publish now' : 'Send ' + count + ' observations';
+  if (!quick) updateInatReview();
+  const strip = /** @type {HTMLElement} */ (document.getElementById('inatStrip'));
+  strip.hidden = count < 2;
+  strip.replaceChildren();
+  if (count > 1) {
+    const tabs = document.createElement('div');
+    tabs.className = 'inat-tabs';
+    inatQueue.forEach((item, i) => {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.id = 'inatTab' + item.cardIndex;
+      tab.setAttribute('aria-label', 'Observation ' + (i + 1) + ', ' + item.filename);
+      tab.setAttribute('aria-controls', 'inatCard' + item.cardIndex);
+      tab.innerHTML = `<img loading="lazy" src="/thumbnails/${item.photo_id}.jpg" alt=""><span>${i + 1}</span>`;
+      tab.addEventListener('click', () => selectObservation(item.cardIndex));
+      tabs.append(tab);
+    });
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.id = 'inatRemove';
+    remove.className = 'inat-secondary';
+    remove.textContent = 'Remove observation';
+    remove.onclick = () => {
+      const index = inatQueue.findIndex(item => document.getElementById('inatTab' + item.cardIndex)?.hasAttribute('aria-current'));
+      const item = inatQueue[index];
+      if (!item) return;
+      document.getElementById('inatCard' + item.cardIndex)?.remove();
+      inatQueue.splice(index, 1);
+      refreshObservations(quick, inatQueue[Math.min(index, inatQueue.length - 1)]?.cardIndex ?? 0);
+    };
+    strip.append(tabs, remove);
+  }
+  selectObservation(current);
+}
+
+/** @param {HTMLElement} cards @param {boolean} quick @param {InatPreparationFailure[]} failures */
+function reviewObservations(cards, quick, failures) {
+  if (failures?.length) {
+    const note = document.createElement('p');
+    note.className = 'inat-card-status error';
+    note.textContent = failures.length + ' photo' + (failures.length === 1 ? '' : 's') + ' could not be prepared.';
+    cards.prepend(note);
+  }
+  let nextIndex = 0;
+  /** @param {InatQueueItem} item */
+  function render(item) {
+    item.cardIndex = nextIndex++;
+    item.tags ??= [];
+    cards.insertBefore(observationCard(item, quick, failures || []), cards.querySelector('.inat-handoff'));
+  }
+  inatQueue.forEach(render);
+  refreshObservations(quick, 0);
+  const add = /** @type {HTMLButtonElement} */ (document.getElementById('inatAdd'));
+  add.hidden = false;
+  add.onclick = () => chooseObservation(add, inatQueue, async photoId => {
+    const data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId,
+      {headers: {'X-Vireo-Publication': 'auto'}}, {toast: false}));
+    if (data.error) throw new Error(data.error);
+    if ((data.mode === 'quick') !== quick || data.oauth_login !== inatQueue[0]?.oauth_login) {
+      throw new Error('The iNaturalist account changed. Reopen the dialog to review these photos.');
+    }
+    return _inatQueueItem(photoId, data);
+  }, item => {
+    inatQueue.push(item);
+    render(item);
+    refreshObservations(quick, item.cardIndex);
+  });
 }
 
 export function closeInatModal() {
   preparationRequest++;
   _inatModalGeneration++;
   document.getElementById('inatTokenSetup')?.remove();
+  document.getElementById('inatPicker')?.remove();
+  document.getElementById('inatAccount')?.remove();
+  const add = /** @type {HTMLButtonElement} */ (document.getElementById('inatAdd'));
+  add.onclick = null;
   _closeInatExportStream();
   if (_inatEscToken) { Keymap.popEsc(_inatEscToken); _inatEscToken = null; }
   /** @type {HTMLElement} */ (document.getElementById('inatModal')).classList.remove('open');
@@ -961,13 +1016,15 @@ export function closeInatModal() {
   }
 }
 
-/** @param {InatQueueItem} item @param {number} i */
-function readInatSubmission(item, i) {
+/** @param {InatQueueItem} item */
+function readInatSubmission(item) {
+  const i = item.cardIndex;
   const field = (/** @type {string} */ prefix) =>
     /** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} */ (document.getElementById(prefix + i)).value;
   const taxon = field('inatTaxon').trim();
-  const lat = field('inatLat').trim();
-  const lng = field('inatLng').trim();
+  const include = /** @type {HTMLInputElement} */ (document.getElementById('inatIncludeLocation' + i)).checked;
+  const lat = include ? field('inatLat').trim() : '';
+  const lng = include ? field('inatLng').trim() : '';
   return {
     photo_id: item.photo_id,
     oauth_login: item.oauth_login,
@@ -975,17 +1032,20 @@ function readInatSubmission(item, i) {
     taxon_name: taxon,
     taxon_id: item.comparison?.name === taxon ? item.comparison.id : undefined,
     expected_login: item.comparison?.login,
-    additional_photo_ids: item.comparison?.additionalPhotoIds,
+    additional_photo_ids: item.additional_photo_ids,
     observed_on: field('inatDate'),
     latitude: lat === '' ? null : Number(lat),
     longitude: lng === '' ? null : Number(lng),
     description: field('inatDesc').trim(),
-    geoprivacy: field('inatGeo'),
+    tags: item.tags.filter(tag => tag.included).map(tag => tag.name),
+    geoprivacy: lat && lng ? field('inatGeo') : 'open',
   };
 }
 
-/** @param {boolean} canReview */
-function addSingleActions(canReview) {
+let reviewing = false;  // true while reviewOnInat uploads the photo
+
+/** Offer review on iNaturalist and opening the result. updateInatReview shows them for one observation. */
+function addSingleActions() {
   const submit = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
   const options = document.createElement('div');
   options.id = 'inatSingleOptions';
@@ -994,10 +1054,6 @@ function addSingleActions(canReview) {
   submit.parentElement?.before(options);
   const open = /** @type {HTMLInputElement} */ (options.querySelector('input'));
   open.checked = isVireoDesktop();
-  if (!canReview) {
-    options.querySelector('p')?.remove();
-    return;
-  }
   const review = document.createElement('button');
   review.id = 'inatReviewBtn';
   review.type = 'button';
@@ -1005,8 +1061,37 @@ function addSingleActions(canReview) {
   review.textContent = 'Review on iNaturalist';
   review.setAttribute('aria-describedby', 'inatReviewHint');
   review.addEventListener('click', reviewOnInat);
-  submit.classList.remove('modal-btn-primary');
   submit.before(review);
+}
+
+/**
+ * Review is for one observation with one photo. iNaturalist's form cannot
+ * preset tags or geoprivacy, so those choices require publishing directly.
+ */
+function updateInatReview() {
+  const options = document.getElementById('inatSingleOptions');
+  const review = /** @type {HTMLButtonElement | null} */ (document.getElementById('inatReviewBtn'));
+  const hint = document.getElementById('inatReviewHint');
+  const submit = document.getElementById('inatSubmitBtn');
+  const item = inatQueue[0];
+  if (!options || !review || !hint || !submit || !item || reviewing) return;
+  const single = inatQueue.length === 1;
+  options.hidden = review.hidden = !single;
+  submit.classList.toggle('modal-btn-primary', !single);
+  if (!single || !document.getElementById('inatTaxon' + item.cardIndex)) return;
+  const observation = readInatSubmission(item);
+  const located = usableInatCoordinates(observation);
+  let reason = '';
+  if (item.additional_photo_ids.length) {
+    reason = 'Review on iNaturalist supports one photo. Remove the other views to review, or publish directly.';
+  } else if (observation.tags.length) {
+    reason = 'iNaturalist’s form can’t preset tags. Omit the tags to review, or publish directly with them.';
+  } else if (located && observation.geoprivacy !== 'open') {
+    reason = 'iNaturalist’s form can’t preset geoprivacy. Omit coordinates to review, or publish directly with this setting.';
+  }
+  review.disabled = !!reason;
+  hint.textContent = reason || 'Review uploads the photo with any notes. You save the observation on iNaturalist.' +
+    (located ? ' The link includes exact coordinates.' : '');
 }
 
 // Reserve a tab during the click, before a slow render loses user activation.
@@ -1036,8 +1121,14 @@ async function openInatResult(tab, url) {
 
 function checkedSubmissions() {
   const submissions = inatQueue.map(readInatSubmission);
-  if (submissions.some(s => (s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s))) {
-    showToast('Enter a valid latitude and longitude or clear both before sending.', 'error');
+  const invalid = submissions.findIndex(s => (s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s));
+  if (invalid >= 0) {
+    const idx = inatQueue[invalid]?.cardIndex ?? 0;
+    selectObservation(idx);
+    const card = document.getElementById('inatCard' + idx);
+    const field = /** @type {HTMLInputElement | null} */ (card?.querySelector('[aria-invalid=true]'));
+    field?.focus();
+    document.getElementById('inatGeoHint' + idx)?.scrollIntoView({block: 'nearest'});
     return null;
   }
   return submissions;
@@ -1046,7 +1137,7 @@ function checkedSubmissions() {
 function lockInatActions() {
   const controls = document.querySelectorAll(/** @type {'input'} */ (
     '#inatCards input, #inatCards select, #inatCards textarea, #inatCards button, ' +
-    '#inatReviewBtn, #inatSubmitBtn, #inatOpenAfter'
+    '#inatReviewBtn, #inatSubmitBtn, #inatOpenAfter, #inatAdd, #inatRemove'
   ));
   const enabled = Array.from(controls).filter(control => !control.disabled);
   enabled.forEach(control => { control.disabled = true; });
@@ -1056,12 +1147,16 @@ function lockInatActions() {
 async function reviewOnInat() {
   const review = /** @type {HTMLButtonElement | null} */ (document.getElementById('inatReviewBtn'));
   if (_lbGuardReadOnly() || !review || review.disabled || inatQueue.length !== 1) return;
-  const submission = checkedSubmissions()?.[0];
-  if (!submission) return;
+  if (document.getElementById('inatPicker') || !validInatTags()) return;
+  const checked = checkedSubmissions()?.[0];
+  if (!checked) return;
+  // updateInatReview only enables review without tags or extra views.
+  const {tags, additional_photo_ids, ...submission} = checked;
   const generation = _inatModalGeneration;
   const options = /** @type {HTMLElement} */ (document.getElementById('inatSingleOptions'));
   const tab = reserveInatTab();
   const unlock = lockInatActions();
+  reviewing = true;
   review.textContent = 'Uploading photo…';
   let url;
   try {
@@ -1071,6 +1166,7 @@ async function reviewOnInat() {
     url = result.review_url;
     if (!url) throw new Error('iNaturalist did not return a review link.');
   } catch (error) {
+    reviewing = false;
     tab?.close();
     if (generation !== _inatModalGeneration) return;
     unlock();
@@ -1083,12 +1179,14 @@ async function reviewOnInat() {
     showToast(_inatErrorMessage(error), 'error');
     return;
   }
+  reviewing = false;
   if (generation !== _inatModalGeneration) {
     tab?.close();
     return;
   }
   review.remove();
   document.getElementById('inatSubmitBtn')?.setAttribute('hidden', '');
+  document.getElementById('inatAdd')?.setAttribute('hidden', '');
   const cancel = document.querySelector('#inatActions .modal-btn-cancel');
   if (cancel) cancel.textContent = 'Close';
   options.innerHTML = 'Photo uploaded. Sign in to the same iNaturalist account and click Save observation there. ' +
@@ -1130,25 +1228,37 @@ function showInatSubmitFailure(item, statusEl, failure) {
   }
 }
 
-export async function inatDoSubmit() {
-  if (_lbGuardReadOnly()) return false;
-  const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
-  if (btn.disabled || !inatQueue.length) return false;
-  const submissions = checkedSubmissions();
-  if (!submissions) return false;
-  const open = /** @type {HTMLInputElement | null} */ (document.getElementById('inatOpenAfter'))?.checked;
-  let tab = open ? reserveInatTab() : null;
+/** @param {HTMLButtonElement} btn */
+function beginSubmission(btn) {
   lockInatActions();
   document.getElementById('inatSingleOptions')?.remove();
   document.getElementById('inatReviewBtn')?.remove();
   btn.classList.add('modal-btn-primary');
-  btn.textContent = 'Submitting...';
+  btn.disabled = true;
+  btn.textContent = 'Submitting…';
+  document.getElementById('inatAdd')?.setAttribute('hidden', '');
+  document.getElementById('inatRemove')?.setAttribute('hidden', '');
 
   var progress = /** @type {HTMLElement} */ (document.getElementById('inatProgress'));
   var fill = /** @type {HTMLElement} */ (document.getElementById('inatProgressFill'));
   var text = /** @type {HTMLElement} */ (document.getElementById('inatProgressText'));
+  fill.style.width = '0%';
+  text.textContent = '';
   progress.style.display = 'block';
+  return {fill, text};
+}
 
+export async function inatDoSubmit() {
+  if (_lbGuardReadOnly()) return false;
+  const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
+  if (btn.disabled || !inatQueue.length || document.getElementById('inatPicker') || !validInatTags()) return false;
+  const submissions = checkedSubmissions();
+  if (!submissions) return false;
+  // The option is only offered while the dialog holds one observation.
+  const open = inatQueue.length === 1 &&
+    /** @type {HTMLInputElement | null} */ (document.getElementById('inatOpenAfter'))?.checked;
+  let tab = open ? reserveInatTab() : null;
+  const {fill, text} = beginSubmission(btn);
   var queue = inatQueue;
   var generation = _inatModalGeneration;
   var owner = ++_inatSubmitOwner;
@@ -1164,7 +1274,7 @@ export async function inatDoSubmit() {
   for (var i = 0; i < queue.length; i++) {
     if (_inatCancelled || generation !== _inatModalGeneration) break;
     var item = queue[i]; if (!item || item.submitted) continue;
-    var statusEl = /** @type {HTMLElement} */ (document.getElementById('inatStatus' + i));
+    var statusEl = /** @type {HTMLElement} */ (document.getElementById('inatStatus' + item.cardIndex));
     const submission = submissions[i]; if (!submission) continue;
     statusEl.className = 'inat-card-status';
     statusEl.textContent = 'Submitting...';
@@ -1211,6 +1321,8 @@ export async function inatDoSubmit() {
 
     done++;
     if (generation !== _inatModalGeneration) break;
+    const tabButton = document.getElementById('inatTab' + item.cardIndex);
+    if (tabButton) tabButton.classList.add(statusEl.classList.contains('error') ? 'error' : 'success');
     fill.style.width = Math.round((done / total) * 100) + '%';
     text.textContent = done + ' / ' + total + ' processed (' + succeeded + ' succeeded)';
   }
@@ -1237,11 +1349,13 @@ function finishInatSubmit(btn, queue, generation, succeeded, total, tokenNeeded)
     showToast('iNaturalist: submitted ' + succeeded + ' of ' + total + ', cancelled', 'info');
     return;
   }
+  const failed = queue.find(item => document.getElementById('inatStatus' + item.cardIndex)?.classList.contains('error'));
+  if (failed) selectObservation(failed.cardIndex);
   if (tokenNeeded) {
     btn.textContent = 'Waiting for token';
     return;
   }
-  btn.textContent = 'Done';
+  btn.hidden = true;
   // Change cancel to Close
   var cancel = document.querySelector('#inatActions .modal-btn-cancel'); if (cancel) cancel.textContent = 'Close';
 }

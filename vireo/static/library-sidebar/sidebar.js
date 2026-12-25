@@ -1,8 +1,11 @@
+import {dateRange,dateLabel} from './dates.js';
 import {drawRows,moveFocus,folders} from './tree.js';
 import {el,input,node,button,select,entry,failure} from './controls.js';
 import {bindOrder,groups} from './order.js';
 import {libraryFolders} from './sources.js';
 import {createDateOrder,request} from './shared.js';
+
+export {dateLabel};
 
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
@@ -71,6 +74,16 @@ function folderTools(tools,direct) {
   return combine;
 }
 
+/** @param {Data[]} rows */
+function indexRows(rows) {
+  const byId = new Map(rows.map(r => [r.id, r]));
+  for (const row of rows) {
+    if (row.op === 'only') row.context = byId.get(row.parent)?.label || row.context;
+    if (!byId.has(row.tree_parent)) row.tree_parent = null;
+  }
+  return byId;
+}
+
 /** @param {Choice|undefined} choice @param {Map<any,Data>} byId @param {Set<string>} opened */
 function nameCurrentBranch(choice,byId,opened) {
   const current = choice && byId.get(choice.op === 'only' ? choice.id + ':only' : choice.id);
@@ -98,7 +111,9 @@ function section(axis,context,details,title) {
   direct.type = 'checkbox';
   tools.append(find, mode);
   const combine = axis === 'folders' ? folderTools(tools,direct) : null;
-  details.append(tools, list);
+  details.append(tools);
+  const range = axis === 'dates' ? dateRange(details,choose) : null;
+  details.append(list);
   /** @type {Data[]} */ let rows = [];
   let seq = 0;
   let last = '';
@@ -126,7 +141,9 @@ function section(axis,context,details,title) {
     if (!current) return;
     const {scope,signal} = current;
     const choice = scope.view.choices[axis];
-    if (!details.open && !choice) return;
+    range?.(choice);
+    if (range && choice?.op === 'range') { labels.set(axis,dateLabel(choice)); chips(); }
+    if (!details.open && (!choice || choice.op === 'range')) return;
     const mine = ++seq;
     list.inert = true;
     list.setAttribute('aria-busy','true');
@@ -143,11 +160,7 @@ function section(axis,context,details,title) {
           chips();
         }
       } else rows = data.nodes;
-      const byId = new Map(rows.map(r => [r.id, r]));
-      for (const row of rows) {
-        if (row.op === 'only') row.context = byId.get(row.parent)?.label || row.context;
-        if (!byId.has(row.tree_parent)) row.tree_parent = null;
-      }
+      const byId = indexRows(rows);
       sortRows();
       if (last !== expandKey()) {
         last = expandKey();

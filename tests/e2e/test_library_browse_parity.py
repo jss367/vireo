@@ -3,6 +3,8 @@
 from playwright.sync_api import expect
 from services import keyword_tagging
 
+from e2e.stack_seed import seed_browse_stack
+
 
 def _open(live_server, page):
     page.goto(live_server["url"] + "/library")
@@ -242,6 +244,48 @@ def test_library_honors_browse_card_and_thumbnail_settings(live_server, page):
     expect(cards.locator("button")).to_have_accessible_name("hawk1.jpg")
 
 
+def test_capture_time_fits_narrow_cards_with_long_species_and_stacks(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"][:3]
+    with db.transaction():
+        species = db.keywords.add("Swallow-tailed hummingbird", is_species=True)
+        keyword_tagging.tag_photo(db, ids[0], species)
+    seed_browse_stack(db, ids)
+    assert page.request.post(live_server["url"] + "/api/config", data={
+        "browse_card_fields": ["filename", "flag", "species", "capture_date"], "time_format": "12h",
+    }).ok
+    cards, _ = _open(live_server, page)
+    page.get_by_role("slider", name="Thumbnail size").press("Home")
+
+    def check_time(card):
+        info = card.locator("small")
+        expect(info).to_contain_text("Swallow-tailed hummingbird")
+        expect(info.locator("time")).to_have_text("2024-03-10 08:00 AM")
+        # Ellipsized text is still in the DOM. Check the rendered bounds too.
+        assert info.evaluate("""info => {
+            const range = document.createRange();
+            range.selectNodeContents(info.querySelector('time'));
+            const text = range.getBoundingClientRect();
+            const box = info.getBoundingClientRect();
+            return text.width > 0 && text.left >= box.left && text.right <= box.right &&
+                text.top >= box.top && text.bottom <= box.bottom;
+        }""")
+
+    photo = cards.filter(has_text="hawk1.jpg")
+    photo.locator("button").press("p")
+    expect(photo.locator("small")).to_contain_text("Pick")
+    check_time(photo)
+    page.locator("#viewStacks").check()
+    stack = cards.filter(has=page.locator(".lv-stack"))
+    toggle = stack.locator("summary")
+    expect(toggle).to_have_text("Show 3 frames")
+    expect(stack.locator("small")).not_to_contain_text("in stack")
+    check_time(stack)
+    toggle.click()
+    expect(toggle).to_have_text("Hide 3 frames")
+    check_time(stack.locator(".lv-frame").first)
+
+
 def test_literal_chip_from_older_library_can_be_retried_without_rewriting_saved_view(live_server, page):
     url = live_server["url"]
     catalog = page.request.get(url + "/api/library/views").json()["catalog"]
@@ -311,3 +355,37 @@ def test_library_loads_filtered_grid_even_when_filter_controls_are_unavailable(l
     expect(page.get_by_role("button", name="Reload filters")).to_be_visible()
     expect(cards).to_have_count(1)
     expect(page.locator("#refinements")).to_contain_text("hawk1")
+
+
+def test_dates_open_oldest_first_until_an_order_is_picked(live_server, page):
+    cards, _ = _open(live_server, page)
+    sort = page.locator("#viewSort")
+    results = page.locator("#viewResults")
+    expect(sort).to_have_value("date_desc")
+    newest_first = cards.evaluate_all("cards => cards.map(c => c.dataset.photo)")
+
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.locator('#viewAxes [data-row="2024"]').click()
+    expect(sort).to_have_value("date")
+    expect(results).to_have_attribute("aria-busy", "false")
+    year = cards.evaluate_all("cards => cards.map(c => c.dataset.photo)")
+    assert len(year) > 1
+    assert year == [pid for pid in reversed(newest_first) if pid in year]
+
+    # A picked order applies to every view, including after a reload.
+    sort.select_option("name")
+    page.locator("#allPhotos").click()
+    expect(cards).to_have_count(5)
+    expect(sort).to_have_value("name")
+    page.reload()
+    expect(cards).to_have_count(5)
+    expect(sort).to_have_value("name")
+
+    # Picking the order this view starts with returns each view to its own.
+    sort.select_option("date_desc")
+    expect(results).to_have_attribute("aria-busy", "false")
+    page.reload()
+    expect(cards).to_have_count(5)
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.locator('#viewAxes [data-row="2024"]').click()
+    expect(sort).to_have_value("date")

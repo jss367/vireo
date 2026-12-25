@@ -79,6 +79,23 @@ def create_library_blueprint(
             row = edit_saved(db, _body(), visual)
         return jsonify(id=row["id"], revision=row["revision"])
 
+    @bp.post("/api/library/inspector")
+    def inspect_selection() -> ResponseReturnValue:
+        body = _body()
+        db = get_db()
+        with db.transaction():
+            db.hold_read_snapshot()
+            resolved = ResolvedView(db, body, visual)
+            if body.get("summary") is True and "selection" not in body:
+                return jsonify(tags=db.library.top_tags(resolved.rel))
+            return jsonify(resolved.inspector(body.get("selection")))
+
+    @bp.get("/api/library/keyword-choices")
+    def keyword_choices() -> ResponseReturnValue:
+        term = request.args.get("q", "").strip()
+        location = request.args.get("type") == "location"
+        return jsonify(get_db().library.keyword_choices(term, location) if term else [])
+
     @bp.post("/api/library/resolve")
     def resolve_view() -> ResponseReturnValue:
         db = get_db()

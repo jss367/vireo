@@ -449,6 +449,58 @@ def test_whole_library_matches_filtered_query_with_ties_and_overlapping_grants(s
     assert pages[2] == []
 
 
+DAY = {"field": "capture_period", "op": "under", "value": "2026-02-04", "workspace_id": None}
+RATED = {"field": "rating", "op": ">=", "value": 4}
+
+
+@pytest.mark.parametrize("definition, sort", [
+    ({}, "date_desc"),
+    ({"rules": [RATED]}, "date_desc"),
+    ({"choices": {"species": {"id": "taxon:1", "op": "under"}}}, "date_desc"),
+    ({"choices": {"dates": {"id": "none", "op": "unassigned"}}}, "date_desc"),
+    ({"rules": [{"field": "timestamp", "op": "recent_days", "value": 30}]}, "date_desc"),
+    ({"rules": {"mode": "none", "rules": [DAY]}}, "date_desc"),
+    ({"rules": {"mode": "any", "rules": [DAY, RATED]}}, "date_desc"),
+    ({"choices": {"dates": {"id": "2026-02", "op": "under"}}}, "date"),
+    ({"choices": {"folders": {"id": 1, "op": "exact"}}}, "date"),
+    ({"choices": {"trips": {"id": "2026-02-04:2026-02-05", "op": "under"}}}, "date"),
+    ({"rules": [RATED, {"mode": "all", "rules": [DAY]}]}, "date"),
+    ({"rules": {"mode": "any", "rules": [DAY, {"field": "folder", "op": "under", "value": "/extras"}]}}, "date"),
+    ({"rules": [{"field": "timestamp", "op": "between", "value": ["2026-02-01", "2026-02-05"]}]}, "date"),
+])
+def test_dates_and_folders_default_to_oldest_first(definition, sort):
+    from library_view import LibraryView
+
+    assert LibraryView.parse(view(**definition)).default_sort() == sort
+
+
+def test_automatic_order_follows_each_view(shared):
+    client, db, _, _, _ = shared
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='2026-02-04T0' || (4 - id) || ':00:00' WHERE id IN (1, 2)")
+        db.conn.execute("UPDATE photos SET timestamp=NULL WHERE id=3")
+    everything = post(client, view=view(), sort="auto")
+    assert everything["default_sort"] == "date_desc"
+    assert everything["photos"] == post(client, view=view(), sort="date_desc")["photos"]
+
+    day = view(choices={"dates": {"id": "2026-02-04", "op": "under"}})
+    pages = [post(client, view=day, sort="auto", page=i, size=1) for i in (1, 2, 3)]
+    ids = [row["id"] for data in pages for row in data["photos"]]
+    assert pages[0]["default_sort"] == "date"
+    assert [pid for pid in ids if pid in (1, 2)] == [2, 1]
+    # A second rule takes the general query; both must agree on ties.
+    general = view(**{k: v for k, v in day.items() if k == "choices"},
+                   rules=[{"field": "photo_ids", "value": ids}])
+    assert ids == [row["id"] for row in post(client, view=general, sort="date")["photos"]]
+    assert ids == post(client, view=day, ids_only=True, sort="auto")["ids"]
+
+    saved = client.post("/api/library/views", json={
+        "action": "create", "catalog": db.library.catalog(), "name": "One day", "view": day,
+    }).get_json()
+    data = post(client, saved_id=saved["id"], sort="auto", size=1)
+    assert (data["default_sort"], data["photos"]) == ("date", pages[0]["photos"])
+
+
 def test_library_query_uses_membership_indexes(shared):
     _, db, _, _, _ = shared
     rel = db.library.relation([])
@@ -601,6 +653,27 @@ def test_folder_tree_includes_visible_empty_ancestors(shared):
     filtered = view(rules=[{"field": "photo_ids", "value": [2]}])
     rows = client.post("/api/library/navigation", json=dict(view=filtered, section="folders")).get_json()["folders"]
     assert [(row["total"], row["subtree"]) for row in rows] == [(0, 1), (1, 1)]
+
+
+def test_library_date_ranges_use_inclusive_camera_days_and_leave_other_dates_selectable(shared):
+    client, db, _, remote, _ = shared
+    with db.transaction():
+        db.conn.executemany("UPDATE photos SET timestamp=? WHERE id=?", [
+            ("2026-01-31T00:10:00+12:00", 1), ("2026-02-01T23:59:59.999999-08:00", 2),
+            ("2026-02-30", 3), ("2026-03-01", remote),
+        ])
+
+    def dates(period):
+        return view(choices={"dates": {"op": "range", "id": period}})
+
+    window = dates("2026-01-31/2026-02-01")
+    assert set(post(client, view=window, ids_only=True)["ids"]) == {1, 2}
+    assert post(client, view=dates("/2026-01-31"), ids_only=True)["ids"] == [1]
+    assert set(post(client, view=dates("2026-02-01/"), ids_only=True)["ids"]) == {2, remote}
+    nodes = client.post("/api/library/navigation", json=dict(view=window, section="dates")).get_json()["nodes"]
+    assert "2026-03-01" in {node["id"] for node in nodes}
+    for invalid in ("/", "2026-02-04/2026-02-01", "2026-02-29/", "2026-01-01", "a/b"):
+        assert client.post("/api/library/resolve", json=dict(view=dates(invalid))).status_code == 400
 
 
 def test_library_year_follows_camera_dates_and_preserves_page_ties(shared):
@@ -1063,3 +1136,100 @@ def test_library_edits_reject_a_missing_target_without_changing_other_callers(sh
     flag = f"/api/photos/{offline}/flag"
     assert client.post(flag, json={"flag": "rejected", "require_editable": True}).status_code == 409
     assert client.post(flag, json={"flag": "rejected"}).status_code == 200
+
+
+def test_grid_inspector_requires_a_nonempty_visible_selection_and_scopes_suggestions(shared):
+    client, db, owner, offline, hidden = shared
+    path = "/api/library/inspector"
+    for selection in (None, [], [1, hidden], [True]):
+        assert client.post(path, json=dict(view=view(), selection=selection)).status_code == 400
+    imported = view(source={"kind": "imported", "id": owner})
+    assert client.post(path, json=dict(view=imported, selection=[1, offline])).status_code == 400
+    with db.transaction():
+        for pid in (1, hidden):
+            db.set_photo_location(pid, db.get_or_create_text_location(f"Wetland {pid}"))
+    summary = client.post(path, json=dict(view=view(rules=[{"field": "photo_ids", "value": [1]}]), summary=True))
+    assert [t["name"] for t in summary.get_json()["tags"] if t["type"] == "location"] == ["Wetland 1"]
+    choices = client.get("/api/library/keyword-choices?type=location&q=wet").get_json()
+    assert [c["name"] for c in choices] == ["Wetland 1"]
+    assert not client.get("/api/library/keyword-choices?type=keyword&q=Wetland").get_json()
+    inspected = client.post(path, json=dict(view=view(), selection=[1, 1, offline])).get_json()
+    assert inspected["count"] == 2
+    assert inspected["unlocated"] == 1
+    assert not inspected["editable"]
+    assert inspected["photo"] is None
+    old = db.edit_history.list_recent()
+    for action, edit in [("location/text", {"name": "Beach"}), ("keyword", {"name": "New tag"})]:
+        response = client.post(f"/api/batch/{action}", json=dict(
+            photo_ids=[1, offline], inspector_revision=inspected["revision"], **edit,
+        ))
+        assert response.status_code == 409
+        assert response.get_json()["code"] == "photos_unavailable"
+    assert db.edit_history.list_recent() == old
+
+
+def test_grid_inspector_binds_location_fill_to_observed_photos_and_tags(shared):
+    client, db, _, _, _ = shared
+    ids = [1, 2, 3]
+    with db.transaction():
+        wetland = db.get_or_create_text_location("Wetland")
+        db.set_photo_location(1, wetland)
+
+    def inspect():
+        return client.post("/api/library/inspector", json=dict(view=view(), selection=ids)).get_json()
+
+    batch = dict(photo_ids=ids, inspector_revision=inspect()["revision"])
+    with db.transaction():
+        db.locations.clear_photo(1)
+        db.set_photo_location(2, wetland)
+    old = db.edit_history.list_recent()
+    for action, edit in [("location/text", {"name": "Beach", "only_unlocated": True}),
+                         ("keyword-remove", {"keyword_id": wetland}), ("keyword", {"name": "Another tag"}),
+                         ("rating", {"rating": 5}), ("flag", {"flag": "flagged"}), ("color_label", {"color": "blue"})]:
+        response = client.post(f"/api/batch/{action}", json={**batch, **edit})
+        assert response.status_code == 409
+        assert response.get_json()["code"] == "keywords_changed"
+    assert db.edit_history.list_recent() == old
+    batch["inspector_revision"] = inspect()["revision"]
+    assert client.post("/api/batch/keyword", json=dict(batch, keyword_id=wetland)).status_code == 400
+    response = client.post("/api/batch/location", json=dict(batch, keyword_id=wetland, only_unlocated=True))
+    assert response.get_json()["updated"] == 2
+    assert inspect()["unlocated"] == 0
+    assert client.post("/api/undo").status_code == 200
+    assert db.photo_keywords.photo_ids_tagged_with(wetland, ids) == {2}
+
+
+def test_large_inspector_location_fill_checks_the_whole_selection_and_undoes_once(shared):
+    client, db, _, _, _ = shared
+    with db.transaction():
+        ids = [
+            photo_ingest.add_photo(
+                db, folder_id=1, filename=f"field-{i}.jpg", extension=".jpg", file_size=1000 + i, file_mtime=1,
+            )
+            for i in range(5000)
+        ]
+        beach = db.get_or_create_text_location("Beach")
+        marsh = db.get_or_create_text_location("Marsh")
+        db.set_photo_location(ids[0], beach)
+
+    def fill_request():
+        observed = client.post("/api/library/inspector", json=dict(view=view(), selection=ids)).get_json()
+        return dict(photo_ids=ids, keyword_id=marsh, only_unlocated=True, inspector_revision=observed["revision"])
+
+    stale = fill_request()
+    with db.transaction():
+        db.set_photo_location(ids[-1], beach)
+    old = db.edit_history.list_recent()
+    response = client.post("/api/batch/location", json=stale)
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "keywords_changed"
+    assert db.edit_history.list_recent() == old
+    assert not db.photo_keywords.photo_ids_tagged_with(marsh, ids)
+
+    response = client.post("/api/batch/location", json=fill_request())
+    assert response.get_json()["updated"] == len(ids) - 2
+    assert db.photo_keywords.photo_ids_tagged_with(marsh, ids) == set(ids[1:-1])
+    assert db.photo_keywords.photo_ids_tagged_with(beach, ids) == {ids[0], ids[-1]}
+    assert client.post("/api/undo").status_code == 200
+    assert not db.photo_keywords.photo_ids_tagged_with(marsh, ids)
+    assert db.photo_keywords.photo_ids_tagged_with(beach, ids) == {ids[0], ids[-1]}

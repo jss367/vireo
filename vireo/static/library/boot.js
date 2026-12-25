@@ -1,6 +1,6 @@
-import './sidebar.js';
+import {bindInspector} from './inspector.js';
 import {disclosure} from './stacks.js';
-import {bindAxes,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
+import {bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {mapView} from './map.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
@@ -155,6 +155,7 @@ async function openSaved(id, push = true) {
   opening = id;
   el('libraryFilters').inert = true;
   ready = false;
+  updateInspector();
   cancel.abort();
   grid = undefined;
   dirty = false;
@@ -310,14 +311,24 @@ initFilters(/** @type {HTMLSelectElement} */(el('viewFilter')),rule=>{
   refine(rule);
   change();
 });
+// Until the user picks an order, each view uses its own: oldest first within
+// a date, trip or folder, newest first elsewhere. The server decides, since a
+// saved view's definition is unknown here until its first page arrives.
+let autoSort = true;
 for (const key of ['viewSort','viewGroup','viewStacks']) {
   const field = input(key);
   const legacy = key === 'viewStacks' ? 'vireo.browse.stacks' : key === 'viewSort' ? 'vireo.browse.sort' : '';
   const saved = localStorage.getItem('vireo.library.' + key) ?? (legacy && window.VireoViewPreferences.read(legacy));
   if (key === 'viewStacks') field.checked = saved === 'true' || saved === '1';
-  else if (saved && field instanceof HTMLSelectElement && [...field.options].some(o => o.value === saved)) field.value = saved;
+  else if (saved && field instanceof HTMLSelectElement && [...field.options].some(o => o.value === saved)) {
+    field.value = saved;
+    if (key === 'viewSort') autoSort = false;
+  }
   field.addEventListener('change', () => {
-    localStorage.setItem('vireo.library.' + key, key === 'viewStacks' ? String(field.checked) : field.value);
+    // Picking the view's own order hands the choice back to each view.
+    if (key === 'viewSort') autoSort = ready && field.value === result.default_sort;
+    localStorage.setItem('vireo.library.' + key, key === 'viewStacks' ? String(field.checked)
+      : key === 'viewSort' && autoSort ? 'auto' : field.value);
     const anchor = anchorCard();
     page = 1;
     remember();
@@ -442,6 +453,9 @@ function media(id, kind='thumbnail') {
 let dirty = false;
 /** @type {ReturnType<typeof bindGrid> | undefined} */
 let gridActions;
+const updateInspector = bindInspector(() => ({
+  browse:tool === 'browse',ready:ready && !gridActions?.pending(),scope,result,selected,
+}), () => metadataChanged());
 
 // Inspect can fetch another page after deletion without rendering its cards.
 /** @param {number} [inspected] */
@@ -482,7 +496,6 @@ function cardField(row, field) {
     case 'species': return row.species?.join(', ');
     case 'dimensions': return row.width && row.height && row.width + ' × ' + row.height;
     case 'file_size': return row.file_size && window.formatBytes(row.file_size);
-    case 'capture_date': return row.timestamp && window.VireoTime.captureDateTime(row.timestamp);
     case 'extension': return [...new Set([row.extension,row.companion_extension].filter(Boolean)
       .map(ext => ext.replace(/^\./,'').toUpperCase()))].join(' + ');
     case 'quality_score': return row.quality_score != null && 'Quality ' + row.quality_score.toFixed(2);
@@ -496,15 +509,27 @@ function cardField(row, field) {
 
 /** @param {Data} row */
 function cardInfo(row) {
+  const info = node('small');
   if (row.filename && Array.isArray(catalog.card_fields)) {
-    return [row.folder_status === 'missing' && 'Offline', row.inspection_read_only && 'Local work pending', row.members?.length > 1 && row.members.length + ' in stack',
+    const details = [row.folder_status === 'missing' && 'Offline', row.inspection_read_only && 'Local work pending',
       row.color_label && row.color_label + ' label', ...catalog.card_fields.map((/** @type {string} */ field) => cardField(row,field))]
       .filter(Boolean).join(' · ');
+    const capture = row.timestamp && catalog.card_fields.includes('capture_date') && window.VireoTime.captureDateTime(row.timestamp);
+    if (details) info.append(node('span',details));
+    if (capture) {
+      const [day,...clock] = capture.split(' ');
+      const time = node('time',day);
+      time.dateTime = row.timestamp;
+      if (clock.length) time.append(' ',node('span',clock.join(' ')));
+      info.append(time);
+    }
+    info.title = [details,capture].filter(Boolean).join(' · ');
+  } else {
+    const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
+    info.title = info.textContent = [choice, row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
+      row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), marks(row)].filter(Boolean).join(' · ');
   }
-  const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
-  return [choice, row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
-    row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), marks(row),
-    row.members?.length > 1 ? row.members.length + ' in stack' : ''].filter(Boolean).join(' · ');
+  return info;
 }
 
 /** @type {import('./keyboard.js').Review} */
@@ -532,8 +557,7 @@ function review(ids, edit) {
         row[edit.action] = edit.value;
         const card = cards.item(i);
         if (card) tint(card,row);
-        const label = card?.querySelector('small');
-        if (label) label.title = label.textContent = cardInfo(row);
+        card?.querySelector('small')?.replaceWith(cardInfo(row));
       });
     }
     const label = modal.querySelector('.lv-marks');
@@ -550,7 +574,7 @@ function review(ids, edit) {
         input('viewStacks').checked || !result.photos) {
       dirty = true;
       if (!dialog.open) void reconcile();
-    }
+    } else updateInspector();
   });
 }
 
@@ -723,9 +747,7 @@ function card(row) {
   if (!row.filename || !catalog.card_fields || catalog.card_fields.includes('filename')) {
     open.append(node('strong',row.filename || row.label));
   } else open.setAttribute('aria-label',row.filename);
-  const info = node('small',cardInfo(row));
-  info.title = info.textContent || '';
-  open.append(info);
+  open.append(cardInfo(row));
   div.append(open);
   if (row.contenders) {
     div.append(button((row.confirmed ? 'Confirmed' : 'Suggested') + ' · Top ' + row.contenders.length,()=>{
@@ -822,6 +844,7 @@ function openDetails(ids, action) {
 el('detailsView').addEventListener('click', () => openDetails([...selected]));
 
 function actionLabel() {
+  updateInspector();
   el('actionMenu').textContent = selected.size ? 'Actions · ' + selected.size + ' selected' : 'Actions…';
 }
 /** @param {string[]} headings @param {(string|number|HTMLElement)[][]} rows */
@@ -836,6 +859,14 @@ function table(headings,rows) {
   }
   results.append(t);
 }
+function comparisonPhotos() {
+  const {choices,source} = scope.view;
+  if (!hasFilters() && !source.id && !scope.saved_id) return 'all photos in your Library';
+  if (!choices.dates) return 'photos in this view';
+  if (choices.dates.op === 'under') return 'photos from ' + dateLabel(choices.dates);
+  return 'photos in this view (' + dateLabel(choices.dates) + ')';
+}
+
 /** @param {GridPosition} [position] */
 function render(position) {
   const total = result.card_total ?? result.total;
@@ -853,7 +884,7 @@ function render(position) {
       }),r.total,r.available,r.picks,r.rated,r.places,r.identified]));
     return;
   }
-  if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal);
+  if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal,comparisonPhotos());
   if (tool === 'map') return mapView(result,detail,cancel.signal);
   if (tool === 'highlights') status.textContent = total + (total === 1 ? ' confirmed tag group' : ' confirmed tag groups') +
     ' · Chosen highlights first, then rating and quality in this view';
@@ -901,7 +932,7 @@ function ordering() {
 function readPage(target, index, anchor=0) {
   return request('library/resolve', {...target, tool:reviewTools.has(tool) ? 'review' : tool,
     preview:tool === 'inaturalist', size, page:index, ...(anchor ? {anchor} : {}),
-    ...ordering()}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
+    ...ordering(), ...(autoSort ? {sort:'auto'} : {})}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
 }
 /** @typedef {{photo:string, group?:string, top:number}} GridPosition */
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
@@ -921,6 +952,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   cancel = new AbortController();
   dialog.close();
   ready = false;
+  updateInspector();
   errorBox.hidden = true;
   results.inert = true;
   results.setAttribute('aria-busy','true');
@@ -954,6 +986,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     }
     if (data.page && data.page !== page) { page = data.page; remember(); }
     result = data;
+    if (autoSort) input('viewSort').value = data.default_sort;
     el('libraryFilters').inert = false;
     window.VireoFilter.setResultTotal(data.total);
     window.VireoFilter.setVisualInfo(data.coverage);

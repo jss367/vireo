@@ -13,10 +13,11 @@ import os
 import secrets
 from collections import Counter
 from contextlib import ExitStack
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 import detector
 from config import DEFAULTS, config_value
+from edit_quality import measure_edit, score_edit
 from edit_suggestion_rules import describe_adjustments
 from export import load_export_image
 from image_loader import RAW_DECODE_ALIGNED, load_image
@@ -24,6 +25,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from job_contract import ProgressInterval
 from photo_preparation import PreparationCache
 from PIL import Image
+from publication_edits import snapshot_current, tone_options, trusted_eye
 from publication_quality import Appearance, measure, native_focus, projected, projected_mask
 from publication_species import WebsiteSubjects
 from resource_ledger import ResourceWaitCancelled
@@ -33,6 +35,9 @@ from site_selections import SiteSelections, selection_key
 
 log = logging.getLogger(__name__)
 _PROBE_SIZE = 960
+_RENDER_SIZE = 1024
+# Avoid an automatic change for a rounding difference or a near tie.
+_MIN_EDIT_GAIN = .005
 # Keep one recommendation unless another finalist improves the identification
 # score by at least three points on the final 100-point scale.
 _IDENTIFICATION_MARGIN = .03
@@ -58,7 +63,7 @@ def _revision(db, pid):
     return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
-def resolve_preview(db, pid, token):
+def resolve_preview(db, pid, token, media_dir):
     """Only accept an override Vireo actually previewed for this photo."""
     if token is None:
         return None
@@ -68,7 +73,7 @@ def resolve_preview(db, pid, token):
         preview = _PREVIEWS.loads(token, max_age=6 * 3600)
     except BadData as exc:
         raise ValueError(_STALE) from exc
-    if preview["revision"] != _revision(db, pid):
+    if preview["revision"] != _revision(db, pid) or not snapshot_current(db, pid, preview["override"], media_dir):
         raise ValueError(_STALE)
     return preview["override"]
 
@@ -90,6 +95,8 @@ class Candidate:
 
 @dataclass
 class Version:
+    """Keep the ranking appearance independent of any automatic output recipe."""
+
     appearance: Appearance
     recipe: dict | None
     automatic: bool
@@ -296,14 +303,21 @@ class Publication:
             result.append(Candidate(photo, score, box, detected, source=source))
         return result
 
-    def _measure(self, photo, folder, box, recipe, mask=None):
+    def _measure(self, photo, folder, box, recipe, mask=None, eye=None):
         self.checkpoint()
         with load_export_image(
             photo, self.media_dir, {folder["id"]: folder["path"]}, recipe=recipe, exif_data=photo["exif_data"],
-            max_size=1024, wc_max=self.wc_max,
+            max_size=_RENDER_SIZE, wc_max=self.wc_max,
         ) as image:
-            return measure(image, projected(box, recipe), identification=self.identification,
-                           foreground=projected_mask(mask, recipe, image.size))
+            region = projected(box, recipe)
+            foreground = projected_mask(mask, recipe, image.size)
+            if eye and (recipe or {}).get("crop"):
+                crop = recipe["crop"]
+                eye = ((eye[0] - crop["x"]) / crop["w"], (eye[1] - crop["y"]) / crop["h"])
+            appearance = measure(image, region, identification=self.identification, foreground=foreground)
+            if not appearance.visible:
+                return appearance, None
+            return appearance, measure_edit(image, region, foreground, eye)
 
     def _version(self, candidate):
         pid = candidate.pid
@@ -318,21 +332,25 @@ class Publication:
         saved = self.db.get_photo_edit_recipe(pid)
         cached = self.prepared and self.prepared.get(pid, "render")
         if (cached and cached["box"] == candidate.box and cached["detected"] == candidate.detected
-                and cached["revision"] == self.revisions[pid]):
+                and cached["revision"] == self.revisions[pid]
+                and snapshot_current(self.db, pid, cached["override"], self.media_dir)):
             recipe = cached["override"]
             version = Version(Appearance(**cached["appearance"]), recipe or saved, bool(recipe))
             self.versions[pid] = version
             return version
         before = len(self.review)
         with ExitStack() as stack:
-            mask = None
+            mask = owner = None
             if candidate.box and not candidate.detected:
-                owner = self.db.masks_features.active_prompt_detection(pid)
-                if owner and all(abs(owner["box_" + k] - candidate.box[k]) < 1e-5 for k in "xywh"):
+                row = self.db.masks_features.active_prompt_detection(pid, include_eye_source=True)
+                if row and not row["subject_verdict"] and all(
+                    abs(row["box_" + k] - candidate.box[k]) < 1e-5 for k in "xywh"
+                ):
                     mask = load_active_mask(self.db, pid)
                     if mask is not None:
                         stack.callback(mask.close)
-            best = self._best_render(candidate, photo, folder, saved, mask)
+                        owner = dict(row)
+            best = self._best_render(candidate, photo, folder, saved, mask, owner)
         if self.prepared and len(self.review) == before and pid not in self.unreliable:
             self.prepared.put(pid, "render", {
                 "box": candidate.box, "detected": candidate.detected, "revision": self.revisions[pid],
@@ -341,42 +359,59 @@ class Publication:
         self.versions[pid] = best
         return best
 
-    def _best_render(self, candidate, photo, folder, saved, mask):
-        pid = candidate.pid
-        original = self._measure(photo, folder, candidate.box, saved, mask)
-        best = Version(original, saved, False)
-        if not saved:
+    def _best_render(self, candidate, photo, folder, saved, mask, owner=None):
+        eye = trusted_eye(owner, mask, self.pipeline)
+        original, evidence = self._measure(photo, folder, candidate.box, saved, mask, eye)
+        if not saved and evidence is not None:
             try:
-                recipe = edit_suggestions.publication_recipe(
-                    self.db, photo, folder, self.media_dir,
+                plan = edit_suggestions.publication_plan(
+                    self.db, photo, folder, self.media_dir, size=_RENDER_SIZE,
                     detected_box=candidate.box if candidate.detected else None,
                 )
-                if recipe:
-                    best = self._compare_edits(photo, folder, candidate.box, best, recipe, mask)
+                if plan:
+                    options = tone_options(plan, evidence, photo, self.media_dir, owner)
+                    winner = self._compare_edits(photo, folder, candidate.box, original, evidence,
+                                                 options, plan.balanced.get("crop"), mask, eye)
+                    if winner:
+                        return Version(original, winner, True)
+            except InterruptedError:
+                raise
             except (OSError, ValueError) as exc:
-                log.warning("Could not prepare an edit for photo %d: %s", pid, exc)
+                log.warning("Could not prepare an edit for photo %d: %s", candidate.pid, exc)
                 self.review.append(f"{photo['filename']} — automatic edit unavailable")
-        return best
+        return Version(original, saved, False)
 
-    def _compare_edits(self, photo, folder, box, original, recipe, mask=None):
-        """Compare actual renderings and veto lost subject area or new clipping."""
-        best = original
-        variants = [recipe]
-        if recipe.get("crop") and recipe.get("adjustments"):
-            variants.append({k: v for k, v in recipe.items() if k != "crop"})
-            variants.append({k: v for k, v in recipe.items() if k != "adjustments"})
-        if mask is not None and original.appearance.median < 48:
-            # A dark animal can be a small fraction of an otherwise bright
-            # frame. Try opening the shadows without the fit's black point.
-            detail = {k: v for k, v in recipe.get("adjustments", {}).items()
-                      if k in ("noise_reduction", "denoise_mode", "sharpen")}
-            variants.append({**recipe, "adjustments": {**detail, "exposure": .35, "shadows": 55, "highlights": -25}})
-        for variant in variants:
-            appearance = self._measure(photo, folder, box, variant, mask)
-            if (appearance.visible >= .995 and appearance.clipping <= original.appearance.clipping + .01
-                    and appearance.frame_clipping <= original.appearance.frame_clipping + .02
-                    and appearance.score > best.appearance.score):
-                best = Version(appearance, variant, True)
+    def _compare_edits(self, photo, folder, box, original, evidence, options, crop, mask, eye):
+        """Compare tones at one scale, then try the crop alone and with the best tone."""
+        best = None
+        threshold = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
+
+        def consider(recipe, reference):
+            nonlocal best, threshold
+            appearance, rendered = self._measure(photo, folder, box, recipe, mask, eye)
+            if rendered is None:
+                return None
+            if reference is None:
+                # Cropping changes detail scale and the fraction of white sky.
+                # Keep the original subject's brightness, color and contrast.
+                reference = replace(evidence, texture=rendered.texture, noise=rendered.noise, white=rendered.white)
+            if (appearance.usable and appearance.visible >= .995
+                    and appearance.clipping <= original.clipping + .01
+                    and appearance.frame_clipping <= original.frame_clipping + .02):
+                score = score_edit(reference, rendered)
+                if score.total > threshold:
+                    best, threshold = recipe, score.total
+            return reference
+
+        for recipe in options:
+            consider(recipe, evidence)
+        if crop:
+            # Magnification changes texture and grain. Judge a cropped edit
+            # against the same crop without tone or sharpening adjustments.
+            tone = best
+            cropped = consider({"version": 1, "crop": crop}, None)
+            if tone and cropped is not None:
+                consider({**tone, "crop": crop}, cropped)
         return best
 
     def _focus(self, candidate, taxon_class):
@@ -414,18 +449,21 @@ class Publication:
                 break
             try:
                 version = self._version(candidate)
+            except InterruptedError:
+                raise
             except (OSError, ValueError) as exc:
                 self.unreliable.add(candidate.pid)
                 self.review.append(f"{candidate.photo['filename']} — {exc}")
                 continue
             if version is None:
                 continue
-            if not version.appearance.usable:
+            # Every automatic winner has already passed the rendered quality check.
+            if not version.automatic and not version.appearance.usable:
                 if chosen:
                     self.review.append(f"{candidate.photo['filename']} — selected photo failed the quality check")
                 continue
-            # Favor finished pixels while retaining the catalog's eye focus,
-            # noise and rating evidence. An edit by itself is not a quality vote.
+            # Rank the original or the photographer's saved edit. An automatic
+            # tone or sharpening pass must never promote a different frame.
             candidate.score = .75 * version.appearance.score + .25 * candidate.priority
             identification = version.appearance.identification_score
             if identification is None:
@@ -479,7 +517,8 @@ class Publication:
         if key is None or not self.selections:
             return self._select(entry, limit, cover)
         choices = self.selections.lookup(key, candidates, limit)
-        if choices and all(_revision(self.db, pid) == rev for pid, rev, _ in choices):
+        if choices and all(_revision(self.db, pid) == rev and snapshot_current(self.db, pid, recipe, self.media_dir)
+                           for pid, rev, recipe in choices):
             by_id = {p["id"]: p for p in candidates}
             for pid, revision, recipe in choices:
                 self.revisions.setdefault(pid, revision)
@@ -584,6 +623,7 @@ class Publication:
                 )
         if self.unreliable.intersection(self._compared_ids):
             self.recommendation["state"] = "review"
+        assert self.prepared is not None
         self.prepared.remember(entry, self.recommendation)
 
     def save_preparation(self):
@@ -630,9 +670,11 @@ class Publication:
                                 "override": version.recipe if version.automatic else None})
 
     def validate(self, ids):
+        overrides = self.overrides(ids)
         for pid in ids:
             self.checkpoint()
-            if self.revisions[pid] != _revision(self.db, pid):
+            if (self.revisions[pid] != _revision(self.db, pid)
+                    or not snapshot_current(self.db, pid, overrides.get(pid), self.media_dir)):
                 raise ValueError(_STALE)
         if self._site_checks:
             subjects = WebsiteSubjects(self.db, self.checkpoint)
@@ -671,6 +713,9 @@ class Publication:
                 steps.append(tone)
             if adjustments.get("sharpen"):
                 steps.append("Sharpened")
+            for region in recipe.get("local", {}).get("regions", []):
+                changes = describe_adjustments(region["adjustments"])
+                steps.append(f"{region['region'].capitalize()} adjustments ({changes})")
             details.append(f"{self.filenames[pid]} — {' · '.join(steps)}")
         return {"edits": details, "measurements_reused": len(self.prepared.hits) if self.prepared else 0,
                 "reused": self.reused, "compared": self.checked, "inspected": self.probed,

@@ -186,6 +186,7 @@
       "POST /api/jobs/export/preflight",
       "POST /api/jobs/publish-site/preflight",
       "POST /api/keywords/merge-preview",
+      "POST /api/library/inspector",
       "POST /api/library/navigation",
       "POST /api/library/preview",
       "POST /api/library/resolve",

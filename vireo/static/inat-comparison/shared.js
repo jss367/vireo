@@ -3,6 +3,7 @@ export function estimateSuffix(progress) {
   return window.VireoEta.estimateSuffix(progress);
 }
 
+export const timeAgo = window.timeAgo;
 export const thumbnail = window.photoThumbnailUrl;
 export const openExternalLink = window.openExternalLink;
 export const closeInatModal = window.closeInatModal;

@@ -58,7 +58,17 @@ To reuse adjustments, right-click the source frame and choose **Copy edit settin
 
 Use **Actions** to open the batch editor, prepare full-resolution files or review a deletion. These commands open the detailed grid with the chosen photos. Confirm the targets and file options before deleting.
 
-Choose **Details** for the full metadata panel, keyword editing, collections, calendar and batch tools. With nothing checked, Details opens the current view. With photos checked, it opens just those photos. Offline photos appear as read-only cards. Use **Back** to return to the Library grid.
+### Inspect and tag photos in the grid
+
+Choose **Inspector** in the Browse toolbar to show or hide the right panel. Drag its left edge to resize it, or focus the divider and use the arrow keys. Double-click the divider to reset its width. Vireo remembers your desktop layout. On a narrow window, the panel opens over the grid.
+
+With no photos checked, the panel summarizes the current view, including its most common species and places. Check one photo for its filename, capture time and tags. Check several to see every assigned keyword and how many photos carry it. **Mixed** means the selected photos have different ratings, flags or color labels. Changing one of those controls sets that field for all checked photos.
+
+- To tag a whole outing, type a place under **Location** or choose a saved place. **Fill missing** keeps existing locations. **Set on all** asks before replacing any assigned locations. Species and other keywords stay in place. You can assign a location to the entire selection, including photos beyond the loaded grid. One **Undo** restores all previous locations.
+- Type in **Add keyword** to choose an existing tag or enter a new one. **Add to** fills in a tag on the photos missing it. The **×** beside a tag asks before removing it from the checked photos that have it.
+- If any selected photo is offline or has a pending transfer, you can read the selection’s metadata. Uncheck those photos to edit the others. Use **Undo** to reverse an edit.
+
+Choose **Details** for the full metadata panel, collections, calendar and additional batch tools. With nothing checked, Details opens the current view. With photos checked, it opens just those photos. Offline photos appear as read-only cards. Use **Back** to return to the Library grid.
 
 **While a photo is open, a shortcut edits only that photo**, even when the grid has a selection. In the grid, shortcuts edit the checked photos or, if none are checked, the focused card. With neither a selection nor a focused card, rating and flag shortcuts do nothing.
 
@@ -85,6 +95,14 @@ Choose **Prepare all** above the species list to prepare one recommendation for 
 You can keep browsing while Vireo works. Pause or cancel in **Jobs**. Completed comparisons stay available, so you can choose **Prepare all** again to finish the rest. Use **Review observation** on a ready row to check the photo, proposed edit, identification, date, and location. You send each observation separately.
 
 The same filters apply to **Next**, **Select views of the same individual**, and **Prepare best photo**. Changing the Library view refreshes the comparison and clears the previous photo choices.
+
+In the review dialog, **Add observation** opens a photo picker for the whole library. Choose a thumbnail to edit that observation. **Remove observation** takes it out of this submission and leaves the photo in your library.
+
+To send several photos of the same animal as one observation, such as its front, side and back, choose **Add view** under the photo. The picker opens on the photo's folder at the frames shot around it, in shot order. Clear **Only photos from the same folder** to search the whole library. One observation can hold up to 20 photos. The × on a view's thumbnail removes it from the observation.
+
+Photo keywords start crossed out. Click a tag to include it, or type a new tag and press Enter. Click a checked tag to leave it out. These choices apply only to the submission. When exporting for browser upload, Vireo writes selected tags to the JPEG.
+
+Uncheck **Include coordinates** to withhold the location. **Obscured** and **Private** still send the exact coordinates to iNaturalist. Geoprivacy does not hide place names you include in tags or notes.
 
 ## Publish a view
 
@@ -119,6 +137,8 @@ If you have multiple whole-library local copies in progress, finish syncing them
 4. To keep the trip exactly as it is today, save a snapshot instead. Open **Website** and check the selection and count before publishing.
 
 In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates first. Click **↑ Oldest** to switch back. Browse and Highlights remember the same choice on this device. Unknown dates stay last. The photo grid keeps its own sort order.
+
+The grid shows a date, trip or folder oldest first, so bursts play in the order you shot them. Other views, including **All photos**, start with the newest. This also applies to saved views and to **Filters** that limit photos to a date range or folder. Pick another order from the menu above the grid to use it in every view on this device. To return to these defaults, pick the order the current view starts with: **Oldest** in a date, trip or folder, **Newest** elsewhere.
 
 The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. If someone changes or deletes a view in another window, refresh to read the latest definition or restore the deleted view from the sidebar.
 

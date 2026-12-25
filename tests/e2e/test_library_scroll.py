@@ -242,7 +242,7 @@ def test_narrow_library_scroll_stops_at_stack_count(live_server, page, large_lib
     expect(cards).to_have_count(160)
     _bottom(page, "#library")
     expect(cards.last).to_be_in_viewport()
-    expect(page.locator(".lv-card", has_text="8 in stack")).to_have_count(1)
+    expect(page.locator(".lv-stack summary")).to_have_text(["Show 8 frames"])
     cards.last.locator("button").click()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
     expect(page.get_by_role("button", name="Next", exact=True)).to_have_count(0)

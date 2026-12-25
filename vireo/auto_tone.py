@@ -195,6 +195,7 @@ class _Render:
         return float(values[index])
 
     def subject(self, q):
+        assert self._subject is not None
         values, cumulative = self._subject
         index = min(len(values) - 1, int(np.searchsorted(cumulative, q)))
         return float(values[index])
@@ -366,10 +367,10 @@ def _subject_weights(subject, shape):
     return weights.ravel()
 
 
-def _halved(adj):
+def gentle_adjustments(adj):
     """Every fitted control at half its reach, on whole slider steps."""
     halved = {key: _round_toward(value / 2.0, 1.0) + 0.0 for key, value in adj.items()}
-    halved["exposure"] = round(_round_toward(adj["exposure"] / 2.0, 0.1), 1) + 0.0
+    halved["exposure"] = round(_round_toward(adj.get("exposure", 0) / 2.0, 0.1), 1) + 0.0
     return halved
 
 
@@ -696,7 +697,7 @@ def fit(
 
     adjustments = {k: (float(v) + 0.0) for k, v in adj.items()}
     if style == "gentle":
-        adjustments = _halved(adjustments)
+        adjustments = gentle_adjustments(adjustments)
     notes = _describe(adjustments)
     if style == "subject" and not has_subject:
         notes.insert(0, "no subject found, so metered the whole frame as Balanced does")
@@ -813,6 +814,7 @@ def fit_loaded_image(
     frame = _apply_geometry(corrected, normalized, profile)
     # The render sizes the Shadows/Highlights base from the full loaded frame;
     # the fit sees it shrunk by the crop's thumbnail.
+    linear = isinstance(frame, FloatImage) and frame.encoding == "linear"
     unshrunk_long_edge = max(frame.size)
     frame.thumbnail(
         (ANALYSIS_LONG_EDGE, ANALYSIS_LONG_EDGE),
@@ -830,14 +832,14 @@ def fit_loaded_image(
         subject = np.asarray(subject_frame, dtype=np.float32) / 255.0
         if subject_source == "detection":
             display = pixels
-            if floating and frame.encoding == "linear":
+            if linear:
                 display = np.clip(linear_to_srgb(np.clip(pixels, 0.0, 1.0)), 0.0, 1.0)
             subject = _refine_box_subject(display, subject)
 
     scale = detail_render_scale(frame.size, native_size, normalized)
     result = fit(
         pixels,
-        input_linear=floating and frame.encoding == "linear",
+        input_linear=linear,
         range_sigma=range_sigma(max(img.size)) * max(frame.size) / unshrunk_long_edge,
         subject=subject,
         white_balance=adjustments.get("white_balance"),

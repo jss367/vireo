@@ -87,6 +87,24 @@ def _browse_rule(rule: JsonDict, catalog_key: int) -> JsonDict:
     return rule
 
 
+def selection_keywords(db: Database, ids: list[int]) -> tuple[str, list[JsonDict], list[int]]:
+    """Count direct tags, including partial matches, with no per-keyword lists of missing IDs."""
+    tags = db.photo_keywords.get_for_photos(ids)
+    counts: dict[int, JsonDict] = {}
+    unlocated = []
+    for pid in ids:
+        rows = tags.get(pid, [])
+        if not any(row["type"] == "location" for row in rows):
+            unlocated.append(pid)
+        for row in rows:
+            item = counts.setdefault(row["id"], dict(id=row["id"], name=row["name"], type=row["type"], count=0))
+            item["count"] += 1
+    # Bind a fill or removal to the exact membership seen, even if two photos
+    # exchange tags and the displayed totals stay the same.
+    revision = digest([db.library.catalog(), db.library.preparation_sources(ids), tags])
+    return revision, sorted(counts.values(), key=lambda k: (-k["count"], k["name"].casefold(), k["id"])), unlocated
+
+
 class ResolvedView:
     def __init__(self, db: Database, body: JsonDict, visual: VisualScope, skip: str = "") -> None:
         from models import get_active_model
@@ -159,9 +177,28 @@ class ResolvedView:
             "coverage": self.coverage,
             "model": self.model["name"] if self.model else None,
             "view": self.view.data,
+            "default_sort": self.view.default_sort(),
             "fingerprint": digest(self.view.data),
             "saved": {k: saved[k] for k in ("id", "name", "revision", "snapshot")} if saved else None,
         }
+
+    def inspector(self, selection: object) -> JsonDict:
+        if not isinstance(selection, list) or not selection:
+            raise ValueError("Select photos to inspect.")
+        ids = list(dict.fromkeys(positive(pid) for pid in selection))
+        self.browse_rules(ids)
+        db = self.db
+        targets = db.library.selection_targets(ids)
+        labels = db.photo_labels.get_for_photos(ids)
+        revision, keywords, unlocated = selection_keywords(db, ids)
+        return dict(
+            count=len(ids), editable=db.library.editable_targets(targets),
+            photo=db.library.details(self.rel, ids[0]) if len(ids) == 1 else None,
+            ratings=sorted({row["rating"] or 0 for row in targets}),
+            flags=sorted({row["flag"] or "none" for row in targets}),
+            colors=sorted({labels.get(pid, "") for pid in ids}),
+            keywords=keywords, unlocated=len(unlocated), revision=revision,
+        )
 
     def browse_rules(self, selection: object) -> list[JsonDict]:
         """Open the same scope in the detailed grid without saving a collection."""
@@ -183,9 +220,10 @@ class ResolvedView:
             rules.append(dict(field="direct_folder", op="under", value=self.folder))
         return [_browse_rule(rule, self.db.catalog_key) for rule in rules]
 
-    @staticmethod
-    def _order(body: JsonDict) -> str:
+    def _order(self, body: JsonDict) -> str:
         sort = body.get("sort", "date_desc")
+        if sort == "auto":
+            sort = self.view.default_sort()
         group = body.get("group", "")
         # Prediction scores use the catalog's detector settings, so every view can sort by them.
         orders = ("date_desc", "date", "rating", "quality", "name", "name_desc", "sharpness", "sharpness_asc",

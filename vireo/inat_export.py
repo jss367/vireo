@@ -59,13 +59,16 @@ def _metadata_args(metadata: dict) -> list[str]:
 
     taxon = str(metadata.get("taxon_name") or "").strip()
     if taxon:
-        # iNaturalist recognizes taxon names in common title/keyword fields.
-        # Write both IPTC and XMP forms for compatibility with its uploader.
+        # Keep the identification separate from the selected keywords.
         args.extend([
             f"-IPTC:ObjectName={taxon}",
             f"-XMP-dc:Title={taxon}",
-            f"-XMP-dc:Subject={taxon}",
         ])
+
+    # A caller without a tag picker still expects a taxon keyword. An
+    # explicit empty selection must leave the entire keyword list empty.
+    for tag in metadata.get("tags", [taxon] if taxon else []):
+        args.append(f"-XMP-dc:Subject={tag}")
 
     timestamp = str(metadata.get("timestamp") or "").strip()
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", timestamp):
