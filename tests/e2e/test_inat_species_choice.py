@@ -600,6 +600,42 @@ def test_review_failure_keeps_edits_and_allows_retry(live_server, page):
     expect(page.locator("#inatSubmitBtn")).to_be_enabled()
 
 
+def test_review_with_a_rejected_token_asks_for_a_new_one_in_the_dialog(live_server, page):
+    _open(live_server, page, "direct", OPTIONS)
+    page.evaluate("window.open = () => null")
+    reviews = []
+    review_url = "https://www.inaturalist.org/observations/new?local_photo_id=87"
+
+    def review_route(route):
+        reviews.append(route.request.post_data_json)
+        if len(reviews) == 1:
+            route.fulfill(status=401, json={
+                "error": "The saved iNaturalist token has expired. Paste a new token.",
+                "code": "inat_token_needed",
+            })
+        else:
+            route.fulfill(json={"review_url": review_url})
+
+    page.route("**/api/inat/review", review_route)
+    page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
+    page.locator("#inatDesc0").fill("Keep these notes")
+    review = page.locator("#inatReviewBtn")
+    review.click()
+    setup = page.locator("#inatTokenSetup")
+    expect(setup).to_contain_text("The saved iNaturalist token has expired. Paste a new token.")
+    expect(page.locator("#inatDesc0")).to_have_value("Keep these notes")
+
+    page.locator("#inatQuickToken").fill("new-token")
+    page.get_by_role("button", name="Validate & Save").click()
+    expect(setup).to_have_count(0)
+    expect(page.locator("#inatDesc0")).to_have_value("Keep these notes")
+    expect(review).to_be_enabled()
+    review.click()
+    expect(page.get_by_role("link", name="Open review page")).to_have_attribute("href", review_url)
+    assert len(reviews) == 2
+    assert reviews[1]["description"] == "Keep these notes"
+
+
 def test_a_rejected_token_is_replaced_in_the_dialog_without_losing_the_fields(live_server, page):
     page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
     submissions = []

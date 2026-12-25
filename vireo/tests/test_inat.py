@@ -2113,5 +2113,20 @@ def test_review_respects_omissions_and_does_not_record_failed_uploads(app_and_db
         post.return_value.json.return_value = {}
         assert app.test_client().post("/api/inat/review", json=body).status_code == 502
         post.return_value.status_code = 401
-        assert app.test_client().post("/api/inat/review", json=body).status_code == 401
+        response = app.test_client().post("/api/inat/review", json=body)
+        assert response.status_code == 401
+        # A rejected manual token is replaced in the dialog, like /api/inat/submit.
+        assert response.get_json()["code"] == "inat_token_needed"
     assert not db.inat.get_submissions([pid])
+
+
+def test_review_without_a_saved_token_asks_for_one_before_upload(app_and_db):
+    import config as cfg
+
+    app, _, pid = app_and_db
+    cfg.save({})
+    with patch("inat.requests.post") as post:
+        response = app.test_client().post("/api/inat/review", json={"photo_id": pid})
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "inat_token_needed"
+    post.assert_not_called()

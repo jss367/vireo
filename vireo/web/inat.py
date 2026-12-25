@@ -1183,7 +1183,11 @@ def create_inat_blueprint(
                 )
             except inat.InatAuthError as exc:
                 oauth.invalidate(token)
-                return json_error(str(exc), 401)
+                if oauth.account().login:
+                    return json_error(str(exc), 401)
+                return json_error(
+                    "The saved iNaturalist token has expired. Paste a new token.", 401, code=TOKEN_NEEDED,
+                )
             except inat.InatApiError as exc:
                 return json_error(str(exc), 502)
             except (OSError, InatExportError) as exc:

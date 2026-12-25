@@ -1032,6 +1032,11 @@ async function reviewOnInat() {
     if (generation !== _inatModalGeneration) return;
     unlock();
     review.textContent = 'Review on iNaturalist';
+    if (/** @type {{code?: string}} */ (error).code === 'inat_token_needed') {
+      // Ask for a new token in place so the filled-in details are kept.
+      showInatTokenRetry(/** @type {Error} */ (error).message, submission.expected_login);
+      return;
+    }
     showToast(_inatErrorMessage(error), 'error');
     return;
   }
