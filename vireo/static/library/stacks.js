@@ -27,7 +27,8 @@ async function read(scope,ids,signal) {
  */
 export function disclosure(row,ids,scope,signal,card) {
   const details = node('details','','lv-stack');
-  const summary = node('summary','Show ' + ids.length + ' frames');
+  const count = ids.length + ' frames';
+  const summary = node('summary','Show ' + count);
   const strip = node('div','','lv-frames');
   details.append(summary,strip);
   /** @type {AbortController|undefined} */ let active;
@@ -59,7 +60,7 @@ export function disclosure(row,ids,scope,signal,card) {
     }
   }
   details.addEventListener('toggle', () => {
-    summary.textContent = details.open ? 'Collapse stack' : 'Show ' + ids.length + ' frames';
+    summary.textContent = (details.open ? 'Hide ' : 'Show ') + count;
     if (details.open) void expand();
     else { delete details.dataset.restoreFrame; collapse(); }
   }, {signal});

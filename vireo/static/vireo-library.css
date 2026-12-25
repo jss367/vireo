@@ -86,6 +86,10 @@
   color:var(--text-secondary); background:var(--bg-tertiary); font-size:12px; }
 #library .lv-card :is(strong,small) { display:block; padding:5px 10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #library .lv-card small { padding-top:0; }
+#library .lv-card small:has(time) { display:flex; flex-wrap:wrap; justify-content:space-between; column-gap:1em; }
+#library .lv-card small > span { overflow:hidden; text-overflow:ellipsis; }
+#library .lv-card time { white-space:normal; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+#library .lv-card time span { display:inline-block; }
 #library .lv-card input { position:absolute; top:7px; left:7px; width:17px; height:17px; accent-color:var(--accent); }
 #library h3 { grid-column:1/-1; margin:12px 0 3px; overflow-wrap:anywhere; }
 #library .lv-loading { justify-content:center; color:var(--text-secondary); }
@@ -187,10 +191,11 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library .lv-fullscreen .lv-controls small { color:#ccc; }
 #library .lv-fullscreen .lv-controls button[aria-pressed=true] { background:var(--accent); color:#111; }
 
+#library .lv-card:has(.lv-stack) { display:flex; flex-direction:column; }
 #library .lv-card:has(.lv-stack[open]) { grid-column:1/-1; }
 #library .lv-card:has(.lv-stack[open]) > button { padding-left:36px; }
 #library .lv-card:has(.lv-stack[open]) > button .lv-thumbnail { display:none; }
-#library .lv-stack { padding-inline:10px; }
+#library .lv-stack { margin-top:auto; padding-inline:10px; }
 #library .lv-stack summary { padding:6px 0; color:var(--accent); }
 #library .lv-frames { display:flex; overflow-x:auto; gap:10px; padding:5px 4px 10px; }
 #library .lv-frame { position:relative; flex:0 0 var(--lv-size); min-width:0; }
