@@ -1,5 +1,5 @@
 export {showComparison} from '../inat-comparison/queue.js';
-export {bindAxes,drawSavedViews} from '../library-sidebar/sidebar.js';
+export {bindAxes,dateLabel,drawSavedViews} from '../library-sidebar/sidebar.js';
 export {request} from '../library-sidebar/shared.js';
 export {libraryFolders,openFolderDraft} from '../library-sidebar/sources.js';
 export * from '../library-sidebar/controls.js';

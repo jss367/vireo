@@ -1,6 +1,6 @@
 import './sidebar.js';
 import {disclosure} from './stacks.js';
-import {bindAxes,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
+import {bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {mapView} from './map.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
@@ -854,6 +854,14 @@ function table(headings,rows) {
   }
   results.append(t);
 }
+function comparisonPhotos() {
+  const {choices,source} = scope.view;
+  if (!hasFilters() && !source.id && !scope.saved_id) return 'all photos in your Library';
+  if (!choices.dates) return 'photos in this view';
+  if (choices.dates.op === 'under') return 'photos from ' + dateLabel(choices.dates);
+  return 'photos in this view (' + dateLabel(choices.dates) + ')';
+}
+
 /** @param {GridPosition} [position] */
 function render(position) {
   const total = result.card_total ?? result.total;
@@ -871,7 +879,7 @@ function render(position) {
       }),r.total,r.available,r.picks,r.rated,r.places,r.identified]));
     return;
   }
-  if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal);
+  if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal,comparisonPhotos());
   if (tool === 'map') return mapView(result,detail,cancel.signal);
   if (tool === 'highlights') status.textContent = total + (total === 1 ? ' confirmed tag group' : ' confirmed tag groups') +
     ' · Chosen highlights first, then rating and quality in this view';
