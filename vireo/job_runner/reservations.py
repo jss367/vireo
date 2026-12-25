@@ -179,7 +179,8 @@ class WorkspaceReservations:
 
         While the transfer waits, ``job["waiting_on"]`` lists the jobs it waits
         for and ``on_blocked(phrase)`` is called, under the runner lock, each
-        time the phrase naming them changes ("the scan job (running)"), so the
+        time the phrase naming them changes (the "Scan folders for photos" job
+        (running)), so the
         user sees what holds the transfer back.
         """
         with self._pause_condition:
