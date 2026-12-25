@@ -116,6 +116,8 @@ If you have multiple whole-library local copies in progress, finish syncing them
 
 In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates first. Click **↑ Oldest** to switch back. Browse and Highlights remember the same choice on this device. Unknown dates stay last. The photo grid keeps its own sort order.
 
+The grid shows a date, trip or folder oldest first, so bursts play in the order you shot them. Other views, including **All photos**, start with the newest. This also applies to saved views and to **Filters** that limit photos to a date range or folder. Pick another order from the menu above the grid to use it in every view on this device. To return to these defaults, pick the order the current view starts with: **Oldest** in a date, trip or folder, **Newest** elsewhere.
+
 The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. If someone changes or deletes a view in another window, refresh to read the latest definition or restore the deleted view from the sidebar.
 
 ## What each choice includes

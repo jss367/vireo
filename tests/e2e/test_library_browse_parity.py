@@ -311,3 +311,37 @@ def test_library_loads_filtered_grid_even_when_filter_controls_are_unavailable(l
     expect(page.get_by_role("button", name="Reload filters")).to_be_visible()
     expect(cards).to_have_count(1)
     expect(page.locator("#refinements")).to_contain_text("hawk1")
+
+
+def test_dates_open_oldest_first_until_an_order_is_picked(live_server, page):
+    cards, _ = _open(live_server, page)
+    sort = page.locator("#viewSort")
+    results = page.locator("#viewResults")
+    expect(sort).to_have_value("date_desc")
+    newest_first = cards.evaluate_all("cards => cards.map(c => c.dataset.photo)")
+
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.locator('#viewAxes [data-row="2024"]').click()
+    expect(sort).to_have_value("date")
+    expect(results).to_have_attribute("aria-busy", "false")
+    year = cards.evaluate_all("cards => cards.map(c => c.dataset.photo)")
+    assert len(year) > 1
+    assert year == [pid for pid in reversed(newest_first) if pid in year]
+
+    # A picked order applies to every view, including after a reload.
+    sort.select_option("name")
+    page.locator("#allPhotos").click()
+    expect(cards).to_have_count(5)
+    expect(sort).to_have_value("name")
+    page.reload()
+    expect(cards).to_have_count(5)
+    expect(sort).to_have_value("name")
+
+    # Picking the order this view starts with returns each view to its own.
+    sort.select_option("date_desc")
+    expect(results).to_have_attribute("aria-busy", "false")
+    page.reload()
+    expect(cards).to_have_count(5)
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.locator('#viewAxes [data-row="2024"]').click()
+    expect(sort).to_have_value("date")

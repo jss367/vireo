@@ -449,6 +449,58 @@ def test_whole_library_matches_filtered_query_with_ties_and_overlapping_grants(s
     assert pages[2] == []
 
 
+DAY = {"field": "capture_period", "op": "under", "value": "2026-02-04", "workspace_id": None}
+RATED = {"field": "rating", "op": ">=", "value": 4}
+
+
+@pytest.mark.parametrize("definition, sort", [
+    ({}, "date_desc"),
+    ({"rules": [RATED]}, "date_desc"),
+    ({"choices": {"species": {"id": "taxon:1", "op": "under"}}}, "date_desc"),
+    ({"choices": {"dates": {"id": "none", "op": "unassigned"}}}, "date_desc"),
+    ({"rules": [{"field": "timestamp", "op": "recent_days", "value": 30}]}, "date_desc"),
+    ({"rules": {"mode": "none", "rules": [DAY]}}, "date_desc"),
+    ({"rules": {"mode": "any", "rules": [DAY, RATED]}}, "date_desc"),
+    ({"choices": {"dates": {"id": "2026-02", "op": "under"}}}, "date"),
+    ({"choices": {"folders": {"id": 1, "op": "exact"}}}, "date"),
+    ({"choices": {"trips": {"id": "2026-02-04:2026-02-05", "op": "under"}}}, "date"),
+    ({"rules": [RATED, {"mode": "all", "rules": [DAY]}]}, "date"),
+    ({"rules": {"mode": "any", "rules": [DAY, {"field": "folder", "op": "under", "value": "/extras"}]}}, "date"),
+    ({"rules": [{"field": "timestamp", "op": "between", "value": ["2026-02-01", "2026-02-05"]}]}, "date"),
+])
+def test_dates_and_folders_default_to_oldest_first(definition, sort):
+    from library_view import LibraryView
+
+    assert LibraryView.parse(view(**definition)).default_sort() == sort
+
+
+def test_automatic_order_follows_each_view(shared):
+    client, db, _, _, _ = shared
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='2026-02-04T0' || (4 - id) || ':00:00' WHERE id IN (1, 2)")
+        db.conn.execute("UPDATE photos SET timestamp=NULL WHERE id=3")
+    everything = post(client, view=view(), sort="auto")
+    assert everything["default_sort"] == "date_desc"
+    assert everything["photos"] == post(client, view=view(), sort="date_desc")["photos"]
+
+    day = view(choices={"dates": {"id": "2026-02-04", "op": "under"}})
+    pages = [post(client, view=day, sort="auto", page=i, size=1) for i in (1, 2, 3)]
+    ids = [row["id"] for data in pages for row in data["photos"]]
+    assert pages[0]["default_sort"] == "date"
+    assert [pid for pid in ids if pid in (1, 2)] == [2, 1]
+    # A second rule takes the general query; both must agree on ties.
+    general = view(**{k: v for k, v in day.items() if k == "choices"},
+                   rules=[{"field": "photo_ids", "value": ids}])
+    assert ids == [row["id"] for row in post(client, view=general, sort="date")["photos"]]
+    assert ids == post(client, view=day, ids_only=True, sort="auto")["ids"]
+
+    saved = client.post("/api/library/views", json={
+        "action": "create", "catalog": db.library.catalog(), "name": "One day", "view": day,
+    }).get_json()
+    data = post(client, saved_id=saved["id"], sort="auto", size=1)
+    assert (data["default_sort"], data["photos"]) == ("date", pages[0]["photos"])
+
+
 def test_library_query_uses_membership_indexes(shared):
     _, db, _, _, _ = shared
     rel = db.library.relation([])

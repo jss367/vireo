@@ -308,14 +308,24 @@ initFilters(/** @type {HTMLSelectElement} */(el('viewFilter')),rule=>{
   refine(rule);
   change();
 });
+// Until the user picks an order, each view uses its own: oldest first within
+// a date, trip or folder, newest first elsewhere. The server decides, since a
+// saved view's definition is unknown here until its first page arrives.
+let autoSort = true;
 for (const key of ['viewSort','viewGroup','viewStacks']) {
   const field = input(key);
   const legacy = key === 'viewStacks' ? 'vireo.browse.stacks' : key === 'viewSort' ? 'vireo.browse.sort' : '';
   const saved = localStorage.getItem('vireo.library.' + key) ?? (legacy && window.VireoViewPreferences.read(legacy));
   if (key === 'viewStacks') field.checked = saved === 'true' || saved === '1';
-  else if (saved && field instanceof HTMLSelectElement && [...field.options].some(o => o.value === saved)) field.value = saved;
+  else if (saved && field instanceof HTMLSelectElement && [...field.options].some(o => o.value === saved)) {
+    field.value = saved;
+    if (key === 'viewSort') autoSort = false;
+  }
   field.addEventListener('change', () => {
-    localStorage.setItem('vireo.library.' + key, key === 'viewStacks' ? String(field.checked) : field.value);
+    // Picking the view's own order hands the choice back to each view.
+    if (key === 'viewSort') autoSort = ready && field.value === result.default_sort;
+    localStorage.setItem('vireo.library.' + key, key === 'viewStacks' ? String(field.checked)
+      : key === 'viewSort' && autoSort ? 'auto' : field.value);
     const anchor = anchorCard();
     page = 1;
     remember();
@@ -899,7 +909,7 @@ function ordering() {
 function readPage(target, index, anchor=0) {
   return request('library/resolve', {...target, tool:reviewTools.has(tool) ? 'review' : tool,
     preview:tool === 'inaturalist', size, page:index, ...(anchor ? {anchor} : {}),
-    ...ordering()}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
+    ...ordering(), ...(autoSort ? {sort:'auto'} : {})}, cancel.signal, window.Vireo.api.searchLaneHeaders('library-grid',generation));
 }
 /** @typedef {{photo:string, group?:string, top:number}} GridPosition */
 /** @param {number} [anchor] @param {Data|null} [initial] @param {GridPosition} [position] */
@@ -952,6 +962,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     }
     if (data.page && data.page !== page) { page = data.page; remember(); }
     result = data;
+    if (autoSort) input('viewSort').value = data.default_sort;
     el('libraryFilters').inert = false;
     window.VireoFilter.setResultTotal(data.total);
     window.VireoFilter.setVisualInfo(data.coverage);

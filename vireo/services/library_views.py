@@ -159,6 +159,7 @@ class ResolvedView:
             "coverage": self.coverage,
             "model": self.model["name"] if self.model else None,
             "view": self.view.data,
+            "default_sort": self.view.default_sort(),
             "fingerprint": digest(self.view.data),
             "saved": {k: saved[k] for k in ("id", "name", "revision", "snapshot")} if saved else None,
         }
@@ -183,9 +184,10 @@ class ResolvedView:
             rules.append(dict(field="direct_folder", op="under", value=self.folder))
         return [_browse_rule(rule, self.db.catalog_key) for rule in rules]
 
-    @staticmethod
-    def _order(body: JsonDict) -> str:
+    def _order(self, body: JsonDict) -> str:
         sort = body.get("sort", "date_desc")
+        if sort == "auto":
+            sort = self.view.default_sort()
         group = body.get("group", "")
         # Prediction scores use the catalog's detector settings, so every view can sort by them.
         orders = ("date_desc", "date", "rating", "quality", "name", "name_desc", "sharpness", "sharpness_asc",
