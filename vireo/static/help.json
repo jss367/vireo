@@ -22,7 +22,7 @@
       "photos",
       "directory"
     ],
-    "answer": "Choose Import to add photos in place or copy them to an archive. For automatic imports, open Library folders in Browse, add a folder, leave Include subfolders checked and choose Automatically add new photos. Review the folder and enable automatic import."
+    "answer": "Choose Import to add photos in place or copy them to an archive. For automatic imports, expand Folders in Browse, choose Library folders, add a folder, leave Include subfolders checked and choose Automatically add new photos. Review the folder and enable automatic import."
   },
   {
     "question": "How do I classify my photos?",

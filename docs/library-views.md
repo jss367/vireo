@@ -1,6 +1,6 @@
 # Browse one library and save views
 
-Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Folders, Species, Places or Trips. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**.
+Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Folders, Species, Places or Trips. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**. The **?** beside **Browse by** opens Help at **Library views**.
 
 Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
 
@@ -74,7 +74,7 @@ Choose **Details** for the full metadata panel, collections, calendar and additi
 
 ## Add a photography folder
 
-Choose **Library folders → Add folder** in Browse or follow the **Library folders** link in Import. Choose the folder containing your originals. Leave **Include subfolders** checked to pick up new shoots. Add exclusions as relative paths, one per line. Choose **Review folder** to see the number of existing photos, new files and skipped folders before saving.
+In Browse, expand **Folders** and choose **Library folders → Add folder**, or follow the **Library folders** link in Import. Choose the folder containing your originals. Leave **Include subfolders** checked to pick up new shoots. Add exclusions as relative paths, one per line. Choose **Review folder** to see the number of existing photos, new files and skipped folders before saving.
 
 - **Review first** is the default. Use **Check now** to see a sample of new files. **Add in place** catalogs the reviewed batch where the files already live. Large imports run in batches of up to 500 files.
 - **Automatically add new photos** checks while Vireo is running. The first check after launch catches up on changes made while it was closed. Vireo waits for two matching observations of each file and checks that it can decode the image before queuing it. Use **After import** to choose a saved process. The default only imports.
@@ -84,7 +84,7 @@ To review an imported batch, open **Library tools → Reopen review** in the wor
 
 Adding a folder is optional. Existing imports stay visible and one-time imports remain available. Upgrading never schedules a new folder. Store exports separately from originals. Vireo skips known website and export destinations within watched folders.
 
-To make a view spanning multiple folders, expand **Folders**, select **Combine folders**, then click each folder to include. Select **Exclude subfolders** to omit branches. Choose **In this folder only** when you want files directly in the selected folders. Other filters apply to the combined set. Use **Save view** to keep it.
+To make a view spanning multiple folders, expand **Folders** and click the first folder. Command-click each other folder to add it (Ctrl-click on Windows and Linux). Command-click a chosen folder to take it out. With the keyboard, press **Command+Enter** or **Ctrl+Enter** on a folder. To omit a branch, point at a subfolder of a chosen folder, or move focus to its row, and choose **⊘**. Choose **⊘** again to stop excluding it. The line above the folders counts the set, such as “3 folders, 1 excluded”, and **Clear** empties it. A plain click opens that one folder and replaces the set. Choose **In this folder only** when you want files directly in the selected folders. Other filters apply to the combined set. Use **Save view** to keep it.
 
 ## Compare a view with iNaturalist
 
@@ -154,9 +154,9 @@ The saved link opens the named definition. Extra filters stay in the current tab
 | Tool filters and selection | A section search finds branches without changing membership. Sort, grouping, stacks and selections do not change a saved rule. Changing the view clears your selection. |
 | Job preview | A fixed list of eligible photos with settings and content checks. Importing more matches cannot expand a queued run. |
 
-Places use tags. Map uses usable coordinates and shows its display limit. A place tag without coordinates can match Brazil and still have no pin. Folders show actual paths and allow direct members or the subtree. Use Library tools for relocation, scanning and local work.
+Places use tags. Map uses usable coordinates and shows its display limit. A place tag without coordinates can match Brazil and still have no pin. Folders show each folder’s name. Point at a row to read its path, or choose **Full paths** to print the path under every name. A folder choice covers the subtree or, with **In this folder only**, the direct members. Use Library tools for relocation, scanning and local work.
 
-Cameras and lenses use recorded names. Imports shows recorded import collections that still contain a fixed list. Trips suggests spans of two or more capture days with at most one intervening day off. Suggestions only use the current view. A selected span keeps its dates. Saving it gives it a name.
+Cameras and lenses use recorded names. Imports shows recorded import collections that still contain a fixed list. Trips suggests spans of two or more capture days with at most one intervening day off, written like “Nov 2–3, 2025”. Suggestions only use the current view. A section with nothing to list says so: “No imports recorded” when the library has none, “No imports in this view” when other filters leave none, and “No matches” when a section search finds nothing. A selected span keeps its dates. Saving it gives it a name.
 
 In **Saved views**, use the menu beside a name to pin, duplicate, rename, group, delete or restore. Group names organize views without changing their membership.
 
