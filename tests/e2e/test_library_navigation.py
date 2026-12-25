@@ -218,3 +218,62 @@ def test_folder_count_retry_keeps_the_filtered_view(live_server, page):
     expect(page.locator("#folderCountNotice")).to_be_hidden()
     expect(page.locator("#folderTree .count")).to_have_text(["3", "0"])
     expect(page.locator("#grid .grid-card")).to_have_count(3)
+
+
+def test_browse_section_order_preserves_filters_and_selection(live_server, page):
+    page.goto(live_server["url"] + "/library?source=library")
+    sections = page.locator("#viewAxes summary")
+    groups = page.locator("#viewAxes h3")
+    defaults = ["Dates", "Folders", "Species", "Places", "Trips", "Predicted species", "Imports", "Cameras", "Lenses"]
+    expect(sections).to_have_text(defaults)
+    expect(groups).to_have_text(["Find photos", "Manage photos", "Equipment"])
+    sections.first.click()
+    page.get_by_label("Dates display").select_option("list")
+    page.locator('#viewAxes [data-row="2024-03-10"]').click()
+    expect(page.locator(".lv-card")).to_have_count(3)
+    checked = page.locator(".lv-card input").first
+    checked.check()
+    page.get_by_label("Find dates").fill("March")
+
+    toggle = page.locator("#reorderSections")
+    toggle.click()
+    rows = page.locator("#sectionRows span")
+    rows.nth(2).drag_to(rows.first)
+    expect(rows.first).to_have_text("Species")
+    up = page.get_by_role("button", name="Move Cameras up")
+    up.press("Enter")
+    expect(up).to_be_focused()
+    toggle.click()
+    custom = ["Species", "Dates", "Folders", "Places", "Trips", "Predicted species", "Cameras", "Imports", "Lenses"]
+    expect(sections).to_have_text(custom)
+    expect(groups).to_have_count(0)
+    expect(page.get_by_label("Find dates")).to_be_visible()
+    expect(page.get_by_label("Find dates")).to_have_value("March")
+    expect(checked).to_be_checked()
+    expect(page.locator(".lv-card")).to_have_count(3)
+    page.reload()
+    expect(sections).to_have_text(custom)
+    toggle.click()
+    page.get_by_role("button", name="Reset order").click()
+    toggle.click()
+    page.reload()
+    expect(sections).to_have_text(defaults)
+    expect(groups).to_have_count(3)
+
+
+def test_website_keeps_browse_only_section_when_reordering(live_server, page):
+    url = live_server["url"]
+    page.goto(url + "/library?source=library")
+    page.locator("#reorderSections").click()
+    page.get_by_role("button", name="Move Predicted species up").click()
+    page.get_by_test_id("nav-website").press("Enter")
+    sections = page.locator("#viewAxes summary")
+    expect(sections).to_have_text(["Dates", "Folders", "Species", "Places", "Trips", "Imports", "Cameras", "Lenses"])
+    page.locator("#reorderSections").click()
+    page.get_by_role("button", name="Move Dates down").press("Space")
+    page.locator("#reorderSections").click()
+    expect(sections.first).to_have_text("Folders")
+    page.goto(url + "/library")
+    expect(sections).to_have_text([
+        "Folders", "Dates", "Species", "Places", "Predicted species", "Trips", "Imports", "Cameras", "Lenses",
+    ])
