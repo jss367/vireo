@@ -297,7 +297,7 @@ interface NavSubjectData {
 interface Window {
   openVireoSubjectBox: (id: number, saved: (result: NavSubjectData) => void) => void;
   _helpEscToken?: number | null;
-  openHelpModal(): void;
+  openHelpModal(category?: string): void;
   closeHelpModal(): void;
   _helpSearchRefresh?: () => void;
   Fuse?: typeof Fuse;
@@ -370,7 +370,7 @@ declare function parseShortcut(value: string): KeymapModifiers;
 declare function isAdvancedMode(): boolean;
 declare function closeContextMenu(): void;
 declare function openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
-declare function openHelpModal(): void;
+declare function openHelpModal(category?: string): void;
 declare function openShortcutsSheet(returnFocusTo?: HTMLElement | null): void;
 declare function closeShortcutsSheet(): void;
 declare function switchBpTab(tab: string): void;

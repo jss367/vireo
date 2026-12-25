@@ -1,6 +1,6 @@
 # Browse one library and save views
 
-Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Folders, Species, Places or Trips. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**.
+Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Folders, Species, Places or Trips. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**. The **?** beside **Browse by** opens Help at **Library views**.
 
 Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
 
@@ -20,11 +20,15 @@ If a view from a previous release has an **Exact text** chip, choose **Search as
 
 ## Open a photo
 
-Click a thumbnail to open the photo. Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. Choose **Full resolution** to request the full-size image immediately. If the drive is offline, Vireo uses a cached preview when available.
+Click a thumbnail to open the photo. Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. **1:1** requests the full-size image at once and shows **Loading full resolution…** until it arrives. If the drive is offline, Vireo uses a cached preview when available, and at 1:1 it names the preview you are looking at. A photo smaller than the window is already enlarged at Fit, and 1:1 says so.
 
 Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **F** for fullscreen and **G** to return to the grid. **Escape** leaves fullscreen first, then closes the viewer. The last photo you viewed stays in focus.
 
 Press **Z** or double-click to switch between Fit and 1:1. Zoom with **+**, **−** or the scroll wheel, then drag to pan. **0** fits the photo to the window. Turn on **Keep zoom** to inspect the same area as you step through a sequence.
+
+Below the zoom controls, **Pick**, **Reject**, five stars and the color labels show the photo’s current values. Click one to set it, and click the current value again to clear it. Each click is one Undo step and updates the card in the grid, the same as its shortcut. Hover over a control to see that shortcut. The controls are disabled, with the reason, while the photo’s folder has local work or a pending archive change.
+
+Under the review controls, Vireo lists the capture time in your **Time format**, the camera, the lens, the folder and the tags.
 
 Open **Histogram** to see the color distribution and clipping estimates for the image on screen. If the original loads, the measurements update to match it. A reviewer’s flag note appears with the photo until you change the flag.
 
@@ -49,8 +53,8 @@ Saving a new crop keeps an existing choice in place. Publish the website again t
 - Use the arrow keys to move through the grid. **Enter** or **E** opens the focused photo. **F** opens it in fullscreen. Adjust **Thumbnails** to change how many photos fit in a row.
 - Press **Space**, check a box or Command-click a thumbnail (Ctrl-click on Windows and Linux) to toggle its selection. Shift-click or hold **Shift** while using the arrows to extend a range. A checked stack includes all matching frames. Choose **Show frames** on the stack to check individual photos. A dash in the stack checkbox means only some frames are selected.
 - **Command+A** or **Ctrl+A** selects all matching photos, including those below the loaded grid. **Escape** clears the selection. Moving with an arrow key alone starts over with the newly focused card.
-- Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. In the grid, **0** clears the rating. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.
-- Use **6–9** for red, yellow, green and blue labels. **Actions → Set color label** also offers purple and a way to clear the label.
+- Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. In the grid, **0** clears the rating. In the viewer, **0** fits the photo to the window, so click the current star to clear the rating. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.
+- Use **6–9** for red, yellow, green and blue labels. **Actions → Set color label** also offers purple and a way to clear the label, and so do the color buttons in the viewer.
 - Select two or more photos and press **C** to compare them in pairs. Use the arrow keys to move through the comparison and **Escape** to close it.
 - Right-click a thumbnail for photo actions. Right-clicking a checked photo acts on the checked group. Right-clicking another photo acts on that photo or its stack.
 
@@ -74,7 +78,7 @@ Choose **Details** for the full metadata panel, collections, calendar and additi
 
 ## Add a photography folder
 
-Choose **Library folders → Add folder** in Browse or follow the **Library folders** link in Import. Choose the folder containing your originals. Leave **Include subfolders** checked to pick up new shoots. Add exclusions as relative paths, one per line. Choose **Review folder** to see the number of existing photos, new files and skipped folders before saving.
+In Browse, expand **Folders** and choose **Library folders → Add folder**, or follow the **Library folders** link in Import. Choose the folder containing your originals. Leave **Include subfolders** checked to pick up new shoots. Add exclusions as relative paths, one per line. Choose **Review folder** to see the number of existing photos, new files and skipped folders before saving.
 
 - **Review first** is the default. Use **Check now** to see a sample of new files. **Add in place** catalogs the reviewed batch where the files already live. Large imports run in batches of up to 500 files.
 - **Automatically add new photos** checks while Vireo is running. The first check after launch catches up on changes made while it was closed. Vireo waits for two matching observations of each file and checks that it can decode the image before queuing it. Use **After import** to choose a saved process. The default only imports.
@@ -84,7 +88,7 @@ To review an imported batch, open **Library tools → Reopen review** in the wor
 
 Adding a folder is optional. Existing imports stay visible and one-time imports remain available. Upgrading never schedules a new folder. Store exports separately from originals. Vireo skips known website and export destinations within watched folders.
 
-To make a view spanning multiple folders, expand **Folders**, select **Combine folders**, then click each folder to include. Select **Exclude subfolders** to omit branches. Choose **In this folder only** when you want files directly in the selected folders. Other filters apply to the combined set. Use **Save view** to keep it.
+To make a view spanning multiple folders, expand **Folders** and click the first folder. Command-click each other folder to add it (Ctrl-click on Windows and Linux). Command-click a chosen folder to take it out. With the keyboard, press **Command+Enter** or **Ctrl+Enter** on a folder. To omit a branch, point at a subfolder of a chosen folder, or move focus to its row, and choose **⊘**. Choose **⊘** again to stop excluding it. The line above the folders counts the set, such as “3 folders, 1 excluded”, and **Clear** empties it. A plain click opens that one folder and replaces the set. Choose **In this folder only** when you want files directly in the selected folders. Other filters apply to the combined set. Use **Save view** to keep it.
 
 ## Compare a view with iNaturalist
 
@@ -154,9 +158,9 @@ The saved link opens the named definition. Extra filters stay in the current tab
 | Tool filters and selection | A section search finds branches without changing membership. Sort, grouping, stacks and selections do not change a saved rule. Changing the view clears your selection. |
 | Job preview | A fixed list of eligible photos with settings and content checks. Importing more matches cannot expand a queued run. |
 
-Places use tags. Map uses usable coordinates and shows its display limit. A place tag without coordinates can match Brazil and still have no pin. Folders show actual paths and allow direct members or the subtree. Use Library tools for relocation, scanning and local work.
+Places use tags. Map uses usable coordinates and shows its display limit. A place tag without coordinates can match Brazil and still have no pin. Folders show each folder’s name. Point at a row to read its path, or choose **Full paths** to print the path under every name. A folder choice covers the subtree or, with **In this folder only**, the direct members. Use Library tools for relocation, scanning and local work.
 
-Cameras and lenses use recorded names. Imports shows recorded import collections that still contain a fixed list. Trips suggests spans of two or more capture days with at most one intervening day off. Suggestions only use the current view. A selected span keeps its dates. Saving it gives it a name.
+Cameras and lenses use recorded names. Imports shows recorded import collections that still contain a fixed list. Trips suggests spans of two or more capture days with at most one intervening day off, written like “Nov 2–3, 2025”. Suggestions only use the current view. A section with nothing to list says so: “No imports recorded” when the library has none, “No imports in this view” when other filters leave none, and “No matches” when a section search finds nothing. A selected span keeps its dates. Saving it gives it a name.
 
 In **Saved views**, use the menu beside a name to pin, duplicate, rename, group, delete or restore. Group names organize views without changing their membership.
 

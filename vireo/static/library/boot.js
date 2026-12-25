@@ -6,7 +6,7 @@ import {mapView} from './map.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
-import {highlightControls,photoHeading} from './photo-actions.js';
+import {highlightControls,photoFacts,photoFlagNote,photoHeading} from './photo-actions.js';
 import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
@@ -14,6 +14,7 @@ import {leaveFullscreen} from './inspect.js';
 import {burst,compare,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,marks,saveReview} from './keyboard.js';
+import {reviewRow,shownRow} from './review-row.js';
 import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
@@ -557,8 +558,7 @@ function cardInfo(row) {
 function review(ids, edit) {
   const signal = cancel.signal;
   if (edit.action === 'color_label' && ids.length === 1 && edit.value) {
-    const displayed = (dialog.open && Number(dialog.dataset.photoId) === ids[0]
-      ? modal.querySelector('.lv-marks')?.getAttribute('data-color_label') : null)
+    const displayed = shownRow(Number(ids[0]))?.marks().color_label
       ?? results.querySelector('[data-photo="' + ids[0] + '"]')?.getAttribute('data-color-label');
     if (displayed === edit.value) edit = {action:'color_label',value:''};
   }
@@ -581,11 +581,9 @@ function review(ids, edit) {
         card?.querySelector('small')?.replaceWith(cardInfo(row));
       });
     }
-    const label = modal.querySelector('.lv-marks');
-    if (label && targets.has(Number(dialog.dataset.photoId))) {
-      const current = /** @type {HTMLElement} */ (label);
-      current.dataset[edit.action] = String(edit.value);
-      current.textContent = marks(current.dataset);
+    const open = Number(dialog.dataset.photoId);
+    if (targets.has(open) && shownRow(open)) {
+      shownRow(open)?.saved(edit);
       if (edit.action === 'flag') modal.querySelector('.lv-flag-note')?.remove();
     }
     // Membership, leaders and order may have changed. Let an open viewer
@@ -658,11 +656,12 @@ async function detail(id, row={}, full=false) {
   if (current && result.photos) {
     const place = position(photos, result.card_total ?? result.total, size, current.id);
     if (place) buttons.prepend(node('span',place.position.toLocaleString() + ' / ' + place.total.toLocaleString(),'lv-position'));
-    if (current.id === id || member) buttons.append(button('Inspect', () => inspectPhoto(id), 'lv-inspect'));
+    if (current.id === id || member) view.status.before(button('Inspect', () => inspectPhoto(id), 'lv-inspect'));
   }
-  const status = node('span', '', 'lv-marks');
-  status.setAttribute('role','status');
-  buttons.append(status);
+  const marksRow = reviewRow(edit => review([id], edit));
+  buttons.after(marksRow.row);
+  // The grid row is current unless history changed behind the open viewer.
+  if (!dirty && result.photos && current?.id === id) marksRow.fill(current);
   const data = await request('library/resolve', {...scope, photo_id:id}, signal).catch(error => {
     // Without a grid thumbnail the failed request was our only source of pixels.
     if (!signal.aborted && dialog.open) {
@@ -675,16 +674,9 @@ async function detail(id, row={}, full=false) {
   if (!data || seq !== dialogGeneration || !dialog.open) return;
   view.resolve(data.filename, data.preview_sizes, data.status === 'missing', data.render_key);
   // A shortcut can finish before this detail request returns.
-  status.dataset.rating ??= data.rating;
-  if (data.flag_note && status.dataset.flag === undefined) {
-    const {source,reason,at} = data.flag_note;
-    const note = [source,reason,at?.slice(0,10)].filter(Boolean).join(' · ');
-    if (note) buttons.after(node('p',note,'lv-flag-note'));
-  }
-  status.dataset.flag ??= data.flag;
-  status.dataset.color_label ??= data.color_label || '';
-  status.textContent = marks(status.dataset);
-  for (const member of current?.members || []) buttons.append(button('#' + member, () => detail(member,current)));
+  const flagNote = marksRow.wrote('flag') ? '' : photoFlagNote(data);
+  marksRow.fill(data);
+  for (const member of current?.members || []) view.status.before(button('#' + member, () => detail(member,current)));
   const highlights = highlightControls(data, scope, highlightsChanged, media, detail, focus);
   const heading = photoHeading(data, photos.map(/** @param {Data} row */ row => row.id), selected,
     highlights.comparison, version => previewAction('export', [id], version));
@@ -697,9 +689,8 @@ async function detail(id, row={}, full=false) {
   }, {signal});
   view.title.replaceWith(heading);
   const narrow = node('div','','lv-tools');
-  buttons.after(highlights.panel,
-    node('p',[data.status === 'missing' ? 'Offline' : '', data.timestamp,data.camera_model,data.lens].filter(Boolean).join(' · ')),
-    node('p','Folder · ' + data.path), node('p','Tags · ' + (data.tags.map(/** @param {Data} t */ t=>t.name).join(', ') || 'None')), narrow);
+  marksRow.row.after(highlights.panel, photoFacts(data), narrow);
+  if (flagNote) marksRow.row.after(node('p',flagNote,'lv-flag-note'));
   narrow.append(button('Details and metadata…', () => openDetails([id])));
   narrowPhoto(narrow,data,id);
 }

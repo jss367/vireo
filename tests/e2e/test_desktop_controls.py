@@ -65,6 +65,7 @@ def test_add_folder_browse_keeps_parent_dialog(live_server, page, tmp_path, desk
     child.mkdir()
     page.goto(live_server["url"] + route)
     if route == "/website":
+        page.locator("#viewAxes summary", has_text="Folders").click()
         page.locator("#libraryFolders").click()
     panel = page.locator("#dialogBody")
     panel.get_by_role("button", name="Add folder", exact=True).click()
