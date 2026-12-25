@@ -24,8 +24,9 @@ new over-cap function.
 Two kinds of function are exempt:
 
 - The blueprint factories (``create_<domain>_blueprint``) hold every route of
-  a domain as a closure; that is the injection convention in CLAUDE.md, not a
-  function doing too much. Their routes are measured individually.
+  a domain as a closure; that is the injection convention in
+  ``docs/architecture/web.md``, not a function doing too much. Their routes
+  are measured individually.
 - ``CanonicalSchema.create_tables`` in ``canonical_schema.py`` is the schema
   DDL in one place.
 

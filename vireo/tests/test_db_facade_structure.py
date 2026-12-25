@@ -102,7 +102,7 @@ def test_database_methods_run_no_sql_of_their_own():
     assert not offenders, (
         "These Database methods use self.conn directly. Move the SQL into the "
         "domain's repository (vireo/repositories/) and leave a one-line "
-        "wrapper; see the CLAUDE.md repositories conventions.\n"
+        "wrapper; see docs/architecture/data-layer.md.\n"
         + "\n".join(
             f"  {name}: {len(lines)} uses, first at db.py:{min(lines)}"
             for name, lines in sorted(offenders.items())

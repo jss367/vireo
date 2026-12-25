@@ -5,6 +5,27 @@ server-rendered vanilla JavaScript interface, and a Tauri native shell. The
 filesystem and XMP sidecars remain the durable source of truth; SQLite indexes
 that information for interactive use.
 
+## Area guides
+
+Each guide describes the modules in one area, what each one owns, and the
+tests that hold its rules. Read the matching guide before changing code there.
+
+- [Data layer](architecture/data-layer.md): `Database`, repositories, the
+  schema and migrations.
+- [App wiring, jobs and core modules](architecture/core-modules.md): `app.py`,
+  the job runner, scanner, pipeline stages, classify and import jobs, config
+  and the MCP server.
+- [Web layer](architecture/web.md): blueprints and request plumbing.
+- [Services](architecture/services.md): `vireo/services/` and shared backend
+  logic.
+- [Subjects, species and Highlights](architecture/species-and-highlights.md).
+- [Frontend](architecture/frontend.md): shared scripts, the navbar and module
+  pages, with [state ownership](architecture/frontend-state-ownership.md).
+- [Code checks](architecture/code-checks.md): type checking, the length,
+  parameter, exception, import and comment ratchets, and the data-safety
+  tests.
+- [Tests](testing.md): impact-selected runs, CI, waits and the browser suite.
+
 ## Application layout
 
 - `vireo/app.py` holds the app factory and its wiring, plus the process

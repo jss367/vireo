@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import js from '@eslint/js';
 import globals from 'globals';
 
-// Pages whose scripts are ES modules (see CLAUDE.md and
+// Pages whose scripts are ES modules (see docs/architecture/frontend.md and
 // vireo/tests/test_module_pages.py). Their files share nothing through
 // globals: every name is imported, declared, or a browser global. The page
 // hands the navbar and lightbox its hooks through Vireo.registerPageHooks
@@ -99,8 +99,9 @@ function modulePageConfig(page, contract) {
   ];
 }
 
-// The shared navbar and lightbox (see navbar-boot.js and CLAUDE.md): ES
-// modules that import each other's functions and reach page code only through
+// The shared navbar and lightbox (see navbar-boot.js and
+// docs/architecture/frontend.md): ES modules that import each other's
+// functions and reach page code only through
 // the page-hook registry. The globals below are the classic shared scripts
 // they still call, which load before them. navbar-globals.js is the only file
 // here that may write to window: it publishes what classic pages still use.
