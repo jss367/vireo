@@ -87,7 +87,9 @@ When new photos enter a row, Vireo shows how many were added. **Update compariso
 
 Vireo compares rendered finalists for subject detail, exposure, framing, and background distractions. It can try a crop, Auto Tone, noise reduction, sharpening, and shadow recovery. It keeps saved edits and leaves originals and catalog decisions alone. Check the results for changed selections, automatic edits, and photos skipped for review. Turn off automatic preparation to publish the current order with only saved edits.
 
-In **iNaturalist**, use the [Library sidebar](docs/library-views.md#compare-a-view-with-inaturalist) to choose photos. **Prepare best photo** compares candidates within that view and the current trip filters. If the recommendations differ, choose one and select **Review observation**. The dialog uses the selected photo’s date, location, and proposed edit. **Already observed** tracks your iNaturalist observations separately from preparation. **Send this photo** keeps the frame you’re looking at. Inspect the preview and uncheck **Use automatic edit for this photo** to leave the proposed edit out. You still decide when to submit.
+In **iNaturalist**, use the [Library sidebar](docs/library-views.md#compare-a-view-with-inaturalist) and trip filters to choose photos. **Prepare all** works through the species shown in the background, skipping rows marked **✓ Ready**. **Prepare best photo** compares one species. Neither action uploads anything.
+
+If the recommendations differ, choose one and select **Review observation**. The dialog uses the selected photo’s date, location, and proposed edit. **Already observed** tracks your iNaturalist observations separately from preparation. **Send this photo** keeps the frame you’re looking at. Inspect the preview and uncheck **Use automatic edit for this photo** to leave the proposed edit out. You still decide when to submit.
 
 ### Connecting iNaturalist for automatic token renewal
 

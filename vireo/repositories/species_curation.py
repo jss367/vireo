@@ -379,6 +379,9 @@ def _life_list_trip_filter(trip):
     if trip.get("folder_ids") is not None:
         sql += " AND p.folder_id IN (SELECT value FROM json_each(?))"
         params += (json.dumps(trip["folder_ids"]),)
+    if trip.get("taxon_ids") is not None:
+        sql += " AND k.taxon_id IN (SELECT value FROM json_each(?))"
+        params += (json.dumps(trip["taxon_ids"]),)
     for key, operator in (("date_from", ">="), ("date_to", "<=")):
         if trip.get(key):
             sql += f" AND substr(p.timestamp, 1, 10) {operator} ?"

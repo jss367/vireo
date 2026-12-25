@@ -80,7 +80,11 @@ To make a view spanning multiple folders, expand **Folders**, select **Combine f
 
 Open **iNaturalist** and choose a saved view or narrow the photos in the Library sidebar. Enter your username and choose **Refresh observations**. Vireo compares the available, non-rejected photos in your view with your iNaturalist observations. The date range and location on this page narrow the comparison further. **New places** needs a location with coordinates.
 
-The same filters apply to **Next**, **Select views of the same individual**, and **Prepare best photo**. Changing the Library view refreshes the comparison and clears the previous photo choices. You can review the observation before submitting it.
+Choose **Prepare all** above the species list to prepare one recommendation for each species shown, including species with just one photo. For example, choose **Missing species** to leave out species you’ve already observed. Vireo skips rows marked **✓ Ready** and retries rows marked **Needs review**. Match any **Unmatched labels** before preparing those species.
+
+You can keep browsing while Vireo works. Pause or cancel in **Jobs**. Completed comparisons stay available, so you can choose **Prepare all** again to finish the rest. Use **Review observation** on a ready row to check the photo, proposed edit, identification, date, and location. You send each observation separately.
+
+The same filters apply to **Next**, **Select views of the same individual**, and **Prepare best photo**. Changing the Library view refreshes the comparison and clears the previous photo choices.
 
 ## Publish a view
 
