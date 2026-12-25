@@ -15,8 +15,8 @@ made from ``shared.js``. The functions the navbar and lightbox call on the
 page are registered with ``Vireo.registerPageHooks`` (``pageHooks``), not
 published on ``window``.
 
-Adding a page: list it in ``frontend-module-pages.json`` (see CLAUDE.md and
-``vireo/static/misses/README.md``).
+Adding a page: list it in ``frontend-module-pages.json`` (see
+``docs/architecture/frontend.md`` and ``vireo/static/misses/README.md``).
 """
 import re
 from pathlib import Path

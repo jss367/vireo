@@ -1,8 +1,9 @@
 """Vireo's layering holds for every import, function-local ones included.
 
-``CLAUDE.md`` ("Architecture") describes the layers. This test holds them
-against the real import graph: every production module under ``vireo/``
-(outside ``tests/`` and ``testing/``) is parsed, and every ``import`` and
+``docs/architecture/code-checks.md`` ("Import layering") describes the
+layers. This test holds them against the real import graph: every
+production module under ``vireo/`` (outside ``tests/`` and ``testing/``) is
+parsed, and every ``import`` and
 ``from ... import`` in it, at module level or inside a function, method or
 class body, becomes an edge to the first-party module it loads. Importing
 ``a.b`` runs ``a/__init__.py`` first, so the edge to the package ``a`` is
