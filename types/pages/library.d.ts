@@ -15,6 +15,7 @@ interface Window {
   _vireoNativeMenuPhotoIdsOverride?: number[] | null;
   vireoShortcutDefaults(context:string): Record<string,string>;
   matchesShortcut(event:KeyboardEvent, shortcut:string): boolean;
+  formatShortcut(shortcut:string): string;
   doUndo(): Promise<unknown>;
   doRedo(): Promise<unknown>;
   browseForFolder(input: HTMLInputElement, title: string): Promise<void>;
