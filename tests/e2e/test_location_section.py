@@ -199,7 +199,7 @@ def test_browse_coordinate_filter_deep_link(live_server, page):
     page.goto(f"{live_server['url']}/browse?location_status=none")
     page.wait_for_function(
         "document.querySelector('.vf-chips') && "
-        "document.querySelector('.vf-chips').textContent.includes('Has GPS is No') && "
+        "document.querySelector('.vf-chips').textContent.includes('Missing GPS') && "
         "document.querySelector('.vf-chips').textContent.includes("
         "'Has place tag with coordinates is No')",
         timeout=15000,

@@ -59,7 +59,7 @@ def _open_inat(page, url, pid):
     }))
     page.goto(f"{url}/inaturalist")
     page.get_by_label("iNaturalist username").fill("birder")
-    page.get_by_role("button", name="Refresh").click()
+    page.get_by_role("button", name="Refresh observations").click()
 
 
 @pytest.mark.parametrize(("path", "selector"), [

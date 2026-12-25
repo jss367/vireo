@@ -535,6 +535,9 @@ def test_missing_tag_shortcuts_combine_and_distinguish_gps(live_server, page):
     # Existing search and flag filters still narrow the missing-either set.
     page.locator(".vf-search input").fill("hawk")
     _wait_total(page, 2)
+    # The open suggestion list covers the start of the quick filter row.
+    page.locator(".vf-search input").press("Escape")
+    expect(page.locator(".vf-search-suggest")).to_be_hidden()
     page.locator('.vf-shortcuts [data-value="flagged"]').click()
     _wait_total(page, 0)
     page.locator('.vf-shortcuts [data-value="flagged"]').click()
