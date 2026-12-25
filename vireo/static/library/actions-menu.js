@@ -74,7 +74,7 @@ function moveFocus(menu, event) {
 export function openActions(heading, review, commands) {
   const box = menuButton.getBoundingClientRect();
   /** @type {LibraryMenuItem[]} */
-  const items = [{heading}, ...reviewRows(review)];
+  const items = [{heading}, ...reviewRows(review), {separator:true}];
   for (const [label, run] of commands) {
     items.push(run ? {label, onClick:() => Promise.resolve().then(run).catch(failure)} : {separator:true});
   }
