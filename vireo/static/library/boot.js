@@ -19,7 +19,7 @@ import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from 
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
 /** @typedef {{view:View, saved_id?:number,revision?:number,collection_id?:number,}} Scope */
-const tools = new Map(Object.entries({browse:'Browse', highlights:'Highlights', map:'Map',
+const tools = new Map(Object.entries({browse:'Browse', map:'Map',
   dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Life List', cull:'By species', review:'Identify',
   inaturalist:'iNaturalist', locations:'Review Photo Locations', 'id-conflicts':'ID Conflicts',
   misses:'Possible misses', process:'Process', export:'Export'}));
@@ -29,6 +29,9 @@ function toolPath(name) { return name === 'locations' ? '/locations/review' : '/
 const url = new URL(location.href);
 const query = url.searchParams;
 let tool = query.get('tool') || 'browse';
+// Highlights has its own page, which reads this tab's view. Links that still
+// name it as a tool here choose the view first and then open that page.
+const openHighlights = tool === 'highlights' && !query.has('save');
 if (!tools.has(tool)) tool = 'browse';
 let lastTool = tool;
 let opening = 0;
@@ -57,6 +60,10 @@ function classicPath() {
   return toolPath(tool);
 }
 el('leaveLibrary').addEventListener('click', openFullTool);
+function showHighlights() {
+  remember();
+  location.replace('/highlights');
+}
 
 /** @param {string} name @param {Data} row */
 function reviewUrl(name, row) {
@@ -143,7 +150,7 @@ function restore(state) {
   scope = state.scope;
   restoreBar(scope.view,state.paused);
   savedCopy = state.savedCopy || '';
-  tool = state.tool;
+  tool = tools.has(state.tool) ? state.tool : 'browse';
   page = state.page || 1;
   labels.clear();
   for (const [k,v] of state.labels || []) labels.set(k,v);
@@ -735,7 +742,7 @@ function narrowPhoto(narrow,data,id) {
 // A write can also finish after the dialog was closed.
 let refreshCovers = false;
 function highlightsChanged() {
-  if (tool !== 'highlights' && tool !== 'life-list') return;
+  if (tool !== 'life-list') return;
   refreshCovers = true;
   if (!dialog.open && ready) void load();
 }
@@ -907,8 +914,6 @@ function render(position) {
   }
   if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal,comparisonPhotos());
   if (tool === 'map') return mapView(result,detail,cancel.signal);
-  if (tool === 'highlights') status.textContent = total + (total === 1 ? ' confirmed tag group' : ' confirmed tag groups') +
-    ' · Chosen highlights first, then rating and quality in this view';
   if (tool === 'keywords') status.textContent = total + ' tags used in this view';
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
   if (reviewTools.has(tool)) {
@@ -1281,7 +1286,9 @@ async function start() {
   else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')));
   else if (query.has('view')) {
     if (query.has('catalog') && query.get('catalog') !== catalog.catalog) throw new Error('View belongs to another catalog.');
-    return openSaved(Number(query.get('view')),false);
+    await openSaved(Number(query.get('view')),false);
+    if (openHighlights && scope?.saved_id) showHighlights();
+    return;
   } else if (query.get('source') === 'filters') {
     const raw = sessionStorage.getItem('vireo.library.transfer');
     sessionStorage.removeItem('vireo.library.transfer');
@@ -1296,6 +1303,7 @@ async function start() {
     tool = destination;
     page = 1;
   } else scope = {view:fresh()};
+  if (openHighlights) return showHighlights();
   await loadFromHistory();
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();
