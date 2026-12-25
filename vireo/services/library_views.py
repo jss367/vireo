@@ -34,12 +34,36 @@ def saved_reference(db: Database, body: JsonDict) -> JsonDict | None:
     return saved
 
 
-def review_source(view: JsonDict, saved_id: int | None) -> str:
-    """Identify the view a fixed review set covers, so the same view can find its set again.
+def _plain_rule(node: JsonDict) -> JsonDict:
+    """Write a rule group with its mode spelled out, so an absent mode equals "all"."""
+    if "rules" not in node:
+        return node
+    return {"mode": node.get("mode", "all"), "rules": [_plain_rule(child) for child in node["rules"]]}
 
-    A snapshot's members come from its saved id, so the id is part of the key.
+
+def review_source(view: LibraryView, saved_id: int | None) -> str:
+    """Identify the photos a fixed review set covers, so the same view can find its set again.
+
+    Only what selects photos goes into the key, and each part is written one
+    way. The catalog stamp is left out. An absent rule list, choice map, folder
+    exclusion or visual search equals an empty one, and a group that keeps
+    every rule equals the bare list of rules. A snapshot's members come from
+    its saved id, so the id is part of the key.
     """
-    return digest(["review", view, saved_id])
+    data = view.data
+    rules = data.get("rules") or []
+    root = _plain_rule({"rules": rules} if isinstance(rules, list) else rules)
+    choices = {
+        axis: {key: value for key, value in choice.items() if key != "exclude" or value}
+        for axis, choice in (data.get("choices") or {}).items()
+    }
+    scope = {
+        "source": data["source"],
+        "rules": root["rules"] if root.get("mode") == "all" else [root],
+        "choices": choices,
+        "visual": validate_visual_arg(data.get("visual")),
+    }
+    return digest(["review", scope, saved_id])
 
 
 def _view_rules(node: Any, catalog_key: int) -> Any:
@@ -192,7 +216,7 @@ class ResolvedView:
 
     def review(self) -> JsonDict | None:
         """The newest fixed review set made from the whole of this view."""
-        source = review_source(self.view.data, self.saved["id"] if self.saved else None)
+        source = review_source(self.view, self.saved["id"] if self.saved else None)
         return self.db.library.review_of(self.db.catalog_key, source)
 
     def inspector(self, selection: object) -> JsonDict:

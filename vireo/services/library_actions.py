@@ -10,7 +10,7 @@ import sqlite3
 import time
 from typing import TYPE_CHECKING, Any
 
-from library_view import canonical, digest, positive
+from library_view import LibraryView, canonical, digest, positive
 from services.library_views import ResolvedView, review_source, saved_reference
 
 if TYPE_CHECKING:
@@ -139,7 +139,9 @@ def materialize(db: Database, body: JsonDict) -> JsonDict:
         key = db.collections.add(name.strip(), canonical([{"field": "photo_ids", "value": ids}]))
         review = secrets.token_urlsafe(24)
         definition = json.loads(head["definition"])
-        source = None if definition.get("selection") else review_source(definition["view"], definition.get("saved_id"))
+        source = None
+        if not definition.get("selection"):
+            source = review_source(LibraryView.parse(definition["view"]), definition.get("saved_id"))
         db.library.save_review(key, review, ids, source, time.time())
         result = {"collection": key, "review": review}
         db.library.finish_manifest(head["token"])

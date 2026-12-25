@@ -1290,3 +1290,54 @@ def test_catalog_reports_whether_review_tools_read_every_library_photo(shared):
     assert client.get("/api/library/views").json["tools_read_library"] is True
     _outside_photo_set(db, remote)
     assert client.get("/api/library/views").json["tools_read_library"] is False
+
+
+def test_a_view_finds_its_review_set_however_the_definition_is_written(shared):
+    client, db, _, _, _ = shared
+    catalog = client.get("/api/library/views").json["catalog"]
+
+    def save(action, name, definition):
+        made = client.post(
+            "/api/library/views", json=dict(action=action, catalog=catalog, name=name, view=definition)
+        )
+        assert made.status_code == 200, made.json
+        return made.json["id"]
+
+    def found(**target):
+        review = post(client, tool="review", **target)["review"]
+        return review and review["collection"]
+
+    def opened(definition):
+        """The view as the Library sends it once the saved view is open."""
+        return {**definition, "catalog": catalog, "choices": definition.get("choices", {})}
+
+    # A snapshot stores only its version and source. The first read sends the saved id alone.
+    snapshot = save("snapshot", "Frozen", view())
+    stored = post(client, saved_id=snapshot)["view"]
+    assert "choices" not in stored and "catalog" not in stored
+    made = _review_set(client, "Frozen · today", saved_id=snapshot, view=opened(stored))["collection"]
+    assert found(saved_id=snapshot) == made
+    assert found(saved_id=snapshot, view=opened(stored)) == made
+
+    # A live saved view, read by id and then sent back with the defaults filled in.
+    dated = {"dates": {"op": "under", "id": "2026"}}
+    live = save("create", "Dated", view(choices=dated))
+    made = _review_set(client, "Dated · today", saved_id=live)["collection"]
+    assert found(saved_id=live, view=opened(view(choices=dated))) == made
+    assert found(saved_id=live, view=view(choices=dated, rules=[], visual=None)) == made
+
+    # An unsaved filtered view: key order, the catalog stamp and empty defaults change nothing.
+    rule = {"field": "rating", "op": ">=", "value": 3}
+    made = _review_set(client, "Rated · today", view=view(rules=[rule]))["collection"]
+    reordered = {"rules": [dict(reversed(rule.items()))], "choices": {}, "catalog": catalog, **view()}
+    assert found(view=reordered) == made
+    assert found(view=view(rules={"mode": "all", "rules": [rule]})) == made
+    assert found(view=view(rules={"rules": [rule]})) == made
+    folder = db.conn.execute("SELECT folder_id FROM photos WHERE id=1").fetchone()[0]
+    made = _review_set(client, "Folder · today", view=view(choices={"folders": {"op": "under", "id": folder}}))
+    emptied = {"folders": {"op": "under", "id": folder, "exclude": []}}
+    assert found(view=view(choices=emptied)) == made["collection"]
+    # A different filter, or the same filter on another saved view, is another source.
+    assert found(view=view(rules=[{**rule, "value": 4}])) is None
+    assert found(view=view(rules={"mode": "any", "rules": [rule, {**rule, "value": 4}]})) is None
+    assert found(saved_id=live, view=view(choices=dated, rules=[rule])) is None
