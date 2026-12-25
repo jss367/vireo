@@ -36,7 +36,7 @@ import './lightbox/open-detail.js';
 import './lightbox/navigation.js';
 import './lightbox/controls.js';
 import './lightbox/delete.js';
-import './lightbox/inat.js';
+import { bindInatReviewReturn } from './lightbox/inat.js';
 import './lightbox/keyboard.js';
 import './lightbox/source-loading.js';
 import './navbar-pipeline-inspector.js';
@@ -58,6 +58,7 @@ import './navbar-globals.js';
 // The markup's handlers were inline attributes, attached before any script
 // listener, so bind them first.
 bindNavbarMarkup();
+bindInatReviewReturn();
 bindLightboxDetails();
 bindLightboxRatings();
 // Modules evaluate in dependency order, not the order the classic scripts

@@ -37,6 +37,7 @@ interface NavRecipeClipboard {
   at?: number | string | null;
 }
 interface NavEditorNavigation {
+  getInatDraft(id: number): NavRecipe | null;
   setLastPhoto(id: number): void;
   getLastPhoto(): number | null;
   setList(photos: (NavPhoto | number)[], currentId?: number | null): void;

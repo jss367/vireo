@@ -8,6 +8,7 @@ import { updateEditorZoomControl } from './zoom.js';
 
 /** @type {EditorState} */ export const state = {
   photoId: null,
+  inatDraft: false,
   versionId: null,
   version: null,
   photo: null,

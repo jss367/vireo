@@ -6,6 +6,38 @@
 //     editor can offer Prev/Next.
 //   - copied recipe: edit settings copied from one photo, to paste onto a
 //     selection elsewhere.
+
+// An iNaturalist review stays in this tab. Only its lookup key travels in
+// the editor fragment and the history entry that owns the return trip.
+/** @typedef {{key:string, index:number, items:InatQueueItem[], quick:boolean, failures:InatPreparationFailure[], fields:Record<string,string|boolean>}} InatReview */
+const reviewKey = 'vireo.inatReview';
+
+/** @param {string} key @returns {InatReview|null} */
+function readInatReview(key) {
+  if (!key) return null;
+  try {
+    const review = JSON.parse(sessionStorage.getItem(reviewKey) || 'null');
+    return review?.key === key && Array.isArray(review.items) ? review : null;
+  } catch { return null; }
+}
+
+/** @param {Omit<InatReview,'key'>} review */
+export function editInatReview(review) {
+  const item = review.items[review.index];
+  if (!item?.publication_recipe) return;
+  const key = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  sessionStorage.setItem(reviewKey, JSON.stringify({...review, key}));
+  history.replaceState({...history.state, inatReview:key}, '');
+  location.assign('/edit/' + item.photo_id + '#inat=' + key);
+}
+
+/** @param {string} key */
+export function takeInatReview(key) {
+  const review = readInatReview(key);
+  if (review) sessionStorage.removeItem(reviewKey);
+  return review;
+}
+
 /** @type {NavEditorNavigation} */
 export var vireoEditNav = (function() {
   var LAST_KEY = 'vireo:lastPhoto';
@@ -32,6 +64,13 @@ export var vireoEditNav = (function() {
     return Promise.resolve().then(callback);
   }
   return {
+    getInatDraft: function(id) {
+      const key = new URLSearchParams(location.hash.slice(1)).get('inat');
+      if (!key) return null;
+      const review = readInatReview(key);
+      const item = review?.items[review.index];
+      return item?.photo_id === id ? item.publication_recipe || null : null;
+    },
     setLastPhoto: function(id) {
       var n = Number(id);
       if (Number.isFinite(n) && n > 0) write(LAST_KEY, n);
@@ -94,6 +133,7 @@ export var vireoEditNav = (function() {
     // workspace activation. The copied recipe is just slider/crop values with no
     // photo ids, so it stays.
     clearWorkspaceScopedCursors: function() {
+      try { sessionStorage.removeItem(reviewKey); } catch { /* Storage disabled. */ }
       write(LAST_KEY, null);
       write(NAV_KEY, null);
     },
