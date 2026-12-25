@@ -2082,3 +2082,100 @@ def test_trip_uses_library_snapshot_for_ranking_and_alternates(app_and_db):
         assert client.post(url, json={"library_source": invalid}).status_code == 400
     assert client.post(url, json={}).status_code == 400
     assert client.post("/api/life-list", json=body).status_code == 400
+
+
+@pytest.mark.parametrize("notes", ["", "Blue & green – near the creek"])
+def test_review_uploads_only_the_render_and_opens_unsaved_form(app_and_db, notes):
+    import io
+    from urllib.parse import parse_qs, urlsplit
+
+    import config as cfg
+    from metadata import find_exiftool
+
+    if not find_exiftool():
+        pytest.skip("ExifTool not installed")
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "test-token"})
+    source = os.path.join(db.photos.get_with_folder_path(pid)["folder_path"], "bird.jpg")
+    Image.new("RGB", (100, 100)).save(source, comment=b"secret location")
+    with open(source, "rb") as original:
+        before = original.read()
+
+    def upload(url, *, files, headers, timeout, allow_redirects):
+        assert url == "https://www.inaturalist.org/photos.json"
+        assert headers["Authorization"] == "Bearer test-token"
+        assert not allow_redirects and timeout
+        payload = files["file"][1].read()
+        assert b"secret location" not in payload
+        with Image.open(io.BytesIO(payload)) as image:
+            assert image.getexif()[274] == 1
+            assert 34853 not in image.getexif()
+            if notes:
+                assert "Blue &amp; green – near the creek" in image.info["xmp"].decode()
+        return MagicMock(status_code=201, json=lambda: {"id": 87})
+
+    with patch("inat.requests.post", side_effect=upload) as post:
+        response = app.test_client().post("/api/inat/review", json={
+            "photo_id": pid, "taxon_name": "Finch & friends", "observed_on": "2026-01-02",
+            "latitude": 0, "longitude": -45.3, "geoprivacy": "open", "description": notes,
+        })
+    assert response.status_code == 200, response.get_json()
+    post.assert_called_once()
+    url = urlsplit(response.get_json()["review_url"])
+    assert url.netloc == "www.inaturalist.org" and url.path == "/observations/new"
+    assert parse_qs(url.query) == {
+        "local_photo_id": ["87"], "taxon_name": ["Finch & friends"],
+        "observed_on_string": ["2026-01-02"], "latitude": ["0"], "longitude": ["-45.3"],
+    }
+    assert not db.inat.get_submissions([pid])
+    with open(source, "rb") as original:
+        assert original.read() == before
+
+
+@pytest.mark.parametrize("fields", [
+    {"geoprivacy": "obscured"}, {"geoprivacy": "private"}, {"geoprivacy": None},
+    {"latitude": None}, {"longitude": 181}, {"additional_photo_ids": [2]},
+])
+def test_review_rejects_unsafe_or_unsupported_requests_before_upload(app_and_db, fields):
+    app, _, pid = app_and_db
+    with patch("inat.requests.post") as post:
+        response = app.test_client().post("/api/inat/review", json={
+            "photo_id": pid, "latitude": 30, "longitude": 0, "geoprivacy": "open", **fields,
+        })
+    assert response.status_code == 400
+    post.assert_not_called()
+
+
+def test_review_respects_omissions_and_does_not_record_failed_uploads(app_and_db):
+    import config as cfg
+
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "test-token"})
+    body = {"photo_id": pid, "taxon_id": 42, "taxon_name": "House Finch", "geoprivacy": "private"}
+    with patch("inat_export.write_inat_metadata"), patch("inat.requests.post") as post:
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"id": 123}
+        response = app.test_client().post("/api/inat/review", json=body)
+        assert response.get_json() == {
+            "review_url": "https://www.inaturalist.org/observations/new?local_photo_id=123&taxon_id=42",
+        }
+        post.return_value.json.return_value = {}
+        assert app.test_client().post("/api/inat/review", json=body).status_code == 502
+        post.return_value.status_code = 401
+        response = app.test_client().post("/api/inat/review", json=body)
+        assert response.status_code == 401
+        # A rejected manual token is replaced in the dialog, like /api/inat/submit.
+        assert response.get_json()["code"] == "inat_token_needed"
+    assert not db.inat.get_submissions([pid])
+
+
+def test_review_without_a_saved_token_asks_for_one_before_upload(app_and_db):
+    import config as cfg
+
+    app, _, pid = app_and_db
+    cfg.save({})
+    with patch("inat.requests.post") as post:
+        response = app.test_client().post("/api/inat/review", json={"photo_id": pid})
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "inat_token_needed"
+    post.assert_not_called()

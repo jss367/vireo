@@ -395,6 +395,9 @@ function showInatDialog(title, sendLabel = '') {
   /** @type {HTMLElement} */ (document.getElementById('inatModalTitle')).textContent = title;
   /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
   const submit = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
+  document.getElementById('inatReviewBtn')?.remove();
+  document.getElementById('inatSingleOptions')?.remove();
+  submit.classList.add('modal-btn-primary');
   submit.hidden = submit.disabled = !sendLabel;
   submit.textContent = sendLabel;
   const cancel = document.querySelector('#inatActions .modal-btn-cancel');
@@ -557,7 +560,8 @@ function reopenInatSubmission() {
   });
   /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
   btn.disabled = false;
-  btn.textContent = pending === 1 ? 'Send to iNaturalist' : 'Send ' + pending + ' observations';
+  btn.textContent = inatQueue.length === 1 ? 'Publish now'
+    : pending === 1 ? 'Send to iNaturalist' : 'Send ' + pending + ' observations';
   const cancel = document.querySelector('#inatActions .modal-btn-cancel'); if (cancel) cancel.textContent = 'Cancel';
 }
 
@@ -821,14 +825,21 @@ export async function exportInatQuickPhotos() {
 }
 
 function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
-  const cards = showInatDialog('Submit to iNaturalist', 'Send to iNaturalist');
+  const cards = showInatDialog('Submit to iNaturalist', 'Publish now');
   if (!inatQueue[0]?.oauth_login) {
     const account = document.createElement('span');
     account.id = 'inatAccount';
     account.innerHTML = 'Manual token · <a href="/settings?category=integrations#inat-account">Set up automatic renewal</a>';
     document.getElementById('inatActions')?.prepend(account);
   }
+  addSingleActions();
   reviewObservations(cards, false, failures);
+  // Tags, views, coordinates and geoprivacy decide whether review is possible.
+  if (!cards.dataset.inatReviewBound) {
+    cards.dataset.inatReviewBound = 'true';
+    for (const type of ['input', 'change', 'click', 'submit']) cards.addEventListener(type, updateInatReview);
+  }
+  updateInatReview();
 }
 
 /**
@@ -850,6 +861,7 @@ function addView(item, redraw) {
   }, async photoId => photoId, photoId => {
     item.additional_photo_ids = [...item.additional_photo_ids, photoId];
     redraw();
+    updateInatReview();
     button()?.focus();
   });
 }
@@ -912,7 +924,8 @@ function refreshObservations(quick, current) {
   heading.textContent = login ? title + ' as ' + login : title;
   const button = /** @type {HTMLButtonElement} */ (document.getElementById(quick ? 'inatQuickExportBtn' : 'inatSubmitBtn'));
   button.textContent = quick ? (count === 1 ? 'Export JPEG…' : 'Export ' + count + ' JPEGs…')
-    : count === 1 ? 'Send to iNaturalist' : 'Send ' + count + ' observations';
+    : count === 1 ? 'Publish now' : 'Send ' + count + ' observations';
+  if (!quick) updateInatReview();
   const strip = /** @type {HTMLElement} */ (document.getElementById('inatStrip'));
   strip.hidden = count < 2;
   strip.replaceChildren();
@@ -1029,19 +1042,180 @@ function readInatSubmission(item) {
   };
 }
 
+// The dialog generation whose review upload is in flight, or -1. A later
+// dialog opened while an old upload finishes must still check eligibility.
+let reviewingGeneration = -1;
+
+/** Offer review on iNaturalist and opening the result. updateInatReview shows them for one observation. */
+function addSingleActions() {
+  const submit = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
+  const options = document.createElement('div');
+  options.id = 'inatSingleOptions';
+  options.innerHTML = '<p id="inatReviewHint" aria-live="polite"></p>' +
+    '<label><input type="checkbox" id="inatOpenAfter"> Open after publishing</label>';
+  submit.parentElement?.before(options);
+  const open = /** @type {HTMLInputElement} */ (options.querySelector('input'));
+  open.checked = isVireoDesktop();
+  const review = document.createElement('button');
+  review.id = 'inatReviewBtn';
+  review.type = 'button';
+  review.className = 'modal-btn modal-btn-primary';
+  review.textContent = 'Review on iNaturalist';
+  review.setAttribute('aria-describedby', 'inatReviewHint');
+  review.addEventListener('click', reviewOnInat);
+  submit.before(review);
+}
+
 /**
- * @param {InatQueueItem} item @param {HTMLElement} statusEl
- * @param {string | undefined} url @param {boolean} open
+ * Review is for one observation with one photo. iNaturalist's form cannot
+ * preset tags or geoprivacy, so those choices require publishing directly.
  */
-async function showInatSubmitted(item, statusEl, url, open) {
+function updateInatReview() {
+  const options = document.getElementById('inatSingleOptions');
+  const review = /** @type {HTMLButtonElement | null} */ (document.getElementById('inatReviewBtn'));
+  const hint = document.getElementById('inatReviewHint');
+  const submit = document.getElementById('inatSubmitBtn');
+  const item = inatQueue[0];
+  if (!options || !review || !hint || !submit || !item || reviewingGeneration === _inatModalGeneration) return;
+  const single = inatQueue.length === 1;
+  options.hidden = review.hidden = !single;
+  submit.classList.toggle('modal-btn-primary', !single);
+  if (!single || !document.getElementById('inatTaxon' + item.cardIndex)) return;
+  const observation = readInatSubmission(item);
+  const located = usableInatCoordinates(observation);
+  let reason = '';
+  if (item.additional_photo_ids.length) {
+    reason = 'Review on iNaturalist supports one photo. Remove the other views to review, or publish directly.';
+  } else if (observation.tags.length) {
+    reason = 'iNaturalist’s form can’t preset tags. Omit the tags to review, or publish directly with them.';
+  } else if (located && observation.geoprivacy !== 'open') {
+    reason = 'iNaturalist’s form can’t preset geoprivacy. Omit coordinates to review, or publish directly with this setting.';
+  }
+  review.disabled = !!reason;
+  hint.textContent = reason || 'Review uploads the photo with any notes. You save the observation on iNaturalist.' +
+    (located ? ' The link includes exact coordinates.' : '');
+}
+
+// Reserve a tab during the click, before a slow render loses user activation.
+// Keep the actual link available in Vireo if either opener fails.
+function reserveInatTab() {
+  if (isVireoDesktop()) return null;
+  const tab = window.open('about:blank', '_blank');
+  if (tab) {
+    tab.opener = null;
+    tab.document.title = 'iNaturalist';
+    tab.document.body.textContent = 'Waiting for iNaturalist…';
+  }
+  return tab;
+}
+
+/** @param {Window | null} tab @param {string} url */
+async function openInatResult(tab, url) {
+  if (isVireoDesktop()) return _inatOpenUrl(url);
+  if (!tab || tab.closed) return false;
+  try {
+    tab.location.replace(url);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function checkedSubmissions() {
+  const submissions = inatQueue.map(readInatSubmission);
+  const invalid = submissions.findIndex(s => (s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s));
+  if (invalid >= 0) {
+    const idx = inatQueue[invalid]?.cardIndex ?? 0;
+    selectObservation(idx);
+    const card = document.getElementById('inatCard' + idx);
+    const field = /** @type {HTMLInputElement | null} */ (card?.querySelector('[aria-invalid=true]'));
+    field?.focus();
+    document.getElementById('inatGeoHint' + idx)?.scrollIntoView({block: 'nearest'});
+    return null;
+  }
+  return submissions;
+}
+
+function lockInatActions() {
+  const controls = document.querySelectorAll(/** @type {'input'} */ (
+    '#inatCards input, #inatCards select, #inatCards textarea, #inatCards button, ' +
+    '#inatReviewBtn, #inatSubmitBtn, #inatOpenAfter, #inatAdd, #inatRemove'
+  ));
+  const enabled = Array.from(controls).filter(control => !control.disabled);
+  enabled.forEach(control => { control.disabled = true; });
+  return () => enabled.forEach(control => { control.disabled = false; });
+}
+
+async function reviewOnInat() {
+  const review = /** @type {HTMLButtonElement | null} */ (document.getElementById('inatReviewBtn'));
+  if (_lbGuardReadOnly() || !review || review.disabled || inatQueue.length !== 1) return;
+  if (document.getElementById('inatPicker') || !validInatTags()) return;
+  const checked = checkedSubmissions()?.[0];
+  if (!checked) return;
+  // Review can't carry tags or extra views; never drop them silently.
+  if (checked.tags.length || checked.additional_photo_ids.length) {
+    updateInatReview();
+    return;
+  }
+  // JSON.stringify omits undefined values, so the request carries neither field.
+  const submission = {...checked, tags: undefined, additional_photo_ids: undefined};
+  const generation = _inatModalGeneration;
+  const options = /** @type {HTMLElement} */ (document.getElementById('inatSingleOptions'));
+  const tab = reserveInatTab();
+  const unlock = lockInatActions();
+  reviewingGeneration = generation;
+  review.textContent = 'Uploading photo…';
+  let url;
+  try {
+    const result = await /** @type {Promise<{review_url: string}>} */ (safeFetch('/api/inat/review', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(submission),
+    }, {toast: false}));
+    url = result.review_url;
+    if (!url) throw new Error('iNaturalist did not return a review link.');
+  } catch (error) {
+    if (reviewingGeneration === generation) reviewingGeneration = -1;
+    tab?.close();
+    if (generation !== _inatModalGeneration) return;
+    unlock();
+    review.textContent = 'Review on iNaturalist';
+    if (/** @type {{code?: string}} */ (error).code === 'inat_token_needed') {
+      // Ask for a new token in place so the filled-in details are kept.
+      showInatTokenRetry(/** @type {Error} */ (error).message, submission.expected_login);
+      return;
+    }
+    showToast(_inatErrorMessage(error), 'error');
+    return;
+  }
+  if (reviewingGeneration === generation) reviewingGeneration = -1;
+  if (generation !== _inatModalGeneration) {
+    tab?.close();
+    return;
+  }
+  review.remove();
+  document.getElementById('inatSubmitBtn')?.setAttribute('hidden', '');
+  document.getElementById('inatAdd')?.setAttribute('hidden', '');
+  const cancel = document.querySelector('#inatActions .modal-btn-cancel');
+  if (cancel) cancel.textContent = 'Close';
+  options.innerHTML = 'Photo uploaded. Sign in to the same iNaturalist account and click Save observation there. ' +
+    '<a href="' + escapeAttr(url) + '" data-external-link target="_blank" rel="noopener">Open review page</a>';
+  bindExternalLinks(options);
+  if (!await openInatResult(tab, url) && generation === _inatModalGeneration) {
+    showToast('Could not open iNaturalist. Use the review link to continue.', 'warning');
+  }
+}
+
+/**
+ * Opening the observation afterwards is handled by inatDoSubmit's
+ * "Open after publishing" option.
+ *
+ * @param {InatQueueItem} item @param {HTMLElement} statusEl
+ * @param {string | undefined} url
+ */
+function showInatSubmitted(item, statusEl, url) {
   item.submitted = true;
   statusEl.className = 'inat-card-status success';
   statusEl.innerHTML = '&#10003; Submitted — <a href="' + escapeAttr(url || '') + '" target="_blank" data-external-link style="color:var(--accent);">View on iNaturalist</a>';
   bindExternalLinks(statusEl);
-  if (open && url && isVireoDesktop()) {
-    const opened = await openExternal(url);
-    if (!opened) showToast('Submitted, but could not open iNaturalist: ' + url, 'error');
-  }
 }
 
 /**
@@ -1063,12 +1237,14 @@ function showInatSubmitFailure(item, statusEl, failure) {
 
 /** @param {HTMLButtonElement} btn */
 function beginSubmission(btn) {
+  lockInatActions();
+  document.getElementById('inatSingleOptions')?.remove();
+  document.getElementById('inatReviewBtn')?.remove();
+  btn.classList.add('modal-btn-primary');
   btn.disabled = true;
   btn.textContent = 'Submitting…';
   document.getElementById('inatAdd')?.setAttribute('hidden', '');
   document.getElementById('inatRemove')?.setAttribute('hidden', '');
-  document.querySelectorAll(/** @type {'input'} */ ('#inatCards input, #inatCards select, #inatCards textarea, #inatCards button'))
-    .forEach(control => { control.disabled = true; });
 
   var progress = /** @type {HTMLElement} */ (document.getElementById('inatProgress'));
   var fill = /** @type {HTMLElement} */ (document.getElementById('inatProgressFill'));
@@ -1083,17 +1259,12 @@ export async function inatDoSubmit() {
   if (_lbGuardReadOnly()) return false;
   const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
   if (btn.disabled || !inatQueue.length || document.getElementById('inatPicker') || !validInatTags()) return false;
-  const submissions = inatQueue.map(readInatSubmission);
-  const invalid = submissions.findIndex(s => (s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s));
-  if (invalid >= 0) {
-    const idx = inatQueue[invalid]?.cardIndex ?? 0;
-    selectObservation(idx);
-    const card = document.getElementById('inatCard' + idx);
-    const field = /** @type {HTMLInputElement | null} */ (card?.querySelector('[aria-invalid=true]'));
-    field?.focus();
-    document.getElementById('inatGeoHint' + idx)?.scrollIntoView({block: 'nearest'});
-    return false;
-  }
+  const submissions = checkedSubmissions();
+  if (!submissions) return false;
+  // The option is only offered while the dialog holds one observation.
+  const open = inatQueue.length === 1 &&
+    /** @type {HTMLInputElement | null} */ (document.getElementById('inatOpenAfter'))?.checked;
+  let tab = open ? reserveInatTab() : null;
   const {fill, text} = beginSubmission(btn);
   var queue = inatQueue;
   var generation = _inatModalGeneration;
@@ -1136,8 +1307,13 @@ export async function inatDoSubmit() {
         statusEl.className = 'inat-card-status error';
         statusEl.textContent = '✗ ' + result.error;
       } else {
-        await showInatSubmitted(item, statusEl, result.observation_url, total === 1);
+        showInatSubmitted(item, statusEl, result.observation_url);
         succeeded++;
+        if (open && result.observation_url) {
+          const opened = await openInatResult(tab, result.observation_url);
+          tab = null;
+          if (!opened) showToast('Published. Use the observation link to open iNaturalist.', 'warning');
+        }
       }
     } catch(e) { const failure = /** @type {Error & {body?: {partial?: boolean, observation_url?: string}}} */ (e instanceof Error ? e : new Error(String(e)));
       if (generation !== _inatModalGeneration) break;
@@ -1152,13 +1328,25 @@ export async function inatDoSubmit() {
 
     done++;
     if (generation !== _inatModalGeneration) break;
-    const tab = document.getElementById('inatTab' + item.cardIndex);
-    if (tab) tab.classList.add(statusEl.classList.contains('error') ? 'error' : 'success');
+    const tabButton = document.getElementById('inatTab' + item.cardIndex);
+    if (tabButton) tabButton.classList.add(statusEl.classList.contains('error') ? 'error' : 'success');
     fill.style.width = Math.round((done / total) * 100) + '%';
     text.textContent = done + ' / ' + total + ' processed (' + succeeded + ' succeeded)';
   }
 
+  tab?.close();
   if (owner !== _inatSubmitOwner) return;
+  finishInatSubmit(btn, queue, generation, succeeded, total, tokenNeeded);
+}
+
+/**
+ * Settle the modal once the submit loop that still owns it has stopped.
+ *
+ * @param {HTMLButtonElement} btn @param {InatQueueItem[]} queue
+ * @param {number} generation @param {number} succeeded @param {number} total
+ * @param {boolean} tokenNeeded
+ */
+function finishInatSubmit(btn, queue, generation, succeeded, total, tokenNeeded) {
   _inatSubmitting = false;
   if (_inatCancelled || generation !== _inatModalGeneration) {
     // Modal is already closed (closeInatModal deferred the queue cleanup

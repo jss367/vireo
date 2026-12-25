@@ -65,6 +65,12 @@ All notable changes to Vireo are documented in this file.
   list instead of scrolling out of reach.
 
 ### Added
+- **Review a photo on iNaturalist before publishing.** With a connected
+  account or token, choose **Review on iNaturalist** to upload one photo
+  and open the filled-in form. You click **Save observation** there.
+  For private or obscured locations, omit coordinates before review or
+  choose **Publish now** to keep your geoprivacy setting. You can also
+  choose whether to open the published observation.
 - **Browse your published photos by family.** Choose a cover in **Life List →
   Publish Website**. Visitors can find related species through Families, search
   common and scientific names, and sort by taxonomy, name, or first sighting.

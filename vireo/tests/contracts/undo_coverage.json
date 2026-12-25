@@ -266,6 +266,7 @@
       "POST /api/import/pending-archives/<archive_id>/discard",
       "POST /api/import/pending-archives/<archive_id>/send",
       "POST /api/inat/export",
+      "POST /api/inat/review",
       "POST /api/inat/submit",
       "POST /api/inat/submit-batch",
       "POST /api/jobs/<job_id>/source-cleanup",

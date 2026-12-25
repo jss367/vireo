@@ -1,6 +1,7 @@
 """iNaturalist API client for Vireo."""
 
 from datetime import UTC, datetime
+from urllib.parse import urlencode
 
 import requests
 
@@ -116,6 +117,41 @@ def upload_photo(token, observation_id, photo_path):
     if resp.status_code not in (200, 201):
         raise InatApiError(f"Photo upload failed ({resp.status_code}): {resp.text[:200]}")
     return resp.json()
+
+
+def upload_for_review(token, photo_path, *, taxon_id, taxon_name, observed_on, latitude, longitude):
+    """Upload an unattached photo and return the unsaved new-observation form."""
+    try:
+        with open(photo_path, "rb") as photo:
+            response = requests.post(
+                f"{INAT_RAILS}/photos.json", files={"file": ("photo.jpg", photo, "image/jpeg")},
+                headers=_headers(token), timeout=INAT_UPLOAD_TIMEOUT, allow_redirects=False,
+            )
+    except requests.RequestException as exc:
+        raise InatApiError("Could not confirm the photo upload. No observation was created.") from exc
+    if response.status_code in (401, 403):
+        raise InatAuthError("iNaturalist token is invalid or expired.")
+    if response.status_code not in (200, 201):
+        raise InatApiError(f"Photo upload failed ({response.status_code}).")
+    try:
+        photo_id = response.json()["id"]
+        if type(photo_id) is not int or photo_id <= 0:
+            raise ValueError
+    except (ValueError, KeyError, TypeError) as exc:
+        raise InatApiError("iNaturalist did not return a photo ID. No observation was created.") from exc
+
+    # ObservationsController#new syncs local_photo_id before applying these
+    # overrides. The separate /observations/upload page does not read them.
+    params = {"local_photo_id": photo_id}
+    if taxon_id:
+        params["taxon_id"] = taxon_id
+    elif taxon_name:
+        params["taxon_name"] = taxon_name
+    if observed_on:
+        params["observed_on_string"] = observed_on
+    if latitude is not None and longitude is not None:
+        params.update(latitude=latitude, longitude=longitude)
+    return f"{INAT_RAILS}/observations/new?{urlencode(params)}"
 
 
 def submit_observation(token, photo_path, taxon_name=None, observed_on=None,

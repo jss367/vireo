@@ -366,6 +366,7 @@ def test_new_places_reviews_two_views_as_one_observation(live_server, page):
     page.get_by_label("side.jpg").check()
     page.get_by_role("button", name="Review observation").click()
     expect(page.locator("#inatCards")).to_contain_text("2 views of one individual")
+    expect(page.locator("#inatReviewBtn")).to_be_disabled()
     page.locator("#inatSubmitBtn").click()
     expect(page.locator("#receipt a")).to_have_text("View observation on iNaturalist")
     assert [(s["photo_id"], s["additional_photo_ids"], s["taxon_id"]) for s in submissions] == [(1, [2], 20)]
@@ -656,7 +657,7 @@ def test_back_from_library_discards_late_preparation(live_server, page):
     with page.expect_response("**/api/inat/prepare/2"):
         pending[0].fulfill(json=_prepared("direct", []))
     expect(page.locator("#inatStrip")).to_be_hidden()
-    expect(page.locator("#inatSubmitBtn")).to_have_text("Send to iNaturalist")
+    expect(page.locator("#inatSubmitBtn")).to_have_text("Publish now")
 
 
 def test_ready_species_compares_destinations_and_binds_the_chosen_edit(live_server, page):
@@ -689,6 +690,148 @@ def test_ready_species_compares_destinations_and_binds_the_chosen_edit(live_serv
         panel.get_by_role("button", name="Review observation").click()
     assert request.value.headers["x-vireo-publication"] == "website.jpg-edit"
     expect(page.locator("#inatModal")).to_contain_text("website.jpg")
+
+
+def test_review_opens_prefilled_page_without_publishing(live_server, page):
+    review_url = "https://www.inaturalist.org/observations/new?local_photo_id=87"
+    page.context.route(review_url, lambda route: route.fulfill(body="Save observation"))
+    page.route("**/api/inat/review", lambda route: route.fulfill(json={"review_url": review_url}))
+    published = []
+    page.route("**/api/inat/submit", lambda route: published.append(route))
+    _open(live_server, page, "direct", OPTIONS)
+    page.locator("#inatSpecies0").select_option("0")
+    page.locator("#inatDate0").fill("2026-01-02")
+    page.locator("#inatDesc0").fill("Down by the creek")
+    page.locator("#inatLat0").fill("0")
+    expect(page.locator("#inatOpenAfter")).not_to_be_checked()
+    with page.expect_popup() as popup, page.expect_request("**/api/inat/review") as request:
+        page.get_by_role("button", name="Review on iNaturalist").click()
+    expect(popup.value).to_have_url(review_url)
+    popup.value.close()
+    assert request.value.post_data_json == {
+        "photo_id": 1, "taxon_name": "Haemorhous mexicanus", "observed_on": "2026-01-02",
+        "latitude": 0, "longitude": -117.1, "geoprivacy": "open", "description": "Down by the creek",
+    }
+    expect(page.locator("#inatSubmitBtn")).to_be_hidden()
+    expect(page.get_by_role("link", name="Open review page")).to_have_attribute("href", review_url)
+    assert not published
+
+
+def test_review_protects_gps_and_keeps_link_if_popup_blocked(live_server, page):
+    _open(live_server, page, "direct", OPTIONS)
+    page.evaluate("window.open = () => null")
+    review_url = "https://www.inaturalist.org/observations/new?local_photo_id=87"
+    page.route("**/api/inat/review", lambda route: route.fulfill(json={"review_url": review_url}))
+    review = page.locator("#inatReviewBtn")
+    page.locator("#inatGeo0").select_option("private")
+    expect(review).to_be_disabled()
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+    expect(page.locator("#inatReviewHint")).to_contain_text("Omit coordinates")
+    page.locator("#inatIncludeLocation0").uncheck()
+    with page.expect_request("**/api/inat/review") as request:
+        review.click()
+    assert request.value.post_data_json["latitude"] is None
+    assert request.value.post_data_json["longitude"] is None
+    expect(page.get_by_role("link", name="Open review page")).to_have_attribute("href", review_url)
+    page.locator("#inatActions .modal-btn-cancel").click()
+    page.evaluate("submitToInat(1)")
+    expect(page.locator("#inatReviewBtn")).to_be_enabled()
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+
+
+def test_browser_can_open_published_observation(live_server, page):
+    url = "https://www.inaturalist.org/observations/77"
+    page.context.route(url, lambda route: route.fulfill(body="Published"))
+    page.route("**/api/inat/submit", lambda route: route.fulfill(json={"observation_url": url}))
+    _open(live_server, page, "direct", OPTIONS)
+    page.get_by_label("Open after publishing").check()
+    with page.expect_popup() as popup:
+        page.locator("#inatSubmitBtn").click()
+    expect(popup.value).to_have_url(url)
+    popup.value.close()
+    expect(page.locator("#inatReviewBtn")).to_be_hidden()
+    expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
+
+
+def test_review_of_a_closed_dialog_does_not_let_the_next_one_drop_tags(live_server, page):
+    _open(live_server, page, "direct", OPTIONS)
+    page.evaluate("window.open = () => null")
+    pending = []
+    page.route("**/api/inat/review", lambda route: pending.append(route))
+    with page.expect_request("**/api/inat/review"):
+        page.locator("#inatReviewBtn").click()
+    page.locator("#inatActions .modal-btn-cancel").click()
+    page.evaluate("submitToInat(1)")
+    expect(page.locator("#inatModal")).to_have_class("modal-overlay open")
+    page.locator("#inatTag0").fill("Perched")
+    page.locator("#inatTag0").press("Enter")
+    review = page.locator("#inatReviewBtn")
+    expect(review).to_be_disabled()
+    expect(page.locator("#inatReviewHint")).to_contain_text("can’t preset tags")
+    # Even if the button is forced on, review must not upload without the tag.
+    page.evaluate("document.getElementById('inatReviewBtn').disabled = false")
+    review.click()
+    expect(review).to_be_disabled()
+    assert len(pending) == 1
+    pending[0].fulfill(json={"review_url": "https://www.inaturalist.org/observations/new?local_photo_id=87"})
+    expect(page.get_by_role("link", name="Open review page")).to_have_count(0)
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+
+
+def test_review_failure_keeps_edits_and_allows_retry(live_server, page):
+    page.set_viewport_size({"width": 1000, "height": 650})
+    _open(live_server, page, "direct", OPTIONS)
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'vireo-gold')")
+    page.evaluate("window.open = () => null")
+    page.route("**/api/inat/review", lambda route: route.fulfill(
+        status=502, json={"error": "Photo upload failed."},
+    ))
+    page.locator("#inatDesc0").fill("Keep these notes")
+    review = page.locator("#inatReviewBtn")
+    expect(review).to_be_in_viewport(ratio=1)
+    expect(page.locator("#inatSubmitBtn")).to_be_in_viewport(ratio=1)
+    review.click()
+    expect(page.locator("#toastContainer")).to_contain_text("Photo upload failed.")
+    expect(page.locator("#inatDesc0")).to_have_value("Keep these notes")
+    expect(page.locator("#inatDesc0")).to_be_editable()
+    expect(review).to_be_enabled()
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+
+
+def test_review_with_a_rejected_token_asks_for_a_new_one_in_the_dialog(live_server, page):
+    _open(live_server, page, "direct", OPTIONS)
+    page.evaluate("window.open = () => null")
+    reviews = []
+    review_url = "https://www.inaturalist.org/observations/new?local_photo_id=87"
+
+    def review_route(route):
+        reviews.append(route.request.post_data_json)
+        if len(reviews) == 1:
+            route.fulfill(status=401, json={
+                "error": "The saved iNaturalist token has expired. Paste a new token.",
+                "code": "inat_token_needed",
+            })
+        else:
+            route.fulfill(json={"review_url": review_url})
+
+    page.route("**/api/inat/review", review_route)
+    page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
+    page.locator("#inatDesc0").fill("Keep these notes")
+    review = page.locator("#inatReviewBtn")
+    review.click()
+    setup = page.locator("#inatTokenSetup")
+    expect(setup).to_contain_text("The saved iNaturalist token has expired. Paste a new token.")
+    expect(page.locator("#inatDesc0")).to_have_value("Keep these notes")
+
+    page.locator("#inatQuickToken").fill("new-token")
+    page.get_by_role("button", name="Validate & Save").click()
+    expect(setup).to_have_count(0)
+    expect(page.locator("#inatDesc0")).to_have_value("Keep these notes")
+    expect(review).to_be_enabled()
+    review.click()
+    expect(page.get_by_role("link", name="Open review page")).to_have_attribute("href", review_url)
+    assert len(reviews) == 2
+    assert reviews[1]["description"] == "Keep these notes"
 
 
 def test_a_rejected_token_is_replaced_in_the_dialog_without_losing_the_fields(live_server, page):

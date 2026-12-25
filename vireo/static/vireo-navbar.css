@@ -1694,10 +1694,21 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   box-sizing: border-box; display: flex; flex-direction: column;
   padding: 0; border-radius: 12px; font-size: 13px; color: var(--text-primary);
 }
-#inatModal [hidden], .inat-modal:has(#inatPicker) :is(#inatCards, #inatStrip, #inatActions) { display: none; }
+#inatModal [hidden], .inat-modal:has(#inatPicker) :is(#inatCards, #inatStrip, #inatActions, #inatSingleOptions) { display: none; }
 .inat-heading, #inatActions, #inatStrip:not([hidden]), .inat-links, .inat-pages {
   display: flex; align-items: center; gap: 10px;
 }
+#inatActions { flex-wrap: wrap; }
+#inatSingleOptions {
+  padding: 12px 22px 0; border-top: 1px solid var(--border-primary);
+  color: var(--text-secondary); font-size: 13px; line-height: 1.45;
+}
+#inatSingleOptions:not([hidden]) + #inatActions { border-top: 0; }
+#inatReviewHint { margin: 0 0 8px; }
+#inatSingleOptions label { display: flex; align-items: center; gap: 6px; }
+#inatSingleOptions a { color: var(--accent); }
+#inatReviewBtn { order: 2; }
+#inatReviewBtn + #inatSubmitBtn { background: var(--bg-tertiary); color: var(--text-primary); }
 .inat-heading { justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--border-primary); }
 .inat-heading h3 { margin: 0; font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
 #inatCards, #inatPicker { overflow-y: auto; min-height: 0; padding: 20px 22px; overscroll-behavior: contain; }

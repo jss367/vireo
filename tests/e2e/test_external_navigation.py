@@ -223,7 +223,7 @@ def test_valid_inline_token_switches_modal_to_direct_submission(live_server, pag
     expect(page.locator("#inatTokenSetup")).to_have_count(0)
     expect(page.locator("#inatSubmitBtn")).to_be_visible()
     expect(page.locator("#inatSubmitBtn")).to_be_enabled()
-    expect(page.locator("#inatSubmitBtn")).to_have_text("Send to iNaturalist")
+    expect(page.locator("#inatSubmitBtn")).to_have_text("Publish now")
     assert submissions == []
 
 
@@ -783,3 +783,29 @@ def test_connect_inaturalist_from_send_dialog_and_disconnect(live_server, page, 
     expect(page.locator("#inatClientId")).to_have_value("public-id")
     expect(page.locator("#cfgInatToken")).to_be_visible()
     store.delete_password.assert_called_once()
+
+
+def test_native_inat_review_always_opens_and_publish_can_stay_in_vireo(live_server, page):
+    page.goto(f"{live_server['url']}/browse")
+    _mock_tauri(page)
+    page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json={**_item(), "mode": "direct"}))
+    url = "https://www.inaturalist.org/observations/new?local_photo_id=87"
+    page.route("**/api/inat/review", lambda route: route.fulfill(json={"review_url": url}))
+    page.route("**/api/inat/submit", lambda route: route.fulfill(json={
+        "observation_url": "https://www.inaturalist.org/observations/77",
+    }))
+    page.evaluate("submitToInat(1)")
+    after = page.get_by_label("Open after publishing")
+    expect(after).to_be_checked()
+    after.uncheck()
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
+    expect(page.locator("#inatSubmitBtn")).to_be_hidden()
+    expect(page.locator("#inatActions .modal-btn-cancel")).to_have_text("Close")
+    assert not _open_commands(page)
+    page.locator("#inatActions .modal-btn-cancel").click()
+    page.evaluate("submitToInat(1)")
+    after.uncheck()
+    page.locator("#inatReviewBtn").click()
+    expect(page.locator("#inatSingleOptions")).to_contain_text("Photo uploaded")
+    assert [call["args"]["url"] for call in _open_commands(page)] == [url]
