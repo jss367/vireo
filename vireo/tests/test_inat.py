@@ -1816,7 +1816,36 @@ def test_queue_upload_checks_token_owner_before_creating_observation(app_and_db)
             "photo_id": pid, "expected_login": "birder", "taxon_id": 781,
         })
     assert response.status_code == 403
+    assert response.get_json()["code"] == "inat_token_needed"
+    assert "belongs to other" in response.get_json()["error"]
+    assert "for birder" in response.get_json()["error"]
     submit.assert_not_called()
+
+
+def test_queue_upload_asks_for_a_new_token_when_the_saved_one_expired(app_and_db):
+    import config as cfg
+    app, _, pid = app_and_db
+    cfg.save({"inat_token": "fake-token"})
+    with patch("inat.validate_token", return_value=None), patch("inat.submit_observation") as submit:
+        response = app.test_client().post("/api/inat/submit", json={
+            "photo_id": pid, "expected_login": "birder", "taxon_id": 781,
+        })
+    assert response.status_code == 401
+    body = response.get_json()
+    assert body["code"] == "inat_token_needed"
+    assert body["error"] == "The saved iNaturalist token has expired. Paste a new token for birder."
+    submit.assert_not_called()
+
+
+def test_expired_manual_token_at_upload_asks_for_a_new_token(app_and_db):
+    import config as cfg
+    import inat
+    app, _, pid = app_and_db
+    cfg.save({"inat_token": "fake-token"})
+    with patch("inat.submit_observation", side_effect=inat.InatAuthError("expired")):
+        response = app.test_client().post("/api/inat/submit", json={"photo_id": pid})
+    assert response.status_code == 401
+    assert response.get_json()["code"] == "inat_token_needed"
 
 
 @pytest.mark.parametrize("new_total", [1, 3])

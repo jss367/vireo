@@ -399,14 +399,21 @@ function _inatAlreadySubmittedWarning(/** @type {InatQueueItem} */ item) {
   return '<div class="inat-card-status warning" style="margin-top:6px;">&#9888; Already submitted to iNaturalist: ' + linkOrText + '. Opening a new upload will create a duplicate observation.</div>';
 }
 
-function showInatTokenSetup() {
+/**
+ * The token field in the dialog's action row. ``introHtml`` says why a token
+ * is needed; ``onSaved`` runs once the pasted token is validated and saved.
+ *
+ * @param {string} introHtml @param {string} hint @param {() => void} onSaved
+ */
+function showInatTokenSetup(introHtml, hint, onSaved) {
+  document.getElementById('inatTokenSetup')?.remove();
   const form = document.createElement('form');
   form.id = 'inatTokenSetup';
   form.innerHTML =
-    '<div>Direct submission needs an iNaturalist token. ' +
+    '<div>' + introHtml + ' ' +
       '<a href="/settings?category=integrations#inat-account">Connect once in Settings</a> for automatic renewal.</div>' +
     '<div class="inat-card-status"><a href="https://www.inaturalist.org/users/api_token" target="_blank" rel="noopener" data-external-link>Get a token</a> ' +
-      '<span id="inatQuickTokenStatus" role="status">for 24 hours of manual access.</span></div>' +
+      '<span id="inatQuickTokenStatus" role="status">' + escapeHtml(hint) + '</span></div>' +
     '<div class="inat-token-controls">' +
       '<input id="inatQuickToken" type="password" autocomplete="off" aria-label="iNaturalist token" ' +
         'aria-describedby="inatQuickTokenStatus" placeholder="Paste iNaturalist token">' +
@@ -415,9 +422,46 @@ function showInatTokenSetup() {
   bindExternalLinks(form);
   form.addEventListener('submit', event => {
     event.preventDefault();
-    validateAndSaveInatToken();
+    validateAndSaveInatToken(onSaved);
   });
   document.getElementById('inatActions')?.prepend(form);
+  return form;
+}
+
+/**
+ * The saved manual token cannot send the observation (expired, or for
+ * another account than the one the observation is for): ask for a new token
+ * in place, so the fields already filled in are kept.
+ *
+ * @param {string} message @param {string | undefined} login
+ */
+function showInatTokenRetry(message, login) {
+  const hint = login
+    ? 'while signed in to iNaturalist as ' + login + '. It lasts 24 hours.'
+    : 'while signed in to iNaturalist. It lasts 24 hours.';
+  const form = showInatTokenSetup(escapeHtml(message), hint, () => {
+    form.remove();
+    reopenInatSubmission();
+  });
+  /** @type {HTMLInputElement | null} */ (form.querySelector('#inatQuickToken'))?.focus();
+}
+
+/** Let the observations not yet sent be edited and sent again. */
+function reopenInatSubmission() {
+  const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
+  const pending = inatQueue.filter(item => !item.submitted).length;
+  inatQueue.forEach((item, idx) => {
+    if (item.submitted) return;
+    document.querySelectorAll(/** @type {'input'} */ (
+      '#inatCard' + idx + ' input, #inatCard' + idx + ' select, #inatCard' + idx + ' textarea, #inatCard' + idx + ' button'))
+      .forEach(control => { control.disabled = false; });
+    const status = document.getElementById('inatStatus' + idx);
+    if (status) { status.className = 'inat-card-status'; status.textContent = ''; }
+  });
+  /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
+  btn.disabled = false;
+  btn.textContent = pending === 1 ? 'Send to iNaturalist' : 'Send All to iNaturalist';
+  const cancel = document.querySelector('#inatActions .modal-btn-cancel'); if (cancel) cancel.textContent = 'Cancel';
 }
 
 export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /** @type {InatPreparationFailure[]} */ failures) {
@@ -425,7 +469,10 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
   _inatQuickFailures = (failures || []).slice();
   const title = items.length === 1 ? 'Send to iNaturalist' : 'Send ' + items.length + ' photos to iNaturalist';
   const cards = showInatDialog(title);
-  showInatTokenSetup();
+  showInatTokenSetup('Direct submission needs an iNaturalist token.', 'for 24 hours of manual access.', () => {
+    if (!inatQueue[0]?.comparison?.additionalPhotoIds?.length) _inatApplyQuickChoicesToQueue();
+    openInatModal(_inatQuickFailures);
+  });
   const additional = items[0]?.comparison?.additionalPhotoIds;
   if (additional?.length) {
     cards.textContent = (1 + additional.length) + ' views of one individual';
@@ -568,7 +615,7 @@ function _inatRenderQuickCards(cards, html) {
   if (exportButton) exportButton.addEventListener('click', function() { exportInatQuickPhotos(); });
 }
 
-async function validateAndSaveInatToken() {
+async function validateAndSaveInatToken(/** @type {() => void} */ onSaved) {
   var input = /** @type {HTMLInputElement} */ (document.getElementById('inatQuickToken'));
   var status = /** @type {HTMLElement} */ (document.getElementById('inatQuickTokenStatus'));
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('inatQuickTokenBtn'));
@@ -597,9 +644,8 @@ async function validateAndSaveInatToken() {
       /** @type {HTMLInputElement} */ (document.getElementById('inatQuickToken')) !== input
     ) return;
     status.className = 'inat-card-status success';
-    status.textContent = '\u2713 Valid token' + (data.login ? ' for ' + data.login : '') + '. Opening direct submission\u2026';
-    if (!inatQueue[0]?.comparison?.additionalPhotoIds?.length) _inatApplyQuickChoicesToQueue();
-    openInatModal(_inatQuickFailures);
+    status.textContent = '\u2713 Valid token' + (data.login ? ' for ' + data.login : '') + '.';
+    onSaved();
   } catch(e) { const failure = /** @type {Error & {body?: {partial?: boolean, observation_url?: string}}} */ (e instanceof Error ? e : new Error(String(e)));
     if (generation !== _inatModalGeneration) return;
     status.className = 'inat-card-status error';
@@ -866,6 +912,38 @@ function readInatSubmission(item, i) {
   };
 }
 
+/**
+ * @param {InatQueueItem} item @param {HTMLElement} statusEl
+ * @param {string | undefined} url @param {boolean} open
+ */
+async function showInatSubmitted(item, statusEl, url, open) {
+  item.submitted = true;
+  statusEl.className = 'inat-card-status success';
+  statusEl.innerHTML = '&#10003; Submitted — <a href="' + escapeAttr(url || '') + '" target="_blank" data-external-link style="color:var(--accent);">View on iNaturalist</a>';
+  bindExternalLinks(statusEl);
+  if (open && url && isVireoDesktop()) {
+    const opened = await openExternal(url);
+    if (!opened) showToast('Submitted, but could not open iNaturalist: ' + url, 'error');
+  }
+}
+
+/**
+ * @param {InatQueueItem} item @param {HTMLElement} statusEl
+ * @param {Error & {body?: {partial?: boolean, observation_url?: string}}} failure
+ */
+function showInatSubmitFailure(item, statusEl, failure) {
+  statusEl.className = 'inat-card-status error';
+  if (failure.body && failure.body.partial && failure.body.observation_url) {
+    // The observation exists, so sending this card again would duplicate it.
+    item.submitted = true;
+    statusEl.innerHTML = '&#10007; ' + escapeHtml(failure.message) +
+      ' <a href="' + escapeAttr(failure.body.observation_url) + '" target="_blank" rel="noopener" data-external-link style="color:var(--danger);text-decoration:underline;">View created observation</a>';
+    bindExternalLinks(statusEl);
+  } else {
+    statusEl.textContent = '✗ ' + failure.message;
+  }
+}
+
 export async function inatDoSubmit() {
   if (_lbGuardReadOnly()) return false;
   const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
@@ -888,15 +966,16 @@ export async function inatDoSubmit() {
   var queue = inatQueue;
   var generation = _inatModalGeneration;
   var owner = ++_inatSubmitOwner;
-  var total = queue.length;
+  var total = queue.filter(item => !item.submitted).length;
   var done = 0;
   var succeeded = 0;
+  var tokenNeeded = false;
   _inatSubmitting = true;
   _inatCancelled = false;
 
   for (var i = 0; i < total; i++) {
     if (_inatCancelled || generation !== _inatModalGeneration) break;
-    var item = queue[i]; if (!item) continue;
+    var item = queue[i]; if (!item || item.submitted) continue;
     var statusEl = /** @type {HTMLElement} */ (document.getElementById('inatStatus' + i));
     const submission = submissions[i]; if (!submission) continue;
     statusEl.className = 'inat-card-status';
@@ -923,24 +1002,17 @@ export async function inatDoSubmit() {
         statusEl.className = 'inat-card-status error';
         statusEl.textContent = '✗ ' + result.error;
       } else {
-        statusEl.className = 'inat-card-status success';
-        statusEl.innerHTML = '&#10003; Submitted — <a href="' + escapeAttr(result.observation_url || '') + '" target="_blank" data-external-link style="color:var(--accent);">View on iNaturalist</a>';
-        bindExternalLinks(statusEl);
-        if (total === 1 && result.observation_url && isVireoDesktop()) {
-          var opened = await openExternal(result.observation_url);
-          if (!opened) showToast('Submitted, but could not open iNaturalist: ' + result.observation_url, 'error');
-        }
+        await showInatSubmitted(item, statusEl, result.observation_url, total === 1);
         succeeded++;
       }
     } catch(e) { const failure = /** @type {Error & {body?: {partial?: boolean, observation_url?: string}}} */ (e instanceof Error ? e : new Error(String(e)));
       if (generation !== _inatModalGeneration) break;
-      statusEl.className = 'inat-card-status error';
-      if (failure.body && failure.body.partial && failure.body.observation_url) {
-        statusEl.innerHTML = '&#10007; ' + escapeHtml(failure.message) +
-          ' <a href="' + escapeAttr(failure.body.observation_url) + '" target="_blank" rel="noopener" data-external-link style="color:var(--danger);text-decoration:underline;">View created observation</a>';
-        bindExternalLinks(statusEl);
-      } else {
-        statusEl.textContent = '✗ ' + failure.message;
+      showInatSubmitFailure(item, statusEl, failure);
+      if (/** @type {{code?: string}} */ (failure).code === 'inat_token_needed') {
+        // Every later observation would fail the same way.
+        tokenNeeded = true;
+        showInatTokenRetry(failure.message, submission.expected_login);
+        break;
       }
     }
 
@@ -958,6 +1030,10 @@ export async function inatDoSubmit() {
     _inatCancelled = false;
     if (inatQueue === queue) inatQueue = [];
     showToast('iNaturalist: submitted ' + succeeded + ' of ' + total + ', cancelled', 'info');
+    return;
+  }
+  if (tokenNeeded) {
+    btn.textContent = 'Waiting for token';
     return;
   }
   btn.textContent = 'Done';
