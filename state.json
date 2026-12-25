@@ -141,6 +141,28 @@
         "pub_date": "2026-12-25T11:06:48Z",
         "version": "0.88.2"
       }
+    },
+    "v0.89.0": {
+      "alpha": null,
+      "manifest": {
+        "notes": "https://github.com/jss367/vireo/releases/tag/v0.89.0",
+        "platforms": {
+          "darwin-aarch64": {
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZTlMcGVoZjdnWWhVdmRjMTI3cnNBRk8yMU0xbnljRGhnek4rdTJaZE1wejV3UXhsZEZUTkpDMGZ4R1IxaFZlYlBMTWU5alZuV09XbWFCOHlWWXp4c2dRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM4MTQ0CWZpbGU6VmlyZW8uYXBwLnRhci5negpjMmlxZU42a3hlVlJGVzNJSWNPa3daUHVsMXpIZTRRUWhyOCt0RFJ1OXhnb3owb0NmMmd0R2YrMTRtZE94RUphUi9ZWGZWNjFQMFlUdmNwenVDaDVCdz09Cg==",
+            "url": "https://github.com/jss367/vireo/releases/download/v0.89.0/Vireo_aarch64.app.tar.gz"
+          },
+          "linux-x86_64": {
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZTl2N004aW5QT1h0em9DWG5uNWo3Y0ZCU0dOZng2QW4yaTUxN0lsUEQ3WGxNdExGdll0NSsrZ2hYNTczWjEzTjIvejVXUFcwYmpucXJEUjhVUUxBNlFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM1NDk0CWZpbGU6VmlyZW9fMC44OS4wX2FtZDY0LkFwcEltYWdlCjBjWksrMnAvMlJlTXpHZ1FTQXdFK2FGNGEyK1FiM1VCTVNlRTdZVjQ4SnR0d2lGZUVXQWJ4aUl3ZzU0ck5Gb25pOGY3SWZBM3R6RDIxRnYxUHFjRUR3PT0K",
+            "url": "https://github.com/jss367/vireo/releases/download/v0.89.0/Vireo_0.89.0_amd64.AppImage"
+          },
+          "windows-x86_64": {
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZXpqUTg3Rmp6OU5CMVZHSGVWSDNyQWdWS1hxeVRsemVGc1RlZFZjUjA5ZnkyTkRQcDJOMDhoMjhRczJyMmlIT0NvanV1SUhJbldlVHhubFNTUW0rbmd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM0ODI4CWZpbGU6VmlyZW9fMC44OS4wX3g2NC1zZXR1cC5leGUKVUVRbVlIYlJmRmwzaUVzTEdrUWFUUVRNcWhHZHdFTXpuUy9BaTFPTVdpb2xjL3ZDMlYxcGdVVVhoQ2ZNVmVkeDdNaHVvOGVEamVINWltRHUrK21ZQkE9PQo=",
+            "url": "https://github.com/jss367/vireo/releases/download/v0.89.0/Vireo_0.89.0_x64-setup.exe"
+          }
+        },
+        "pub_date": "2026-12-25T23:03:23Z",
+        "version": "0.89.0"
+      }
     }
   }
 }
