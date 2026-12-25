@@ -753,6 +753,31 @@ def test_browser_can_open_published_observation(live_server, page):
     expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
 
 
+def test_review_of_a_closed_dialog_does_not_let_the_next_one_drop_tags(live_server, page):
+    _open(live_server, page, "direct", OPTIONS)
+    page.evaluate("window.open = () => null")
+    pending = []
+    page.route("**/api/inat/review", lambda route: pending.append(route))
+    with page.expect_request("**/api/inat/review"):
+        page.locator("#inatReviewBtn").click()
+    page.locator("#inatActions .modal-btn-cancel").click()
+    page.evaluate("submitToInat(1)")
+    expect(page.locator("#inatModal")).to_have_class("modal-overlay open")
+    page.locator("#inatTag0").fill("Perched")
+    page.locator("#inatTag0").press("Enter")
+    review = page.locator("#inatReviewBtn")
+    expect(review).to_be_disabled()
+    expect(page.locator("#inatReviewHint")).to_contain_text("can’t preset tags")
+    # Even if the button is forced on, review must not upload without the tag.
+    page.evaluate("document.getElementById('inatReviewBtn').disabled = false")
+    review.click()
+    expect(review).to_be_disabled()
+    assert len(pending) == 1
+    pending[0].fulfill(json={"review_url": "https://www.inaturalist.org/observations/new?local_photo_id=87"})
+    expect(page.get_by_role("link", name="Open review page")).to_have_count(0)
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+
+
 def test_review_failure_keeps_edits_and_allows_retry(live_server, page):
     page.set_viewport_size({"width": 1000, "height": 650})
     _open(live_server, page, "direct", OPTIONS)

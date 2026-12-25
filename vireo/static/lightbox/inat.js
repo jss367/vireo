@@ -1042,7 +1042,9 @@ function readInatSubmission(item) {
   };
 }
 
-let reviewing = false;  // true while reviewOnInat uploads the photo
+// The dialog generation whose review upload is in flight, or -1. A later
+// dialog opened while an old upload finishes must still check eligibility.
+let reviewingGeneration = -1;
 
 /** Offer review on iNaturalist and opening the result. updateInatReview shows them for one observation. */
 function addSingleActions() {
@@ -1074,7 +1076,7 @@ function updateInatReview() {
   const hint = document.getElementById('inatReviewHint');
   const submit = document.getElementById('inatSubmitBtn');
   const item = inatQueue[0];
-  if (!options || !review || !hint || !submit || !item || reviewing) return;
+  if (!options || !review || !hint || !submit || !item || reviewingGeneration === _inatModalGeneration) return;
   const single = inatQueue.length === 1;
   options.hidden = review.hidden = !single;
   submit.classList.toggle('modal-btn-primary', !single);
@@ -1150,13 +1152,17 @@ async function reviewOnInat() {
   if (document.getElementById('inatPicker') || !validInatTags()) return;
   const checked = checkedSubmissions()?.[0];
   if (!checked) return;
-  // updateInatReview only enables review without tags or extra views.
+  // Review can't carry tags or extra views; never drop them silently.
+  if (checked.tags.length || checked.additional_photo_ids.length) {
+    updateInatReview();
+    return;
+  }
   const {tags, additional_photo_ids, ...submission} = checked;
   const generation = _inatModalGeneration;
   const options = /** @type {HTMLElement} */ (document.getElementById('inatSingleOptions'));
   const tab = reserveInatTab();
   const unlock = lockInatActions();
-  reviewing = true;
+  reviewingGeneration = generation;
   review.textContent = 'Uploading photo…';
   let url;
   try {
@@ -1166,7 +1172,7 @@ async function reviewOnInat() {
     url = result.review_url;
     if (!url) throw new Error('iNaturalist did not return a review link.');
   } catch (error) {
-    reviewing = false;
+    if (reviewingGeneration === generation) reviewingGeneration = -1;
     tab?.close();
     if (generation !== _inatModalGeneration) return;
     unlock();
@@ -1179,7 +1185,7 @@ async function reviewOnInat() {
     showToast(_inatErrorMessage(error), 'error');
     return;
   }
-  reviewing = false;
+  if (reviewingGeneration === generation) reviewingGeneration = -1;
   if (generation !== _inatModalGeneration) {
     tab?.close();
     return;
