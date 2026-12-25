@@ -71,6 +71,7 @@
               <button type="button" class="vf-star" data-rating="4" aria-label="4 stars">★</button>
               <button type="button" class="vf-star" data-rating="5" aria-label="5 stars">★</button>
             </div>
+            <span class="vf-quick-pills"><button type="button" class="vf-unrated" aria-pressed="false">Unrated</button></span>
           </div>
         </div>
         <div class="vf-quick-group">
@@ -83,6 +84,8 @@
             <button type="button" data-color="purple" data-color-label-control aria-label="Purple label"></button>
           </div>
         </div>
+        <!-- Ready-made rules (PANEL_PRESETS in vireo-filter.js), one group per heading. -->
+        <div class="vf-preset-groups"></div>
       </div>
     </section>
 
@@ -229,7 +232,8 @@
 .vf-heading-toggle { display: flex; align-items: center; gap: 12px; }
 .vf-advanced { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: 11px; cursor: pointer; }
 .vf-quick-grid { display: flex; flex-wrap: wrap; gap: 18px; }
-.vf-quick-group { display: grid; gap: 5px; }
+.vf-quick-group { display: grid; gap: 5px; align-content: start; }
+.vf-preset-groups { display: contents; }
 .vf-quick-group > span { color: var(--text-dim); font-size: 10px; }
 .vf-quick-control { display: flex; align-items: center; gap: 8px; }
 .vf-quick-control select, .vf-group-mode select { height: 27px; padding: 0 7px; border: 1px solid var(--border-primary); border-radius: 6px; background: var(--bg-input); color: var(--text-secondary); font-size: 11px; }

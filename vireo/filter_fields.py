@@ -139,14 +139,14 @@ FILTER_FIELDS = {
                       changed_by=[]),
     "has_reviewed_gps": _field("Has reviewed GPS", "Location", "boolean", BOOLEAN_OPS,
                               changed_by=[MUTATION_GPS]),
-    "has_location_keyword": _field("Has named location", "Location", "boolean",
+    "has_location_keyword": _field("Has place tag", "Location", "boolean",
                                    BOOLEAN_OPS, changed_by=[MUTATION_KEYWORD]),
     # Distinct from ``has_location_keyword``: a free-text location keyword
-    # (no lat/lng) counts as "has named location" but cannot place the photo
+    # (no lat/lng) counts as "has place tag" but cannot place the photo
     # on the map. Legacy Browse ``?location_status=assigned``/``none`` deep
     # links depend on this coordinate-bearing check to round-trip correctly.
     "has_coord_location_keyword": _field(
-        "Has location keyword with coordinates", "Location", "boolean",
+        "Has place tag with coordinates", "Location", "boolean",
         BOOLEAN_OPS, changed_by=[MUTATION_KEYWORD],
     ),
     "gps_lat": _field("GPS latitude", "Location", "number", NUMBER_OPS,

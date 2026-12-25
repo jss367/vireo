@@ -15,7 +15,7 @@ flag:
 
 ``missing``
     A boolean field set to "no" (``has_species is 0``). Members of one
-    ``group`` OR together, so "Missing species" + "Missing location tag"
+    ``group`` OR together, so "Missing species" + "Missing place tag"
     means *missing either tag* -- the semantics that pair has always had.
 ``enum``
     A single enum value (``flag is flagged``). Shortcuts on the same field
@@ -89,7 +89,7 @@ def _is_date(value):
 DEFAULT_SHORTCUTS = [
     {"id": "missing_species", "label": "Missing species", "group": "missing",
      "rules": {"field": "has_species", "op": "is", "value": 0}},
-    {"id": "missing_location", "label": "Missing location tag",
+    {"id": "missing_location", "label": "Missing place tag",
      "group": "missing",
      "rules": {"field": "has_location_keyword", "op": "is", "value": 0}},
     {"id": "flag_picked", "label": "⚑ Picked", "group": "flag",
@@ -99,6 +99,13 @@ DEFAULT_SHORTCUTS = [
     {"id": "flag_rejected", "label": "× Rejected", "group": "flag",
      "rules": {"field": "flag", "op": "is", "value": "rejected"}},
 ]
+
+# Default labels that changed wording. Settings stores the whole list on every
+# save, so an install that never renamed the button still holds the earlier
+# text; it reads with the current default. A label the user typed is kept.
+RETIRED_DEFAULT_LABELS = {
+    ("missing_location", "Missing location tag"): "Missing place tag",
+}
 
 
 def _is_group(node):
@@ -324,6 +331,7 @@ def normalize(entries, dedupe=True):
         label = label.strip()[:MAX_LABEL_LEN] if isinstance(label, str) else ""
         shortcut_id = entry.get("id")
         shortcut_id = shortcut_id.strip()[:64] if isinstance(shortcut_id, str) else ""
+        label = RETIRED_DEFAULT_LABELS.get((shortcut_id, label), label)
         if not shortcut_id or shortcut_id in seen_ids:
             shortcut_id = uuid.uuid4().hex[:12]
         seen_ids.add(shortcut_id)

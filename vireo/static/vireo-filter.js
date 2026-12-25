@@ -39,14 +39,36 @@
     ['months', 'month', 'months'],
     ['years', 'year', 'years'],
   ];
-  // Chip wording for the two boolean fields the bar has always shipped a
-  // quick filter for. A configured shortcut's own label wins (see
-  // ``shortcutLabelFor``); this is the fallback for a rule built in the
-  // popover, or after its shortcut was removed from Settings.
-  const MISSING_TAG_LABELS = /** @type {Record<string, string>} */ ({
-    has_species: 'Missing species',
-    has_location_keyword: 'Missing location tag',
-  });
+  // Ready-made rules the Filters panel offers as buttons, grouped by what they
+  // read. A button's label is also its chip's wording, unless a quick filter
+  // configured in Settings names the same rule (see ``shortcutLabelFor``).
+  // "With" and "Missing" on one field replace each other.
+  const PANEL_PRESETS = /** @type {[string, [string, FilterLeaf][]][]} */ ([
+    ['Flag', [
+      ['Picked', { field: 'flag', op: 'is', value: 'flagged' }],
+      ['Unflagged', { field: 'flag', op: 'is', value: 'none' }],
+      ['Rejected', { field: 'flag', op: 'is', value: 'rejected' }],
+      ['Exclude rejected', { field: 'flag', op: 'is not', value: 'rejected' }],
+    ]],
+    ['Location', [
+      ['With GPS', { field: 'has_gps', op: 'is', value: 1 }],
+      ['Missing GPS', { field: 'has_gps', op: 'is', value: 0 }],
+      ['With a place tag', { field: 'has_location_keyword', op: 'is', value: 1 }],
+      ['Missing place tag', { field: 'has_location_keyword', op: 'is', value: 0 }],
+    ]],
+    ['Species', [
+      ['Missing species', { field: 'has_species', op: 'is', value: 0 }],
+    ]],
+    ['Exports and edits', [
+      ['Exported', { field: 'has_exports', op: 'is', value: 1 }],
+      ['Not yet exported', { field: 'has_exports', op: 'is', value: 0 }],
+      ['Edited', { field: 'has_edits', op: 'is', value: 1 }],
+      ['Not yet edited', { field: 'has_edits', op: 'is', value: 0 }],
+    ]],
+  ]);
+  const UNRATED = /** @type {FilterLeaf} */ ({ field: 'rating', op: 'is', value: 0 });
+  const PRESETS = PANEL_PRESETS.flatMap(([, presets]) => presets)
+    .concat([['Unrated', UNRATED]]);
   // Shown on the row and the chip of a rule that has no value yet.
   const UNSET_RULE_NOTE = 'Not applied until you choose a value.';
 
@@ -356,9 +378,11 @@
   // set that ORs together into "missing either tag".
   function missingGroupFields(/** @type {FilterShortcut} */ shortcut) {
     const key = shortcutGroupKey(shortcut);
-    return state.shortcuts
+    const fields = state.shortcuts
       .filter((s) => s.kind === 'missing' && shortcutGroupKey(s) === key)
       .map((s) => s.field);
+    // A panel preset with no Settings quick filter stands alone.
+    return fields.length ? fields : [shortcut.field];
   }
 
   function shortcutLabelFor(/** @type {FilterRule} */ node) {
@@ -376,6 +400,35 @@
       if (single) return single.label;
     }
     return null;
+  }
+
+  // Booleans arrive as 0/1 from the bar and true/false from older links.
+  function presetValue(/** @type {FilterValue | undefined} */ value) {
+    return typeof value === 'boolean' ? Number(value) : value;
+  }
+
+  function presetLabelFor(/** @type {FilterRule} */ node) {
+    if (!isPlainLeaf(node)) return null;
+    // One value in an ``in`` clause is what clicking an ``is`` button stores.
+    const single = node.op === 'in' && Array.isArray(node.value) && node.value.length === 1;
+    const op = single ? 'is' : node.op;
+    const value = presetValue(single && Array.isArray(node.value) ? node.value[0] : node.value);
+    const match = PRESETS.find(([, rule]) =>
+      rule.field === node.field && rule.op === op && rule.value === value);
+    return match ? match[0] : null;
+  }
+
+  // The Settings quick filter for the same rule when there is one, so a panel
+  // button and its twin in the button row always switch the same clause.
+  /** @returns {FilterShortcut} */
+  function presetShortcut(/** @type {string} */ label, /** @type {FilterLeaf} */ rule) {
+    const configured = state.shortcuts.find((s) => sameNode(s.rules, rule));
+    if (configured) return configured;
+    const spec = state.fields?.[rule.field];
+    const kind = spec?.type === 'boolean' && !rule.value ? 'missing'
+      : spec?.type === 'enum' && rule.op === 'is' ? 'enum' : 'rules';
+    return { id: '', label, rules: rule, kind, field: rule.field,
+      value: kind === 'enum' ? String(rule.value) : undefined };
   }
 
   // Clone ``root`` with every leaf matching ``drop`` removed, plus any
@@ -484,9 +537,10 @@
     // the chip must name the thing the user clicked, not a paraphrase.
     const fromShortcut = literal ? null : shortcutLabelFor(rule);
     if (fromShortcut) return fromShortcut;
-    if (isMissingTagRule(rule) && MISSING_TAG_LABELS[rule.field]) {
-      return MISSING_TAG_LABELS[rule.field] || rule.field;
-    }
+    // Settings names a stored rule literally, apart from the "Missing X"
+    // wording it has always used.
+    const fromPreset = !literal || isMissingTagRule(rule) ? presetLabelFor(rule) : null;
+    if (fromPreset) return fromPreset;
     if (rule.field === 'keyword_identity') return 'Keyword · ' + (rule.label || 'Selected species or place');
     if (['burst_id', 'duplicate_group'].includes(rule.field)) {
       const label = rule.value_label || (rule.field === 'burst_id' ? 'Saved burst' : 'Saved duplicate group');
@@ -1378,6 +1432,65 @@
     }) && sanitizeExcludedValues(shortcut.rules) !== null;
   }
 
+  // Take every root clause a boolean preset owns on ``field`` out of the
+  // expression: the plain ``is`` leaf and the field's place in a "missing"
+  // clause.
+  function dropBooleanClauses(/** @type {string} */ field) {
+    state.root.rules = state.root.rules.flatMap((node) => {
+      if (isPlainLeaf(node) && node.field === field && node.op === 'is') return [];
+      if (!isGroup(node) || !isMissingTagGroup(node)) return [node];
+      const rules = node.rules.filter((leaf) => leaf.field !== field);
+      return rules.length ? [{ ...node, rules }] : [];
+    });
+  }
+
+  function togglePreset(/** @type {string} */ label, /** @type {FilterLeaf} */ rule) {
+    const shortcut = presetShortcut(label, rule);
+    const twin = PRESETS.find(([, other]) => other.field === rule.field &&
+      state.fields?.[rule.field]?.type === 'boolean' && other.value !== rule.value);
+    // "With GPS" and "Missing GPS" together match nothing, so one replaces
+    // the other. The first step is silent: the page reloads once, for the toggle.
+    if (twin && !shortcutActive(shortcut) && shortcutActive(presetShortcut(twin[0], twin[1]))) {
+      mutate(() => dropBooleanClauses(rule.field), { silent: true });
+    }
+    toggleShortcut(shortcut);
+  }
+
+  function toggleUnrated() {
+    const idx = state.root.rules.findIndex((n) => !isGroup(n) && n.field === 'rating');
+    const clearing = idx >= 0 && sameNode(state.root.rules[idx], UNRATED);
+    mutate(() => {
+      if (clearing) state.root.rules.splice(idx, 1);
+      else if (idx >= 0) state.root.rules[idx] = clone(UNRATED);
+      else state.root.rules.unshift(clone(UNRATED));
+    }, { reason: clearing ? 'filterRemoved' : undefined });
+  }
+
+  function renderPresetButtons() {
+    /** @type {HTMLElement} */ ($('.vf-preset-groups')).innerHTML = PANEL_PRESETS.map(([heading, presets]) =>
+      `<div class="vf-quick-group"><span>${escapeHtml(heading)}</span><div class="vf-quick-pills">${presets.map(([label]) =>
+        `<button type="button" data-preset="${escapeHtml(label)}" aria-pressed="false">${escapeHtml(label)}</button>`).join('')}</div></div>`).join('');
+  }
+
+  function renderPresets() {
+    /** @type {HTMLElement[]} */ ($$('.vf-preset-groups [data-preset]')).forEach((btn) => {
+      const preset = PRESETS.find(([label]) => label === btn.dataset.preset);
+      if (!preset) return;
+      const shortcut = presetShortcut(preset[0], preset[1]);
+      btn.hidden = !shortcutAvailable(shortcut);
+      const active = shortcutActive(shortcut);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    /** @type {HTMLElement[]} */ ($$('.vf-preset-groups .vf-quick-group')).forEach((group) => {
+      group.hidden = !group.querySelector('[data-preset]:not([hidden])');
+    });
+    const unrated = /** @type {HTMLElement} */ ($('.vf-unrated'));
+    const active = state.root.mode === 'all' && sameNode(findRootRule('rating'), UNRATED);
+    unrated.classList.toggle('active', active);
+    unrated.setAttribute('aria-pressed', String(active));
+  }
+
   function renderShortcutHint() {
     const hint = /** @type {HTMLElement} */ ($('.vf-missing-hint'));
     // Buttons in one group OR together; say so whenever more than one of
@@ -1413,12 +1526,14 @@
     if (media) media.value = state.mediaType;
     const rating = findRootRule('rating');
     const opSel = /** @type {HTMLSelectElement} */ ($('.vf-quick-rating select'));
-    if (rating && ['>=', 'is', '<='].includes(rating.op || '')) opSel.value = rating.op || '';
+    // "Unrated" is its own button, so it leaves the stars' comparison alone.
+    if (rating && ['>=', 'is', '<='].includes(rating.op || '') && Number(rating.value) > 0) opSel.value = rating.op || '';
     /** @type {HTMLButtonElement[]} */ ($$('.vf-quick-rating .vf-star')).forEach((btn) => {
       btn.classList.toggle('active', Boolean(rating && Number(rating.value) >= Number(btn.dataset.rating)));
     });
     const colors = quickEnumValues('color_label');
     /** @type {HTMLButtonElement[]} */ ($$('.vf-quick-colors button')).forEach((btn) => btn.classList.toggle('active', colors.includes(btn.dataset.color || '')));
+    renderPresets();
   }
 
   function renderRules() {
@@ -2300,6 +2415,12 @@
       const btn = /** @type {HTMLElement | null} */ (eventTarget.closest('[data-color]'));
       if (btn) toggleQuickEnum('color_label', btn.dataset.color || '');
     });
+    /** @type {HTMLElement} */ ($('.vf-preset-groups')).addEventListener('click', (e) => { const eventTarget = e.target; if (!(eventTarget instanceof HTMLElement)) return;
+      const btn = /** @type {HTMLElement | null} */ (eventTarget.closest('[data-preset]'));
+      const preset = btn ? PRESETS.find(([label]) => label === btn.dataset.preset) : null;
+      if (preset) togglePreset(preset[0], preset[1]);
+    });
+    /** @type {HTMLElement} */ ($('.vf-unrated')).addEventListener('click', toggleUnrated);
   }
 
   function installRuleBuilderEvents() {
@@ -2757,6 +2878,7 @@
       // Both loads run together: the shortcut row paints as soon as its
       // config lands, without waiting on the (larger) field registry.
       return Promise.all([loadRegistry(), loadShortcuts()]).then(() => {
+        renderPresetButtons();
         installEvents();
         searchInput.removeEventListener('input', rememberEarlySearch);
         if (viewScope || options.skipRestore) {
