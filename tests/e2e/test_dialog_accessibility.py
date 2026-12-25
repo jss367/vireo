@@ -195,8 +195,8 @@ def open_browse(page, live_server):
 @pytest.mark.parametrize(
     "label, activation, overlay_id",
     [
-        ("Find Similar", "Enter", "similarOverlay"),
-        ("Inspect Pipeline", "Space", "pipelineOverlay"),
+        ("Find similar", "Enter", "similarOverlay"),
+        ("Show processing steps", "Space", "pipelineOverlay"),
     ],
 )
 def test_lightbox_context_tools_are_keyboard_accessible(
@@ -566,7 +566,7 @@ def test_context_menu_add_keyword_restores_focus_to_right_clicked_card(live_serv
     open_browse(page, live_server)
     card = page.locator(".grid-card").first
     card.click(button="right")
-    page.get_by_text("Add Keyword…", exact=True).click()
+    page.get_by_text("Add keyword…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Add keyword to 1 photos", exact=True)
     expect(dialog).to_be_visible()
     page.keyboard.press("Escape")
@@ -584,7 +584,7 @@ def test_batch_more_add_to_collection_restores_focus_to_more_button(live_server,
     open_browse(page, live_server)
     more = page.locator("#batchMoreBtn")
     more.click()
-    page.get_by_text("Add to Collection…", exact=True).click()
+    page.get_by_text("Add to collection…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Add 1 photo(s) to collection", exact=True)
     expect(dialog).to_be_visible()
     page.keyboard.press("Escape")

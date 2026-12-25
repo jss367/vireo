@@ -3,7 +3,7 @@
 Use virtual copies to keep several independently editable looks for one photo,
 such as a tight crop, a wider crop, and a black-and-white treatment.
 
-In **Browse**, right-click a photo and choose **Create Virtual Copy**. In the
+In **Browse**, right-click a photo and choose **Create virtual copy**. In the
 photo editor, the **Versions** panel offers the same action. Give the copy a
 name or leave the name blank for an automatic name. A copy starts with the
 current adjustments, including unsaved editor changes, without changing the
@@ -14,7 +14,7 @@ Click **Edit** to switch versions. Save changes before switching, or confirm
 that you want to discard unsaved changes. Each copy has independent geometry,
 color, detail, and subject/background adjustments. The underlying file,
 species, location, ratings, and analysis remain shared. Browse shows the
-number of virtual copies on the original's card; **View Versions** opens the
+number of virtual copies on the original's card; **View versions** opens the
 editor. Copies do not inflate photo or species counts.
 
 **Save Snapshot** records a named checkpoint of the current settings. A

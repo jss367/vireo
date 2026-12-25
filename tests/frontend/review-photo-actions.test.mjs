@@ -260,7 +260,7 @@ function lightboxHookHarness() {
     rating: items[0].chips[3].onClick,
     color: items.find(item => item.chips?.some(chip => chip.color === 'red'))?.chips[1].onClick,
     export: items.find(item => item.label === 'Export\u2026')?.onClick,
-    copy: items.find(item => item.label === 'Copy Path')?.onClick,
+    copy: items.find(item => item.label === 'Copy path')?.onClick,
   });
   return {ctx, calls, photo, spy, register, build, actions};
 }

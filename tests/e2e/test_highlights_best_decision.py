@@ -239,7 +239,7 @@ def test_folder_highlights_menu_omits_unscoped_top_highlight(live_server, page, 
     expect(menu).to_be_visible()
     expect(menu.locator(".vireo-ctx-item", has_text="Make best of")).to_have_count(0)
     expect(menu.locator(".vireo-ctx-item", has_text="Add to Highlights")).to_have_count(0)
-    expect(menu.locator(".vireo-ctx-item", has_text="Close Lightbox")).to_be_visible()
+    expect(menu.locator(".vireo-ctx-item", has_text="Close lightbox")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator('[data-lb-action="make-top-highlight"]')).to_be_visible()
 

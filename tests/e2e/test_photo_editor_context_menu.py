@@ -60,8 +60,8 @@ def test_editor_protects_unsaved_edits_from_same_window_menu_navigation(live_ser
     page.evaluate("() => { window.isVireoDesktop = () => true; pageModules.crop.rotateRecipe(90); }")
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
     menu = page.locator(".vireo-ctx-menu")
-    expect(menu.get_by_text("Edit Photo", exact=True)).to_have_count(0)
-    for name in ("Open in Browse", "Add Keyword…", "Add to Collection…"):
+    expect(menu.get_by_text("Edit photo", exact=True)).to_have_count(0)
+    for name in ("Open in Browse", "Add keyword…", "Add to collection…"):
         item = menu.get_by_text(name, exact=True)
         expect(item).to_have_attribute("aria-disabled", "true")
         expect(item).to_have_attribute("title", re.compile("Save or revert"))

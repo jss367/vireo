@@ -174,7 +174,7 @@ def test_shared_context_menu_scrolls_within_viewport(app_and_db):
     """The unified action menu can exceed the viewport height at Tauri's
     supported 600px minimum. Without a max-height + overflow-y fallback,
     openContextMenu's position clamp can only pin the top edge, leaving
-    lower entries (Prepare full-resolution previews and originals, Export, Delete) off-screen and
+    lower entries (Prepare full-resolution files, Export, Delete) off-screen and
     unclickable after their batch-bar shortcuts were removed."""
     app, _ = app_and_db
     client = app.test_client()
@@ -5178,7 +5178,7 @@ def test_file_manager_labels_per_platform(monkeypatch):
 
     monkeypatch.setattr(pages_module.sys, "platform", "linux")
     linux = pages_module._file_manager_labels()
-    assert linux["reveal"] == "Reveal in File Manager"
+    assert linux["reveal"] == "Reveal in file manager"
     assert linux["editor_placeholder"].startswith("/")
     assert "Applications" not in linux["editor_placeholder"]
 

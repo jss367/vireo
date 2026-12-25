@@ -10,6 +10,8 @@ interface PhotoMenuItem {
   chips?: PhotoMenuItem[];
   color?: string | null;
   colorBaseTitle?: string;
+  /** A destructive command, drawn in the danger color. */
+  danger?: boolean;
   onClick?: () => unknown;
 }
 

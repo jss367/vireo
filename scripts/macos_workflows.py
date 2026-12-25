@@ -216,7 +216,7 @@ def offline_recovery(ui, archive, archived, home, root):
     recovery.mkdir()
     archive.rename(disconnected)
     try:
-        photo_menu(ui, "Delete")
+        photo_menu(ui, "Delete photo…")
         # Stay on Remove from Vireo. Never confirm removal or permanent deletion.
         ui.value(delete_option(ui, "Remove from Vireo"), 1)
         press(ui.control("deleteConfirmBtn"))

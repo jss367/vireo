@@ -44,19 +44,19 @@ def test_right_click_photo_opens_menu(live_server, page):
     # Rating chips row present. 6 rating chips (0..5) + 5 color chips +
     # 3 flag chips = 14 chips total; assert the count is clearly > 5 per plan.
     assert menu.locator(".vireo-ctx-chip").count() > 5
-    expect(menu.get_by_text("Rank related frames", exact=True)).to_be_visible()
+    expect(menu.get_by_text("Rank this burst", exact=True)).to_be_visible()
     # Key actions present.
     expect(menu.locator(".vireo-ctx-item", has_text="Reveal in")).to_be_visible()
-    expect(menu.locator(".vireo-ctx-item", has_text="Copy Path")).to_be_visible()
+    expect(menu.locator(".vireo-ctx-item", has_text="Copy path")).to_be_visible()
     expect(menu.locator(".vireo-ctx-item", has_text="Delete")).to_be_visible()
     expect(menu.get_by_text("Show on map", exact=True)).to_have_count(1)
     expect(menu.get_by_text("Copy edit settings", exact=True)).to_be_visible()
     for label in (
         "Paste edit settings", "Compare in pairs", "Review as a burst", "Composite images",
-        "Filter to This Burst", "Filter to This Duplicate Group",
+        "Filter to this burst", "Filter to this duplicate group",
     ):
         expect(menu.get_by_text(label, exact=True)).to_have_count(0)
-    expect(menu.get_by_text("Edit Photo", exact=True)).to_be_visible()
+    expect(menu.get_by_text("Edit photo", exact=True)).to_be_visible()
     expect(menu.locator(".vireo-ctx-disabled")).to_have_count(0)
     assert menu.evaluate("""menu => {
       const rows = Array.from(menu.children);
@@ -345,7 +345,7 @@ def test_view_on_map_with_several_selected_photos_maps_just_those(live_server, p
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
 
-    for label in ("Edit Photo", "Create Virtual Copy", "View Versions", "Find Similar"):
+    for label in ("Edit photo", "Create virtual copy", "View versions", "Find similar"):
         expect(menu.get_by_text(label, exact=True)).to_have_count(0)
     for label in ("Rank these photos", "Compare in pairs", "Review as a burst", "Composite images"):
         expect(menu.get_by_text(label, exact=True)).to_be_visible()
@@ -853,7 +853,7 @@ def test_copy_path_menu_item_tolerates_missing_paths(live_server, page):
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
 
-    copy_item = menu.locator(".vireo-ctx-item", has_text="Copy Path")
+    copy_item = menu.locator(".vireo-ctx-item", has_text="Copy path")
     expect(copy_item).to_be_visible()
     copy_item.click()
 
@@ -875,13 +875,13 @@ def test_more_menu_keyboard_reaches_sections_and_restores_focus(live_server, pag
     files = menu.get_by_role("menuitem", name="Local storage", exact=True)
     expect(files).to_have_attribute("aria-expanded", "false")
     page.keyboard.press("End")
-    expect(menu.get_by_text("Delete", exact=True)).to_be_focused()
+    expect(menu.get_by_text("Delete photo…", exact=True)).to_be_focused()
     page.keyboard.press("ArrowUp")
     expect(files).to_be_focused()
     page.keyboard.press("ArrowRight")
     expect(menu.get_by_text("Cache originals for offline use", exact=True)).to_be_focused()
     page.keyboard.press("ArrowDown")
-    expect(menu.get_by_text("Prepare full-resolution previews and originals", exact=True)).to_be_focused()
+    expect(menu.get_by_text("Prepare full-resolution files", exact=True)).to_be_focused()
     page.keyboard.press("ArrowLeft")
     expect(files).to_be_focused()
     expect(files).to_have_attribute("aria-expanded", "false")

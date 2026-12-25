@@ -54,7 +54,7 @@ Saving a new crop keeps an existing choice in place. Publish the website again t
 - Select two or more photos and press **C** to compare them in pairs. Use the arrow keys to move through the comparison and **Escape** to close it.
 - Right-click a thumbnail for photo actions. Right-clicking a checked photo acts on the checked group. Right-clicking another photo acts on that photo or its stack.
 
-To reuse adjustments, right-click the source frame and choose **Copy edit settings**. Select the targets, right-click one of them and choose **Paste edit settings**. Review the settings before applying. **Show on map** opens the map for just the chosen photos.
+To reuse adjustments, right-click the source frame and choose **Copy edit settings**. Select the targets, right-click one of them and choose **Paste edit settings**. Review the settings before applying. **Show on map** opens the map for just the chosen photos. It is unavailable when none of them has coordinates.
 
 Use **Actions** to open the batch editor, prepare full-resolution files or review a deletion. These commands open the detailed grid with the chosen photos. Confirm the targets and file options before deleting.
 

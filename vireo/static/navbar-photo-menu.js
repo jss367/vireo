@@ -83,12 +83,12 @@ async function jpegActions(id, options, label) {
   /** @type {PhotoMenuItem[]} */
   const items = [];
   if (targets.paired_jpeg) items.push({
-    label:label.replace(' in ', ' Paired JPEG in '),
+    label:label.replace(' in ', ' paired JPEG in '),
     onClick:() => current() && revealFile('/api/files/reveal', {photo_id:id, target:'paired_jpeg'}),
   });
   const exportId = targets.jpeg_export;
   if (exportId) items.push({
-    label:label.replace(' in ', ' Latest JPEG Export in '),
+    label:label.replace(' in ', ' latest JPEG export in '),
     onClick:() => current() && revealFile(base + '/exports/' + encodeURIComponent(exportId) + '/reveal', {}),
   });
   return items;
@@ -193,6 +193,8 @@ function photoActions(ids, options) {
  */
 function chipRows(options, action, reason, staged) {
   const guard = {disabled: !!reason, disabledHint: reason};
+  // A chip shows only a glyph, so its tooltip and accessible name say what a
+  // click does.
   /** @param {string | null} c @param {string} name */
   function colorChip(c, name) {
     return {...guard, label: c ? '●' : '○', color: c, colorBaseTitle: name,
@@ -206,13 +208,13 @@ function chipRows(options, action, reason, staged) {
       ids.forEach(id => _lbApplyFlag(id, value));
     }, true)};
   }
-  const colors = {chips: [colorChip(null, 'No color'), colorChip('red', 'Red'), colorChip('yellow', 'Yellow'),
-    colorChip('green', 'Green'), colorChip('blue', 'Blue'), colorChip('purple', 'Purple')]};
+  const colors = {chips: [colorChip(null, 'Clear color label'), ...['red', 'yellow', 'green', 'blue', 'purple']
+    .map(c => colorChip(c, 'Set ' + c + ' label'))]};
   if (options.hasToolbarActions) return [colors];
   const flags = photoFlagTitles(staged);
   return [
     {chips: [0, 1, 2, 3, 4, 5].map(n => ({...guard, label: n ? String(n) : '☆',
-      title: n ? 'Rate ' + n : 'No rating',
+      title: n ? 'Rate ' + n + (n === 1 ? ' star' : ' stars') : 'Clear rating',
       onClick: action((_, photos) => options.rate ? options.rate(n) : ratePhotos(photos, n), true)}))},
     colors,
     {chips: [flagChip('flagged', '⚑', flags.pick), flagChip('rejected', '✕', flags.reject),
@@ -257,27 +259,27 @@ export function buildPhotoMenu(photoIds, options = {}) {
   }
   if (options.here !== 'lightbox') {
     const clicked = single && options.previewClickedPhoto && options.lightbox;
-    add(clicked ? 'Open this photo in Lightbox' : 'Open in Lightbox', (clicked ? undefined : single) || options.lightboxHint,
+    add(clicked ? 'Inspect this photo' : 'Inspect', (clicked ? undefined : single) || options.lightboxHint,
       overlay(options.lightbox || action(pid => viewPhoto(pid, options.filename))));
   }
   if (ids.length > 1 && options.editBatch) {
-    add('Edit Selected Photos…', readOnly || options.editHint, action(options.editBatch, true));
+    add('Edit selected photos…', readOnly || options.editHint, action(options.editBatch, true));
   } else if (options.here !== 'editor' && !options.hasToolbarActions) {
-    add('Edit Photo', readOnly || single || options.editHint || navigation, action(options.edit || (pid => editPhoto(pid, options)), true));
+    add('Edit photo', readOnly || single || options.editHint || navigation, action(options.edit || (pid => editPhoto(pid, options)), true));
   }
-  add('Find Similar', single, overlay(options.similar || action(findSimilar)));
+  add('Find similar', single, overlay(options.similar || action(findSimilar)));
   // A library-wide duplicate can be revealed through its scoped endpoint
   // even when the workspace cannot open or modify it.
-  const revealLabel = window.VIREO_REVEAL_LABEL || 'Reveal in Folder';
+  const revealLabel = window.VIREO_REVEAL_LABEL || 'Reveal in folder';
   if (options.reveal && unavailable) items.push({label: revealLabel, onClick: options.reveal});
   else if (!single && !unavailable) items.push({label:revealLabel, onClick:options.reveal || action(reveal),
     relatedItems:() => jpegActions(id, options, revealLabel)});
   else add(revealLabel, single, options.reveal || action(reveal));
-  add(ids.length === 1 ? 'Copy Path' : 'Copy Paths', undefined, options.copy || action((_, photos) => copyPaths(photos)));
+  add(ids.length === 1 ? 'Copy path' : 'Copy paths', undefined, options.copy || action((_, photos) => copyPaths(photos)));
   items.push({separator: true});
-  add('Add Keyword…', dialogHint(options.keyword || Vireo.pageHook('batchAddKeyword')),
+  add('Add keyword…', dialogHint(options.keyword || Vireo.pageHook('batchAddKeyword')),
     action(options.keyword || ((_, photos) => openDialog(photos, 'keyword', options)), true));
-  add('Add to Collection…', dialogHint(options.collection || Vireo.pageHook('addToCollection')),
+  add('Add to collection…', dialogHint(options.collection || Vireo.pageHook('addToCollection')),
     action(options.collection || ((_, photos) => openDialog(photos, 'collection', options)), true));
   add(options.exportLabel || 'Export…', options.exportHint || dialogHint(options.exportPhotos || Vireo.pageHook('openPhotoExportModal')),
     action(options.exportPhotos || ((_, photos) => openDialog(photos, 'export', options)), true));

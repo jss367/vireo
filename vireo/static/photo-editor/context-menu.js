@@ -88,7 +88,7 @@ function editorPhotoActions(unavailable, dirty, savePending) {
     here: 'editor',
     currentId: () => !state.loading && state.photoId === id ? id : null,
     unavailableHint: unavailable ? 'No photo is ready to edit' : undefined,
-    lightboxHint: dirty || savePending ? 'Save changes before opening the lightbox' : undefined,
+    lightboxHint: dirty || savePending ? 'Save changes before inspecting this photo' : undefined,
     exportPhotos: exportCurrentEditedPhoto,
     exportHint: pendingHint,
     exportLabel: dirty ? 'Save and export…' : 'Export…',
