@@ -548,10 +548,12 @@ function cardInfo(row) {
   return info;
 }
 
+// A color shortcut pressed on one photo that already has that color takes the
+// label off. `exact` is for a command that names its value: it sets that value.
 /** @type {import('./keyboard.js').Review} */
-function review(ids, edit) {
+function review(ids, edit, exact = false) {
   const signal = cancel.signal;
-  if (edit.action === 'color_label' && ids.length === 1 && edit.value) {
+  if (!exact && edit.action === 'color_label' && ids.length === 1 && edit.value) {
     const displayed = (dialog.open && Number(dialog.dataset.photoId) === ids[0]
       ? modal.querySelector('.lv-marks')?.getAttribute('data-color_label') : null)
       ?? results.querySelector('[data-photo="' + ids[0] + '"]')?.getAttribute('data-color-label');
@@ -1182,7 +1184,7 @@ const directEditLimit = 100;
 /** @param {import('./keyboard.js').Edit} edit */
 function menuEdit(edit) {
   const ids = [...selected];
-  if (ids.length && ids.length <= directEditLimit) return review(ids,edit);
+  if (ids.length && ids.length <= directEditLimit) return review(ids,edit,true);
   return previewAction(edit.action,ids,'',undefined,edit);
 }
 el('actionMenu').addEventListener('click', () => {

@@ -3,7 +3,7 @@ import {binding, redo, request, undo} from './shared.js';
 
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{action:'rating'|'flag'|'color_label', value:number|string}} Edit */
-/** @typedef {(ids:number[], edit:Edit)=>void} Review */
+/** @typedef {(ids:number[], edit:Edit, exact?:boolean)=>void} Review */
 
 /** @param {KeyboardEvent} event @param {string} name */
 export function matches(event, name) {

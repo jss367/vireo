@@ -686,6 +686,23 @@
     if (snapshots.length > 20) snapshots.shift();
   }
 
+  // A quick filter narrows the expression. An OR/NOT root cannot take another
+  // AND clause, so it moves whole under a new ``all`` root. The moved group is
+  // remembered: when it is the only rule left, it becomes the root again and
+  // the expression reads exactly as it did before the quick filter.
+  const nestedRoots = new WeakSet();
+
+  function nestRoot() {
+    const inner = state.root;
+    if (inner.rules.length) nestedRoots.add(inner);
+    state.root = { mode: 'all', rules: inner.rules.length ? [inner] : [] };
+  }
+
+  function unnestRoot() {
+    const only = state.root.rules.length === 1 ? state.root.rules[0] : null;
+    if (state.root.mode === 'all' && only && isGroup(only) && nestedRoots.has(only)) state.root = only;
+  }
+
   function mutate(/** @type {() => void} */ fn, /** @type {FilterMutationOptions | undefined} */ opts = undefined) {
     localEdits = true;
     const options = opts || {};
@@ -696,6 +713,7 @@
     editDebounce = null;
     if (!options.noSnapshot) snapshot();
     fn();
+    unnestRoot();
     // lightRender: state committed from a live input — refresh chips and
     // counters but leave the rule tree DOM (and the focused input + its
     // open suggest dropdown) untouched. Full re-renders mid-typing were
@@ -1200,10 +1218,6 @@
     }
   }
 
-  function findRootRule(/** @type {string} */ field) {
-    return state.root.rules.find((n) => !isGroup(n) && n.field === field);
-  }
-
   // "Missing X" shape: a boolean field set to no. Any boolean field can carry
   // a quick filter, so this is typed off the registry rather than a fixed
   // list of fields.
@@ -1270,9 +1284,7 @@
       const independentMissing = !node && state.root.rules.some((rule) =>
         (isGroup(rule) ? isMissingTagGroup(rule) : isMissingTagRule(rule)) &&
         (isGroup(rule) ? rule.rules : [rule]).some((leaf) => fields.includes(leaf.field || '')));
-      if (state.root.mode !== 'all' || independentMissing) {
-        state.root = { mode: 'all', rules: state.root.rules.length ? [state.root] : [] };
-      }
+      if (state.root.mode !== 'all' || independentMissing) nestRoot();
       if (active.size) state.root.rules.unshift({
         mode: 'any',
         rules: Array.from(active, (key) => makeRule(key, 'is', 0)),
@@ -1320,9 +1332,7 @@
     if (!fieldValueAvailable(field, value)) return;
     const removing = quickEnumValues(field).includes(value);
     mutate(() => {
-      if (state.root.mode !== 'all') {
-        state.root = { mode: 'all', rules: state.root.rules.length ? [state.root] : [] };
-      }
+      if (state.root.mode !== 'all') nestRoot();
       // Only a compatible clause is this button's to edit. An ``is not`` /
       // ``not_in`` on the same field is a rule the user built in the
       // popover: the shortcut narrows it with its own clause rather than
@@ -1387,7 +1397,7 @@
       } else {
         // Narrow the advanced expression instead of flattening it, exactly
         // as the missing-tag and enum shortcuts do.
-        state.root = { mode: 'all', rules: state.root.rules.length ? [state.root] : [] };
+        nestRoot();
       }
       state.root.rules.unshift(clone(shortcut.rules));
     }, { reason: removing ? 'filterRemoved' : undefined });
@@ -1456,13 +1466,26 @@
     toggleShortcut(shortcut);
   }
 
-  function toggleUnrated() {
-    const idx = state.root.rules.findIndex((n) => !isGroup(n) && n.field === 'rating');
-    const clearing = idx >= 0 && sameNode(state.root.rules[idx], UNRATED);
+  // The rating clause the stars and Unrated read and edit. A rating leaf in
+  // an OR/NOT root belongs to that expression: the quick filter narrows it.
+  function quickRatingIndex() {
+    return state.root.mode === 'all'
+      ? state.root.rules.findIndex((n) => !isGroup(n) && n.field === 'rating') : -1;
+  }
+
+  function quickRatingRule() {
+    return state.root.rules[quickRatingIndex()] || null;
+  }
+
+  function toggleQuickRating(/** @type {FilterLeaf} */ rule) {
+    const current = quickRatingRule();
+    const clearing = !!current && current.op === rule.op && Number(current.value) === Number(rule.value);
     mutate(() => {
+      if (state.root.mode !== 'all') nestRoot();
+      const idx = quickRatingIndex();
       if (clearing) state.root.rules.splice(idx, 1);
-      else if (idx >= 0) state.root.rules[idx] = clone(UNRATED);
-      else state.root.rules.unshift(clone(UNRATED));
+      else if (idx >= 0) state.root.rules[idx] = clone(rule);
+      else state.root.rules.unshift(clone(rule));
     }, { reason: clearing ? 'filterRemoved' : undefined });
   }
 
@@ -1486,7 +1509,7 @@
       group.hidden = !group.querySelector('[data-preset]:not([hidden])');
     });
     const unrated = /** @type {HTMLElement} */ ($('.vf-unrated'));
-    const active = state.root.mode === 'all' && sameNode(findRootRule('rating'), UNRATED);
+    const active = sameNode(quickRatingRule(), UNRATED);
     unrated.classList.toggle('active', active);
     unrated.setAttribute('aria-pressed', String(active));
   }
@@ -1524,7 +1547,7 @@
     renderShortcutHint();
     const media = /** @type {HTMLSelectElement | null} */ ($('#browseMediaType'));
     if (media) media.value = state.mediaType;
-    const rating = findRootRule('rating');
+    const rating = quickRatingRule();
     const opSel = /** @type {HTMLSelectElement} */ ($('.vf-quick-rating select'));
     // "Unrated" is its own button, so it leaves the stars' comparison alone.
     if (rating && ['>=', 'is', '<='].includes(rating.op || '') && Number(rating.value) > 0) opSel.value = rating.op || '';
@@ -2396,19 +2419,10 @@
       const btn = /** @type {HTMLButtonElement | null} */ (eventTarget.closest('.vf-star'));
       if (!btn) return;
       const op = /** @type {HTMLSelectElement} */ ($('.vf-quick-rating select')).value;
-      const value = Number(btn.dataset.rating);
-      const idx = state.root.rules.findIndex((n) => !isGroup(n) && n.field === 'rating');
-      const removing = idx >= 0 && state.root.rules[idx]?.op === op &&
-        Number(state.root.rules[idx]?.value) === value;
-      mutate(() => {
-        if (removing) {
-          state.root.rules.splice(idx, 1);
-        } else if (idx >= 0) state.root.rules[idx] = makeRule('rating', op, value);
-        else state.root.rules.unshift(makeRule('rating', op, value));
-      }, { reason: removing ? 'filterRemoved' : undefined });
+      toggleQuickRating(makeRule('rating', op, Number(btn.dataset.rating)));
     });
     /** @type {HTMLSelectElement} */ ($('.vf-quick-rating select')).addEventListener('change', (e) => { const eventTarget = e.target; if (!(eventTarget instanceof HTMLInputElement || eventTarget instanceof HTMLSelectElement)) return;
-      const rating = findRootRule('rating');
+      const rating = quickRatingRule();
       if (rating) mutate(() => { rating.op = eventTarget.value; });
     });
     /** @type {HTMLElement} */ ($('.vf-quick-colors')).addEventListener('click', (e) => { const eventTarget = e.target; if (!(eventTarget instanceof HTMLElement)) return;
@@ -2421,7 +2435,7 @@
       const preset = btn ? PRESETS.find(([label]) => label === btn.dataset.preset) : null;
       if (preset) togglePreset(preset[0], preset[1]);
     });
-    /** @type {HTMLElement} */ ($('.vf-unrated')).addEventListener('click', toggleUnrated);
+    /** @type {HTMLElement} */ ($('.vf-unrated')).addEventListener('click', () => toggleQuickRating(UNRATED));
   }
 
   function installRuleBuilderEvents() {

@@ -204,3 +204,106 @@ def test_refresh_shows_a_rating_changed_outside_this_window(live_server, page):
     expect(marks).to_contain_text("★ 5")
     page.get_by_test_id("nav-highlights").click()
     expect(refresh).to_have_text("Refresh")
+
+
+@pytest.mark.parametrize("checked", [1, 2])
+@pytest.mark.parametrize(("command", "mark"), [
+    ("Set rating to 3 ★", "★ 3"),
+    ("Set flag to Pick", "Pick"),
+    ("Set flag to Rejected", "Rejected"),
+    ("Set color label to red", "red label"),
+])
+def test_menu_command_sets_its_value_on_photos_that_already_have_it(live_server, page, checked, command, mark):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    for i in range(checked):
+        cards.nth(i).locator("input").check()
+    marked = page.locator(".lv-card small", has_text=mark)
+    # The second choice finds every checked photo already carrying the value.
+    for _ in range(2):
+        page.locator("#actionMenu").click()
+        with page.expect_response("**/api/batch/*"):
+            page.get_by_role("menuitem", name=command, exact=True).click()
+        expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
+        expect(marked).to_have_count(checked)
+    expect(page.locator("#selectedCount")).to_have_text(str(checked))
+
+
+def test_color_shortcut_still_toggles_one_photo_off(live_server, page):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    cards.first.locator("input").check()
+    red = page.locator(".lv-card small", has_text="red label")
+    page.keyboard.press("6")
+    expect(red).to_have_count(1)
+    page.keyboard.press("6")
+    expect(red).to_have_count(0)
+
+
+def _panel_controls(page):
+    """Every quick filter the panel offers on this page, as selectors."""
+    presets = page.locator(".vf-preset-groups [data-preset]:not([hidden])").evaluate_all(
+        "buttons => buttons.map(b => b.dataset.preset)")
+    assert {"Exclude rejected", "With GPS", "Missing GPS", "Missing species", "Exported", "Not yet edited"} <= set(presets)
+    return [".vf-unrated", '.vf-quick-rating .vf-star[data-rating="4"]', '.vf-quick-colors [data-color="red"]',
+            *(f'.vf-preset-groups [data-preset="{name}"]' for name in presets)]
+
+
+_NAME = {"field": "filename", "op": "contains", "value": "jpg"}
+_EITHER_FLAG = {"mode": "any", "rules": [
+    {"field": "flag", "op": "is", "value": "flagged"}, {"field": "flag", "op": "is", "value": "rejected"}]}
+
+
+@pytest.mark.parametrize("before", [
+    {"mode": "all", "rules": [_NAME]},
+    _EITHER_FLAG,
+    {"mode": "none", "rules": [{"field": "flag", "op": "is", "value": "rejected"}]},
+    {"mode": "all", "rules": [_NAME, _EITHER_FLAG]},
+], ids=["all", "any", "none", "nested"])
+def test_each_quick_filter_narrows_the_expression_and_comes_off_cleanly(live_server, page, before):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    page.evaluate("rules => VireoFilter.loadExpression(rules)", before)
+    assert page.evaluate("VireoFilter.getUserRules()") == before
+    # An OR or NOT expression stays whole beside the new clause.
+    rest = before["rules"] if before["mode"] == "all" else [before]
+    panel = page.locator("#vireoFilterPopover")
+    for control in _panel_controls(page):
+        for remove in (".vf-chip-x[data-chip-x='0']", control):
+            if not panel.is_visible():
+                page.locator(".vf-filters-btn").click()
+            page.locator(control).click()
+            after = page.evaluate("VireoFilter.getUserRules()")
+            assert after["mode"] == "all" and after["rules"][1:] == rest, control
+            assert len(after["rules"]) == len(rest) + 1, control
+            if remove == control and not panel.is_visible():
+                page.locator(".vf-filters-btn").click()
+            page.locator(remove).click()
+            assert page.evaluate("VireoFilter.getUserRules()") == before, control
+
+
+@pytest.mark.parametrize(("mode", "control", "shown", "narrowed"), [
+    ("any", ".vf-unrated", 2, 1),
+    ("any", '.vf-quick-rating .vf-star[data-rating="4"]', 2, 1),
+    ("none", ".vf-unrated", 4, 3),
+    ("none", '.vf-quick-rating .vf-star[data-rating="4"]', 4, 1),
+])
+def test_rating_quick_filters_narrow_an_or_or_not_expression(live_server, page, mode, control, shown, narrowed):
+    db = live_server["db"]
+    photos = live_server["data"]["photos"]
+    with db.transaction():
+        # The fixture rates the first photo 4 stars and leaves the rest unrated.
+        db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=?", (photos[0],))
+        db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (photos[1],))
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    values = ["flagged", "rejected"] if mode == "any" else ["rejected"]
+    page.evaluate("rules => VireoFilter.loadExpression(rules)", {
+        "mode": mode, "rules": [{"field": "flag", "op": "is", "value": value} for value in values]})
+    expect(cards).to_have_count(shown)
+    page.locator(".vf-filters-btn").click()
+    page.locator(control).click()
+    expect(cards).to_have_count(narrowed)
+    page.locator(".vf-done").click()
+    page.locator(".vf-chip-x[data-chip-x='0']").click()
+    expect(cards).to_have_count(shown)
