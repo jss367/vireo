@@ -116,7 +116,7 @@ def website_and_local(ui, root):
     ui.selected_path(field, root)
     ui.click("Cancel", within=modal)
     ui.menu("Library tools")
-    ui.click("Work Entire Workspace Locally")
+    ui.click("Work on all folders locally")
     ui.control("cancelStageLocalFolders")
     ui.pick(ui.named("Browse...", within=None), root, "Work Locally")
     ui.selected_path(ui.named("Create the local copy in", "AXTextField", None), root)

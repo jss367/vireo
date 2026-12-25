@@ -34,7 +34,7 @@ def describe_auxiliary_storage(path, db_path):
         "external-dng": ("External editor files", "Converted files saved by earlier versions of Vireo."),
         "edit-masks": ("Editing masks", "Masks used by photo edits."),
         "local-folders": ("Managed local originals", "Shared folder copies and sync records. Use Work Locally to sync or discard."),
-        "local-workspaces": ("Managed local originals", "Workspace local copies and sync records. Use Work Locally to sync or discard."),
+        "local-workspaces": ("Managed local originals", "Whole-library local copies and sync records. Use Work Locally to sync or discard."),
         "computation-cache": ("Saved computation results", "Stored analysis results used to reuse previous computations."),
         "card_cleanup": ("Memory card cleanup records", "Records used to track memory card cleanup."),
         "inat-uploads": ("iNaturalist transfer files", "Images prepared for iNaturalist uploads and exports."),
@@ -49,9 +49,9 @@ def describe_auxiliary_storage(path, db_path):
     if name in descriptions:
         return descriptions[name]
     if re.fullmatch(r"pipeline_results_ws[1-9][0-9]*\.json", name):
-        return "Processing results", "Saved encounter and burst results for a workspace."
+        return "Processing results", "Saved encounter and burst results for the library."
     if re.fullmatch(r"culling_results_ws[1-9][0-9]*\.json", name):
-        return "Culling results", "Saved keeper recommendations for a workspace."
+        return "Culling results", "Saved keeper recommendations for the library."
     if re.search(r"\.log(?:\.\d+)?$", name):
         return "Application logs", "Diagnostic logs from Vireo."
     return "Other files", "Vireo could not identify these files. Inspect them before removing anything."

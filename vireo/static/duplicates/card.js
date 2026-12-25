@@ -41,9 +41,7 @@ export function renderCard(photo, isWinner, reason, isResolvedLoser, winnerMissi
   html += '<div class="filename">' + escapeHtml(photo.filename || '') + '</div>';
   html += '<div class="path">' + escapeHtml(photo.path || '') + '</div>';
   if (Array.isArray(photo.workspaces)) {
-    html += '<div class="workspaces">' + (photo.workspaces.length
-      ? 'In ' + escapeHtml(photo.workspaces.join(', '))
-      : 'Outside the library') + '</div>';
+    html += '<div class="workspaces">' + (photo.workspaces.length ? 'In the library' : 'Outside the library') + '</div>';
   }
   html += '<div class="meta">' + copyMetadata(photo) + '</div>';
   if (reason) html += '<div class="reason">' + escapeHtml(reason) + '</div>';

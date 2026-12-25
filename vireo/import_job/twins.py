@@ -54,7 +54,7 @@ def _link_twins_and_emit(
                 state.unsafe_files.append({
                     "path": d,
                     "reason": (
-                        "duplicate-folder workspace link failed: "
+                        "could not link the duplicate's folder to the library: "
                         f"{detail}"
                     ),
                 })

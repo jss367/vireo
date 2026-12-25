@@ -204,7 +204,7 @@ export async function checkMcpConnection() {
     var workspace = data.status.active_workspace || {};
     var folders = (data.folders || []).map(/** @param {{path: string}} folder */ function (folder) { return folder.path; });
     result.textContent = 'Vireo’s side works: the assistant connection started and read this catalog.\n' +
-      'Workspace: ' + workspace.name + ' (id ' + workspace.id + ')\n' +
+      'Library id: ' + workspace.id + '\n' +
       'Photos: ' + data.status.photo_count + '\n' +
       'Folders: ' + (folders.join('\n') || 'None') + '\n' +
       'Check that this is the catalog you expect. To check the assistant’s side, ask it to call Vireo’s vireo_status tool.';

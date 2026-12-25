@@ -315,15 +315,15 @@ def _validated_tree_entries(source: str, *, cancel_check: CancelCheck | None = N
     try:
         root_st = os.lstat(source)
     except OSError as exc:
-        raise LocalWorkspaceError(f"Workspace folder is unavailable: {source}") from exc
+        raise LocalWorkspaceError(f"Library folder is unavailable: {source}") from exc
     if cancel_check and cancel_check():
         raise LocalWorkspaceCancelled("Folder scan cancelled")
     if stat.S_ISLNK(root_st.st_mode):
         raise LocalWorkspaceError(
-            f"Workspace root is a symlink and cannot be staged: {source}"
+            f"Library folder is a symlink and cannot be staged: {source}"
         )
     if not stat.S_ISDIR(root_st.st_mode):
-        raise LocalWorkspaceError(f"Workspace folder is unavailable: {source}")
+        raise LocalWorkspaceError(f"Library folder is unavailable: {source}")
 
     try:
         for rel, full, st in _walk_entries(source, cancel_check=cancel_check):
@@ -340,11 +340,11 @@ def _validated_tree_entries(source: str, *, cancel_check: CancelCheck | None = N
                         f"Symlink escapes or uses an absolute target and cannot be staged: {full}"
                     )
             elif not stat.S_ISREG(mode) and not stat.S_ISDIR(mode):
-                raise LocalWorkspaceError(f"Unsupported special file in workspace: {full}")
+                raise LocalWorkspaceError(f"Unsupported special file in the library folder: {full}")
             yield rel, full, st
     except OSError as exc:
         raise LocalWorkspaceError(
-            f"Could not read workspace directory: {exc}"
+            f"Could not read library folder: {exc}"
         ) from exc
 
 
@@ -554,11 +554,11 @@ def _load_manifest(vireo_dir: str, workspace_id: int) -> JsonDict | None:
     except FileNotFoundError:
         return None
     except (OSError, json.JSONDecodeError) as exc:
-        raise LocalWorkspaceError(f"Local workspace manifest is unreadable: {exc}") from exc
+        raise LocalWorkspaceError(f"Local copy manifest is unreadable: {exc}") from exc
     if data.get("version") != MANIFEST_VERSION:
-        raise LocalWorkspaceError("Local workspace manifest was created by an unsupported Vireo version")
+        raise LocalWorkspaceError("Local copy manifest was created by an unsupported Vireo version")
     if int(data.get("workspace_id", -1)) != int(workspace_id):
-        raise LocalWorkspaceError("Local workspace manifest belongs to another workspace")
+        raise LocalWorkspaceError("Local copy manifest belongs to another catalog")
     return data
 
 
@@ -609,7 +609,7 @@ def _relative(path: str, root: str) -> str:
     if rel == os.curdir:
         return ""
     if rel == os.pardir or rel.startswith(os.pardir + os.sep):
-        raise LocalWorkspaceError(f"Path is outside workspace root: {path}")
+        raise LocalWorkspaceError(f"Path is outside the library folder: {path}")
     return rel
 
 
@@ -618,7 +618,7 @@ def _sha256(path: str, cancel_check: CancelCheck | None = None) -> str:
     with open(path, "rb") as handle:
         while True:
             if cancel_check and cancel_check():
-                raise LocalWorkspaceCancelled("Local workspace transfer cancelled")
+                raise LocalWorkspaceCancelled("Local copy transfer cancelled")
             chunk = handle.read(1024 * 1024)
             if not chunk:
                 break
@@ -627,7 +627,7 @@ def _sha256(path: str, cancel_check: CancelCheck | None = None) -> str:
 
 
 def _raise_walk_error(error: OSError) -> NoReturn:
-    raise LocalWorkspaceError(f"Could not read workspace directory: {error}") from error
+    raise LocalWorkspaceError(f"Could not read library folder: {error}") from error
 
 
 def _dest_case_insensitive(local_base: Path) -> bool:
@@ -673,14 +673,14 @@ def _open_walk_directory(
                 _raise_walk_error(swapped_err)
             if directory_st is None:
                 raise LocalWorkspaceError(
-                    f"Workspace root changed during directory scan: {root}"
+                    f"Library folder changed during directory scan: {root}"
                 ) from error
             if stat.S_ISDIR(swapped_st.st_mode):
                 # A transient open failure followed by a directory
                 # lstat is ambiguous: skipping it would silently omit
                 # the entire subtree from size checks and staging.
                 raise LocalWorkspaceError(
-                    f"Workspace directory changed during directory scan: {dirpath}"
+                    f"Folder changed during directory scan: {dirpath}"
                 ) from error
             return None, swapped_st
         _raise_walk_error(error)
@@ -782,7 +782,7 @@ def _walk_entries(root: str, *, cancel_check: CancelCheck | None = None) -> Iter
             continue
         if directory_st is None and not stat.S_ISDIR(current_st.st_mode):
             raise LocalWorkspaceError(
-                f"Workspace root changed during directory scan: {root}"
+                f"Library folder changed during directory scan: {root}"
             )
         # Open the directory with O_NOFOLLOW so a symlink swap in the tiny
         # window between the lstat above and scandir cannot silently redirect
@@ -972,7 +972,7 @@ def _copy_regular_with_hash(
             with src, open(tmp, "wb") as dst:
                 while True:
                     if cancel_check and cancel_check():
-                        raise LocalWorkspaceCancelled("Local workspace transfer cancelled")
+                        raise LocalWorkspaceCancelled("Local copy transfer cancelled")
                     chunk = src.read(1024 * 1024)
                     if not chunk:
                         break
@@ -1048,7 +1048,7 @@ def _copy_entry(
         os.symlink(target, destination)
         return {"type": "symlink", "target": target}
     if not stat.S_ISREG(mode):
-        raise LocalWorkspaceError(f"Unsupported special file in workspace: {source}")
+        raise LocalWorkspaceError(f"Unsupported special file in the library folder: {source}")
     return _copy_regular_with_hash(source, destination, source_root, cancel_check)
 
 
@@ -1075,7 +1075,7 @@ def _root_records(
     for index, (path, _row) in enumerate(normalized):
         for other, _other_row in normalized[index + 1 :]:
             if _is_within(other, path):
-                raise LocalWorkspaceError("Workspace roots overlap; remove the nested root before working locally")
+                raise LocalWorkspaceError("Library folders overlap; remove the nested folder before working locally")
 
     shared = db.local_workspaces.shared_folder_path(workspace_id)
     if shared:
@@ -1119,7 +1119,7 @@ def _root_records(
             root["source_path"], root["local_path"]
         ):
             raise LocalWorkspaceError(
-                "Managed local storage overlaps a workspace source folder; "
+                "Managed local storage overlaps a library source folder; "
                 "move Vireo's data directory to local storage first"
             )
 
@@ -1127,7 +1127,7 @@ def _root_records(
     for folder in folders:
         matches = [root for root in root_records if _is_within(folder["path"], root["source_path"])]
         if not matches:
-            raise LocalWorkspaceError(f"Workspace folder is not beneath a workspace root: {folder['path']}")
+            raise LocalWorkspaceError(f"Folder is not beneath a library folder: {folder['path']}")
         root = max(matches, key=lambda item: len(_norm(item["source_path"])))
         local_path = os.path.join(root["local_path"], _relative(folder["path"], root["source_path"]))
         folder_records.append(
@@ -1163,7 +1163,7 @@ def _copy_staged_entries(
         os.makedirs(root["local_path"], exist_ok=True)
         for rel, source, st in entries_per_root[root_index]:
             if cancel_check and cancel_check():
-                raise LocalWorkspaceCancelled("Local workspace transfer cancelled")
+                raise LocalWorkspaceCancelled("Local copy transfer cancelled")
             destination = os.path.join(root["local_path"], rel)
             record = _copy_entry(source, destination, st, root["source_path"], cancel_check)
             if record is None:
@@ -1190,7 +1190,7 @@ def stage_workspace(
         base = workspace_dir(vireo_dir, workspace_id)
         with _STAGE_GUARD:
             if local_state(db, workspace_id):
-                raise LocalWorkspaceError("This workspace is already staged locally")
+                raise LocalWorkspaceError("This library is already staged locally")
             # A leftover tree without a state row is debris from a crash
             # after a completed restore; staging owns this directory.
             # _remove_workspace_dir refuses to follow a symlink here — a
@@ -1235,12 +1235,12 @@ def stage_workspace(
             _copy_staged_entries(roots, entries_per_root, manifest, progress=progress, cancel_check=cancel_check)
 
             if cancel_check and cancel_check():
-                raise LocalWorkspaceCancelled("Local workspace transfer cancelled")
+                raise LocalWorkspaceCancelled("Local copy transfer cancelled")
             # From here on the catalog rebase may commit; the caller must stop
             # honoring cancellation or the job would report 'cancelled' for a
             # stage that actually activated.
             if begin_commit and not begin_commit():
-                raise LocalWorkspaceCancelled("Local workspace transfer cancelled")
+                raise LocalWorkspaceCancelled("Local copy transfer cancelled")
 
             _write_manifest(manifest_path(vireo_dir, workspace_id), manifest)
             db.begin_immediate()
@@ -1359,10 +1359,10 @@ def _manifest_maps(manifest: JsonDict) -> tuple[dict[ManifestKey, JsonDict], dic
             if kind == "dir":
                 continue
             if kind == "special":
-                raise LocalWorkspaceError(f"Unsupported special file in the managed local workspace: {full}")
+                raise LocalWorkspaceError(f"Unsupported special file in the managed local copy: {full}")
             if kind == "symlink" and not _symlink_stays_within(full, root["local_path"]):
                 raise LocalWorkspaceError(
-                    f"Symlink escapes or uses an absolute target in the managed local workspace: {full}"
+                    f"Symlink escapes or uses an absolute target in the managed local copy: {full}"
                 )
             local[(root_index, rel)] = (full, st)
     return baseline, local
@@ -1709,7 +1709,7 @@ def _verify_sync_roots(manifest: JsonDict) -> None:
         if local_state_kind != "ok":
             raise LocalWorkspaceError(
                 f"Managed local folder is unavailable: {root['local_path']}. "
-                "Restore it or discard the local workspace; source files were not changed."
+                "Restore it or discard the local copy; source files were not changed."
             )
 
 
@@ -2121,7 +2121,7 @@ def sync_back(
     with _workspace_lock(workspace_id):
         state_row = local_state(db, workspace_id)
         if not state_row or state_row["state"] not in {"active", "syncing"}:
-            raise LocalWorkspaceError("This workspace is not working locally")
+            raise LocalWorkspaceError("This library is not working locally")
         resuming = state_row["state"] == "syncing"
         # A resumed sync inherits the deletion confirmation from the original
         # attempt, but only for the exact deletions the user confirmed then
@@ -2164,9 +2164,9 @@ def sync_back(
             raise LocalWorkspaceConflict(sorted(set(conflicts)))
 
         if cancel_check and cancel_check():
-            raise LocalWorkspaceCancelled("Local workspace sync cancelled")
+            raise LocalWorkspaceCancelled("Local copy sync cancelled")
         if begin_commit and not begin_commit():
-            raise LocalWorkspaceCancelled("Local workspace sync cancelled")
+            raise LocalWorkspaceCancelled("Local copy sync cancelled")
 
         # Persist the recovery boundary before the first source mutation, so
         # an interruption is recognized as a partially-published sync. The
@@ -2240,7 +2240,7 @@ def discard_local(
     with _workspace_lock(workspace_id):
         state_row = local_state(db, workspace_id)
         if not state_row:
-            raise LocalWorkspaceError("This workspace is not working locally")
+            raise LocalWorkspaceError("This library is not working locally")
         state = state_row["state"]
         if state == "staging":
             _remove_workspace_dir(vireo_dir, workspace_id)
@@ -2254,7 +2254,7 @@ def discard_local(
                 "unpublished local changes will be lost."
             )
         if state not in {"active", "syncing"}:
-            raise LocalWorkspaceError("Local workspace is not in a recoverable state")
+            raise LocalWorkspaceError("Local copy is not in a recoverable state")
 
         _restore_catalog(db, workspace_id)
         _remove_workspace_dir(vireo_dir, workspace_id)
