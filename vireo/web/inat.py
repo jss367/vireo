@@ -64,6 +64,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+# The submission dialog answers this error code with a field for a new manual token.
+TOKEN_NEEDED = "inat_token_needed"
+
 
 def _prediction_scientific_name(db: Database, pred: Row) -> str | None:
     """The binomial an iNaturalist observation may carry for ``pred``.
@@ -1109,15 +1112,27 @@ def create_inat_blueprint(
                 raise OAuthError("Connect the selected iNaturalist account in Settings → Integrations.", 403)
             return oauth.token(account)
         token = user_cfg.get("inat_token")
+        wanted = f" for {next(iter(expected))}" if len(expected) == 1 else ""
         if not token:
-            raise OAuthError("Connect iNaturalist or add an API token in Settings → Integrations.")
+            raise OAuthError(
+                f"Add an iNaturalist token{wanted} to send this observation.", code=TOKEN_NEEDED,
+            )
         if expected:
             try:
                 user = inat.validate_token(token)
             except inat.InatApiError as exc:
                 raise OAuthError(str(exc), 502) from exc
-            if not user or expected != {user.get("login")}:
-                raise OAuthError("Use a token for the selected iNaturalist account.", 403)
+            if not user:
+                raise OAuthError(
+                    f"The saved iNaturalist token has expired. Paste a new token{wanted}.",
+                    401, code=TOKEN_NEEDED,
+                )
+            if expected != {user.get("login")}:
+                raise OAuthError(
+                    f"The saved iNaturalist token belongs to {user.get('login') or 'another account'}. "
+                    f"Paste a token{wanted}.",
+                    403, code=TOKEN_NEEDED,
+                )
         return token
 
     @blueprint.route("/api/inat/submit", methods=["POST"])
@@ -1197,7 +1212,11 @@ def create_inat_blueprint(
             )
         except inat.InatAuthError as e:
             oauth.invalidate(token)
-            return json_error(str(e), 401)
+            if oauth.account().login:
+                return json_error(str(e), 401)
+            return json_error(
+                "The saved iNaturalist token has expired. Paste a new token.", 401, code=TOKEN_NEEDED,
+            )
         except inat.InatPartialUploadError as e:
             if isinstance(e.__cause__, inat.InatAuthError):
                 oauth.invalidate(token)

@@ -516,3 +516,77 @@ def test_ready_species_compares_destinations_and_binds_the_chosen_edit(live_serv
         panel.get_by_role("button", name="Review observation").click()
     assert request.value.headers["x-vireo-publication"] == "website.jpg-edit"
     expect(page.locator("#inatModal")).to_contain_text("website.jpg")
+
+
+def test_a_rejected_token_is_replaced_in_the_dialog_without_losing_the_fields(live_server, page):
+    page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
+    submissions = []
+
+    def submit(route):
+        submissions.append(route.request.post_data_json)
+        if len(submissions) == 1:
+            route.fulfill(status=403, json={
+                "error": "The saved iNaturalist token belongs to someone. Paste a token for birder.",
+                "code": "inat_token_needed",
+            })
+        else:
+            route.fulfill(json={"observation_url": "https://www.inaturalist.org/observations/1"})
+
+    tokens = []
+    page.route("**/api/inat/submit", submit)
+    page.route("**/api/inat/token", lambda route: (
+        tokens.append(route.request.post_data_json), route.fulfill(json={"login": "birder"})))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1, {login: 'birder', name: 'Cardinalis cardinalis', id: 5})")
+    page.locator("#inatDesc0").fill("Perched on a wire")
+    page.locator("#inatSubmitBtn").click()
+
+    setup = page.locator("#inatTokenSetup")
+    expect(setup).to_contain_text("The saved iNaturalist token belongs to someone. Paste a token for birder.")
+    expect(setup).to_contain_text("while signed in to iNaturalist as birder")
+    expect(setup.get_by_role("link", name="Get a token")).to_have_attribute(
+        "href", "https://www.inaturalist.org/users/api_token")
+    expect(page.locator("#inatSubmitBtn")).to_be_disabled()
+    expect(page.locator("#inatQuickToken")).to_be_focused()
+
+    page.locator("#inatQuickToken").fill("new-token")
+    page.get_by_role("button", name="Validate & Save").click()
+    expect(setup).to_have_count(0)
+    assert tokens == [{"token": "new-token"}]
+    expect(page.locator("#inatDesc0")).to_have_value("Perched on a wire")
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
+    assert len(submissions) == 2
+    assert submissions[1]["description"] == "Perched on a wire"
+    assert submissions[1]["expected_login"] == "birder"
+
+
+def test_token_retry_sends_the_later_observation_after_an_earlier_success(live_server, page):
+    page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
+    submissions = []
+
+    def submit(route):
+        submissions.append(route.request.post_data_json)
+        if len(submissions) == 2:
+            route.fulfill(status=403, json={
+                "error": "Paste a new iNaturalist token.", "code": "inat_token_needed",
+            })
+        else:
+            route.fulfill(json={"observation_url": f"https://www.inaturalist.org/observations/{len(submissions)}"})
+
+    page.route("**/api/inat/submit", submit)
+    page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInatBatch([1, 2])")
+    expect(page.locator("#inatCard1")).to_be_visible()
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatTokenSetup")).to_contain_text("Paste a new iNaturalist token.")
+    expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
+
+    page.locator("#inatQuickToken").fill("new-token")
+    page.get_by_role("button", name="Validate & Save").click()
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatStatus1")).to_contain_text("Submitted")
+    assert [s["photo_id"] for s in submissions] == [1, 2, 2]
