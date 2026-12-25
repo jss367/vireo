@@ -12,36 +12,84 @@ import { currentReviewResults, requireReviewValue, state } from './state.js';
 import { updateSummaryBar } from './summary.js';
 import { initPipelineSidebarState, restorePipelineReviewViewState } from './view-controls.js';
 
+// What Review reads from each photo, named with the Process stage that
+// produces it so the stage's checkbox can be found on the Process page.
+var STAGE_ROWS = {
+  predictions: 'Species predictions (Classify)',
+  masks: 'Subject masks (Extract Features)',
+  embeddings: 'Similarity features (Extract Features)',
+  eyes: 'Eye positions (Eye Keypoints)',
+};
+
+/**
+ * The eye row's value when a count would mislead: the stage is optional and
+ * off by default, and it can only measure a photo that already has a mask.
+ * @param {ReviewReadiness} readiness @param {number} done @param {number} target
+ * @returns {[string, string] | null} the text and its explanation
+ */
+function eyeRowNote(readiness, done, target) {
+  if (readiness.eye_detect_enabled === false) {
+    var off = 'Eye Keypoints is an optional Process stage, and it is off.';
+    return done > 0 ? [done + ' / ' + target + ' · stage off', off] : ['Off', off];
+  }
+  if (target > 0 || readiness.eye_detect_enabled == null) return null;
+  var needs = 'Eye positions are measured on photos that have a subject mask and a confident species prediction.';
+  return [readiness.with_masks > 0 ? 'No photos to measure' : 'Needs subject masks first', needs];
+}
+
+/** @param {ReviewReadiness} readiness */
+function renderReadinessRows(readiness) {
+  var total = readiness.total_photos;
+  var eyeDone = readiness.with_eye_keypoint_attempts != null
+    ? (readiness.with_eye_keypoint_attempts || 0) : readiness.with_eye_keypoints;
+  var eyeTarget = readiness.eye_keypoint_target_photos != null
+    ? (readiness.eye_keypoint_target_photos || 0) : total;
+  /** @type {[string, number, number, ([string, string] | null)?][]} */ var rows = [
+    ['Photos', total, total],
+    [STAGE_ROWS.predictions, readiness.with_predictions, readiness.prediction_target_photos || total],
+    [STAGE_ROWS.masks, readiness.with_masks, readiness.mask_target_photos || total],
+    [STAGE_ROWS.embeddings, readiness.with_embeddings, readiness.embedding_target_photos || total],
+    [STAGE_ROWS.eyes, eyeDone, eyeTarget, eyeRowNote(readiness, eyeDone, eyeTarget)],
+  ];
+  var stages = /** @type {HTMLElement} */ (document.getElementById('readinessStages'));
+  stages.replaceChildren();
+  rows.forEach(function(r) {
+    var n = r[1], count = r[2], note = r[3];
+    var name = document.createElement('span');
+    name.className = 'stage-name';
+    name.textContent = r[0];
+    var value = document.createElement('span');
+    value.className = 'stage-count ' + (note ? 'stage-missing'
+      : (n === count && requireReviewValue(count) > 0) ? 'stage-ok'
+      : (requireReviewValue(n) > 0 ? 'stage-partial' : 'stage-missing'));
+    value.textContent = note ? note[0] : n + ' / ' + count;
+    if (note) value.title = note[1];
+    stages.append(name, value);
+  });
+}
+
+/** @param {ReviewReadiness} readiness */
+function missingMasksText(readiness) {
+  var target = readiness.mask_target_photos || readiness.total_photos;
+  var missing = target - readiness.with_masks;
+  var who = target < readiness.total_photos ? ' photos with a detected animal' : (target === 1 ? ' photo' : ' photos');
+  var needed = readiness.masks_required
+    ? ', and Review needs one on at least ' + readiness.masks_required : '';
+  return 'Ranking measures sharpness inside the subject mask of each animal. '
+    + missing + ' of ' + target + who + (missing === 1 ? ' has' : ' have') + ' no subject mask yet' + needed
+    + '. On the Process page, check Extract Features and start the run.';
+}
+
 /** @param {ReviewReadiness | null} readiness */
 function renderEmptyState(readiness) {
+  var ready = requireReviewValue(readiness);
   var heading = /** @type {HTMLElement} */ (document.getElementById('emptyStateHeading'));
   var body = /** @type {HTMLElement} */ (document.getElementById('emptyStateBody'));
-  var stages = /** @type {HTMLElement} */ (document.getElementById('readinessStages'));
   var actions = /** @type {HTMLElement} */ (document.getElementById('readinessActions'));
   /** @type {HTMLElement} */ (document.getElementById('emptyState')).style.display = '';
+  renderReadinessRows(ready);
 
-  // Per-stage rows
-  /** @type {[string, number, number][]} */ var rows = [
-    ['Photos', requireReviewValue(readiness).total_photos, requireReviewValue(readiness).total_photos],
-    ['Masks', requireReviewValue(readiness).with_masks, requireReviewValue(readiness).mask_target_photos || requireReviewValue(readiness).total_photos],
-    ['Embeddings', requireReviewValue(readiness).with_embeddings, requireReviewValue(readiness).embedding_target_photos || requireReviewValue(readiness).total_photos],
-    ['Eye keypoints', requireReviewValue(readiness).with_eye_keypoint_attempts != null
-      ? (requireReviewValue(readiness).with_eye_keypoint_attempts || 0)
-      : requireReviewValue(readiness).with_eye_keypoints,
-      requireReviewValue(readiness).eye_keypoint_target_photos != null
-        ? (requireReviewValue(readiness).eye_keypoint_target_photos || 0)
-        : requireReviewValue(readiness).total_photos],
-    ['Species predictions', requireReviewValue(readiness).with_predictions, requireReviewValue(readiness).prediction_target_photos || requireReviewValue(readiness).total_photos],
-  ];
-  stages.innerHTML = rows.map(function(r) {
-    var name = r[0], n = r[1], total = r[2];
-    var cls = (n === total && requireReviewValue(total) > 0) ? 'stage-ok'
-            : (requireReviewValue(n) > 0 ? 'stage-partial' : 'stage-missing');
-    return '<span class="stage-name">' + name + '</span>'
-         + '<span class="stage-count ' + cls + '">' + n + ' / ' + total + '</span>';
-  }).join('');
-
-  if (requireReviewValue(readiness).state === 'empty') {
+  if (ready.state === 'empty') {
     heading.textContent = 'Get started with Process Review';
     body.textContent = '';
     reviewReadiness.show(actions, readiness);
@@ -49,30 +97,28 @@ function renderEmptyState(readiness) {
   }
 
   var pendingNotice = ' Species saved now will be attached to encounters when grouping finishes.';
-  if (requireReviewValue(readiness).state === 'insufficient') {
-    heading.textContent = 'Not enough features to compute results yet';
-    body.textContent = 'Run mask extraction on the Process page first '
-      + '— the review page needs masks to score photo quality.' + pendingNotice;
-    actions.innerHTML = '<a href="/pipeline" class="compute-btn" '
-      + 'style="text-decoration:none;display:inline-block;">Open Process</a>';
+  if (ready.state === 'insufficient') {
+    heading.textContent = 'Review needs subject masks first';
+    body.textContent = missingMasksText(ready) + pendingNotice;
+    actions.innerHTML = '<a href="/pipeline" class="compute-btn">Open Process</a>';
     return;
   }
 
   // state === 'computable'
   heading.textContent = 'Ready to compute results';
-  var enhancing = requireReviewValue(readiness).enhancing_missing || [];
+  var enhancing = ready.enhancing_missing || [];
   if (enhancing.length === 0) {
-    body.textContent = 'All upstream stages are complete. '
+    body.textContent = 'Every Process stage this page reads has run. '
       + 'Click below to group, score, and triage your photos.';
   } else {
     var labels = enhancing.map(function(k) {
-      return ({masks_partial: 'full mask coverage',
-               embeddings: 'embeddings',
-               eye_keypoints: 'eye keypoints',
-               species_predictions: 'species predictions'})[k] || k;
+      return ({masks_partial: 'subject masks on every photo (Extract Features)',
+               embeddings: 'similarity features (Extract Features)',
+               eye_keypoints: 'eye positions (Eye Keypoints)',
+               species_predictions: 'species predictions (Classify)'})[k] || k;
     });
     body.textContent = 'You can compute results now. Quality will be lower without: '
-      + labels.join(', ') + '. Re-run those stages on the Process page later to improve.';
+      + labels.join(', ') + '. Run those stages on the Process page later to improve it.';
   }
   body.textContent += pendingNotice;
   actions.innerHTML = '<button class="compute-btn"' + renderedAction('click', 'computeReviewNow') + '>'
