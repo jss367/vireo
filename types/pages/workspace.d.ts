@@ -17,7 +17,6 @@ interface Window {
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   showToast?(message: string, kind?: string): void;
   formatDuration(seconds: number): string;
-  formatJobType(type: string): string;
   vireoWorkspaceSwitcher: {showCreate(): void};
   vireoEditNav?: {clearWorkspaceScopedCursors(): void};
 }

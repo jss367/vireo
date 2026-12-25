@@ -10,7 +10,7 @@
 import { closeCommandPalette } from './navbar-command-palette-open.js';
 import { closeReportModal, downloadDiagnostics, openPhotoDestination, openReportModal, resetReportPreview, reviewReport } from './navbar-report-context-menu.js';
 import { navigateToPage, toggleOverflowMenu } from './navbar-tabs.js';
-import { closeShortcutsSheet } from './navbar-tab-reorder-hotkeys.js';
+import { closeShortcutsSheet, openShortcutsSheet } from './navbar-tab-reorder-hotkeys.js';
 import { lbState } from './lightbox/shared-state.js';
 import { vireoLightboxSession, vireoLightboxViewport } from './lightbox/state.js';
 import {
@@ -32,7 +32,7 @@ import { closePipeline } from './navbar-pipeline-inspector.js';
 import { closeSimilar } from './navbar-similar-photos.js';
 import {
   dismissRuntimeWarning, doRedo, doUndo, lpApplyFilter, switchBpTab, toggleAdvancedMode,
-  toggleBottomPanel, toggleTheme,
+  toggleBottomPanel,
 } from './navbar-shared-helpers.js';
 import {
   closeCascadeConfirm, closeMissingFoldersModal, closeMissingPhotosModal, closeRelocateBrowser,
@@ -71,8 +71,8 @@ const HANDLERS = {
   openReportModal: function() { openReportModal(); },
   // help.js is a classic script; it publishes openHelpModal itself.
   openHelpModal: function() { window.openHelpModal(); },
+  openShortcutsSheet: function() { openShortcutsSheet(); },
   toggleAdvancedMode: function() { toggleAdvancedMode(); },
-  toggleTheme: function() { toggleTheme(); },
   toggleBottomPanel: function() { toggleBottomPanel(); },
   dismissRuntimeWarning: function() { dismissRuntimeWarning(); },
 

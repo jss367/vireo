@@ -34,7 +34,7 @@ export function formatDuration(seconds) {
 
 /** The navbar's on-screen name for a job type. @param {string} type */
 export function formatJobType(type) {
-  return window.formatJobType(type);
+  return window.formatJobType ? window.formatJobType(type) : type;
 }
 
 /** The Work Locally controller from vireo-work-locally.js, or null before it loads. */

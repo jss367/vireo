@@ -340,7 +340,6 @@ interface NavbarApi {
   lpApplyFilter(): void;
   getThemeList(): {id: string; name: string; icon?: string}[];
   setTheme(themeId: string): void;
-  toggleTheme(): void;
   isAdvancedMode(): boolean;
   toggleAdvancedMode(): void;
   dismissRuntimeWarning(): void;

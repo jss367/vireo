@@ -928,7 +928,8 @@ export function getThemeList() { return THEMES; }
 function applyTheme(themeId, skipSave) {
   document.documentElement.setAttribute('data-theme', themeId);
   if (!skipSave) localStorage.setItem('vireo_theme', themeId);
-  updateThemeIcon();
+  // navbar-help-menu.js marks the chosen theme in its menu.
+  window.dispatchEvent(new Event('themechange'));
 }
 
 /** @param {string} themeId */
@@ -936,20 +937,9 @@ export function setTheme(themeId) {
   applyTheme(themeId);
 }
 
-export function toggleTheme() {
-  var current = document.documentElement.getAttribute('data-theme') || 'vireo-dark';
-  var idx = THEMES.findIndex(function(t) { return t.id === current; });
-  var next = THEMES[(idx + 1) % THEMES.length];
-  if (next) applyTheme(next.id);
-}
-
-function updateThemeIcon() {
-  var btn = /** @type {HTMLElement} */ (document.getElementById('themeToggle'));
-  if (!btn) return;
-  var current = document.documentElement.getAttribute('data-theme') || 'vireo-dark';
-  var theme = THEMES.find(function(t) { return t.id === current; }) || THEMES[0];
-  btn.textContent = theme?.icon || '';
-  btn.title = 'Theme: ' + (theme?.name || current) + ' (click to cycle)';
+/** The id of the theme the page is showing. */
+export function currentTheme() {
+  return document.documentElement.getAttribute('data-theme') || 'vireo-dark';
 }
 
 // Advanced mode system. Keep the old dev-mode names as aliases so pages
@@ -960,8 +950,6 @@ function updateThemeIcon() {
   var on = stored === 'true';
   document.documentElement.setAttribute('data-advanced-mode', on ? 'true' : 'false');
   document.documentElement.setAttribute('data-dev-mode', on ? 'true' : 'false');
-  var btn = /** @type {HTMLElement} */ (document.getElementById('devModeToggle'));
-  if (btn) { btn.style.opacity = on ? '1' : '0.4'; btn.title = 'Advanced mode: ' + (on ? 'ON' : 'OFF'); }
 })();
 
 export function isAdvancedMode() {
@@ -974,11 +962,23 @@ export function toggleAdvancedMode() {
   document.documentElement.setAttribute('data-dev-mode', on ? 'true' : 'false');
   localStorage.setItem('vireo_advanced_mode', on ? 'true' : 'false');
   localStorage.setItem('vireo_dev_mode', on ? 'true' : 'false');
-  var btn = /** @type {HTMLElement} */ (document.getElementById('devModeToggle'));
-  if (btn) { btn.style.opacity = on ? '1' : '0.4'; btn.title = 'Advanced mode: ' + (on ? 'ON' : 'OFF'); }
-  // Notify pages that may want to re-render
+  // Notify pages that may want to re-render; navbar-help-menu.js shows the state.
   window.dispatchEvent(new Event('advancedmodechange'));
   window.dispatchEvent(new Event('devmodechange'));
+}
+
+// Both controls that open the bottom panel (the status bar's arrow and the
+// navbar's panel icon) say what they open and whether it is open.
+/** @param {boolean} isOpen */
+function labelBottomPanelToggles(isOpen) {
+  var label = (isOpen ? 'Hide' : 'Show') + ' jobs, history and logs';
+  ['bpArrow', 'navPanelToggle'].forEach(function(id) {
+    var control = document.getElementById(id);
+    if (!control) return;
+    control.setAttribute('aria-expanded', String(isOpen));
+    control.setAttribute('aria-label', label);
+    control.title = label;
+  });
 }
 
 function restoreBottomPanel() {
@@ -988,6 +988,7 @@ function restoreBottomPanel() {
     panel.classList.add('open');
     panel.style.height = savedH + 'px';
     /** @type {HTMLElement} */ (document.getElementById('bottomToggle')).classList.add('open');
+    labelBottomPanelToggles(true);
     document.body.style.paddingBottom = (savedH + 28) + 'px';
     document.body.style.setProperty('--bottom-offset', (savedH + 28) + 'px');
   }
@@ -1382,6 +1383,7 @@ export function toggleBottomPanel() {
   panel.classList.toggle('open');
   toggle.classList.toggle('open');
   var isOpen = panel.classList.contains('open');
+  labelBottomPanelToggles(isOpen);
   localStorage.setItem('vireo_panel_open', String(isOpen));
   var h = isOpen ? (parseInt(localStorage.getItem('vireo_panel_height') || '') || 240) : 0;
   panel.style.height = h + 'px';
