@@ -11,6 +11,15 @@ from repositories.collections import COLLECTION_RULE_FIELDS
 
 AXES = {"species": "species_branch", "places": "place_branch", "dates": "capture_period"}
 EXTRA_AXES = {"cameras", "lenses", "imports", "trips"}
+_DATE_OR_FOLDER_RULES = {
+    ("capture_period", "under"),
+    ("timestamp", "between"),
+    ("direct_folder", "exact"),
+    ("direct_folder", "under"),
+    ("folder", "under"),
+    ("folder", "is"),
+    ("folder", "equals"),
+}
 
 
 def positive(value: object) -> int:
@@ -54,6 +63,17 @@ def _validate(node: Any, depth: int = 0) -> None:
             raise ValueError("Invalid photo list")
         for pid in node["value"]:
             positive(pid)
+
+
+def _within_date_or_folder(node: dict[str, Any]) -> bool:
+    """Whether every photo matching ``node`` falls in a chosen date span or folder."""
+    if "rules" not in node:
+        return (node["field"], node.get("op")) in _DATE_OR_FOLDER_RULES
+    inside = [_within_date_or_folder(child) for child in node["rules"]]
+    mode = node.get("mode", "all")
+    if mode == "all":
+        return any(inside)
+    return mode == "any" and bool(inside) and all(inside)
 
 
 @dataclass(frozen=True)
@@ -144,3 +164,17 @@ class LibraryView:
         if folder and "include" not in folder and isinstance(folder["id"], int) and folder["op"] == "under":
             return folder["id"] if skip != "folders" else None
         return None
+
+    def default_sort(self) -> str:
+        """The photo order when the user has not picked one.
+
+        A date, trip or folder reads in shooting order, so bursts play forward.
+        Wider views open on the newest photos.
+        """
+        data = self.data
+        choices = data.get("choices", {})
+        if "folders" in choices or "trips" in choices or choices.get("dates", {}).get("op") == "under":
+            return "date"
+        rules = data.get("rules", [])
+        node = {"rules": rules} if isinstance(rules, list) else rules
+        return "date" if _within_date_or_folder(node) else "date_desc"

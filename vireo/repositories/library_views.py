@@ -8,6 +8,7 @@ from repositories.collections import CollectionRepository
 from repositories.keyword_identity_sql import identity_sql
 from repositories.photo_sql import (
     LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE,
+    PHOTO_DATE_ASC_ORDER,
     PHOTO_DATE_DESC_ORDER,
     REPRESENTATIVE_KEYWORD_MATCH,
 )
@@ -233,12 +234,14 @@ class LibraryRepository:
             [*rel.params, json.dumps(identities)],
         )
 
-    def _latest(self, repo, rules, page, size):
-        # SQLite sorts NULLs last for DESC already. Walking the timestamp
-        # index lets LIMIT stop after the last tie on this page, instead of
-        # sorting every visible photo. Keep the shared filename/id tie breaks.
+    def _by_date(self, repo, rules, page, size, sort):
+        # Walking the timestamp index lets LIMIT stop after the last tie on
+        # this page, instead of sorting every visible photo. Keep the shared
+        # filename/id tie breaks. SQLite sorts NULLs last for DESC already;
+        # ascending callers must exclude them, as a capture period does.
         folders, joins, where, params = repo.build_query_from_rules(rules, include_offline_folders=True)
-        order = PHOTO_DATE_DESC_ORDER.removeprefix("p.timestamp IS NULL, ")
+        order = PHOTO_DATE_ASC_ORDER if sort == "date" else PHOTO_DATE_DESC_ORDER
+        order = order.removeprefix("p.timestamp IS NULL, ")
         return self.conn.execute(
             f"""
             SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status,
@@ -262,8 +265,9 @@ class LibraryRepository:
             if hit is not None:
                 page = hit[1] // size + 1
         period = len(rules) == 1 and rules[0].get("field") == "capture_period" and rules[0].get("op") == "under"
-        if (not rules or period) and folder is None and sort == "date_desc" and not stacks:
-            rows = self._latest(repo, rules, page, size)
+        indexed = (sort == "date_desc" and not rules) or (sort in ("date", "date_desc") and period)
+        if indexed and folder is None and not stacks:
+            rows = self._by_date(repo, rules, page, size, sort)
         else:
             rows = read(rules, page=page, per_page=size, sort=sort, **args)
         result = []
