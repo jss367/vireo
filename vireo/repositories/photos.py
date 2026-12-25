@@ -343,7 +343,8 @@ class PhotoRepository:
                 f"""SELECT p.id, f.path AS folder_path, p.filename, p.file_hash, p.timestamp,
                            p.working_copy_path, p.companion_path, p.exif_data, p.lens, p.focal_length,
                            p.aperture, p.flag, p.rating, p.quality_score, p.subject_sharpness,
-                           p.sharpness, p.subject_size, p.mask_path, pm.path AS active_path, pm.detector_model,
+                           p.sharpness, p.subject_size, p.eye_x, p.eye_y, p.eye_conf, p.eye_kp_fingerprint,
+                           p.mask_path, pm.path AS active_path, pm.detector_model,
                            pm.prompt_x, pm.prompt_y, pm.prompt_w, pm.prompt_h,
                            e.recipe_json, s.revision, s.status, s.fingerprint, s.adjustments
                     FROM photos p JOIN folders f ON f.id=p.folder_id

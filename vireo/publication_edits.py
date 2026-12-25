@@ -1,0 +1,144 @@
+"""Bounded, reversible alternatives for one publication finalist."""
+
+import hashlib
+import logging
+import math
+
+import local_masks
+from auto_tone import gentle_adjustments
+from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
+from config import config_value
+from edit_recipe import normalize_recipe
+from render_source import recipe_source_dimensions
+
+log = logging.getLogger(__name__)
+
+
+def trusted_eye(owner, mask, pipeline):
+    """A stored eye is a hint only on its current animal and inside its mask."""
+    if not owner or mask is None or not pipeline.get("eye_detect_enabled"):
+        return None
+    if owner["eye_kp_fingerprint"] != EYE_KP_FINGERPRINT_VERSION:
+        return None
+    x, y, conf = (owner[k] for k in ("eye_x", "eye_y", "eye_conf"))
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (x, y, conf)):
+        return None
+    if conf < config_value(pipeline, "eye_detection_conf_gate", section="pipeline"):
+        return None
+    if not (
+        0 <= x < 1
+        and 0 <= y < 1
+        and owner["box_x"] <= x <= owner["box_x"] + owner["box_w"]
+        and owner["box_y"] <= y <= owner["box_y"] + owner["box_h"]
+    ):
+        return None
+    return (x, y) if mask.getpixel((int(x * mask.width), int(y * mask.height))) > 127 else None
+
+
+def _snapshot(directory, pid, owner, size=None):
+    info = local_masks.create_snapshot(photo_id=pid, mask_row=owner, vireo_dir=directory, native_size=size)
+    # An existing content-addressed file may be corrupt even if it decodes.
+    with open(local_masks.snapshot_path(directory, pid, info["ref"]), "rb") as stored:
+        if hashlib.file_digest(stored, "sha1").hexdigest()[:12] != info["ref"]:
+            raise ValueError("Unexpected edit mask content")
+    return info
+
+
+def snapshot_current(db, pid, recipe, directory):
+    """An automatic override must never silently render without its mask.
+
+    An output-only snapshot can age out between preparations. Refresh its
+    lifetime only if the active prompt and exact content still match.
+    """
+    local = (recipe or {}).get("local")
+    if not local:
+        return True
+    owner = db.masks_features.active_prompt_detection(pid, include_eye_source=True)
+    if not owner or owner["subject_verdict"]:
+        return False
+    try:
+        expected = local["mask"]
+        actual = _snapshot(directory, pid, dict(owner))
+        return all(expected[k] == v for k, v in actual.items())
+    except OSError, ValueError:
+        return False
+
+
+def _local_recipe(photo, directory, owner, original, tone, reduction):
+    """Keep a well-lit animal bright even when the sky needs a substantial pull."""
+    size = recipe_source_dimensions(photo, photo["exif_data"])
+    if not all(size):
+        raise ValueError("Missing original dimensions for local adjustments")
+    snapshot = _snapshot(directory, photo["id"], owner, size)
+    # Blur the transition in native pixels. Bound it by the animal's short
+    # side so a distant animal does not disappear into the background.
+    short = min(size[0] * owner["box_w"], size[1] * owner["box_h"])
+    feather = round(max(1.0, min(80.0, short * 0.02, max(size) * 0.01)), 2)
+    global_tone: dict = {"blacks": max(-20, tone.get("blacks", 0))}
+    subject = {"contrast": 10.0, "highlights": -10.0}
+    if original.middle < 85:
+        subject.update(exposure=min(0.7, (85 - original.middle) / 80), shadows=30)
+    background = {}
+    if original.glare > 0.03:
+        # A display-rendered JPEG often has no highlight headroom. Follow
+        # the fitted pull when available and otherwise try only a light touch.
+        background.update(
+            exposure=max(-0.35, min(-0.1, tone.get("exposure", 0))),
+            highlights=max(-55, min(-4, tone.get("highlights", 0))),
+        )
+    if reduction:
+        global_tone.update(noise_reduction=reduction, denoise_mode="camera")
+        # The deltas leave fine fur less smoothed than the distant foliage.
+        subject["noise_reduction"] = -reduction / 3
+        background["noise_reduction"] = 15
+    return {
+        "adjustments": global_tone,
+        "local": {
+            "mask": {**snapshot, "feather": feather},
+            "regions": [
+                {"region": "subject", "adjustments": subject},
+                {"region": "background", "adjustments": background},
+            ],
+        },
+    }
+
+
+def tone_options(plan, original, photo, directory, owner):
+    """Try each tone once at the same framing. Evaluate cropping separately."""
+    adjustments = plan.balanced.get("adjustments", {})
+    detail = {k: v for k, v in adjustments.items() if k in ("sharpen", "noise_reduction", "denoise_mode")}
+    tone = {k: v for k, v in adjustments.items() if k not in detail}
+    gentle = gentle_adjustments(tone)
+    options = [{"adjustments": adjustments}, {"adjustments": {**gentle, **detail}}]
+    if plan.subject is not None:
+        options.append({"adjustments": {**plan.subject, **detail}})
+        options.append(
+            {
+                "adjustments": {
+                    **gentle,
+                    **detail,
+                    "texture": 10,
+                    "sharpen": 20,
+                    "contrast": min(20, gentle.get("contrast", 0) + 8),
+                }
+            }
+        )
+    reduction = detail.get("noise_reduction", 0)
+    if (
+        plan.use_mask
+        and owner
+        and 0.005 < original.area < 0.95
+        and (original.glare > 0.03 or original.middle < 85 or reduction)
+    ):
+        try:
+            options.append(_local_recipe(photo, directory, owner, original, tone, reduction))
+        except OSError, ValueError:
+            log.warning("Local publication edit unavailable for photo %d", photo["id"], exc_info=True)
+    elif original.middle < 48 and plan.subject is not None:
+        options.append({"adjustments": {**detail, "exposure": 0.35, "shadows": 55, "highlights": -25}})
+    unique = []
+    for option in options:
+        recipe = normalize_recipe(option)
+        if recipe and recipe not in unique:
+            unique.append(recipe)
+    return unique
