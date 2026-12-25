@@ -51,6 +51,22 @@
 #library .lv-grow small { display:block; }
 #library .lv-grow { flex:1; }
 #library .lv-row small { flex:none; font-variant-numeric:tabular-nums; }
+#library .lv-row .lv-help { flex:none; width:18px; height:18px; margin-left:6px; padding:0; border-radius:50%; border-color:var(--border-secondary);
+  color:var(--text-secondary); font-size:11px; line-height:1; text-align:center; }
+#library .lv-hint { display:block; margin:2px 0 4px; }
+#library .lv-chosen { margin:4px 0; }
+#library .lv-chosen button { padding:1px 6px; color:var(--accent); }
+/* A folder row's exclude control appears when the row is pointed at or holds focus, and stays while it is on. */
+#library .lv-row .lv-omit { flex:none; opacity:0; padding:2px 5px; color:var(--text-secondary); }
+#library .lv-row:is(:hover,:focus-within) .lv-omit { opacity:1; }
+#library .lv-row .lv-omit[aria-pressed=true] { opacity:1; color:var(--danger); border-color:transparent; background:transparent; }
+@media(hover:none) { #library .lv-row .lv-omit { opacity:1; } }
+#library .lv-excluded .lv-grow { color:var(--text-secondary); text-decoration:line-through; }
+#library .lv-excluded .lv-grow small { display:inline-block; width:100%; }
+#library .lv-menu { list-style:none; margin:0; padding:0 0 6px; }
+#library .lv-menu :is(a,button) { display:block; box-sizing:border-box; width:100%; padding:5px 6px; border:1px solid transparent; border-radius:6px;
+  color:inherit; background:transparent; font:inherit; text-align:left; text-decoration:none; }
+#library .lv-menu a:hover { background:color-mix(in srgb,var(--accent) 14%,var(--bg-secondary)); border-color:var(--accent); }
 #libraryFilters { margin-bottom:6px; }
 #libraryFilters .vf-search-suggest { position:static; margin-top:4px; box-shadow:none; }
 #libraryFilters .vf-primary { align-items:flex-start; }
@@ -152,9 +168,8 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library h2.lv-kicker { margin:20px 0 2px; }
 #transitionNotice { padding:10px 0; color:var(--text-secondary); }
 #library #previousTools .lv-tools { margin:10px 0; }
-#library #libraryMaintenance a, #library #previousTools a, #library .lv-empty a { color:var(--accent); }
+#library #previousTools a, #library .lv-empty a { color:var(--accent); }
 #library .lv-empty { grid-column:1/-1; padding:40px; text-align:center; }
-#libraryFolders { margin:12px 0; width:100%; }
 #library .lv-source { border-top:1px solid var(--border-secondary); margin:16px 0; padding-top:12px; overflow-wrap:anywhere; }
 #library .lv-path { display:block; text-align:left; overflow-wrap:anywhere; margin:6px 0; }
 #library dialog textarea { width:100%; resize:vertical; padding:8px; border:1px solid var(--border-secondary);
