@@ -1341,3 +1341,21 @@ def test_a_view_finds_its_review_set_however_the_definition_is_written(shared):
     assert found(view=view(rules=[{**rule, "value": 4}])) is None
     assert found(view=view(rules={"mode": "any", "rules": [rule, {**rule, "value": 4}]})) is None
     assert found(saved_id=live, view=view(choices=dated, rules=[rule])) is None
+
+
+def test_catalog_names_the_collection_that_holds_every_photo(shared):
+    client, db, owner, _, _ = shared
+    everything = db.conn.execute(
+        "SELECT id FROM collections WHERE workspace_id=? AND name='All Photos'", (owner,)
+    ).fetchone()[0]
+    assert client.get("/api/library/views").json["whole_collection"] == everything
+    # Its name is free to change. Rules that leave photos out no longer hold the library.
+    with db.transaction():
+        db.conn.execute("UPDATE collections SET name='Everything' WHERE id=?", (everything,))
+    assert client.get("/api/library/views").json["whole_collection"] == everything
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE collections SET rules=? WHERE id=?",
+            ('[{"field": "rating", "op": ">=", "value": 3}]', everything),
+        )
+    assert client.get("/api/library/views").json["whole_collection"] is None

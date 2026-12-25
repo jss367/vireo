@@ -814,6 +814,19 @@ class LibraryRepository:
                 SELECT 1 FROM main.workspace_folders w WHERE w.workspace_id=:owner AND w.folder_id=p.folder_id)
             LIMIT 1""", {"owner": owner}).fetchone()
 
+    def whole_collection(self, owner):
+        """The catalog's collection whose rules keep every photo, or None.
+
+        ID Conflicts reads one collection, so the Library hands it this one to
+        show the whole library. A renamed copy counts and an edited one does not.
+        """
+        row = self.conn.execute("""
+            SELECT id FROM collections
+            WHERE workspace_id=? AND visual_json IS NULL AND length(rules) < 64
+              AND json_valid(rules) AND json(rules)='[{"field":"all"}]'
+            ORDER BY id LIMIT 1""", (owner,)).fetchone()
+        return int(row[0]) if row else None
+
     def review_target(self, token):
         row = self.conn.execute("""
             SELECT c.workspace_id, r.collection_id FROM library_reviews r

@@ -10,7 +10,7 @@ interface MissRuleRoot {mode:string;rules:MissRule[]}
 interface MissFilters {rules:MissRuleRoot|MissRule[];visual:unknown}
 interface MissBody extends MissConfig {include_coverage?:boolean;rules?:MissRuleRoot|MissRule[];visual?:unknown;since?:string;save_defaults?:boolean;category?:MissCategory}
 interface MissMenuItem {heading?:string;label?:string;onClick?:()=>unknown;separator?:boolean;disabled?:boolean}
-interface MissFilterController {clearAll():void;getRules():MissFilters['rules'];getUserRules():MissFilters['rules'];getVisual():unknown;setResultTotal(total:number):void;setVisualInfo(info:unknown):void;loadExpression(rules:MissRuleRoot,visual:unknown,options:{reason:string}):void;init(options:{page:string;root:HTMLElement|null;scopeLabel:string;excludedValues:{flag:string[]};onChange:()=>void}):Promise<void>}
+interface MissFilterController {clearAll():void;getRules():MissFilters['rules'];getUserRules():MissFilters['rules'];getVisual():unknown;setResultTotal(total:number):void;setVisualInfo(info:unknown):void;loadExpression(rules:MissRuleRoot,visual:unknown,options:{reason:string}):void;init(options:{page:string;root:HTMLElement|null;scopeLabel:string;excludedValues:{flag:string[]};startEmpty:boolean;onChange:()=>void}):Promise<void>}
 declare const VireoFilter:MissFilterController;
 declare function escapeHtml(value:unknown):string;
 declare function escapeAttr(value:unknown):string;

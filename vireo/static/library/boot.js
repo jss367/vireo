@@ -15,7 +15,7 @@ import {burst,compare,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,marks,saveReview} from './keyboard.js';
 import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
-import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
+import {plainScope,reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
@@ -65,10 +65,13 @@ function reviewUrl(name, row) {
   const path = name === 'id-conflicts' ? '/id-conflicts/review' : toolPath(name);
   return path + '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
 }
-// The marker keeps the Library's tabs on the tool page, so Library returns to this view.
+// The marker tells the tool to drop any photo scope it saved, and keeps the
+// Library's tabs on the tool page, so Library returns to this view.
 /** @param {string} name */
 function wholeLibraryUrl(name) {
-  return toolPath(name) + (name === 'locations' ? '?scope=all&from=library' : '?from=library');
+  const named = name === 'locations' ? 'scope=all&' :
+    name === 'id-conflicts' ? 'collection_id=' + catalog.whole_collection + '&' : '';
+  return toolPath(name) + '?' + named + 'from=library';
 }
 async function reopenReview() {
   const seq = panel('Reopen review');
@@ -222,7 +225,7 @@ function openLibraryTool(next) {
   if (reviewTools.has(next) && scope && !opening) {
     // Checked photos stay checked, so the review tab can offer just those.
     if (selected.size) { tool = next; return relax(); }
-    if (wholeLibrary()) return location.assign(wholeLibraryUrl(next));
+    if (wholeLibrary(next)) return location.assign(wholeLibraryUrl(next));
   }
   tool = next;
   if (opening) { void openSaved(opening); return; }
@@ -252,9 +255,12 @@ function hasFilters() {
   const {choices,rules,visual} = scope.view;
   return !!(Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
 }
-// True when a review tool opened with no review set shows exactly the photos of this view.
-function wholeLibrary() {
-  return catalog.tools_read_library && !scope.saved_id && !scope.view.source.id && !hasFilters();
+// True when the tab can open its tool with no review set on the photos of this view.
+/** @param {string} name */
+function wholeLibrary(name) {
+  if (!catalog.tools_read_library || scope.saved_id || scope.view.source.id || hasFilters()) return false;
+  // ID Conflicts reads one collection, so it needs the one that holds every photo.
+  return name !== 'id-conflicts' || !!catalog.whole_collection;
 }
 // Names a review set after the photos it holds: the saved view, or the filters in use.
 function viewSummary() {
@@ -897,7 +903,7 @@ function actionLabel() {
 function reviewSummary() {
   const name = tools.get(tool) || '';
   el('toolSummary').replaceChildren(...reviewChoices({
-    tool:name, total:result.total, picked:selected.size, whole:wholeLibrary(), existing:result.review,
+    tool:name, total:result.total, picked:selected.size, whole:wholeLibrary(tool) && plainScope(tool), existing:result.review,
     open:() => location.assign(wholeLibraryUrl(tool)), start:startReview,
     resume:() => location.assign(reviewUrl(tool, result.review)),
   }));
@@ -1354,7 +1360,7 @@ async function start() {
   } else scope = {view:fresh()};
   // A review tab reached from another page opens its tool on the whole library,
   // as a click on that tab here does. An entry already in history shows the grid.
-  if (!history.state?.scope && reviewTools.has(tool) && wholeLibrary()) return location.replace(wholeLibraryUrl(tool));
+  if (!history.state?.scope && reviewTools.has(tool) && wholeLibrary(tool)) return location.replace(wholeLibraryUrl(tool));
   await loadFromHistory();
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();

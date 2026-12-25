@@ -61,6 +61,60 @@ def open_queue(page, live_server, collection):
     expect(page.locator('#rqFlag')).to_contain_text('Current catalog flag: flagged')
 
 
+def test_identify_opened_by_the_library_shows_every_photo_it_was_handed(page, live_server, tmp_path):
+    pids, _, collection = seed_queue(live_server, tmp_path)
+    url = live_server['url']
+    open_queue(page, live_server, collection)
+    page.locator('#confFilter').evaluate("el => { el.value = '99'; el.dispatchEvent(new Event('input', {bubbles:true})); }")
+    page.locator('.vf-search input').fill('queue-1')
+    page.wait_for_function("""async () => {
+      const ws = await (await fetch('/api/catalog')).json();
+      const saved = typeof ws.ui_state === 'string' ? JSON.parse(ws.ui_state) : ws.ui_state;
+      const view = JSON.parse(localStorage.getItem('vireo:review-view:' + ws.id) || 'null');
+      return saved?.universal_filters?.review?.root?.rules?.length > 0 && view?.confidence === 0.99
+        && view?.rules?.rules?.length > 0;
+    }""")
+    expect(page.locator('.card')).to_have_count(2)
+
+    def shows_everything(cards):
+        expect(page.locator('.card')).to_have_count(cards)
+        expect(page.locator('#confFilter')).to_have_value('0')
+        assert not page.evaluate('VireoFilter.hasFilters()')
+        assert page.evaluate('[reviewState.currentTab, reviewState.currentModel, reviewState.currentPhotoIdFilter]') == [
+            'all', 'all', None]
+
+    # The whole library: the collection, score and filter left from the last visit are not applied.
+    page.goto(url + '/review?from=library')
+    shows_everything(5 + 4)
+    expect(page.locator('#collectionFilter')).to_have_value('all')
+
+    # One fixed review set: every prediction of its photos, whatever Identify remembered.
+    page.goto(url + '/review')
+    expect(page.locator('.card')).to_have_count(5 + 4)
+    page.locator('#collectionFilter').select_option(str(collection))
+    page.locator('#confFilter').evaluate("el => { el.value = '99'; el.dispatchEvent(new Event('input', {bubbles:true})); }")
+    page.locator('.vf-search input').fill('queue-1')
+    page.wait_for_function("""async () => {
+      const ws = await (await fetch('/api/catalog')).json();
+      const view = JSON.parse(localStorage.getItem('vireo:review-view:' + ws.id) || 'null');
+      return view?.confidence === 0.99 && view?.rules?.rules?.length > 0;
+    }""")
+    made = page.evaluate("""async ids => {
+      const send = (path, body) => fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body)}).then(r => r.json());
+      const view = {version: 1, source: {kind: 'library'}};
+      const preview = await send('/api/library/preview', {action: 'collection', view, selection: ids});
+      return send('/api/library/collections', {action: 'collection', token: preview.token, name: 'Two queue frames'});
+    }""", pids)
+    page.goto(f"{url}/review?collection_id={made['collection']}&library_review={made['review']}")
+    shows_everything(4)
+    expect(page.locator('#collectionFilter')).to_have_value(str(made['collection']))
+
+    # Opening Identify on its own still returns to what it remembered.
+    page.goto(url + '/review')
+    expect(page.locator('#collectionFilter')).to_have_value(str(made['collection']))
+
+
 def test_review_queue_resumes_scope_position_subject_manual_center_and_unresolved(page, live_server, tmp_path):
     pids, subjects, collection = seed_queue(live_server, tmp_path)
     open_queue(page, live_server, collection)

@@ -92,11 +92,25 @@ export function rqSave() {
   rqWrite('vireo:review-view:' + reviewQueue.workspace, rqViewSettings());
 }
 
+// The Library opens Identify on photos it names: the whole library, or one
+// fixed review set. The page then shows exactly those photos.
+export function rqOpenedByLibrary() {
+  var params = new URLSearchParams(window.location.search);
+  return params.get('from') === 'library' || params.has('library_review');
+}
+
 export async function initializeReviewQueue() {
   /** @type {{id:number}} */ var workspace = await safeFetch('/api/catalog?include_folders=0', {}, {toast: false});
   reviewQueue.workspace = workspace.id;
   var view = /** @type {Partial<ReturnType<typeof rqViewSettings>>|null} */ (rqRead('vireo:review-view:' + workspace.id));
   if (!view) return;
+  state.currentSort = typeof view.sort === 'string' ? view.sort : 'filename';
+  /** @type {HTMLSelectElement} */ (rqElement('sortSelect')).value = state.currentSort;
+  reviewQueue.enabled = view.enabled === true;
+  reviewQueue.source = ['auto', 'working', 'original'].includes(view.source || '') ? view.source || 'auto' : 'auto';
+  // Everything below hides photos or predictions. A collection, photo, model,
+  // status or score filter left from an earlier visit would do that unseen.
+  if (rqOpenedByLibrary()) return;
   if (Array.isArray(view.rules) || (view.rules && Array.isArray(view.rules.rules))) {
     reviewQueue.savedRules = view.rules;
     reviewQueue.savedVisual = view.visual || null;
@@ -106,13 +120,9 @@ export async function initializeReviewQueue() {
   state.reviewEvidenceFilter = ['all', 'questionable', 'deferred'].includes(view.evidence || '') ? view.evidence || 'all' : 'all';
   /** @type {HTMLSelectElement} */ (rqElement('reviewEvidenceFilter')).value = state.reviewEvidenceFilter;
   state.currentModel = typeof view.model === 'string' ? view.model : 'all';
-  state.currentSort = typeof view.sort === 'string' ? view.sort : 'filename';
   state.minConfidence = typeof view.confidence === 'number' && view.confidence >= 0 && view.confidence <= 1 ? view.confidence : 0;
   state.currentLabelsFingerprint = typeof view.fingerprint === 'string' ? view.fingerprint : null;
   state.currentPhotoIdFilter = Number.isSafeInteger(view.photoId) ? view.photoId || null : null;
-  reviewQueue.enabled = view.enabled === true;
-  reviewQueue.source = ['auto', 'working', 'original'].includes(view.source || '') ? view.source || 'auto' : 'auto';
-  /** @type {HTMLSelectElement} */ (rqElement('sortSelect')).value = state.currentSort;
   /** @type {HTMLInputElement} */ (rqElement('confFilter')).value = String(state.minConfidence * 100);
   rqElement('confFilterVal').textContent = Math.round(state.minConfidence * 100) + '%';
 }

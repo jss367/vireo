@@ -71,6 +71,8 @@ VireoFilter.init({
     ? 'Possible misses · Current pipeline run'
     : 'Review · Possible misses',
   excludedValues: { flag: ['rejected'] },
+  // The Library opens this page on every possible miss in the library.
+  startEmpty: new URLSearchParams(location.search).get('from') === 'library',
   onChange: applyMissFilters,
 }).then(function() {
   return applyLegacyMissScopes();

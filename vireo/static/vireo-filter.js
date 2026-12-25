@@ -2805,7 +2805,7 @@
             throw new Error('VireoFilter: invalid filters handoff payload');
           }
         }
-        if (!fromUrl) fromUrl = applyLegacyParams(urlParams);
+        if (!fromUrl) fromUrl = applyLegacyParams(urlParams) || !!options.startEmpty;
         // ``applyLegacyParams`` builds rules directly from raw URL params
         // (e.g. ``?flag=rejected`` on Misses) and would otherwise bypass
         // the excluded-value guard.
