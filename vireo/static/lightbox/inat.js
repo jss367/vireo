@@ -1217,6 +1217,17 @@ export async function inatDoSubmit() {
 
   tab?.close();
   if (owner !== _inatSubmitOwner) return;
+  finishInatSubmit(btn, queue, generation, succeeded, total, tokenNeeded);
+}
+
+/**
+ * Settle the modal once the submit loop that still owns it has stopped.
+ *
+ * @param {HTMLButtonElement} btn @param {InatQueueItem[]} queue
+ * @param {number} generation @param {number} succeeded @param {number} total
+ * @param {boolean} tokenNeeded
+ */
+function finishInatSubmit(btn, queue, generation, succeeded, total, tokenNeeded) {
   _inatSubmitting = false;
   if (_inatCancelled || generation !== _inatModalGeneration) {
     // Modal is already closed (closeInatModal deferred the queue cleanup
