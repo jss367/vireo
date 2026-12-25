@@ -3,6 +3,17 @@
       <input type="search" id="findViews" aria-label="Find saved views" placeholder="Find saved views…">
       <div id="savedViews"></div>
     </details>
-    <h2 class="lv-kicker">Browse by</h2>
-    <div id="viewAxes"></div>
+    <div id="viewAxes">
+      <div class="lv-row">
+        <h2 class="lv-grow">Browse by</h2>
+        <button type="button" id="reorderSections" disabled aria-controls="sectionOrder" aria-expanded="false">Reorder</button>
+      </div>
+      <div id="browseSections"></div>
+      <div id="sectionOrder" hidden>
+        <small>Drag sections or use the arrows.</small>
+        <div id="sectionRows"></div>
+        <button type="button" id="resetSections">Reset order</button>
+        <small id="sectionStatus" role="status"></small>
+      </div>
+    </div>
     <button type="button" id="libraryFolders">Library folders…</button>

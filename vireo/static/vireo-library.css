@@ -26,6 +26,18 @@
 #library details { border-bottom:1px solid var(--border-secondary); padding-bottom:4px; }
 #library aside :is(input[type=search],select) { flex:1; min-width:78px; }
 #library .lv-tools:has(#datesOrder) input { flex-basis:100%; }
+#viewAxes h2 { margin:14px 0; font-size:14px; font-weight:600; }
+#browseSections h3 { margin:16px 0 0; }
+#browseSections h3:first-child { margin-top:0; }
+#sectionRows { margin:8px 0; }
+#sectionRows .lv-row { padding:3px 0; border-bottom:1px solid var(--border-secondary); }
+#sectionRows .lv-grow { cursor:grab; touch-action:none; user-select:none; padding:6px 0; }
+#sectionRows .lv-grow::before { content:"⠿"; color:var(--text-secondary); margin-right:6px; }
+#library #sectionRows button { min-width:30px; text-align:center; }
+#sectionRows .lv-dragging { opacity:.6; background:var(--bg-tertiary); }
+#sectionRows .lv-before { box-shadow:inset 0 2px var(--accent); }
+#sectionRows .lv-after { box-shadow:inset 0 -2px var(--accent); }
+#sectionOrder small { display:block; margin:6px 0; }
 #viewSource, #findViews { width:100%; }
 #savedViews { padding-block:5px; }
 #savedViews > small { display:block; padding:0 0 5px; }
