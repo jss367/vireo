@@ -529,7 +529,7 @@ def test_missing_tag_shortcuts_combine_and_distinguish_gps(live_server, page):
     _wait_total(page, 4)
     expect(page.locator(".vf-missing-hint")).to_be_visible()
     expect(page.locator(".vf-chips")).to_contain_text(
-        "Missing species OR Missing location tag"
+        "Missing species OR Missing place tag"
     )
 
     # Existing search and flag filters still narrow the missing-either set.

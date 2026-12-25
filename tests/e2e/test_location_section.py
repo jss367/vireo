@@ -201,7 +201,7 @@ def test_browse_coordinate_filter_deep_link(live_server, page):
         "document.querySelector('.vf-chips') && "
         "document.querySelector('.vf-chips').textContent.includes('Has GPS is No') && "
         "document.querySelector('.vf-chips').textContent.includes("
-        "'Has location keyword with coordinates is No')",
+        "'Has place tag with coordinates is No')",
         timeout=15000,
     )
     page.locator(".grid-card").first.wait_for(state="visible")

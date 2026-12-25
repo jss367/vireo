@@ -3,6 +3,8 @@ import json
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.library_filters import add_rating_filter
+
 
 def test_website_starts_with_the_browse_refinements(live_server, page):
     db = live_server["db"]
@@ -568,7 +570,7 @@ def test_site_after_narrowing_a_saved_view(live_server, page, tmp_path):
     page.goto(live_server["url"] + "/library")
     expect(page.locator("#navPhotoView option:checked")).to_contain_text("Public")
     expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "false")
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(page.locator(".lv-card")).to_have_count(1)
     page.locator("#saveView").click()
     with page.expect_response(lambda r: r.url.endswith("/api/library/views") and r.request.method == "POST") as update:

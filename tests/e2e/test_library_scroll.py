@@ -9,6 +9,7 @@ from services import photo_ingest
 from testing.waits import synchronization_timeout
 from web import library_views, media_thumbnails
 
+from e2e.library_filters import add_rating_filter
 from e2e.stack_seed import seed_browse_stack
 
 
@@ -75,7 +76,7 @@ def test_filter_and_load_cached_photo_while_other_thumbnails_stall(
         cards.first.locator("button").focus()
         page.keyboard.press("p")
         expect(cards.first.locator("small")).to_contain_text("Pick")
-        page.locator("#viewFilter").select_option(label="Four stars and up")
+        add_rating_filter(page, 4)
         expect(cards).to_have_count(1)
         expect(cards.first).to_contain_text("hawk1.jpg")
         page.wait_for_function("document.querySelector('.lv-card img').naturalWidth > 0")
@@ -151,9 +152,10 @@ def test_scroll_appends_in_order_preserving_groups_selection_and_position(live_s
     cards.last.locator("input").check()
     actions = page.locator("#actionMenu")
     expect(actions).to_be_in_viewport()
-    expect(actions).to_contain_text("2 selected")
+    expect(page.locator("#selectedCount")).to_have_text("2")
     actions.click()
-    page.get_by_role("button", name="Clear selection").click()
+    expect(page.locator("#actionItems")).to_contain_text("2 selected photos")
+    page.get_by_role("menuitem", name="Clear selection").click()
     expect(page.locator(".lv-card input:checked")).to_have_count(0)
     expect(cards.last).to_be_in_viewport()
     assert requests == [1, 2, 3]
@@ -196,7 +198,7 @@ def test_scroll_retries_in_place_and_cancels_on_filter_change(live_server, page,
     page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
     with page.expect_request("**/api/library/resolve"):
         _bottom(page)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     held[0].abort()
     expect(cards.first).to_contain_text("hawk1.jpg")
@@ -285,7 +287,7 @@ def test_back_after_filter_restores_the_visible_row_between_batches(live_server,
     target = page.locator(f'.lv-card[data-photo="{large_library[-81]}"]')
     target.evaluate("el => el.scrollIntoView({block:'start'})")
     top = target.bounding_box()["y"]
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     page.go_back()
     expect(cards).to_have_count(160)
@@ -298,7 +300,7 @@ def test_selection_and_keyboard_navigation_span_batches(live_server, page, large
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(80)
     page.keyboard.press("ControlOrMeta+a")
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 167 selected")
+    expect(page.locator("#selectedCount")).to_have_text("167")
     _bottom(page)
     expect(page.locator(".lv-card input:checked")).to_have_count(160)
     page.keyboard.press("Escape")

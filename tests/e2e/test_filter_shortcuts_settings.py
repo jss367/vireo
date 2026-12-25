@@ -173,7 +173,7 @@ def test_removing_one_of_a_pair_keeps_the_other_in_control(live_server, page):
     page.locator('.vf-shortcuts [data-field="has_species"]').click()
     page.locator('.vf-shortcuts [data-field="has_location_keyword"]').click()
     expect(page.locator(".vf-chips")).to_contain_text(
-        "Missing species OR Missing location tag"
+        "Missing species OR Missing place tag"
     )
     # The bar persists the expression on an 800 ms debounce; navigating
     # before it lands would leave nothing to restore.
@@ -192,7 +192,7 @@ def test_removing_one_of_a_pair_keeps_the_other_in_control(live_server, page):
     # Its field leaves the clause; the orphaned one stays, and nothing is
     # duplicated beside it.
     expect(species).to_have_attribute("aria-pressed", "false")
-    expect(page.locator(".vf-chips")).to_contain_text("Missing location tag")
+    expect(page.locator(".vf-chips")).to_contain_text("Missing place tag")
     expect(page.locator(".vf-chips")).not_to_contain_text("Missing species")
     assert page.evaluate("VireoFilter.getUserRules()")["rules"].__len__() == 1
 

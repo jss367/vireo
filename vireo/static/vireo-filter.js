@@ -2415,6 +2415,7 @@
       const btn = /** @type {HTMLElement | null} */ (eventTarget.closest('[data-color]'));
       if (btn) toggleQuickEnum('color_label', btn.dataset.color || '');
     });
+    renderPresetButtons();
     /** @type {HTMLElement} */ ($('.vf-preset-groups')).addEventListener('click', (e) => { const eventTarget = e.target; if (!(eventTarget instanceof HTMLElement)) return;
       const btn = /** @type {HTMLElement | null} */ (eventTarget.closest('[data-preset]'));
       const preset = btn ? PRESETS.find(([label]) => label === btn.dataset.preset) : null;
@@ -2878,7 +2879,6 @@
       // Both loads run together: the shortcut row paints as soon as its
       // config lands, without waiting on the (larger) field registry.
       return Promise.all([loadRegistry(), loadShortcuts()]).then(() => {
-        renderPresetButtons();
         installEvents();
         searchInput.removeEventListener('input', rememberEarlySearch);
         if (viewScope || options.skipRestore) {

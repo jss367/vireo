@@ -167,8 +167,7 @@ def import_and_flag(ui, source):
     print("Mark the imported photo as a pick")
     press(ui.named(f"Select {PHOTO}", "AXCheckBox", "viewResults"))
     press(ui.control("actionMenu"))
-    press(ui.named("Set flag…"))
-    press(ui.named("Apply flag"))
+    press(ui.named("Set flag to Pick", "AXMenuItem", "actionItems"))
     ui.wait("Pick on the photo", lambda: photo_card(ui, picked=True))
 
 

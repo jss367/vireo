@@ -3,6 +3,7 @@
 from playwright.sync_api import expect
 from services import keyword_tagging
 
+from e2e.library_filters import add_rating_filter
 from e2e.stack_seed import seed_browse_stack
 
 
@@ -162,7 +163,7 @@ def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
     page.go_back()
     expect(page.locator(".lv-card input:checked")).to_have_count(2)
     page.locator("#actionMenu").click()
-    page.get_by_role("button", name="Add keyword…", exact=True).click()
+    page.get_by_role("menuitem", name="Add keyword…", exact=True).click()
     expect(page.locator("#batchKeywordTitle")).to_contain_text("2 photos")
     expect(page.locator(".grid-card")).to_have_count(2)
 
@@ -216,7 +217,7 @@ def test_details_grid_carries_active_filters_without_creating_a_collection(live_
     cards, search = _open(live_server, page)
     search.fill("red tailed hawk")
     expect(cards).to_have_count(3)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     page.locator("#detailsView").click()
     expect(page.locator(".grid-card")).to_have_count(1)
@@ -311,7 +312,7 @@ def test_details_keeps_offline_cards_read_only_and_declines_partial_action(live_
     cards.filter(has_text="hawk1.jpg").locator("input").check()
     cards.filter(has_text="robin1.jpg").locator("input").check()
     page.locator("#actionMenu").click()
-    page.get_by_role("button", name="Add keyword…", exact=True).click()
+    page.get_by_role("menuitem", name="Add keyword…", exact=True).click()
     expect(page.locator(".grid-card")).to_have_count(2)
     expect(page.locator(".grid-card.offline")).to_have_count(1)
     expect(page.locator(".grid-card.selected")).to_have_count(0)
@@ -323,7 +324,7 @@ def test_library_hands_checked_photos_to_burst_review(live_server, page):
     cards.first.locator("input").check()
     cards.nth(2).locator("input").check()
     page.locator("#actionMenu").click()
-    page.get_by_role("button", name="Review as a burst").click()
+    page.get_by_role("menuitem", name="Review as a burst").click()
     expect(page.locator("#grmOverlay.open #grmTitle")).to_have_text("Review Selected Photos")
     expect(page.locator("#grmCount")).to_contain_text("unsorted")
 
@@ -338,7 +339,7 @@ def test_library_rank_command_preserves_selected_order(live_server, page):
     cards.nth(1).locator("input").check()
     page.locator("#actionMenu").click()
     with page.expect_request("**/api/photos/best-batch", timeout=5000) as request:
-        page.get_by_role("button", name="Rank these photos").click()
+        page.get_by_role("menuitem", name="Rank these photos").click()
     assert request.value.post_data_json["photo_ids"] == ids
 
 

@@ -56,7 +56,7 @@ function moveFocus(menu, event) {
     if (next < 0) next = 0;
   } else if (event.key === 'ArrowUp') {
     // Land on the first choice of the row above.
-    const above = items.findLast((item, i) => (current < 0 || i < current) && !(row && row.contains(item)));
+    const above = items.filter((item, i) => (current < 0 || i < current) && !(row && row.contains(item))).at(-1);
     const target = above?.closest('.vireo-ctx-chips')?.querySelector('[role=menuitem]:not([aria-disabled=true])') || above;
     next = target ? items.indexOf(/** @type {HTMLElement} */ (target)) : items.length - 1;
   } else return;
