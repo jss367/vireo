@@ -114,6 +114,16 @@
 #library dialog .lv-tools { margin:10px 0; }
 #library dialog p { overflow-wrap:anywhere; margin:9px 0; }
 #closeViewDialog { float:right; font-size:17px; }
+#library dialog .lv-field { margin:4px 0 14px; }
+#library dialog .lv-field-label { display:block; font-weight:600; font-size:12px; color:var(--text-secondary); margin-bottom:4px; }
+#library dialog .lv-inline { display:flex; gap:8px; align-items:center; }
+#library dialog .lv-inline input { flex:1; margin:0; }
+#library dialog .lv-inline button { flex:none; }
+#library dialog p.lv-hint { font-size:12px; margin:6px 0 0; }
+#library dialog .lv-dialog-footer { display:flex; gap:8px; flex-wrap:wrap; align-items:center; border-top:1px solid var(--border-secondary); margin-top:18px; padding-top:14px; }
+#library dialog .lv-dialog-footer .lv-danger { margin-left:auto; }
+#library button.lv-danger { color:var(--danger); border-color:color-mix(in srgb,var(--danger) 55%,transparent); }
+#library button.lv-danger:hover:not(:disabled) { color:#fff; background:var(--danger); border-color:var(--danger); }
 .lv-large { width:100%; height:56vh; object-fit:contain; background:#111; }
 #library table { width:100%; text-align:left; border-collapse:collapse; }
 #library :is(td,th) { padding:9px; border-bottom:1px solid var(--border-secondary); }

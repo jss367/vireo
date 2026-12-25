@@ -409,14 +409,35 @@ async function edit(action,row,name='') {
 function manage(row) {
   panel(row.name);
   const text = entry('View name',row.name);
-  const actions = node('div','','lv-tools');
-  actions.append(button('Rename', () => edit('rename',row,text.value)),
-    button(row.pin_order ? 'Unpin' : 'Pin', () => edit('pin',row)),
-    button('Duplicate', () => edit('duplicate',row,text.value + ' copy')),
-    button('Delete', () => edit('delete',row)));
+  const rename = button('Rename', () => edit('rename',row,text.value));
   const group = entry('Group name',row.group_name || '');
-  modal.append(text,actions,group,button('Move to group',()=>edit('group',row,group.value.trim())),
-    node('p','Clear the group name to ungroup. Deleted views can be restored in the sidebar.'));
+  const move = button('Move to group',()=>edit('group',row,group.value.trim()));
+  // Each action applies only what its own field changed, so a button with
+  // nothing to apply is disabled, and an emptied group field ungroups.
+  const sync = () => {
+    rename.disabled = !text.value.trim() || text.value === row.name;
+    const target = group.value.trim();
+    move.disabled = target === (row.group_name || '');
+    move.textContent = target || !row.group_name ? 'Move to group' : 'Ungroup';
+  };
+  text.addEventListener('input',sync);
+  group.addEventListener('input',sync);
+  sync();
+  const footer = node('div','','lv-dialog-footer');
+  footer.append(button(row.pin_order ? 'Unpin' : 'Pin', () => edit('pin',row)),
+    button('Duplicate', () => edit('duplicate',row,text.value + ' copy')),
+    button('Delete view', () => edit('delete',row),'lv-danger'));
+  modal.append(field('Name',text,rename),
+    field('Group',group,move),
+    footer,node('p','Deleted views can be restored in the sidebar.','lv-hint'));
+}
+/** @param {string} label @param {HTMLInputElement} input @param {HTMLButtonElement} action */
+function field(label,input,action) {
+  const box = node('div','','lv-field');
+  const row = node('div','','lv-inline');
+  row.append(input,action);
+  box.append(node('span',label,'lv-field-label'),row);
+  return box;
 }
 /** @param {number} n */
 function photoCount(n) { return n.toLocaleString() + (n === 1 ? ' photo' : ' photos'); }
