@@ -398,6 +398,24 @@ def test_photo_menu_names_inspect_and_sets_delete_apart(live_server, page):
     expect(page.locator("#lightboxOverlay")).to_be_visible()
 
 
+def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server, page):
+    cards = _home(live_server, page)
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    page.locator("#actionMenu").click()
+    delete = page.locator("#dialogBody").get_by_role("button", name="Delete 2 photos…", exact=True)
+    expect(delete).to_have_class("lv-danger")
+    delete.click()
+    modal = page.locator("#deleteModal")
+    expect(modal).to_be_visible()
+    expect(modal.locator("#deleteModalTitle")).to_contain_text("2 photos")
+    modal.get_by_role("button", name="Cancel", exact=True).click()
+    page.go_back()
+    expect(cards).to_have_count(5)
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+
+
+@pytest.mark.parametrize("confirm", [False, True])
 def test_prepare_full_resolution_handoff_receives_only_checked_frames(live_server, page, confirm):
     cards = _home(live_server, page)
     cards.first.locator("input").check()

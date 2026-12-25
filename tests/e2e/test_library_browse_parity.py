@@ -182,7 +182,7 @@ def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
     expect(cards).to_have_count(2)
     cards.first.locator("button").focus()
     page.keyboard.press("ControlOrMeta+a")
-    lowered = _choose_compare_action(page, "Rate 1")
+    lowered = _choose_compare_action(page, "Rate 1 star")
     page.keyboard.press("Escape")
     expect(page.locator("#browseCompareOverlay")).to_be_hidden()
     expect(cards).to_have_count(1)
