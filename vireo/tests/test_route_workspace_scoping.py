@@ -567,18 +567,18 @@ def test_new_images_leaves_out_staged_source_so_snapshot_import_runs(staged):
 
 
 @pytest.mark.parametrize("job_workspace,status,expected", [
-    ("own", "queued", "this workspace has a queued folder-stage job"),
-    ("own", "running", "this workspace has a running folder-stage job"),
-    ("other", "running", "another workspace has a running folder-stage job"),
-    ("other", "queued", "another workspace has a queued folder-stage job"),
-    ("other", "paused", "another workspace has a paused folder-stage job"),
+    ("own", "queued", "this library has a queued folder-stage job"),
+    ("own", "running", "this library has a running folder-stage job"),
+    ("other", "running", "an earlier photo set has a running folder-stage job"),
+    ("other", "queued", "an earlier photo set has a queued folder-stage job"),
+    ("other", "paused", "an earlier photo set has a paused folder-stage job"),
 ])
 def test_pending_stage_refusal_names_owner_and_status(
     staged, tmp_path, job_workspace, status, expected,
 ):
     """``stage_pending_source_paths`` returns the active workspace's own
     stage jobs and running or paused ones too, so the refusal must not
-    always claim "another workspace" has one "queued".
+    always claim "an earlier photo set" has one "queued".
     """
     from services.local_folder import (
         local_copy_scan_conflict,
@@ -606,7 +606,7 @@ def test_pending_stage_refusal_names_owner_and_status(
 
     assert conflict is not None
     assert expected in conflict
-    wrong_owner = "another workspace" if job_workspace == "own" else "this workspace"
+    wrong_owner = "an earlier photo set" if job_workspace == "own" else "this library"
     assert wrong_owner not in conflict
     if status == "paused":
         assert "Resume" in conflict and "cancel" in conflict
@@ -824,7 +824,7 @@ def test_scan_conflict_hides_source_path_from_foreign_workspace(staged):
     )
     assert conflict is not None
     assert staged["source"] not in conflict
-    assert "another workspace" in conflict
+    assert "not in the library" in conflict
 
 
 def test_scan_conflict_sees_queued_folder_stage_job(staged, tmp_path):

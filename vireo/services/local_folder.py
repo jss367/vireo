@@ -575,7 +575,7 @@ def _pending_stage_refusal(path: str, pending: str, active_workspace_id: int | N
     elif own:
         clause = f"this library has {job} that overlaps it"
     else:
-        clause = f"another workspace has {job} that overlaps it"
+        clause = f"an earlier photo set has {job} that overlaps it"
     if status in {"pausing", "paused"}:
         advice = (
             "Resume that stage job and let it finish, or cancel it, "
@@ -717,8 +717,8 @@ def local_copy_scan_conflict(
                         "Sync or discard the local copy first."
                     )
                 return (
-                    f"Cannot scan {path}: it overlaps a local copy staged "
-                    "from another workspace. Sync or discard that local "
+                    f"Cannot scan {path}: it overlaps a local copy of a folder "
+                    "that is not in the library. Sync or discard that local "
                     "copy first."
                 )
         for source, source_physical in pending_physical:
