@@ -93,9 +93,8 @@ function _inatOptionLabel(option) {
 }
 
 /**
- * The species picker for a photo carrying more than one species. An
- * observation records one taxon, so the dialog says how many the photo has
- * and lets you choose; the default stays the prefilled taxon.
+ * A multi-species photo can be submitted with one identification or none.
+ * Keep an explicit omission when switching from quick to direct submission.
  *
  * @param {InatQueueItem} item @param {number} idx
  */
@@ -103,15 +102,16 @@ function _inatSpeciesChoiceHtml(item, idx) {
   var options = item.species_options || [];
   if (options.length < 2) return '';
   var current = options.findIndex(function(option) { return _inatOptionTaxon(option) === item.taxon_name; });
-  if (current < 0) current = options.findIndex(function(option) { return option.primary; });
+  if (item.taxon_name && current < 0) current = options.findIndex(function(option) { return option.primary; });
   var names = options.map(function(option) { return option.species || option.scientific_name; }).join(', ');
   return '<div class="inat-species-choice">' +
     '<p id="inatSpeciesNote' + idx + '">This photo has ' + options.length + ' species: ' + escapeHtml(names) +
-      '. An iNaturalist observation records one taxon, so choose which one to send.</p>' +
+      '. Choose one species to send or select “No species” to leave the identification blank.</p>' +
     '<select id="inatSpecies' + idx + '" data-inat-species="' + idx + '" aria-label="Species to send to iNaturalist">' +
     options.map(function(option, oi) {
       return '<option value="' + oi + '"' + (oi === current ? ' selected' : '') + '>' + escapeHtml(_inatOptionLabel(option)) + '</option>';
     }).join('') +
+    '<option value=""' + (item.taxon_name ? '' : ' selected') + '>No species</option>' +
     '</select></div>';
 }
 
@@ -125,16 +125,24 @@ function _inatBindSpeciesChoices(root, onChange) {
   root.querySelectorAll('select[data-inat-species]').forEach(function(node) {
     var select = /** @type {HTMLSelectElement} */ (node);
     var idx = Number(select.getAttribute('data-inat-species'));
+    const item = inatQueue[idx];
+    if (!item) return;
+    const options = item.species_options || [];
     select.addEventListener('change', function() {
-      var item = inatQueue[idx];
-      var option = item && (item.species_options || [])[Number(select.value)];
-      if (!item || !option) return;
-      item.taxon_name = _inatOptionTaxon(option);
-      // Each option carries its own sentence: a second subject's species can
-      // be a location pick when the prefilled one is not.
-      item.location_pick = option.location_pick || null;
+      const option = select.value === '' ? null : options[Number(select.value)];
+      item.taxon_name = option ? _inatOptionTaxon(option) : '';
+      item.location_pick = option?.location_pick || null;
       _inatShowLocationPick(idx);
       onChange(idx, item.taxon_name);
+    });
+    // A typed identification can also clear or replace the selection.
+    const input = /** @type {HTMLInputElement | null} */ (document.getElementById('inatTaxon' + idx));
+    input?.addEventListener('input', function() {
+      item.taxon_name = input.value.trim();
+      const match = options.findIndex(option => _inatOptionTaxon(option) === item.taxon_name);
+      select.value = item.taxon_name ? String(match) : '';
+      item.location_pick = options[match]?.location_pick || null;
+      _inatShowLocationPick(idx);
     });
   });
 }
@@ -142,7 +150,10 @@ function _inatBindSpeciesChoices(root, onChange) {
 /** Quick mode: the taxon line follows the picked species. @param {number} idx @param {string} taxon */
 function _inatQuickSpeciesChanged(idx, taxon) {
   var text = document.getElementById('inatTaxonText' + idx);
-  if (text) text.textContent = taxon;
+  if (text) text.textContent = taxon || 'No species';
+  const include = /** @type {HTMLInputElement} */ (document.getElementById('inatIncludeTaxon' + idx));
+  if (!taxon || include.disabled) include.checked = !!taxon;
+  include.disabled = !taxon;
 }
 
 /** Direct mode: the editable taxon field takes the picked species. @param {number} idx @param {string} taxon */
@@ -638,7 +649,10 @@ function _inatApplyQuickChoicesToQueue() {
       item.publication_token = undefined;
       item.publication_recipe = undefined;
     }
-    if (!choice.include_taxon) item.taxon_name = '';
+    if (!choice.include_taxon) {
+      item.taxon_name = '';
+      item.location_pick = null;
+    }
     if (!choice.include_date) item.observed_on = '';
     if (!choice.include_location) {
       item.latitude = '';
