@@ -18,6 +18,13 @@ const status = /** @type {HTMLElement} */ (panel.querySelector('#status'));
 const summary = /** @type {HTMLElement} */ (panel.querySelector('#summary'));
 const queue = /** @type {HTMLElement} */ (panel.querySelector('#queue'));
 const receipt = /** @type {HTMLElement} */ (panel.querySelector('#receipt'));
+const batch = /** @type {HTMLElement} */ (panel.querySelector('#inatBatch'));
+const prepareAll = /** @type {HTMLButtonElement} */ (panel.querySelector('#inatPrepareAll'));
+const counts = /** @type {HTMLElement} */ (panel.querySelector('#inatBatchCounts'));
+const progress = /** @type {HTMLElement} */ (panel.querySelector('#inatBatchProgress'));
+/** @type {WeakMap<QueueEntry, () => void>} */ const updateRow = new WeakMap();
+/** @type {QueueEntry[]} */ let shown = [];
+/** @type {number | null} */ let batchGeneration = null;
 const storageKey = 'vireo.inaturalist.observer';
 /** @type {Observer | undefined} */ let snapshot;
 /** @type {QueueEntry[] | undefined} */ let entries;
@@ -53,6 +60,101 @@ function tripList(url) {
     body:JSON.stringify({library_source:source}),
   } : undefined);
 }
+
+/** @returns {Promise<{species: QueueEntry[]}>} */
+function tripSpecies() {
+  return tripList('/api/life-list?photos_per_species=1&' + tripParams());
+}
+
+function updateBatch() {
+  batch.hidden = !shown.length;
+  const ready = shown.filter(e => e.preparation?.state === 'ready').length;
+  const review = shown.filter(e => e.preparation?.state === 'review').length;
+  counts.textContent = ready + ' of ' + shown.length + ' species ready'
+    + (review ? ' · Needs review (' + review + ')' : '')
+    + (shown.length > ready + review ? ' · ' + (shown.length - ready - review) + ' to prepare' : '');
+  prepareAll.disabled = batchGeneration !== null || ready === shown.length;
+  if (batchGeneration !== null && batchGeneration !== generation) {
+    progress.textContent = 'Preparation is running for an earlier selection. See Jobs for progress.';
+  }
+}
+
+/** @param {QueueEntry} entry @param {PreparedSpecies} rec */
+function showRecommendation(entry, rec) {
+  entry.preparation = rec;
+  updateRow.get(entry)?.();
+}
+
+// A fast job may finish before the stream opens. Recheck missing rows against
+// the current view without resetting photo choices or contacting iNaturalist.
+/** @param {Map<number, QueueEntry>} targets */
+async function recoverRecommendations(targets) {
+  const current = generation;
+  const missing = shown.filter(e => targets.has(e.taxon_id) && e.preparation?.state !== 'ready');
+  if (!missing.length) return;
+  const life = await tripSpecies();
+  if (current !== generation) return;
+  const fresh = new Map(life.species.map(e => [e.taxon_id, e]));
+  for (const entry of missing) {
+    const row = fresh.get(entry.taxon_id);
+    if (row?.preparation && row.species === entry.species && row.best.id === entry.best.id
+        && row.photo_count === entry.photo_count) showRecommendation(entry, row.preparation);
+  }
+}
+
+prepareAll.addEventListener('click', async () => {
+  const pending = shown.filter(e => e.preparation?.state !== 'ready');
+  if (batchGeneration !== null || !pending.length) return;
+  const targets = new Map(pending.map(entry => [entry.taxon_id, entry]));
+  const current = generation;
+  const scope = tripParams();
+  const active = () => current === generation && panel.isConnected && String(scope) === String(tripParams());
+  batchGeneration = current;
+  updateBatch();
+  progress.textContent = 'Finding photos for ' + pending.length + ' species…';
+
+  /** @param {string} message */
+  function finish(message) {
+    batchGeneration = null;
+    updateBatch();
+    progress.textContent = active() ? message : '';
+  }
+  try {
+    const entries = pending.map(e => ({species: e.species, taxon_id: e.taxon_id, photo_id: e.best.id}));
+    /** @type {{job_id:string}} */
+    const job = await safeFetch('/api/jobs/prepare-inat?' + scope, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({entries, library_source: source}),
+    });
+    window.safeEventSource('/api/jobs/' + encodeURIComponent(job.job_id) + '/stream', {
+      onProgress: p => {
+        if (!active()) return;
+        const entry = p.taxon_id && targets.get(p.taxon_id);
+        if (entry && p.recommendation) {
+          showRecommendation(entry, p.recommendation);
+          targets.delete(entry.taxon_id);
+          updateBatch();
+        }
+        const photo = p.photo_count ? ' (' + p.photos_checked + ' checked out of ' + p.photo_count + ')' : '';
+        progress.textContent = p.current + ' of ' + p.total + ' species processed'
+          + (p.current_file ? ' · ' + p.current_file + photo : '') + estimateSuffix(p) + ' · Pause or cancel in Jobs';
+      },
+      onComplete: async done => {
+        try {
+          await recoverRecommendations(targets);
+        } catch {
+          finish('Could not refresh the comparison. Refresh this view to see saved results.');
+          return;
+        }
+        if (done.status === 'cancelled') finish('Preparation canceled. Completed comparisons are saved.');
+        else if (done.status === 'completed') finish('Preparation complete. Review each observation before sending.');
+        else finish((done.result?.summary || done.errors?.[0] || done.error || 'Preparation stopped.') + ' Check Jobs for details.');
+      },
+      quietError: true,
+      onError: () => finish('Lost contact with preparation. Check Jobs before starting again.'),
+    });
+  } catch (error) { finish(error instanceof Error ? error.message : String(error)); }
+});
 
 async function tripOptions() {
   /** @type {[{id: number, path: string}[], {id: number, name: string, located: boolean}[]]} */
@@ -109,6 +211,7 @@ function prepareBest(entry, login, scope) {
 
   function display() {
     const rec = entry.preparation;
+    panel.hidden = entry.photo_count === 1 && !rec;
     const ready = rec?.state === 'ready';
     if (!ready || !rec.photos?.some(p => p.id === requested)) requested = ready && rec.inat || 0;
     label = ready ? 'Review observation' : rec?.state === 'new' ? 'Compare ' + rec.count + ' new '
@@ -159,8 +262,8 @@ function prepareBest(entry, login, scope) {
           const selected = requested;
           const rec = result?.recommendation;
           if (rec) {
-            entry.preparation = rec;
-            display();
+            showRecommendation(entry, rec);
+            updateBatch();
           }
           const prep = result?.preparation;
           const note = prep ? prep.compared.toLocaleString() + (prep.compared === 1 ? ' candidate checked' : ' candidates checked')
@@ -186,6 +289,7 @@ function prepareBest(entry, login, scope) {
       });
     } catch (error) { finish(error instanceof Error ? error.message : String(error)); }
   }
+  updateRow.set(entry, display);
   display();
   prepare.title = 'Compare photos of this species within the current filters and review the result before sending.';
   return panel;
@@ -282,7 +386,7 @@ function candidate(entry, login) {
   } else {
     row.append(button(entry.photo_count > 1 ? 'Send this photo' : 'Send to iNaturalist',
       () => send([(photos[index] || entry.best).id])));
-    if (entry.photo_count > 1 || entry.preparation) row.append(prepareBest(entry, login, scope));
+    row.append(prepareBest(entry, login, scope));
     if (entry.photo_count > 1) row.append(contactSheet(photos, more,
       () => photos.length < entry.photo_count, send, reportError));
   }
@@ -321,7 +425,15 @@ function render() {
     load(false);
   }));
   const login = snapshot.login;
+  shown = view.value === 'unmatched' ? [] : visible;
+  updateBatch();
   queue.replaceChildren(...visible.map(entry => candidate(entry, login)));
+}
+
+function clearBatch() {
+  shown = [];
+  batch.hidden = true;
+  progress.textContent = '';
 }
 
 /** @param {boolean} refresh */
@@ -329,6 +441,7 @@ async function load(refresh, preserveReceipt = false) {
   if (!panel.isConnected || signal?.aborted) return;
   const current = ++generation;
   const login = input.value.trim();
+  clearBatch();
   queue.replaceChildren();
   summary.replaceChildren();
   entries = undefined;
@@ -344,7 +457,7 @@ async function load(refresh, preserveReceipt = false) {
   status.textContent = refresh ? 'Checking observations…' : 'Loading Life List…';
   try {
     const [life, account, local] = await Promise.all([
-      /** @type {Promise<{species: QueueEntry[]}>} */ (tripList('/api/life-list?photos_per_species=1&' + tripParams())),
+      tripSpecies(),
       refresh ? /** @type {Promise<Observer>} */ (safeFetch('/api/inat/account-species?' + new URLSearchParams({login}))) : snapshot,
       regional ? /** @type {Promise<Observer>} */ (safeFetch('/api/inat/account-species?' + new URLSearchParams({login, location_id: location.value}))) : undefined,
     ]);
@@ -413,6 +526,7 @@ export function showComparison(host, selection, lifetime) {
     entries = undefined;
     pendingLogin = '';
     panel.remove();
+    clearBatch();
     queue.replaceChildren();
     summary.replaceChildren();
     receipt.replaceChildren();

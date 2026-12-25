@@ -30,7 +30,7 @@ not a checkpoint that survives restarting the application.
 | Scan memory cards, verify archive copies, delete verified card files | During card discovery, between files or archive hash groups |
 | Classify photos | Between photos and stages; label embedding computation checkpoints and releases shared cache locks before pausing |
 | Precompute label embeddings | Between label batches, after saving resumable progress and releasing shared cache locks |
-| Prepare the best photo for iNaturalist | Between candidates and before comparing edits. Preparation never uploads an observation. |
+| Prepare one or all species for iNaturalist | Between species, between candidates, and before comparing edits. Canceling keeps completed comparisons. Preparation never uploads an observation. |
 | Publish a website | During preparation, before the final replacement of published files |
 | Scan folders, repair metadata, import in place, import photos, process pipelines | Existing coordinated checkpoints |
 
