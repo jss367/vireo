@@ -59,7 +59,7 @@ function fieldWords(rule) {
   // The filter bar words every field in its own list. For a field outside
   // that list it returns the raw field name, which is replaced below.
   if (bar.isReady()) {
-    const text = bar.describeRule(rule);
+    const text = bar.describeRule(/** @type {FilterRule} */ (rule));
     if (text.split(/[ :]/)[0] !== rule.field) return text;
   }
   const name = rule.field.replaceAll('_', ' ');

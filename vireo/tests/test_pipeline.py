@@ -1094,6 +1094,10 @@ def test_compute_review_readiness_no_masks(tmp_path):
     assert "masks" in out["missing_required"]
     assert out["total_photos"] == 5
     assert out["with_masks"] == 0
+    # A quarter of five photos, rounded up: what the page tells the user to reach.
+    assert out["masks_required"] == 2
+    # The eye stage is off by default, so the page can say "Off" for it.
+    assert out["eye_detect_enabled"] is False
 
 
 def test_compute_review_readiness_masks_present_no_eye(tmp_path):
@@ -1118,6 +1122,7 @@ def test_compute_review_readiness_masks_present_no_eye(tmp_path):
     assert out["with_masks"] > 0
     assert out["with_masks"] == out["total_photos"]
     assert "eye_keypoints" in out["enhancing_missing"]
+    assert out["eye_detect_enabled"] is True
 
 
 def test_compute_review_readiness_full_features(tmp_path):
