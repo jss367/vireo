@@ -903,7 +903,14 @@ function reviewSummary() {
   }));
 }
 // One click fixes the photos on screen as a review set and opens the tool on it.
+let startingReview = false;
 async function startReview() {
+  if (startingReview) return;
+  startingReview = true;
+  try { await fixReviewSet(); }
+  finally { startingReview = false; }
+}
+async function fixReviewSet() {
   const ids = [...selected];
   const expected = ids.length || result.total;
   const data = await request('library/preview',{...scope,action:'collection',...(ids.length ? {selection:ids} : {})});
