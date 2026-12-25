@@ -212,6 +212,23 @@ export function chooseObservation(add, queue, prepare, append) {
 }
 
 /**
+ * One thumbnail in the library picker.
+ * @param {LibraryPhoto} photo @param {boolean} used @param {boolean} inFolder
+ * @param {() => void} onSelect
+ */
+function libraryButton(photo, used, inFolder, onSelect) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.disabled = used;
+  // Frames in one folder usually share a date, so show their time there.
+  const when = inFolder ? photo.timestamp?.slice(11, 19) : photo.timestamp?.slice(0, 10);
+  button.innerHTML = `<img src="/thumbnails/${photo.id}.jpg" alt=""><span>${escapeHtml(photo.filename)}</span>
+    <small>${used ? 'Already added' : escapeHtml(when || '')}</small>`;
+  button.addEventListener('click', onSelect);
+  return button;
+}
+
+/**
  * Replace the review with a page of library photos. ``add`` becomes the
  * Back to review button until a photo is chosen or the user goes back.
  * @template T
@@ -296,15 +313,7 @@ export function choosePhoto(add, options, prepare, accept) {
       panel.querySelector('.inat-pages')?.toggleAttribute('hidden', previous.disabled && next.disabled);
       status.textContent = result.total ? options.prompt : 'No matching photos.';
       for (const photo of result.photos) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.disabled = options.used.has(photo.id);
-        // Frames in one folder usually share a date, so show their time there.
-        const when = inFolder ? photo.timestamp?.slice(11, 19) : photo.timestamp?.slice(0, 10);
-        button.innerHTML = `<img src="/thumbnails/${photo.id}.jpg" alt=""><span>${escapeHtml(photo.filename)}</span>
-          <small>${button.disabled ? 'Already added' : escapeHtml(when || '')}</small>`;
-        button.addEventListener('click', () => select(photo.id));
-        grid.append(button);
+        grid.append(libraryButton(photo, options.used.has(photo.id), Boolean(inFolder), () => select(photo.id)));
       }
     } catch (error) {
       if (current === request) status.textContent = error instanceof Error ? error.message : 'Could not load photos.';

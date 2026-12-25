@@ -295,7 +295,7 @@ function editInatPhoto(item, quick, failures) {
     const match = /^(.*?)(\d+)$/.exec(field.id);
     const at = match && position.get(/** @type {string} */ (match[2]));
     if (!match || at == null) return;
-    fields[match[1] + at] = field.type === 'checkbox' ? field.checked : field.value;
+    fields[/** @type {string} */ (match[1]) + at] = field.type === 'checkbox' ? field.checked : field.value;
   });
   try {
     editInatReview({index, quick, failures, items:inatQueue, fields});
