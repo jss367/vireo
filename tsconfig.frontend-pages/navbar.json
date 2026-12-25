@@ -21,6 +21,7 @@
     "../vireo/static/lightbox/edits.js",
     "../vireo/static/lightbox/flags.js",
     "../vireo/static/lightbox/identification.js",
+    "../vireo/static/lightbox/inat-preview.js",
     "../vireo/static/lightbox/inat-review.js",
     "../vireo/static/lightbox/inat.js",
     "../vireo/static/lightbox/inspector-frame.js",

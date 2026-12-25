@@ -1,5 +1,7 @@
-import { _lbGuardReadOnly } from './state.js';
+import { _lbGuardReadOnly, _lbPageBrowseDisabledHint } from './state.js';
 import {bindCoordinates, bindPreview, bindTags, bindViews, chooseObservation, choosePhoto, directFields, photoPreview} from './inat-review.js';
+import { bindPublicationPreviews } from './inat-preview.js';
+import { editInatReview, takeInatReview } from '../navbar-edit-nav.js';
 import { bindExternalLinks, safeEventSource, safeFetch, showToast } from '../navbar-shared-helpers.js';
 
 /* ---------- iNat Submission ---------- */
@@ -269,6 +271,97 @@ function copyInatQuickUploadUrl(/** @type {number} */ idx) {
   return copyExternalUrl(_inatQuickUploadUrl(idx));
 }
 
+// Only observation fields belong to the draft. The manual token lives in
+// the separate account form and must never travel with the photos.
+function reviewFields() {
+  return document.querySelectorAll(/** @type {'input'} */ ('#inatCards input[id], #inatCards select[id], #inatCards textarea[id]'));
+}
+
+/** @param {InatQueueItem} item @param {boolean} quick @param {InatPreparationFailure[]} failures */
+function editInatPhoto(item, quick, failures) {
+  const index = inatQueue.indexOf(item);
+  if (index < 0 || _inatSubmitting || _lbGuardReadOnly()) return;
+  const hint = _lbPageBrowseDisabledHint(item.photo_id);
+  if (hint) return showToast(hint, 'warning');
+  if (document.querySelector('#inatQuickExportBtn:disabled, #inatQuickTokenBtn:disabled')) {
+    return showToast('Wait for the current action to finish before editing.', 'warning');
+  }
+  // Cards are renumbered in queue order when the review reopens, so store
+  // each field under its observation's queue position.
+  const position = new Map(inatQueue.map((entry, i) => [String(entry.cardIndex), i]));
+  /** @type {Record<string,string|boolean>} */
+  const fields = {};
+  reviewFields().forEach(field => {
+    const match = /^(.*?)(\d+)$/.exec(field.id);
+    const at = match && position.get(/** @type {string} */ (match[2]));
+    if (!match || at == null) return;
+    fields[match[1] + at] = field.type === 'checkbox' ? field.checked : field.value;
+  });
+  try {
+    editInatReview({index, quick, failures, items:inatQueue, fields});
+  } catch {
+    showToast('Could not keep this observation open while editing. Free up browser storage and try again.', 'error');
+  }
+}
+
+/** @param {string} key */
+async function resumeInatReview(key) {
+  const review = takeInatReview(key);
+  const item = review?.items[review.index];
+  if (!review || !item) return;
+  const current = ++preparationRequest;
+  showInatPreparation();
+  try {
+    /** @type {{recipe:LightboxRecipe|null}} */
+    const saved = await safeFetch('/api/photos/' + item.photo_id + '/edit-recipe', {}, {toast:false});
+    if (current !== preparationRequest) return;
+    // A save supersedes the signed suggestion. Discarding the draft leaves
+    // the original suggestion available to accept or decline as before.
+    if (saved.recipe) {
+      item.edit_recipe = saved.recipe;
+      delete item.publication_recipe;
+      delete item.publication_token;
+      if (item.comparison) delete item.comparison.preparation;
+    }
+    inatQueue = review.items;
+    if (review.quick) openInatQuickModal(inatQueue, review.failures);
+    else openInatModal(review.failures);
+    reviewFields().forEach(field => {
+      const value = review.fields[field.id];
+      if (typeof value === 'boolean') {
+        if (field.checked === value) return;
+        field.checked = value;
+        field.dispatchEvent(new Event('change'));
+      } else if (typeof value === 'string') field.value = value;
+    });
+    // Recompute each card's location hint after restoring all privacy choices.
+    document.querySelectorAll('#inatCards input[id^="inatIncludeLocation"]').forEach(box => {
+      box.dispatchEvent(new Event('input'));
+      box.dispatchEvent(new Event('change'));
+    });
+    const reopened = inatQueue[review.index];
+    if (reopened) selectObservation(reopened.cardIndex);
+  } catch (error) {
+    if (current !== preparationRequest) return;
+    closeInatModal();
+    showToast('Could not reopen the observation. ' + _inatErrorMessage(error), 'error');
+  }
+}
+
+export function bindInatReviewReturn() {
+  // Library rebuilds its own history state during startup. Capture the key
+  // before that happens, including when the browser restores a cached page.
+  const initial = history.state?.inatReview;
+  window.addEventListener('pageshow', event => {
+    const key = event.persisted ? history.state?.inatReview : initial;
+    if (!key) return;
+    const {inatReview, ...rest} = history.state || {};
+    if (inatReview === key) history.replaceState(rest, '');
+    // Let the page finish restoring its controls and closing old overlays.
+    setTimeout(() => resumeInatReview(key), 0);
+  });
+}
+
 /** @param {InatQueueItem} item @param {number} idx */
 function previewToken(item, idx) {
   const choice = /** @type {HTMLInputElement | null} */ (document.getElementById('inatAuto' + idx));
@@ -480,7 +573,10 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
   });
   if (items[0]?.additional_photo_ids.length) {
     const first = items[0];
-    if (first) cards.innerHTML = photoPreview({...first, publication_recipe: undefined});
+    if (first) {
+      cards.innerHTML = photoPreview({...first, publication_recipe: undefined});
+      bindPublicationPreviews(cards, () => undefined, () => {});
+    }
     return;
   }
   const handoff = document.createElement('div');
@@ -758,8 +854,8 @@ function addView(item, redraw) {
   });
 }
 
-/** @param {InatQueueItem} item @param {boolean} quick */
-function observationCard(item, quick) {
+/** @param {InatQueueItem} item @param {boolean} quick @param {InatPreparationFailure[]} failures */
+function observationCard(item, quick, failures) {
   const idx = item.cardIndex;
   const card = document.createElement('section');
   card.className = 'inat-card';
@@ -774,7 +870,7 @@ function observationCard(item, quick) {
       ${quick ? _inatQuickOptions(item, idx) : directFields(item)}
     </div>`;
   bindExternalLinks(card);
-  bindPreview(card);
+  bindPreview(card, item, entry => editInatPhoto(entry, quick, failures));
   if (!quick) bindViews(card, item, addView);
   bindTags(card, item, quick);
   bindCoordinates(card, item, quick);
@@ -864,7 +960,7 @@ function reviewObservations(cards, quick, failures) {
   function render(item) {
     item.cardIndex = nextIndex++;
     item.tags ??= [];
-    cards.insertBefore(observationCard(item, quick), cards.querySelector('.inat-handoff'));
+    cards.insertBefore(observationCard(item, quick, failures || []), cards.querySelector('.inat-handoff'));
   }
   inatQueue.forEach(render);
   refreshObservations(quick, 0);

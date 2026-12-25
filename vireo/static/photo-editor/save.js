@@ -51,6 +51,7 @@ export function resetAllEdits() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         recipe: recipeForSave(state.recipe),
+        expected_recipe: state.inatDraft ? null : undefined,
         revision: state.version ? state.version.revision : undefined,
         description: description || 'Updated photo edit recipe',
       }),
@@ -67,6 +68,7 @@ export function resetAllEdits() {
     // the editor now owns that other photo's recipe / savedRecipe / Save
     // button — don't overwrite it with the previous photo's saved data.
     if (state.loadSeq !== savedLoadSeq) return false;
+    state.inatDraft = false;
     if (data.version) state.version = data.version;
     loadEditorVersions();
     state.savedRecipe = recipeForEditing(data.recipe || {});

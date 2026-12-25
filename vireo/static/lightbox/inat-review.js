@@ -1,5 +1,5 @@
 import {safeFetch} from '../navbar-shared-helpers.js';
-import {vireoThumbnailUrl} from './edits.js';
+import {bindPublicationPreviews, publicationPreview} from './inat-preview.js';
 
 /** iNaturalist accepts up to 20 photos in one observation; the server enforces the same limit. */
 const MAX_VIEWS = 20;
@@ -46,38 +46,23 @@ export function bindViews(card, item, addView) {
   bind();
 }
 
-/** @param {InatQueueItem} item @param {boolean} [editable] */
+/**
+ * The original and the photo that will be sent, followed by the extra views.
+ * @param {InatQueueItem} item @param {boolean} [editable]
+ */
 export function photoPreview(item, editable = false) {
-  const idx = item.cardIndex;
-  const note = item.publication_warning || item.comparison?.note;
-  const thumbnail = vireoThumbnailUrl({id: item.photo_id, edit_recipe: item.edit_recipe});
-  const automatic = item.publication_recipe;
-  const params = new URLSearchParams({size: '720', apply_crop: '1', recipe: JSON.stringify(automatic)});
-  const src = automatic ? '/photos/' + item.photo_id + '/edit-preview?' + params : thumbnail;
-  const alt = automatic ? 'Automatic edit preview' : item.edit_recipe ? 'Saved edit' : 'Original photo';
   return `<div class="inat-photo">
-    <img class="inat-preview" loading="lazy" src="${escapeAttr(src)}" alt="${alt}">
-    ${automatic ? `<label class="inat-auto"><input type="checkbox" checked id="inatAuto${idx}"> Use automatic edit</label>
-      <figure><img class="inat-original" loading="lazy" src="${escapeAttr(thumbnail)}" alt=""><figcaption>Original photo</figcaption></figure>`
-    : `<span class="inat-caption">${alt}</span>`}
-    <span class="inat-filename">${escapeHtml(item.filename)}</span>
+    ${publicationPreview(item, item.cardIndex, '')}
     ${viewsHtml(item, editable)}
-    ${note ? `<div class="inat-card-status${item.publication_warning ? ' warning' : ''}">${escapeHtml(note)}</div>` : ''}
   </div>`;
 }
 
-/** @param {HTMLElement} card */
-export function bindPreview(card) {
-  const choice = card.querySelector('input[id^="inatAuto"]');
-  if (!(choice instanceof HTMLInputElement)) return;
-  const image = /** @type {HTMLImageElement} */ (card.querySelector('.inat-preview'));
-  const edited = image.src;
-  choice.addEventListener('change', () => {
-    image.src = choice.checked ? edited : edited.split('?')[0] + '?size=720&recipe=%7B%7D';
-    image.alt = choice.checked ? 'Automatic edit preview' : 'Original photo';
-    const original = card.querySelector('figure');
-    if (original) original.hidden = !choice.checked;
-  });
+/**
+ * Load the preview images and let "Keep editing" open the suggestion in the editor.
+ * @param {HTMLElement} card @param {InatQueueItem} item @param {(item: InatQueueItem) => void} edit
+ */
+export function bindPreview(card, item, edit) {
+  bindPublicationPreviews(card, idx => (idx === item.cardIndex ? item : undefined), edit);
 }
 
 /** @param {HTMLElement} card @param {InatQueueItem} item @param {boolean} quick */

@@ -89,7 +89,11 @@ Vireo compares rendered finalists for subject detail, exposure, framing, and bac
 
 In **iNaturalist**, use the [Library sidebar](docs/library-views.md#compare-a-view-with-inaturalist) and trip filters to choose photos. **Prepare all** works through the species shown in the background, skipping rows marked **✓ Ready**. **Prepare best photo** compares one species. Neither action uploads anything.
 
-If the recommendations differ, choose one and select **Review observation**. The dialog uses the selected photo’s date, location, and proposed edit. **Already observed** tracks your iNaturalist observations separately from preparation. **Send this photo** keeps the frame you’re looking at. Inspect the preview and uncheck **Use automatic edit** to leave the proposed edit out. Choose **Add observation** to include another photo as a separate observation. Select each thumbnail to review its tags, coordinates, and geoprivacy before sending.
+If the recommendations differ, choose one and select **Review observation**. The dialog uses the selected photo’s date and location. **Already observed** tracks your iNaturalist observations separately from preparation. **Send this photo** keeps the frame you’re looking at.
+
+Compare the small **Original** with the larger **Photo to send**. **Your edits** means Vireo will use the crop and adjustments you saved. If you see **Automatic edits**, you can uncheck **Use automatic edits for this photo** to send the original or choose **Keep editing** to open the suggestion in the editor. Choose **Save Changes**, then **Back to iNaturalist** to review the result before sending.
+
+Choose **Add observation** to include another photo as a separate observation. Select each thumbnail to review its tags, coordinates, and geoprivacy before sending.
 
 ### Connecting iNaturalist for automatic token renewal
 

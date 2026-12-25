@@ -1740,11 +1740,37 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   display: flex; flex-direction: column; align-items: center; padding: 14px; gap: 8px; text-align: center;
   background: var(--bg-panel); border-radius: 9px; color: var(--text-secondary); font-size: 12px;
 }
-.inat-preview { max-width: 100%; max-height: 300px; border-radius: 5px; display: block; }
-.inat-photo figure { margin: 4px 0 0; }
-.inat-original { display: block; max-width: 108px; max-height: 72px; margin: 0 auto 5px; border-radius: 4px; }
-.inat-filename { max-width: 100%; overflow-wrap: anywhere; color: var(--text-muted); }
-.inat-caption, .inat-photo figcaption { font-weight: 550; }
+.inat-preview { width: 100%; text-align: left; }
+.inat-card-header { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.inat-card-header figure { margin: 0; text-align: center; font-size: 11px; font-weight: 550; color: var(--text-secondary); }
+.inat-card-thumb { width: 96px; height: 64px; margin-bottom: 3px; }
+.inat-photo-info { min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--text-primary); }
+.inat-photo-info .inat-card-status { line-height: 1.4; color: var(--text-secondary); }
+.inat-photo-info .inat-card-status.warning { color: var(--warning); }
+.inat-preview-heading {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 6px;
+  font-size: 13px; font-weight: 600; color: var(--text-primary);
+}
+.inat-edit-label {
+  background: var(--bg-secondary); color: var(--text-secondary); border: 1px solid var(--border-secondary);
+  border-radius: 12px; padding: 2px 8px; font-size: 11px; font-weight: 500;
+}
+.inat-link {
+  background: none; color: var(--text-primary); border: 0; padding: 3px; font: inherit;
+  font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+.inat-preview-heading .inat-link { margin-left: auto; }
+.inat-card-thumb, .inat-outgoing {
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center;
+  border-radius: 4px; background: var(--bg-secondary);
+}
+.inat-outgoing { width: 100%; height: min(34vh, 300px); }
+.inat-preview img { width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; border-radius: 4px; }
+.inat-preview img, .inat-preview .inat-loading { grid-area: 1 / 1; }
+.inat-loading { color: var(--text-secondary); font-size: 12px; }
+.inat-preview [aria-busy="true"] img { opacity: 0; }
+.inat-preview [aria-busy="false"] .inat-loading { display: none; }
+.inat-auto-choice { color: var(--text-primary); font-size: 13px; padding: 4px 0; margin-top: 7px; }
 .inat-views { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .inat-view-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .inat-view { position: relative; }
@@ -1762,7 +1788,6 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .inat-coordinates, .inat-handoff { padding-top: 14px; border-top: 1px solid var(--border-primary); }
 .inat-card-fields label, .inat-quick legend { display: block; color: var(--text-secondary); font-size: 13px; font-weight: 550; min-width: 0; }
 .inat-modal label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 7px; cursor: pointer; }
-.inat-auto { color: var(--text-primary); font-size: 13px; padding: 4px 0; }
 .inat-modal input[type=checkbox] { margin: 0; cursor: pointer; }
 .inat-modal :is(input:not([type=checkbox]), select, textarea) {
   display: block; font: inherit; font-weight: 400; color: var(--text-primary);
@@ -1812,7 +1837,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .inat-pages { justify-content: flex-end; margin-top: 10px; }
 @media (max-width: 760px) {
   .inat-card:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
-  .inat-preview { max-height: 220px; }
+  .inat-outgoing { height: min(28vh, 220px); }
   #inatActions { flex-wrap: wrap; }
   #inatAccount { flex-basis: 100%; }
   #inatCards, #inatPicker, #inatActions, .inat-heading, #inatStrip:not([hidden]) { padding: 12px; }
