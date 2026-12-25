@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from library_view import AXES, EXTRA_AXES, LibraryView, digest, positive
+from metadata_search import has_metadata_rule
 from repositories.collections import SnapshotMembers, normalize_browse_stack_config
 from services import library_highlights
 from services.library_sections import extra_rules, section_nodes
@@ -135,6 +136,17 @@ class ResolvedView:
                 self.ranked = ids
                 self.rules.append({"field": "photo_ids", "value": ids})
                 self.rel = db.library.relation(self.rules, self.folder)
+
+    def prepare_page(self) -> None:
+        """Share one metadata result across the summary, selection and page.
+
+        Keep the original view for the response and for saving the search.
+        """
+        if has_metadata_rule(self.rules):
+            self.rules = self.db.library.source().search_page_rules(
+                self.rules, folder_id=self.folder, include_offline_folders=True,
+            )
+            self.rel = self.db.library.relation(self.rules, self.folder)
 
     def summary(self) -> JsonDict:
         totals = self.db.library.totals(self.rel, self.model["name"] if self.model else None)

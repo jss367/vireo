@@ -2,18 +2,21 @@
 
 Keep values separate: a phrase must occur in one value, not across adjacent
 fields or JSON syntax. Read the catalog directly so scans, renames and edits
-are searchable in the same transaction, without a second index to rebuild.
+are searchable in the same transaction.
 """
 
 # Values a person reads and might type. Byte counts, the content hash, burst
 # ids and computed scores are left out: nobody searches for them, and their
 # long digit and hex runs answered short number searches by accident.
-PHOTO_COLUMNS = (
-    "filename", "extension", "timestamp", "width", "height",
-    "rating", "flag", "camera_make", "camera_model", "lens",
-    "focal_length", "aperture", "shutter_speed", "iso", "latitude", "longitude",
+PHOTO_TEXT_COLUMNS = (
+    "filename", "extension", "timestamp", "flag", "camera_make", "camera_model", "lens",
     "companion_path",
 )
+PHOTO_NUMBER_COLUMNS = (
+    "width", "height", "rating", "focal_length", "aperture", "shutter_speed",
+    "iso", "latitude", "longitude",
+)
+PHOTO_COLUMNS = PHOTO_TEXT_COLUMNS + PHOTO_NUMBER_COLUMNS
 
 PREDICTION_COLUMNS = (
     "species", "scientific_name", "classifier_model", "category",
@@ -110,7 +113,7 @@ def raw_text_rules_out(term):
     can render as.
     """
     folded = term.lower()
-    return not (set(folded) <= _NUMBER_TEXT_CHARS or folded in "-inf")
+    return "\0" not in term and not (set(folded) <= _NUMBER_TEXT_CHARS or folded in "-inf")
 
 
 # These cached file tags have authoritative, editable catalog counterparts.
@@ -179,51 +182,86 @@ def exif_search_text_triggers():
     ]
 
 
-def photo_metadata_predicates(like, term):
-    """Photo, folder, keyword/taxon and file-tag predicates with their binds.
+def has_metadata_rule(node):
+    """Whether a request would repeat a metadata search across page queries."""
+    if isinstance(node, list):
+        return any(has_metadata_rule(child) for child in node)
+    if not isinstance(node, dict):
+        return False
+    if "field" in node:
+        return node["field"] == "metadata"
+    return has_metadata_rule(node.get("rules"))
 
-    Existing relation indexes keep correlated lookups scoped to each candidate
-    photo. JSON is expanded in SQLite, never loaded into Python or the browser.
-    """
-    photo = values_contain([f"p.{column}" for column in PHOTO_COLUMNS])
+
+def photo_values_contain(like, term):
+    """Probe the covering index without fetching a photo's overflow pages."""
+    if raw_text_rules_out(term):
+        # SQLite can store nonnumeric text even in a REAL or INTEGER column.
+        # Check those exceptions without formatting every number as JSON.
+        tests = [f"m.{column} LIKE ? ESCAPE '\\'" for column in PHOTO_TEXT_COLUMNS]
+        tests.extend(
+            f"(typeof(m.{column}) = 'text' AND m.{column} LIKE ? ESCAPE '\\')"
+            for column in PHOTO_NUMBER_COLUMNS
+        )
+        condition, params = " OR ".join(tests), [like] * len(tests)
+    else:
+        condition = values_contain([f"m.{column}" for column in PHOTO_COLUMNS])
+        params = term_binds(like, term)
+    return (
+        "EXISTS (SELECT 1 FROM photos m INDEXED BY idx_photos_metadata "
+        f"WHERE m.id = p.id AND ({condition}))",
+        params,
+    )
+
+
+def photo_metadata_predicates(like, term, species_condition, species_params):
+    """Check each shared folder and keyword once, then look up its photos."""
+    photo, photo_params = photo_values_contain(like, term)
     folder = (
-        "EXISTS (SELECT 1 FROM folders search_folder WHERE search_folder.id = p.folder_id AND "
+        "p.folder_id IN (SELECT search_folder.id FROM folders search_folder WHERE "
         + values_contain(["search_folder.path", "search_folder.name"])
         + ")"
     )
     keyword = (
-        "EXISTS (SELECT 1 FROM photo_keywords search_pk "
-        "JOIN keywords search_k ON search_k.id = search_pk.keyword_id "
-        "LEFT JOIN taxa search_t ON search_t.id = search_k.taxon_id "
-        "WHERE search_pk.photo_id = p.id AND "
+        "p.id IN (SELECT photo_id FROM photo_keywords WHERE photo_id IS NOT NULL AND keyword_id IN ("
+        "SELECT k.id FROM keywords k "
+        "LEFT JOIN taxa t ON t.id = k.taxon_id WHERE "
         + values_contain([
-            "search_k.name", "search_k.latitude", "search_k.longitude",
-            "search_t.name", "search_t.common_name", "search_t.rank", "search_t.kingdom",
+            "k.name", "k.latitude", "k.longitude",
+            "t.name", "t.common_name", "t.rank", "t.kingdom",
         ])
-        + ")"
+        + f" OR ({species_condition})))"
     )
     binds = term_binds(like, term)
-    # Parsing and walking every photo's EXIF is nearly all of a search's
-    # cost, so only photos whose stored tag values contain the term walk it.
-    # A photo the startup backfill has not reached yet (NULL) falls back to
-    # the raw-text check, or walks when no raw check is sound for the term.
+    tags, tag_params = exif_predicate(like, term)
+    return [photo, folder, keyword, tags], [*photo_params, *binds, *binds, *species_params, *tag_params]
+
+
+def exif_predicate(like, term):
+    """Read the full photo row only when its individual tags need checking."""
     indexed = (
         f"(SELECT search_text.value_text LIKE ? ESCAPE '\\' "
         f"FROM {EXIF_SEARCH_TEXT_TABLE} search_text WHERE search_text.photo_id = p.id)"
     )
-    unindexed, unindexed_params = "1", []
+    raw_check, params = "", []
     if raw_text_rules_out(term):
-        unindexed = (
-            "(typeof(p.exif_data) != 'text' OR p.exif_data LIKE ? ESCAPE '\\' "
-            "OR instr(p.exif_data, char(92)) > 0)"
+        raw_check = (
+            "AND (typeof(source.exif_data) != 'text' OR source.exif_data LIKE ? ESCAPE '\\' "
+            "OR instr(source.exif_data, char(92)) > 0) "
         )
-        unindexed_params = [like]
-    tags = (
-        f"(COALESCE({indexed}, {unindexed}) AND EXISTS (SELECT 1 FROM "
-        + exif_tags("p.exif_data")
+        params = [like]
+    walk = (
+        "EXISTS (SELECT 1 FROM photos source WHERE source.id = p.id "
+        f"{raw_check}AND EXISTS (SELECT 1 FROM "
+        + exif_tags("source.exif_data")
         + " AND "
         + value_matches(TAG_VALUE, "search_tag.type", number_text=True)
         + "))"
     )
-    tag_params = [like, *unindexed_params, *binds]
-    return [photo, folder, keyword, tags], [*binds, *binds, *binds, *tag_params]
+    binds = [like, *params, *term_binds(like, term)]
+    # A word cannot match a number or cross the separator between indexed
+    # values. A hit is definitive, even for a tag common to every photo.
+    # Without a stored row, fall back to the JSON walk as during backfill.
+    if raw_text_rules_out(term) and "\x1f" not in term and any(ch not in "0123456789 .,+-" for ch in term):
+        return f"COALESCE({indexed}, {walk})", binds
+    return f"(COALESCE({indexed}, 1) AND {walk})", binds
