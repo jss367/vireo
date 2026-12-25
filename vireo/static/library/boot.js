@@ -482,7 +482,6 @@ function cardField(row, field) {
     case 'species': return row.species?.join(', ');
     case 'dimensions': return row.width && row.height && row.width + ' × ' + row.height;
     case 'file_size': return row.file_size && window.formatBytes(row.file_size);
-    case 'capture_date': return row.timestamp && window.VireoTime.captureDateTime(row.timestamp);
     case 'extension': return [...new Set([row.extension,row.companion_extension].filter(Boolean)
       .map(ext => ext.replace(/^\./,'').toUpperCase()))].join(' + ');
     case 'quality_score': return row.quality_score != null && 'Quality ' + row.quality_score.toFixed(2);
@@ -496,15 +495,27 @@ function cardField(row, field) {
 
 /** @param {Data} row */
 function cardInfo(row) {
+  const info = node('small');
   if (row.filename && Array.isArray(catalog.card_fields)) {
-    return [row.folder_status === 'missing' && 'Offline', row.inspection_read_only && 'Local work pending', row.members?.length > 1 && row.members.length + ' in stack',
+    const details = [row.folder_status === 'missing' && 'Offline', row.inspection_read_only && 'Local work pending',
       row.color_label && row.color_label + ' label', ...catalog.card_fields.map((/** @type {string} */ field) => cardField(row,field))]
       .filter(Boolean).join(' · ');
+    const capture = row.timestamp && catalog.card_fields.includes('capture_date') && window.VireoTime.captureDateTime(row.timestamp);
+    if (details) info.append(node('span',details));
+    if (capture) {
+      const [day,...clock] = capture.split(' ');
+      const time = node('time',day);
+      time.dateTime = row.timestamp;
+      if (clock.length) time.append(' ',node('span',clock.join(' ')));
+      info.append(time);
+    }
+    info.title = [details,capture].filter(Boolean).join(' · ');
+  } else {
+    const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
+    info.title = info.textContent = [choice, row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
+      row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), marks(row)].filter(Boolean).join(' · ');
   }
-  const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
-  return [choice, row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
-    row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), marks(row),
-    row.members?.length > 1 ? row.members.length + ' in stack' : ''].filter(Boolean).join(' · ');
+  return info;
 }
 
 /** @type {import('./keyboard.js').Review} */
@@ -532,8 +543,7 @@ function review(ids, edit) {
         row[edit.action] = edit.value;
         const card = cards.item(i);
         if (card) tint(card,row);
-        const label = card?.querySelector('small');
-        if (label) label.title = label.textContent = cardInfo(row);
+        card?.querySelector('small')?.replaceWith(cardInfo(row));
       });
     }
     const label = modal.querySelector('.lv-marks');
@@ -723,9 +733,7 @@ function card(row) {
   if (!row.filename || !catalog.card_fields || catalog.card_fields.includes('filename')) {
     open.append(node('strong',row.filename || row.label));
   } else open.setAttribute('aria-label',row.filename);
-  const info = node('small',cardInfo(row));
-  info.title = info.textContent || '';
-  open.append(info);
+  open.append(cardInfo(row));
   div.append(open);
   if (row.contenders) {
     div.append(button((row.confirmed ? 'Confirmed' : 'Suggested') + ' · Top ' + row.contenders.length,()=>{

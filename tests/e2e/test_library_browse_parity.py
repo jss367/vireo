@@ -3,6 +3,8 @@
 from playwright.sync_api import expect
 from services import keyword_tagging
 
+from e2e.stack_seed import seed_browse_stack
+
 
 def _open(live_server, page):
     page.goto(live_server["url"] + "/library")
@@ -240,6 +242,48 @@ def test_library_honors_browse_card_and_thumbnail_settings(live_server, page):
     expect(cards).to_contain_text("JPG")
     expect(cards).to_contain_text("★ 4")
     expect(cards.locator("button")).to_have_accessible_name("hawk1.jpg")
+
+
+def test_capture_time_fits_narrow_cards_with_long_species_and_stacks(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"][:3]
+    with db.transaction():
+        species = db.keywords.add("Swallow-tailed hummingbird", is_species=True)
+        keyword_tagging.tag_photo(db, ids[0], species)
+    seed_browse_stack(db, ids)
+    assert page.request.post(live_server["url"] + "/api/config", data={
+        "browse_card_fields": ["filename", "flag", "species", "capture_date"], "time_format": "12h",
+    }).ok
+    cards, _ = _open(live_server, page)
+    page.get_by_role("slider", name="Thumbnail size").press("Home")
+
+    def check_time(card):
+        info = card.locator("small")
+        expect(info).to_contain_text("Swallow-tailed hummingbird")
+        expect(info.locator("time")).to_have_text("2024-03-10 08:00 AM")
+        # Ellipsized text is still in the DOM. Check the rendered bounds too.
+        assert info.evaluate("""info => {
+            const range = document.createRange();
+            range.selectNodeContents(info.querySelector('time'));
+            const text = range.getBoundingClientRect();
+            const box = info.getBoundingClientRect();
+            return text.width > 0 && text.left >= box.left && text.right <= box.right &&
+                text.top >= box.top && text.bottom <= box.bottom;
+        }""")
+
+    photo = cards.filter(has_text="hawk1.jpg")
+    photo.locator("button").press("p")
+    expect(photo.locator("small")).to_contain_text("Pick")
+    check_time(photo)
+    page.locator("#viewStacks").check()
+    stack = cards.filter(has=page.locator(".lv-stack"))
+    toggle = stack.locator("summary")
+    expect(toggle).to_have_text("Show 3 frames")
+    expect(stack.locator("small")).not_to_contain_text("in stack")
+    check_time(stack)
+    toggle.click()
+    expect(toggle).to_have_text("Hide 3 frames")
+    check_time(stack.locator(".lv-frame").first)
 
 
 def test_literal_chip_from_older_library_can_be_retried_without_rewriting_saved_view(live_server, page):
