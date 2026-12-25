@@ -239,6 +239,7 @@ def test_keyword_write_returns_the_actual_identity_without_name_rediscovery():
         record_edit=lambda *a, **kw: None)
     ns = {"get_db": lambda: db, "request": types.SimpleNamespace(get_json=lambda **kw: body),
           "parse_selection_photo_ids": lambda db, value, **kw: (value["photo_ids"], None),
+          "inspector_targets": lambda db, body, ids, **kw: ids,
           "json_error": forbidden, "KEYWORD_TYPES": {"general", "taxonomy", "location"},
           "jsonify": lambda value: value,
           "keyword_tagging": types.SimpleNamespace(
