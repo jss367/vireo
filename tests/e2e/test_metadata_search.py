@@ -123,15 +123,18 @@ def test_new_search_cancels_the_superseded_one_quietly(live_server, page, monkey
     """
     import threading
 
-    import metadata_search
+    from flask import has_request_context, request
+    from repositories import collections
 
-    original = metadata_search.photo_metadata_predicates
-    slow_started = threading.Semaphore(0)
+    original = collections.photo_metadata_predicates
+    # Other requests (such as folder navigation) build the same predicates.
+    # Only slow down the two requests whose cancellation we check.
+    slow_started = {path: threading.Event() for path in ("/api/photos/query", "/api/browse/summary")}
 
-    def slow_for_one_term(like, term):
-        parts, params = original(like, term)
-        if term == "slowterm":
-            slow_started.release()
+    def slow_for_one_term(like, term, species_condition, species_params):
+        parts, params = original(like, term, species_condition, species_params)
+        if term == "slowterm" and has_request_context() and request.path in slow_started:
+            slow_started[request.path].set()
             # Uncorrelated, so SQLite evaluates it once per statement:
             # tens of seconds unless the progress handler interrupts it.
             parts.append(
@@ -140,12 +143,12 @@ def test_new_search_cancels_the_superseded_one_quietly(live_server, page, monkey
             )
         return parts, params
 
-    monkeypatch.setattr(metadata_search, "photo_metadata_predicates", slow_for_one_term)
+    monkeypatch.setattr(collections, "photo_metadata_predicates", slow_for_one_term)
     search = open_browse(page, live_server)
 
     search.fill("slowterm")
-    for _ in range(2):  # the grid query and the summary
-        assert slow_started.acquire(timeout=10), "slow search never reached the server"
+    for path, started in slow_started.items():
+        assert started.wait(timeout=10), f"slow search never reached {path}"
 
     def superseded(path):
         return lambda r: path in r.url and r.status == 409
