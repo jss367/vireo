@@ -1,6 +1,6 @@
 # Vireo — Core Philosophy
 
-Vireo should give photographers more time with wildlife and their photographs while leaving them in control of their work.
+The goal of Vireo is to give photographers more time out there with their wildlife and less time in front of their computer. This document describes some of the philosophy behind Vireo, which is helpful for understanding it and is helpful for me in thinking about what design decisions to make. 
 
 ## Your work belongs to you
 
