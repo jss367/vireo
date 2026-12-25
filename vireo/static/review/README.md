@@ -183,6 +183,13 @@ only while nothing calls an imported function at load.
 7. `bindReviewRenderedMarkup()` ahead of the grid's other click listeners,
    then the remaining `bind*()` functions and the resize listener.
 
+A link from the Library names the photos to show: `from=library` for the
+whole library, or `library_review` with a `collection_id` for one fixed review
+set. `rqOpenedByLibrary()` then makes `initializeReviewQueue()` restore only the
+sort and the queue mode, and starts the filter bar empty (`startEmpty`), so no
+collection, photo, model, status, score or filter saved on an earlier visit
+hides any of those photos.
+
 A new file needs no template tag: import it from the file that uses it, and
 add it to `tsconfig.frontend-pages/review.json`.
 

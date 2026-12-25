@@ -969,6 +969,53 @@ def test_review_tab_on_all_photos_opens_the_tool_and_library_returns_to_the_grid
     expect(page).to_have_url(url + "/jobs")
 
 
+def test_possible_misses_opened_on_the_whole_library_drops_its_saved_filters(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/misses")
+    with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/api/catalog")):
+        page.locator(".vf-search input").fill("robin")
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "Possible misses")
+    expect(page).to_have_url(url + "/misses?from=library")
+    page.wait_for_function("window.VireoFilter?.isReady()")
+    assert not page.evaluate("VireoFilter.hasFilters()")
+    # Opened on its own, the page still returns to the filter it saved.
+    page.goto(url + "/misses?classic=1")
+    page.wait_for_function("window.VireoFilter?.isReady() && VireoFilter.hasFilters()")
+
+
+def test_review_tab_names_what_each_tool_reads_without_a_review_set(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator(".lv-card input").first.check()
+    summary = page.locator("#toolSummary")
+    _open_page(page, "Identify")
+    expect(summary).to_contain_text("Clear the selection to open Identify on your whole library.")
+    # By species shows the analysis it last stored, which one folder's Process run can have written.
+    _open_page(page, "By species")
+    expect(summary).to_contain_text(
+        "Clear the selection to open By species on its most recent analysis, "
+        "which can cover only part of your library."
+    )
+
+    # ID Conflicts reads one collection. With none that holds every photo, the
+    # tab fixes the photos on screen as a review set instead of opening the tool.
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE collections SET rules=? WHERE id=?",
+            ('[{"field": "rating", "op": ">=", "value": 5}]', db.library.whole_collection(db.catalog_key)),
+        )
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "ID Conflicts")
+    expect(page.get_by_role("button", name="Review these 5 photos in ID Conflicts")).to_be_visible()
+    expect(page).to_have_url(re.compile(r"/library"))
+
+
 def test_review_tab_on_a_filtered_view_starts_one_review_set_and_continues_it(live_server, page):
     url, db = live_server["url"], live_server["db"]
     page.set_default_timeout(6000)

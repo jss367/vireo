@@ -95,6 +95,9 @@ import while it is being evaluated. Boot then:
    `bindMissKeyboard()`, `bindMissLifeListEvents()`,
    `bindMissLightboxFlagEvents()`,
 4. runs `installMissSliderHandlers()` and the `VireoFilter.init()` chain.
+   A `from=library` link opens the page on every possible miss in the
+   library, so the filter bar starts empty (`startEmpty`) instead of
+   restoring the saved filters.
 
 A new file is loaded by importing it from the file that uses it; a file
 nothing imports never runs (`test_module_pages.py` fails on one).

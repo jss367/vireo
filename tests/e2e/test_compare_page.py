@@ -110,9 +110,12 @@ def test_compare_sort_persists_across_navigation(live_server, page):
     expect(page.locator("#sortRow")).to_be_visible()
 
     page.locator("#sortRow button", has_text="Filename").click()
-    # The Library's ID Conflicts tab opens the tool itself on the whole library.
+    # The Library's ID Conflicts tab opens the tool on the collection that holds every photo.
+    db = live_server["db"]
+    everything = db.library.whole_collection(db.catalog_key)
     page.goto(f"{url}/library?tool=id-conflicts")
-    expect(page).to_have_url(f"{url}/id-conflicts?from=library")
+    expect(page).to_have_url(f"{url}/id-conflicts?collection_id={everything}&from=library")
+    expect(page.locator("#collectionPicker")).to_have_value(str(everything))
 
     expect(page.locator("#sortRow .active")).to_contain_text("Filename")
     expect(page.locator("#sortMode")).to_have_value("filename")
