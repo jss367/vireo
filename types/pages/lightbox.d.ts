@@ -348,6 +348,8 @@ interface InatQueueItem extends PublicationPreview {
   additional_photo_ids: number[];
   edit_recipe?: LightboxRecipe | null; already_submitted?: boolean;
   existing_url?: string; upload_url?: string;
+  /** Set once the observation was created, so a retry after a token change skips it. */
+  submitted?: boolean;
 }
 interface InatPreparationFailure {photo_id: number; error: string}
 interface InatExportProgress {current?: number; total?: number}
