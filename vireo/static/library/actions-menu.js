@@ -83,6 +83,13 @@ export function openActions(heading, review, commands) {
     onDismiss:() => menuButton.setAttribute('aria-expanded','false'),
   });
   menu.id = 'actionItems';
+  // The shared menu ends a color chip's spoken name with " label". These
+  // names already say "color label".
+  for (const chip of /** @type {NodeListOf<HTMLElement>} */ (menu.querySelectorAll('[data-color]'))) {
+    const name = chip.dataset.colorLabelBaseTitle || '';
+    chip.dataset.colorLabelBaseAria = name;
+    chip.setAttribute('aria-label', (chip.getAttribute('aria-label') || '').replace(name + ' label', name));
+  }
   menuButton.setAttribute('aria-expanded','true');
   menu.addEventListener('keydown', event => moveFocus(menu, event), {capture:true});
   /** @type {HTMLElement|null} */ (menu.querySelector('[role=menuitem]:not([aria-disabled=true])'))?.focus();
