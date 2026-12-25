@@ -152,6 +152,10 @@ def test_filter_with_nothing_chosen_is_not_applied(live_server, page):
 
     total, picker = _query_total(page, lambda: _add_picker(page, 'species'))
     assert total == 5
+    # The photo count can arrive before the picker opens and loads its choices.
+    # Changing the operator replaces the picker, so wait for its first render.
+    hawk = picker.get_by_role('checkbox', name='Red-tailed Hawk', exact=True)
+    expect(hawk).to_be_visible()
     expect(cards).to_have_count(5)
     expect(chip).to_have_class(re.compile(r'\bunset\b'))
     expect(chip).to_contain_text('Species: nothing chosen')
@@ -165,10 +169,10 @@ def test_filter_with_nothing_chosen_is_not_applied(live_server, page):
     total, _ = _query_total(
         page, lambda: page.locator('[data-action="op"]').select_option('is'))
     assert total == 5
+    expect(picker.get_by_role('radio', name='Red-tailed Hawk', exact=True)).to_be_visible()
     expect(note).to_be_visible()
     _query_total(page, lambda: page.locator('[data-action="op"]').select_option('in'))
 
-    hawk = picker.get_by_role('checkbox', name='Red-tailed Hawk', exact=True)
     total, _ = _query_total(page, hawk.check)
     assert total == 1
     expect(cards).to_have_count(1)
