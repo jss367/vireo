@@ -200,6 +200,7 @@ def test_expand_stack_review_a_member_and_keep_partial_selection(live_server, pa
     frame.locator("input").check()
     expect(stack.locator(":scope > input")).to_have_js_property("indeterminate", True)
     expect(page.locator("#actionMenu")).to_have_text("Actions · 1 selected")
+    expect(page.locator("#libraryInspector")).to_contain_text("hawk2.jpg")
     frame.locator("img").click()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk2.jpg")
     page.keyboard.press("5")
@@ -600,3 +601,169 @@ def test_retry_sharper_preview_keeps_the_fallback_visible(live_server, page, tmp
     held.pop().fulfill(path=sharp)
     expect(photo).to_have_js_property("naturalWidth", 1200)
     expect(retry).to_be_hidden()
+
+
+def test_grid_inspector_fills_missing_locations_and_keeps_species(live_server, page):
+    db = live_server["db"]
+    first, _, _, fourth, _ = live_server["data"]["photos"]
+    with db.transaction():
+        db.set_photo_location(first, db.get_or_create_text_location("Wetlands"))
+    cards = _home(live_server, page)
+    inspector = page.get_by_role("complementary", name="Photo inspector")
+    expect(inspector).to_contain_text("Current view")
+    expect(inspector).to_contain_text("Top species")
+    expect(inspector).to_contain_text("Wetlands")
+    cards.last.locator("input").check()
+    expect(inspector).to_contain_text("hawk1.jpg")
+    expect(inspector.get_by_label("Rating")).to_have_value("4")
+    cards.nth(1).locator("input").check()
+    expect(inspector).to_contain_text("2 photos selected")
+    expect(inspector.get_by_label("Rating")).to_have_value("mixed")
+    tags = inspector.locator(".li-tag")
+    for species in ("Red-tailed Hawk", "American Robin"):
+        expect(tags.filter(has_text=species)).to_contain_text("On 1 of 2")
+    expect(inspector).to_contain_text("No location assigned on 1 of 2")
+    inspector.get_by_placeholder("Add location").fill("Forest")
+    inspector.get_by_role("button", name="Fill 1 missing").click()
+    expect(tags.filter(has_text="Forest")).to_contain_text("On 1 of 2")
+    expect(tags.filter(has_text="Wetlands")).to_contain_text("On 1 of 2")
+    inspector.get_by_placeholder("Add location").fill("Wet")
+    inspector.get_by_role("button", name="Wetlands · Location").click()
+    inspector.get_by_role("button", name="Set on all").click()
+    assert "2 photos" in dismiss_dialog(page)
+    expect(tags.filter(has_text="Forest")).to_have_count(1)
+    inspector.get_by_role("button", name="Set on all").click()
+    accept_dialog(page)
+    expect(tags.filter(has_text="Wetlands")).to_contain_text("On all 2")
+    expect(tags.filter(has_text="Forest")).to_have_count(0)
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    assert page.url.endswith("/library")
+    by_photo = db.photo_keywords.get_for_photos(live_server["data"]["photos"])
+    assert {pid: {k["name"] for k in rows} for pid, rows in by_photo.items()} == {
+        first: {"Red-tailed Hawk", "Wetlands"}, fourth: {"American Robin", "Wetlands"},
+    }
+
+
+def test_grid_inspector_keywords_review_and_undo(live_server, page):
+    cards = _home(live_server, page)
+    cards.last.locator("input").check()
+    inspector = page.locator("#libraryInspector")
+    keyword = inspector.get_by_placeholder("Add keyword")
+    keyword.fill("In flight")
+    keyword.press("Enter")
+    tag = inspector.locator(".li-tag").filter(has_text="In flight")
+    expect(tag).to_contain_text("On this photo")
+    cards.first.locator("input").check()
+    tag.get_by_role("button", name="Add to 1").click()
+    expect(tag).to_contain_text("On all 2")
+    tag.get_by_role("button", name="Remove In flight").click()
+    accept_dialog(page)
+    expect(inspector.get_by_placeholder("Add keyword")).to_be_visible()
+    expect(tag).to_have_count(0)
+    cards.first.locator("button").press("ControlOrMeta+z")
+    expect(tag).to_contain_text("On all 2")
+    for name, value in [("Rating", "5"), ("Flag", "flagged"), ("Color", "blue")]:
+        field = inspector.get_by_label(name, exact=True)
+        field.select_option(value)
+        expect(field).to_have_value(value)
+    expect(page.locator('.lv-card[data-color-label="blue"]')).to_have_count(2)
+    expect(cards.last.locator("small")).to_contain_text("★ 5")
+    expect(cards.first.locator("small")).to_contain_text("Pick")
+    cards.first.locator("button").press("Escape")
+    expect(inspector).to_contain_text("Current view")
+    expect(keyword).to_have_count(0)
+
+
+def test_grid_inspector_layout_and_stale_selection(live_server, page):
+    page.set_viewport_size({"width": 1360, "height": 780})
+    cards = _home(live_server, page)
+    pane = page.locator("#libraryInspector")
+    toggle = page.locator("#toggleInspector")
+    divider = page.locator("#inspectorDivider")
+    initial = pane.bounding_box()["width"]
+    divider.press("ArrowLeft")
+    assert pane.bounding_box()["width"] == initial + 10
+    pane.get_by_role("button", name="Close inspector").click()
+    expect(pane).to_be_hidden()
+    page.reload()
+    expect(cards).to_have_count(5)
+    expect(pane).to_be_hidden()
+    cards.last.locator("input").check()
+    held = []
+    page.route("**/api/library/inspector", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/inspector"):
+        toggle.click()
+    assert pane.bounding_box()["width"] == initial + 10
+    cards.first.locator("input").check()
+    expect(pane).to_contain_text("2 photos selected")
+    expect(pane.locator(".li-tag")).to_contain_text("On 1 of 2")
+    held[0].fulfill(json={"count": 1})
+    expect(pane.get_by_label("Rating")).to_have_value("mixed")
+    divider.dblclick()
+    assert pane.bounding_box()["width"] == initial
+    page.set_viewport_size({"width": 740, "height": 780})
+    expect(pane).to_be_hidden()
+    toggle.click()
+    expect(pane).to_contain_text("On 1 of 2")
+    pane.get_by_placeholder("Add keyword").click()
+    pane.get_by_role("button", name="Close inspector").click()
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+
+
+def test_grid_inspector_selects_every_matching_frame_beyond_loaded_cards(live_server, page, tmp_path):
+    from services import photo_ingest
+
+    db = live_server["db"]
+    folder = live_server["data"]["folders"][0]
+    thumb = (tmp_path / "thumbs" / "1.jpg").read_bytes()
+    with db.transaction():
+        for i in range(315):
+            pid = photo_ingest.add_photo(
+                db, folder_id=folder, filename=f"marsh{i:03}.jpg", extension=".jpg",
+                file_size=1000 + i, file_mtime=1.0, timestamp=f"2025-04-10T{i // 60:02}:{i % 60:02}:00",
+            )
+            (tmp_path / "thumbs" / f"{pid}.jpg").write_bytes(thumb)
+    cards = _home(live_server, page, 80)
+    cards.first.locator("button").press("ControlOrMeta+a")
+    inspector = page.locator("#libraryInspector")
+    expect(inspector).to_contain_text("320 photos selected")
+    expect(inspector.locator(".li-tag").filter(has_text="American Robin")).to_contain_text("On 1 of 320")
+    location = inspector.get_by_placeholder("Add location")
+    location.fill("Marsh")
+    location.press("Enter")
+    expect(inspector.locator(".li-tag").filter(has_text="Marsh")).to_contain_text("On all 320")
+    expect(page.locator("#actionMenu")).to_have_text("Actions · 320 selected")
+    cards.first.locator("button").press("ControlOrMeta+z")
+    expect(inspector).to_contain_text("No location assigned on 320 of 320")
+
+
+def test_grid_inspector_cancels_pending_edit_when_selection_changes(live_server, page):
+    cards = _home(live_server, page)
+    cards.last.locator("input").check()
+    pane = page.locator("#libraryInspector")
+    expect(pane).to_contain_text("hawk1.jpg")
+    held = []
+    page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/library/resolve") as pending:
+        pane.get_by_label("Rating").select_option("5")
+    assert pending.value.post_data_json["check_edits"]
+    cards.first.locator("input").check()
+    expect(pane.get_by_label("Rating")).to_have_value("mixed")
+    held[0].fulfill(json={"editable": True})
+    pane.get_by_label("Color").select_option("green")
+    expect(pane.get_by_label("Color")).to_have_value("green")
+    assert not live_server["db"].conn.execute("SELECT id FROM photos WHERE rating=5").fetchall()
+
+
+def test_grid_inspector_rechecks_filtered_selection_after_each_edit(live_server, page):
+    cards = _home(live_server, page)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(cards).to_have_count(1)
+    cards.first.locator("input").check()
+    pane = page.locator("#libraryInspector")
+    expect(pane).to_contain_text("hawk1.jpg")
+    pane.get_by_label("Rating").select_option("2")
+    expect(cards).to_have_count(0)
+    expect(pane).to_contain_text("Current view")
+    expect(pane.get_by_label("Rating")).to_have_count(0)
+    expect(page.locator("#actionMenu")).to_have_text("Actions…")

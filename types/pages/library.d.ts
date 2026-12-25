@@ -18,7 +18,7 @@ interface Window {
   doUndo(): Promise<unknown>;
   doRedo(): Promise<unknown>;
   browseForFolder(input: HTMLInputElement, title: string): Promise<void>;
-  Vireo: VireoPageHookRegistry & {api:{searchLaneHeaders(lane:string, sequence:number):Record<string,string>}};
+  Vireo: VireoPageHookRegistry & VireoInPageDialogs & {api:{searchLaneHeaders(lane:string, sequence:number):Record<string,string>}};
   VireoViewPreferences: {
     read(key: string): string | null;
     write(key: string, value: string): void;

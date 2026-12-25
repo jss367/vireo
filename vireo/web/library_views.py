@@ -18,6 +18,7 @@ from web.app_hooks import claim_search_lane
 from web.media_originals import OriginalRoutes
 from web.media_previews import _PreviewServer
 from web.media_thumbnails import _serve_photo_thumbnail
+from web.request_args import MAX_SELECTION_PHOTOS
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
@@ -78,6 +79,23 @@ def create_library_blueprint(
         with db.transaction(immediate=True):
             row = edit_saved(db, _body(), visual)
         return jsonify(id=row["id"], revision=row["revision"])
+
+    @bp.post("/api/library/inspector")
+    def inspect_selection() -> ResponseReturnValue:
+        body = _body()
+        db = get_db()
+        with db.transaction():
+            db.hold_read_snapshot()
+            resolved = ResolvedView(db, body, visual)
+            if body.get("summary") is True and "selection" not in body:
+                return jsonify(tags=db.library.top_tags(resolved.rel))
+            return jsonify(**resolved.inspector(body.get("selection")), location_limit=MAX_SELECTION_PHOTOS)
+
+    @bp.get("/api/library/keyword-choices")
+    def keyword_choices() -> ResponseReturnValue:
+        term = request.args.get("q", "").strip()
+        location = request.args.get("type") == "location"
+        return jsonify(get_db().library.keyword_choices(term, location) if term else [])
 
     @bp.post("/api/library/resolve")
     def resolve_view() -> ResponseReturnValue:

@@ -1,4 +1,4 @@
-import './sidebar.js';
+import {bindInspector} from './inspector.js';
 import {disclosure} from './stacks.js';
 import {bindAxes,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
@@ -153,6 +153,7 @@ async function openSaved(id, push = true) {
   opening = id;
   el('libraryFilters').inert = true;
   ready = false;
+  updateInspector();
   cancel.abort();
   grid = undefined;
   dirty = false;
@@ -440,6 +441,9 @@ function media(id, kind='thumbnail') {
 let dirty = false;
 /** @type {ReturnType<typeof bindGrid> | undefined} */
 let gridActions;
+const updateInspector = bindInspector(() => ({
+  browse:tool === 'browse',ready:ready && !gridActions?.pending(),scope,result,selected,
+}), () => metadataChanged());
 
 // Inspect can fetch another page after deletion without rendering its cards.
 /** @param {number} [inspected] */
@@ -548,7 +552,7 @@ function review(ids, edit) {
         input('viewStacks').checked || !result.photos) {
       dirty = true;
       if (!dialog.open) void reconcile();
-    }
+    } else updateInspector();
   });
 }
 
@@ -820,6 +824,7 @@ function openDetails(ids, action) {
 el('detailsView').addEventListener('click', () => openDetails([...selected]));
 
 function actionLabel() {
+  updateInspector();
   el('actionMenu').textContent = selected.size ? 'Actions · ' + selected.size + ' selected' : 'Actions…';
 }
 /** @param {string[]} headings @param {(string|number|HTMLElement)[][]} rows */
@@ -919,6 +924,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   cancel = new AbortController();
   dialog.close();
   ready = false;
+  updateInspector();
   errorBox.hidden = true;
   results.inert = true;
   results.setAttribute('aria-busy','true');

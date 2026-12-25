@@ -1063,3 +1063,64 @@ def test_library_edits_reject_a_missing_target_without_changing_other_callers(sh
     flag = f"/api/photos/{offline}/flag"
     assert client.post(flag, json={"flag": "rejected", "require_editable": True}).status_code == 409
     assert client.post(flag, json={"flag": "rejected"}).status_code == 200
+
+
+def test_grid_inspector_requires_a_nonempty_visible_selection_and_scopes_suggestions(shared):
+    client, db, owner, offline, hidden = shared
+    path = "/api/library/inspector"
+    for selection in (None, [], [1, hidden], [True]):
+        assert client.post(path, json=dict(view=view(), selection=selection)).status_code == 400
+    imported = view(source={"kind": "imported", "id": owner})
+    assert client.post(path, json=dict(view=imported, selection=[1, offline])).status_code == 400
+    with db.transaction():
+        for pid in (1, hidden):
+            db.set_photo_location(pid, db.get_or_create_text_location(f"Wetland {pid}"))
+    summary = client.post(path, json=dict(view=view(rules=[{"field": "photo_ids", "value": [1]}]), summary=True))
+    assert [t["name"] for t in summary.get_json()["tags"] if t["type"] == "location"] == ["Wetland 1"]
+    choices = client.get("/api/library/keyword-choices?type=location&q=wet").get_json()
+    assert [c["name"] for c in choices] == ["Wetland 1"]
+    assert not client.get("/api/library/keyword-choices?type=keyword&q=Wetland").get_json()
+    inspected = client.post(path, json=dict(view=view(), selection=[1, 1, offline])).get_json()
+    assert inspected["count"] == 2
+    assert inspected["unlocated"] == 1
+    assert not inspected["editable"]
+    assert inspected["photo"] is None
+    old = db.edit_history.list_recent()
+    for action, edit in [("location/text", {"name": "Beach"}), ("keyword", {"name": "New tag"})]:
+        response = client.post(f"/api/batch/{action}", json=dict(
+            photo_ids=[1, offline], inspector_revision=inspected["revision"], **edit,
+        ))
+        assert response.status_code == 409
+        assert response.get_json()["code"] == "photos_unavailable"
+    assert db.edit_history.list_recent() == old
+
+
+def test_grid_inspector_binds_location_fill_to_observed_photos_and_tags(shared):
+    client, db, _, _, _ = shared
+    ids = [1, 2, 3]
+    with db.transaction():
+        wetland = db.get_or_create_text_location("Wetland")
+        db.set_photo_location(1, wetland)
+
+    def inspect():
+        return client.post("/api/library/inspector", json=dict(view=view(), selection=ids)).get_json()
+
+    batch = dict(photo_ids=ids, inspector_revision=inspect()["revision"])
+    with db.transaction():
+        db.locations.clear_photo(1)
+        db.set_photo_location(2, wetland)
+    old = db.edit_history.list_recent()
+    for action, edit in [("location/text", {"name": "Beach", "only_unlocated": True}),
+                         ("keyword-remove", {"keyword_id": wetland}), ("keyword", {"name": "Another tag"}),
+                         ("rating", {"rating": 5}), ("flag", {"flag": "flagged"}), ("color_label", {"color": "blue"})]:
+        response = client.post(f"/api/batch/{action}", json={**batch, **edit})
+        assert response.status_code == 409
+        assert response.get_json()["code"] == "keywords_changed"
+    assert db.edit_history.list_recent() == old
+    batch["inspector_revision"] = inspect()["revision"]
+    assert client.post("/api/batch/keyword", json=dict(batch, keyword_id=wetland)).status_code == 400
+    response = client.post("/api/batch/location", json=dict(batch, keyword_id=wetland, only_unlocated=True))
+    assert response.get_json()["updated"] == 2
+    assert inspect()["unlocated"] == 0
+    assert client.post("/api/undo").status_code == 200
+    assert db.photo_keywords.photo_ids_tagged_with(wetland, ids) == {2}

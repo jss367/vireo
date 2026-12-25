@@ -37,7 +37,7 @@ from web.location_edits import (
     serialize_photo_location,
 )
 from web.request_args import MAX_SELECTION_PHOTOS, parse_selection_photo_ids, too_many_photo_ids
-from web.review_guards import check_location
+from web.review_guards import check_location, inspector_targets
 
 if TYPE_CHECKING:
     from db import Database
@@ -150,6 +150,7 @@ def create_batch_blueprint(
                 return json_error("invalid coordinates", 400)
 
         db = get_db()
+        photo_ids = inspector_targets(db, body, photo_ids, location=True)
         for pid in photo_ids:
             edit_error = location_errors.photo_location_edit_error(db, pid)
             if edit_error is not None:
@@ -188,6 +189,7 @@ def create_batch_blueprint(
             return json_error("missing place_id", 400)
 
         db = get_db()
+        photo_ids = inspector_targets(db, body, photo_ids, location=True)
         for pid in photo_ids:
             edit_error = location_errors.photo_location_edit_error(db, pid)
             if edit_error is not None:
@@ -431,6 +433,7 @@ def create_batch_blueprint(
         })
 
     @blueprint.route("/api/batch/keyword", methods=["POST"])
+    @atomic_edit(get_db)
     def api_batch_keyword() -> ResponseReturnValue:
         db = get_db()
         body = request.get_json(silent=True) or {}
@@ -441,6 +444,7 @@ def create_batch_blueprint(
         )
         if error is not None:
             return error
+        inspector_targets(db, body, photo_ids)
         keyword_id = body.get("keyword_id")
         name = body.get("name", "")
         name = name.strip() if isinstance(name, str) else ""
@@ -476,6 +480,8 @@ def create_batch_blueprint(
             if stored is not None:
                 name = stored
 
+        if "inspector_revision" in body and db.keywords.get_row(kid)["type"] == "location":
+            return json_error("Use Location to assign a place.", 400)
         already_tagged = db.photo_keywords.photo_ids_tagged_with(kid, photo_ids)
         added_ids = [pid for pid in photo_ids if pid not in already_tagged]
 
@@ -567,6 +573,7 @@ def create_batch_blueprint(
         })
 
     @blueprint.route("/api/batch/keyword-remove", methods=["POST"])
+    @atomic_edit(get_db)
     def api_batch_keyword_remove() -> ResponseReturnValue:
         db = get_db()
         body = request.get_json(silent=True) or {}
@@ -588,6 +595,7 @@ def create_batch_blueprint(
         if not clean_ids:
             return json_error("photo_ids required")
 
+        inspector_targets(db, body, clean_ids)
         keyword_row = db.keywords.get_row(keyword_id)
         if keyword_row is None:
             return json_error("keyword not found", 404)
