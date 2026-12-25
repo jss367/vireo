@@ -1768,6 +1768,99 @@ def _cardinal_status(client, filters=""):
     return next(e for e in entries if e["species"] == "Northern Cardinal").get("preparation")
 
 
+def _inat_batch(tmp_path, monkeypatch):
+    client, db, pid, cardinal, _ = _competing_frames(tmp_path, monkeypatch)
+    with db.transaction():
+        sparrow = db.conn.execute(
+            "INSERT INTO taxa (rank,name,common_name,inat_id) VALUES ('species','Passer domesticus','House Sparrow',999)"
+        ).lastrowid
+        db.conn.execute("UPDATE keywords SET taxon_id=? WHERE name='House Sparrow'", (sparrow,))
+    return client, db, pid, [
+        {"species": "Northern Cardinal", "taxon_id": cardinal, "photo_id": 1},
+        {"species": "House Sparrow", "taxon_id": sparrow, "photo_id": 2},
+    ]
+
+
+def test_inat_prepare_all_saves_winner_and_single_photo_review_without_upload(tmp_path, monkeypatch):
+    import publication
+
+    client, db, pid, rows = _inat_batch(tmp_path, monkeypatch)
+    url = "/api/jobs/prepare-inat?trip=1"
+    response = client.post(url, json={"entries": rows})
+    job = wait_for_job_via_client(client, response.json["job_id"])
+    assert job["status"] == "completed", job
+    assert job["result"]["ready"] == job["result"]["needs_review"] == 1
+    assert job["progress"]["current"] == job["progress"]["total"] == 2
+    assert "token" not in str(job["result"])
+    assert _cardinal_status(client)["inat"] == pid
+    entries = client.get("/api/life-list?trip=1").json["species"]
+    assert next(e for e in entries if e["species"] == "House Sparrow")["preparation"]["state"] == "review"
+    assert not db.species_curation.get_highlights()
+    assert not db.get_photo_edit_recipe(pid)
+    assert not db.inat.get_submissions([1, 2, pid])
+
+    def unexpected_work(*args, **kwargs):
+        pytest.fail("A prepared species should be skipped and other species should stay outside the batch")
+
+    monkeypatch.setattr(publication.Publication, "prepare_recommendation", unexpected_work)
+    response = client.post(url, json={"entries": rows[:1]})
+    again = wait_for_job_via_client(client, response.json["job_id"])
+    assert again["status"] == "completed" and again["result"]["ready"] == 1
+    db.close()
+
+
+def test_inat_prepare_all_keeps_view_and_date_filters_and_continues_after_stale_row(tmp_path, monkeypatch):
+    client, db, pid, rows = _inat_batch(tmp_path, monkeypatch)
+    source = {"view": {"version": 1, "source": {"kind": "library"},
+                       "rules": [{"field": "photo_ids", "value": [pid, 2]}]}}
+    rows[0]["photo_id"] = pid
+    url = "/api/jobs/prepare-inat?trip=1&date_to=2024-01-31"
+    response = client.post(url, json={"library_source": source, "entries": rows[::-1]})
+    job = wait_for_job_via_client(client, response.json["job_id"])
+    assert job["status"] == "failed" and job["result"]["failed"] == job["result"]["ready"] == 1
+    assert "House Sparrow" in job["result"]["errors"][0]
+    scoped = client.post("/api/life-list?trip=1&date_to=2024-01-31", json={"library_source": source}).json
+    assert scoped["species"][0]["preparation"]["inat"] == pid
+    assert _cardinal_status(client) == {"state": "new", "count": 1}
+    entries = client.get("/api/life-list?trip=1").json["species"]
+    assert "preparation" not in next(e for e in entries if e["species"] == "House Sparrow")
+    for invalid in (None, [], [None], [rows[0]] * 2, [{**rows[0], "photo_id": True}]):
+        assert client.post(url, json={"entries": invalid}).status_code == 400
+    assert client.post(url, json={"entries": rows, "library_source": None}).status_code == 400
+    assert client.post("/api/jobs/prepare-inat", json={"entries": rows}).status_code == 400
+    db.close()
+
+
+def test_inat_prepare_all_cancellation_keeps_completed_species(tmp_path, monkeypatch):
+    import publication
+
+    client, db, pid, rows = _inat_batch(tmp_path, monkeypatch)
+    entered, release = threading.Event(), threading.Event()
+    original = publication.Publication.prepare_recommendation
+
+    def wait_on_second(self, entry, **kwargs):
+        if entry["taxon_id"] == rows[1]["taxon_id"]:
+            entered.set()
+            assert release.wait(synchronization_timeout(10))
+        return original(self, entry, **kwargs)
+
+    monkeypatch.setattr(publication.Publication, "prepare_recommendation", wait_on_second)
+    response = client.post("/api/jobs/prepare-inat?trip=1", json={"entries": rows})
+    job_id = response.json["job_id"]
+    try:
+        assert entered.wait(synchronization_timeout(10))
+        assert _cardinal_status(client)["inat"] == pid
+        assert client.post(f"/api/jobs/{job_id}/cancel").status_code == 200
+    finally:
+        release.set()
+    job = wait_for_job_via_client(client, job_id)
+    assert job["status"] == "cancelled"
+    assert _cardinal_status(client)["inat"] == pid
+    entries = client.get("/api/life-list?trip=1").json["species"]
+    assert "preparation" not in next(e for e in entries if e["species"] == "House Sparrow")
+    db.close()
+
+
 def test_site_preparation_reuses_measurements_in_inat_and_respects_scope(tmp_path, monkeypatch):
     import publication
 

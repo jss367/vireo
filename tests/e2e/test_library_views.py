@@ -731,9 +731,42 @@ def _open_inat_comparison(live_server, page, *, unmatched=False):
     expect(page.locator("#queue article")).to_contain_text("hawk1.jpg")
 
 
+def test_inat_prepare_all_uses_visible_species_and_ignores_late_updates(live_server, page):
+    _open_inat_comparison(live_server, page)
+    page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "batch"}))
+    page.evaluate("window.safeEventSource = (url, callbacks) => {window.batchCallbacks = callbacks;}")
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator("#queue article")).to_contain_text("filtered.jpg")
+    page.locator("#date-from").fill("2024-02-01")
+    prepare = page.get_by_role("button", name="Prepare all")
+    with page.expect_request("**/api/jobs/prepare-inat?*") as job:
+        prepare.click()
+    assert "date_from=2024-02-01" in job.value.url
+    assert job.value.post_data_json["library_source"]["view"]["rules"]
+    assert job.value.post_data_json["entries"] == [{"species": "Red-tailed Hawk", "taxon_id": 1, "photo_id": 1}]
+    expect(prepare).to_be_disabled()
+    page.wait_for_function("() => !!window.batchCallbacks")
+    page.evaluate("batchCallbacks.onProgress({current:0,total:1,current_file:'Red-tailed Hawk'})")
+    expect(page.locator("#inatBatchProgress")).to_contain_text("0 of 1 species processed")
+    page.locator("#view").select_option("observed")
+    expect(page.locator("#summary")).to_contain_text("0 of 1 linked species")
+    expect(prepare).to_be_hidden()
+    page.locator("#view").select_option("missing")
+    expect(page.locator("#queue article")).to_contain_text("filtered.jpg")
+    page.evaluate("""() => {
+        batchCallbacks.onProgress({current:1, total:1, taxon_id:1, recommendation:{state:'ready'}});
+        return batchCallbacks.onComplete({status:'completed'});
+    }""")
+    expect(page.locator("#queue .ready")).to_have_count(0)
+    expect(page.locator("#inatBatchProgress")).to_be_empty()
+    expect(prepare).to_be_enabled()
+
+
 @pytest.mark.parametrize("unmatched", [True, False], ids=["taxon", "contact-sheet"])
 def test_old_inat_row_errors_stay_out_of_new_view(live_server, page, unmatched):
     _open_inat_comparison(live_server, page, unmatched=unmatched)
+    if unmatched:
+        expect(page.get_by_role("button", name="Prepare all")).to_be_hidden()
     # Hold the failure until the same panel has been attached to the next view.
     page.evaluate("""path => {
         const fetch = window.safeFetch;

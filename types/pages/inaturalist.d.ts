@@ -13,8 +13,10 @@ interface Window {
   openExternalLink(event: MouseEvent, url: string): void;
   safeFetch<T>(url: string, options?: RequestInit, feedback?: {toast:boolean}): Promise<T>;
   safeEventSource(url:string, callbacks: {
-    onProgress(progress:VireoEtaProgress & {current:number;total:number}):void;
-    onComplete(done:{status:string;error?:string;result?:{photo_id?:number;publication_token?:string;errors?:string[];
+    onProgress(progress:VireoEtaProgress & {current:number;total:number;current_file?:string;taxon_id?:number;
+      recommendation?:PreparedSpecies;photos_checked?:number;photo_count?:number}):void;
+    onComplete(done:{status:string;error?:string;errors?:string[];result?:{photo_id?:number;publication_token?:string;errors?:string[];
+      summary?:string;failed?:number;
       recommendation?:PreparedSpecies; preparation?:{compared:number;measurements_reused?:number;unmeasured:number;measurement_note?:string}}}):void;
     onError():void; quietError:boolean;
   }):unknown;
