@@ -87,7 +87,7 @@ def test_continue_automatic_edit_and_return_to_observation(live_server, page, ph
     expect(page.locator(".inat-edit-label")).to_have_text("Automatic edits")
     page.locator("#inatSpecies0").select_option("1")
     page.locator("#inatDesc0").fill("Feeding near the trail")
-    page.get_by_role("button", name="Omit all coordinates").click()
+    page.locator("#inatIncludeLocation0").uncheck()
     page.get_by_role("button", name="Keep editing").click()
     expect(page.locator("#exposureValue")).to_have_text("0.3")
     expect(page.locator("#saveBtn")).to_be_enabled()
@@ -105,8 +105,7 @@ def test_continue_automatic_edit_and_return_to_observation(live_server, page, ph
     assert _recipe(page.get_by_alt_text("Your saved edit preview")) == saved
     expect(page.locator("#inatTaxon0")).to_have_value("Purple Finch")
     expect(page.locator("#inatDesc0")).to_have_value("Feeding near the trail")
-    expect(page.locator("#inatLat0")).to_have_value("")
-    expect(page.locator("#inatLng0")).to_have_value("")
+    expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
     with page.expect_request("**/api/inat/submit") as submit:
         page.locator("#inatSubmitBtn").click()
     assert "publication_token" not in submit.value.post_data_json
@@ -120,6 +119,7 @@ def test_discard_editor_draft_keeps_batch_choices(live_server, page, photo):
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("id => submitToInatBatch([1, id])", photo)
     page.locator("#inatAuto0").uncheck()
+    page.locator("#inatTab1").click()
     page.locator("#inatIncludeLocation1").uncheck()
     page.locator("#inatQuickToken").fill("private-value")
     page.get_by_role("button", name="Keep editing").click()

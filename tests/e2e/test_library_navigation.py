@@ -222,7 +222,7 @@ def test_folder_count_retry_keeps_the_filtered_view(live_server, page):
 
 def test_browse_section_order_preserves_filters_and_selection(live_server, page):
     page.goto(live_server["url"] + "/library?source=library")
-    sections = page.locator("#viewAxes summary")
+    sections = page.locator("#viewAxes details:not(.lv-range) > summary")
     groups = page.locator("#viewAxes h3")
     defaults = ["Dates", "Folders", "Species", "Places", "Trips", "Predicted species", "Imports", "Cameras", "Lenses"]
     expect(sections).to_have_text(defaults)
@@ -267,7 +267,7 @@ def test_website_keeps_browse_only_section_when_reordering(live_server, page):
     page.locator("#reorderSections").click()
     page.get_by_role("button", name="Move Predicted species up").click()
     page.get_by_test_id("nav-website").press("Enter")
-    sections = page.locator("#viewAxes summary")
+    sections = page.locator("#viewAxes details:not(.lv-range) > summary")
     expect(sections).to_have_text(["Dates", "Folders", "Species", "Places", "Trips", "Imports", "Cameras", "Lenses"])
     page.locator("#reorderSections").click()
     page.get_by_role("button", name="Move Dates down").press("Space")

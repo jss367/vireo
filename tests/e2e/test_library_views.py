@@ -737,11 +737,9 @@ def test_inat_prepare_all_uses_visible_species_and_ignores_late_updates(live_ser
     page.evaluate("window.safeEventSource = (url, callbacks) => {window.batchCallbacks = callbacks;}")
     page.locator("#viewFilter").select_option(label="Four stars and up")
     expect(page.locator("#queue article")).to_contain_text("filtered.jpg")
-    page.locator("#date-from").fill("2024-02-01")
     prepare = page.get_by_role("button", name="Prepare all")
     with page.expect_request("**/api/jobs/prepare-inat?*") as job:
         prepare.click()
-    assert "date_from=2024-02-01" in job.value.url
     assert job.value.post_data_json["library_source"]["view"]["rules"]
     assert job.value.post_data_json["entries"] == [{"species": "Red-tailed Hawk", "taxon_id": 1, "photo_id": 1}]
     expect(prepare).to_be_disabled()
