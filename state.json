@@ -98,7 +98,7 @@
     "v0.87.1": {
       "alpha": 1798097405,
       "approval_required": true,
-      "beta": null,
+      "beta": 1798196891,
       "manifest": {
         "notes": "https://github.com/jss367/vireo/releases/tag/v0.87.1",
         "platforms": {
@@ -117,6 +117,28 @@
         },
         "pub_date": "2026-12-24T06:59:39Z",
         "version": "0.87.1"
+      }
+    },
+    "v0.88.2": {
+      "alpha": null,
+      "manifest": {
+        "notes": "https://github.com/jss367/vireo/releases/tag/v0.88.2",
+        "platforms": {
+          "darwin-aarch64": {
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZStNRUE1cWtNdFo0VGNSNTdFVjZwNis2RDNMV0wzczJUMzZHRE8rZXNqbmZZWDFCOGxWWXRDaXRPZUN3VXV4Ny9XaFN4aDB3MVlYV2l2QzlkMGJQS1FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTk1MzY4CWZpbGU6VmlyZW8uYXBwLnRhci5negptM1BuVGpyQ2lIY0YxYUROTGJ6Z2tFMVRuUXhKbjJOOW81SmpSRW00MEx3dW5SaFNZZXJPcEoyaEl4S1VscmMvN1FOV2VkUUlCL3UyYURtZmU0eFFDZz09Cg==",
+            "url": "https://github.com/jss367/vireo/releases/download/v0.88.2/Vireo_aarch64.app.tar.gz"
+          },
+          "linux-x86_64": {
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZXpSeFJsdm5YQUJDMENQWjdGK0t1T2Z2NlFhcDZBcjZLYkk2VC9UM1pSOCtLUXhxUEVOWDdXT0ZKVkI3b3VYL0VoL2JramVBOVVkc0lHZ0xISHhGcGdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkxNTY3CWZpbGU6VmlyZW9fMC44OC4yX2FtZDY0LkFwcEltYWdlCkVpUERaR09FKzdKTEVXT21qZk5SMGlmQlJWUjVnb3NPQVhta25qTDh5L1dvS1p1QXlwdFA0RmVuNlpIaklrK3hGelhiMVBUNmJRZnM2Y1RSYXpkb0R3PT0K",
+            "url": "https://github.com/jss367/vireo/releases/download/v0.88.2/Vireo_0.88.2_amd64.AppImage"
+          },
+          "windows-x86_64": {
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSTHdiVE0wVEExZS9sbTRkQ0Q1em9ZejdCWTByWURPczM4SFRwREZWS1hpSWtDajN6bDVta0RrVUVBUG4vOHZUaXdEMlBDL1d2czRKOTZPRjVUSTZmUk5ORWRsMDZESHdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkyMTc0CWZpbGU6VmlyZW9fMC44OC4yX3g2NC1zZXR1cC5leGUKdGw5RXIzek5mUnA1UWNsVCtEMnFqT1I2ZkhtMXdDNXArcitNZlcweGdOaVJBT2wyeVZoVGxnaWRCL0ljNVNhUGNxV29yT2tCL0dIdlJYeWszKzBKQ1E9PQo=",
+            "url": "https://github.com/jss367/vireo/releases/download/v0.88.2/Vireo_0.88.2_x64-setup.exe"
+          }
+        },
+        "pub_date": "2026-12-25T11:06:48Z",
+        "version": "0.88.2"
       }
     }
   }
