@@ -2403,7 +2403,7 @@ def test_scan_endpoint_refuses_while_transition_job_is_pending(tmp_path, monkeyp
             blocked = client.post("/api/jobs/scan", json={"root": str(other)})
             assert blocked.status_code == 409
             body = blocked.get_json()["error"].lower()
-            assert "work-locally-stage" in body
+            assert 'the "copy photos for local work" job' in body
         finally:
             hold.set()
         wait_for_job_via_client(client, job_id)
@@ -2460,7 +2460,7 @@ def test_move_folder_endpoint_refuses_while_transition_job_is_pending(tmp_path, 
             )
             assert blocked.status_code == 409
             body = blocked.get_json()["error"].lower()
-            assert "work-locally-stage" in body
+            assert 'the "copy photos for local work" job' in body
         finally:
             hold.set()
         wait_for_job_via_client(client, job_id)

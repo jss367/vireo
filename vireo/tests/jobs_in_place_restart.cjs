@@ -27,7 +27,7 @@ const ctx = vm.createContext({
   escapeHtml: value => String(value == null ? '' : value)
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
   escapeAttr: value => String(value).replaceAll('"', '&quot;'),
-  formatJobType: () => 'Import In Place',
+  formatJobType: () => 'Import photos in place',
   renderMoveRoute: () => '', renderSourceCleanup: () => '',
   renderRichStep: () => '', renderStep: () => '', renderResultDetails: () => '',
   showToast: (...args) => toasts.push(args),

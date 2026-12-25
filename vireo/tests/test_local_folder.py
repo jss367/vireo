@@ -2344,7 +2344,7 @@ def test_local_folder_status_exposes_blocking_job_and_preflight_stops_early(
                 json={"folder_ids": [folder_id]},
             )
             assert preflight.status_code == 409
-            assert "pipeline" in preflight.get_json()["error"]
+            assert 'the "Process photos" job' in preflight.get_json()["error"]
         finally:
             release.set()
         assert wait_for_job_via_client(client, job_id)["status"] == "completed"
@@ -3119,7 +3119,7 @@ def test_destination_only_blocker_allows_choosing_a_safe_base(
                 "/api/catalog/local-folders/stage", json=body,
             )
             assert stage.status_code == 409, stage.get_json()
-            assert "scan" in stage.get_json()["error"]
+            assert 'the "Scan folders for photos" job' in stage.get_json()["error"]
 
 
 def test_preflight_refuses_scan_overlapping_chosen_local_destination(
@@ -3162,7 +3162,7 @@ def test_preflight_refuses_scan_overlapping_chosen_local_destination(
                   "destination_bases": {str(folder_id): str(chosen)}},
         )
         assert refused.status_code == 409
-        assert "scan" in refused.get_json()["error"]
+        assert 'the "Scan folders for photos" job' in refused.get_json()["error"]
         stage = client.post(
             "/api/catalog/local-folders/stage",
             json={"folder_ids": [folder_id],
