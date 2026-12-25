@@ -52,6 +52,25 @@ def place_condition(op, value):
 def date_condition(op, value):
     if op == "unassigned" and value == "none":
         return f"({_DAY}) IS NULL", []
+    if op == "range" and isinstance(value, str):
+        start, separator, end = value.partition("/")
+        if not separator or not (start or end):
+            raise ValueError("Choose a start or end date")
+        for bound in (start, end):
+            if bound and date.fromisoformat(bound).isoformat() != bound:
+                raise ValueError("Invalid capture date")
+        if start and end and start > end:
+            raise ValueError("The end date precedes the start date")
+        # Keep the timestamp index usable and include the entire final camera day.
+        predicates = [f"({_DAY}) IS NOT NULL"]
+        params = []
+        if start:
+            predicates.append("p.timestamp >= ?")
+            params.append(start)
+        if end and end != date.max.isoformat():
+            predicates.append("p.timestamp < ?")
+            params.append((date.fromisoformat(end) + date.resolution).isoformat())
+        return "(" + " AND ".join(predicates) + ")", params
     if op != "under" or not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}(?:-[0-9]{2}){0,2}", value):
         raise ValueError("Invalid capture date")
     start = date.fromisoformat(value + {4: "-01-01", 7: "-01", 10: ""}[len(value)])

@@ -26,6 +26,10 @@
 #library details { border-bottom:1px solid var(--border-secondary); padding-bottom:4px; }
 #library aside :is(input[type=search],select) { flex:1; min-width:78px; }
 #library .lv-tools:has(#datesOrder) input { flex-basis:100%; }
+#library .lv-range { border:0; padding:0; }
+#library .lv-range summary { padding:4px 0; font-weight:normal; }
+#library .lv-range form { display:grid; grid-template-columns:minmax(0,1fr); padding:4px 0 8px; }
+#library .lv-range label { display:grid; grid-template-columns:4.5em minmax(0,1fr); align-items:center; }
 #viewSource, #findViews { width:100%; }
 #savedViews { padding-block:5px; }
 #savedViews > small { display:block; padding:0 0 5px; }

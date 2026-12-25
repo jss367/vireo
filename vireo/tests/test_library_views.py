@@ -603,6 +603,27 @@ def test_folder_tree_includes_visible_empty_ancestors(shared):
     assert [(row["total"], row["subtree"]) for row in rows] == [(0, 1), (1, 1)]
 
 
+def test_library_date_ranges_use_inclusive_camera_days_and_leave_other_dates_selectable(shared):
+    client, db, _, remote, _ = shared
+    with db.transaction():
+        db.conn.executemany("UPDATE photos SET timestamp=? WHERE id=?", [
+            ("2026-01-31T00:10:00+12:00", 1), ("2026-02-01T23:59:59.999999-08:00", 2),
+            ("2026-02-30", 3), ("2026-03-01", remote),
+        ])
+
+    def dates(period):
+        return view(choices={"dates": {"op": "range", "id": period}})
+
+    window = dates("2026-01-31/2026-02-01")
+    assert set(post(client, view=window, ids_only=True)["ids"]) == {1, 2}
+    assert post(client, view=dates("/2026-01-31"), ids_only=True)["ids"] == [1]
+    assert set(post(client, view=dates("2026-02-01/"), ids_only=True)["ids"]) == {2, remote}
+    nodes = client.post("/api/library/navigation", json=dict(view=window, section="dates")).get_json()["nodes"]
+    assert "2026-03-01" in {node["id"] for node in nodes}
+    for invalid in ("/", "2026-02-04/2026-02-01", "2026-02-29/", "2026-01-01", "a/b"):
+        assert client.post("/api/library/resolve", json=dict(view=dates(invalid))).status_code == 400
+
+
 def test_library_year_follows_camera_dates_and_preserves_page_ties(shared):
     client, db, _, remote, sibling = shared
     stamp = "2026-01-01T00:10:00+12:00"

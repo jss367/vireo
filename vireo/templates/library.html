@@ -87,7 +87,7 @@
 </div>
 {% include '_folder_browser.html' %}
 <template id="inatTemplate">
-  {% include '_inat_comparison.html' %}
+  {% with library_comparison=true %}{% include '_inat_comparison.html' %}{% endwith %}
 </template>
 {% include '_photo_compare.html' %}
 <link rel="stylesheet" href="/static/vireo-browse-compare.css">

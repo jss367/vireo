@@ -14,6 +14,7 @@
     "../types/page-hooks.d.ts",
     "../vireo/static/vireo-date-order.js",
     "../vireo/static/library-sidebar/controls.js",
+    "../vireo/static/library-sidebar/dates.js",
     "../vireo/static/library-sidebar/shared.js",
     "../vireo/static/library-sidebar/sidebar.js",
     "../vireo/static/library-sidebar/sources.js",

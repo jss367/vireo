@@ -222,11 +222,22 @@ def test_new_places_reviews_two_views_as_one_observation(live_server, page):
 
     page.route("**/api/inat/submit", accept)
     page.goto(f"{live_server['url']}/inaturalist")
-    page.get_by_label("Location", exact=True).select_option("5")
+    area = page.get_by_label("Check observations within 10 km of")
+    expect(area).to_be_hidden()
     page.get_by_label("Show", exact=True).select_option("places")
+    area.select_option("5")
     page.get_by_label("iNaturalist username").fill("birder")
-    page.get_by_role("button", name="Refresh").click()
+    with page.expect_request("**/api/life-list?*") as photos:
+        page.get_by_role("button", name="Refresh").click()
+    assert "location_id" not in photos.value.url
     expect(page.locator("article")).to_have_count(1)
+    expect(page.locator("article h2")).to_have_text("New here")
+    with page.expect_request("**/api/life-list?*") as photos:
+        page.get_by_label("Show", exact=True).select_option("missing")
+    expect(area).to_be_hidden()
+    assert "location_id" not in photos.value.url
+    expect(page.locator("article h2")).to_have_text("Never posted")
+    page.get_by_label("Show", exact=True).select_option("places")
     expect(page.locator("article h2")).to_have_text("New here")
     page.get_by_text("Select views of the same individual").click()
     page.get_by_label("front.jpg").check()

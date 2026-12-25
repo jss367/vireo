@@ -1,5 +1,5 @@
 import {button, caption, contactSheet, matchControls} from './review.js';
-import {closeInatModal, estimateSuffix, openExternalLink, openLightbox, safeFetch, showPhotoMenu, submitToInat, thumbnail} from './shared.js';
+import {closeInatModal, estimateSuffix, openExternalLink, openLightbox, safeFetch, showPhotoMenu, submitToInat, thumbnail, timeAgo} from './shared.js';
 
 /** @typedef {{login: string, taxon_ids: number[], refreshed_at: string}} Observer */
 /** @typedef {{species: string, scientific_name: string, common_name: string, inat_id: number,
@@ -29,15 +29,19 @@ let pendingLogin = '';
 function select(id) { return /** @type {HTMLSelectElement} */ (panel.querySelector('#' + id)); }
 /** @param {string} id */
 function date(id) { return /** @type {HTMLInputElement} */ (panel.querySelector('#' + id)); }
-const folder = select('folder');
+const classic = template ? null : {folder:select('folder'), start:date('date-from'), end:date('date-to')};
+const hint = panel.querySelector('#comparisonScope');
+const area = panel.querySelector('#comparisonArea');
+let comparisonPhotos = '';
 const location = select('location');
 const view = select('view');
-const start = date('date-from');
-const end = date('date-to');
 /** @type {Set<number>} */ let nearby = new Set();
 
 function tripParams() {
   const params = new URLSearchParams({trip: '1'});
+  // In the Library the area picker only scopes the observer lookup.
+  if (!classic) return params;
+  const {folder, start, end} = classic;
   for (const [key, value] of Object.entries({folder_id: folder.value, location_id: location.value,
     date_from: start.value, date_to: end.value})) if (value) params.set(key, value);
   return params;
@@ -57,11 +61,28 @@ function tripList(url) {
 async function tripOptions() {
   /** @type {[{id: number, path: string}[], {id: number, name: string, located: boolean}[]]} */
   const [folders, places] = await Promise.all([template ? [] : safeFetch('/api/folders'), safeFetch('/api/inat/locations')]);
-  for (const f of folders) folder.add(new Option(f.path, String(f.id)));
+  for (const f of folders) classic?.folder.add(new Option(f.path, String(f.id)));
   for (const p of places) {
+    if (!classic && !p.located) continue;
     const option = new Option(p.name, String(p.id));
     option.dataset.located = String(p.located);
     location.add(option);
+  }
+  if (!classic && location.options.length === 1) {
+    location.replaceChildren(new Option('No locations with coordinates', ''));
+    location.disabled = true;
+  }
+}
+
+function comparisonMode() {
+  if (!hint || !area) return;
+  const regional = view.value === 'places';
+  area.toggleAttribute('hidden', !regional);
+  if (view.value === 'unmatched') {
+    hint.textContent = 'Review labels in ' + comparisonPhotos + ' that need an iNaturalist match.';
+  } else {
+    hint.textContent = 'Comparing ' + comparisonPhotos + ' with your all-time iNaturalist observations' +
+      (regional ? ' near the selected location.' : '.');
   }
 }
 
@@ -311,14 +332,19 @@ function render() {
       break;
     default:
       visible = comparable.filter(entry => !covered.has(entry.inat_id));
-      description = ' of ' + comparable.length + ' linked species missing.';
+      description = ' of ' + comparable.length + ' linked species missing from your observations.';
   }
   visible.sort((a, b) => (a.common_name || a.species).localeCompare(b.common_name || b.species));
-  summary.textContent = snapshot.login + ' · Last refreshed ' +
-    new Date(snapshot.refreshed_at).toLocaleString() + ' · ' + visible.length + description;
+  const refreshed = document.createElement('time');
+  refreshed.dateTime = snapshot.refreshed_at;
+  refreshed.title = new Date(snapshot.refreshed_at).toLocaleString();
+  refreshed.textContent = classic ? refreshed.title : timeAgo(refreshed.dateTime);
+  const count = document.createElement('strong');
+  count.textContent = visible.length + description;
+  summary.replaceChildren(snapshot.login + ' · Last refreshed ', refreshed, ' · ', count);
   if (view.value !== 'unmatched' && unmatched.length) summary.append(' ', button('Review ' + unmatched.length + ' unmatched labels', () => {
     view.value = 'unmatched';
-    load(false);
+    view.dispatchEvent(new Event('change'));
   }));
   const login = snapshot.login;
   queue.replaceChildren(...visible.map(entry => candidate(entry, login)));
@@ -335,10 +361,14 @@ async function load(refresh, preserveReceipt = false) {
   pendingLogin = '';
   const regional = view.value === 'places';
   if (regional && location.selectedOptions[0]?.dataset.located !== 'true') {
-    report('Select a location with coordinates to compare public observations within 10 km.');
+    report(location.disabled ? 'Add coordinates to a Library place to check nearby observations.' :
+      'Choose a location to check your public observations within 10 km.');
     return;
   }
-  if (start.value && end.value && start.value > end.value) { report('The end date precedes the start date.'); return; }
+  if (classic && classic.start.value && classic.end.value && classic.start.value > classic.end.value) {
+    report('The end date precedes the start date.');
+    return;
+  }
   refresh ||= snapshot?.login !== login;
   pendingLogin = login.toLowerCase();
   status.textContent = refresh ? 'Checking observations…' : 'Loading Life List…';
@@ -383,29 +413,34 @@ document.addEventListener('inat:species-submitted', event => {
 });
 
 let initialized = false;
-/** @param {HTMLElement} [host] @param {Record<string,unknown>} [selection] @param {AbortSignal} [lifetime] */
-export function showComparison(host, selection, lifetime) {
+/** @param {HTMLElement} [host] @param {Record<string,unknown>} [selection] @param {AbortSignal} [lifetime]
+ * @param {string} [photos] */
+export function showComparison(host, selection, lifetime, photos = '') {
   source = selection && structuredClone(selection);
   signal = lifetime;
   host?.append(panel);
+  comparisonPhotos = photos;
+  comparisonMode();
   if (!initialized) {
     initialized = true;
-    if (host) {
-      folder.closest('div')?.remove();
-      const hint = document.createElement('p');
-      hint.textContent = 'Dates and location narrow the comparison within this photo view.';
-      form.after(hint);
-      form.querySelector('button')?.replaceChildren('Refresh observations');
-    }
     tripOptions().catch(e => report(String(e)));
-    for (const field of [folder, location, start, end, view]) field.addEventListener('change', () => {
+    const fields = classic ? [classic.folder, classic.start, classic.end, location, view] : [location, view];
+    for (const field of fields) field.addEventListener('change', () => {
+      comparisonMode();
       if (input.value.trim()) load(false);
     });
     form.addEventListener('submit', event => { event.preventDefault(); load(true); });
     snapshot = readSnapshot();
     if (snapshot) input.value = snapshot.login;
   }
+  const timer = signal && setInterval(() => {
+    const refreshed = summary.querySelector('time');
+    if (refreshed && refreshed.textContent !== timeAgo(refreshed.dateTime)) {
+      refreshed.textContent = timeAgo(refreshed.dateTime);
+    }
+  }, 60000);
   signal?.addEventListener('abort', () => {
+    clearInterval(timer);
     generation++;
     preparation++;
     // The navbar owns the dialog and any pending photo preparation.
