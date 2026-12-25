@@ -46,6 +46,11 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     # and the close control briefly occupies the click target.
     page.get_by_test_id("nav-website").press("Enter")
     expect(page.get_by_role("heading", name="Website", exact=True)).to_be_visible()
+    # Website shares the Library sidebar but has no resize handle between columns.
+    sidebar = page.locator("#library > aside").bounding_box()
+    form = page.locator("#library > main").bounding_box()
+    assert form["x"] >= sidebar["x"] + sidebar["width"]
+    assert form["width"] > sidebar["width"]
 
     expect(page.locator("#publishLifeList")).to_be_checked()
     expect(page.locator("#publishPrepare")).to_be_checked()
