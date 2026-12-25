@@ -135,6 +135,8 @@ def create_library_blueprint(
                 if resolved.ranked is not None or "sort" in body or "group" in body or body.get("stacks"):
                     return jsonify(ids=resolved.ordered_ids(body))
                 return jsonify(ids=db.library.identities(resolved.rel))
+            if not body.get("preview"):
+                resolved.prepare_page()
             result = resolved.summary()
             if "retain" in body:
                 retain = body["retain"]

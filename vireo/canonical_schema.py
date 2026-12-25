@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 82
+SCHEMA_VERSION = 83
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -568,6 +568,17 @@ def create_same_shot_reviews(conn):
         decision TEXT NOT NULL CHECK(decision IN ('reviewed', 'keep_all')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     )""")
+
+
+def create_photo_metadata_index(conn):
+    """Keep the search fields together, in photo order, away from EXIF and embeddings."""
+    from metadata_search import PHOTO_COLUMNS
+
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photos'").fetchone():
+        return
+    conn.execute(
+        f"CREATE INDEX IF NOT EXISTS idx_photos_metadata ON photos(id, {', '.join(PHOTO_COLUMNS)})"
+    )
 
 
 def create_photo_exports(conn):
@@ -1160,6 +1171,7 @@ def create_auxiliary_schema_objects(conn):
     create_same_shot_reviews(conn)
     create_photo_versions(conn)
     create_photo_exports(conn)
+    create_photo_metadata_index(conn)
     create_species_choices(conn)
     create_subject_candidates(conn)
     create_subject_focus(conn)

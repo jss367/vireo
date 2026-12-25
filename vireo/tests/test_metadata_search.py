@@ -417,3 +417,99 @@ def test_browse_summary_interrupted_mid_materialization_cleans_up(catalog):
         "SELECT 1 FROM temp.sqlite_master WHERE name='_browse_summary_ids'").fetchone() is None
     assert browse_queries.get_browse_summary(
         db, rules=[{"field": "metadata", "op": "contains", "value": "Perched"}])["filtered_total"] == 2
+
+
+def test_word_search_uses_covering_index_and_sees_in_transaction_edits(catalog):
+    db, ids = catalog
+    rule = {"field": "metadata", "op": "contains", "value": "swallo"}
+    folders, joins, where, params = db.collections.build_query_from_rules([rule])
+    plan = db.conn.execute(
+        f"EXPLAIN QUERY PLAN SELECT p.id FROM photos p {folders} {joins} {where}", params,
+    )
+    assert any("COVERING INDEX idx_photos_metadata" in row[3] for row in plan)
+    db.conn.execute("UPDATE photos SET lens='Swallow lens' WHERE id=?", (ids["owl"],))
+    # A numeric column can still contain unparsed camera text.
+    db.conn.execute("UPDATE photos SET shutter_speed='Swallow sync' WHERE id=?", (ids["hawk"],))
+    assert set(db.collections.query_photo_ids([rule])) == {ids["owl"], ids["hawk"]}
+    db.conn.rollback()
+    assert db.collections.query_photo_ids([rule]) == []
+
+
+def test_stored_tag_text_respects_separators_and_numeric_prefixes(catalog):
+    db, ids = catalog
+    db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (
+        json.dumps({"Notes": ["blue", "sky", "123 456"]}), ids["robin"],
+    ))
+    for term in ("blue\x1fsky", "23 45"):
+        rule = {"field": "metadata", "op": "contains", "value": term}
+        assert ids["robin"] not in db.collections.query_photo_ids([rule])
+
+
+def test_metadata_search_includes_canonical_species_of_attached_leaf(catalog):
+    db, ids = catalog
+    parent = db.keywords.add("Owls")
+    leaf = db.keywords.add("Local owl", parent_id=parent, is_species=True)
+    db.conn.execute(
+        "UPDATE keywords SET taxon_id=(SELECT taxon_id FROM keywords WHERE name='Barn Owl') WHERE id=?",
+        (leaf,),
+    )
+    db.conn.execute("UPDATE taxa SET common_name=NULL WHERE name='Tyto alba'")
+    keyword_tagging.tag_photo(db, ids["empty"], leaf)
+    db.commit()
+    rules = [{"field": "metadata", "op": "contains", "value": "Barn"}]
+    assert set(db.collections.query_photo_ids(rules)) == {ids["owl"], ids["empty"]}
+
+
+@pytest.mark.parametrize("library", [False, True], ids=["browse", "library"])
+@pytest.mark.parametrize("stacks", [False, True])
+def test_search_runs_once_per_page_and_keeps_the_original_rules(app_and_db, monkeypatch, library, stacks):
+    app, db = app_and_db
+    db.conn.execute("UPDATE photos SET camera_model='Hummingbird' WHERE id IN (1,2)")
+    db.conn.execute("UPDATE photos SET lens='Swallow' WHERE id IN (2,3)")
+    db.commit()
+    rules = parse_queries(["humming swallo"])[0]["rules"]
+    statements = []
+    original = Database.__init__
+
+    def trace_request(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self.conn.set_trace_callback(statements.append)
+
+    monkeypatch.setattr(Database, "__init__", trace_request)
+    if library:
+        path = "/api/library/resolve"
+        body = dict(view={"version": 1, "source": {"kind": "library"}, "rules": rules},
+                    retain=[1, 2], anchor=2, stacks=stacks)
+    else:
+        path = "/api/photos/query"
+        body = dict(rules=rules, focus_photo_id=2, include_availability=True, stacks=stacks)
+    response = app.test_client().post(path, json=body)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["total"] == 1
+    assert [photo["id"] for photo in data["photos"]] == [2]
+    assert sum("photo_exif_search_text" in statement for statement in statements) == 1
+    if library:
+        assert data["retained"] == [2]
+        assert data["view"]["rules"] == rules
+    else:
+        assert data["inventory_total"] == data["available_total"] == 1
+        assert data["focus_index"] == 0
+
+
+@pytest.mark.parametrize("offline,expected", [(False, {1, 3}), (True, {1, 2, 3})])
+def test_search_page_reuses_matches_across_availability_counts(app_and_db, offline, expected):
+    app, db = app_and_db
+    with db.transaction():
+        db.photo_visibility.grant(db.catalog_key, [1])
+        db.conn.execute("UPDATE folders SET status='missing' WHERE name='January'")
+    response = app.test_client().post("/api/photos/query", json={
+        "rules": [{"field": "metadata", "op": "contains", "value": "bird"}],
+        "include_availability": True, "include_offline": offline,
+    })
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["inventory_total"] == 3
+    assert data["available_total"] == 2
+    assert data["total"] == len(expected)
+    assert {photo["id"] for photo in data["photos"]} == expected
