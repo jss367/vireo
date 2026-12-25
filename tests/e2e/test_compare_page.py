@@ -110,8 +110,11 @@ def test_compare_sort_persists_across_navigation(live_server, page):
     expect(page.locator("#sortRow")).to_be_visible()
 
     page.locator("#sortRow button", has_text="Filename").click()
-    page.goto(f"{url}/")
-    page.goto(f"{url}/id-conflicts")
+    # Once Library loads, a bare /id-conflicts link opens its scoped view.
+    # Return through the same Classic command a user would use.
+    page.goto(f"{url}/library?tool=id-conflicts")
+    page.locator("#libraryMaintenance summary").click()
+    page.get_by_role("button", name="Classic ID Conflicts").click()
 
     expect(page.locator("#sortRow .active")).to_contain_text("Filename")
     expect(page.locator("#sortMode")).to_have_value("filename")
