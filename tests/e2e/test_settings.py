@@ -1098,7 +1098,7 @@ def test_only_a_setting_the_library_can_override_carries_a_scope_note(live_serve
     page.goto(live_server["url"] + "/settings")
     _wait_for_settings_idle(page)
     top_k = page.locator(".setting-row").filter(has=page.locator("#cfgTopK"))
-    expect(top_k.get_by_role("link", name=re.compile("Override for this library"))).to_have_count(1)
+    expect(top_k.locator(".override-links a", has_text="Override for this library")).to_have_count(1)
     per_page = page.locator(".setting-row").filter(has=page.locator("#cfgPhotosPerPage"))
     expect(per_page).to_contain_text("Browse grid loads at a time as you scroll")
     expect(per_page.locator(".override-links")).to_have_count(0)
