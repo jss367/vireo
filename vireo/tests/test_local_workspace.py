@@ -350,7 +350,7 @@ def test_walk_entries_rejects_directory_after_transient_open_failure(
 
     monkeypatch.setattr(local_workspace.os, "open", transient_open)
 
-    with pytest.raises(LocalWorkspaceError, match="Workspace directory changed"):
+    with pytest.raises(LocalWorkspaceError, match="Folder changed during directory scan"):
         list(local_workspace._walk_entries(str(source)))
 
     assert failed
