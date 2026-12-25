@@ -1124,3 +1124,39 @@ def test_grid_inspector_binds_location_fill_to_observed_photos_and_tags(shared):
     assert inspect()["unlocated"] == 0
     assert client.post("/api/undo").status_code == 200
     assert db.photo_keywords.photo_ids_tagged_with(wetland, ids) == {2}
+
+
+def test_large_inspector_location_fill_checks_the_whole_selection_and_undoes_once(shared):
+    client, db, _, _, _ = shared
+    with db.transaction():
+        ids = [
+            photo_ingest.add_photo(
+                db, folder_id=1, filename=f"field-{i}.jpg", extension=".jpg", file_size=1000 + i, file_mtime=1,
+            )
+            for i in range(5000)
+        ]
+        beach = db.get_or_create_text_location("Beach")
+        marsh = db.get_or_create_text_location("Marsh")
+        db.set_photo_location(ids[0], beach)
+
+    def fill_request():
+        observed = client.post("/api/library/inspector", json=dict(view=view(), selection=ids)).get_json()
+        return dict(photo_ids=ids, keyword_id=marsh, only_unlocated=True, inspector_revision=observed["revision"])
+
+    stale = fill_request()
+    with db.transaction():
+        db.set_photo_location(ids[-1], beach)
+    old = db.edit_history.list_recent()
+    response = client.post("/api/batch/location", json=stale)
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "keywords_changed"
+    assert db.edit_history.list_recent() == old
+    assert not db.photo_keywords.photo_ids_tagged_with(marsh, ids)
+
+    response = client.post("/api/batch/location", json=fill_request())
+    assert response.get_json()["updated"] == len(ids) - 2
+    assert db.photo_keywords.photo_ids_tagged_with(marsh, ids) == set(ids[1:-1])
+    assert db.photo_keywords.photo_ids_tagged_with(beach, ids) == {ids[0], ids[-1]}
+    assert client.post("/api/undo").status_code == 200
+    assert not db.photo_keywords.photo_ids_tagged_with(marsh, ids)
+    assert db.photo_keywords.photo_ids_tagged_with(beach, ids) == {ids[0], ids[-1]}

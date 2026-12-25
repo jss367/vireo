@@ -717,7 +717,8 @@ def test_grid_inspector_selects_every_matching_frame_beyond_loaded_cards(live_se
     folder = live_server["data"]["folders"][0]
     thumb = (tmp_path / "thumbs" / "1.jpg").read_bytes()
     with db.transaction():
-        for i in range(315):
+        db.set_photo_location(live_server["data"]["photos"][0], db.get_or_create_text_location("Wetlands"))
+        for i in range(1344):
             pid = photo_ingest.add_photo(
                 db, folder_id=folder, filename=f"marsh{i:03}.jpg", extension=".jpg",
                 file_size=1000 + i, file_mtime=1.0, timestamp=f"2025-04-10T{i // 60:02}:{i % 60:02}:00",
@@ -726,15 +727,22 @@ def test_grid_inspector_selects_every_matching_frame_beyond_loaded_cards(live_se
     cards = _home(live_server, page, 80)
     cards.first.locator("button").press("ControlOrMeta+a")
     inspector = page.locator("#libraryInspector")
-    expect(inspector).to_contain_text("320 photos selected")
-    expect(inspector.locator(".li-tag").filter(has_text="American Robin")).to_contain_text("On 1 of 320")
+    expect(inspector).to_contain_text("1,349 photos selected")
+    expect(inspector.locator(".li-tag").filter(has_text="American Robin")).to_contain_text("On 1 of 1349")
+    wetlands = inspector.locator(".li-tag").filter(has_text="Wetlands")
+    wetlands.get_by_role("button", name="Fill 1348").click()
+    expect(wetlands).to_contain_text("On all 1349")
     location = inspector.get_by_placeholder("Add location")
     location.fill("Marsh")
     location.press("Enter")
-    expect(inspector.locator(".li-tag").filter(has_text="Marsh")).to_contain_text("On all 320")
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 320 selected")
+    accept_dialog(page)
+    expect(inspector.locator(".li-tag").filter(has_text="Marsh")).to_contain_text("On all 1349")
+    expect(page.locator("#actionMenu")).to_have_text("Actions · 1349 selected")
     cards.first.locator("button").press("ControlOrMeta+z")
-    expect(inspector).to_contain_text("No location assigned on 320 of 320")
+    expect(wetlands).to_contain_text("On all 1349")
+    cards.first.locator("button").press("ControlOrMeta+z")
+    expect(inspector).to_contain_text("No location assigned on 1348 of 1349")
+    expect(wetlands).to_contain_text("On 1 of 1349")
 
 
 def test_grid_inspector_cancels_pending_edit_when_selection_changes(live_server, page):

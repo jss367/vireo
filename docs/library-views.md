@@ -64,7 +64,7 @@ Choose **Inspector** in the Browse toolbar to show or hide the right panel. Drag
 
 With no photos checked, the panel summarizes the current view, including its most common species and places. Check one photo for its filename, capture time and tags. Check several to see every assigned keyword and how many photos carry it. **Mixed** means the selected photos have different ratings, flags or color labels. Changing one of those controls sets that field for all checked photos.
 
-- To tag a whole outing, type a place under **Location** or choose a saved place. **Fill missing** keeps existing locations. **Set on all** asks before replacing any assigned locations. Species and other keywords stay in place. Select up to 1,000 photos at a time to assign a location here.
+- To tag a whole outing, type a place under **Location** or choose a saved place. **Fill missing** keeps existing locations. **Set on all** asks before replacing any assigned locations. Species and other keywords stay in place. You can assign a location to the entire selection, including photos beyond the loaded grid. One **Undo** restores all previous locations.
 - Type in **Add keyword** to choose an existing tag or enter a new one. **Add to** fills in a tag on the photos missing it. The **×** beside a tag asks before removing it from the checked photos that have it.
 - If any selected photo is offline or has a pending transfer, you can read the selection’s metadata. Uncheck those photos to edit the others. Use **Undo** to reverse an edit.
 

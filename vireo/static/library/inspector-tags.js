@@ -2,7 +2,7 @@ import {button, entry, node} from './controls.js';
 import {request} from './shared.js';
 
 /** @typedef {{id:number, name:string, type:string, count:number, parent?:string}} Tag */
-/** @typedef {{keywords:Tag[], count:number, unlocated:number, location_limit:number}} Selection */
+/** @typedef {{keywords:Tag[], count:number, unlocated:number}} Selection */
 /** @typedef {(action:string, body:Record<string,unknown>, confirmation?:VireoConfirmOptions)=>Promise<void>} Save */
 
 const groups = new Map([
@@ -21,7 +21,7 @@ function tagRow(data, save, tag) {
   row.append(label);
   const missing = data.count - tag.count;
   if (tag.type === 'location') {
-    if (data.unlocated && data.count <= data.location_limit) {
+    if (data.unlocated) {
       const fill = button('Fill ' + data.unlocated, () => save('location', {keyword_id:tag.id, only_unlocated:true}));
       fill.title = 'Assign ' + tag.name + ' only to photos with no location';
       row.append(fill);
@@ -151,8 +151,7 @@ export function tagControls(body, data, save, signal) {
   body.append(node('h3','Location'));
   if (data.unlocated) body.append(node('small',data.count === 1 ? 'No location assigned' :
     'No location assigned on ' + data.unlocated + ' of ' + data.count));
-  if (data.count <= data.location_limit) body.append(addForm(data,save,signal,true));
-  else body.append(node('small','Select up to ' + data.location_limit.toLocaleString() + ' photos to set a location here.'));
+  body.append(addForm(data,save,signal,true));
   for (const tag of places) body.append(tagRow(data, save, tag));
   body.append(node('h3','Keywords'),addForm(data,save,signal,false));
   if (data.keywords.length === places.length) body.append(node('small','No other keywords assigned.'));
