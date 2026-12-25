@@ -1157,7 +1157,8 @@ async function reviewOnInat() {
     updateInatReview();
     return;
   }
-  const {tags, additional_photo_ids, ...submission} = checked;
+  // JSON.stringify omits undefined values, so the request carries neither field.
+  const submission = {...checked, tags: undefined, additional_photo_ids: undefined};
   const generation = _inatModalGeneration;
   const options = /** @type {HTMLElement} */ (document.getElementById('inatSingleOptions'));
   const tab = reserveInatTab();
