@@ -583,7 +583,7 @@ def test_shortcuts_narrow_collection_with_any_rules(live_server, page, shortcut)
     # Toggling off restores the collection's original set and OR expression.
     button.click()
     _wait_total(page, 2)
-    assert original in page.evaluate("VireoFilter.getUserRules().rules")
+    assert page.evaluate("VireoFilter.getUserRules()") == original
 
 
 @pytest.mark.parametrize("grouped", [False, True])
@@ -618,7 +618,7 @@ def test_missing_shortcuts_preserve_multiple_existing_clauses(live_server, page,
     species.click()
     expect(location).to_have_attribute("aria-pressed", "false")
     expect(species).to_have_attribute("aria-pressed", "false")
-    assert page.evaluate("VireoFilter.getUserRules().rules") == [original]
+    assert page.evaluate("VireoFilter.getUserRules()") == original
     _wait_total(page, 2)
 
 
@@ -654,7 +654,7 @@ def test_enum_shortcuts_preserve_advanced_root(live_server, page, mode, field, v
     button.click()
     _wait_total(page, 2 if mode == "any" else 3)
     expect(button).not_to_have_class("active")
-    assert page.evaluate("VireoFilter.getUserRules().rules") == [original]
+    assert page.evaluate("VireoFilter.getUserRules()") == original
 
 
 def test_missing_tag_shortcuts_restore_pause_and_clear(live_server, page):
