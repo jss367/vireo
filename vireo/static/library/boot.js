@@ -127,7 +127,9 @@ function remember(push = false) {
   }
   if (tool !== 'browse') addr.searchParams.set('tool', tool);
   if (push) history.pushState(state, '', addr);
-  else history.replaceState(state, '', addr);
+  // A pending refresh can finish as the editor opens. Keep the return
+  // key on this entry only, outside the remembered Library preferences.
+  else history.replaceState({...state, inatReview:history.state?.inatReview}, '', addr);
   if (lastTool !== tool) {
     lastTool = tool;
     window.dispatchEvent(new Event('vireo:library-tool'));
