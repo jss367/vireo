@@ -177,7 +177,7 @@ class ResolvedView:
             "coverage": self.coverage,
             "model": self.model["name"] if self.model else None,
             # Only a model with a text encoder can rank photos by a description.
-            "visual_search": bool(self.model) and self.model.get("model_type") != "timm",
+            "visual_search": bool(self.model and self.model.get("model_type") != "timm"),
             "view": self.view.data,
             "default_sort": self.view.default_sort(),
             "fingerprint": digest(self.view.data),
