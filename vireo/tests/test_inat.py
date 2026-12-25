@@ -568,6 +568,7 @@ def test_api_inat_prepare_uses_assigned_location_coords(app_and_db):
     assert resp.status_code == 200
     data = resp.get_json()
 
+    assert data['tag_options'] == ['Paris Airbnb']
     assert data['latitude'] == 48.8566
     assert data['longitude'] == 2.3522
     assert data["upload_url"] == "https://www.inaturalist.org/observations/upload"
@@ -894,6 +895,7 @@ def test_api_inat_export_uses_only_checked_metadata(app_and_db, tmp_path):
             "destination": destination,
             "submissions": [{
                 "photo_id": pid,
+                "tags": ["Perched"],
                 "taxon_name": "Corvus corax",
                 "observed_on": "2024-06-01",
                 "include_taxon": True,
@@ -915,6 +917,7 @@ def test_api_inat_export_uses_only_checked_metadata(app_and_db, tmp_path):
     assert data["exported"][0]["filename"] == "bird-iNaturalist.jpg"
     metadata = export_photo.call_args.args[4]
     assert metadata == {
+        "tags": ["Perched"],
         "taxon_name": "Corvus corax",
         "timestamp": "2024-06-01",
         "description": "At the feeder",
@@ -1262,6 +1265,52 @@ def test_inat_unreadable_attachment_stops_before_upload(app_and_db, tmp_path):
         result = app.test_client().post("/api/inat/submit", json={"photo_id": pid})
     assert result.status_code >= 400
     post.assert_not_called()
+
+
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("tags", [None, [], ["Perched", "San Diego, CA"]])
+def test_observation_sends_only_explicit_tags(app_and_db, batch, tags):
+    import config as cfg
+
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "fake-token"})
+    keyword_tagging.tag_photo(db, pid, db.keywords.add("Nest site"))
+    db.commit()
+    client = app.test_client()
+    assert client.get(f"/api/inat/prepare/{pid}").get_json()["tag_options"] == ["Nest site"]
+    item = {"photo_id": pid}
+    if tags is not None:
+        item["tags"] = tags
+    response = MagicMock(status_code=201)
+    response.json.return_value = {"id": 42}
+    with patch("inat.requests.post", return_value=response) as post:
+        result = (client.post("/api/inat/submit-batch", json={"submissions": [item]})
+                  if batch else client.post("/api/inat/submit", json=item))
+    assert result.status_code == 200
+    observation = post.call_args_list[0].kwargs["json"]["observation"]
+    if tags:
+        assert observation["tag_list"] == 'Perched, "San Diego, CA"'
+    else:
+        assert "tag_list" not in observation
+    assert client.get(f"/api/inat/prepare/{pid}").get_json()["tag_options"] == ["Nest site"]
+
+
+@pytest.mark.parametrize("tags", ["name", [None], ["  "], ["a\nb"], ["x" * 257], ["x" * 250] * 3])
+def test_invalid_tags_stop_before_upload_or_export(app_and_db, tmp_path, tags):
+    import config as cfg
+
+    app, _, pid = app_and_db
+    cfg.save({"inat_token": "fake-token"})
+    client = app.test_client()
+    item = {"photo_id": pid, "tags": tags}
+    with patch("inat.requests.post") as post:
+        assert client.post("/api/inat/submit", json=item).status_code == 400
+        result = client.post("/api/inat/submit-batch", json={"submissions": [item]})
+        assert "error" in result.get_json()["results"][0]
+        assert client.post("/api/inat/export", json={
+            "submissions": [item], "destination": str(tmp_path),
+        }).status_code == 400
+        post.assert_not_called()
 
 
 def test_api_inat_submit_preserves_explicit_metadata_omissions(app_and_db):

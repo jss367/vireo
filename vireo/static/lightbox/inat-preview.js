@@ -67,18 +67,22 @@ function bindImage(frame) {
   return load;
 }
 
-/** @param {HTMLElement} cards @param {InatQueueItem[]} items @param {(idx:number)=>void} edit */
-export function bindPublicationPreviews(cards, items, edit) {
+/**
+ * ``find`` returns the queued item for a preview's card index.
+ * @param {HTMLElement} cards @param {(idx:number)=>InatQueueItem|undefined} find
+ * @param {(item:InatQueueItem)=>void} edit
+ */
+export function bindPublicationPreviews(cards, find, edit) {
   cards.querySelectorAll('[data-inat-preview]').forEach(panel => {
     bindImage(/** @type {HTMLElement} */ (panel.querySelector('.inat-card-thumb')));
     const outgoing = /** @type {HTMLElement} */ (panel.querySelector('.inat-outgoing'));
     const load = bindImage(outgoing);
     const idx = Number(panel.getAttribute('data-inat-preview'));
-    const item = items[idx];
+    const item = find(idx);
     const choice = /** @type {HTMLInputElement | null} */ (panel.querySelector('[data-publication]'));
     const button = /** @type {HTMLButtonElement | null} */ (panel.querySelector('[data-inat-edit]'));
     if (!item || !choice || !button) return;
-    button.addEventListener('click', () => edit(idx));
+    button.addEventListener('click', () => edit(item));
     choice.addEventListener('change', () => {
       const label = /** @type {HTMLElement} */ (panel.querySelector('.inat-edit-label'));
       const enabled = choice.checked;

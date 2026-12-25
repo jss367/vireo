@@ -145,7 +145,7 @@ def test_native_quick_open_reviews_checked_metadata_before_opening(live_server, 
 def test_missing_token_keeps_setup_in_view_in_place_of_send(
     live_server, page,
 ):
-    page.set_viewport_size({"width": 1000, "height": 650})
+    page.set_viewport_size({"width": 1000, "height": 540})
     page.goto(f"{live_server['url']}/browse")
     _mock_tauri(page)
     page.evaluate("document.documentElement.setAttribute('data-theme', 'vireo-gold')")
@@ -305,6 +305,8 @@ def test_token_free_export_uses_checked_metadata(live_server, page):
 
     page.route("**/api/jobs/inat-export-1/stream", complete_export)
     page.evaluate("item => openInatQuickModal([item], [])", _item())
+    page.locator("#inatTag0").fill("In flight")
+    page.locator("#inatTag0").press("Enter")
     page.locator("#inatIncludeLocation0").uncheck()
     page.locator("#inatIncludeDescription0").check()
     page.locator("#inatQuickDescription0").fill("Seen beside the trail")
@@ -317,6 +319,7 @@ def test_token_free_export_uses_checked_metadata(live_server, page):
     assert [url.split("/api/", 1)[1] for url in streams] == ["jobs/inat-export-1/stream"]
     assert captured["submissions"] == [{
         "photo_id": 1,
+        "tags": ["In flight"],
         "taxon_name": "Corvus corax",
         "observed_on": "2026-07-12",
         "latitude": 47.61,

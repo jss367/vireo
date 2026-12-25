@@ -325,22 +325,27 @@ interface PublicationPreview {
   publication_warning?:string;
 }
 interface InatPreparedPhoto extends PublicationPreview {
+  tag_options?: string[];
   oauth_login?: string;
   error?: string; mode?: string; scientific_name?: string; species?: string;
   species_options?: InatSpeciesOption[];
   /** Why the prefilled species is not the highest-scored guess, when a nearby-species list chose it. */
   location_pick?: string | null;
   timestamp?: string; latitude?: number | null; longitude?: number | null;
-  filename: string; edit_recipe?: LightboxRecipe | null; already_submitted?: boolean;
+  filename: string; folder_id?: number | null; edit_recipe?: LightboxRecipe | null; already_submitted?: boolean;
   existing_observation_url?: string; upload_url?: string;
 }
 interface InatQueueItem extends PublicationPreview {
+  cardIndex: number;
+  tags: {name: string; included: boolean}[];
   oauth_login?: string;
   comparison?: {login: string; name: string; id: number; additionalPhotoIds?: number[]; preparation?:string; note?:string};
   photo_id: number; taxon_name: string; observed_on: string; species_options?: InatSpeciesOption[];
   location_pick?: string | null;
   latitude: number | string; longitude: number | string;
-  description: string; geoprivacy: string; filename: string;
+  description: string; geoprivacy: string; filename: string; folder_id?: number | null;
+  /** Other photos of the same individual, sent with this observation. */
+  additional_photo_ids: number[];
   edit_recipe?: LightboxRecipe | null; already_submitted?: boolean;
   existing_url?: string; upload_url?: string;
   /** Set once the observation was created, so a retry after a token change skips it. */

@@ -156,6 +156,19 @@ def _species_options(db: Database, photo_id: int, primary: Row | None, min_conf:
     return options
 
 
+def _tag_error(item: JsonDict) -> str | None:
+    """Validate only the explicit selection. Never publish tags from a fresh catalog lookup."""
+    tags = item.get("tags", [])
+    if not isinstance(tags, list) or any(
+        not isinstance(tag, str) or not tag.strip() or any(c in tag for c in "\x00\r\n")
+        for tag in tags
+    ):
+        return "Tags must be a list of nonempty, single-line names."
+    if any(len(tag) > 256 for tag in tags) or len(", ".join(tags)) > 750:
+        return "Use up to 256 characters per tag and 750 characters across all tags."
+    return None
+
+
 def _normalize_export_submissions(submissions: list[object]) -> tuple[list[JsonDict], str | None]:
     """Coerce ``/api/inat/export`` submissions; ``(items, error message)``, ``[]`` on error."""
     normalized_submissions: list[JsonDict] = []
@@ -170,6 +183,8 @@ def _normalize_export_submissions(submissions: list[object]) -> tuple[list[JsonD
             photo_id = int(raw_photo_id)
         except (TypeError, ValueError):
             return [], "photo_id must be an integer"
+        if error := _tag_error(item):
+            return [], error
         normalized = dict(item)
         normalized["photo_id"] = photo_id
         if normalized.get("include_location", False):
@@ -196,6 +211,8 @@ def _normalize_export_submissions(submissions: list[object]) -> tuple[list[JsonD
 def _inat_export_metadata(item: JsonDict) -> JsonDict:
     """The metadata an export writes: only the fields the user ticked."""
     metadata: JsonDict = {}
+    if "tags" in item:
+        metadata["tags"] = item["tags"]
     if item.get("include_taxon", False):
         taxon_name = str(
             item.get("taxon_name") or ""
@@ -743,10 +760,13 @@ def create_inat_blueprint(
             # Every species on the photo (confirmed keywords, then each
             # detection's top prediction); the fields above stay the primary.
             "species_options": _species_options(db, photo_id, pred, min_conf),
+            "tag_options": [row["name"] for row in db.photo_keywords.get_for_photo(photo_id)],
             "timestamp": photo["timestamp"],
             "latitude": lat,
             "longitude": lng,
             "filename": photo["filename"],
+            # The view picker opens on this folder, around this photo.
+            "folder_id": photo["folder_id"],
             "edit_recipe": db.get_photo_edit_recipe(photo_id),
             "upload_url": upload_url,
             "mode": mode,
@@ -1150,6 +1170,8 @@ def create_inat_blueprint(
 
         user_cfg = cfg.load()
         data = request.json or {}
+        if error := _tag_error(data):
+            return json_error(error)
         token = upload_token(user_cfg, [data])
         photo_id = data.get("photo_id")
         if not photo_id:
@@ -1210,6 +1232,7 @@ def create_inat_blueprint(
                 latitude=lat,
                 longitude=lng,
                 description=data.get("description"),
+                tags=data.get("tags"),
                 geoprivacy=data.get("geoprivacy", "open"),
             )
         except inat.InatAuthError as e:
@@ -1259,6 +1282,8 @@ def create_inat_blueprint(
         """Submit one batch entry; the entry's result row."""
         # The entry's raw value: the photo lookup below rejects any non-id.
         photo_id: Any = sub.get("photo_id")
+        if error := _tag_error(sub):
+            return {"photo_id": photo_id, "error": error}
         has_latitude = "latitude" in sub
         has_longitude = "longitude" in sub
         if has_latitude != has_longitude:
@@ -1318,6 +1343,7 @@ def create_inat_blueprint(
                 latitude=lat,
                 longitude=lng,
                 description=sub.get("description"),
+                tags=sub.get("tags"),
                 geoprivacy=sub.get("geoprivacy", "open"),
             )
             with db.transaction():

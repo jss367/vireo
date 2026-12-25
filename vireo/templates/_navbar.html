@@ -516,8 +516,12 @@
 
 <!-- iNat Submission Modal -->
 <div class="modal-overlay" id="inatModal">
-  <div class="modal inat-modal">
-    <h3 id="inatModalTitle">Submit to iNaturalist</h3>
+  <div class="modal inat-modal" role="dialog" aria-modal="true" aria-labelledby="inatModalTitle">
+    <div class="inat-heading">
+      <h3 id="inatModalTitle">Submit to iNaturalist</h3>
+      <button type="button" class="inat-secondary" id="inatAdd" hidden>Add observation</button>
+    </div>
+    <div id="inatStrip" aria-label="Observations" role="group" hidden></div>
     <div id="inatCards"></div>
     <div class="inat-progress" id="inatProgress" style="display:none;">
       <div class="inat-progress-bar"><div class="inat-progress-fill" id="inatProgressFill"></div></div>

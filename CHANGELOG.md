@@ -5,6 +5,11 @@ All notable changes to Vireo are documented in this file.
 ## Unreleased
 
 ### Changed
+- **Review iNaturalist observations together.** Add photos from your library,
+  switch between observations by thumbnail, and choose tags, coordinates,
+  and geoprivacy for each one before sending. **Add view** puts other
+  photos of the same animal into one observation, starting with the frames
+  shot around it in the same folder.
 - **Bring your own identification model.** Under **Settings → Identification
   → Manage models**, choose a BioCLIP-compatible ONNX folder. Vireo checks
   for the required files and reads the model from that folder.

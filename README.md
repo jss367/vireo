@@ -95,6 +95,8 @@ If the recommendations differ, choose one and select **Review observation**. The
 
 Compare the small **Original** with the larger **Photo to send**. **Your edits** means Vireo will use the crop and adjustments you saved. If you see **Automatic edits**, you can uncheck **Use automatic edits for this photo** to send the original or choose **Keep editing** to open the suggestion in the editor. Choose **Save Changes**, then **Back to iNaturalist** to review the result before sending.
 
+Choose **Add observation** to include another photo as a separate observation. Select each thumbnail to review its tags, coordinates, and geoprivacy before sending.
+
 ### Connecting iNaturalist for automatic token renewal
 
 Open **Settings → Integrations → iNaturalist** on the computer running Vireo. Choose **Connect to iNaturalist**, approve access in your browser, and return to Vireo. You’ll see the connected username before you send an observation. Vireo renews the 24-hour upload token when needed, including after a restart.

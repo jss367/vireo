@@ -457,19 +457,19 @@ async function testAsyncModalOwnership() {
   const navbar = 'vireo/static/lightbox/inat.js';
   const elements = new Map();
   function element(id) {
-    if (!elements.has(id)) elements.set(id, {value: '', style: {}, textContent: '', classList: {remove() {}}});
+    if (!elements.has(id)) elements.set(id, {value: '', style: {}, textContent: '', classList: {remove() {}}, setAttribute() {}});
     return elements.get(id);
   }
   let finish;
   const ctx = vm.createContext({
-    inatQueue: [{photo_id: 1}], _inatModalGeneration: 1, _inatSubmitOwner: 0,
+    inatQueue: [{photo_id: 1, cardIndex: 0, tags: []}], _inatModalGeneration: 1, _inatSubmitOwner: 0,
     _inatSubmitting: false, _inatCancelled: false,
-    _lbGuardReadOnly: () => false,
-    document: {getElementById: element, querySelector: element, querySelectorAll: () => []},
+    _lbGuardReadOnly: () => false, validInatTags: () => true,
+    document: {getElementById: id => id === 'inatPicker' ? null : element(id), querySelector: element, querySelectorAll: () => []},
     safeFetch: () => new Promise(resolve => {finish = resolve;}),
     isVireoDesktop: () => false, showToast() {}, escapeAttr: s => s,
   });
-  vm.runInContext(['previewToken', 'usableInatCoordinates', 'readInatSubmission', 'inatDoSubmit'].map(name => fn(navbar, name)).join('\n'), ctx);
+  vm.runInContext(['previewToken', 'usableInatCoordinates', 'readInatSubmission', 'beginSubmission', 'inatDoSubmit'].map(name => fn(navbar, name)).join('\n'), ctx);
   const pending = ctx.inatDoSubmit();
   // Close the old modal and open another while its request is in flight.
   ctx._inatModalGeneration++;

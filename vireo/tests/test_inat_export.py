@@ -58,6 +58,12 @@ def test_metadata_args_include_selected_inaturalist_fields():
     assert "-XMP-dc:Description=At the feeder" in args
 
 
+def test_empty_tag_selection_keeps_taxon_out_of_keywords():
+    args = _metadata_args({"taxon_name": "Corvus corax", "tags": []})
+    assert "-XMP-dc:Title=Corvus corax" in args
+    assert not any("Subject" in arg for arg in args)
+
+
 def test_metadata_args_strip_unselected_location_and_date():
     args = _metadata_args({"taxon_name": "Corvus corax"})
 
@@ -129,6 +135,7 @@ def test_write_inat_metadata_round_trips_selected_fields(tmp_path):
 
     write_inat_metadata(str(path), {
         "taxon_name": "Corvus corax",
+        "tags": ["In flight", "San Diego, CA"],
         "timestamp": "2026-08-18T14:03:22-07:00",
         "latitude": 47.61,
         "longitude": -122.33,
@@ -139,6 +146,7 @@ def test_write_inat_metadata_round_trips_selected_fields(tmp_path):
             "-j",
             "-n",
             "-XMP-dc:Title",
+            "-XMP-dc:Subject",
             "-EXIF:DateTimeOriginal",
             "-EXIF:GPSLatitude",
             "-EXIF:GPSLatitudeRef",
@@ -154,6 +162,7 @@ def test_write_inat_metadata_round_trips_selected_fields(tmp_path):
     metadata = json.loads(result.stdout)[0]
 
     assert metadata["Title"] == "Corvus corax"
+    assert metadata["Subject"] == ["In flight", "San Diego, CA"]
     assert metadata["DateTimeOriginal"] == "2026:08:18 14:03:22"
     assert metadata["GPSLatitude"] == pytest.approx(47.61)
     assert metadata["GPSLatitudeRef"] == "N"
