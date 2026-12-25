@@ -1233,3 +1233,60 @@ def test_large_inspector_location_fill_checks_the_whole_selection_and_undoes_onc
     assert client.post("/api/undo").status_code == 200
     assert not db.photo_keywords.photo_ids_tagged_with(marsh, ids)
     assert db.photo_keywords.photo_ids_tagged_with(beach, ids) == {ids[0], ids[-1]}
+
+
+def _review_set(client, name, **target):
+    preview = client.post("/api/library/preview", json=dict(action="collection", **target))
+    assert preview.status_code == 200, preview.json
+    created = client.post(
+        "/api/library/collections", json=dict(action="collection", token=preview.json["token"], name=name)
+    )
+    assert created.status_code == 200, created.json
+    return created.json
+
+
+def test_a_view_finds_the_review_set_made_from_all_of_it(shared):
+    client, _, _, remote, _ = shared
+    dated = view(choices={"dates": {"op": "under", "id": "2026"}})
+    assert post(client, view=dated, tool="review")["review"] is None
+    assert "review" not in post(client, view=dated)
+
+    # A hand-picked subset is a review set of its own, never the view's.
+    _review_set(client, "Two frames", view=dated, selection=[remote])
+    assert post(client, view=dated, tool="review")["review"] is None
+
+    total = post(client, view=dated)["total"]
+    made = _review_set(client, "2026 · today", view=dated)
+    found = post(client, view=dated, tool="review")["review"]
+    assert (found["collection"], found["review"], found["name"]) == (made["collection"], made["review"], "2026 · today")
+    assert found["count"] == total
+    assert found["created"] > 0
+    assert post(client, view=view(), tool="review")["review"] is None
+
+    listed = {row["name"]: row for row in client.get("/api/library/views?reviews=1").json["reviews"]}
+    assert listed["2026 · today"]["count"] == total
+    assert listed["Two frames"]["count"] == 1
+    assert listed["Two frames"]["created"] > 0
+
+    # Starting again from the same view makes a second set, and the view offers the newer one.
+    again = _review_set(client, "2026 · later", view=dated)
+    assert post(client, view=dated, tool="review")["review"]["collection"] == again["collection"]
+
+
+def test_a_deleted_review_set_is_no_longer_offered(shared):
+    client, db, _, _, _ = shared
+    made = _review_set(client, "Everything", view=view())
+    assert post(client, view=view(), tool="review")["review"]["collection"] == made["collection"]
+    with db.transaction():
+        db.conn.execute("DELETE FROM collections WHERE id=?", (made["collection"],))
+    assert post(client, view=view(), tool="review")["review"] is None
+    # The next saved set clears the record of the deleted one.
+    _review_set(client, "Everything again", view=view())
+    assert db.conn.execute("SELECT COUNT(*) FROM library_review_sources").fetchone()[0] == 1
+
+
+def test_catalog_reports_whether_review_tools_read_every_library_photo(shared):
+    client, db, _, remote, _ = shared
+    assert client.get("/api/library/views").json["tools_read_library"] is True
+    _outside_photo_set(db, remote)
+    assert client.get("/api/library/views").json["tools_read_library"] is False

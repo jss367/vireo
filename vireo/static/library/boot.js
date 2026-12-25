@@ -252,7 +252,10 @@ function hasFilters() {
   const {choices,rules,visual} = scope.view;
   return !!(Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
 }
-function wholeLibrary() { return !scope.saved_id && !scope.view.source.id && !hasFilters(); }
+// True when a review tool opened with no review set shows exactly the photos of this view.
+function wholeLibrary() {
+  return catalog.tools_read_library && !scope.saved_id && !scope.view.source.id && !hasFilters();
+}
 // Names a review set after the photos it holds: the saved view, or the filters in use.
 function viewSummary() {
   const {view, saved_id:id} = scope;

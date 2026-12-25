@@ -70,6 +70,7 @@ def create_library_blueprint(
             thumb_default=settings.get("browse_thumb_default"),
             origins=db.library.origins(),
             saved=db.library.list_saved(),
+            tools_read_library=db.library.tools_read_library(db.catalog_key),
         )
 
     @bp.post("/api/library/views")

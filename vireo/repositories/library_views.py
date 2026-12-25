@@ -798,6 +798,22 @@ class LibraryRepository:
                 WHERE count > 0 ORDER BY created DESC, collection DESC LIMIT 1""", (owner, source)).fetchone()
         return dict(row) if row else None
 
+    def tools_read_library(self, owner):
+        """Whether the review tools, opened with no review set, read every library photo.
+
+        They read the catalog's folder and photo grants. A library folder or an
+        individually kept photo can lack one, and the tools then show fewer photos.
+        """
+        return not self.conn.execute("""
+            SELECT 1 FROM library_folders l WHERE NOT EXISTS (
+                SELECT 1 FROM main.workspace_folders w WHERE w.workspace_id=:owner AND w.folder_id=l.folder_id)
+            UNION ALL
+            SELECT 1 FROM library_photos l JOIN photos p ON p.id=l.photo_id WHERE NOT EXISTS (
+                SELECT 1 FROM main.workspace_photos w WHERE w.workspace_id=:owner AND w.photo_id=l.photo_id)
+              AND NOT EXISTS (
+                SELECT 1 FROM main.workspace_folders w WHERE w.workspace_id=:owner AND w.folder_id=p.folder_id)
+            LIMIT 1""", {"owner": owner}).fetchone()
+
     def review_target(self, token):
         row = self.conn.execute("""
             SELECT c.workspace_id, r.collection_id FROM library_reviews r
