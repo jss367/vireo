@@ -593,6 +593,21 @@ def create_photo_exports(conn):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_photo_exports_photo ON photo_exports(photo_id, exported_at DESC)")
 
 
+def create_library_review_sources(conn):
+    """The view each fixed review set was made from, and when.
+
+    Rows are keyed by the review's random token and carry no foreign key: a
+    collection id can be reused after a delete, while a token never is. A row
+    whose review is gone matches nothing and is removed at the next save.
+    """
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_review_sources (
+        token TEXT PRIMARY KEY NOT NULL,
+        source TEXT,
+        created REAL NOT NULL
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS library_review_source ON library_review_sources(source)")
+
+
 def create_photo_versions(conn):
     """Version identities belong to a source photo, never to a second file."""
     conn.execute("""CREATE TABLE IF NOT EXISTS photo_versions (
@@ -1172,6 +1187,7 @@ def create_auxiliary_schema_objects(conn):
     create_photo_versions(conn)
     create_photo_exports(conn)
     create_photo_metadata_index(conn)
+    create_library_review_sources(conn)
     create_species_choices(conn)
     create_subject_candidates(conn)
     create_subject_focus(conn)

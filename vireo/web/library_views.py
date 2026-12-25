@@ -161,6 +161,8 @@ def create_library_blueprint(
                     raise ValueError("Expected a list of selected photos")
                 result["retained"] = db.library.retained(resolved.rel, [positive(pid) for pid in retain])
             result["folder_health"] = get_folder_health_version(db)
+            if body.get("tool") == "review":
+                result["review"] = resolved.review()
             if not body.get("preview"):
                 result.update(resolved.page(body))
                 cards = result.get("photos") or result.get("groups") or []

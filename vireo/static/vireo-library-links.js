@@ -17,12 +17,16 @@ function libraryToolForPath(path) {
 
 (function() {
   const tool = libraryToolForPath(location.pathname);
+  // A tool the Library opened, on the whole library or on a fixed review set,
+  // keeps the Library's tabs. Library then returns to the view it came from.
+  const params = new URLSearchParams(location.search);
+  const opened = params.get('from') === 'library' || params.has('library_review');
   try {
     if (tool && !location.search && !location.hash &&
         (tool === 'inaturalist' || sessionStorage.getItem('vireo.library.active'))) {
       location.replace('/library?tool=' + tool);
     }
-    if (tool && (location.search || location.hash)) sessionStorage.removeItem('vireo.library.active');
+    if (tool && !opened && (location.search || location.hash)) sessionStorage.removeItem('vireo.library.active');
     if (location.pathname === '/library' ||
         sessionStorage.getItem('vireo.library.active')) {
       document.documentElement.dataset.libraryMode = 'true';

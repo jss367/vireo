@@ -15,6 +15,7 @@ import {burst,compare,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,marks,saveReview} from './keyboard.js';
 import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
+import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
@@ -64,6 +65,11 @@ function reviewUrl(name, row) {
   const path = name === 'id-conflicts' ? '/id-conflicts/review' : toolPath(name);
   return path + '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
 }
+// The marker keeps the Library's tabs on the tool page, so Library returns to this view.
+/** @param {string} name */
+function wholeLibraryUrl(name) {
+  return toolPath(name) + (name === 'locations' ? '?scope=all&from=library' : '?from=library');
+}
 async function reopenReview() {
   const seq = panel('Reopen review');
   const data = await request('library/views?reviews=1');
@@ -71,7 +77,7 @@ async function reopenReview() {
   if (data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
   if (!data.reviews.length) modal.append(node('p','No fixed reviews in this library.'));
   for (const row of data.reviews) {
-    modal.append(node('h3',row.name));
+    modal.append(node('h3',row.name),node('p',reviewSetFacts(row)));
     const actions = node('div','','lv-tools');
     for (const path of ['browse',...reviewTools]) {
       actions.append(button(tools.get(path) || path,()=>location.assign(reviewUrl(path, row))));
@@ -213,6 +219,11 @@ function change(push = true) {
 /** @param {string} next */
 function openLibraryTool(next) {
   if (tool === next || !tools.has(next) || dialog.open) return;
+  if (reviewTools.has(next) && scope && !opening) {
+    // Checked photos stay checked, so the review tab can offer just those.
+    if (selected.size) { tool = next; return relax(); }
+    if (wholeLibrary()) return location.assign(wholeLibraryUrl(next));
+  }
   tool = next;
   if (opening) { void openSaved(opening); return; }
   if (scope) change();
@@ -240,6 +251,17 @@ function choose(axis, choice, label = '') {
 function hasFilters() {
   const {choices,rules,visual} = scope.view;
   return !!(Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
+}
+function wholeLibrary() { return !scope.saved_id && !scope.view.source.id && !hasFilters(); }
+// Names a review set after the photos it holds: the saved view, or the filters in use.
+function viewSummary() {
+  const {view, saved_id:id} = scope;
+  const saved = id && catalog.saved.find(/** @param {Data} row */ row => row.id === id)?.name;
+  if (saved) return saved + (savedCopy === JSON.stringify(view) ? '' : ' (modified)');
+  const rules = Array.isArray(view.rules) ? view.rules : view.rules ? [view.rules] : [];
+  return [catalog.origins.find(/** @param {Data} row */ row => row.id === view.source.id)?.name,
+    ...Object.entries(view.choices).map(([axis, choice]) => labels.get(axis) || String(choice.id)),
+    ...rules.map(describe), view.visual && 'Visual · ' + view.visual.prompt].filter(Boolean).join(', ') || 'All photos';
 }
 
 function syncView() {
@@ -867,6 +889,30 @@ el('detailsView').addEventListener('click', () => openDetails([...selected]));
 function actionLabel() {
   updateInspector();
   el('actionMenu').textContent = selected.size ? 'Actions · ' + selected.size + ' selected' : 'Actions…';
+  if (ready && reviewTools.has(tool)) reviewSummary();
+}
+function reviewSummary() {
+  const name = tools.get(tool) || '';
+  el('toolSummary').replaceChildren(...reviewChoices({
+    tool:name, total:result.total, picked:selected.size, whole:wholeLibrary(), existing:result.review,
+    open:() => location.assign(wholeLibraryUrl(tool)), start:startReview,
+    resume:() => location.assign(reviewUrl(tool, result.review)),
+  }));
+}
+// One click fixes the photos on screen as a review set and opens the tool on it.
+async function startReview() {
+  const ids = [...selected];
+  const expected = ids.length || result.total;
+  const data = await request('library/preview',{...scope,action:'collection',...(ids.length ? {selection:ids} : {})});
+  if (data.blocked) throw new Error('Finish local work or pending archive changes before reviewing these photos.');
+  if (!data.token || data.count !== expected) {
+    void load();
+    throw new Error('These photos changed. Check the grid, then start the review again.');
+  }
+  const summary = (ids.length ? photoCount(ids.length) + ' from ' : '') + viewSummary();
+  const created = await request('library/collections',{action:'collection',token:data.token,
+    name:reviewSetName(summary, result.review?.name)});
+  location.assign(reviewUrl(tool, created));
 }
 /** @param {string[]} headings @param {(string|number|HTMLElement)[][]} rows */
 function table(headings,rows) {
@@ -911,10 +957,6 @@ function render(position) {
     ' · Chosen highlights first, then rating and quality in this view';
   if (tool === 'keywords') status.textContent = total + ' tags used in this view';
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
-  if (reviewTools.has(tool)) {
-    status.append(node('p','Choose photos for ' + tools.get(tool) + '. A fixed collection keeps this review set intact as your view changes.'),
-      button('Prepare collection…',()=>previewAction('collection')));
-  }
   if (tool === 'process' || tool === 'export') status.append(button(
     (tool === 'process' ? 'Preview process' : 'Preview export') + '…',()=>previewAction(tool),'lv-primary'));
   results.className = 'lv-grid';
@@ -1099,7 +1141,11 @@ async function previewAction(action,ids=[...selected],version='',previous) {
     const processes = await request('processes');
     if (seq !== dialogGeneration) return;
     const field = select('Process',processes.map(/** @param {Data} p */ p => [p.id,p.name]));
-    if (!field.value) return modal.append(node('p','Save a process in Classic Process first.'));
+    if (!field.value) {
+      const link = node('a','Open Process');
+      link.href = '/pipeline?from=library';
+      return modal.append(node('p','No saved processes. Save one on the Process page, then preview again.'),link);
+    }
     return modal.append(field,button('Review plan', () => reviewJob(action,{
       library_manifest:data.token,process_id:Number(field.value)
     })));
@@ -1296,6 +1342,9 @@ async function start() {
     tool = destination;
     page = 1;
   } else scope = {view:fresh()};
+  // A review tab reached from another page opens its tool on the whole library,
+  // as a click on that tab here does. An entry already in history shows the grid.
+  if (!history.state?.scope && reviewTools.has(tool) && wholeLibrary()) return location.replace(wholeLibraryUrl(tool));
   await loadFromHistory();
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();

@@ -34,6 +34,14 @@ def saved_reference(db: Database, body: JsonDict) -> JsonDict | None:
     return saved
 
 
+def review_source(view: JsonDict, saved_id: int | None) -> str:
+    """Identify the view a fixed review set covers, so the same view can find its set again.
+
+    A snapshot's members come from its saved id, so the id is part of the key.
+    """
+    return digest(["review", view, saved_id])
+
+
 def _view_rules(node: Any, catalog_key: int) -> Any:
     """Copy collection rules, dropping this catalog's key from navigation rules.
 
@@ -181,6 +189,11 @@ class ResolvedView:
             "fingerprint": digest(self.view.data),
             "saved": {k: saved[k] for k in ("id", "name", "revision", "snapshot")} if saved else None,
         }
+
+    def review(self) -> JsonDict | None:
+        """The newest fixed review set made from the whole of this view."""
+        source = review_source(self.view.data, self.saved["id"] if self.saved else None)
+        return self.db.library.review_of(self.db.catalog_key, source)
 
     def inspector(self, selection: object) -> JsonDict:
         if not isinstance(selection, list) or not selection:
