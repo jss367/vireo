@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 # Bump when ranking, sampling or publication edits change independently of
 # EDIT_MATH_VERSION and the edit suggestion rules.
-_SELECTION_VERSION = 2
+_SELECTION_VERSION = 3
 
 
 def _digest(value):
@@ -148,9 +148,11 @@ class SiteSelections:
                     return None
                 remaining.remove(pid)
                 if recipe is not None:
-                    if not isinstance(recipe, dict) or recipe.keys() - {"version", "crop", "adjustments"}:
+                    if not isinstance(recipe, dict) or recipe.keys() - {"version", "crop", "adjustments", "local"}:
                         return None
-                    normalize_recipe(recipe)
+                    normalized = normalize_recipe(recipe)
+                    if "local" in recipe and (not normalized or normalized != recipe or not normalized.get("local")):
+                        return None
             return choices
         except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
             return None

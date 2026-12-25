@@ -1,0 +1,287 @@
+"""Automatic edits are compared on the subject and remain private to publication."""
+
+import io
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import local_masks
+import numpy as np
+import pytest
+from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
+from edit_quality import measure_edit, score_edit
+from export import load_export_image
+from PIL import Image
+from publication import Publication, resolve_preview
+from publication_edits import tone_options, trusted_eye
+from publication_quality import measure
+from publication_species import WebsiteSubjects
+from services import edit_suggestions, keyword_tagging
+from services.edit_suggestions import PublicationPlan
+from site_selections import SiteSelections
+
+BOX = {"x": 0.2, "y": 0.2, "w": 0.6, "h": 0.6}
+
+
+def _scene():
+    """Patterned dark fur with a white sky and foliage, at the camera aspect."""
+    y, x = np.indices((600, 800))
+    mask = ((x - 400) / 240) ** 2 + ((y - 300) / 180) ** 2 < 1
+    fur = 115 + 28 * np.sin(x / 3) + 12 * np.cos(y / 7)
+    sky = np.where(x < 210, 255, 155)
+    pixels = np.where(mask, fur, sky).astype("uint8")
+    return pixels, mask
+
+
+def test_softer_sky_can_win_but_gray_whites_and_lost_fur_cannot():
+    pixels, mask = _scene()
+
+    def metrics(data):
+        with Image.fromarray(data) as img:
+            return measure_edit(img, BOX, mask)
+
+    source = metrics(pixels)
+    gentler = metrics(np.minimum(pixels, 246))
+    washed = metrics(np.minimum(pixels, 183))
+    smoothed = metrics(np.where(mask, 115, np.minimum(pixels, 246)).astype("uint8"))
+    base = score_edit(source, source).total
+    assert score_edit(source, gentler).total > base
+    assert score_edit(source, washed).total < base
+    assert score_edit(source, smoothed).total < base
+    # Sharpening the silhouette, adding grain or pushing a color cast
+    # cannot earn points for a rendering of the same exposure.
+    assert score_edit(source, replace(source, texture=source.texture * 1.1)).total == base
+    for degraded in (
+        replace(source, texture=source.texture * 2),
+        replace(source, noise=source.noise + 4),
+        replace(source, color=(1.5, 0.7, 0.8)),
+        replace(source, highlights=0.2),
+    ):
+        assert score_edit(source, degraded).total < base
+
+
+def test_reliable_eye_controls_clarity_only_on_the_active_animal():
+    pixels, mask = _scene()
+    owner = dict(
+        eye_kp_fingerprint=EYE_KP_FINGERPRINT_VERSION,
+        eye_conf=0.9,
+        eye_x=0.5,
+        eye_y=0.5,
+        **{"box_" + k: v for k, v in BOX.items()},
+    )
+    pipeline = {"eye_detect_enabled": True}
+    with Image.fromarray(mask.astype("uint8") * 255) as bitmap:
+        eye = trusted_eye(owner, bitmap, pipeline)
+        assert eye == (0.5, 0.5)
+        for change in (
+            {"eye_conf": 0.1},
+            {"eye_x": 0.99},
+            {"eye_kp_fingerprint": "old"},
+            {"eye_x": 0.21, "eye_y": 0.21},
+            {"eye_conf": float("nan")},
+        ):
+            assert trusted_eye({**owner, **change}, bitmap, pipeline) is None
+        assert trusted_eye(owner, bitmap, {}) is None
+    with Image.fromarray(pixels) as image:
+        original = measure_edit(image, BOX, mask, eye)
+    pixels[248:352, 348:452] = 115
+    with Image.fromarray(pixels) as image:
+        edited = measure_edit(image, BOX, mask, eye)
+        body = measure_edit(image, BOX, mask)
+    assert score_edit(original, edited).clarity < 0.5
+    assert score_edit(original, body).clarity > 0.95
+
+
+@pytest.fixture
+def backlit(client_with_photo, tmp_path):
+    app, db, pid = client_with_photo
+    directory = Path(app.config["THUMB_CACHE_DIR"]).parent
+    pixels, mask = _scene()
+    with Image.fromarray(pixels).convert("RGB") as image:
+        image.save(tmp_path / "photos" / "test.jpg", quality=96)
+    path = tmp_path / "subject.png"
+    with Image.fromarray(mask.astype("uint8") * 255) as image:
+        image.save(path)
+    db.detections.save(pid, [{"box": BOX, "confidence": 0.95, "category": "animal"}], detector_model="test")
+    db.masks_features.upsert_mask(pid, "sam2-small", str(path), "test", tuple(BOX.values()))
+    db.conn.execute(
+        """UPDATE photos SET mask_path=?, active_mask_variant='sam2-small',
+                       quality_score=.8, flag='flagged' WHERE id=?""",
+        (str(path), pid),
+    )
+    db.commit()
+    return app.test_client(), db, pid, directory, path
+
+
+def test_five_distinct_tones_and_no_local_mask_for_ambiguous_frame(backlit):
+    _, db, pid, directory, _ = backlit
+    photo = db.photos.get(pid)
+    owner = dict(db.masks_features.active_prompt_detection(pid, include_eye_source=True))
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        source = measure_edit(image, BOX, mask)
+    tone = {"exposure": -0.4, "highlights": -70, "noise_reduction": 30, "denoise_mode": "camera"}
+    plan = PublicationPlan({"adjustments": tone}, {"exposure": -0.2}, True)
+    choices = tone_options(plan, source, photo, directory, owner)
+    assert len(choices) == 5
+    assert choices[0]["adjustments"] == tone
+    assert choices[1]["adjustments"]["highlights"] == -35
+    assert "highlights" not in choices[2]["adjustments"]
+    assert choices[3]["adjustments"]["texture"] > 0
+    local = choices[4]["local"]
+    assert local["mask"]["feather"] > 0
+    regions = {r["region"]: r["adjustments"] for r in local["regions"]}
+    assert regions["background"]["noise_reduction"] > 0 > regions["subject"]["noise_reduction"]
+    assert regions["background"]["highlights"] < regions["subject"]["highlights"]
+    ambiguous = replace(plan, use_mask=False, subject=None)
+    assert len(tone_options(ambiguous, source, photo, directory, owner)) == 2
+    assert len(tone_options(plan, source, photo, directory, None)) == 4
+
+
+def test_local_edit_round_trip_and_stale_mask_refusal(backlit):
+    client, db, pid, directory, path = backlit
+    run = Publication(db, str(directory), db.effective_config())
+    version = run.explicit(pid)
+    assert version.automatic and "local" in version.recipe
+    assert not db.get_photo_edit_recipe(pid) and not db.edit_suggestions.get(pid)
+    token = run.preview(pid)
+    proof = {"X-Vireo-Publication": token}
+    url = f"/api/inat/prepare/{pid}"
+    assert client.get(url, headers=proof).get_json()["publication_recipe"] == version.recipe
+    ref = version.recipe["local"]["mask"]["ref"]
+    snapshot = Path(local_masks.snapshot_path(directory, pid, ref))
+    assert snapshot.read_bytes() == path.read_bytes()
+    with Image.new("L", (800, 600), 255) as wrong:
+        wrong.save(snapshot)
+    assert client.get(url, headers=proof).status_code == 409
+    snapshot.unlink()
+    assert resolve_preview(db, pid, token, str(directory)) == version.recipe
+    assert snapshot.read_bytes() == path.read_bytes()
+
+    photo = db.photos.get(pid)
+    folders = {photo["folder_id"]: db.folders.get(photo["folder_id"])["path"]}
+    with (
+        load_export_image(photo, directory, folders) as original,
+        load_export_image(photo, directory, folders, recipe=version.recipe) as edited,
+    ):
+        assert edited.getpixel((40, 100))[0] < original.getpixel((40, 100))[0]
+        assert abs(edited.getpixel((400, 300))[0] - original.getpixel((400, 300))[0]) < 12
+        # Comparing the edits must not replace the evidence used to rank photos.
+        assert version.appearance == measure(original, BOX, foreground=_scene()[1])
+    with Image.new("L", (800, 600), 0) as changed:
+        changed.save(path)
+    assert client.get(url, headers=proof).status_code == 409
+    with pytest.raises(ValueError, match="Prepare it again"):
+        run.validate([pid])
+
+
+def test_automatic_inat_preview_uses_the_chosen_mask(backlit):
+    client, db, pid, _, _ = backlit
+    url = f"/api/inat/prepare/{pid}"
+    prepared = client.get(url, headers={"X-Vireo-Publication": "auto"}).get_json()
+    recipe = prepared["publication_recipe"]
+    assert "local" in recipe
+    response = client.get(
+        f"/photos/{pid}/edit-preview", query_string={"size": 720, "apply_crop": 1, "recipe": json.dumps(recipe)}
+    )
+    assert response.status_code == 200
+    with Image.open(io.BytesIO(response.data)) as preview:
+        assert preview.getpixel((36, 90))[0] < 250
+    assert not db.get_photo_edit_recipe(pid)
+
+
+def test_recommendation_and_website_reuse_the_local_edit(backlit):
+    _, db, pid, directory, _ = backlit
+    entry = {"species": "Blue Jay", "photos": [{"id": pid, "filename": "test.jpg", "is_highlighted": True}]}
+
+    def prepare(**kwargs):
+        return Publication(db, str(directory), db.effective_config(), cache_dir=directory, **kwargs)
+
+    batch = prepare()
+    assert batch.prepare_recommendation(entry, life=True) == {pid}
+    recipe = batch.overrides([pid])[pid]
+    assert "local" in recipe
+    Path(local_masks.snapshot_path(directory, pid, recipe["local"]["mask"]["ref"])).unlink()
+    review = prepare().prepare_for_review(entry, life=True)
+    assert review["preparation"]["measurements_reused"] == 1
+    assert resolve_preview(db, pid, review["publication_token"], directory) == recipe
+
+    for reuse in (0, 1):
+        cache = SiteSelections(directory, db._db_path, db.catalog_key)
+        run = prepare(selections=cache)
+        assert run.choose(entry, life=True, subjects=WebsiteSubjects(db, run.checkpoint)) == entry["photos"]
+        run.validate([pid])
+        run.save_preparation()
+        assert run.reused == reuse
+        assert run.overrides([pid])[pid] == recipe
+
+
+def test_multiple_confirmed_species_prevent_selective_adjustments(backlit):
+    _, db, pid, directory, _ = backlit
+    for name in ("Blue Jay", "Northern Cardinal"):
+        keyword_tagging.tag_photo(db, pid, db.keywords.add(name, is_species=True))
+    db.commit()
+    photo = db.photos.get(pid)
+    plan = edit_suggestions.publication_plan(db, photo, db.folders.get(photo["folder_id"]), str(directory))
+    if plan:
+        assert not plan.use_mask and plan.subject is None
+        assert "crop" not in plan.balanced
+    version = Publication(db, str(directory), db.effective_config()).explicit(pid)
+    assert "local" not in (version.recipe or {})
+
+
+def test_well_exposed_subject_and_darker_fur_are_preserved():
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        original = measure_edit(image, BOX, mask)
+    dim = replace(original, middle=42.0, shadows=0.15)
+    assert score_edit(dim, original).total > score_edit(dim, dim).total
+    assert score_edit(original, dim).total < score_edit(original, original).total
+    assert score_edit(original, replace(original, middle=107.0)).exposure == 1.0
+
+
+def test_empty_balanced_fit_still_allows_a_local_edit(backlit):
+    _, db, pid, directory, _ = backlit
+    db.edit_suggestions.publish(
+        pid,
+        status="none",
+        revision="old",
+        fingerprint=edit_suggestions.fingerprints(db, [pid])[pid],
+        adjustments="{}",
+        crop=None,
+        crop_aspect=None,
+        notes="[]",
+    )
+    db.commit()
+    run = Publication(db, str(directory), db.effective_config())
+    assert "local" in run.explicit(pid).recipe
+    assert db.edit_suggestions.get(pid)["status"] == "none"
+
+
+def test_small_gain_keeps_original_and_cancellation_propagates(backlit, monkeypatch):
+    _, db, pid, directory, _ = backlit
+    run = Publication(db, str(directory), db.effective_config())
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        source = measure_edit(image, BOX, mask)
+        appearance = measure(image, BOX, foreground=mask)
+    tiny_change = replace(source, glare=source.glare - 0.001)
+    assert score_edit(source, tiny_change).total > score_edit(source, source).total
+
+    def near_tie(photo, folder, box, recipe, mask, eye):
+        return appearance, tiny_change if recipe else source
+
+    monkeypatch.setattr(run, "_measure", near_tie)
+    version = run.explicit(pid)
+    assert not version.automatic and version.recipe is None
+
+    def cancelled(photo, folder, box, recipe, mask, eye):
+        if recipe:
+            raise InterruptedError("stop")
+        return appearance, source
+
+    run = Publication(db, str(directory), db.effective_config())
+    monkeypatch.setattr(run, "_measure", cancelled)
+    with pytest.raises(InterruptedError):
+        run.choose({"species": "Blue Jay", "photos": [{"id": pid, "filename": "test.jpg"}]})
+    assert not run.versions

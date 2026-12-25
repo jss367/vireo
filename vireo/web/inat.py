@@ -279,7 +279,7 @@ def _inat_export_work(
                         metadata,
                         quality=quality,
                         working_copy_max_size=wc_max_size,
-                        recipe_override=resolve_preview(thread_db, photo_id, item.get("publication_token")),
+                        recipe_override=resolve_preview(thread_db, photo_id, item.get("publication_token"), vireo_dir),
                     )
                     exported.append({
                         "photo_id": photo_id,
@@ -669,10 +669,11 @@ def create_inat_blueprint(
         token = request.headers.get("X-Vireo-Publication")
         if not token:
             return {}
+        media_dir = media_root(config["THUMB_CACHE_DIR"])
         if token == "auto":
             if db.get_photo_edit_recipe(pid):
                 return {}
-            run = Publication(db, media_root(config["THUMB_CACHE_DIR"]), db.effective_config(), identification=True)
+            run = Publication(db, media_dir, db.effective_config(), identification=True)
             try:
                 version = run.explicit(pid)
             except (OSError, ValueError):
@@ -680,7 +681,7 @@ def create_inat_blueprint(
             if not version or not version.automatic:
                 return {"publication_warning": run.review[0]} if run.review else {}
             token = run.preview(pid)
-        return {"publication_token": token, "publication_recipe": resolve_preview(db, pid, token)}
+        return {"publication_token": token, "publication_recipe": resolve_preview(db, pid, token, media_dir)}
 
     @blueprint.route("/api/inat/prepare/<int:photo_id>")
     def api_inat_prepare(photo_id: int) -> ResponseReturnValue:
@@ -1050,12 +1051,13 @@ def create_inat_blueprint(
         from publication import resolve_preview
 
         pid = photo["id"]
-        recipe = resolve_preview(db, pid, token) or db.get_photo_edit_recipe(pid)
+        media_dir = media_root(config["THUMB_CACHE_DIR"])
+        recipe = resolve_preview(db, pid, token, media_dir) or db.get_photo_edit_recipe(pid)
         settings = db.effective_config()
         directory = files.enter_context(tempfile.TemporaryDirectory(prefix="vireo-inat-"))
         path = os.path.join(directory, f"{pid}.jpg")
         image = load_export_image(
-            photo, media_root(config["THUMB_CACHE_DIR"]), {photo["folder_id"]: photo["folder_path"]},
+            photo, media_dir, {photo["folder_id"]: photo["folder_path"]},
             recipe=recipe, exif_data=photo["exif_data"],
         )
         with contextlib.closing(image):

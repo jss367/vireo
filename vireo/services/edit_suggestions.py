@@ -296,10 +296,18 @@ def _proposal(
     return recipe, framing, notes
 
 
-def publication_recipe(
+@dataclass(frozen=True)
+class PublicationPlan:
+    balanced: JsonDict
+    subject: JsonDict | None
+    use_mask: bool
+
+
+def publication_plan(
     db: Database, photo: Row, folder: Row, media_dir: str, *, detected_box: rules.Box | None = None,
-) -> JsonDict | None:
-    """Try a reversible output-only version. Never accept, discard or store a proposal.
+    size: int = PREVIEW_LONG_EDGE,
+) -> PublicationPlan | None:
+    """Fit alternatives for publication without changing saved suggestions.
 
     Reuse a current tone fit. Recheck framing even for an open suggestion
     because automatic publication needs more clearance than interactive review.
@@ -320,36 +328,49 @@ def publication_recipe(
         region = {"id": -1, **{"box_" + k: v for k, v in detected_box.items()}}
         gathered = _Gathered(rules.Evidence(regions=(region,)), False)
     plan = rules.decide_subject(gathered.evidence)
-    edit = EditSource(db, pid, photo, folder, media_dir, {}, {}, PREVIEW_LONG_EDGE, True, analysis=True)
-    if row and row["fingerprint"] == fingerprints(db, [pid]).get(pid):
-        if row["status"] == "none":
-            return None
-        fit = json.loads(row["adjustments"])
-    else:
-        img = edit.load_source()
-        if img is None:
-            raise OSError("Could not decode the photo for Auto Tone")
-        with closing(img):
-            fit, _, _ = _proposal(db, photo, gathered, edit, img)
+    current = row if row and row["fingerprint"] == fingerprints(db, [pid]).get(pid) else None
+    # A prior empty Balanced fit still permits a subject or local edit.
+    fit = json.loads(current["adjustments"]) if current else None
+    one_species = len(db.photo_species.get_species_for_photos([pid]).get(pid, [])) <= 1
+    single = plan.single and one_species
+    subject = None
+    bounds = None
+    mask = load_active_mask(db, pid) if single and gathered.mask_usable else None
+    try:
+        if mask is not None:
+            bounds = mask_bbox_fractions(np.asarray(mask) > 127)
+        if single or not current:
+            import auto_tone
+
+            edit = EditSource(db, pid, photo, folder, media_dir, {}, {}, size, True, analysis=True)
+            img = edit.load_source()
+            if img is None:
+                raise OSError("Could not decode the photo for Auto Tone")
+            with closing(img):
+                if not current:
+                    fit, _, _ = _proposal(db, photo, gathered, edit, img)
+                if single:
+                    subject = auto_tone.fit_loaded_image(
+                        img, {}, native_size=edit.native_dims, mask=mask, box=plan.box,
+                        style="subject", camera_metadata=photo,
+                    )["adjustments"]
+    finally:
+        if mask is not None:
+            mask.close()
     from render_source import recipe_source_dimensions
 
     dims = recipe_source_dimensions(photo, photo["exif_data"])
-    bounds = None
-    if plan.single and gathered.mask_usable:
-        mask = load_active_mask(db, pid)
-        if mask is not None:
-            with closing(mask):
-                bounds = mask_bbox_fractions(np.asarray(mask) > 127)
     framing = None
-    if all(dims) and len(db.photo_species.get_species_for_photos([pid]).get(pid, [])) <= 1:
+    if all(dims) and one_species:
         framing, _ = rules.propose_crop(plan, gathered.evidence.regions, dims, bounds, publication=True)
     adjustments = dict((fit or {}).get("adjustments", {}))
-    if plan.single and not adjustments.get("noise_reduction"):
+    if single and not adjustments.get("noise_reduction"):
         adjustments["sharpen"] = 18
     recipe: JsonDict = {"adjustments": adjustments}
     if framing:
         recipe["crop"] = framing["crop"]
-    return normalize_recipe(recipe)
+    balanced = normalize_recipe(recipe)
+    return PublicationPlan(balanced, subject, bounds is not None) if balanced else None
 
 
 def _still_needed(db: Database, photo_id: int, fingerprint: str | None, media_dir: str) -> bool:
