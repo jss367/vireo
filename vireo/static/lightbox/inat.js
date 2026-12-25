@@ -973,7 +973,9 @@ export async function inatDoSubmit() {
   _inatSubmitting = true;
   _inatCancelled = false;
 
-  for (var i = 0; i < total; i++) {
+  // Walk the whole queue: after a token retry, earlier cards may already be
+  // submitted, so `total` (the pending count) is not a valid index bound.
+  for (var i = 0; i < queue.length; i++) {
     if (_inatCancelled || generation !== _inatModalGeneration) break;
     var item = queue[i]; if (!item || item.submitted) continue;
     var statusEl = /** @type {HTMLElement} */ (document.getElementById('inatStatus' + i));
