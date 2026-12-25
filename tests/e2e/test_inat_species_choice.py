@@ -941,7 +941,7 @@ def test_token_retry_sends_the_later_observation_after_an_earlier_success(live_s
     page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("submitToInatBatch([1, 2])")
-    expect(page.locator("#inatCard1")).to_be_visible()
+    expect(page.locator("#inatTab1")).to_be_visible()
     page.locator("#inatSubmitBtn").click()
     expect(page.locator("#inatTokenSetup")).to_contain_text("Paste a new iNaturalist token.")
     expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
