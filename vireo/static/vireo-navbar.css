@@ -1745,8 +1745,17 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .inat-original { display: block; max-width: 108px; max-height: 72px; margin: 0 auto 5px; border-radius: 4px; }
 .inat-filename { max-width: 100%; overflow-wrap: anywhere; color: var(--text-muted); }
 .inat-caption, .inat-photo figcaption { font-weight: 550; }
-.inat-views { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
-.inat-views img { width: 60px; height: 48px; object-fit: contain; }
+.inat-views { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.inat-view-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.inat-view { position: relative; }
+.inat-view img { display: block; width: 60px; height: 48px; object-fit: cover; border-radius: 3px; }
+.inat-view-remove {
+  position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--border-primary); background: var(--bg-secondary); color: var(--text-secondary);
+  font-size: 12px; line-height: 1; cursor: pointer;
+}
+.inat-view-remove:hover { color: var(--danger); border-color: var(--danger); }
+.inat-scope { display: flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--text-secondary); font-size: 13px; }
 .inat-card-fields, .inat-quick { display: flex; flex-direction: column; min-width: 0; gap: 15px; }
 .inat-field-row, .inat-geo-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(146px, 38%); gap: 10px; }
 .inat-geo-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 10px 0 6px; }

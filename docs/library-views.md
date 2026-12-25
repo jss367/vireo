@@ -84,6 +84,8 @@ The same filters apply to **Next**, **Select views of the same individual**, and
 
 In the review dialog, **Add observation** opens a photo picker for the whole library. Choose a thumbnail to edit that observation. **Remove observation** takes it out of this submission and leaves the photo in your library.
 
+To send several photos of the same animal as one observation, such as its front, side and back, choose **Add view** under the photo. The picker opens on the photo's folder at the frames shot around it, in shot order. Clear **Only photos from the same folder** to search the whole library. One observation can hold up to 20 photos. The × on a view's thumbnail removes it from the observation.
+
 Photo keywords start crossed out. Click a tag to include it, or type a new tag and press Enter. Click a checked tag to leave it out. These choices apply only to the submission. When exporting for browser upload, Vireo writes selected tags to the JPEG.
 
 Uncheck **Include coordinates** to withhold the location. **Obscured** and **Private** still send the exact coordinates to iNaturalist. Geoprivacy does not hide place names you include in tags or notes.

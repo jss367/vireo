@@ -1,8 +1,53 @@
 import {safeFetch} from '../navbar-shared-helpers.js';
 import {vireoThumbnailUrl} from './edits.js';
 
-/** @param {InatQueueItem} item */
-export function photoPreview(item) {
+/** iNaturalist accepts up to 20 photos in one observation; the server enforces the same limit. */
+const MAX_VIEWS = 20;
+
+/** @param {InatQueueItem} item @param {boolean} editable */
+function viewsHtml(item, editable) {
+  const extra = item.additional_photo_ids;
+  if (!editable && !extra.length) return '';
+  const full = 1 + extra.length >= MAX_VIEWS;
+  return `<div class="inat-views">
+    ${extra.length ? `<div class="inat-view-list">${extra.map((id, i) => `<span class="inat-view">
+      <img src="/thumbnails/${id}.jpg" alt="View ${i + 2}">
+      ${editable ? `<button type="button" class="inat-view-remove" data-inat-remove-view="${id}"
+        aria-label="Remove view ${i + 2}" title="Remove this view">×</button>` : ''}</span>`).join('')}</div>
+      <span>${1 + extra.length} views of one individual</span>` : ''}
+    ${editable ? `<button type="button" class="inat-secondary" data-inat-add-view${full ? ' disabled' : ''}
+      title="${full ? 'One observation can include up to 20 photos.' : 'Add another photo of this animal to this observation'}">Add view</button>` : ''}
+  </div>`;
+}
+
+/**
+ * Show the extra views with remove buttons and an Add view button that calls
+ * ``addView`` with a function that redraws the list.
+ * @param {HTMLElement} card @param {InatQueueItem} item
+ * @param {(item: InatQueueItem, redraw: () => void) => void} addView
+ */
+export function bindViews(card, item, addView) {
+  function redraw() {
+    const views = card.querySelector('.inat-views');
+    if (!views) return;
+    views.outerHTML = viewsHtml(item, true);
+    bind();
+  }
+  function bind() {
+    const views = /** @type {HTMLElement} */ (card.querySelector('.inat-views'));
+    views.querySelector('[data-inat-add-view]')?.addEventListener('click', () => addView(item, redraw));
+    views.querySelectorAll('[data-inat-remove-view]').forEach(button => button.addEventListener('click', () => {
+      const id = Number(/** @type {HTMLElement} */ (button).dataset.inatRemoveView);
+      item.additional_photo_ids = item.additional_photo_ids.filter(view => view !== id);
+      redraw();
+      /** @type {HTMLElement | null} */ (card.querySelector('[data-inat-add-view]'))?.focus();
+    }));
+  }
+  bind();
+}
+
+/** @param {InatQueueItem} item @param {boolean} [editable] */
+export function photoPreview(item, editable = false) {
   const idx = item.cardIndex;
   const note = item.publication_warning || item.comparison?.note;
   const thumbnail = vireoThumbnailUrl({id: item.photo_id, edit_recipe: item.edit_recipe});
@@ -10,16 +55,13 @@ export function photoPreview(item) {
   const params = new URLSearchParams({size: '720', apply_crop: '1', recipe: JSON.stringify(automatic)});
   const src = automatic ? '/photos/' + item.photo_id + '/edit-preview?' + params : thumbnail;
   const alt = automatic ? 'Automatic edit preview' : item.edit_recipe ? 'Saved edit' : 'Original photo';
-  const extra = item.comparison?.additionalPhotoIds || [];
   return `<div class="inat-photo">
     <img class="inat-preview" loading="lazy" src="${escapeAttr(src)}" alt="${alt}">
     ${automatic ? `<label class="inat-auto"><input type="checkbox" checked id="inatAuto${idx}"> Use automatic edit</label>
       <figure><img class="inat-original" loading="lazy" src="${escapeAttr(thumbnail)}" alt=""><figcaption>Original photo</figcaption></figure>`
     : `<span class="inat-caption">${alt}</span>`}
     <span class="inat-filename">${escapeHtml(item.filename)}</span>
-    ${extra.length ? `<div class="inat-views">${extra.map(id =>
-      `<img src="/thumbnails/${id}.jpg" alt="Additional view">`).join('')}</div>
-      <span>${1 + extra.length} views of one individual</span>` : ''}
+    ${viewsHtml(item, editable)}
     ${note ? `<div class="inat-card-status${item.publication_warning ? ' warning' : ''}">${escapeHtml(note)}</div>` : ''}
   </div>`;
 }
@@ -166,35 +208,59 @@ export function bindCoordinates(card, item, quick) {
 /** @typedef {{id: number, filename: string, timestamp?: string}} LibraryPhoto */
 
 /**
+ * What the library picker offers. ``folderId`` and ``focusId`` open it on one
+ * folder in shot order at the page holding that photo; the user can widen it
+ * to the whole library.
+ * @typedef {{used: Set<number>, prompt: string, folderId?: number | null, focusId?: number,
+ *   returnFocus?: () => HTMLElement | null}} PickerOptions
+ */
+
+/**
  * Keep the review controls mounted so switching to the library cannot reset edits.
  * @param {HTMLButtonElement} add @param {InatQueueItem[]} queue
  * @param {(photoId: number) => Promise<InatQueueItem>} prepare
  * @param {(item: InatQueueItem) => void} append
  */
 export function chooseObservation(add, queue, prepare, append) {
+  const used = new Set(queue.flatMap(item => [item.photo_id, ...item.additional_photo_ids]));
+  choosePhoto(add, {used, prompt: 'Choose a photo for a new observation.'}, prepare, append);
+}
+
+/**
+ * Replace the review with a page of library photos. ``add`` becomes the
+ * Back to review button until a photo is chosen or the user goes back.
+ * @template T
+ * @param {HTMLButtonElement} add @param {PickerOptions} options
+ * @param {(photoId: number) => Promise<T>} prepare @param {(value: T) => void} accept
+ */
+export function choosePhoto(add, options, prepare, accept) {
+  const label = add.textContent;
+  const reopen = add.onclick;
+  const scoped = options.folderId != null;
   const panel = document.createElement('div');
   panel.id = 'inatPicker';
   panel.innerHTML = `<form><input type="search" placeholder="Search by filename" aria-label="Search by filename">
     <button class="inat-secondary">Search</button></form>
+    ${scoped ? '<label class="inat-scope"><input type="checkbox" checked> Only photos from the same folder</label>' : ''}
     <p role="status"></p><div class="inat-library"></div>
     <div class="inat-pages"><button class="inat-secondary">Previous</button>
       <button class="inat-secondary">Next</button></div>`;
   document.getElementById('inatCards')?.before(panel);
   add.textContent = 'Back to review';
   const search = /** @type {HTMLInputElement} */ (panel.querySelector('input'));
+  const folder = /** @type {HTMLInputElement | null} */ (panel.querySelector('.inat-scope input'));
   const status = /** @type {HTMLElement} */ (panel.querySelector('p'));
   const grid = /** @type {HTMLElement} */ (panel.querySelector('.inat-library'));
   const previous = /** @type {HTMLButtonElement} */ (panel.querySelector('.inat-pages button'));
   const next = /** @type {HTMLButtonElement} */ (panel.querySelector('.inat-pages button:last-child'));
-  const used = new Set(queue.flatMap(item => [item.photo_id, ...(item.comparison?.additionalPhotoIds || [])]));
   let page = 1;
   let query = '';
   let request = 0;
   function back() {
     panel.remove();
-    add.textContent = 'Add observation';
-    add.onclick = () => chooseObservation(add, queue, prepare, append);
-    add.focus();
+    add.textContent = label;
+    add.onclick = reopen;
+    (options.returnFocus?.() || add).focus();
   }
   add.onclick = back;
 
@@ -203,40 +269,47 @@ export function chooseObservation(add, queue, prepare, append) {
     panel.inert = true;
     status.textContent = 'Preparing photo for review…';
     try {
-      const item = await prepare(id);
+      const value = await prepare(id);
       if (!panel.isConnected) return;
       back();
-      append(item);
+      accept(value);
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : 'Could not prepare this photo.';
       panel.inert = false;
     }
   }
 
-  /** @param {number} target */
-  async function load(target) {
+  /** @param {number} target @param {boolean} [focus] */
+  async function load(target, focus = false) {
     const current = ++request;
     previous.disabled = next.disabled = true;
     grid.replaceChildren();
     status.textContent = 'Loading library…';
     const rules = query ? [{field: 'filename', op: 'contains', value: query}] : [];
+    const inFolder = scoped && folder?.checked;
     try {
-      const result = await /** @type {Promise<{photos: LibraryPhoto[], total: number}>} */ (safeFetch('/api/photos/query', {
+      const result = await /** @type {Promise<{photos: LibraryPhoto[], total: number, page?: number}>} */ (safeFetch('/api/photos/query', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({rules, page: target, per_page: 12, sort: 'date_desc'}),
+        body: JSON.stringify({
+          rules, page: target, per_page: 12, sort: inFolder ? 'date' : 'date_desc',
+          ...(inFolder ? {folder_id: options.folderId} : {}),
+          ...(focus && options.focusId != null ? {focus_photo_id: options.focusId} : {}),
+        }),
       }, {toast: false}));
       if (current !== request || !panel.isConnected) return;
-      page = target;
+      page = result.page || target;
       previous.disabled = page === 1;
       next.disabled = page * 12 >= result.total;
       panel.querySelector('.inat-pages')?.toggleAttribute('hidden', previous.disabled && next.disabled);
-      status.textContent = result.total ? 'Choose a photo for a new observation.' : 'No matching photos.';
+      status.textContent = result.total ? options.prompt : 'No matching photos.';
       for (const photo of result.photos) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.disabled = used.has(photo.id);
+        button.disabled = options.used.has(photo.id);
+        // Frames in one folder usually share a date, so show their time there.
+        const when = inFolder ? photo.timestamp?.slice(11, 19) : photo.timestamp?.slice(0, 10);
         button.innerHTML = `<img src="/thumbnails/${photo.id}.jpg" alt=""><span>${escapeHtml(photo.filename)}</span>
-          <small>${button.disabled ? 'Already added' : escapeHtml(photo.timestamp?.slice(0, 10) || '')}</small>`;
+          <small>${button.disabled ? 'Already added' : escapeHtml(when || '')}</small>`;
         button.addEventListener('click', () => select(photo.id));
         grid.append(button);
       }
@@ -249,8 +322,9 @@ export function chooseObservation(add, queue, prepare, append) {
     query = search.value.trim();
     load(1);
   });
+  folder?.addEventListener('change', () => load(1, true));
   previous.onclick = () => load(page - 1);
   next.onclick = () => load(page + 1);
   search.focus();
-  load(1);
+  load(1, true);
 }

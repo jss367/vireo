@@ -469,6 +469,45 @@ def test_add_observation_preserves_each_photos_tags_and_coordinates(live_server,
     assert (posted[1]["latitude"], posted[1]["longitude"], posted[1]["geoprivacy"]) == (32.7, 0, "private")
 
 
+def test_add_view_sends_other_photos_of_the_same_animal_as_one_observation(live_server, page):
+    posted = []
+
+    def prepare(route):
+        pid = int(route.request.url.rsplit("/", 1)[1])
+        route.fulfill(json={**_prepared("direct", []), "filename": f"hawk{pid}.jpg", "folder_id": 1})
+
+    def submit(route):
+        posted.append(route.request.post_data_json)
+        route.fulfill(json={"observation_url": "https://www.inaturalist.org/observations/1"})
+
+    page.route("**/api/inat/prepare/*", prepare)
+    page.route("**/api/inat/submit", submit)
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1)")
+    dialog = page.locator("#inatModal")
+    card = dialog.locator("#inatCard0")
+    with page.expect_request("**/api/photos/query") as query:
+        card.get_by_role("button", name="Add view").click()
+    body = query.value.post_data_json
+    assert (body["folder_id"], body["focus_photo_id"], body["sort"]) == (1, 1, "date")
+    picker = dialog.locator("#inatPicker")
+    expect(picker.get_by_role("status")).to_contain_text("another photo of the animal in hawk1.jpg")
+    expect(picker.locator(".inat-library button")).to_have_count(3)
+    expect(picker.get_by_role("button", name="hawk1.jpg")).to_be_disabled()
+    picker.get_by_role("button", name="hawk3.jpg").click()
+    expect(card.get_by_role("button", name="Add view")).to_be_focused()
+    card.get_by_role("button", name="Add view").click()
+    expect(picker.get_by_role("button", name="hawk3.jpg")).to_be_disabled()
+    picker.get_by_role("button", name="hawk2.jpg").click()
+    expect(card).to_contain_text("3 views of one individual")
+    expect(dialog.locator("#inatStrip")).to_be_hidden()
+    card.get_by_role("button", name="Remove view 2").click()
+    expect(card).to_contain_text("2 views of one individual")
+    dialog.locator("#inatSubmitBtn").click()
+    expect(dialog.locator("#inatProgressText")).to_contain_text("1 succeeded")
+    assert [(item["photo_id"], item["additional_photo_ids"]) for item in posted] == [(1, [2])]
+
+
 def test_removing_observation_keeps_remaining_fields_and_prevents_invalid_batch(live_server, page):
     posted = []
 

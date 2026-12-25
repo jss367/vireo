@@ -1,5 +1,5 @@
 import { _lbGuardReadOnly } from './state.js';
-import {bindCoordinates, bindPreview, bindTags, chooseObservation, directFields, photoPreview} from './inat-review.js';
+import {bindCoordinates, bindPreview, bindTags, bindViews, chooseObservation, choosePhoto, directFields, photoPreview} from './inat-review.js';
 import { bindExternalLinks, safeEventSource, safeFetch, showToast } from '../navbar-shared-helpers.js';
 
 /* ---------- iNat Submission ---------- */
@@ -47,6 +47,8 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
     description: '',
     geoprivacy: 'open',
     filename: data.filename,
+    folder_id: data.folder_id,
+    additional_photo_ids: [],
     edit_recipe: data.edit_recipe,
     publication_recipe: data.publication_recipe,
     publication_token: data.publication_token,
@@ -332,6 +334,7 @@ export async function submitToInat(photoId, comparison) {
     if (comparison) {
       item.comparison = comparison;
       item.taxon_name = comparison.name;
+      item.additional_photo_ids = comparison.additionalPhotoIds?.slice() || [];
     }
     if (data.mode === 'quick') {
       await openInatQuickModal([item], []);
@@ -421,12 +424,13 @@ function showInatTokenSetup() {
 }
 
 export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /** @type {InatPreparationFailure[]} */ failures) {
+  // Callers outside this module may build items without the views list.
+  items.forEach(item => { item.additional_photo_ids ??= []; });
   inatQueue = items.slice();
   _inatQuickFailures = (failures || []).slice();
   const cards = showInatDialog('Send to iNaturalist');
   showInatTokenSetup();
-  const additional = items[0]?.comparison?.additionalPhotoIds;
-  if (additional?.length) {
+  if (items[0]?.additional_photo_ids.length) {
     const first = items[0];
     if (first) cards.innerHTML = photoPreview({...first, publication_recipe: undefined});
     return;
@@ -473,7 +477,7 @@ async function validateAndSaveInatToken() {
     ) return;
     status.className = 'inat-card-status success';
     status.textContent = '\u2713 Valid token' + (data.login ? ' for ' + data.login : '') + '. Opening direct submission\u2026';
-    if (!inatQueue[0]?.comparison?.additionalPhotoIds?.length) _inatApplyQuickChoicesToQueue();
+    if (!inatQueue[0]?.additional_photo_ids.length) _inatApplyQuickChoicesToQueue();
     openInatModal(_inatQuickFailures);
   } catch(e) { const failure = /** @type {Error & {body?: {partial?: boolean, observation_url?: string}}} */ (e instanceof Error ? e : new Error(String(e)));
     if (generation !== _inatModalGeneration) return;
@@ -684,6 +688,29 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
   reviewObservations(cards, false, failures);
 }
 
+/**
+ * Pick another photo of the same animal for ``item``'s observation, starting
+ * from the photo's own folder at the frames around it.
+ * @param {InatQueueItem} item @param {() => void} redraw
+ */
+function addView(item, redraw) {
+  const add = /** @type {HTMLButtonElement} */ (document.getElementById('inatAdd'));
+  const used = new Set(inatQueue.flatMap(entry => [entry.photo_id, ...entry.additional_photo_ids]));
+  const button = () => /** @type {HTMLElement | null} */ (
+    document.querySelector('#inatCard' + item.cardIndex + ' [data-inat-add-view]'));
+  choosePhoto(add, {
+    used,
+    prompt: 'Choose another photo of the animal in ' + item.filename + '. It joins the same observation.',
+    folderId: item.folder_id,
+    focusId: item.photo_id,
+    returnFocus: button,
+  }, async photoId => photoId, photoId => {
+    item.additional_photo_ids = [...item.additional_photo_ids, photoId];
+    redraw();
+    button()?.focus();
+  });
+}
+
 /** @param {InatQueueItem} item @param {boolean} quick */
 function observationCard(item, quick) {
   const idx = item.cardIndex;
@@ -692,7 +719,7 @@ function observationCard(item, quick) {
   card.id = 'inatCard' + idx;
   card.hidden = true;
   card.innerHTML = `<div class="inat-card-status" id="inatStatus${idx}" role="status"></div>
-    ${photoPreview(item)}
+    ${photoPreview(item, !quick)}
     <div class="inat-card-fields">
       ${_inatAlreadySubmittedWarning(item)}
       ${_inatSpeciesChoiceHtml(item, idx)}
@@ -701,6 +728,7 @@ function observationCard(item, quick) {
     </div>`;
   bindExternalLinks(card);
   bindPreview(card);
+  if (!quick) bindViews(card, item, addView);
   bindTags(card, item, quick);
   bindCoordinates(card, item, quick);
   _inatBindSpeciesChoices(card, quick ? _inatQuickSpeciesChanged : _inatDirectSpeciesChanged);
@@ -848,7 +876,7 @@ function readInatSubmission(item) {
     taxon_name: taxon,
     taxon_id: item.comparison?.name === taxon ? item.comparison.id : undefined,
     expected_login: item.comparison?.login,
-    additional_photo_ids: item.comparison?.additionalPhotoIds,
+    additional_photo_ids: item.additional_photo_ids,
     observed_on: field('inatDate'),
     latitude: lat === '' ? null : Number(lat),
     longitude: lng === '' ? null : Number(lng),

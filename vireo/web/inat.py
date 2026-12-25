@@ -747,6 +747,8 @@ def create_inat_blueprint(
             "latitude": lat,
             "longitude": lng,
             "filename": photo["filename"],
+            # The view picker opens on this folder, around this photo.
+            "folder_id": photo["folder_id"],
             "edit_recipe": db.get_photo_edit_recipe(photo_id),
             "upload_url": upload_url,
             "mode": mode,
