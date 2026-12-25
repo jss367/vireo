@@ -724,6 +724,52 @@ def test_a_rejected_token_is_replaced_in_the_dialog_without_losing_the_fields(li
     assert submissions[1]["expected_login"] == "birder"
 
 
+def test_add_view_after_a_token_retry_can_go_back_to_the_review(live_server, page):
+    def prepare(route):
+        pid = int(route.request.url.rsplit("/", 1)[1])
+        route.fulfill(json={**_prepared("direct", []), "filename": f"hawk{pid}.jpg", "folder_id": 1})
+
+    submissions = []
+
+    def submit(route):
+        submissions.append(route.request.post_data_json)
+        if len(submissions) == 1:
+            route.fulfill(status=403, json={
+                "error": "Paste a new iNaturalist token.", "code": "inat_token_needed",
+            })
+        else:
+            route.fulfill(json={"observation_url": "https://www.inaturalist.org/observations/1"})
+
+    page.route("**/api/inat/prepare/*", prepare)
+    page.route("**/api/inat/submit", submit)
+    page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1)")
+    dialog = page.locator("#inatModal")
+    card = dialog.locator("#inatCard0")
+    page.locator("#inatDesc0").fill("Perched on a wire")
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatTokenSetup")).to_contain_text("Paste a new iNaturalist token.")
+    page.locator("#inatQuickToken").fill("new-token")
+    page.get_by_role("button", name="Validate & Save").click()
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+
+    card.get_by_role("button", name="Add view").click()
+    picker = dialog.locator("#inatPicker")
+    expect(picker).to_be_visible()
+    back = dialog.get_by_role("button", name="Back to review")
+    expect(back).to_be_visible()
+    expect(back).to_be_enabled()
+    page.keyboard.press("Escape")
+    expect(picker).to_have_count(0)
+    expect(dialog).to_be_visible()
+    expect(page.locator("#inatAdd")).to_be_hidden()
+    expect(page.locator("#inatDesc0")).to_have_value("Perched on a wire")
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
+    assert [(s["photo_id"], s["additional_photo_ids"]) for s in submissions] == [(1, []), (1, [])]
+
+
 def test_token_retry_sends_the_later_observation_after_an_earlier_success(live_server, page):
     page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
     submissions = []

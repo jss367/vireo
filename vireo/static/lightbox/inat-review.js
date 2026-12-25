@@ -231,6 +231,12 @@ export function choosePhoto(add, options, prepare, accept) {
     <div class="inat-pages"><button class="inat-secondary">Previous</button>
       <button class="inat-secondary">Next</button></div>`;
   document.getElementById('inatCards')?.before(panel);
+  // The caller may have hidden or disabled ``add`` (e.g. after a partial
+  // submission); the picker still needs a working way back to the review.
+  const wasHidden = add.hidden;
+  const wasDisabled = add.disabled;
+  add.hidden = false;
+  add.disabled = false;
   add.textContent = 'Back to review';
   const search = /** @type {HTMLInputElement} */ (panel.querySelector('input'));
   const folder = /** @type {HTMLInputElement | null} */ (panel.querySelector('.inat-scope input'));
@@ -245,6 +251,8 @@ export function choosePhoto(add, options, prepare, accept) {
     panel.remove();
     add.textContent = label;
     add.onclick = reopen;
+    add.hidden = wasHidden;
+    add.disabled = wasDisabled;
     (options.returnFocus?.() || add).focus();
   }
   add.onclick = back;
