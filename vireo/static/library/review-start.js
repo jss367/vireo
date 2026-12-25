@@ -26,29 +26,37 @@ export function reviewSetName(summary, taken) {
 
 /** @param {ReviewSet} row */
 export function reviewSetFacts(row) {
-  return photos(row.count) + (row.created ? ' · fixed on ' + reviewDate(row.created) : '');
+  return photos(row.count) + (row.created ? ' · made ' + reviewDate(row.created) : '');
+}
+
+/** @param {HTMLElement[]} buttons @param {string} text */
+function choices(buttons, text) {
+  const row = node('div', '', 'lv-tools');
+  row.append(...buttons);
+  return [row, node('p', text)];
 }
 
 /**
  * @param {{tool:string, total:number, picked:number, whole:boolean, existing?:ReviewSet|null,
- *   open:() => unknown, start:() => unknown, resume:() => unknown}} choices
+ *   open:() => unknown, start:() => unknown, resume:() => unknown}} options
  * @returns {HTMLElement[]}
  */
 export function reviewChoices({tool, total, picked, whole, existing, open, start, resume}) {
   const fixed = 'Vireo fixes this set of photos, so it stays the same while you review. ' +
     'Find it again under Library tools → Reopen review.';
   if (picked) {
-    return [button('Review the ' + photos(picked).replace(' ', ' selected ') + ' in ' + tool, start, 'lv-primary'),
-      node('p', fixed + ' Clear the selection to review ' + (whole ? 'your whole library.' : 'every photo in this view.'))];
+    return choices([button('Review the ' + photos(picked).replace(' ', ' selected ') + ' in ' + tool, start, 'lv-primary')],
+      fixed + ' Clear the selection to review ' + (whole ? 'your whole library.' : 'every photo in this view.'));
   }
   if (whole) {
-    return [button('Open ' + tool, open, 'lv-primary'),
-      node('p', tool + ' opens on your whole library. Check photos here first to review only those.')];
+    return choices([button('Open ' + tool, open, 'lv-primary')],
+      tool + ' opens on your whole library. Check photos here first to review only those.');
   }
   if (!total) return [node('p', 'No photos in this view to review in ' + tool + '.')];
   const fresh = 'Review these ' + photos(total) + ' in ' + tool;
-  if (!existing) return [button(fresh, start, 'lv-primary'), node('p', fixed)];
-  return [button('Continue review of ' + existing.name, resume, 'lv-primary'),
-    button('Start a new review of these ' + photos(total), start),
-    node('p', reviewSetFacts(existing) + '. This view has ' + photos(total) + ' now. Continuing opens the fixed set in ' + tool + '.')];
+  if (!existing) return choices([button(fresh, start, 'lv-primary')], fixed);
+  return choices([button('Continue review of ' + existing.name, resume, 'lv-primary'),
+    button('Start a new review of these ' + photos(total), start)],
+    'The fixed set has ' + photos(existing.count) + (existing.created ? ' and was made on ' + reviewDate(existing.created) : '') +
+    '. This view has ' + photos(total) + ' now.');
 }
