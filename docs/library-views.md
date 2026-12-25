@@ -1,8 +1,10 @@
 # Browse one library and save views
 
-Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Places, Species or Folders. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**.
+Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a saved view or **Browse by** Dates, Folders, Species, Places or Trips. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**.
 
 Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
+
+Choose **Reorder** beside **Browse by** to drag sections into place or use the up and down buttons. Choose **Done** to return to browsing. Vireo remembers the order on this device across Browse and Website. **Reset order** restores the defaults. If you mix sections from different groups, the group headings disappear.
 
 Drag the divider beside **Browse by** to resize the sidebar. You can also focus the divider and use the arrow keys. Double-click to reset its width.
 
@@ -78,7 +80,11 @@ To make a view spanning multiple folders, expand **Folders**, select **Combine f
 
 Open **iNaturalist** and choose a saved view or narrow the photos in the Library sidebar. Enter your username and choose **Refresh observations**. Vireo compares the available, non-rejected photos in your view with your iNaturalist observations. The date range and location on this page narrow the comparison further. **New places** needs a location with coordinates.
 
-The same filters apply to **Next**, **Select views of the same individual**, and **Prepare best photo**. Changing the Library view refreshes the comparison and clears the previous photo choices. You can review the observation before submitting it.
+Choose **Prepare all** above the species list to prepare one recommendation for each species shown, including species with just one photo. For example, choose **Missing species** to leave out species you’ve already observed. Vireo skips rows marked **✓ Ready** and retries rows marked **Needs review**. Match any **Unmatched labels** before preparing those species.
+
+You can keep browsing while Vireo works. Pause or cancel in **Jobs**. Completed comparisons stay available, so you can choose **Prepare all** again to finish the rest. Use **Review observation** on a ready row to check the photo, proposed edit, identification, date, and location. You send each observation separately.
+
+The same filters apply to **Next**, **Select views of the same individual**, and **Prepare best photo**. Changing the Library view refreshes the comparison and clears the previous photo choices.
 
 ## Publish a view
 

@@ -38,9 +38,10 @@ _FLOW_LIFETIME = 5 * 60
 
 
 class OAuthError(Exception):
-    def __init__(self, message: str, status: int = 400) -> None:
+    def __init__(self, message: str, status: int = 400, *, code: str | None = None) -> None:
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 def _system_store() -> KeyringBackend:

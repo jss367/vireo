@@ -46,8 +46,8 @@ def test_closing_during_preparation_keeps_the_late_review_closed(live_server, pa
 def test_quick_dialog_says_the_photo_has_two_species_and_sends_the_chosen_one(live_server, page):
     _open(live_server, page, "quick", OPTIONS)
     expect(page.locator("#inatSpeciesNote0")).to_have_text(
-        "This photo has 2 species: House Finch, Northern Cardinal. An iNaturalist "
-        "observation records one taxon, so choose which one to send."
+        "This photo has 2 species: House Finch, Northern Cardinal. "
+        "Choose one species to send or select “No species” to leave the identification blank."
     )
     picker = page.locator("#inatSpecies0")
     # The default stays the prefilled primary taxon.
@@ -74,6 +74,48 @@ def test_direct_dialog_picker_fills_the_taxon_field(live_server, page):
     expect(page.locator("#inatTaxon0")).to_have_value("Haemorhous mexicanus")
 
 
+def test_no_species_omits_the_suggested_name_and_account_taxon_id(live_server, page):
+    page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
+    page.route("**/api/inat/submit", lambda route: route.fulfill(json={
+        "observation_url": "https://www.inaturalist.org/observations/1",
+    }))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1, {name: 'Haemorhous mexicanus', id: 100, login: 'birder'})")
+    picker = page.locator("#inatSpecies0")
+    taxon = page.locator("#inatTaxon0")
+    expect(taxon).to_have_value("Haemorhous mexicanus")
+    picker.select_option(label="No species")
+    expect(taxon).to_have_value("")
+    taxon.fill("Cardinalis cardinalis")
+    expect(picker.locator("option:checked")).to_contain_text("Northern Cardinal")
+    picker.select_option(label="No species")
+    with page.expect_request("**/api/inat/submit") as request:
+        page.locator("#inatSubmitBtn").click()
+    submission = request.value.post_data_json
+    assert submission["taxon_name"] == ""
+    assert "taxon_id" not in submission
+    assert submission["observed_on"] == "2024-06-01"
+
+
+def test_no_species_can_be_reversed_and_survives_switching_to_direct(live_server, page):
+    _open(live_server, page, "quick", OPTIONS)
+    picker = page.locator("#inatSpecies0")
+    include = page.locator("#inatIncludeTaxon0")
+    picker.select_option(label="No species")
+    expect(include).not_to_be_checked()
+    expect(include).to_be_disabled()
+    expect(page.locator("#inatTaxonText0")).to_have_text("No species")
+    picker.select_option(label="House Finch (Haemorhous mexicanus) · confirmed")
+    expect(include).to_be_enabled()
+    expect(include).to_be_checked()
+    picker.select_option(label="No species")
+    page.route("**/api/inat/token", lambda route: route.fulfill(json={"ok": True, "login": "birder42"}))
+    page.locator("#inatQuickToken").fill("valid-token")
+    page.locator("#inatQuickTokenBtn").click()
+    expect(page.locator("#inatTaxon0")).to_have_value("")
+    expect(picker.locator("option:checked")).to_have_text("No species")
+
+
 PICK = (
     "Shown as House Finch (iNat21, 60%) instead of Purple Finch (BioCLIP-2.5, 97%), which scored "
     "higher, because iNaturalist's list of species recorded near this photo's location has House "
@@ -94,6 +136,8 @@ def test_the_note_names_the_location_pick_of_the_species_chosen(live_server, pag
         expect(note).to_be_hidden()
         page.locator("#inatSpecies0").select_option(label="House Finch (Haemorhous mexicanus) · 60% prediction")
         expect(note).to_have_text("By location: " + PICK)
+        page.locator("#inatSpecies0").select_option(label="No species")
+        expect(note).to_be_hidden()
         page.locator("#inatSpecies0").select_option(
             label="Northern Cardinal (Cardinalis cardinalis) · 95% prediction")
         expect(note).to_be_hidden()
@@ -193,6 +237,84 @@ def test_submission_preserves_pending_account_switch(live_server, page):
     pending[0].fulfill(json=snapshot("second"))
     expect(page.locator("#summary")).to_contain_text("second ·")
     expect(page.locator("#status")).to_be_empty()
+
+
+def test_prepare_all_saves_recommendations_until_individual_review(live_server, page, monkeypatch):
+    import publication
+
+    db = live_server["db"]
+    with db.transaction():
+        for remote_id, name in [(10, "Red-tailed Hawk"), (20, "American Robin")]:
+            taxon = db.conn.execute(
+                "INSERT INTO taxa (rank,name,common_name,inat_id) VALUES ('species',?,?,?)",
+                (name, name, remote_id),
+            ).lastrowid
+            db.conn.execute("UPDATE keywords SET taxon_id=? WHERE name=?", (taxon, name))
+        db.conn.execute("UPDATE photos SET quality_score=0.85")
+    monkeypatch.setattr(publication.Publication, "_best_render", lambda *args:
+                        publication.Version(publication.Appearance(.9, 500, 0, 1), None, False))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    requests = []
+    page.on("request", lambda r: requests.append(r.url) if "/api/inat/" in r.url else None)
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh").click()
+    prepare = page.get_by_role("button", name="Prepare all")
+    expect(page.locator("#inatBatchCounts")).to_contain_text("0 of 2 species ready")
+    with page.expect_request("**/api/jobs/prepare-inat?*") as submitted:
+        prepare.click()
+    assert len(submitted.value.post_data_json["entries"]) == 2
+    expect(page.locator("#inatBatchProgress")).to_contain_text("Preparation complete")
+    expect(page.locator("#inatBatchCounts")).to_contain_text("2 of 2 species ready")
+    expect(prepare).to_be_disabled()
+    expect(page.locator("#queue .ready")).to_have_count(2)
+    expect(page.locator("#inatModal")).to_be_hidden()
+    assert not any("/prepare/" in url or "/submit" in url for url in requests)
+    page.reload()
+    expect(page.locator("#queue .ready")).to_have_count(2)
+    hawk = page.locator("#queue article").filter(has_text="Red-tailed Hawk")
+    hawk.get_by_role("button", name="Review observation").click()
+    expect(page.locator("#inatModal")).to_contain_text("hawk1.jpg")
+    assert not any("/submit" in url for url in requests)
+
+
+def test_prepare_all_skips_ready_and_hidden_rows_and_preserves_manual_selection(live_server, page):
+    species = [
+        {"species": name, "scientific_name": name, "inat_id": tid, "taxon_id": tid,
+         "taxon_rank": "species", "photo_count": 2, "best": {"id": 1, "filename": "first.jpg"}}
+        for tid, name in [(10, "Already posted"), (20, "Ready species"), (30, "Retry species"), (None, "Unlinked")]
+    ]
+    species[1]["preparation"] = {"state": "ready", "primary": 1, "inat": 1, "photos": [species[1]["best"]]}
+    species[2]["preparation"] = {"state": "review"}
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": species}))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "refreshed_at": "2026-11-01", "taxon_ids": [10],
+    }))
+    page.route("**/api/life-list/species?*", lambda r: r.fulfill(json={
+        "photos": [{"id": 2, "filename": "alternate.jpg"}], "photo_count": 2,
+    }))
+    page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "batch"}))
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh").click()
+    retry = page.locator("article").filter(has_text="Retry species")
+    retry.get_by_role("button", name="Next").click()
+    expect(retry.locator(".info")).to_contain_text("alternate.jpg")
+    page.evaluate("window.safeEventSource = (url, callbacks) => {window.batchCallbacks = callbacks;}")
+    with page.expect_request("**/api/jobs/prepare-inat?*") as job:
+        page.get_by_role("button", name="Prepare all").click()
+    assert job.value.post_data_json["entries"] == [{"species": "Retry species", "taxon_id": 30, "photo_id": 1}]
+    page.wait_for_function("() => !!window.batchCallbacks")
+    page.evaluate("""rec => batchCallbacks.onProgress({
+        current:1, total:1, taxon_id:30, recommendation:rec
+    })""", species[1]["preparation"])
+    expect(retry.locator(".ready")).to_be_visible()
+    expect(retry.locator(".info")).to_contain_text("alternate.jpg")
+    page.evaluate("batchCallbacks.onComplete({status:'cancelled'})")
+    expect(page.locator("#inatBatchProgress")).to_contain_text("canceled")
+    expect(page.locator("#inatModal")).to_be_hidden()
 
 
 def test_new_places_reviews_two_views_as_one_observation(live_server, page):
@@ -476,3 +598,77 @@ def test_review_failure_keeps_edits_and_allows_retry(live_server, page):
     expect(page.locator("#inatDesc0")).to_be_editable()
     expect(review).to_be_enabled()
     expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+
+
+def test_a_rejected_token_is_replaced_in_the_dialog_without_losing_the_fields(live_server, page):
+    page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
+    submissions = []
+
+    def submit(route):
+        submissions.append(route.request.post_data_json)
+        if len(submissions) == 1:
+            route.fulfill(status=403, json={
+                "error": "The saved iNaturalist token belongs to someone. Paste a token for birder.",
+                "code": "inat_token_needed",
+            })
+        else:
+            route.fulfill(json={"observation_url": "https://www.inaturalist.org/observations/1"})
+
+    tokens = []
+    page.route("**/api/inat/submit", submit)
+    page.route("**/api/inat/token", lambda route: (
+        tokens.append(route.request.post_data_json), route.fulfill(json={"login": "birder"})))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1, {login: 'birder', name: 'Cardinalis cardinalis', id: 5})")
+    page.locator("#inatDesc0").fill("Perched on a wire")
+    page.locator("#inatSubmitBtn").click()
+
+    setup = page.locator("#inatTokenSetup")
+    expect(setup).to_contain_text("The saved iNaturalist token belongs to someone. Paste a token for birder.")
+    expect(setup).to_contain_text("while signed in to iNaturalist as birder")
+    expect(setup.get_by_role("link", name="Get a token")).to_have_attribute(
+        "href", "https://www.inaturalist.org/users/api_token")
+    expect(page.locator("#inatSubmitBtn")).to_be_disabled()
+    expect(page.locator("#inatQuickToken")).to_be_focused()
+
+    page.locator("#inatQuickToken").fill("new-token")
+    page.get_by_role("button", name="Validate & Save").click()
+    expect(setup).to_have_count(0)
+    assert tokens == [{"token": "new-token"}]
+    expect(page.locator("#inatDesc0")).to_have_value("Perched on a wire")
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
+    assert len(submissions) == 2
+    assert submissions[1]["description"] == "Perched on a wire"
+    assert submissions[1]["expected_login"] == "birder"
+
+
+def test_token_retry_sends_the_later_observation_after_an_earlier_success(live_server, page):
+    page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
+    submissions = []
+
+    def submit(route):
+        submissions.append(route.request.post_data_json)
+        if len(submissions) == 2:
+            route.fulfill(status=403, json={
+                "error": "Paste a new iNaturalist token.", "code": "inat_token_needed",
+            })
+        else:
+            route.fulfill(json={"observation_url": f"https://www.inaturalist.org/observations/{len(submissions)}"})
+
+    page.route("**/api/inat/submit", submit)
+    page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInatBatch([1, 2])")
+    expect(page.locator("#inatCard1")).to_be_visible()
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatTokenSetup")).to_contain_text("Paste a new iNaturalist token.")
+    expect(page.locator("#inatStatus0")).to_contain_text("Submitted")
+
+    page.locator("#inatQuickToken").fill("new-token")
+    page.get_by_role("button", name="Validate & Save").click()
+    expect(page.locator("#inatSubmitBtn")).to_be_enabled()
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatStatus1")).to_contain_text("Submitted")
+    assert [s["photo_id"] for s in submissions] == [1, 2, 2]

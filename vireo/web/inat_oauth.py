@@ -21,7 +21,7 @@ def register_inat_oauth(blueprint: Blueprint) -> InatOAuth:
 
     @blueprint.errorhandler(OAuthError)
     def oauth_error(exc: OAuthError) -> ResponseReturnValue:
-        return json_error(str(exc), exc.status)
+        return json_error(str(exc), exc.status, code=exc.code)
 
     @blueprint.get("/api/inat/oauth")
     def oauth_status() -> ResponseReturnValue:

@@ -64,6 +64,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+# The submission dialog answers this error code with a field for a new manual token.
+TOKEN_NEEDED = "inat_token_needed"
+
 
 def _prediction_scientific_name(db: Database, pred: Row) -> str | None:
     """The binomial an iNaturalist observation may carry for ``pred``.
@@ -609,9 +612,10 @@ def create_inat_blueprint(
     @blueprint.post("/api/jobs/prepare-inat")
     @background_job
     def api_prepare_inat(ctx: JobLaunch) -> ResponseReturnValue:
-        """Rank one trip list entry before opening the observation dialog. No upload."""
+        """Prepare one observation for review or save recommendations for a filtered list."""
         from highlights_payload import build_life_list_payload
         from publication import Publication
+        from services.inat_preparation import prepare_all
         from web.life_list import trip_scope
 
         data = request.get_json(silent=True) or {}
@@ -619,14 +623,27 @@ def create_inat_blueprint(
             trip = trip_scope(get_db(), visual, preparing=True)
         except ValueError as exc:
             return json_error(str(exc))
-        if (trip is None or not isinstance(data, dict) or not isinstance(data.get("species"), str)
-                or not data["species"].strip() or type(data.get("taxon_id")) is not int
-                or type(data.get("photo_id")) is not int):
+        if trip is None or not isinstance(data, dict):
             return json_error("Select a species and a photo from the trip list.")
+        rows = data.get("entries", [data])
+        if not isinstance(rows, list) or not rows:
+            return json_error("Choose at least one species from the trip list.")
+        seen = set()
+        for row in rows:
+            if (not isinstance(row, dict) or not isinstance(row.get("species"), str)
+                    or not row["species"].strip() or type(row.get("taxon_id")) is not int
+                    or type(row.get("photo_id")) is not int or row["taxon_id"] in seen):
+                return json_error("Select each species once with a photo from the trip list.")
+            seen.add(row["taxon_id"])
         media_dir = media_root(config["THUMB_CACHE_DIR"])
 
         def work(job: JobDict) -> JsonDict:
             with contextlib.closing(ctx.thread_db()) as db:
+                if "entries" in data:
+                    return prepare_all(
+                        db, trip, rows, config["THUMB_CACHE_DIR"], lambda: ctx.checkpoint(job),
+                        lambda event: ctx.runner.push_event(job["id"], "progress", event),
+                    )
                 entries = build_life_list_payload(
                     db, photos_per_species=None, species_filter=data["species"], taxon_id=data["taxon_id"], trip=trip,
                 )["species"]
@@ -1095,15 +1112,27 @@ def create_inat_blueprint(
                 raise OAuthError("Connect the selected iNaturalist account in Settings → Integrations.", 403)
             return oauth.token(account)
         token = user_cfg.get("inat_token")
+        wanted = f" for {next(iter(expected))}" if len(expected) == 1 else ""
         if not token:
-            raise OAuthError("Connect iNaturalist or add an API token in Settings → Integrations.")
+            raise OAuthError(
+                f"Add an iNaturalist token{wanted} to send this observation.", code=TOKEN_NEEDED,
+            )
         if expected:
             try:
                 user = inat.validate_token(token)
             except inat.InatApiError as exc:
                 raise OAuthError(str(exc), 502) from exc
-            if not user or expected != {user.get("login")}:
-                raise OAuthError("Use a token for the selected iNaturalist account.", 403)
+            if not user:
+                raise OAuthError(
+                    f"The saved iNaturalist token has expired. Paste a new token{wanted}.",
+                    401, code=TOKEN_NEEDED,
+                )
+            if expected != {user.get("login")}:
+                raise OAuthError(
+                    f"The saved iNaturalist token belongs to {user.get('login') or 'another account'}. "
+                    f"Paste a token{wanted}.",
+                    403, code=TOKEN_NEEDED,
+                )
         return token
 
     @blueprint.route("/api/inat/review", methods=["POST"])
@@ -1238,7 +1267,11 @@ def create_inat_blueprint(
             )
         except inat.InatAuthError as e:
             oauth.invalidate(token)
-            return json_error(str(e), 401)
+            if oauth.account().login:
+                return json_error(str(e), 401)
+            return json_error(
+                "The saved iNaturalist token has expired. Paste a new token.", 401, code=TOKEN_NEEDED,
+            )
         except inat.InatPartialUploadError as e:
             if isinstance(e.__cause__, inat.InatAuthError):
                 oauth.invalidate(token)

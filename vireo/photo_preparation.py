@@ -98,7 +98,7 @@ class PreparationCache:
             return None
         ids = {result.get("primary"), result.get("inat")}
         return {**result, "photos": [
-            {k: p.get(k) for k in ("id", "filename", "timestamp")} for p in photos if p["id"] in ids
+            {k: p.get(k) for k in ("id", "filename", "timestamp", "location_name")} for p in photos if p["id"] in ids
         ]}
 
     def attach(self, entry, photos):
