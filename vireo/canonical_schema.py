@@ -574,6 +574,8 @@ def create_photo_metadata_index(conn):
     """Keep the search fields together, in photo order, away from EXIF and embeddings."""
     from metadata_search import PHOTO_COLUMNS
 
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photos'").fetchone():
+        return
     conn.execute(
         f"CREATE INDEX IF NOT EXISTS idx_photos_metadata ON photos(id, {', '.join(PHOTO_COLUMNS)})"
     )
