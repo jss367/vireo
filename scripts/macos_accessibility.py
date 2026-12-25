@@ -138,6 +138,20 @@ class Desktop:
                             return item
 
         press(self.wait(f"{bar} → {name}", lookup))
+        # WebKit exposes the new controls before the page modules have
+        # attached their click handlers. Wait out the menu transition and
+        # require the web area to finish loading before the first action.
+        time.sleep(0.5)
+        self.wait("page load after " + name, self.page_loaded)
+
+    def page_loaded(self):
+        web = next((e for e in descendants(self.window(), 6) if attr(e, "Role") == "AXWebArea"), None)
+        return web is not None and attr(web, "Loaded") and not attr(web, "Busy")
+
+    def refresh_focus(self):
+        # After a modal or Settings section changes, WebKit can keep the old
+        # AXChildren until keyboard focus moves. Tab targets only this app.
+        self.shortcut(48)
 
     def show_menu(self, item):
         check(ax.AXUIElementPerformAction(item, "AXShowMenu"), "open context menu")

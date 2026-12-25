@@ -68,6 +68,7 @@ def run(ui, root, home, *, disposable):
 def settings(ui, section):
     ui.menu("Settings...", "Vireo")
     ui.click(section, "AXLink")
+    ui.refresh_focus()
 
 
 def pick_field(ui, trigger, field, path, label):
@@ -80,8 +81,10 @@ def settings_pickers(ui, root):
     ui.expand("Manage models")
     pick_field(ui, ui.named("Browse…", within=None), "customModelPath", root, "Custom model")
     ui.click("Storage & Backups", "AXLink")
+    ui.refresh_focus()
     pick_field(ui, ui.control("browseSecondary"), "secondaryFolder", root, "Secondary backup")
     ui.click("Import & Files", "AXLink")
+    ui.refresh_focus()
     ui.click("+ Add manually")
     for name in ("Local mount path", "Local archive root (chained moves)"):
         ui.pick(ui.named("Browse for " + name, within=None), root, name)
@@ -105,8 +108,12 @@ def website_and_local(ui, root):
     ui.control("publishDest")
     pick_field(ui, ui.named("Browse", within=None), "publishDest", site, "Website publish folder")
     press(ui.control("exportView"))
-    modal = attr(ui.control("siteExportDest"), "Parent")
-    pick_field(ui, ui.named("Browse", within=modal), "siteExportDest", root, "Website export")
+    # Keep the field reference across the native sheet. The web area can
+    # temporarily omit the entire modal even while its controls are live.
+    field = ui.control("siteExportDest")
+    modal = attr(field, "Parent")
+    ui.pick(ui.named("Browse", within=modal), root, "Website export")
+    ui.selected_path(field, root)
     ui.click("Cancel", within=modal)
     ui.menu("Library tools")
     ui.click("Work Entire Workspace Locally")
@@ -133,11 +140,22 @@ def photo_menu(ui, action, filename=CARD_PHOTO):
     ui.click(action, "AXMenuItem")
 
 
+def reopen_grid(ui):
+    # After dismissing a WebKit modal, AXChildren can end at the hidden
+    # dialog and omit the grid that follows it. Start the next workflow
+    # from a fresh Browse page and locate the same card again.
+    ui.menu("Import")
+    ui.control("btnBrowseSource")
+    classic_browse(ui)
+
+
 def classic_export(ui, root, *, disposable):
     photo_menu(ui, "Export…")
     ui.browse("exportOverlay", root)
     ui.selected_path(ui.control("exportDest"), root)
     ui.click("Cancel", within="exportOverlay")
+    ui.wait("export dialog to close", lambda: not ui.find_id("exportOverlay"))
+    reopen_grid(ui)
     photo_menu(ui, "Send to iNaturalist")
     # This only opens the preparation dialog. Never submit an observation.
     # Completing the local JPEG export also brings Finder to the front.
@@ -158,12 +176,22 @@ def classic_export(ui, root, *, disposable):
             image.load()
         ui.activate()
     ui.click("Close")
+    ui.wait("iNaturalist dialog to close", lambda: not ui.find_id("inatQuickExportBtn"))
+    reopen_grid(ui)
 
 
 def delete_option(ui, label):
     def find():
-        for item in descendants(ui.find_id("deleteModal")):
-            if attr(item, "Role") != "AXRadioButton":
+        # WebKit can flatten the overlay. Limit the search to controls
+        # between the dialog heading and its own confirmation button.
+        inside = False
+        for item in descendants(ui.window()):
+            identifier = attr(item, "DOMIdentifier")
+            if identifier == "deleteModalTitle":
+                inside = True
+            if identifier == "deleteConfirmBtn":
+                break
+            if not inside or attr(item, "Role") != "AXRadioButton":
                 continue
             if any(str(attr(item, key)).startswith(label) for key in ("Title", "Description")):
                 return item
@@ -198,6 +226,7 @@ def offline_recovery(ui, archive, archived, home, root):
         if len(copies) != 1 or copies[0].read_bytes() != original:
             raise RuntimeError("Offline recovery did not return the original bytes")
         ui.click("OK", within="vireoConfirmDialog")
+        ui.wait("recovery dialog to close", lambda: not ui.find_id("vireoConfirmDialog"))
         ui.text(CARD_PHOTO, "grid")
     finally:
         disconnected.rename(archive)

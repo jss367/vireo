@@ -14,8 +14,8 @@ from scripts import macos_package_smoke as smoke
 SCRIPTS = Path(smoke.__file__).parent
 
 
-@pytest.mark.parametrize("children", [[], [{"AXRole": "AXSheet", "AXIdentifier": "other-panel"}]])
-def test_browse_fails_when_a_press_does_not_open_the_native_picker(monkeypatch, children):
+@pytest.fixture
+def desktop(monkeypatch):
     pressed = []
     ax = SimpleNamespace(
         AXUIElementCopyAttributeValue=lambda element, key, _: (0, element.get(key)),
@@ -28,6 +28,35 @@ def test_browse_fails_when_a_press_does_not_open_the_native_picker(monkeypatch, 
         monkeypatch.setitem(sys.modules, module, SimpleNamespace())
     driver = runpy.run_path(str(SCRIPTS / "macos_accessibility.py"))
     ui = driver["Desktop"](SimpleNamespace(pid=123))
+    return ui, pressed
+
+
+def test_menu_waits_for_webkit_to_load_before_pressing_controls(desktop, monkeypatch):
+    ui, pressed = desktop
+    item = {"AXRole": "AXMenuItem", "AXTitle": "Import", "AXEnabled": True}
+    ui.app["AXMenuBar"] = {"AXChildren": [{"AXTitle": "View", "AXChildren": [item]}]}
+    page = {"AXRole": "AXWebArea", "AXLoaded": False}
+    ui.window = lambda: {"AXChildren": [page]}
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+
+    def wait(description, probe):
+        if description == "page load after Import":
+            assert pressed == [(item, "AXPress")]
+            assert not probe()
+            page.update(AXLoaded=True, AXBusy=True)
+            assert not probe()
+            page["AXBusy"] = False
+            assert probe()
+        return probe()
+
+    ui.wait = wait
+    ui.menu("Import")
+    assert page["AXLoaded"]
+
+
+@pytest.mark.parametrize("children", [[], [{"AXRole": "AXSheet", "AXIdentifier": "other-panel"}]])
+def test_browse_fails_when_a_press_does_not_open_the_native_picker(desktop, children):
+    ui, pressed = desktop
     ui.window = lambda: {"AXChildren": children}
 
     def wait(description, probe):
@@ -61,6 +90,30 @@ def test_button_audit_requires_a_change_and_restores_the_initial_value(initial, 
     assert button["Value"] == initial
 
 
+def test_flattened_delete_dialog_requires_the_labeled_radio_inside_the_dialog(monkeypatch):
+    accessibility = SimpleNamespace(
+        attr=dict.get, descendants=lambda items: iter(items or []), matches_path=None, press=None
+    )
+    monkeypatch.setitem(sys.modules, "macos_accessibility", accessibility)
+    workflows = runpy.run_path(str(SCRIPTS / "macos_workflows.py"))
+    label = "Remove from Vireo"
+    unrelated = {"Role": "AXRadioButton", "Title": label}
+    disk = {"Role": "AXRadioButton", "Title": "Delete from disk"}
+    remove = {"Role": "AXRadioButton", "TitleUIElement": [{"Value": label}]}
+    rows = [
+        unrelated,
+        {"DOMIdentifier": "deleteModalTitle"},
+        disk,
+        remove,
+        {"DOMIdentifier": "deleteConfirmBtn"},
+        unrelated,
+    ]
+    ui = SimpleNamespace(window=lambda: rows, wait=lambda name, probe: probe())
+    assert workflows["delete_option"](ui, label) is remove
+    rows.remove(remove)
+    assert workflows["delete_option"](ui, label) is None
+
+
 def test_restore_must_revert_the_rating_on_the_right_photo(monkeypatch):
     rows = [
         {"Role": "AXButton", "Title": f"{smoke.PHOTO} ★ 2 · Pick"},
@@ -76,7 +129,12 @@ def test_restore_must_revert_the_rating_on_the_right_photo(monkeypatch):
             raise TimeoutError(label)
 
     ui = SimpleNamespace(
-        wait=wait, find_id=lambda name: rows, window=lambda: notice, menu=lambda *args: None, click=lambda *args: None
+        wait=wait,
+        find_id=lambda name: rows,
+        window=lambda: notice,
+        menu=lambda *args: None,
+        click=lambda *args: None,
+        refresh_focus=lambda: None,
     )
     with pytest.raises(TimeoutError, match="original ratings"):
         workflows["verify_restore"](ui, smoke.PHOTO)
