@@ -104,7 +104,7 @@ def _metadata_args(metadata: dict) -> list[str]:
     return args
 
 
-def write_inat_metadata(path: str, metadata: dict) -> None:
+def write_inat_metadata(path: str, metadata: dict, *, for_review: bool = False) -> None:
     """Replace metadata on ``path`` with the selected iNaturalist fields."""
     exiftool = find_exiftool()
     if not exiftool:
@@ -116,6 +116,9 @@ def write_inat_metadata(path: str, metadata: dict) -> None:
         *_exiftool_command(exiftool),
         "-overwrite_original",
         *_metadata_args(metadata),
+        # The new-observation form skips photos with empty metadata. Vireo
+        # already renders upright pixels, even when no notes were supplied.
+        *(["-EXIF:Orientation#=1"] if for_review else []),
         "--",
         path,
     ]

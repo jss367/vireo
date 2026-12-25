@@ -1,7 +1,7 @@
 """iNaturalist: submission prep, token save, direct upload and JPEG export.
 
 ``/api/inat/prepare`` prefills the submission modal, ``/api/inat/token``
-validates and saves a token from that modal, ``/api/inat/submit`` and
+validates and saves a token, ``/api/inat/review`` uploads only a photo, ``/api/inat/submit`` and
 ``/api/inat/submit-batch`` upload observations (rendering the photo's edit
 recipe first), and ``/api/inat/export`` writes edited JPEGs carrying only
 the metadata the user ticked.
@@ -1105,6 +1105,61 @@ def create_inat_blueprint(
             if not user or expected != {user.get("login")}:
                 raise OAuthError("Use a token for the selected iNaturalist account.", 403)
         return token
+
+    @blueprint.route("/api/inat/review", methods=["POST"])
+    @guarded_reader("inat-uploads")
+    def api_inat_review() -> ResponseReturnValue:
+        """Stage one photo. Only the user can save the observation on iNaturalist."""
+        import shutil
+
+        import config as cfg
+        import inat
+        from inat_export import InatExportError, write_inat_metadata
+
+        data = request.json or {}
+        if not isinstance(data, dict) or type(data.get("photo_id")) is not int:
+            return json_error("An integer photo_id is required.")
+        if data.get("additional_photo_ids"):
+            return json_error("Review on iNaturalist supports one photo at a time.")
+        # Never infer coordinates from the catalog or put protected GPS into
+        # a URL. The form cannot inherit an obscured or private setting.
+        lat, lng = data.get("latitude"), data.get("longitude")
+        if lat is not None or lng is not None:
+            if data.get("geoprivacy") != "open":
+                return json_error("Omit coordinates before reviewing a protected location on iNaturalist.")
+            if (not isinstance(lat, (float, int)) or not isinstance(lng, (float, int))
+                    or isinstance(lat, bool) or isinstance(lng, bool)
+                    or not -90 <= lat <= 90 or not -180 <= lng <= 180):
+                return json_error("Enter a valid latitude and longitude or clear both.")
+
+        token = upload_token(cfg.load(), [data])
+        db = get_db()
+        pid = data["photo_id"]
+        photo = db.photos.get_with_folder_path(pid)
+        if not photo or not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
+            return json_error("Photo not found in the library.", 404)
+        with contextlib.ExitStack() as files:
+            directory = files.enter_context(tempfile.TemporaryDirectory(prefix="vireo-inat-"))
+            uploads, error = prepare_views(db, photo, [], data.get("publication_token"), files, directory)
+            if error:
+                return error
+            # Notes travel via XMP. Never rewrite an edited render in the shared cache.
+            path = os.path.join(directory, "review.jpg")
+            try:
+                shutil.copyfile(uploads[0][1], path)
+                write_inat_metadata(path, {"description": data.get("description")}, for_review=True)
+                url = inat.upload_for_review(
+                    token, path, taxon_id=data.get("taxon_id"), taxon_name=data.get("taxon_name"),
+                    observed_on=data.get("observed_on"), latitude=lat, longitude=lng,
+                )
+            except inat.InatAuthError as exc:
+                oauth.invalidate(token)
+                return json_error(str(exc), 401)
+            except inat.InatApiError as exc:
+                return json_error(str(exc), 502)
+            except (OSError, InatExportError) as exc:
+                return json_error(str(exc), 500)
+        return jsonify({"review_url": url})
 
     @blueprint.route("/api/inat/submit", methods=["POST"])
     @guarded_reader("inat-uploads")

@@ -21,7 +21,7 @@ All AI classification and detection runs locally on your device. No photos are s
 
 Vireo contacts external services in the following ways:
 
-- **iNaturalist** — On startup, Vireo may query the taxonomy API to resolve unknown keyword names. Only the keyword text is sent. If you connect an account, Vireo contacts iNaturalist to authorize access, verify your username, and renew upload tokens. When you submit an observation, Vireo sends the photo and selected details, which may include GPS coordinates, species name, observation date, description, and geoprivacy setting. Submitted data is governed by [iNaturalist's privacy policy](https://www.inaturalist.org/pages/privacy).
+- **iNaturalist** — On startup, Vireo may query the taxonomy API to resolve unknown keyword names. Only the keyword text is sent. If you connect an account, Vireo contacts iNaturalist to authorize access, verify your username, and renew upload tokens. Review on iNaturalist uploads the photo with any notes before you save an observation. The review link includes the selected species, date, and any open coordinates, which may appear in browser history. When you publish directly, Vireo sends the photo and selected details, which may include GPS coordinates, species name, observation date, description, and geoprivacy setting. Submitted data is governed by [iNaturalist's privacy policy](https://www.inaturalist.org/pages/privacy).
 
 - **HuggingFace Hub** — When you download AI models, Vireo fetches model weights from HuggingFace. This includes the species classifiers and the MegaDetector subject detector. No photos or personal data are sent. If you provide a HuggingFace token for private model access, it is sent as an authentication header.
 

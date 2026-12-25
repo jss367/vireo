@@ -388,6 +388,7 @@ POST         /api/inat/export
 POST         /api/inat/oauth/disconnect
 POST         /api/inat/oauth/finish
 POST         /api/inat/oauth/start
+POST         /api/inat/review
 POST         /api/inat/submit
 POST         /api/inat/submit-batch
 POST         /api/inat/token
