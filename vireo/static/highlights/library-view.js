@@ -73,9 +73,11 @@ function show(picker, catalog) {
   picker.value = text ? 'current' : String(id || 0);
   viewName = picker.selectedOptions[0]?.text || 'All photos';
   picker.title = viewName;
+  // A saved view's name already stands for its choices. A filtered view has
+  // no name, so the line lists what the Library sidebar narrowed it to.
   const labels = new Map(state.labels || []);
-  const parts = Object.entries(/** @type {Record<string, Data>} */ (view.choices || {}))
-    .map(([axis, choice]) => String(labels.get(axis) || choice.id));
+  const parts = text ? Object.entries(/** @type {Record<string, Data>} */ (view.choices || {}))
+    .map(([axis, choice]) => String(labels.get(axis) || choice.id)) : [];
   /** @type {HTMLElement} */ (document.getElementById('libraryViewName')).textContent =
     viewName + (parts.length ? ' (' + parts.join(' · ') + ')' : '');
   /** @type {HTMLElement} */ (document.getElementById('libraryViewLine')).hidden = false;
