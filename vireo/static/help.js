@@ -103,7 +103,7 @@
     for (var i = 0; i < headings.length; i++) {
       var heading = /** @type {HTMLElement} */ (headings[i]);
       if (heading.textContent !== category) continue;
-      results.scrollTop += heading.getBoundingClientRect().top - results.getBoundingClientRect().top;
+      results.scrollTop += heading.getBoundingClientRect().top - results.getBoundingClientRect().top - 8;
       return;
     }
   }

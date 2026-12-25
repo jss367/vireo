@@ -1,5 +1,5 @@
 import {dateRange,dateLabel,tripLabel} from './dates.js';
-import {drawRows,moveFocus,folders} from './tree.js';
+import {drawRows,holdFocus,moveFocus,folders} from './tree.js';
 import {el,input,node,button,select,entry} from './controls.js';
 import {bindOrder,groups} from './order.js';
 import {libraryFolders} from './sources.js';
@@ -180,6 +180,8 @@ function section(axis,context,details,title) {
   let seq = 0;
   let last = '';
   let opened = new Set(/** @type {string[]} */ ([]));
+  // A changed folder set reloads the page's photos and this list, and the sidebar is inert meanwhile.
+  let refocus = () => {};
   const expandKey = () => sessionKey() + '.' + (read()?.scope.view.source.id || 'all') + '.' + axis;
   list.addEventListener('keydown',moveFocus);
   const render = () => {
@@ -189,7 +191,13 @@ function section(axis,context,details,title) {
     showFolders?.(selected);
     drawRows({axis,rows,opened,keyName:expandKey(),find,mode,list,direct,selected,
       empty:emptyText(axis,current.scope.view),
-      choose:(key,next,label,action) => showFolders ? pickFolder(context,next,label,action,rows) : choose(key,next,label)});
+      choose:(key,next,label,action) => {
+        // Building a set takes several steps, so focus returns to the row. Opening a row leaves
+        // focus free for the photo grid's keys.
+        refocus = action === 'open' ? () => {} : holdFocus(list);
+        if (showFolders) pickFolder(context,next,label,action,rows);
+        else choose(key,next,label);
+      }});
   };
   const order = axis === 'dates' ? createDateOrder(() => {
     list.scrollTop = 0;
@@ -234,6 +242,7 @@ function section(axis,context,details,title) {
       if (mine === seq) {
         list.inert = false;
         list.removeAttribute('aria-busy');
+        refocus();
       }
     }
   };

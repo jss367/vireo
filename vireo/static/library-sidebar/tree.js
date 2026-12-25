@@ -124,6 +124,18 @@ export function drawRows(tree,limit=250) {
   if (id) /** @type {HTMLButtonElement|null} */ (list.querySelector('button[data-row="' + CSS.escape(id) + '"]'))?.focus({preventScroll:true});
 }
 
+/** The sidebar is inert while a chosen row's photos load, which drops focus from that row.
+ * Returns the function that puts focus back on the row once the list is drawn again.
+ * @param {HTMLElement} list */
+export function holdFocus(list) {
+  const focus = document.activeElement;
+  const id = focus instanceof HTMLElement && list.contains(focus) ? focus.dataset.row : null;
+  return () => {
+    if (!id || document.activeElement !== document.body) return;
+    /** @type {HTMLButtonElement|null} */ (list.querySelector('button[data-row="' + CSS.escape(id) + '"]'))?.focus({preventScroll:true});
+  };
+}
+
 /** @param {KeyboardEvent} event */
 export function moveFocus(event) {
   const target = event.target;

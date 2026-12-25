@@ -57,7 +57,7 @@
 #library .lv-chosen { margin:4px 0; }
 #library .lv-chosen button { padding:1px 6px; color:var(--accent); }
 /* A folder row's exclude control appears when the row is pointed at or holds focus, and stays while it is on. */
-#library .lv-row .lv-omit { flex:none; opacity:0; padding:2px 5px; color:var(--text-secondary); }
+#library .lv-row .lv-omit { flex:none; opacity:0; padding:0 5px; color:var(--text-secondary); font-size:15px; line-height:1.2; }
 #library .lv-row:is(:hover,:focus-within) .lv-omit { opacity:1; }
 #library .lv-row .lv-omit[aria-pressed=true] { opacity:1; color:var(--danger); border-color:transparent; background:transparent; }
 @media(hover:none) { #library .lv-row .lv-omit { opacity:1; } }
