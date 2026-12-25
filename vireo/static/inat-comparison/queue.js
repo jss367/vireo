@@ -30,11 +30,22 @@ function select(id) { return /** @type {HTMLSelectElement} */ (panel.querySelect
 /** @param {string} id */
 function date(id) { return /** @type {HTMLInputElement} */ (panel.querySelector('#' + id)); }
 const classic = template ? null : {folder:select('folder'), start:date('date-from'), end:date('date-to')};
-const hint = panel.querySelector('#comparisonScope');
-const area = panel.querySelector('#comparisonArea');
+// Templates stay Jinja-free, so the shared markup is adapted here: the Library
+// supplies folder and date scope itself and uses the location only for nearby checks.
+const hint = template ? /** @type {HTMLElement} */ (panel.querySelector('#comparisonScope')) : null;
+const area = template ? /** @type {HTMLElement} */ (panel.querySelector('#comparisonArea')) : null;
 let comparisonPhotos = '';
 const location = select('location');
 const view = select('view');
+if (hint && area) {
+  hint.hidden = false;
+  /** @type {HTMLButtonElement} */ (form.querySelector('button')).textContent = 'Refresh observations';
+  for (const filter of panel.querySelectorAll('[data-classic-filter]')) filter.remove();
+  /** @type {HTMLLabelElement} */ (area.querySelector('label')).textContent = 'Check observations within 10 km of';
+  location.replaceChildren(new Option('Choose a location…', ''));
+  area.hidden = true;
+  panel.querySelector('#comparisonView')?.after(area);
+}
 /** @type {Set<number>} */ let nearby = new Set();
 
 function tripParams() {
