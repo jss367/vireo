@@ -6,6 +6,8 @@ status bar text take their color from theme tokens that stay readable on every
 theme's bar.
 """
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -153,3 +155,13 @@ def test_jobs_are_named_in_plain_words(live_server, page):
         "Download a model (bioclip-2)",
         "Retired NAS job",
     ]
+
+
+def test_settings_picker_follows_a_theme_chosen_in_the_menu(live_server, page):
+    page.goto(live_server["url"] + "/settings")
+    menu = _open_menu(page)
+    menu.get_by_role("menuitemradio", name="Classic Dark", exact=True).click()
+    # The Settings picker is drawn again with the chosen theme marked.
+    expect(page.locator('#themePicker button[data-theme-id="classic-dark"]')).to_have_attribute(
+        "style", re.compile(r"border:\s*2px solid var\(--accent\)"))
+    expect(page.get_by_text("You can also choose a theme from the ? menu in the nav bar.")).to_be_visible()
