@@ -592,16 +592,22 @@ class Publication:
         if self.prepared:
             self.prepared.save()
 
-    def prepare_for_review(self, entry, *, life):
-        """Prepare both recommendations, without publishing or promoting a Highlight."""
+    def prepare_recommendation(self, entry, *, life):
+        """Save both recommendations without publishing or promoting a Highlight."""
         selected = self.choose(entry, life=life, subjects=WebsiteSubjects(self.db, self.checkpoint))
         result = self.recommendation
         ids = {result["primary"], result["inat"]} if selected else set()
         self.validate(ids)
         self.checkpoint()
         self.save_preparation()
+        return ids
+
+    def prepare_for_review(self, entry, *, life):
+        """Issue short-lived preview tokens only when the user opens a review."""
+        ids = self.prepare_recommendation(entry, life=life)
+        result = self.recommendation
         summary = self.summary(ids)
-        if not selected:
+        if not ids:
             return {"ok": False, "errors": self.review, "preparation": summary, "recommendation": result}
         photos = [dict(id=p["id"], filename=p["filename"], timestamp=p.get("timestamp"),
                        location_name=p.get("location_name"), token=self.preview(p["id"]))

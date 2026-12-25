@@ -626,9 +626,10 @@ def create_inat_blueprint(
     @blueprint.post("/api/jobs/prepare-inat")
     @background_job
     def api_prepare_inat(ctx: JobLaunch) -> ResponseReturnValue:
-        """Rank one trip list entry before opening the observation dialog. No upload."""
+        """Prepare one observation for review or save recommendations for a filtered list."""
         from highlights_payload import build_life_list_payload
         from publication import Publication
+        from services.inat_preparation import prepare_all
         from web.life_list import trip_scope
 
         data = request.get_json(silent=True) or {}
@@ -636,14 +637,27 @@ def create_inat_blueprint(
             trip = trip_scope(get_db(), visual, preparing=True)
         except ValueError as exc:
             return json_error(str(exc))
-        if (trip is None or not isinstance(data, dict) or not isinstance(data.get("species"), str)
-                or not data["species"].strip() or type(data.get("taxon_id")) is not int
-                or type(data.get("photo_id")) is not int):
+        if trip is None or not isinstance(data, dict):
             return json_error("Select a species and a photo from the trip list.")
+        rows = data.get("entries", [data])
+        if not isinstance(rows, list) or not rows:
+            return json_error("Choose at least one species from the trip list.")
+        seen = set()
+        for row in rows:
+            if (not isinstance(row, dict) or not isinstance(row.get("species"), str)
+                    or not row["species"].strip() or type(row.get("taxon_id")) is not int
+                    or type(row.get("photo_id")) is not int or row["taxon_id"] in seen):
+                return json_error("Select each species once with a photo from the trip list.")
+            seen.add(row["taxon_id"])
         media_dir = media_root(config["THUMB_CACHE_DIR"])
 
         def work(job: JobDict) -> JsonDict:
             with contextlib.closing(ctx.thread_db()) as db:
+                if "entries" in data:
+                    return prepare_all(
+                        db, trip, rows, config["THUMB_CACHE_DIR"], lambda: ctx.checkpoint(job),
+                        lambda event: ctx.runner.push_event(job["id"], "progress", event),
+                    )
                 entries = build_life_list_payload(
                     db, photos_per_species=None, species_filter=data["species"], taxon_id=data["taxon_id"], trip=trip,
                 )["species"]

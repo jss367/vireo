@@ -16,6 +16,14 @@
   </div>
   <p id="status" role="status">Enter your username to compare your Life List with your iNaturalist observations.</p>
   <p id="summary"></p>
+  <div id="inatBatch" hidden>
+    <button type="button" id="inatPrepareAll" aria-describedby="inatBatchCounts inatBatchHint">Prepare all</button>
+    <div>
+      <div id="inatBatchCounts"></div>
+      <small id="inatBatchHint" class="details">Suggest a photo and edits for each species shown. Skip ready rows and retry those needing review. Nothing is uploaded.</small>
+    </div>
+    <div id="inatBatchProgress" role="status"></div>
+  </div>
   <p id="receipt" aria-live="polite"></p>
   <section id="queue" aria-label="Species comparison"></section>
 </section>

@@ -239,6 +239,84 @@ def test_submission_preserves_pending_account_switch(live_server, page):
     expect(page.locator("#status")).to_be_empty()
 
 
+def test_prepare_all_saves_recommendations_until_individual_review(live_server, page, monkeypatch):
+    import publication
+
+    db = live_server["db"]
+    with db.transaction():
+        for remote_id, name in [(10, "Red-tailed Hawk"), (20, "American Robin")]:
+            taxon = db.conn.execute(
+                "INSERT INTO taxa (rank,name,common_name,inat_id) VALUES ('species',?,?,?)",
+                (name, name, remote_id),
+            ).lastrowid
+            db.conn.execute("UPDATE keywords SET taxon_id=? WHERE name=?", (taxon, name))
+        db.conn.execute("UPDATE photos SET quality_score=0.85")
+    monkeypatch.setattr(publication.Publication, "_best_render", lambda *args:
+                        publication.Version(publication.Appearance(.9, 500, 0, 1), None, False))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    requests = []
+    page.on("request", lambda r: requests.append(r.url) if "/api/inat/" in r.url else None)
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh").click()
+    prepare = page.get_by_role("button", name="Prepare all")
+    expect(page.locator("#inatBatchCounts")).to_contain_text("0 of 2 species ready")
+    with page.expect_request("**/api/jobs/prepare-inat?*") as submitted:
+        prepare.click()
+    assert len(submitted.value.post_data_json["entries"]) == 2
+    expect(page.locator("#inatBatchProgress")).to_contain_text("Preparation complete")
+    expect(page.locator("#inatBatchCounts")).to_contain_text("2 of 2 species ready")
+    expect(prepare).to_be_disabled()
+    expect(page.locator("#queue .ready")).to_have_count(2)
+    expect(page.locator("#inatModal")).to_be_hidden()
+    assert not any("/prepare/" in url or "/submit" in url for url in requests)
+    page.reload()
+    expect(page.locator("#queue .ready")).to_have_count(2)
+    hawk = page.locator("#queue article").filter(has_text="Red-tailed Hawk")
+    hawk.get_by_role("button", name="Review observation").click()
+    expect(page.locator("#inatModal")).to_contain_text("hawk1.jpg")
+    assert not any("/submit" in url for url in requests)
+
+
+def test_prepare_all_skips_ready_and_hidden_rows_and_preserves_manual_selection(live_server, page):
+    species = [
+        {"species": name, "scientific_name": name, "inat_id": tid, "taxon_id": tid,
+         "taxon_rank": "species", "photo_count": 2, "best": {"id": 1, "filename": "first.jpg"}}
+        for tid, name in [(10, "Already posted"), (20, "Ready species"), (30, "Retry species"), (None, "Unlinked")]
+    ]
+    species[1]["preparation"] = {"state": "ready", "primary": 1, "inat": 1, "photos": [species[1]["best"]]}
+    species[2]["preparation"] = {"state": "review"}
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": species}))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "refreshed_at": "2026-11-01", "taxon_ids": [10],
+    }))
+    page.route("**/api/life-list/species?*", lambda r: r.fulfill(json={
+        "photos": [{"id": 2, "filename": "alternate.jpg"}], "photo_count": 2,
+    }))
+    page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "batch"}))
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh").click()
+    retry = page.locator("article").filter(has_text="Retry species")
+    retry.get_by_role("button", name="Next").click()
+    expect(retry.locator(".info")).to_contain_text("alternate.jpg")
+    page.evaluate("window.safeEventSource = (url, callbacks) => {window.batchCallbacks = callbacks;}")
+    with page.expect_request("**/api/jobs/prepare-inat?*") as job:
+        page.get_by_role("button", name="Prepare all").click()
+    assert job.value.post_data_json["entries"] == [{"species": "Retry species", "taxon_id": 30, "photo_id": 1}]
+    page.wait_for_function("() => !!window.batchCallbacks")
+    page.evaluate("""rec => batchCallbacks.onProgress({
+        current:1, total:1, taxon_id:30, recommendation:rec
+    })""", species[1]["preparation"])
+    expect(retry.locator(".ready")).to_be_visible()
+    expect(retry.locator(".info")).to_contain_text("alternate.jpg")
+    page.evaluate("batchCallbacks.onComplete({status:'cancelled'})")
+    expect(page.locator("#inatBatchProgress")).to_contain_text("canceled")
+    expect(page.locator("#inatModal")).to_be_hidden()
+
+
 def test_new_places_reviews_two_views_as_one_observation(live_server, page):
     page.route("**/api/inat/locations", lambda r: r.fulfill(json=[
         {"id": 5, "name": "Marsh", "located": True},

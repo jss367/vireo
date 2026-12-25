@@ -6,6 +6,13 @@
 #inatComparison p:not(:empty) { margin: 12px 0; }
 #inatComparison button:disabled { opacity: 0.45; cursor: default; }
 #inatComparison #summary, #inatComparison .details { color: var(--text-secondary); }
+#inatBatch:not([hidden]) { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap;
+    margin: 12px 0 18px; padding: 12px; background: var(--bg-secondary); border-radius: 6px; }
+#inatBatch > div:first-of-type { flex: 1 1 260px; }
+#inatComparison #inatPrepareAll { color: var(--accent-text); background: var(--accent); font-weight: 600; }
+#inatComparison #inatPrepareAll:enabled:hover { background: var(--accent-hover); }
+#inatBatchCounts { font-size: 14px; font-variant-numeric: tabular-nums; }
+#inatBatchProgress:not(:empty) { flex-basis: 100%; font-size: 13px; }
 #inatComparison .candidate { border-top: 1px solid var(--border-primary); padding: 14px 0; }
 #inatComparison .candidate h2 { font-size: 1.05rem; margin: 0 0 4px; }
 #inatComparison .candidate img { display: block; width: 112px; height: 84px; object-fit: contain; }
@@ -20,7 +27,7 @@
 #inatComparison .candidate summary { cursor: pointer; }
 #inatComparison .sheet label { width: 130px; overflow-wrap: anywhere; }
 #inatComparison .controls { flex-wrap: wrap; }
-#inatComparison .preparation { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#inatComparison .preparation:not([hidden]) { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #inatComparison .preparation:has(.choice) { flex-basis: 100%; padding: 12px; background: var(--bg-secondary); border-radius: 6px; }
 #inatComparison .preparation .ready { color: var(--success); font-size: 13px; font-weight: 600; }
 #inatComparison .preparation .choice { display: flex; flex: 1 1 210px; align-items: center; gap: 10px; text-align: left; font-size: 13px; }
