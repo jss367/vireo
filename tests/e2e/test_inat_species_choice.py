@@ -46,8 +46,8 @@ def test_closing_during_preparation_keeps_the_late_review_closed(live_server, pa
 def test_quick_dialog_says_the_photo_has_two_species_and_sends_the_chosen_one(live_server, page):
     _open(live_server, page, "quick", OPTIONS)
     expect(page.locator("#inatSpeciesNote0")).to_have_text(
-        "This photo has 2 species: House Finch, Northern Cardinal. An iNaturalist "
-        "observation records one taxon, so choose which one to send."
+        "This photo has 2 species: House Finch, Northern Cardinal. "
+        "Choose one species to send or select “No species” to leave the identification blank."
     )
     picker = page.locator("#inatSpecies0")
     # The default stays the prefilled primary taxon.
@@ -74,6 +74,48 @@ def test_direct_dialog_picker_fills_the_taxon_field(live_server, page):
     expect(page.locator("#inatTaxon0")).to_have_value("Haemorhous mexicanus")
 
 
+def test_no_species_omits_the_suggested_name_and_account_taxon_id(live_server, page):
+    page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=_prepared("direct", OPTIONS)))
+    page.route("**/api/inat/submit", lambda route: route.fulfill(json={
+        "observation_url": "https://www.inaturalist.org/observations/1",
+    }))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1, {name: 'Haemorhous mexicanus', id: 100, login: 'birder'})")
+    picker = page.locator("#inatSpecies0")
+    taxon = page.locator("#inatTaxon0")
+    expect(taxon).to_have_value("Haemorhous mexicanus")
+    picker.select_option(label="No species")
+    expect(taxon).to_have_value("")
+    taxon.fill("Cardinalis cardinalis")
+    expect(picker.locator("option:checked")).to_contain_text("Northern Cardinal")
+    picker.select_option(label="No species")
+    with page.expect_request("**/api/inat/submit") as request:
+        page.locator("#inatSubmitBtn").click()
+    submission = request.value.post_data_json
+    assert submission["taxon_name"] == ""
+    assert "taxon_id" not in submission
+    assert submission["observed_on"] == "2024-06-01"
+
+
+def test_no_species_can_be_reversed_and_survives_switching_to_direct(live_server, page):
+    _open(live_server, page, "quick", OPTIONS)
+    picker = page.locator("#inatSpecies0")
+    include = page.locator("#inatIncludeTaxon0")
+    picker.select_option(label="No species")
+    expect(include).not_to_be_checked()
+    expect(include).to_be_disabled()
+    expect(page.locator("#inatTaxonText0")).to_have_text("No species")
+    picker.select_option(label="House Finch (Haemorhous mexicanus) · confirmed")
+    expect(include).to_be_enabled()
+    expect(include).to_be_checked()
+    picker.select_option(label="No species")
+    page.route("**/api/inat/token", lambda route: route.fulfill(json={"ok": True, "login": "birder42"}))
+    page.locator("#inatQuickToken").fill("valid-token")
+    page.locator("#inatQuickTokenBtn").click()
+    expect(page.locator("#inatTaxon0")).to_have_value("")
+    expect(picker.locator("option:checked")).to_have_text("No species")
+
+
 PICK = (
     "Shown as House Finch (iNat21, 60%) instead of Purple Finch (BioCLIP-2.5, 97%), which scored "
     "higher, because iNaturalist's list of species recorded near this photo's location has House "
@@ -94,6 +136,8 @@ def test_the_note_names_the_location_pick_of_the_species_chosen(live_server, pag
         expect(note).to_be_hidden()
         page.locator("#inatSpecies0").select_option(label="House Finch (Haemorhous mexicanus) · 60% prediction")
         expect(note).to_have_text("By location: " + PICK)
+        page.locator("#inatSpecies0").select_option(label="No species")
+        expect(note).to_be_hidden()
         page.locator("#inatSpecies0").select_option(
             label="Northern Cardinal (Cardinalis cardinalis) · 95% prediction")
         expect(note).to_be_hidden()

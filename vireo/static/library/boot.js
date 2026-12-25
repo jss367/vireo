@@ -1,6 +1,6 @@
 import './sidebar.js';
 import {disclosure} from './stacks.js';
-import {axes,bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
+import {bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {mapView} from './map.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
@@ -110,7 +110,7 @@ function transfer(old) {
   if (base.visual) view.visual = base.visual;
   if (base.folder_id) view.choices.folders = {id:base.folder_id, op:old.direct ? 'exact' : 'under'};
   if (base.year) view.choices.dates = {id:base.year, op:'under'};
-  for (const axis of axes.slice(0,3)) {
+  for (const axis of ['species','dates','places']) {
     const item = old[axis === 'species' ? 'choice' : axis];
     if (item) view.choices[axis] = {id:item.op === 'only' ? item.id.replace(/:only$/, '') : item.id, op:item.op};
   }
@@ -326,11 +326,10 @@ for (const key of ['viewSort','viewGroup','viewStacks']) {
 
 // Confirmed species and predictions are separate choices. Rank only while
 // this panel is open, within the same view that will receive the filter.
-function predictions() {
-  const section = node('details');
+/** @param {HTMLDetailsElement} section */
+function predictions(section) {
   const list = node('div','','lv-list');
-  section.append(node('summary','Predicted species'),list);
-  el('viewAxes').append(section);
+  section.append(list);
   let revision = 0;
   async function refresh() {
     const seq = ++revision;
@@ -1226,14 +1225,9 @@ async function start() {
     if (ready) chips();
   });
   await catalogInfo();
-  const reloadSections = bindAxes({
+  reloadAxes = bindAxes({
     read: () => ready ? {scope,signal:cancel.signal} : null, choose, labels, chips, sessionKey,
-  });
-  const reloadPredictions = predictions();
-  reloadAxes = () => {
-    reloadSections();
-    void reloadPredictions();
-  };
+  }, predictions);
   const stored = sessionStorage.getItem(sessionKey());
   if (history.state?.scope) restore(history.state);
   else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')));

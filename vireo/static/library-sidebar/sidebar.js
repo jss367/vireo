@@ -1,6 +1,7 @@
 import {dateRange,dateLabel} from './dates.js';
 import {drawRows,moveFocus,folders} from './tree.js';
 import {el,input,node,button,select,entry,failure} from './controls.js';
+import {bindOrder,groups} from './order.js';
 import {libraryFolders} from './sources.js';
 import {createDateOrder,request} from './shared.js';
 
@@ -10,11 +11,21 @@ export {dateLabel};
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{read:()=>{scope:Data,signal:AbortSignal}|null, labels:Map<string,string>, chips:()=>void,
  *   sessionKey:()=>string, choose:(axis:string,choice:Choice|null,label?:string)=>void}} Sidebar */
-export const axes = ['species', 'dates', 'places', 'folders', 'cameras', 'lenses', 'imports', 'trips'];
 
-/** @param {Sidebar} context */
-export function bindAxes(context) {
-  const reload = axes.map(axis => section(axis,context));
+/** @param {Sidebar} context @param {(details:HTMLDetailsElement)=>()=>Promise<void>} [predictions] */
+export function bindAxes(context, predictions) {
+  const sections = new Map();
+  /** @type {Array<()=>Promise<void>>} */
+  const reload = [];
+  for (const axis of groups.keys()) {
+    if (axis === 'predictions' && !predictions) continue;
+    const title = axis === 'predictions' ? 'Predicted species' : axis.charAt(0).toUpperCase() + axis.slice(1);
+    const details = node('details');
+    details.append(node('summary', title));
+    sections.set(axis, details);
+    reload.push(axis === 'predictions' && predictions ? predictions(details) : section(axis,context,details,title));
+  }
+  bindOrder(sections);
   return () => { for (const refresh of reload) void refresh(); };
 }
 
@@ -88,11 +99,9 @@ function nameCurrentBranch(choice,byId,opened) {
   }
 }
 
-/** @param {string} axis @param {Sidebar} context */
-function section(axis,context) {
+/** @param {string} axis @param {Sidebar} context @param {HTMLDetailsElement} details @param {string} title */
+function section(axis,context,details,title) {
   const {read,labels,sessionKey,choose,chips} = context;
-  const title = axis.charAt(0).toUpperCase() + axis.slice(1);
-  const details = node('details');
   const tools = node('div', '', 'lv-tools');
   const find = entry('Find ' + axis);
   find.type = 'search';
@@ -102,10 +111,9 @@ function section(axis,context) {
   direct.type = 'checkbox';
   tools.append(find, mode);
   const combine = axis === 'folders' ? folderTools(tools,direct) : null;
-  details.append(node('summary', title), tools);
+  details.append(tools);
   const range = axis === 'dates' ? dateRange(details,choose) : null;
   details.append(list);
-  el('viewAxes').append(details);
   /** @type {Data[]} */ let rows = [];
   let seq = 0;
   let last = '';
@@ -183,7 +191,6 @@ function section(axis,context) {
     else render();
   });
   mode.addEventListener('change', () => { localStorage.setItem('vireo.' + axis + '.mode', mode.value); render(); });
-  details.open = axis === 'species';
   return refresh;
 }
 
