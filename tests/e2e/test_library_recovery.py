@@ -61,8 +61,8 @@ def test_desktop_tool_switch_closes_the_previous_grid_inspector(live_server, pag
     expect(overlay).to_be_visible()
     expect(page.locator("#lightboxFilename")).to_have_text("robin2.jpg")
 
-    page.evaluate("handleNativeMenuCommand('navigate', '/highlights')")
-    expect(page.locator("#toolSummary")).to_contain_text("confirmed")
+    page.evaluate("handleNativeMenuCommand('navigate', '/keywords')")
+    expect(page.locator("#toolSummary")).to_contain_text("tags used in this view")
     expect(overlay).to_be_hidden()
     assert page.evaluate("vireoLightboxSession.requestedPhotoId()") is None
 
