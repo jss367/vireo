@@ -138,6 +138,7 @@ def import_and_flag(ui, source):
         timeout=30,
     )
     print("Add one photo in place through Library folders")
+    ui.expand("Folders")
     press(ui.control("libraryFolders"))
     press(ui.named("Add folder"))
     # Type the path here so a picker regression can still reach Export → Browse.
@@ -257,6 +258,7 @@ def check_library_picker(ui, destination):
     press(ui.named("Back", within=None))
     ui.named("Edit photo")
     press(ui.control("closeViewDialog"))
+    ui.expand("Folders")
     press(ui.control("libraryFolders"))
     press(ui.named("Add folder"))
     ui.browse("viewDialog", destination)

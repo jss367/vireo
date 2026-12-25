@@ -26,24 +26,15 @@
     {% include '_library_sidebar.html' %}
     <details id="libraryMaintenance">
       <summary>Library tools</summary>
-      <div class="lv-tools">
-        <button type="button" id="reopenReview" disabled>Reopen review…</button>
-        <a href="/import">Import photos</a>
-        <a href="/storage">Storage</a>
-        <button type="button" id="leaveLibrary">Classic Browse</button>
-        <a href="/library-tools">Folders, local copies and history</a>
-      </div>
-      <div class="lv-tools">
-        <button data-navbar-on="click:openRescanModal">Rescan folders…</button>
-        <button data-navbar-on="click:manageVideos">Manage videos…</button>
-      </div>
-    </details>
-    <details>
-      <summary>About library views</summary>
-      <p>Switch views here or beside the Vireo logo. To return to All photos, click the active view in the sidebar again or click the × beside its name above the photos.</p>
-      <p>Choose a tab or open Pages to find more tools for this view. Use Actions to export a selection or the whole view.</p>
-      <p>Combine dates, places, folders and species across your library. Trips suggests periods with several capture days, allowing one day off. Choose one and save it to name your trip. Search inside a section to find a hidden parent. Save a live view to include future matches, or a snapshot to keep today’s membership.</p>
-      <p>All photos includes offline originals. Each photo appears once, even in overlapping folders. Imports shows recorded, fixed import collections. Cameras and Lenses use recorded equipment names. Grouping and sorting only affect this grid. </p>
+      <ul class="lv-menu">
+        <li><button type="button" id="reopenReview" disabled>Reopen review…</button></li>
+        <li><a href="/import">Import photos</a></li>
+        <li><a href="/storage">Storage</a></li>
+        <li><button type="button" id="leaveLibrary">Classic Browse</button></li>
+        <li><a href="/library-tools">Folders, local copies and history</a></li>
+        <li><button type="button" data-navbar-on="click:openRescanModal">Rescan folders…</button></li>
+        <li><button type="button" data-navbar-on="click:manageVideos">Manage videos…</button></li>
+      </ul>
     </details>
   </aside>
   <div id="libraryDivider" role="separator" aria-orientation="vertical" aria-label="Library sidebar width"
