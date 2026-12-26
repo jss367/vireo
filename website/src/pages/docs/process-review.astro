@@ -83,7 +83,7 @@ const sections = [
       <section id="overview" class="guide-section intro-section">
         <p class="section-label">Overview</p>
         <h2>One place to make the final review decisions</h2>
-        <p>Process Review turns the output of a completed Process run into an editable review workspace. It keeps related photos together so that you can compare poses, verify species, correct grouping, and choose what to keep with the evidence still visible.</p>
+        <p>Process Review turns the output of a completed Process run into an editable review. It keeps related photos together so that you can compare poses, verify species, correct grouping, and choose what to keep with the evidence still visible.</p>
 
         <div class="outcome-grid">
           <article>
@@ -171,7 +171,7 @@ const sections = [
         </figure>
 
         <div class="feature-list">
-          <div><strong>Page header</strong><p>States which Process result is being reviewed, how much of the workspace it covers, and whether changes still need sidecar synchronization.</p></div>
+          <div><strong>Page header</strong><p>States which Process result is being reviewed, how much of the library it covers, and whether changes still need sidecar synchronization.</p></div>
           <div><strong>Summary strip</strong><p>Keeps Process-result inventory, triage, and species-review totals canonical while showing matching photos, complete encounters, and context photos separately for the current view.</p></div>
           <div><strong>Review toolbar</strong><p>Searches and narrows the encounter list without modifying the saved Process result.</p></div>
           <div><strong>Encounter list</strong><p>Loads complete encounters progressively in bounded pages as you approach the end of the list. Loading more never changes grouping.</p></div>
@@ -373,9 +373,9 @@ const sections = [
       <section id="group-review" class="guide-section">
         <p class="section-label">Focused comparison</p>
         <h2>Use Group Review to compare a burst without distractions</h2>
-        <p>Group Review opens one burst in a larger comparison workspace. It is the fastest place to choose the strongest photos, inspect close calls, and optionally confirm species before moving on.</p>
+        <p>Group Review opens one burst in a larger comparison view. It is the fastest place to choose the strongest photos, inspect close calls, and optionally confirm species before moving on.</p>
 
-        <div class="group-review-mock" role="img" aria-label="Group Review workspace with a candidate strip, keep zone, reject zone, and decision controls">
+        <div class="group-review-mock" role="img" aria-label="Group Review screen with a candidate strip, keep zone, reject zone, and decision controls">
           <div class="gr-title"><strong>Group Review · Burst 2</strong><span>8 photos</span></div>
           <div class="gr-strip"><i></i><i></i><i class="selected"></i><i></i><i></i></div>
           <div class="gr-zones">
@@ -477,7 +477,7 @@ const sections = [
           </details>
           <details>
             <summary><span>05</span><strong>Make a large review faster</strong></summary>
-            <ol><li>Use a collection, triage, or species-review condition to reduce the qualifying encounters.</li><li>Keep Any photo selected when context matters most; use Every photo for strict containment.</li><li>Sort disagreements and unresolved review units first.</li><li>Keep the evidence panel closed until a decision needs explanation.</li><li>Let the encounter list load progressively in bounded pages rather than loading the complete workspace at once.</li></ol>
+            <ol><li>Use a collection, triage, or species-review condition to reduce the qualifying encounters.</li><li>Keep Any photo selected when context matters most; use Every photo for strict containment.</li><li>Sort disagreements and unresolved review units first.</li><li>Keep the evidence panel closed until a decision needs explanation.</li><li>Let the encounter list load progressively in bounded pages rather than loading the entire library at once.</li></ol>
           </details>
         </div>
       </section>
@@ -493,7 +493,7 @@ const sections = [
           <details><summary>What does “Needs confirmation” mean?</summary><p>There is usable automated evidence, but no human confirmation for the review unit—or a disagreement, ambiguity, or missing mapping still needs attention.</p></details>
           <details><summary>Does Reject delete my photo?</summary><p>No. Reject is a review decision used by later workflows. Process Review does not delete the underlying file.</p></details>
           <details><summary>Why did a click take a long time?</summary><p>Changing view conditions should update a bounded encounter query and feel immediate. Evidence and thumbnails load progressively. If an action waits several seconds without visible progress, that is a performance problem rather than expected behavior.</p></details>
-          <details><summary>Why does my current version say a collection is view-only?</summary><p>The released page currently protects its saved review cache by making Workspace and Collection scopes read-only. The redesign documented here replaces those alternate results with editable encounter-preserving views. Until that change ships, switch to Latest review before editing.</p></details>
+          <details><summary>Why does my current version say a collection is view-only?</summary><p>The released page currently protects its saved review cache by making the regrouped library and collection views read-only. The redesign documented here replaces those alternate results with editable encounter-preserving views. Until that change ships, switch to Latest review before editing.</p></details>
         </div>
       </section>
 

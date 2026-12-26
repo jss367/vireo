@@ -10,7 +10,7 @@ navbar:
 ```
 
 The shared pending-transfer panel also appears above the scope controls. It
-lists the active workspace's local originals across all Dashboard scopes,
+lists the library's local originals across all Dashboard scopes,
 with catalog size estimates, retention age, destination and transfer status.
 
 | File | Responsibility |

@@ -20,7 +20,7 @@ catalog and your photo library.
 4. Leave **Catalog and settings** unchecked to resume work after reinstalling.
    If you select it, [back up first](backup-and-restore.md). Vireo moves the
    active catalog and main settings file to the system Trash after closing
-   the catalog. Catalog-only edits and workspaces will no longer be available
+   the catalog. Catalog-only edits and saved views will no longer be available
    in Vireo. Review any warning about pending edits, working files, or linked
    folders. Vireo leaves those files alone and can block catalog removal.
 5. Select **Clean Up and Quit** and confirm the list. Except for the catalog
@@ -197,7 +197,7 @@ applications to download its files again.
 Back up the catalog and settings with Vireo stopped; the
 [backup and restore guide](backup-and-restore.md) lists what to copy. Saved photo metadata lives
 in your photos and XMP sidecars, but a fresh scan is not a backup of every
-setting, workspace, pending operation, or editing state in the catalog.
+setting, saved view, pending operation, or editing state in the catalog.
 
 Vireo also keeps daily catalog backups in the `backups` folder beside the
 catalog (Settings, **Catalog backups**). Each one is about the size of the

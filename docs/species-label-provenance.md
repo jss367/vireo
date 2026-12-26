@@ -32,7 +32,7 @@ API clients can include a `provenance` object in `POST /api/encounters/species` 
 
 Update evidence for an existing species assignment with `POST /api/photos/{photo_id}/species/{keyword_id}/provenance`, using the provenance object itself as the request body. `GET /api/photos/{photo_id}` includes `species_assignments`, keyed by the actual attached keyword IDs. Multiple species on one photo retain independent evidence. An optional `detection_id` must belong to that photo and can only be used with a single-photo assignment.
 
-Attribution is stored on the catalog’s photo-keyword association, independently of the existing keyword authorship stamp. Per-item history preserves the before and after attribution for undo and redo, including encounter edits that also change cached grouping. Supporting frames must be visible in the active workspace when evidence is recorded. The standard keyword synchronization queue continues to handle species labels; these richer evidence fields are stored in the catalog and edit history.
+Attribution is stored on the catalog’s photo-keyword association, independently of the existing keyword authorship stamp. Per-item history preserves the before and after attribution for undo and redo, including encounter edits that also change cached grouping. Supporting frames must be visible in the library when evidence is recorded. The standard keyword synchronization queue continues to handle species labels; these richer evidence fields are stored in the catalog and edit history.
 
 Photo pairing, duplicate resolution, and folder/archive collisions carry evidence to the surviving photo. Existing evidence on the survivor wins a collision. Copied subject references retain their original photo in `subject_photo_id`; editing other evidence can preserve that historical reference, including after its source photo is deleted. New subject references must still identify a detection in the assigned photo. Previously recorded supporting-frame links can also be retained without inventing replacement frames.
 
@@ -42,14 +42,14 @@ In Browse, expand the species and select **Report conflicting evidence**. Give t
 
 API clients read the photo’s `review_workspace_id` and the assignment’s `review_version` from `GET /api/photos/{photo_id}`. Post them as `observed_workspace_id` and `review_version` to `/api/photos/{photo_id}/species/{keyword_id}/review`, together with `action`, `reviewer`, `reason`, and `evidence_source`. Use `report` to open the conflict. For resolution, read the current version and use `retain`, `remove`, or `amend` with the replacement `species`. A stale version returns HTTP 409. The standard undo and redo endpoints apply to each decision.
 
-`GET /api/species/assignment-conflicts` lists outstanding assignments visible in the active workspace. In photo details, an assignment with a null `review` has no conflict review recorded. A non-null review contains the original evidence, the conflict report, and a `resolution` that stays null until someone resolves it.
+`GET /api/species/assignment-conflicts` lists outstanding assignments visible in the library. In photo details, an assignment with a null `review` has no conflict review recorded. A non-null review contains the original evidence, the conflict report, and a `resolution` that stays null until someone resolves it.
 
 MCP clients can use `list_assignment_conflicts`, `get_photo`, and `review_species_assignment` for the same workflow.
 
 ## Identifying individual subjects
 
 The catalog can keep a separate identification for each animal in a photo.
-Every workspace containing the photo sees the same decisions. Existing photo
+The same decisions appear in every view of that photo. Existing photo
 keywords and unresolved photo identifications stay at photo level. Vireo
 never infers which animal a legacy keyword describes.
 
@@ -72,7 +72,7 @@ subject, and position in the list can all change.
 
 ### Save one decision
 
-Send `PUT` to the same URL with the workspace and review version from the read.
+Send `PUT` to the same URL with the catalog key and review version from the read.
 Use one target per request. Use `detection_id` on the first decision, then
 `observation_id` to edit a saved observation. An example request follows.
 
@@ -100,7 +100,7 @@ comes from the request target. Omit detection IDs inside the provenance.
 A successful write returns `changed`, `observation_id`, and an `entry_id` for
 a new history step. Read again for the next version. On HTTP 409, reload the
 subject and review the conflict before retrying. Undo and redo check the
-shared decision, including edits made in other workspaces.
+decision for changes made since the edit.
 
 Confirming two animals of the same species produces one photo keyword.
 Changing the last confirmation withdraws the keyword only when the subjects

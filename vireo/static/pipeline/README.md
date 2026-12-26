@@ -34,7 +34,7 @@ general; this file covers what is specific to Process.
 | `steps.js` | Standalone Classify and Extract step runs; no control on the page starts them |
 | `extract-config.js` | Extract model config, SAM2 variant warnings, readiness, and mask coverage |
 | `plan.js` | Card toggles, the run plan, status pills, and card states |
-| `subject-counts.js` | The "Workspace subject evidence" disclosure and its counts request |
+| `subject-counts.js` | The "Library subject evidence" disclosure and its counts request |
 | `events.js` | The delegated click listener for the readiness panel's rendered Install button |
 | `boot.js` | The entry module: the page hook, the `data-process-on` handler table, the load handlers, and starting the slot poller |
 

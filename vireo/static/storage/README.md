@@ -12,7 +12,7 @@ one entry module:
 and the browser loads every other file through `boot.js`'s imports.
 
 The shared pending-transfer panel above the storage totals shows local
-originals awaiting NAS transfer in the active workspace. Its catalog size
+originals awaiting NAS transfer in the library. Its catalog size
 estimates are separate from measured storage totals and reviewed cleanup.
 
 | File | Responsibility |

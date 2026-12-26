@@ -37,4 +37,4 @@ call these globals.
 The desktop Write XMP Metadata command uses `runVisibleSync()` while
 Review Changes is open. It waits for a complete preview and requires
 checked change IDs. Outside Review Changes, the command asks for
-confirmation before syncing the whole workspace.
+confirmation before syncing the whole library.

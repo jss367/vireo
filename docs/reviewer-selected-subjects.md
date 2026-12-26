@@ -35,7 +35,7 @@ explicit action.
 The catalog stores the region and its measurements; saved image edits and
 species decisions are unchanged. Adding, editing, removing and choosing a primary each support Undo and Redo.
 A restored region may need reanalysis. Read-only views disable these controls.
-API routes verify workspace visibility, validate normalized
+API routes verify library membership, validate normalized
 coordinates, and reject a scoped retry if its region was replaced during work.
 
 ## Find small or overlooked animals
@@ -45,7 +45,7 @@ They require access to the originals. Imports and idle time never trigger a sear
 Leaving the photo during a search requests cancellation at the next checkpoint.
 
 * **Find in burst** looks for the primary animal in up to 12 frames on
-  either side. It stops at workspace boundaries and gaps over half a second.
+  either side. It stops at the limits of library membership and gaps over half a second.
   It matches each frame directly to the selected region, checks that the
   reverse match leads back to it, and skips ambiguous matches. A change in
   pose or a large camera movement can break the match.
@@ -96,5 +96,5 @@ analysis readiness. The wider 125-frame visibility audit supplied with the
 report was not rerun.
 
 Regression coverage includes full-image evidence separation, stale-measurement
-clearing, invalid boxes, workspace visibility, replacement during analysis,
+clearing, invalid boxes, library membership, replacement during analysis,
 model reruns, and drawing coordinates despite saved crop/rotation edits.

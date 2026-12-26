@@ -23,7 +23,7 @@ runs the selected process in the archive instead of staging.
 
 | File | Responsibility |
 | --- | --- |
-| `state.js` | Page state: the `state` object (`activeJobs`, `historyJobs`, the selection `selectedJobId` / `selectedSource` / `currentView`, the poll timer and per-list refresh ownership `jobsPollState`, the SSE stream, leaf buffers, collapsed steps, optimistic cancels, pending restarts and retries, source-cleanup reviews, workspace names), `LEAF_MAX`, and `jobsElement` |
+| `state.js` | Page state: the `state` object (`activeJobs`, `historyJobs`, the selection `selectedJobId` / `selectedSource` / `currentView`, the poll timer and per-list refresh ownership `jobsPollState`, the SSE stream, leaf buffers, collapsed steps, optimistic cancels, pending restarts and retries, source-cleanup reviews, library names), `LEAF_MAX`, and `jobsElement` |
 | `shared.js` | The boundary with shared code: `escapeHtml`, `escapeAttr`, `safeFetch`, `showToast`, the navbar's `formatJobType`, the `VireoTime` formatters, and `import-recovery.js`'s `importFailedBeforeStart`, `canRetryImportDirectToNas` and `directNasImportRetryBody` |
 | `format.js` | Escaping, elapsed time and "ago" text, status icons, live-status checks, progress percentages, `jobConfig`, and `plural` |
 | `move-route.js` | The move-folder route: From/To paths, and the capture-date folder note built from the plan or the finished result |
@@ -117,7 +117,7 @@ Keep these request-ordering rules intact when changing this code:
   alternatives. Server recovery preserves these groups before preparation
   so a later cancellation cannot change an alternative into an obligation.
 - Restart import replays a failed or cancelled in-place import's saved scope
-  and settings in its original workspace. It rescans rather than resuming at
+  and settings in the original catalog. It rescans rather than resuming at
   the old progress counter. `state.inPlaceRestarts` keeps pending requests disabled
   across redraws; a later run's `config.restarted_from` replaces the button
   with a link. The server serializes admission and rejects duplicate restarts,

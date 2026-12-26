@@ -68,7 +68,7 @@ tests that hold its rules. Read the matching guide before changing code there.
   filesystem coordination and public `Database` transaction boundaries.
 - Routes that launch a background job use `@background_job` from
   `vireo/web/background_jobs.py`. The view receives a `JobLaunch` (runner,
-  active workspace id, worker-thread database factory) and returns
+  catalog key, worker-thread database factory) and returns
   `ctx.start(job_type, work, ...)`; do not re-implement that prologue inline.
   Standalone mask extraction runs in `services.mask_extraction`: the route
   passes the runner, `ctx.thread_db` and captured `MaskExtractionOptions`.
@@ -76,7 +76,7 @@ tests that hold its rules. Read the matching guide before changing code there.
   per-photo locks, cached-mask checks, staged-file publication, rollback and
   progress events. It needs no Flask application or request context.
   Standalone preview generation similarly lives in `services.preview_warmup`;
-  its route validates the selection and passes the workspace-bound database
+  its route validates the selection and passes the catalog database
   factory and runner. The service owns connection cleanup and the existing
   materialization/eviction flow. Per-photo render failures return an explicit
   failure verdict and a bounded error sample with a full `errors_total`, which
@@ -118,11 +118,11 @@ tests that hold its rules. Read the matching guide before changing code there.
   is the façade over them. Simple persistence operations are reached through
   a domain accessor, a property that builds a fresh repository through the
   domain's `_<domain>_repository` factory on every access
-  (`db.job_history.get(job_id)`), so workspace scoping and connection policy
+  (`db.job_history.get(job_id)`), so library membership and connection policy
   stay in one place without a forwarding alias per query. Coordinated
   workflows (`photo_ingest.add_photo` and the like) and cross-domain
   composition live in `vireo/services/` as functions taking `db`; `Database`
-  keeps the active-workspace state, the process caches and the methods a
+  keeps the catalog key, the process caches and the methods a
   contract or a repository binds by name. Older domains still carry one-line
   forwarding wrappers; `test_db_facade_structure.py` caps their number at
   `FORWARDING_WRAPPER_LIMIT`, which only shrinks as domains move to
@@ -130,8 +130,8 @@ tests that hold its rules. Read the matching guide before changing code there.
   `Database` method other than the connection-lifecycle ones uses
   `self.conn` for anything but handing it to a repository.
   Code outside the data layer goes through `Database` methods too:
-  `test_sql_boundary.py` forbids its private workspace state
-  (`_active_workspace_id`, `_ws_id()`) outside `db.py` and the repositories,
+  `test_sql_boundary.py` forbids the internal key resolver
+  (`_ws_id()`) outside `db.py` and the repositories,
   and caps each module's remaining `<expr>.conn` uses at today's count, so
   that SQL can only move into repositories, never grow.
   Transaction control goes through `Database` as well. `with
@@ -148,7 +148,7 @@ tests that hold its rules. Read the matching guide before changing code there.
   `TransactionOwnershipError`. A caller that owns a transaction never needs
   `db.conn` for it. `db.set_progress_handler()` is the connection's
   progress-handler call, which installs the search-lane interrupt.
-- Workspace-local copy persistence lives in `repositories/local_workspaces.py`;
+- Whole-library local copy persistence lives in `repositories/local_workspaces.py`;
   folder-local copies and their shared catalog path updates live in
   `repositories/local_folders.py`. These local-copy writes never commit,
   so services keep staging, activation and restoration atomic.
@@ -178,7 +178,7 @@ dependencies; pure helpers are imported by the modules that use them.
 
 | Module | Responsibility |
 | --- | --- |
-| `web.media_thumbnails` | Workspace and duplicate-review thumbnails, freshness checks and self-healing |
+| `web.media_thumbnails` | Library and duplicate-review thumbnails, freshness checks and self-healing |
 | `web.media_masks` | Mask files, variant listing and immutable mask readers |
 | `web.media_crops` | Detection and focus crops, geometry checks and evidence revalidation |
 | `web.media_previews` | Display previews, `/full`, paired preview cache and preview flights |
@@ -198,9 +198,9 @@ composition module would not change another module's imported binding.
 - `/api/v1` is the stable automation API and retains token authentication.
 - Internal browser endpoints may evolve with the bundled interface but retain
   route and response compatibility during domain extraction.
-- Direct workspace tabs remain the primary navigation model. Existing page
-  links and user-selected tab sets remain valid as workflows evolve.
-- Customized workspace tabs are user data. Migrations may update only a known,
+- Library tools can follow a view or open a fixed selection. Keep direct page
+  links and user-selected tab sets valid as workflows evolve.
+- Customized tabs are user data. Migrations may update only a known,
   untouched historical default unless a separate user-facing migration exists.
 
 ## Required checks
@@ -285,28 +285,19 @@ only the names the file uses, so a misspelled call stays an error;
 
 ### Library views at scale
 
-Use a single library for ordinary browsing. A photographer should be able
-to choose a year or combine a place and a date without having to create a
-workspace for speed. Keep saved views as reusable rules. Changes to which
-photos a workspace can access, or which settings and review history apply,
-require separate decisions.
+Each catalog contains one library. The catalog key is fixed at startup.
+A view selects photos without changing library membership, settings, or
+review history. Use the Library resolver for views. A catalog key alone
+does not convey the current view. Audit, for example, checks the library
+regardless of the page it was opened from.
 
-The [workspace transition](library-views.md#where-previous-workspaces-went)
-records the existing workspace IDs at upgrade time. Once the first grid is
-ready, the client processes one set per transaction. The same transaction
-checks membership, creates any saved view and records the result. A restart
-or a second window can resume from the first pending set. A fresh catalog
-starts with no pending sets.
-
-For a proposed date or place rule, compare the original count, proposed
-count and intersection in the same database snapshot. Keep unknown or
-mixed memberships linked. Copy individual selections directly into the
-snapshot membership table. When opening a snapshot, intersect that table
-with current visibility and filters in SQL so the application never needs
-a Python list of every member to render a page.
+The [catalog upgrade](library-views.md#upgrading-from-workspaces) combines
+earlier folder and individual photo memberships and preserves previous
+selections as snapshots. Opening a snapshot intersects its membership
+with current visibility and filters in SQL. Live views store reusable rules.
 
 The weekly run uses [the library view benchmark](../scripts/benchmark_library_views.py)
-to compare Dates with a workspace containing the same year's photos. It
+to compare Dates with a folder containing the same year's photos. It
 also measures the newest page, a trip, and both trip and library Highlights.
 Run it locally with `python scripts/benchmark_library_views.py`. It reports
 each request time and checks that the year results agree on counts and

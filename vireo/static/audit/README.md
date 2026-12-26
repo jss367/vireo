@@ -33,11 +33,19 @@ photo ids a fix rewrites never pass through markup. The summary chips
 carry `data-tab`. The page registers no page hooks and writes no `window`
 globals.
 
+## What a check covers
+
+Audit runs across the library. A saved view, filter, or selection does not
+limit a check. Camera Clocks and GPS Jumps read stored metadata for photos
+in available folders and group the usable evidence by folder and camera.
+Untracked Files and Stray Sidecars scan library folder roots. Adding a
+single photo does not include its siblings in a folder scan.
+
 ## Bulk keyword repairs
 
 The Drift table requests `GET /api/audit/drift?review=1` to get the rows
-and a `review_token` for the workspace and its differences. The ordinary
-drift endpoint still returns an array for the workspace switcher.
+and a `review_token` for the catalog and its differences. Without the
+review parameter, the endpoint returns just the array of differences.
 `POST /api/audit/resolve-all` requires that token and a direction. A stale
 review returns HTTP 409 and the page scans again. Each repair rechecks
 its row inside the history transaction so a later change stops the run
