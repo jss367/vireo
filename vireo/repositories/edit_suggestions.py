@@ -171,7 +171,9 @@ class EditSuggestionRepository:
             ).fetchone()
         return (confirmed[0] if confirmed else None, predicted[0] if predicted else None)
 
-    def signatures(self, photo_ids: Iterable[int], workspace_id: int) -> dict[int, str]:
+    def signatures(
+        self, photo_ids: Iterable[int], workspace_id: int, *, publication: bool = False,
+    ) -> dict[int, str]:
         """One string per photo holding every catalog value a proposal reads.
 
         The source file's recorded size and time, the files a decode can fall
@@ -187,15 +189,21 @@ class EditSuggestionRepository:
         offline. A change it does not need (a new low-confidence region) also
         changes it; that costs one recompute and never keeps a stale proposal.
         """
+        # Keep the original publication signature for ordinary regions. A
+        # reviewer keep must still change it, including below the usual floor.
+        region = """json_array(d.id, d.category, d.detector_model, d.detector_confidence,
+                              d.subject_verdict, d.kept_subject, d.box_x, d.box_y, d.box_w, d.box_h)"""
+        if publication:
+            region = f"""CASE WHEN d.kept_subject THEN {region} ELSE
+                         json_array(d.id, d.category, d.detector_model, d.detector_confidence,
+                                    d.subject_verdict, d.box_x, d.box_y, d.box_w, d.box_h) END"""
         rows = self.conn.execute(
             f"""SELECT p.id,
                    json_array(p.file_size, p.file_mtime, p.working_copy_path, p.companion_path,
                               p.width, p.height, p.camera_make, p.camera_model, p.iso,
                               p.active_mask_variant, p.mask_path, p.flag = 'rejected') AS photo,
                    (SELECT detection_id FROM photo_subject_choices c WHERE c.photo_id = p.id) AS choice,
-                   (SELECT json_group_array(json_array(
-                               d.id, d.category, d.detector_model, d.detector_confidence,
-                               d.subject_verdict, d.kept_subject, d.box_x, d.box_y, d.box_w, d.box_h))
+                   (SELECT json_group_array({region})
                     FROM (SELECT * FROM detections WHERE photo_id = p.id ORDER BY id) d) AS regions,
                    (SELECT json_group_array(json_array(pk.keyword_id, pk.taxon_id))
                     FROM (SELECT pk.keyword_id, k.taxon_id FROM photo_keywords pk

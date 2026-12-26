@@ -38,7 +38,8 @@ export function preparationButton(bucket) {
     : rec?.state === 'new' ? 'Compare ' + rec.count + ' new ' + (rec.count === 1 ? 'photo' : 'photos')
     : rec?.state === 'review' ? reviewLabel(rec)
     : rec?.state === 'changed' ? 'Update comparison' : 'Prepare best photo';
-  const title = rec?.state === 'review' && rec.problem ? '" title="' + escapeAttr(rec.problem) : '';
+  const description = rec?.state === 'review' ? rec.problem : rec?.state === 'changed' ? rec.reason : '';
+  const title = description ? '" title="' + escapeAttr(description) : '';
   return '<button class="bucket-action prepare-photo' + (rec?.state === 'ready' ? ' ready' : '')
     + '" data-action="prepare-photo" data-species="' + escapeAttr(bucket.species) + title + '">' + label + '</button>';
 }
