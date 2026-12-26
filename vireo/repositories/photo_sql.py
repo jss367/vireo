@@ -67,7 +67,15 @@ CAMERA_SERIAL_SQL = """COALESCE(
 CAPTURE_TIME_STATE_SQL = """json_extract(p.exif_data,
     '$.EXIF.DateTimeOriginal', '$.EXIF.CreateDate', '$.EXIF.SubSecTimeOriginal',
     '$.EXIF.SubSecTime', '$.EXIF.OffsetTimeOriginal', '$.EXIF.OffsetTime',
-    '$.EXIF.OffsetTimeDigitized')"""
+    '$.EXIF.OffsetTimeDigitized', '$.Composite.GPSDateTime', '$.Composite.GPSLatitude',
+    '$.Composite.GPSLongitude', '$.EXIF.ExposureTime', '$.EXIF.FNumber', '$.EXIF.ISO', '$.EXIF.Flash')"""
+
+# Keep the evidence and the correction guard in sync. Multiple location tags
+# can name unrelated places. Do not choose one by name, coordinates or recency.
+CLOCK_PLACE_SQL = """(SELECT CASE WHEN COUNT(*) = 1
+    THEN json_array(k.id, k.name, k.latitude, k.longitude, pk.source) END
+    FROM photo_keywords pk JOIN keywords k ON k.id = pk.keyword_id
+    WHERE pk.photo_id = p.id AND k.type = 'location')"""
 
 # Columns to return in photo list queries (excludes large fields)
 PHOTO_COLS = """id, folder_id, filename, extension, file_size, file_mtime, xmp_mtime,
