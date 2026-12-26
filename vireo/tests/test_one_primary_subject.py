@@ -571,3 +571,27 @@ def test_subject_audit_reference_label_honors_saved_weak_rescue_floor(db):
     db.commit()
     row = next(r for r in subject_audit(db)["references"] if r["id"] == pid)
     assert (row["detection_id"], row["species"]) == (det, "Great Horned Owl")
+
+
+def test_recover_suppressed_focus_without_erasing_other_evidence(db):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename,exif_data) VALUES (?, 'focus.jpg', ?)",
+                          (_folder(db), _af_metadata(430, 300))).lastrowid
+    first, second, strip = _regions(db, pid, ((0, 0, 1, 1), .35), ((0, 0, .98, .99), .28),
+                                    ((0, .01, .33, .99), .7))
+    db.conn.execute("DELETE FROM subject_focus WHERE detection_id=?", (first,))
+    db.conn.execute("UPDATE subject_focus SET af=0, continuity=1 WHERE detection_id=?", (second,))
+    assert db.subjects.restore_frame_focus() == 2
+    assert db.subjects.restore_frame_focus() == 0
+    assert tuple(db.conn.execute("SELECT af,continuity FROM subject_focus WHERE detection_id=?",
+                                 (second,)).fetchone()) == (4, 1)
+    assert [row["id"] for row in detection_store.get_detections(db, pid)] == [second, first, strip]
+
+
+def test_full_frame_focus_cannot_block_a_focused_person_candidate(db):
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename,exif_data) VALUES (?, 'focus.jpg', ?)",
+                          (_folder(db), _af_metadata(430, 300))).lastrowid
+    _, person = db.detections.save(pid, [
+        dict(category="animal", confidence=.4, box=dict(x=0., y=0., w=1., h=1.)),
+        dict(category="person", confidence=.7, box=dict(x=.3, y=.2, w=.3, h=.3)),
+    ], detector_model="megadetector-v6")
+    assert [r["id"] for r in db.candidate_subjects.pending([pid], .2, "BioCLIP", "fp")] == [person]

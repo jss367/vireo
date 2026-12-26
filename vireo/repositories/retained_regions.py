@@ -23,3 +23,8 @@ def retained_region_sql(
     if include_rejected:
         return eligible
     return f"{eligible} AND {prefix}subject_verdict IS NULL"
+
+
+def localized_focus_sql(alias: str, match: str) -> str:
+    """Ignore a frame-sized match when asking where the subject is."""
+    return f"CASE WHEN {covers_whole_frame_sql(alias)} THEN 0 ELSE {match} END"

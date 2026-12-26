@@ -3,7 +3,7 @@
 from background_match import BACKGROUND_MARGIN, CONFIDENT_DETECTION
 from focus_point import FocusMatch
 from repositories.candidate_subjects import REVIEWER_CHECK
-from repositories.retained_regions import covers_whole_frame_sql, retained_region_sql
+from repositories.retained_regions import covers_whole_frame_sql, localized_focus_sql, retained_region_sql
 from species_memberships import FRAME_SPANNING_EXTENT
 
 #: Added to a run's best label score so cosine runs sort above runs scored on
@@ -42,6 +42,7 @@ def _tight_animal_sql(alias: str, classifier_confidence: str) -> str:
     )
     return f"""CASE WHEN {alias}.detector_model = 'megadetector-v6'
                   AND {alias}.category = 'animal' AND {alias}.kept_subject = 0
+                  AND NOT {covers_whole_frame_sql(alias)}
                   AND {alias}.subject_verdict IS NULL
                   AND {alias}.detector_confidence >= {CONFIDENT_DETECTION}
         THEN EXISTS (
@@ -49,6 +50,7 @@ def _tight_animal_sql(alias: str, classifier_confidence: str) -> str:
             JOIN subject_focus wf ON wf.detection_id = wide.id
             JOIN subject_candidates sc ON sc.detection_id = wide.id
             WHERE wide.photo_id = {alias}.photo_id AND wide.kept_subject = 1
+              AND NOT {covers_whole_frame_sql("wide")}
               AND wf.af = {FocusMatch.CENTER} AND sc.promoted = 1
               AND sc.detector_category IN ('person', 'vehicle')
               AND sc.classifier_model != '{REVIEWER_CHECK}'
@@ -80,7 +82,7 @@ def primary_terms(alias="detections"):
 
     # A whole-frame match cannot locate the animal. Preserve the raw match
     # for the later proximity tie-break against an unfocused edge strip.
-    localized_af = f"CASE WHEN {covers_whole_frame_sql(alias)} THEN 0 ELSE {focus_term('af')} END"
+    localized_af = localized_focus_sql(alias, focus_term("af"))
     return [
         ("Animal region", f"CASE WHEN {alias}.category = 'animal' AND {alias}.detector_model != 'full-image' "
          "THEN 1 ELSE 0 END", "DESC"),

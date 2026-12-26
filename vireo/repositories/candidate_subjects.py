@@ -39,7 +39,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from repositories.retained_regions import retained_region_sql
+from repositories.retained_regions import localized_focus_sql, retained_region_sql
 from sql_chunks import chunked
 
 # The detector's own category of a kept region ``d``, else its stored one.
@@ -111,12 +111,14 @@ _COLUMNS = (
 # MegaDetector region of each photo that has no retained animal region.
 # Also examine a non-animal region with stronger AF evidence than every
 # retained animal. An off-center bystander must not hide that candidate.
+_CANDIDATE_FOCUS = localized_focus_sql("d", "COALESCE(f.af, 0)")
+_ANIMAL_FOCUS = localized_focus_sql("a", "COALESCE((SELECT af FROM subject_focus WHERE detection_id=a.id), 0)")
 _TOP_CANDIDATE_SQL = f"""
     SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
            d.detector_confidence, d.category, d.detector_model, d.kept_subject,
            ROW_NUMBER() OVER (
                PARTITION BY d.photo_id
-               ORDER BY COALESCE(f.af, 0) DESC, d.detector_confidence DESC, d.id ASC
+               ORDER BY {_CANDIDATE_FOCUS} DESC, d.detector_confidence DESC, d.id ASC
            ) AS rn
       FROM detections d LEFT JOIN subject_focus f ON f.detection_id=d.id
      WHERE d.detector_model = 'megadetector-v6'
@@ -128,8 +130,7 @@ _TOP_CANDIDATE_SQL = f"""
               WHERE a.photo_id = d.photo_id
                 AND a.detector_model != 'full-image'
                 AND a.category = 'animal'
-                AND COALESCE((SELECT af FROM subject_focus WHERE detection_id=a.id), 0)
-                    >= COALESCE(f.af, 0)
+                AND {_ANIMAL_FOCUS} >= {_CANDIDATE_FOCUS}
                 AND {retained_region_sql('a')}
            )
 """
