@@ -8,7 +8,7 @@ interface ReviewDrag {card:HTMLElement;photoId:string;targets:ReviewOffsetTarget
 interface ReviewAlignDrag {targets:ReviewOffsetTarget[];startX:number;startY:number;moved:boolean}
 interface ReviewMenuItem {label?:string;title?:string;disabled?:boolean;disabledHint?:string;onClick?:()=>unknown;separator?:boolean;chips?:ReviewMenuItem[]}
 interface ReviewRule {field?:string;rules?:ReviewRule[]}
-interface ReviewFilterController {loadExpression(rules:ReviewRule[]|{rules?:ReviewRule[]},visual:unknown):void;getRules():ReviewRule[]|{rules?:ReviewRule[]};getVisual():unknown;setResultTotal(count:number):void;setVisualInfo(info:unknown):void;hasFilters():boolean;init(options:{page:string;root:HTMLElement|null;scopeLabel:string;onChange:()=>unknown;getScope:()=>{folder_id:null;collection_id:number|null}}):Promise<void>}
+interface ReviewFilterController {loadExpression(rules:ReviewRule[]|{rules?:ReviewRule[]},visual:unknown):void;getRules():ReviewRule[]|{rules?:ReviewRule[]};getVisual():unknown;setResultTotal(count:number):void;setVisualInfo(info:unknown):void;hasFilters():boolean;init(options:{page:string;root:HTMLElement|null;scopeLabel:string;onChange:()=>unknown;startEmpty:boolean;getScope:()=>{folder_id:null;collection_id:number|null}}):Promise<void>}
 interface ReviewLightboxPhoto {id:number;filename:string;edit_recipe?:ReviewRecipe;render_key?:string}
 interface ReviewState {predictions:ReviewPrediction[];allPredictions:ReviewPrediction[];currentTab:string;currentModel:string;currentCollection:string;currentSort:string;minConfidence:number;currentLabelsFingerprint:string|null;currentPhotoIdFilter:number|null;availableModels:string[];collectionPhotoIds:Set<number>|null;thumbSize:number;mode:string;reviewEvidenceFilter:string;loadPredictionsEpoch:number;predictionsReloading:boolean}
 interface ReviewGroupView {alignEyes:boolean;linkedZoom:number;zoomLevel:number;loupeLocked:boolean;offsets:Record<string,{tx:number;ty:number}>;dragging:ReviewDrag|null;loupeAlignDragging:ReviewAlignDrag|null;suppressNextClick:boolean;suppressLoupeClick:boolean;loupeLastX:number;loupeLastY:number;loupeHovering:boolean;pendingSnap:boolean;loupeZoomLevel:number;loupeOneToOne:boolean;loupePendingOneToOne:boolean}
@@ -18,6 +18,7 @@ interface ReviewGroupView {alignEyes:boolean;linkedZoom:number;zoomLevel:number;
 interface Window {
   Vireo:VireoPageHookRegistry&{predictions:{decidedPredictionIds(value:unknown):number[];groupedDecisionTracker():{alreadyDecided(id:number):boolean;record(value:unknown):number[]}}};
   VireoFilter:ReviewFilterController;
+  libraryHandoff():string;
   VireoViewPreferences:{restoreAll(element:HTMLElement|null):void};
   VireoLoadingStatus:VireoLoadingStatusApi;
   escapeHtml(value:unknown):string;

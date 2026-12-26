@@ -4,7 +4,7 @@
 // ES module.
 
 import { state } from './state.js';
-import { VireoFilter, registerPageHooks } from './shared.js';
+import { VireoFilter, libraryHandoff, registerPageHooks } from './shared.js';
 import { getSinceParam } from './helpers.js';
 import { applyMissFilters, cloneMissFilterPayload, missFilterPayload } from './filters.js';
 import { applyLegacyMissScopes, noteLegacyScopeError } from './scope.js';
@@ -71,6 +71,9 @@ VireoFilter.init({
     ? 'Possible misses · Current pipeline run'
     : 'Review · Possible misses',
   excludedValues: { flag: ['rejected'] },
+  // The Library names the photos: every possible miss in the library, or
+  // those of one review set, which the collection in the address adds below.
+  startEmpty: !!libraryHandoff(),
   onChange: applyMissFilters,
 }).then(function() {
   return applyLegacyMissScopes();

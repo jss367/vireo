@@ -16,6 +16,12 @@ def _open_page(page, label):
     expect(page.locator("#navOverflowMenu")).to_be_hidden()
 
 
+def _return_to_library(page):
+    # The tab strip renders after the navbar has bound its buttons.
+    expect(page.locator(".nav-tab.active")).to_have_count(1)
+    page.locator("#navLibrary").click()
+
+
 def _enter_classic_tool(page):
     if page.locator("#libraryMaintenance").get_attribute("open") is None:
         page.locator("#libraryMaintenance summary").click()
@@ -338,22 +344,23 @@ def test_open_fixed_selection_in_native_tool(live_server, page, tool, label, pic
     page.set_default_timeout(5000)
     page.goto(live_server["url"] + "/library?source=library")
     expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator(".lv-card input").first.check()
     _open_page(page, label)
     expect(page.locator(".nav-tab.active")).to_have_attribute("data-nav-id", tool)
-    page.locator(".lv-card input").first.check()
-    page.locator("#toolSummary").get_by_text("Prepare collection").click()
-    page.get_by_label("Collection name").fill("Frames to check")
-    page.locator("#dialogBody").get_by_text("Create collection").click()
-    page.locator("#dialogBody").get_by_text("Open collection in " + label).click()
-    expect(page.locator(picker + " option:checked")).to_have_text("Frames to check")
+    expect(page.locator(".lv-card input:checked")).to_have_count(1)
+    page.get_by_role("button", name="Review the 1 selected photo in " + label).click()
+    name = re.compile(r"^1 photo from All photos · ")
+    expect(page.locator(picker + " option:checked")).to_have_text(name)
     assert "?collection_id=" in page.url
     link = page.url
-    page.goto(live_server["url"] + "/library")
+    _return_to_library(page)
+    expect(page.locator(".lv-card")).to_have_count(5)
     page.locator("#libraryMaintenance summary").click()
     page.locator("#reopenReview").click()
+    expect(page.locator("#dialogBody")).to_contain_text(re.compile(r"1 photo · made "))
     page.locator("#dialogBody").get_by_role("button", name=label, exact=True).click()
     expect(page).to_have_url(link)
-    expect(page.locator(picker + " option:checked")).to_have_text("Frames to check")
+    expect(page.locator(picker + " option:checked")).to_have_text(name)
 
 
 def test_library_tools_do_not_offer_a_workspace_switcher(live_server, page):
@@ -890,12 +897,8 @@ def test_review_tools_open_only_the_prepared_collection(live_server, page, name,
     expect(page.locator(".lv-card")).to_have_count(1)
     _open_page(page, name)
     expect(page.locator("#viewAxes")).to_be_visible()
-    page.get_by_text("Prepare collection…").click()
-    expect(page.locator("#dialogBody")).to_contain_text("1 photo ·")
-    page.get_by_placeholder("Collection name").fill("Review one")
-    page.get_by_text("Create collection", exact=True).click()
     with page.expect_response("**" + api) as capture:
-        page.get_by_text("Open collection in " + name, exact=True).click()
+        page.get_by_role("button", name="Review this photo in " + name).click()
     response = capture.value
     assert response.ok, response.text()
     db = live_server["db"]
@@ -981,3 +984,268 @@ def test_inaturalist_compares_only_species_in_the_selected_date(live_server, pag
     expect(headings).to_have_text(["American Robin"])
     page.locator("#navPhotoView").select_option(label="All photos")
     expect(headings).to_have_text(["American Robin", "Red-tailed Hawk"])
+
+
+def test_review_tab_on_all_photos_opens_the_tool_and_library_returns_to_the_grid(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "Identify")
+    expect(page).to_have_url(url + "/review?library_scope=all")
+    expect(page.locator("#collectionFilter option:checked")).to_have_text("All collections")
+    assert not live_server["db"].library.reviews(live_server["db"].catalog_key)
+    _return_to_library(page)
+    expect(page).to_have_url(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    # Arriving at the tab from another page opens the tool the same way, and Back leaves it.
+    page.goto(url + "/jobs")
+    page.goto(url + "/library?tool=locations")
+    expect(page).to_have_url(url + "/locations/review?scope=all&library_scope=all")
+    page.go_back()
+    expect(page).to_have_url(url + "/jobs")
+
+
+def test_location_review_opened_from_all_photos_keeps_the_library_when_options_change(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "Review Photo Locations")
+    expect(page).to_have_url(url + "/locations/review?scope=all&library_scope=all")
+    expect(page.locator("#locationReviewCollection")).to_have_value("all")
+    page.locator("#locationReviewMode").select_option("time")
+    expect(page).to_have_url(url + "/locations/review?scope=all&mode=time&gap_minutes=60")
+    expect(page.locator("#navLibrary")).to_be_visible()
+    _return_to_library(page)
+    expect(page).to_have_url(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+
+
+def test_possible_misses_opened_on_the_whole_library_drops_its_saved_filters(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/misses")
+    with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/api/catalog")):
+        page.locator(".vf-search input").fill("robin")
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "Possible misses")
+    expect(page).to_have_url(url + "/misses?library_scope=all")
+    page.wait_for_function("window.VireoFilter?.isReady()")
+    assert not page.evaluate("VireoFilter.hasFilters()")
+    # Opened on its own, the page still returns to the filter it saved.
+    page.goto(url + "/misses?classic=1")
+    page.wait_for_function("window.VireoFilter?.isReady() && VireoFilter.hasFilters()")
+
+
+def test_review_tab_offers_a_review_set_when_the_tool_cannot_show_the_whole_library(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    summary = page.locator("#toolSummary")
+    # By species opened on its own shows the analysis it last stored, which one
+    # folder's Process run can have written. The tab fixes the photos on screen instead.
+    _open_page(page, "By species")
+    expect(summary.get_by_role("button", name="Review these 5 photos in By species")).to_be_visible()
+    expect(summary.get_by_role("button", name="Open By species")).to_have_count(0)
+    expect(page).to_have_url(url + "/library?tool=cull")
+    page.locator(".lv-card input").first.check()
+    expect(summary).to_contain_text("Clear the selection to review every photo in this view.")
+    _open_page(page, "Identify")
+    expect(summary).to_contain_text("Clear the selection to review your whole library.")
+
+    # ID Conflicts reads one collection. With none that holds every photo, its tab does the same.
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE collections SET rules=? WHERE id=?",
+            ('[{"field": "rating", "op": ">=", "value": 5}]', db.library.whole_collection(db.catalog_key)),
+        )
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "ID Conflicts")
+    expect(page.get_by_role("button", name="Review these 5 photos in ID Conflicts")).to_be_visible()
+    expect(page).to_have_url(url + "/library?tool=id-conflicts")
+
+
+def test_review_tab_on_a_filtered_view_starts_one_review_set_and_continues_it(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    add_rating_filter(page, 4)
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    assert not db.library.reviews(db.catalog_key)
+    page.get_by_role("button", name="Review this photo in Identify").click()
+    expect(page.locator("#collectionFilter option:checked")).to_have_text(re.compile(r"^Rating is at least 4 stars · "))
+    review, = db.library.reviews(db.catalog_key)
+    assert review["count"] == 1
+    assert page.url == f"{url}/review?collection_id={review['collection']}&library_review={review['review']}"
+
+    _return_to_library(page)
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator(".vf-chips")).to_contain_text("Rating is at least 4 stars")
+    _open_page(page, "By species")
+    summary = page.locator("#toolSummary")
+    expect(summary).to_contain_text("The fixed set has 1 photo and was made on")
+    expect(summary.get_by_role("button", name="Start a new review of this photo")).to_be_visible()
+    summary.get_by_role("button", name="Continue review of " + review["name"]).click()
+    expect(page.locator("#cullCollection option:checked")).to_have_text(review["name"])
+    assert f"/cull?collection_id={review['collection']}&" in page.url
+    assert len(db.library.reviews(db.catalog_key)) == 1
+
+
+def test_review_tab_offers_the_review_set_beside_checked_photos_and_the_whole_library(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "By species")
+    page.get_by_role("button", name="Review these 5 photos in By species").click()
+    page.wait_for_url(re.compile(r"library_review="))
+    review, = db.library.reviews(db.catalog_key)
+    _return_to_library(page)
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(page.locator(".nav-tab.active")).to_have_count(1)
+    # A checked photo keeps the grid on the Identify tab.
+    page.locator(".lv-card input").first.check()
+    _open_page(page, "Identify")
+    summary = page.locator("#toolSummary")
+    resume = summary.get_by_role("button", name="Continue review of " + review["name"])
+    expect(summary.get_by_role("button", name="Review the 1 selected photo in Identify")).to_be_visible()
+    expect(resume).to_be_visible()
+    expect(summary).to_contain_text("The fixed set has 5 photos and was made on")
+    page.locator(".lv-card input").first.uncheck()
+    expect(summary.get_by_role("button", name="Open Identify")).to_be_visible()
+    expect(summary).to_contain_text("The fixed set has 5 photos and was made on")
+    resume.click()
+    expect(page).to_have_url(f"{url}/review?collection_id={review['collection']}&library_review={review['review']}")
+    assert len(db.library.reviews(db.catalog_key)) == 1
+
+
+def test_review_tab_still_offers_the_review_set_when_the_view_has_no_photos_left(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    add_rating_filter(page, 4)
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    page.get_by_role("button", name="Review this photo in Identify").click()
+    page.wait_for_url(re.compile(r"library_review="))
+    review, = db.library.reviews(db.catalog_key)
+    # The photo stops matching the view. The fixed set still holds it.
+    with db.transaction():
+        db.photo_review.set_rating(live_server["data"]["photos"][0], 1)
+    _return_to_library(page)
+    expect(page.locator(".vf-chips")).to_contain_text("Rating is at least 4 stars")
+    expect(page.locator(".lv-card")).to_have_count(0)
+    expect(page.locator(".nav-tab.active")).to_have_count(1)
+    _open_page(page, "Identify")
+    summary = page.locator("#toolSummary")
+    expect(summary).to_contain_text("The fixed set has 1 photo and was made on")
+    expect(summary).to_contain_text("This view has no photos now, so a new review cannot start from it.")
+    expect(summary.get_by_role("button")).to_have_count(1)
+    summary.get_by_role("button", name="Continue review of " + review["name"]).click()
+    expect(page.locator("#collectionFilter option:checked")).to_have_text(review["name"])
+    expect(page.locator(".card")).to_have_count(1)
+    assert len(db.library.reviews(db.catalog_key)) == 1
+
+
+def test_review_tab_drops_checked_photos_that_left_the_view(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    add_rating_filter(page, 4)
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    page.locator(".lv-card input").first.check()
+    summary = page.locator("#toolSummary")
+    expect(summary.get_by_role("button", name="Review the 1 selected photo in Identify")).to_be_visible()
+    # Another window lowers the rating, so the checked photo leaves the view.
+    with db.transaction():
+        db.photo_review.set_rating(live_server["data"]["photos"][0], 1)
+    _open_page(page, "By species")
+    expect(page.locator(".lv-card")).to_have_count(0)
+    expect(summary).to_contain_text("This view has no photos now, so there is nothing to review in By species.")
+    expect(summary.get_by_role("button")).to_have_count(0)
+    assert not db.library.reviews(db.catalog_key)
+
+
+@pytest.mark.parametrize("moved_during", ["preview", "collections"])
+def test_review_start_belongs_to_the_view_it_was_clicked_on(live_server, page, moved_during):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    add_rating_filter(page, 4)
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    # Hold one request of the review start, as a slow library would.
+    held = []
+    step = "**/api/library/" + moved_during
+    page.route(step, lambda route: route.continue_() if held else held.append(route))
+    with page.expect_request(step):
+        page.get_by_role("button", name="Review this photo in Identify").click()
+
+    # Meanwhile the user moves on to another view and another tool. The
+    # Library sends one request at a time, so the new grid waits for the held one.
+    page.get_by_role("button", name="Remove Rating is at least 4 stars", exact=True).click()
+    _open_page(page, "By species")
+    with page.expect_response(step):
+        held[0].continue_()
+    later = page.get_by_role("button", name="Review these 5 photos in By species")
+    expect(later).to_be_visible()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    # Anything the first click still had to do is done once a later request returns.
+    page.evaluate("fetch('/api/library/views').then(r => r.json())")
+    expect(page).to_have_url(re.compile(r"/library\?"))
+    names = [row["name"] for row in db.library.reviews(db.catalog_key)]
+    if moved_during == "preview":
+        assert names == []
+    else:
+        # The set was already being saved. It keeps the name and photo of the view it came from.
+        assert len(names) == 1 and names[0].startswith("Rating is at least 4 stars · ")
+        expect(page.locator("#toastContainer")).to_contain_text("Find it under Library tools → Reopen review")
+
+    later.click()
+    expect(page.locator("#cullCollection option:checked")).to_have_text(re.compile(r"^All photos · "))
+    newest = max(db.library.reviews(db.catalog_key), key=lambda row: row["collection"])
+    assert newest["count"] == 5 and newest["name"].startswith("All photos · ")
+
+
+def test_whole_library_identify_ignores_the_scope_identify_remembers(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    add_rating_filter(page, 4)
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    page.get_by_role("button", name="Review this photo in Identify").click()
+    expect(page.locator("#collectionFilter option:checked")).to_have_text(re.compile(r"^Rating is at least 4 stars · "))
+    review, = db.library.reviews(db.catalog_key)
+    assert f"/review?collection_id={review['collection']}&" in page.url
+    # Identify now remembers that set; the Library's All photos tab must still open everything.
+    page.goto(url + "/review?library_scope=all")
+    expect(page.locator("#collectionFilter option:checked")).to_have_text("All collections")
+    expect(page.locator("#photoFilterPill")).to_have_count(0)
+
+
+def test_process_preview_without_saved_processes_links_to_the_process_page(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    with db.transaction():
+        db.conn.execute("DELETE FROM saved_processes")
+    page.set_default_timeout(6000)
+    page.goto(url + "/library?tool=process")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.get_by_role("button", name="Preview process…").click()
+    body = page.locator("#dialogBody")
+    expect(body).to_contain_text("No saved processes. Save one on the Process page, then preview again.")
+    body.get_by_role("link", name="Open Process").click()
+    expect(page).to_have_url(url + "/pipeline?from=library")
+    expect(page.locator("#navLibrary")).to_be_visible()

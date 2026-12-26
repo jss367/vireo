@@ -17,6 +17,7 @@ import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,marks,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
 import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
+import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
@@ -51,6 +52,7 @@ const selected = new Set(/** @type {number[]} */ ([]));
 /** @type {Scope} */ let scope;
 /** @type {Map<string, string>} */ const labels = new Map();
 /** @type {() => void} */ let reloadAxes;
+// The user's way out of Library mode: classic navigation on the tool's own page.
 function openFullTool() {
   sessionStorage.removeItem('vireo.library.active');
   location.assign(classicPath());
@@ -62,16 +64,35 @@ function classicPath() {
   return toolPath(tool);
 }
 el('leaveLibrary').addEventListener('click', openFullTool);
-function showHighlights() {
-  remember();
-  location.replace('/highlights');
-}
 
-/** @param {string} name @param {Data} row */
-function reviewUrl(name, row) {
+// Every way out of the Library to a tool page goes through leaveFor. It saves
+// Library mode and this tab's view first, so the tool keeps the Library's tabs
+// and Library returns to the view. The address then states the photos outright:
+// one fixed review set, or the whole library. libraryHandoff in
+// vireo-library-links.js reads it, and the tool leaves out any photo scope it
+// saved. Highlights reads the view just saved.
+/** @param {string} name @param {Data|null} set */
+function toolAddress(name, set) {
+  if (name === 'highlights') return '/highlights';
   // Older versions ignore the collection on /id-conflicts and open All Photos.
-  const path = name === 'id-conflicts' ? '/id-conflicts/review' : toolPath(name);
-  return path + '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
+  if (set) return (name === 'id-conflicts' ? '/id-conflicts/review' : toolPath(name)) +
+    '?collection_id=' + set.collection + '&library_review=' + encodeURIComponent(set.review);
+  const named = name === 'locations' ? 'scope=all&' :
+    name === 'id-conflicts' ? 'collection_id=' + catalog.whole_collection + '&' : '';
+  return toolPath(name) + '?' + named + 'library_scope=all';
+}
+/**
+ * `gen` is the generation of the view the caller acted on. A caller that waited
+ * for the server passes the one it started with, and nothing happens when the
+ * user has since moved to another view or tool.
+ * @param {string} name @param {Data|null} [set] @param {{replace?:boolean, gen?:number}} [options]
+ */
+function leaveFor(name, set = null, {replace = false, gen = generation} = {}) {
+  if (gen !== generation) return false;
+  remember();
+  if (replace) location.replace(toolAddress(name, set));
+  else location.assign(toolAddress(name, set));
+  return true;
 }
 async function reopenReview() {
   const seq = panel('Reopen review');
@@ -80,10 +101,10 @@ async function reopenReview() {
   if (data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
   if (!data.reviews.length) modal.append(node('p','No fixed reviews in this library.'));
   for (const row of data.reviews) {
-    modal.append(node('h3',row.name));
+    modal.append(node('h3',row.name),node('p',reviewSetFacts(row)));
     const actions = node('div','','lv-tools');
     for (const path of ['browse',...reviewTools]) {
-      actions.append(button(tools.get(path) || path,()=>location.assign(reviewUrl(path, row))));
+      actions.append(button(tools.get(path) || path,()=>leaveFor(path, row)));
     }
     if (row.imported) for (const task of ['quality','species']) {
       actions.append(button(task === 'quality' ? 'Review quality' : 'Review species', async () => {
@@ -222,6 +243,11 @@ function change(push = true) {
 /** @param {string} next */
 function openLibraryTool(next) {
   if (tool === next || !tools.has(next) || dialog.open) return;
+  if (reviewTools.has(next) && scope && !opening) {
+    // Checked photos stay checked, so the review tab can offer just those.
+    if (selected.size) { tool = next; return relax(); }
+    if (wholeLibrary(next)) return void leaveFor(next);
+  }
   tool = next;
   if (opening) { void openSaved(opening); return; }
   if (scope) change();
@@ -248,6 +274,26 @@ function choose(axis, choice, label = '') {
 function hasFilters() {
   const {choices,rules,visual} = scope.view;
   return !!(Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
+}
+// True when the tab can open its tool with no review set on the photos of this view.
+/** @param {string} name */
+function wholeLibrary(name) {
+  if (!catalog.tools_read_library || scope.saved_id || scope.view.source.id || hasFilters()) return false;
+  // By species with no review set shows the analysis it last stored, and a
+  // Process run on one folder can have written that. It always gets a set.
+  if (name === 'cull') return false;
+  // ID Conflicts reads one collection, so it needs the one that holds every photo.
+  return name !== 'id-conflicts' || !!catalog.whole_collection;
+}
+// Names a review set after the photos it holds: the saved view, or the filters in use, worded as their chips are.
+function viewSummary() {
+  const {view, saved_id:id} = scope;
+  const saved = id && catalog.saved.find(/** @param {Data} row */ row => row.id === id)?.name;
+  if (saved) return saved + (savedCopy === JSON.stringify(view) ? '' : ' (modified)');
+  const rules = Array.isArray(view.rules) ? view.rules : view.rules ? [view.rules] : [];
+  return [catalog.origins.find(/** @param {Data} row */ row => row.id === view.source.id)?.name,
+    ...Object.entries(view.choices).map(([axis, choice]) => chipLabel(axis, choice, labels.get(axis))),
+    ...rules.map(describe), view.visual && 'Visually similar to “' + view.visual.prompt + '”'].filter(Boolean).join(', ') || 'All photos';
 }
 
 function syncView() {
@@ -882,6 +928,43 @@ el('detailsView').addEventListener('click', () => openDetails([...selected]));
 function actionLabel() {
   updateInspector();
   showSelection(selected.size);
+  if (ready && reviewTools.has(tool)) reviewSummary();
+}
+function reviewSummary() {
+  const name = tools.get(tool) || '';
+  el('toolSummary').replaceChildren(...reviewChoices({
+    tool:name, total:result.total, picked:selected.size, whole:wholeLibrary(tool), existing:result.review,
+    open:() => leaveFor(tool), start:startReview, resume:() => leaveFor(tool, result.review),
+  }));
+}
+// One click fixes the photos on screen as a review set and opens the tool on it.
+let startingReview = false;
+async function startReview() {
+  if (startingReview) return;
+  startingReview = true;
+  try { await fixReviewSet(); }
+  finally { startingReview = false; }
+}
+async function fixReviewSet() {
+  // The photos, the name and the tool all belong to the view on screen at the
+  // click. Every load of another view, filter or tool advances `generation`.
+  const gen = generation, target = tool, ids = [...selected];
+  const expected = ids.length || result.total;
+  const name = reviewSetName((ids.length ? photoCount(ids.length) + ' from ' : '') + viewSummary(), result.review?.name);
+  const data = await request('library/preview',{...scope,action:'collection',...(ids.length ? {selection:ids} : {})});
+  // The user moved on while the photos were being fixed, so nothing is made.
+  if (gen !== generation) return;
+  if (data.blocked) throw new Error('Finish local work or pending archive changes before reviewing these photos.');
+  if (!data.token || data.count !== expected) {
+    void load();
+    throw new Error('These photos changed. Check the grid, then start the review again.');
+  }
+  const created = await request('library/collections',{action:'collection',token:data.token,name});
+  if (leaveFor(target, created, {gen})) return;
+  // The set was saved after the user moved on. They stay where they are, and
+  // a review tab reloads so it offers to continue this set.
+  window.showToast?.('Saved the review set ' + name + '. Find it under Library tools → Reopen review.', 'info');
+  if (reviewTools.has(tool) && scope && !opening) void load(Number(anchorCard()?.dataset.photo || 0));
 }
 /** @param {string[]} headings @param {(string|number|HTMLElement)[][]} rows */
 function table(headings,rows) {
@@ -924,10 +1007,6 @@ function render(position) {
   if (tool === 'map') return mapView(result,detail,cancel.signal);
   if (tool === 'keywords') status.textContent = total + ' tags used in this view';
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
-  if (reviewTools.has(tool)) {
-    status.append(node('p','Choose photos for ' + tools.get(tool) + '. A fixed collection keeps this review set intact as your view changes.'),
-      button('Prepare collection…',()=>previewAction('collection')));
-  }
   if (tool === 'process' || tool === 'export') status.append(button(
     (tool === 'process' ? 'Preview process' : 'Preview export') + '…',()=>previewAction(tool),'lv-primary'));
   results.className = 'lv-grid';
@@ -1094,7 +1173,11 @@ async function previewAction(action,ids=[...selected],version='',previous,edit) 
     const processes = await request('processes');
     if (seq !== dialogGeneration) return;
     const field = select('Process',processes.map(/** @param {Data} p */ p => [p.id,p.name]));
-    if (!field.value) return modal.append(node('p','Save a process in Classic Process first.'));
+    if (!field.value) {
+      const link = node('a','Open Process');
+      link.href = '/pipeline?from=library';
+      return modal.append(node('p','No saved processes. Save one on the Process page, then preview again.'),link);
+    }
     return modal.append(field,button('Review plan', () => reviewJob(action,{
       library_manifest:data.token,process_id:Number(field.value)
     })));
@@ -1145,9 +1228,9 @@ function createSet(data) {
       if (!submit.isConnected || !dialog.open) return;
       panel('Created ' + name.value);
       if (reviewTools.has(tool)) {
-        modal.append(button('Open collection in ' + tools.get(tool),()=>location.assign(reviewUrl(tool, created)),'lv-primary'));
+        modal.append(button('Open collection in ' + tools.get(tool),()=>leaveFor(tool, created),'lv-primary'));
       }
-      modal.append(button('Open collection in Browse',()=>location.assign(reviewUrl('browse', created))));
+      modal.append(button('Open collection in Browse',()=>leaveFor('browse', created)));
     } finally { submit.disabled = false; }
   },'lv-primary');
   modal.append(node('p','Save these photos as a fixed collection. New matches stay out.'),name,submit);
@@ -1302,7 +1385,7 @@ async function start() {
   else if (query.has('view')) {
     if (query.has('catalog') && query.get('catalog') !== catalog.catalog) throw new Error('View belongs to another catalog.');
     await openSaved(Number(query.get('view')),false);
-    if (openHighlights && scope?.saved_id) showHighlights();
+    if (openHighlights && scope?.saved_id) leaveFor('highlights', null, {replace:true});
     return;
   } else if (query.get('source') === 'filters') {
     const raw = sessionStorage.getItem('vireo.library.transfer');
@@ -1318,7 +1401,10 @@ async function start() {
     tool = destination;
     page = 1;
   } else scope = {view:fresh()};
-  if (openHighlights) return showHighlights();
+  if (openHighlights) return leaveFor('highlights', null, {replace:true});
+  // A review tab reached from another page opens its tool on the whole library,
+  // as a click on that tab here does. An entry already in history shows the grid.
+  if (!history.state?.scope && reviewTools.has(tool) && wholeLibrary(tool)) return leaveFor(tool, null, {replace:true});
   await loadFromHistory();
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();

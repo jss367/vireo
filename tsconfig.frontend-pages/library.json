@@ -22,6 +22,7 @@
     "../vireo/static/library/map.js",
     "../vireo/static/library/photo-actions.js",
     "../vireo/static/library/review-row.js",
+    "../vireo/static/library/review-start.js",
     "../vireo/static/library/scroll.js",
     "../vireo/static/library/selection.js",
     "../vireo/static/library/shared.js",

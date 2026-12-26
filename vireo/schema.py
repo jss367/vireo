@@ -40,6 +40,7 @@ from canonical_schema import (
     create_import_review_checks,
     create_import_review_journal,
     create_import_reviews,
+    create_library_review_sources,
     create_library_sources,
     create_library_transition,
     create_library_views,
@@ -1246,6 +1247,7 @@ MIGRATIONS = (
     Migration(81, "library_review_scopes", _restore_library_scopes),
     Migration(82, "photo_exports", create_photo_exports),
     Migration(83, "photo_metadata_index", create_photo_metadata_index),
+    Migration(84, "library_review_sources", create_library_review_sources),
 )
 
 

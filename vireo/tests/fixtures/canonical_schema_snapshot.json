@@ -1202,6 +1202,24 @@
   ],
   [
    "table",
+   "library_review_sources",
+   "library_review_sources",
+   "CREATE TABLE library_review_sources (\n        token TEXT PRIMARY KEY NOT NULL,\n        source TEXT,\n        created REAL NOT NULL\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_review_sources_1",
+   "library_review_sources",
+   null
+  ],
+  [
+   "index",
+   "library_review_source",
+   "library_review_sources",
+   "CREATE INDEX library_review_source ON library_review_sources(source)"
+  ],
+  [
+   "table",
    "species_choices",
    "species_choices",
    "CREATE TABLE species_choices (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        species TEXT NOT NULL,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        source TEXT,\n        reason TEXT,\n        created_at TEXT NOT NULL DEFAULT (datetime('now'))\n    )"

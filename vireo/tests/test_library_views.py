@@ -1236,6 +1236,152 @@ def test_large_inspector_location_fill_checks_the_whole_selection_and_undoes_onc
     assert db.photo_keywords.photo_ids_tagged_with(beach, ids) == {ids[0], ids[-1]}
 
 
+def _review_set(client, name, **target):
+    preview = client.post("/api/library/preview", json=dict(action="collection", **target))
+    assert preview.status_code == 200, preview.json
+    created = client.post(
+        "/api/library/collections", json=dict(action="collection", token=preview.json["token"], name=name)
+    )
+    assert created.status_code == 200, created.json
+    return created.json
+
+
+def test_a_view_finds_the_review_set_made_from_all_of_it(shared):
+    client, _, _, remote, _ = shared
+    dated = view(choices={"dates": {"op": "under", "id": "2026"}})
+    assert post(client, view=dated, tool="review")["review"] is None
+    assert "review" not in post(client, view=dated)
+
+    # A hand-picked subset is a review set of its own, never the view's.
+    _review_set(client, "Two frames", view=dated, selection=[remote])
+    assert post(client, view=dated, tool="review")["review"] is None
+
+    total = post(client, view=dated)["total"]
+    made = _review_set(client, "2026 · today", view=dated)
+    found = post(client, view=dated, tool="review")["review"]
+    assert (found["collection"], found["review"], found["name"]) == (made["collection"], made["review"], "2026 · today")
+    assert found["count"] == total
+    assert found["created"] > 0
+    assert post(client, view=view(), tool="review")["review"] is None
+
+    listed = {row["name"]: row for row in client.get("/api/library/views?reviews=1").json["reviews"]}
+    assert listed["2026 · today"]["count"] == total
+    assert listed["Two frames"]["count"] == 1
+    assert listed["Two frames"]["created"] > 0
+
+    # Starting again from the same view makes a second set, and the view offers the newer one.
+    again = _review_set(client, "2026 · later", view=dated)
+    assert post(client, view=dated, tool="review")["review"]["collection"] == again["collection"]
+
+
+def test_a_reopened_snapshot_finds_the_review_set_made_from_it(shared):
+    import json
+
+    client, db, _, _, _ = shared
+    catalog = client.get("/api/library/views").get_json()["catalog"]
+    live = client.post("/api/library/views", json={
+        "action": "create", "catalog": catalog, "name": "All", "view": view(),
+    }).get_json()
+    fixed = client.post("/api/library/views", json={
+        "action": "snapshot", "catalog": catalog, "name": "Fixed",
+        "saved_id": live["id"], "revision": 1,
+    }).get_json()
+    stored = json.loads(db.library.saved(fixed["id"])["definition"])
+    # Opening a saved view in the Library adds the catalog and empty choices.
+    made = _review_set(client, "Fixed · today", saved_id=fixed["id"],
+                       view={**stored, "catalog": catalog, "choices": {}})
+    found = post(client, saved_id=fixed["id"], tool="review")["review"]
+    assert found["collection"] == made["collection"]
+
+
+def test_a_deleted_review_set_is_no_longer_offered(shared):
+    client, db, _, _, _ = shared
+    made = _review_set(client, "Everything", view=view())
+    assert post(client, view=view(), tool="review")["review"]["collection"] == made["collection"]
+    with db.transaction():
+        db.conn.execute("DELETE FROM collections WHERE id=?", (made["collection"],))
+    assert post(client, view=view(), tool="review")["review"] is None
+    # The next saved set clears the record of the deleted one.
+    _review_set(client, "Everything again", view=view())
+    assert db.conn.execute("SELECT COUNT(*) FROM library_review_sources").fetchone()[0] == 1
+
+
+def test_catalog_reports_whether_review_tools_read_every_library_photo(shared):
+    client, db, _, remote, _ = shared
+    assert client.get("/api/library/views").json["tools_read_library"] is True
+    _outside_photo_set(db, remote)
+    assert client.get("/api/library/views").json["tools_read_library"] is False
+
+
+def test_a_view_finds_its_review_set_however_the_definition_is_written(shared):
+    client, db, _, _, _ = shared
+    catalog = client.get("/api/library/views").json["catalog"]
+
+    def save(action, name, definition):
+        made = client.post(
+            "/api/library/views", json=dict(action=action, catalog=catalog, name=name, view=definition)
+        )
+        assert made.status_code == 200, made.json
+        return made.json["id"]
+
+    def found(**target):
+        review = post(client, tool="review", **target)["review"]
+        return review and review["collection"]
+
+    def opened(definition):
+        """The view as the Library sends it once the saved view is open."""
+        return {**definition, "catalog": catalog, "choices": definition.get("choices", {})}
+
+    # A snapshot stores only its version and source. The first read sends the saved id alone.
+    snapshot = save("snapshot", "Frozen", view())
+    stored = post(client, saved_id=snapshot)["view"]
+    assert "choices" not in stored and "catalog" not in stored
+    made = _review_set(client, "Frozen · today", saved_id=snapshot, view=opened(stored))["collection"]
+    assert found(saved_id=snapshot) == made
+    assert found(saved_id=snapshot, view=opened(stored)) == made
+
+    # A live saved view, read by id and then sent back with the defaults filled in.
+    dated = {"dates": {"op": "under", "id": "2026"}}
+    live = save("create", "Dated", view(choices=dated))
+    made = _review_set(client, "Dated · today", saved_id=live)["collection"]
+    assert found(saved_id=live, view=opened(view(choices=dated))) == made
+    assert found(saved_id=live, view=view(choices=dated, rules=[], visual=None)) == made
+
+    # An unsaved filtered view: key order, the catalog stamp and empty defaults change nothing.
+    rule = {"field": "rating", "op": ">=", "value": 3}
+    made = _review_set(client, "Rated · today", view=view(rules=[rule]))["collection"]
+    reordered = {"rules": [dict(reversed(rule.items()))], "choices": {}, "catalog": catalog, **view()}
+    assert found(view=reordered) == made
+    assert found(view=view(rules={"mode": "all", "rules": [rule]})) == made
+    assert found(view=view(rules={"rules": [rule]})) == made
+    folder = db.conn.execute("SELECT folder_id FROM photos WHERE id=1").fetchone()[0]
+    made = _review_set(client, "Folder · today", view=view(choices={"folders": {"op": "under", "id": folder}}))
+    emptied = {"folders": {"op": "under", "id": folder, "exclude": []}}
+    assert found(view=view(choices=emptied)) == made["collection"]
+    # A different filter, or the same filter on another saved view, is another source.
+    assert found(view=view(rules=[{**rule, "value": 4}])) is None
+    assert found(view=view(rules={"mode": "any", "rules": [rule, {**rule, "value": 4}]})) is None
+    assert found(saved_id=live, view=view(choices=dated, rules=[rule])) is None
+
+
+def test_catalog_names_the_collection_that_holds_every_photo(shared):
+    client, db, owner, _, _ = shared
+    everything = db.conn.execute(
+        "SELECT id FROM collections WHERE workspace_id=? AND name='All Photos'", (owner,)
+    ).fetchone()[0]
+    assert client.get("/api/library/views").json["whole_collection"] == everything
+    # Its name is free to change. Rules that leave photos out no longer hold the library.
+    with db.transaction():
+        db.conn.execute("UPDATE collections SET name='Everything' WHERE id=?", (everything,))
+    assert client.get("/api/library/views").json["whole_collection"] == everything
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE collections SET rules=? WHERE id=?",
+            ('[{"field": "rating", "op": ">=", "value": 3}]', everything),
+        )
+    assert client.get("/api/library/views").json["whole_collection"] is None
+
+
 @pytest.mark.parametrize(
     "model,expected",
     [

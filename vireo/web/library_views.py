@@ -70,6 +70,8 @@ def create_library_blueprint(
             thumb_default=settings.get("browse_thumb_default"),
             origins=db.library.origins(),
             saved=db.library.list_saved(),
+            tools_read_library=db.library.tools_read_library(db.catalog_key),
+            whole_collection=db.library.whole_collection(db.catalog_key),
         )
 
     @bp.post("/api/library/views")
@@ -162,6 +164,8 @@ def create_library_blueprint(
                     raise ValueError("Expected a list of selected photos")
                 result["retained"] = db.library.retained(resolved.rel, [positive(pid) for pid in retain])
             result["folder_health"] = get_folder_health_version(db)
+            if body.get("tool") == "review":
+                result["review"] = resolved.review()
             if not body.get("preview"):
                 result.update(resolved.page(body))
                 cards = result.get("photos") or result.get("groups") or []
