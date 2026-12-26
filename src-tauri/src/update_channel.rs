@@ -13,6 +13,14 @@ pub enum Channel {
 }
 
 impl Channel {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Stable => "Stable",
+            Self::Beta => "Beta",
+            Self::Alpha => "Alpha",
+        }
+    }
+
     fn endpoint(self) -> &'static str {
         match self {
             Self::Stable => "https://vireo.photo/updates/stable.json",
@@ -68,14 +76,15 @@ pub fn update_channel(app: AppHandle) -> Result<Channel, String> {
 pub fn updater(
     app: &AppHandle,
     timeout: std::time::Duration,
-) -> Result<Updater, Box<dyn std::error::Error>> {
+) -> Result<(Channel, Updater), Box<dyn std::error::Error>> {
     let channel = update_channel(app.clone())?;
     // Keep Tauri's strictly-newer version comparison and signature verification.
-    Ok(app
+    let updater = app
         .updater_builder()
         .timeout(timeout)
         .endpoints(vec![channel.endpoint().parse()?])?
-        .build()?)
+        .build()?;
+    Ok((channel, updater))
 }
 
 #[cfg(test)]
