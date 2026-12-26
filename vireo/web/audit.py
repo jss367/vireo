@@ -175,9 +175,20 @@ def create_audit_blueprint(
     def api_subject_counts() -> ResponseReturnValue:
         from services.subject_audit import subject_findings
 
-        rows = subject_findings(get_db())
-        return jsonify({key: sum(row[key] for row in rows)
-                        for key in ("unnamed", "stale_mask", "stale_score", "unverified_box")})
+        db = get_db()
+        with db.transaction(join=True):
+            db.hold_read_snapshot()
+            rows = subject_findings(db)
+            counts = {key: sum(row[key] for row in rows)
+                      for key in ("unnamed", "stale_mask", "stale_score", "unverified_box")}
+            if request.args.get("include") != "selection":
+                return jsonify(counts)
+            # An orphaned mask has no replacement target. Unverified reviewer
+            # boxes need confirmation on the original before processing.
+            ids = [row["id"] for row in rows if row["detection_id"] is not None
+                   and not row["unverified_box"] and (row["stale_mask"] or row["stale_score"])]
+            return jsonify(**counts, catalog=db.library.catalog(),
+                           selection=db.photos.filter_out_wildlife_excluded(ids))
 
     @blueprint.route("/api/audit/drift")
     def api_audit_drift() -> ResponseReturnValue:

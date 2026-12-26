@@ -294,11 +294,14 @@ function countsHarness() {
   const result = {};
   // The module runs as a script: its import of safeFetch from shared.js is
   // dropped, so the name is the context global supplied here.
+  const selection = {addEventListener(type, callback) { this[type] = callback; }};
   const context = {safeFetch: queue.fetch, HTMLDetailsElement: Details,
-    document: {getElementById: id => id === 'subjectCounts' ? details : result}};
+    sessionStorage: {setItem: (key, value) => { selection[key] = JSON.parse(value); }},
+    location: {assign: url => { selection.next = url; }},
+    document: {getElementById: id => id === 'subjectCounts' ? details : id === 'subjectSelection' ? selection : result}};
   vm.runInNewContext(
     moduleAsScript(readFileSync('vireo/static/pipeline/subject-counts.js', 'utf8')) + '\nbindSubjectCounts();', context);
-  return {requests: queue.requests, result, toggle(open) { details.open = open; return details.toggle({target: details}); }};
+  return {requests: queue.requests, selection, result, toggle(open) { details.open = open; return details.toggle({target: details}); }};
 }
 
 for (const lateFailure of [false, true]) {
@@ -394,4 +397,25 @@ test('Audit opens through the Library picker and preserves direct links to speci
     assert.equal(context.libraryToolForPath('/audit'), 'audit');
     assert.deepEqual(destinations, search ? [] : ['/library?tool=audit']);
   }
+});
+
+test('subject mismatches open only the counted photos and expire on refresh', async () => {
+  const h = countsHarness();
+  const opening = h.toggle(true);
+  h.requests[0].resolve({unnamed:0, stale_score:2, stale_mask:1, selection:[7,9], catalog:'birds'});
+  await opening;
+  assert.equal(h.selection.hidden, false);
+  assert.match(h.selection.textContent, /2 photos/);
+  h.selection.click();
+  assert.deepEqual(h.selection['vireo.library.transfer'],
+    {catalog:'birds', base:{rules:[{field:'photo_ids', value:[7,9]}]}});
+  assert.equal(h.selection.next, '/library?source=filters');
+  await h.toggle(false);
+  h.selection.next = null;
+  h.selection.click();
+  assert.equal(h.selection.next, null);
+  const refresh = h.toggle(true);
+  h.requests[1].resolve({unnamed:0, stale_score:0, stale_mask:0, selection:[], catalog:'birds'});
+  await refresh;
+  assert.equal(h.selection.hidden, true);
 });

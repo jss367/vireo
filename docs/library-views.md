@@ -161,6 +161,8 @@ Switching between Library tools keeps your view and the photos you checked. The 
 
 ### Check photos with Audit
 
+In **Process → Library subject evidence**, open the photos with mismatched measurements in the Library. This filter includes each photo once if its active mask or quality score no longer matches its subject. It omits photos marked as non-wildlife, photos without a retained subject and reviewer boxes that still need confirmation. Review the filtered photos, then choose **Process** to preview the run. Close and reopen **Library subject evidence** after processing to refresh the selection.
+
 Choose **Pages → Audit**. In a filtered view, confirm the photo count before opening Audit. Check individual photos first to limit the review to your selection. A fixed review checks keywords, missing originals, subjects, camera clocks, GPS jumps and file hashes. Run Audit on all photos to also look for untracked files and stray sidecars. A fixed review leaves the whole library’s audit summary unchanged.
 
 **Run All Checks** creates one job. Expand it in **Jobs** to see each check. You can also run a single check from its tab. Leave the page while it runs and choose **Open audit** in Jobs to see the findings. Canceling keeps the reports for finished checks. An older report shows what Vireo found at the time of the check.

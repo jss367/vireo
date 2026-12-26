@@ -136,6 +136,7 @@ function fresh(originId) {
 }
 /** @param {Data} old */
 function transfer(old) {
+  if (old.catalog && old.catalog !== catalog.catalog) throw new Error('These photos belong to another catalog.');
   const view = fresh();
   const base = old.base;
   if (base.rules) view.rules = base.rules;
