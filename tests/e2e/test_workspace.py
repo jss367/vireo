@@ -291,7 +291,7 @@ def test_work_locally_explains_processing_blocker(live_server, page, tmp_path):
 
         panel = page.locator("#localWorkspaceContent")
         expect(panel).to_contain_text(
-            "Pipeline is running. Work Locally will be available when it finishes or is cancelled.",
+            "Process photos is running. Work Locally will be available when it finishes or is cancelled.",
             timeout=5000,
         )
         expect(panel.get_by_role("link", name="View Jobs")).to_be_visible()
@@ -346,7 +346,7 @@ def test_open_work_locally_dialog_disables_when_processing_starts(
         page.evaluate("() => window.vireoLocalFolders.load()")
         expect(copy_button).to_be_disabled()
         expect(modal.locator("#stageLocalFoldersError")).to_contain_text(
-            "Pipeline is running. Work Locally will be available when it finishes or is cancelled."
+            "Process photos is running. Work Locally will be available when it finishes or is cancelled."
         )
 
         release.set()
