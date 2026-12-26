@@ -176,6 +176,7 @@
   .dup-card .workspaces {
     font-size: 10px; color: var(--text-secondary); margin-top: 2px;
   }
+  .dup-card .workspaces a { color: var(--accent); }
   .dup-card .reason {
     font-size: 11px; color: var(--danger); margin-top: 4px;
     font-style: italic;
@@ -354,6 +355,11 @@
 
   <div class="dup-filterbar" style="margin-bottom: 12px;">
     {% include '_filterbar.html' %}
+  </div>
+
+  <div id="duplicateFilterError" class="group-warning" role="alert" hidden>
+    Could not load the requested filters. Duplicate groups are hidden.
+    <a href="/duplicates">Reopen Duplicates</a>
   </div>
 
   <div class="page-header">
