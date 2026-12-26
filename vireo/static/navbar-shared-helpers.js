@@ -1376,6 +1376,14 @@ function _timeAgo(isoStr) {
   return d.toLocaleDateString();
 }
 
+/** @param {'history' | 'jobs' | 'logs'} tab */
+export function showBottomPanel(tab) {
+  // The palette can open over the lightbox, which covers the bottom panel.
+  if (nativeMenuLightboxOpen()) closeLightbox();
+  if (!document.getElementById('bottomPanel')?.classList.contains('open')) toggleBottomPanel();
+  switchBpTab(tab);
+}
+
 export function toggleBottomPanel() {
   var panel = /** @type {HTMLElement} */ (document.getElementById('bottomPanel'));
   var toggle = /** @type {HTMLElement} */ (document.getElementById('bottomToggle'));
