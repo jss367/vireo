@@ -20,6 +20,7 @@ function harness(safeFetch, isUnidentified = false) {
     highlightsScopeParams: () => new URLSearchParams({folder_id: folderId}),
     requestScopeParams: () => new URLSearchParams({folder_id: folderId}),
     appendHighlightFilterParams: () => {},
+    readsLibraryView: () => false,
   });
   for (const file of ['render.js', 'species.js', 'ordering.js']) {
     const url = new URL('../../vireo/static/highlights/' + file, import.meta.url);

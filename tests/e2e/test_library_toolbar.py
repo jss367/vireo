@@ -236,7 +236,8 @@ def test_refresh_shows_a_rating_changed_outside_this_window(live_server, page):
     expect(marks).not_to_contain_text("★ 5")
     refresh.click()
     expect(marks).to_contain_text("★ 5")
-    page.get_by_test_id("nav-highlights").click()
+    # The iNaturalist tool has its own "Refresh observations"; the view's button keeps one name.
+    page.goto(live_server["url"] + "/inaturalist")
     expect(refresh).to_have_text("Refresh")
 
 
