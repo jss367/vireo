@@ -23,7 +23,7 @@ import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
 import {anchorCard, firstVisibleCard, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
-import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
+import {reviewChoices,reviewProgress,reviewSetFacts,reviewSetName,reviewStatus} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
@@ -997,6 +997,7 @@ function actionLabel() {
   if (ready && reviewTools.has(tool)) reviewSummary();
 }
 function reviewSummary() {
+  if (startingReview) return el('toolSummary').replaceChildren(reviewStatus);
   const name = tools.get(tool) || '';
   el('toolSummary').replaceChildren(...reviewChoices({
     tool:name, total:result.total, picked:selected.size, whole:wholeLibrary(tool), existing:result.review,
@@ -1008,14 +1009,22 @@ let startingReview = false;
 async function startReview() {
   if (startingReview) return;
   startingReview = true;
+  errorBox.hidden = true;
+  reviewSummary();
   try { await fixReviewSet(); }
-  finally { startingReview = false; }
+  finally {
+    startingReview = false;
+    reviewProgress.done();
+    if (ready && reviewTools.has(tool)) reviewSummary();
+  }
 }
 async function fixReviewSet() {
   // The photos, the name and the tool all belong to the view on screen at the
   // click. Every load of another view, filter or tool advances `generation`.
   const gen = generation, target = tool, ids = [...selected];
   const expected = ids.length || result.total;
+  const description = photoCount(expected) + ' for ' + tools.get(target);
+  reviewProgress.start('Preparing ' + description + '…');
   const name = reviewSetName((ids.length ? photoCount(ids.length) + ' from ' : '') + viewSummary(), result.review?.name);
   const data = await request('library/preview',{...scope,action:'collection',...(ids.length ? {selection:ids} : {})});
   // The user moved on while the photos were being fixed, so nothing is made.
@@ -1025,6 +1034,7 @@ async function fixReviewSet() {
     void load();
     throw new Error('These photos changed. Check the grid, then start the review again.');
   }
+  reviewProgress.start('Saving the review of ' + description + '…');
   const created = await request('library/collections',{action:'collection',token:data.token,name});
   if (leaveFor(target, created, {gen})) return;
   // The set was saved after the user moved on. They stay where they are, and

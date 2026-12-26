@@ -6,6 +6,7 @@ export async function lifeExplorer() { return import('../life-list/explorer.js')
 export {openPinEditor, loadMapLibrary} from '../photo-pins/editor.js';
 export {browseForFolder} from '../library-sidebar/shared.js';
 export {processEditor} from '../process-settings/fields.js';
+export const VireoLoadingStatus = window.VireoLoadingStatus;
 export const exportPresets = window.VireoExportPresets;
 export {showComparison} from '../inat-comparison/queue.js';
 export {bindAxes,dateLabel,drawSavedViews} from '../library-sidebar/sidebar.js';

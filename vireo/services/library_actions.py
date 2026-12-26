@@ -19,7 +19,11 @@ if TYPE_CHECKING:
     from services.visual_scope import VisualScope
 
 
-def _state(row: JsonDict) -> str:
+def _state(row: JsonDict, action: str) -> str:
+    # A fixed review saves catalog membership only. Recheck the entire catalog
+    # row, including storage transitions, without visiting each original twice.
+    if action == "collection":
+        return digest(row)
     try:
         stat = os.stat(os.path.join(row["path"], row["filename"]))
         file = [stat.st_size, stat.st_mtime_ns, stat.st_ino]
@@ -96,7 +100,7 @@ def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
         if not value:
             raise ValueError("Version no longer exists")
         definition.update(version_id=version, version_revision=value["revision"])
-    states = [(r["id"], _state(r)) for r in rows]
+    states = [(r["id"], _state(r, action)) for r in rows]
     token = secrets.token_urlsafe(24)
     config = db.effective_config() if owner else {}
     settings = digest(config) if owner else ""
@@ -147,7 +151,7 @@ def verify(db: Database, token: Any, action: str, *, worker: bool = False) -> tu
     rel = repo.relation([{"field": "photo_ids", "value": ids}])
     if len(repo.identities(rel)) != len(ids):
         raise ValueError("Photo membership changed. Preview again.")
-    if {r["id"]: _state(r) for r in repo.targets(rel)} != states:
+    if {r["id"]: _state(r, action) for r in repo.targets(rel)} != states:
         raise ValueError("A photo or its storage changed. Preview again.")
     return head, ids
 

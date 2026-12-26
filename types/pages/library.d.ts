@@ -1,4 +1,7 @@
+/// <reference path="../loading-status.d.ts" />
+
 interface Window {
+  VireoLoadingStatus: VireoLoadingStatusApi;
   formatBytes(value:number):string;
   vireoEditNav?: {
     setList(ids:number[], current:number):void;
