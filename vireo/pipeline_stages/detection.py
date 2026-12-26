@@ -441,7 +441,7 @@ class _DetectPass:
             _det_conf = config_value(_effective_cfg, "detector_confidence")
         except Exception:  # broad: settings fall back to defaults so the anchors still get built
             log.warning(
-                "Could not read workspace detector settings; using defaults",
+                "Could not read library detector settings. Using defaults",
                 exc_info=True,
             )
             _effective_cfg = {}

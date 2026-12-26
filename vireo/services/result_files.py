@@ -39,7 +39,7 @@ def delete_workspace_results(
             pass
         except OSError as exc:
             # IDs remain reserved even when an OS lock leaves files behind.
-            log.warning("Could not remove workspace results %s", path, exc_info=True)
+            log.warning("Could not remove library results %s", path, exc_info=True)
             errors.append(f"Could not remove {path}: {exc}")
     return errors
 

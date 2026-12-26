@@ -400,7 +400,7 @@ def create_system_blueprint(
     ``/api/recent-destinations`` read-modify-write the settings file through
     ``config.read_raw_config_file`` under ``config.settings_write_lock``.
 
-    The shutdown endpoints are exempt from ``create_app``'s workspace mutation
+    The shutdown endpoints are exempt from ``create_app``'s library mutation
     reservation by their blueprint-qualified names (``system.api_shutdown``,
     ``system.api_v1_shutdown``).
     """
@@ -539,7 +539,7 @@ def create_system_blueprint(
             folder = db.folders.get(fid_int)
             if not folder:
                 return "", False, json_error("folder not found", 404)
-            # Reject reveal for folders not linked to the active workspace,
+            # Reject reveal for folders not linked to the library,
             # matching the photo branch's verify_workspace gate.
             if fid_int not in db.workspace_folders.visible_ids(db.catalog_key, [fid_int]):
                 return "", False, json_error("folder not found", 404)
@@ -557,7 +557,7 @@ def create_system_blueprint(
         Body: {"photo_id": <int>} OR {"folder_id": <int>}
         Use "target": "paired_jpeg" with a photo ID to reveal its JPEG companion.
         Photo requests with "scope": "duplicates" use catalog-wide duplicate
-        membership instead of workspace visibility, like duplicate thumbnails.
+        membership instead of library visibility, like duplicate thumbnails.
 
         Photo reveals select the file in its parent directory (macOS ``open
         -R``, Windows ``explorer /select,``, Linux ``xdg-open <parent dir>``).
@@ -827,9 +827,9 @@ def create_system_blueprint(
 
         try:
             effective = get_db().get_effective_config(cfg.load())
-        except Exception:  # broad: workspace overrides are optional here; the global config still answers
+        except Exception:  # broad: library overrides are optional here; the global config still answers
             log.warning(
-                "Could not apply workspace overrides for system info; using global config",
+                "Could not apply library overrides for system info; using global config",
                 exc_info=True,
             )
             effective = cfg.load()
@@ -931,7 +931,7 @@ def create_system_blueprint(
                 if os.path.isfile(fp):
                     thumb_size += os.path.getsize(fp)
 
-        # ``photo_count`` is the workspace's total inventory (includes photos
+        # ``photo_count`` is the library's total inventory (includes photos
         # in folders flagged 'missing'), so the dashboard's headline number
         # stays honest when an external drive is unmounted instead of
         # collapsing to 0. ``accessible_photo_count`` is the actionable

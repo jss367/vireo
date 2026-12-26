@@ -103,10 +103,10 @@ def runtime_path():
 
 
 class Client:
-    """One local session bound to a workspace. Reuse it across review passes."""
+    """One local session bound to a catalog. Reuse it across review passes."""
 
     def __init__(self, workspace, runtime=None):
-        check(type(workspace) is int and workspace > 0, "Expected a workspace ID")
+        check(type(workspace) is int and workspace > 0, "Expected a catalog key")
         self.workspace = workspace
         self.unsupported = set()
         self.expired = set()
@@ -260,7 +260,7 @@ class Client:
                 and j["status"] in ("running", "queued", "paused", "pausing")
                 and j.get("workspace_id") == self.workspace
             ]
-            # Cull may contain a prior import. Verify every returned neighbor in this workspace.
+            # Cull may contain a prior import. Verify every returned neighbor in this library.
             selected = set(scope)
             groups = [e for e in saved["encounters"] if not selected.isdisjoint(e["photo_ids"])]
             members = ids(i for e in groups for i in e["photo_ids"]) if groups else []
@@ -299,7 +299,7 @@ class Client:
             except Refused as exc:
                 if exc.status != 404:
                     raise
-                self.active()  # An inactive workspace can also hide historical jobs.
+                self.active()  # A different catalog can also hide historical jobs.
                 self.expired.add(job_id)
                 raise Deferred(HISTORY) from exc
             check(data["id"] == job_id and data.get("workspace_id") in (None, self.workspace), HISTORY)
@@ -505,7 +505,7 @@ class Review:
         """Moves are separately verified (photo ID, previous path, new path) triples."""
         check(self.baseline.exists(), "Missing baseline")
         include = ["subject"] if any("subject" in row for row in self.expected.values()) else []
-        # Clears a pause left by workspace_changed once the original workspace is active again.
+        # Clears a pause left by workspace_changed once the client reconnects to the original catalog.
         self.api.active()
         rows, missing, _ = self.api.photos(self.ids, include)
         scope = set(self.api.scope(self.collection))
@@ -711,7 +711,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["start", "reconcile", "groups", "job"])
     parser.add_argument("--run", type=Path, required=True)
-    parser.add_argument("--workspace", type=int, required=True)
+    parser.add_argument("--catalog-key", "--workspace", dest="catalog_key", type=int, required=True,
+                        help="Catalog key returned as id by /api/catalog")
     parser.add_argument("--collection", type=int, required=True)
     parser.add_argument("--import-id", required=True)
     parser.add_argument("--ids", type=Path, required=True, help="JSON array of original photo IDs")
@@ -719,7 +720,7 @@ def main():
     parser.add_argument("--job-id")
     parser.add_argument("--wait", type=int, default=0)
     args = parser.parse_args()
-    api = Client(args.workspace, args.runtime)
+    api = Client(args.catalog_key, args.runtime)
     run = Review(api, args.run, args.import_id, args.collection, json.loads(args.ids.read_text(encoding="utf-8")))
     if args.action == "start":
         result = run.start()

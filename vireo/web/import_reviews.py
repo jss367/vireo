@@ -68,7 +68,7 @@ def _queue(db: Database, get_runner: GetRunner) -> JsonDict:
         raise ValueError("Use proposals=1 to compare originals")
     if (not required.issubset(args) or set(args) - required - optional
             or any(len(args.getlist(k)) != 1 for k in args)):
-        raise ValueError("Supply workspace, run and task plus either a group key or queue filters")
+        raise ValueError("Supply expected_workspace_id, run_key and task plus either a group key or queue filters")
     jobs = get_runner().list_jobs()
     with db.transaction():
         db.hold_read_snapshot()

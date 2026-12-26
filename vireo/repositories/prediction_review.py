@@ -1,8 +1,7 @@
-"""SQL fragments for workspace-scoped prediction review reads.
+"""SQL fragments for library-scoped prediction review reads.
 
-Predictions are shared classifier output; review metadata belongs to one
-workspace. Use both fragments in review-aware queries, binding the workspace
-id at the join's ``?`` before subsequent query parameters. Keep detector
+Classifier output and library review decisions are stored separately.
+Use both fragments in review-aware queries, binding the catalog key at the join's ``?`` before subsequent query parameters. Keep detector
 confidence, label-set currency and visibility predicates at the call site:
 their meaning varies across reads.
 
@@ -12,7 +11,7 @@ For example, bind ``(workspace_id, detection_id)`` to::
         FROM predictions pr {prediction_review_join('pr')}
         WHERE pr.detection_id = ?'''
 
-The fragments preserve ordinary joins (including correlated workspace
+The fragments preserve ordinary joins (including correlated catalog key
 expressions) so SQLite can use the prediction_review composite primary key
 without materializing a catalog-wide intermediate result.
 """
@@ -41,14 +40,14 @@ def prediction_review_join(
 
     ``required=True`` keeps only explicitly reviewed rows. ``workspace`` is
     either a bound parameter or a qualified column in a correlated query;
-    never interpolate a workspace id or request text into the SQL.
+    never interpolate a catalog key or request text into the SQL.
     """
     prediction_alias = _identifier(prediction_alias)
     review_alias = _identifier(review_alias)
     if workspace != "?":
         parts = workspace.split(".")
         if len(parts) != 2:
-            raise ValueError(f"Expected a workspace parameter or qualified column: {workspace!r}")
+            raise ValueError(f"Expected a catalog key parameter or qualified column: {workspace!r}")
         workspace = ".".join(_identifier(part) for part in parts)
     kind = "JOIN" if required else "LEFT JOIN"
     return (
@@ -59,7 +58,7 @@ def prediction_review_join(
 
 
 def prediction_review_status(review_alias: str = "pr_rev") -> str:
-    """Effective status: a missing review row means pending in this workspace."""
+    """Effective status: a missing review row means pending in the library."""
     return f"COALESCE({_identifier(review_alias)}.status, 'pending')"
 
 

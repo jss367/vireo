@@ -138,7 +138,7 @@ def record(db: Database, body: JsonDict, *, automatic: bool = False) -> JsonDict
     """Append one homogeneous report under the writer lock without changing any photo."""
     if set(body) != {"expected_workspace_id", "run_key", "request_id", "expected_revision",
                      "actor", "activity", "task", "photo_ids"}:
-        raise ValueError("Supply workspace, run, request ID, revision, actor, activity, task and photo IDs")
+        raise ValueError("Supply expected_workspace_id, run_key, request_id, expected_revision, actor, activity, task and photo_ids")
     run = lookup(db, body["run_key"])
     rid = run["id"]
     request_id = _key(body["request_id"])

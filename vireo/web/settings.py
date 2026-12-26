@@ -1,4 +1,4 @@
-"""Settings: the global config file, per-workspace overrides, backup and restore.
+"""Settings: the global config file, per-library overrides, backup and restore.
 
 ``/api/config`` is the curated settings form's full-snapshot endpoint; the
 ``/api/settings/*`` routes back the schema-rendered settings UI (one key per
@@ -53,7 +53,7 @@ def queue_location_keyword_cleanup_for_workspace(db: Database, workspace_id: int
         return True
     except Exception:  # broad: a saved setting must not be undone by its cleanup side effect
         log.warning(
-            "Failed to queue location cleanup for workspace %s",
+            "Failed to queue location cleanup for library %s",
             workspace_id, exc_info=True,
         )
         return False
@@ -75,10 +75,10 @@ def queue_location_keyword_cleanup_reporting(db: Database, workspace_id: int) ->
 
 
 def workspace_effective_setting(raw_override: str | None, global_cfg: JsonDict, key: str) -> bool:
-    """Resolve a workspace's effective boolean setting.
+    """Resolve the library's effective boolean setting.
 
-    ``raw_override`` is the ``workspaces.config_overrides`` column value
-    (JSON string, dict, or None). If the workspace defines its own value
+    ``raw_override`` is the ``catalog_settings.config_overrides`` column value
+    (JSON string, dict, or None). If the library defines its own value
     for ``key``, that wins; otherwise the global config value is used.
     Kept boolean-only because the location-keywords cleanup transition
     check is boolean-valued; a future generalization would need to widen
@@ -103,7 +103,7 @@ def workspace_effective_setting(raw_override: str | None, global_cfg: JsonDict, 
 def queue_location_keyword_cleanup_on_global_off(
     db: Database, previous_global: JsonDict, current_global: JsonDict,
 ) -> str | None:
-    """Queue cleanup in every workspace whose effective setting flipped off.
+    """Queue cleanup if the library's effective setting turned off.
 
     ``write_location_keywords_to_xmp`` promises in its own description
     that turning it off removes the keywords Vireo wrote on the next
@@ -111,17 +111,16 @@ def queue_location_keyword_cleanup_on_global_off(
     after a successful write the previous run's ``location`` row is
     gone, so a bare setting flip would strand the sidecars until the
     user reassigned each place by hand or ran the Settings backfill.
-    Detect the True → False transition per workspace here (workspace
-    overrides win over the global) and queue the affected photos.
+    Check for a True → False transition after applying library overrides
+    and queue the affected photos.
 
-    Returns the ``location_keyword_cleanup_warning`` for any workspace
-    whose cleanup could not be queued, or ``None``.
+    Return ``location_keyword_cleanup_warning`` if cleanup could not be
+    queued, or ``None``.
     """
     key = LOCATION_KEYWORDS_SETTING
     prev_global_val = bool((previous_global or {}).get(key, False))
     cur_global_val = bool((current_global or {}).get(key, False))
-    # A workspace with its own override for this key is not affected
-    # by a global toggle -- its effective value doesn't change.
+    # A library override takes precedence over changes to the global value.
     if prev_global_val == cur_global_val:
         return None
     try:
@@ -174,7 +173,7 @@ def _with_warning(payload: JsonDict, warning: str | None) -> JsonDict:
 
 
 def read_workspace_overrides(db: Database) -> JsonDict:
-    """Return the active workspace's config_overrides as a dict (or {}).
+    """Return the library's config_overrides as a dict (or {}).
 
     Coerces non-dict payloads (possible via legacy workspace
     create/update APIs) to ``{}`` so dotted-key mutation in the schema
@@ -631,8 +630,8 @@ def _merge_config_body(body: JsonDict, current: JsonDict) -> None:
             # weights/miss/eye sliders it renders) doesn't wipe the
             # keys it didn't include. Without this, the global
             # ``pipeline.default_process_id`` would silently reset to
-            # null on every autosave and workspaces inheriting it
-            # would go back to import-only.
+            # null on every autosave and imports using the global
+            # default would go back to import-only.
             if (
                 isinstance(cfg.DEFAULTS[key], dict)
                 and isinstance(body[key], dict)
@@ -647,10 +646,8 @@ def _default_process_id_error(current: JsonDict, get_db: GetDb) -> str | None:
     """The refusal message for a bad ``pipeline.default_process_id``, or None."""
     # default_process_id points into saved_processes; _merge_config_body
     # can carry a stale or foreign id into the global config.
-    # Reject it here like the settings PATCH/import paths, else
-    # workspaces inheriting this global default hit "unknown process
-    # id" in _validate_after_import on their next import instead of
-    # starting it.
+    # Reject an unknown process here so the next import can start with
+    # the configured default.
     pipeline_current = current.get("pipeline")
     if isinstance(pipeline_current, dict):
         pid = pipeline_current.get("default_process_id")
@@ -825,7 +822,7 @@ def create_settings_blueprint(
         # A global toggle from on → off must honor the setting's own
         # description: "Turning this off removes the keywords Vireo wrote
         # on the next sync." Sync only visits queued photos, so queue them
-        # here for every workspace whose effective value transitioned off.
+        # here if the effective setting turned off.
         warnings = [
             queue_location_keyword_cleanup_on_global_off(quota_db, previous, current),
             _catalog_backup_dir_side_effect(current, previous),
@@ -945,10 +942,10 @@ def create_settings_blueprint(
 
     @blueprint.route("/api/settings/values")
     def api_settings_values() -> ResponseReturnValue:
-        """Return values across all four layers (default / global / workspace / effective).
+        """Return defaults, global settings, library overrides and effective values.
 
         Each layer is a dotted-flat dict, restricted to keys present in SCHEMA.
-        Keys hand-edited into config.json or stored as workspace metadata
+        Keys hand-edited into config.json or stored as catalog metadata
         (e.g. active_labels) that are not declared in SCHEMA are intentionally
         omitted from the response so they don't show up as "overridden" in
         the UI; they are preserved on disk and visible in the raw-JSON tab.
@@ -973,7 +970,7 @@ def create_settings_blueprint(
             if k in schema_keys and default_layer.get(k) != v
         }
 
-        # Workspace layer: parse config_overrides for the active workspace.
+        # Read library overrides from catalog settings.
         workspace_layer = {}
         db = get_db()
         ws = db.catalog_settings.get(db.catalog_key)
@@ -985,13 +982,8 @@ def create_settings_blueprint(
                     else ws["config_overrides"]
                 )
                 ws_flat = schema.flatten(overrides if isinstance(overrides, dict) else {})
-                # Filter out global-only schema keys: workspace create/update
-                # APIs can persist arbitrary override payloads, so a workspace
-                # may contain entries for keys whose scope is "global".
-                # Runtime paths for those keys read global config only, so
-                # surfacing the workspace value here would mislead the UI
-                # into showing a workspace-effective value that is never
-                # actually applied.
+                # Older catalogs can contain overrides for global-only keys.
+                # Omit them here because the runtime ignores them.
                 workspace_layer = {
                     k: v for k, v in ws_flat.items()
                     if k in schema_keys
@@ -1000,7 +992,7 @@ def create_settings_blueprint(
             except (json.JSONDecodeError, TypeError):
                 workspace_layer = {}
 
-        # Effective layer: workspace > global > default for every schema key.
+        # Effective layer: library > global > default for every schema key.
         effective_layer = {}
         for k in schema_keys:
             if k in workspace_layer:
@@ -1033,11 +1025,8 @@ def create_settings_blueprint(
         except schema.ValidationError as e:
             return json_error(str(e), status=400)
 
-        # default_process_id points into saved_processes; config_schema only
-        # int-coerces it, so validate existence here too (mirrors the
-        # workspace PATCH and _validate_workspace_config_overrides). Without
-        # this, a stale global default lets workspaces that inherit it hit the
-        # import endpoints' "unknown process id" wall and fail to auto-process.
+        # Schema validation checks the ID's type. Verify that it refers
+        # to an existing process before saving the default for imports.
         if (
             key == "pipeline.default_process_id"
             and value is not None
@@ -1094,7 +1083,7 @@ def create_settings_blueprint(
 
     @blueprint.route("/api/settings/catalog", methods=["PATCH"])
     def api_settings_workspace_patch() -> ResponseReturnValue:
-        """Set a single per-workspace override (validated against SCHEMA)."""
+        """Set a single per-library override (validated against SCHEMA)."""
         import config_schema as schema
 
         body = request.get_json(silent=True) or {}
@@ -1145,7 +1134,7 @@ def create_settings_blueprint(
 
     @blueprint.route("/api/settings/catalog/<path:key>", methods=["DELETE"])
     def api_settings_workspace_delete(key: str) -> ResponseReturnValue:
-        """Remove a per-workspace override (the key falls back to global/default)."""
+        """Remove a per-library override (the key falls back to global/default)."""
         import config_schema as schema
 
         if key not in schema.SCHEMA:
@@ -1177,8 +1166,7 @@ def create_settings_blueprint(
         """Download ~/.vireo/config.json as an attachment.
 
         Returns the raw user-overrides file (or "{}" if absent), pretty-printed.
-        Workspace overrides are not included — they're per-workspace state, not
-        global config.
+        Library overrides live in the catalog and are excluded from this file.
         """
         import datetime as _datetime
 
@@ -1245,8 +1233,8 @@ def create_settings_blueprint(
         on any validation failure, returns 400 with a per-key error map and
         leaves the file untouched. Non-schema keys (setup_complete, the
         keyboard_shortcuts subtree, etc.) pass through unchanged so that
-        backups round-trip cleanly. Workspace overrides are untouched —
-        backups capture global state only.
+        backups round-trip cleanly. Backups capture only global settings and leave
+        library overrides untouched.
         """
         import config as cfg
 

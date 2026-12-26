@@ -159,7 +159,7 @@
   /** @param {WorkLocalBlockerData|null} payload */ function blockerSignature(payload) {
     if (!payload) return '';
     // ``residency_fingerprint`` is a short server-side digest of the
-    // ``local_folders`` rows visible to this workspace (state, activated_at,
+    // ``local_folders`` rows in this library (state, activated_at,
     // created_at per covering root). Including it here means a
     // stage/sync/discard started and finished in another tab between two
     // polls — both of which see no active job — still trips the signature
@@ -489,10 +489,6 @@
     if (!container || !modal) return;
     stageBlockedByJob = false;
     if (error) error.textContent = '';
-    /** @type {Record<string,string>} */ var workspaceNamesById = {};
-    ((data && data.linked_workspaces) || []).forEach(function(workspace) {
-      workspaceNamesById[String(workspace.id)] = workspace.name;
-    });
     container.innerHTML = items.map(function(item) {
       var id = Number(item.requested_folder_id);
       var source = item.source_path || item.display_path || '';
@@ -500,12 +496,6 @@
       var localName = item.local_folder_name || name;
       var base = item.default_local_base || '';
       var finalPath = item.default_local_path || joinPath(base, localName);
-      var shared = (item.workspace_ids || []).length;
-      var sharedNames = (item.workspace_ids || []).map(function(workspaceId) {
-        return workspaceNamesById[String(workspaceId)];
-      }).filter(/** @returns {name is string} */ function(name) { return typeof name === 'string' && Boolean(name); }).map(escapeHtml);
-      var sharingMessage = 'This copy will be shared by ' + shared + ' linked workspaces' +
-        (sharedNames.length === shared ? ': ' + sharedNames.join(', ') : '') + '.';
       return '<div class="setting-row" style="display:block;padding:12px 0;">' +
         '<div style="font-size:13px;font-weight:600;color:var(--text-primary);margin-bottom:3px;">' + escapeHtml(name) + '</div>' +
         '<div style="font-family:monospace;font-size:10px;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:9px;" title="' + escapeAttr(source) + '">' + escapeHtml(source) + '</div>' +
@@ -516,7 +506,6 @@
         '</div>' +
         '<div style="font-size:10px;color:var(--text-dim);margin-top:5px;">Local folder: <span data-local-destination-preview="' + id + '" style="font-family:monospace;">' + escapeHtml(finalPath) + '</span></div>' +
         '<div data-local-capacity-folder="' + id + '" style="font-size:11px;color:var(--text-dim);margin-top:6px;">Calculating size and free space...</div>' +
-        (shared > 1 ? '<div style="font-size:10px;color:var(--accent);margin-top:4px;">' + sharingMessage + '</div>' : '') +
       '</div>';
     }).join('');
     modal.classList.add('open');
@@ -612,9 +601,6 @@
       sum.deleted += Number(current.deleted || 0);
       return sum;
     }, {created: 0, modified: 0, deleted: 0});
-    var shared = localItems.filter(function(item) {
-      return (item.workspace_ids || []).length > 1;
-    }).length;
     var blocked = !!data.blocking_job;
 
     var summary = local === 0
@@ -627,7 +613,6 @@
       '<div style="font-size:11px;color:var(--text-dim);line-height:1.5;margin-bottom:12px;">' +
         (local ? changes.created + ' new · ' + changes.modified + ' modified · ' + changes.deleted + ' deleted' :
           'Local copies speed up work on network or slower storage.') +
-        (shared ? ' · ' + shared + ' shared local folder' + (shared === 1 ? '' : 's') : '') +
       '</div>';
     if (blocked) {
       html += '<div role="status" style="font-size:12px;color:var(--warning);line-height:1.5;margin-bottom:12px;">' +
@@ -668,13 +653,13 @@
     });
     data.jobs = jobs;
     publishFolderStatus();
-    // Workspace folder rows are rendered independently from the Work Locally
+    // Library folder rows are rendered independently from the Work Locally
     // panel. Refresh them as soon as the server accepts a transition so the
     // button the user clicked cannot continue to look idle.
     reloadPageFolderRows();
   }
 
-  // The open page's folder rows (Workspace) render separately from the Work
+  // The open page's folder rows (Library tools) render separately from the Work
   // Locally panel; the page hands over their loader as a page hook.
   function reloadPageFolderRows() {
     var loadWsFolders = Vireo.pageHook('loadWsFolders');
@@ -994,15 +979,12 @@
     var unique = Object.values(sessions);
     /** @type {Record<string,number>} */ var counts = {};
     var deleted = 0;
-    var affected = new Set();
     unique.forEach(function(item) {
       var count = Number(((item.changes || {}).deleted) || 0);
       counts[String(item.root_folder_id)] = count;
       deleted += count;
-      (item.workspace_ids || []).forEach(function(id) { affected.add(id); });
     });
     var message = 'Vireo copies your local changes to source storage, then removes the local copies.';
-    if (affected.size > 1) message += '\n\nThis updates the folders for ' + affected.size + ' linked workspaces.';
     if (deleted) message += '\n\n' + sourceDeletionWarning(deleted);
     if (!(await Vireo.confirm({
       title: 'Sync ' + unique.length + ' local folder' + (unique.length === 1 ? '' : 's') + ' back to source storage?',
@@ -1043,12 +1025,7 @@
     }
     var items = selectedItems(folderIds, true);
     if (!items.length) return;
-    var affected = new Set();
-    items.forEach(function(item) {
-      (item.workspace_ids || []).forEach(function(id) { affected.add(id); });
-    });
     var message = 'Files you created or changed in the local ' + (items.length === 1 ? 'copy' : 'copies') + ' are deleted and cannot be recovered. Source storage will not be modified.';
-    if (affected.size > 1) message += '\n\nThe local copies are shared by ' + affected.size + ' linked workspaces.';
     if (!(await Vireo.confirm({
       title: 'Discard all changes in the selected local folder' + (items.length === 1 ? '' : 's') + '?',
       message: message,
@@ -1086,14 +1063,12 @@
     });
     container.innerHTML = Object.values(sessions).map(function(item) {
       var changes = item.changes || {created: 0, modified: 0, deleted: 0};
-      var shared = (item.workspace_ids || []).length;
       return '<label class="setting-row" style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;">' +
         '<input type="checkbox" data-local-folder-selection value="' + item.requested_folder_id + '" checked style="margin-top:3px;accent-color:var(--accent);">' +
         '<span style="min-width:0;flex:1;">' +
           '<span style="display:block;font-family:monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + escapeAttr(item.display_path || item.source_path || '') + '">' + escapeHtml(item.display_path || item.source_path || '') + '</span>' +
           '<span style="display:block;font-size:10px;color:var(--text-dim);margin-top:3px;">' +
             changes.created + ' new · ' + changes.modified + ' modified · ' + changes.deleted + ' deleted' +
-            (shared > 1 ? ' · shared by ' + shared + ' workspaces' : '') +
           '</span>' +
         '</span></label>';
     }).join('');

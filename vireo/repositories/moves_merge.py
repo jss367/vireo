@@ -22,7 +22,7 @@ inside ``transfer_review_state``, the merge's per-collision transfers) go
 through the repository itself.
 
 Everything is catalog-wide (folders, photos and keywords are global); the few
-workspace-scoped reads take the workspace id, or a callable that resolves it,
+library-scoped reads take the catalog key, or a callable that resolves it,
 from the caller. The path helpers come from ``db`` and are injected, since this
 module imports no ``db`` code.
 """
@@ -262,7 +262,7 @@ class MovesMergeRepository:
     def query_rule_matches(self, criteria, workspace_id, min_detector_confidence):
         """Return photo ids in ``workspace_id`` matching move-rule ``criteria``.
 
-        ``min_detector_confidence`` is the workspace-effective
+        ``min_detector_confidence`` is the effective library
         ``detector_confidence``, resolved by the caller only when
         ``criteria`` has ``has_predictions``.
         """
@@ -287,7 +287,7 @@ class MovesMergeRepository:
             # is already enforced by the outer workspace_folders JOIN, so the
             # EXISTS only needs to link prediction → detection → this photo.
             #
-            # Apply the workspace-effective detector_confidence floor so the
+            # Apply the effective library detector_confidence floor so the
             # rule matches what the UI actually shows: a photo whose only
             # predictions sit on below-threshold detections must NOT count
             # as "has predictions".
@@ -401,10 +401,8 @@ class MovesMergeRepository:
     # atom -- the pair's net effect is "keep the tag with the canonical
     # spelling" -- rather than as opposing halves the merge is creating.
     # The pair reconciles or survives as one unit against every other
-    # opposing intent, by the pair's newest row. The exemption stays
-    # workspace-scoped -- an add in workspace A and a remove in
-    # workspace B on the same photo are two intents competing across
-    # workspaces, not a rename pair.
+    # opposing intent, by the pair's newest row. A rename pair must share
+    # the same catalog key. Opposite changes under different keys compete.
     #
     # The winning side's catalog state travels too. A ``keyword_add`` has
     # already inserted the ``photo_keywords`` row on its photo and a
@@ -566,7 +564,7 @@ class MovesMergeRepository:
 
         If a batch included both copies, keep the survivor's own before
         value and snapshot. The losing item's foreign key will cascade.
-        Only the workspace that supplied the winning decision can replay it.
+        Only the library that supplied the winning decision can replay it.
         """
         moved = self.conn.execute(
             """UPDATE edit_history_items AS item SET photo_id = ?
@@ -764,40 +762,13 @@ class MovesMergeRepository:
         return dropped
 
     def link_survivor_for_sibling_edits(self, workspace_id, photo_id):
-        """Grant a sibling workspace sync-only access to a remapped photo's folder.
+        """Keep a remapped edit syncable without exposing unrelated photos.
 
-        The collision loop remaps ``pending_changes`` by ``photo_id``, which
-        also moves rows owned by workspaces other than the one running the
-        merge. The merge links the destination subtree into the active
-        workspace only, so without this a sibling workspace would be left
-        holding a queued edit on a photo it cannot resolve:
-        ``sync._resolve_xmp_paths`` builds its folder map from that
-        workspace's ``folders.tree``, and a missing folder resolves to an
-        empty path and fails every future sync as inaccessible — queued
-        forever, with nothing saying why.
-
-        Recorded in ``workspace_sync_only_photos`` rather than
-        ``workspace_folders``. A ``workspace_folders`` link is library
-        membership: every browse/library query joins on it by folder id
-        alone, so any link -- root or not -- would make every photo sharing
-        the survivor's folder visible in the sibling workspace, and the
-        link would remain after the queued edit was synced. One queued
-        edit on a colliding staged photo would permanently import an
-        archive folder of unrelated photos into a workspace that never
-        asked for it.
-
-        Keyed by photo so the grant survives a later move: ``move_photos``
-        rewrites ``photos.folder_id`` and knows nothing about this table, so
-        a folder-keyed grant would stop applying the moment the active
-        workspace moved the survivor -- the sibling's preserved edit would
-        be unresolvable again, with nothing saying why.
-
-        ``workspace_sync_only_photos`` is read only by
-        ``get_sync_only_photo_paths``, which the sync engine consults
-        one photo at a time (never as a folder-wide union) when building
-        its sidecar-path map, and by ``_photo_syncable_in_workspace``.
-        Every browse/library query stays folder-scoped through
-        ``workspace_folders`` and sees no change.
+        A collision can move a pending edit to a photo in an unlinked folder.
+        A folder link would add all of its photos to the library. Instead,
+        ``workspace_sync_only_photos`` lets ``get_sync_only_photo_paths`` and
+        ``_photo_syncable_in_workspace`` find this one photo's sidecar. The
+        grant follows the photo ID through subsequent moves.
 
         Returns ``True`` when a new grant was written.
         """
@@ -806,7 +777,7 @@ class MovesMergeRepository:
         ).fetchone()
         if row is None or row["folder_id"] is None:
             return False
-        # Skip if the workspace already resolves this photo through its
+        # Skip if the library already resolves this photo through its
         # normal library membership -- no sync-only grant is needed on top.
         already_linked = self.conn.execute(
             "SELECT 1 FROM workspace_folders "
@@ -828,7 +799,7 @@ class MovesMergeRepository:
             (workspace_id, photo_id),
         )
         log.info(
-            "Granted workspace %s sync-only access to photo %s so its "
+            "Granted library %s sync-only access to photo %s so its "
             "preserved edits stay syncable after the archive merge",
             workspace_id, photo_id,
         )
@@ -895,7 +866,7 @@ class MovesMergeRepository:
         ).fetchone()
 
     def insert_folder_if_absent(self, path, name, parent_id):
-        """``INSERT OR IGNORE`` a folder row with no workspace link; no commit.
+        """``INSERT OR IGNORE`` a folder row with no library link; no commit.
 
         Returns the cursor, whose ``rowcount`` is 0 when ``path`` already had
         a row and whose ``lastrowid`` is the new id otherwise.
@@ -1154,7 +1125,7 @@ class MovesMergeRepository:
         them and ``move._case_insensitive_root`` still apply, and so the
         workspace is resolved only after the staged-root lookup:
 
-        * ``workspace_id_fn`` -> ``Database.require_workspace_id``
+        * ``workspace_id_fn`` -> a callable returning the catalog key
         * ``root_ancestor_exists`` / ``root_descendant_exists`` ->
           ``db.workspace_folders.root_{ancestor,descendant}_exists``
         * ``prune_nonroot_links_outside_roots`` ->
@@ -1268,7 +1239,7 @@ class _StagedPhotoMatch:
 class _StagedTreeMerge:
     """State for one ``merge_staged_tree_into_archive`` run.
 
-    Holds the active workspace, the staged root and archive paths, the façade
+    Holds the library, the staged root and archive paths, the façade
     callbacks the merge composes, and the run-wide counts and deferred work
     the reconciliation loop accumulates before the single commit.
     """
@@ -1314,7 +1285,7 @@ class _StagedTreeMerge:
                        # "still need a sync" count instead of silently losing
                        # them to the cascade.
                        "preserved_edit_count": 0,
-                       # Active-workspace identities (``change_token`` or
+                       # Library identities (``change_token`` or
                        # ``("id", id)``, matching ``SyncRepository.staged_scope``)
                        # of the off-staging remap subset -- the archive-side survivor
                        # on a real collision. The caller's residual re-read is
@@ -1325,11 +1296,11 @@ class _StagedTreeMerge:
                        # photo already reparented in this pass) are already
                        # covered by the residual re-read, and counting them
                        # here as well would report one edit as two. Restricted
-                       # to the active workspace and reported as identities --
+                       # to the library and reported as identities --
                        # not a raw ``rowcount`` -- so the caller can filter out
                        # rows its pre-transfer drain already left as
                        # undeliverable (which are not "queued during transfer",
-                       # only edits this workspace declined to write) and
+                       # only edits the library declined to write) and
                        # exclude sibling-workspace rows (which this sync would
                        # not have written either).
                        "preserved_off_staging_identities": []}
@@ -1357,24 +1328,24 @@ class _StagedTreeMerge:
         self.last_target_parent = {}
 
     def link_archive_base(self):
-        """Link the archive base to the active workspace before the merge.
+        """Link the archive base to the library before the merge.
 
         Ensure the existing archive base — and every folder row already
-        below it — is linked to the active workspace before any staged
+        below it — is linked to the library before any staged
         photo is reparented onto one of those pre-existing folder rows.
         If the archive was scanned only under a different workspace, the
         else-branch UPDATE below would move photos onto a ``target["id"]``
-        that has no ``workspace_folders`` row for ``ws``; workspace-scoped
+        that has no ``workspace_folders`` row for ``ws``; library-scoped
         photo queries join ``workspace_folders`` on ``p.folder_id`` and
         would silently drop every merged-in photo. ``add_workspace_folder``
         pulls the whole subtree (path-prefix), so a single link on the
         archive base covers every existing descendant the reconciliation
         can hit.
 
-        Root the base ONLY when the active workspace has no existing root
+        Root the base ONLY when the library has no existing root
         ancestor of it. For an ancestor merge (``/Photos`` is already a
-        workspace root, base ``/Photos/USA``), rooting the base would create
-        a SECOND overlapping workspace root inside the first — the exact
+        library root, base ``/Photos/USA``), rooting the base would create
+        a SECOND overlapping library root inside the first — the exact
         duplicate-root state the tracked-overlap guards exist to prevent
         (``add_workspace_folder(is_root=True)`` only demotes rows inside the
         base's own subtree, so the outer ``/Photos`` root would survive). In
@@ -1382,7 +1353,7 @@ class _StagedTreeMerge:
         keeps covering it. When there is no root ancestor (the base IS the
         archive the user imported into), the base is the natural root.
 
-        When the base is ALREADY a workspace root for ``ws``, skip the
+        When the base is ALREADY a library root for ``ws``, skip the
         ``add_workspace_folder`` call entirely instead of passing
         ``is_root=False`` — the descendant subtree is already linked from
         when the base was rooted, and calling with ``is_root=False`` would
@@ -1400,8 +1371,8 @@ class _StagedTreeMerge:
             # ``archive_path`` has no folder row yet — it's a brand-new
             # subfolder inside an already-tracked archive that the staged
             # root will be repointed onto below. When the tracked archive
-            # was scanned only under a DIFFERENT workspace, the active
-            # workspace has no link to any of it, no root ancestor covers
+            # was scanned only under a DIFFERENT workspace, the
+            # library has no link to any of it, no root ancestor covers
             # ``archive_path``, and the staged-root demotion further down
             # (``UPDATE workspace_folders SET is_root = 0``) leaves ``ws``
             # with no ``is_root=1`` row for the merged tree at all —
@@ -1425,7 +1396,7 @@ class _StagedTreeMerge:
             # Not root of ws (unlinked, or linked non-root): link the
             # subtree, and root the base only if it would not replace an
             # existing narrower or broader root. A strict descendant root
-            # means the workspace is intentionally scoped inside this
+            # means the library is intentionally scoped inside this
             # archive (e.g. ``/Photos/USA/2026`` while importing into
             # ``/Photos/USA``). In that shape, do not link the broad base
             # at all: even a non-root link materializes every descendant
@@ -1444,7 +1415,7 @@ class _StagedTreeMerge:
                     archive_row["id"],
                     is_root=not has_root_ancestor,
                 )
-        # else: base is already a workspace root — nothing to do.
+        # else: base is already a library root — nothing to do.
         # If the archive base was marked ``missing`` at a previous health
         # scan (drive unmounted at the time), the storage preflight has
         # since verified the volume is mounted and the rsync copy landed
@@ -1472,7 +1443,7 @@ class _StagedTreeMerge:
                     self.add_workspace_folder(
                         ws, ancestor_row["id"], is_root=True)
                 else:
-                    # Descendant-root guard fires: the workspace is
+                    # Descendant-root guard fires: the library is
                     # scoped narrower than this ancestor, so rooting
                     # it would widen the scope past the intended root.
                     # But any pre-existing ``is_root=0`` link on this
@@ -1480,7 +1451,7 @@ class _StagedTreeMerge:
                     # root still covers) would let
                     # ``materialize_workspace_descendants`` — called
                     # by later ``get_workspace_folders()`` reads —
-                    # pull the broader subtree back into the workspace
+                    # pull the broader subtree back into the library
                     # and defeat the scoped merge. Prune those
                     # uncovered non-root links now, matching the
                     # cleanup the ``existing_link is None or
@@ -1514,13 +1485,13 @@ class _StagedTreeMerge:
         unrelated root — leave the loop's ``parent_id=NULL`` alone, which
         is the expected shape for a root. Otherwise insert missing rows
         top-down so each child's ``parent_id`` resolves to its freshly-
-        created parent, and link each to the active workspace non-root
-        ONLY when an existing workspace root actually covers the
+        created parent, and link each to the library non-root
+        ONLY when an existing library root actually covers the
         intermediate. Linking non-root unconditionally would leak: if the
         workspace is scoped to a narrower root (e.g. ``/archive/USA/2026``)
         and the merge target is a sibling like ``/archive/USA/2027/Trip``,
         the descendant-root guard above suppresses rooting ``/archive/USA``,
-        so no workspace root covers the ``/archive/USA/2027`` intermediate.
+        so no library root covers the ``/archive/USA/2027`` intermediate.
         A non-root link there still makes 2027's subtree visible via
         ``materialize_workspace_descendants`` (called by
         ``get_workspace_folders``), defeating the scoped-merge behavior.
@@ -1713,7 +1684,7 @@ class _StagedTreeMerge:
         # flip above. We just verified files exist at
         # ``target_path`` (rsync + verify), so a lingering
         # ``missing`` from an earlier health scan would hide the
-        # newly-merged photos from workspace-scoped queries. Only
+        # newly-merged photos from library-scoped queries. Only
         # migrate ``missing`` → ``ok``; leave ``partial``/``ok``
         # alone. Runs inside the outer try/except so a later
         # exception still rolls this back.
@@ -2012,11 +1983,7 @@ class _StagedTreeMerge:
         # keeps a value the sidecar no longer has.
         self.transfer_review_state(
             pid, survivor_id)
-        # Capture the identities of the rows this
-        # remap is about to move -- restricted to
-        # the active workspace so sibling-workspace
-        # edits (which this sync would not have
-        # written anyway) don't inflate the caller's
+        # Only count rows covered by this transfer in the
         # "queued during transfer" count. Read
         # before the UPDATE, because after it the
         # rows now live on ``survivor_id`` and the
@@ -2054,7 +2021,7 @@ class _StagedTreeMerge:
         pid = match.pid
         if match.collision is not None:
             self._replace_phantom_target(pid, match.collision)
-        # The staged folder's workspace links are deleted with it below, so
+        # The staged folder's library links are deleted with it below, so
         # any workspace without a link to the destination needs a photo grant.
         keep_photo_visible_across_folder_change(
             self.conn, pid, fold.target_id)
@@ -2249,7 +2216,7 @@ class _StagedTreeMerge:
         Delete deepest-first: ``staged_folders`` (hence ``to_delete``)
         is shallowest-first, so reverse to remove children before
         parents and never orphan a still-referenced ``parent_id``.
-        Drop the folder's workspace links first —
+        Drop the folder's library links first —
         ``workspace_folders.folder_id`` has no ON DELETE CASCADE, so
         the folder delete would hit a FK violation.
         """
@@ -2261,7 +2228,7 @@ class _StagedTreeMerge:
 
     def link_survivors_for_sibling_edits(self):
         """Last, after every survivor's ``folder_id`` is final and the
-        staged folder rows (and their workspace links) are gone: give
+        staged folder rows (and their library links) are gone: give
         each sibling workspace whose queued edits were remapped a way
         to resolve the survivor. Without it those rows stay queued and
         fail every future sync as inaccessible, with nothing reporting

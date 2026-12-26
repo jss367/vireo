@@ -122,19 +122,19 @@ def _grant_twin_visibility(
     state: _ImportRunState, batch_st: _ImportBatchState, db: Database, rel: str, source_file: Path,
     rows: list[sqlite3.Row],
 ) -> bool:
-    """Grant the active workspace the accepted twin ``rows`` and record
+    """Grant the library the accepted twin ``rows`` and record
     the new grants and promotions on ``batch_st`` for a mount-loss
     rollback. Returns False when the grant failed (the file is booked
     failed and the gate answers ``_GATE_SKIPPED``).
     """
     try:
-        # ``run_import_job`` activates the workspace before any batch runs.
+        # ``run_import_job`` opens the catalog before any batch runs.
         new_grants, promoted = db.photo_visibility.grant_verified_twins_tracked(
             cast("int", db.catalog_key), rows,
         )
         db.commit()
     except Exception as exc:  # broad: per-file boundary; the failure is rolled back and recorded for this file
-        log.exception("Duplicate photo workspace visibility failed")
+        log.exception("Could not verify library access to the duplicate photo")
         db.rollback()
         _fail(state, rel, source_file, f"could not add the duplicate photo to the library: {exc}")
         return False
@@ -227,7 +227,7 @@ def _byte_verified_twins(
     # deleted or overwritten between scans leaves a stale
     # hash row. Linking any twin folder we did not
     # re-hash would pull unrelated/missing archive folders
-    # into the active workspace on a duplicate-only
+    # into the library on a duplicate-only
     # import.
     verified_twin_rows = []
     for twin in twin_rows:
@@ -268,7 +268,7 @@ def _byte_verified_twins(
             # _linkable_twin_dirs then either drops
             # a legitimate destination twin (leaving
             # the imported photo invisible in the
-            # active workspace) or pulls an
+            # library) or pulls an
             # unrelated folder in (if the catalog's
             # stored hash row no longer describes
             # the on-disk bytes).

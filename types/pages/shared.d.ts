@@ -49,46 +49,6 @@ interface Window {
 declare var VireoSearch: Window['VireoSearch'];
 declare const module: {exports: unknown} | undefined;
 
-interface WorkspaceSummary {id: number; name: string; pinned_at?: string | null;}
-interface WorkspaceSwitcherOptions {
-  window?: Window & typeof globalThis;
-  fetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
-  guardNavigation?(navigate: () => Promise<void>): Promise<void>;
-  navigate(path: string): void;
-  clearWorkspaceCursors(): void;
-}
-/** One switcher's state. create() builds it and never hands it out. */
-interface WorkspaceSwitcherContext {
-  readonly window: Window & typeof globalThis;
-  readonly document: Document;
-  readonly options: WorkspaceSwitcherOptions;
-  /** The menu is open. */
-  open: boolean;
-  activeId: number | null;
-  /** The list the menu last loaded; the search filters it without another request. */
-  workspaces: WorkspaceSummary[];
-  /** The text in the menu's search field; empty when the menu is closed. */
-  query: string;
-  /** The workspace Enter would switch to, moved by the arrow keys and reset by typing. */
-  highlightId: number | null;
-  /** Bumped by every menu load and by close; a response from an earlier value is dropped. */
-  generation: number;
-  outsideClickTimer: number | null;
-  /** Keymap Esc stack token while the menu is open; null when closed. */
-  escapeToken: number | null;
-  /** The document click listener that closes the menu, one function so it can be removed. */
-  readonly onOutsideClick: (event: MouseEvent) => void;
-}
-interface WorkspaceSwitcher {
-  loadCurrentName(): Promise<void>;
-  toggle(): Promise<void> | undefined;
-  close(): void;
-  showCreate(): void;
-  hideCreate(): void;
-  createWorkspace(): Promise<void>;
-}
-interface Window {VireoWorkspaceSwitcher: {create(options: WorkspaceSwitcherOptions): WorkspaceSwitcher};}
-
 interface Window {browseForFolder(input: HTMLInputElement, title: string): Promise<void>;}
 interface FolderBrowserModeBase {
   title?: string | (() => string);

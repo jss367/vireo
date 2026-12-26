@@ -56,7 +56,7 @@ interface PipelineSafeFetch {
   (url: '/api/pipeline/slots', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelineSlotInfo>;
   (url: '/api/models', init?: RequestInit, options?: {toast?: boolean}): Promise<{models: {id: string; name: string; downloaded?: boolean; supports_label_lists?: boolean; model_str: string; label_list_tag?: string}[]; active_id?: string}>;
   (url: '/api/collections', init?: RequestInit, options?: {toast?: boolean}): Promise<{id: number; name: string; count_error?: boolean; has_visual?: boolean}[]>;
-  (url: '/api/workspaces/active', init?: RequestInit, options?: {toast?: boolean}): Promise<{id: number}>;
+  (url: '/api/catalog/folders', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelineFolder[]>;
   (url: '/api/labels/taxon-groups', init?: RequestInit, options?: {toast?: boolean}): Promise<{key: string; name: string}[]>;
   (url: '/api/labels/observation-filters', init?: RequestInit, options?: {toast?: boolean}): Promise<{key: string; name: string; description?: string}[]>;
   (url: '/api/jobs/precompute-embeddings' | '/api/jobs/fetch-labels' | '/api/jobs/classify' | '/api/jobs/extract-masks', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelineJobStart>;
