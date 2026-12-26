@@ -1448,7 +1448,7 @@ window.addEventListener('popstate',event=>{
     loadFromHistory().catch(failure);
   } catch (error) { failure(error); }
 });
-window.addEventListener('pagehide', () => { if (grid) savePosition(); });
+window.addEventListener('pagehide', event => { if (grid) savePosition(); if (!event.persisted) cancel.abort(); });
 window.addEventListener('pageshow',event=>{
   if (event.persisted && scope) loadFromHistory().catch(failure);
 });

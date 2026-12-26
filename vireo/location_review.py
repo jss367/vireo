@@ -37,7 +37,8 @@ def _read_discrepancy_sidecars(paths, sidecar_reader=None):
         return dict(zip(paths, pool.map(read_sync_preview_metadata, paths), strict=True))
 
 
-def gps_discrepancies(db, photo_ids, minimum_distance_m=500, include_reviewed=False, *, sidecar_reader=None):
+def gps_discrepancies(db, photo_ids, minimum_distance_m=500, include_reviewed=False, *, sidecar_reader=None,
+                      checkpoint=None):
     """Compare original photo GPS with the same assigned place used by sync.
 
     Callers authorize the entire selection first. Only discrepant photos need
@@ -49,6 +50,8 @@ def gps_discrepancies(db, photo_ids, minimum_distance_m=500, include_reviewed=Fa
     """
     result = []
     for offset in range(0, len(photo_ids), 400):
+        if checkpoint:
+            checkpoint()
         chunk = photo_ids[offset:offset + 400]
         rows = db.locations.gps_discrepancy_rows(chunk)
         candidates = []

@@ -10,12 +10,15 @@ from library_view import positive
 from services.library_sources import configure
 from services.library_watcher import LibrarySources
 from services.missing_originals import get_folder_health_version
+from web.operations import Operation, operation_job, start
 
 if TYPE_CHECKING:
     from flask import Blueprint
     from flask.blueprints import BlueprintSetupState
     from flask.typing import ResponseReturnValue
     from services.imports import ImportService
+    from services.service_types import JsonDict
+    from web.background_jobs import JobLaunch
     from web.web_types import GetDb
 
 
@@ -47,6 +50,21 @@ def register_sources(bp: Blueprint, get_db: GetDb, imports: ImportService) -> No
                         row["status"] = f"Added {added} photos"
             row.pop("identity")
         return jsonify(sources=rows, suggestions=db.library.previous_roots(), catalog=db.library.catalog())
+
+    @bp.post("/api/jobs/library-discovery")
+    @operation_job
+    def check(ctx: JobLaunch) -> ResponseReturnValue:
+        db = get_db()
+        body = request.get_json(silent=True) or {}
+        if body.get("catalog") != db.library.catalog() or type(body.get("id")) is not int:
+            return jsonify(error="Reopen Library folders in the current catalog"), 400
+
+        def work(op: Operation) -> JsonDict:
+            op.progress("Looking for new photos")
+            result = manager.check(op.db, body["id"], checkpoint=op.check)
+            return op.response(jsonify(result), result["message"])
+
+        return start(ctx, "library-discovery", body, work)
 
     @bp.post("/api/library/folders")
     def manage() -> ResponseReturnValue:

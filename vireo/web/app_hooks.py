@@ -220,6 +220,13 @@ def claim_search_lane(db: Database) -> None:
     search_lanes.cancel_when_superseded(db, superseded)
 
 
+def check_search_lane() -> None:
+    """Honor supersession between filesystem reads as well as during SQL."""
+    if g.get("search_superseded") and g.search_superseded():
+        import sqlite3
+        raise sqlite3.OperationalError("interrupted")
+
+
 def _start_timer() -> None:
     g.request_start_time = time.time()
     supplied_request_id = request.headers.get("X-Request-ID", "")

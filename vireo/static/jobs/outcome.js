@@ -9,6 +9,9 @@ const destinations = new Map([
   ['prepare-inat', ['/inaturalist', 'Open iNaturalist comparison']],
   ['prepare-highlights', ['/highlights', 'Open Highlights']],
   ['edit-suggestions', ['/highlights', 'Review suggested edits']],
+  ['duplicate-cleanup', ['/duplicates', 'Open Duplicates']],
+  ['cache-cleanup', ['/storage', 'Open Storage']],
+  ['cache-import', ['/settings', 'Open Settings']],
   ['duplicate-scan', ['/duplicates', 'Open Duplicates']],
   ['classify', ['/review', 'Review identifications']],
   ['pipeline', ['/pipeline/review', 'Open processing review']],
@@ -61,8 +64,33 @@ export function reopenObservation(jobId) {
 }
 
 /** @param {JobsRow} job */
-function outcomeActions(job) {
+function operationActions(job) {
+  // The card header links an audit to its saved reports (auditLink in job-card.js).
+  if (job.type === 'audit') return '';
+  const base = '/api/jobs/' + encodeURIComponent(job.id) + '/reports/';
+  if (job.type === 'cache-export' && job.status === 'completed') {
+    return '<a href="' + base + 'bundle" download>Download analysis results</a>';
+  }
   let html = '';
+  if (job.type === 'inat-submit' && Array.isArray(job.result?.submitted) && job.result.submitted.length) {
+    html += '<details><summary>Submitted observations</summary>';
+    for (const item of job.result.submitted) {
+      const id = item?.observation_id;
+      if (!Number.isSafeInteger(id) || id <= 0) continue;
+      html += '<div><a target="_blank" rel="noopener" href="https://www.inaturalist.org/observations/' + id +
+        '">Photo ' + escapeHtml(String(item.photo_id)) + '</a>' + (item.partial ? ' · Check incomplete upload' : '') + '</div>';
+    }
+    html += '</details>';
+  }
+  if (job.result?.response_status) {
+    html += '<a href="' + base + 'response" download="' + escapeAttr(job.id) + '.json">Download detailed results (JSON)</a>';
+  }
+  return html;
+}
+
+/** @param {JobsRow} job */
+function outcomeActions(job) {
+  let html = operationActions(job);
   if (observationReview(job)) {
     html += '<button type="button" class="job-review" data-review-observation="' + escapeAttr(job.id) +
       '">Review observation</button>';

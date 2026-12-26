@@ -3,7 +3,7 @@
 
 import { storageEscapeAttr, storageEscapeHtml, storageFormatBytes } from './format.js';
 import { loadStoragePanel } from './panel.js';
-import { confirmInPage, safeEventSource, safeFetch, showToast } from './shared.js';
+import { runOperation, confirmInPage, safeEventSource, safeFetch, showToast } from './shared.js';
 
 export async function loadPreviewCacheStatus() {
   var statusEl = /** @type {HTMLElement} */ (document.getElementById('previewCacheStatus'));
@@ -38,8 +38,8 @@ export async function clearPreviewCache() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('clearPreviewCacheBtn'));
   if (btn) btn.disabled = true;
   try {
-    await safeFetch('/api/preview-cache/clear', { method: 'POST' });
-  } catch(e) {}
+    await runOperation('/api/preview-cache/clear', { method: 'POST' });
+  } catch(e) { showToast(e instanceof Error ? e.message : 'Cache cleanup failed', 'error'); }
   if (btn) btn.disabled = false;
   loadStoragePanel();
   loadPreviewCacheStatus();
@@ -79,8 +79,8 @@ export async function clearEmbeddingCache() {
     danger: true,
   }))) return;
   try {
-    await safeFetch('/api/embedding-cache', { method: 'DELETE' });
-  } catch(e) {}
+    await runOperation('/api/embedding-cache', { method: 'DELETE' });
+  } catch(e) { showToast(e instanceof Error ? e.message : 'Cache cleanup failed', 'error'); }
   loadStoragePanel();
   loadEmbeddingCache();
   loadEmbeddingMatrix();

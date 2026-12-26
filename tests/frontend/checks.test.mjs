@@ -326,6 +326,61 @@ test('subject counts show boxes to confirm when reported', async () => {
   assert.match(h.result.textContent, /^3 reviewer boxes to confirm · 7 unclassified/);
 });
 
+function operationHarness(fetch) {
+  const events = {};
+  const window = {
+    fetch, location:new URL('http://vireo.local/audit?library_review=birds'),
+    addEventListener(name, callback) { (events[name] ||= []).push(callback); },
+  };
+  const context = vm.createContext({window, URL, URLSearchParams, AbortController, Request, Headers,
+    setTimeout:fn => queueMicrotask(fn), clearTimeout});
+  vm.runInContext(readFileSync('vireo/static/vireo-api.js', 'utf8'), context);
+  return {window, events, ...window.vireoOperations};
+}
+
+test('a transient polling error retries only the read and keeps the Library review', async () => {
+  const calls = [];
+  const h = operationHarness(async (url, init) => {
+    calls.push([url, init.method || 'GET']);
+    assert.equal(init.headers.get('X-Vireo-Review'), 'birds');
+    if (calls.length === 1) {
+      assert.equal(init.headers.get('Prefer'), 'respond-async');
+      return Response.json({job_id:'assign-locations-1-1'}, {status:202});
+    }
+    if (calls.length === 2) throw new Error('connection reset');
+    if (calls.length === 3) return Response.json({status:'completed',result:{response_status:200}});
+    return Response.json({completed:3});
+  });
+  const result = await h.postOperation('/api/jobs/assign-locations', {photo_ids:[1,2,3]});
+  assert.equal(result.completed,3);
+  assert.deepEqual(calls, [
+    ['/api/jobs/assign-locations','POST'], ['/api/jobs/assign-locations-1-1','GET'],
+    ['/api/jobs/assign-locations-1-1','GET'], ['/api/jobs/assign-locations-1-1/reports/response','GET'],
+  ]);
+});
+
+test('leaving stops the latest preview without cancelling any background job', async () => {
+  const calls = [];
+  let finish;
+  const h = operationHarness((url, init) => {
+    calls.push({url,init});
+    return new Promise(resolve => { if (url === '/api/storage') finish = resolve; else resolve(Response.json({})); });
+  });
+  const options = h.previewRequest('storage');
+  const first = options({});
+  const latest = options({});
+  assert.equal(first.signal.aborted, true);
+  const read = h.window.fetch('/api/storage', latest);
+  for (const listener of h.events.pagehide) listener({persisted:false});
+  assert.equal(latest.signal.aborted, true);
+  assert.equal(calls[1].url, '/api/search/cancel');
+  assert.equal(calls[1].init.keepalive, true);
+  assert.equal(calls[1].init.headers.get('X-Vireo-Search-Lane'), latest.headers.get('X-Vireo-Search-Lane'));
+  assert.equal(calls[1].init.headers.get('X-Vireo-Search-Seq'), '3');
+  finish(Response.json({}));
+  await read;
+});
+
 test('Audit opens through the Library picker and preserves direct links to specific jobs', () => {
   const source = readFileSync('vireo/static/vireo-library-links.js', 'utf8');
   for (const search of ['', '?job=specific', '?collection_id=5&library_review=set', '?library_scope=all']) {

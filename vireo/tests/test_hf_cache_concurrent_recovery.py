@@ -72,7 +72,7 @@ def pinned_inventory(ns):
 
 def storage_inventory_routes(fs, service_ns):
     """Compile both complete Storage callers with invented, read-only adapters."""
-    def directory_bytes(path):
+    def directory_bytes(path, **_kwargs):
         def size(inode):
             node = fs.nodes[inode]
             return sum(size(child) for child in node["children"].values()) if node["kind"] == "dir" else node["size"]
@@ -93,7 +93,7 @@ def storage_inventory_routes(fs, service_ns):
             service_ns["_fs"] = old_fs
             module.directory_bytes = old_size
 
-    storage_paths = S(cache_directory_usage=lambda *_a: (0, 0, 0),
+    storage_paths = S(cache_directory_usage=lambda *_a, **_k: (0, 0, 0),
                       auxiliary_paths=lambda *_a: [], directory_bytes=directory_bytes, location_id=forbidden)
     modules = {"classifier": S(CACHE_DIR="/invented/embeddings"),
                "models": S(DEFAULT_MODELS_DIR="/invented/models"),
@@ -108,7 +108,7 @@ def storage_inventory_routes(fs, service_ns):
     ns = {"__builtins__": {**vars(builtins), "__import__": lambda name, *_a, **_k: modules[name]},
           "os": S(path=fake_path, listdir=forbidden), "jsonify": lambda value: value,
           "config": {"THUMB_CACHE_DIR": "/invented/generated/thumbs"}, "db_path": "/invented/catalog/db",
-          "media_root": posixpath.dirname,
+          "media_root": posixpath.dirname, "check_search_lane": lambda: None,
           "get_db": lambda: S(caches=S(offline_original_total_bytes=lambda: 0, offline_original_cached_count=lambda: 0)),
           "working_copy_stats": lambda _p: {"count": 0, "size": 0, "path": "/invented/generated/working"},
           "_storage_masks_data": lambda _db: {"total_bytes": 0, "path": "/invented/catalog/masks"},
@@ -456,7 +456,6 @@ class ReconciledSafetyTests(unittest.TestCase):
         def remove(_keys):
             return service_ns["remove"](_keys, ROOT, "/invented/models")
         ns = {"__builtins__": {**vars(builtins), "__import__": forbidden},
-              "request": S(get_json=lambda **_k: {"keys": [KEY]}),
               "hf_cache_service": S(remove=remove, DownloadInProgress=service_ns["DownloadInProgress"],
                                     UnsafeCacheCleanup=service_ns["UnsafeCacheCleanup"]),
               "json_error": lambda message, status=400: (message, status), "jsonify": forbidden}
@@ -466,7 +465,9 @@ class ReconciledSafetyTests(unittest.TestCase):
         ns["__builtins__"]["__import__"] = lambda *_a, **_k: S(hf_cache=ns["hf_cache_service"])
         route.decorator_list = []
         exec(compile(ast.Module(body=[route], type_ignores=[]), "<invented-storage>", "exec"), ns)
-        message, status = ns[route.name]()
+        # The undecorated route receives what ``cache_action`` hands it: the
+        # request's Database (unused here) and its JSON body.
+        message, status = ns[route.name](None, {"keys": [KEY]})
         self.assertEqual(status, 409)
         self.assertIn("model or cache operation", message)
         self.assertNotIn("download", message.lower())

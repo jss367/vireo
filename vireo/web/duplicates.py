@@ -18,11 +18,13 @@ import threading
 from typing import TYPE_CHECKING
 
 from duplicate_scan import attach_workspace_names, catalog_cleanup_result, revalidate_scan_result
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from photo_payload import attach_nested_edit_recipes
 from services import catalog_deletion, duplicate_resolution
 from services.same_shot_reviews import record_same_shot_review
 from sql_chunks import chunked
+from web.operations import Operation, operation_job
+from web.operations import start as start_operation
 
 if TYPE_CHECKING:
     from db import Database
@@ -31,6 +33,7 @@ if TYPE_CHECKING:
     from services.service_types import ErrorResponse, JsonDict, JsonError
     from services.trash import TrashService
     from services.volumes import NetworkRoots
+    from web.background_jobs import JobLaunch
     from web.web_types import CleanupCachedFiles, GetDb, InvalidateMissingOriginals
 
 log = logging.getLogger(__name__)
@@ -205,6 +208,78 @@ def create_duplicates_blueprint(
             "resolved": result["resolved"],
             "skipped": result["skipped"],
         })
+
+    @blueprint.post("/api/jobs/duplicate-cleanup")
+    @operation_job
+    def cleanup_duplicates(ctx: JobLaunch) -> ResponseReturnValue:
+        body = request.get_json(silent=True) or {}
+        hashes = body.get("file_hashes", [])
+        folder = body.get("keep_folder")
+        if "file_hashes" in body:
+            if (not isinstance(hashes, list) or not hashes or any(not isinstance(h, str) or not h for h in hashes)
+                    or not isinstance(folder, str) or not folder or "photo_ids" in body):
+                return json_error("Select duplicate groups and a folder to keep.")
+            ids: list[int] = []
+        else:
+            ids, error = _loser_photo_ids_from_request()
+            if error or body.get("trash") is not True:
+                return error or json_error("Confirm moving the selected duplicates to Trash.")
+
+        def work(op: Operation) -> JsonDict:
+            resolved: list[JsonDict] = []
+            skipped: list[JsonDict] = []
+            for index, digest in enumerate(hashes):
+                if op.runner.cancellation_requested(op.id):
+                    break
+                op.progress("Resolving duplicates", index, len(hashes), unit="groups")
+                group = duplicate_resolution.bulk_resolve_by_folder(op.db, [digest], folder)
+                resolved.extend(group["resolved"])
+                skipped.extend(group["skipped"])
+                op.checkpoint_result(summary=f"Resolved {len(resolved)} of {len(hashes)} groups, {len(skipped)} skipped")
+            if hashes:
+                op.progress("Resolving duplicates", len(resolved) + len(skipped), len(hashes), unit="groups")
+            targets = ids or [pid for row in resolved for pid in row["loser_ids"]]
+            cleanup = {"trashed": 0, "completed": 0, "failed": [], "skipped": [], "total": len(targets)}
+            if body.get("trash") is True:
+                message = trash_batches(op, targets, cleanup)
+            else:
+                message = ""
+            summary = f"{len(resolved)} of {len(hashes)} groups resolved, {len(skipped)} skipped. " if hashes else ""
+            if body.get("trash") is True:
+                summary += (f"{cleanup['trashed']} moved to Trash, {len(cleanup['failed'])} failed, "
+                            f"{len(cleanup['skipped'])} skipped, {len(targets) - cleanup['completed']} left")
+            if op.runner.cancellation_requested(op.id):
+                message = message or "Cleanup cancelled. See Jobs for completed work."
+            payload = dict(resolved=resolved, skipped=skipped, trash=cleanup, error=message)
+            result = op.response(jsonify(payload), summary)
+            if message or cleanup["failed"]:
+                result.update(ok=False, errors=[message or "Some files could not be moved to Trash."])
+            return result
+
+        return start_operation(ctx, "duplicate-cleanup", body, work, exclusive=True)
+
+    def trash_batches(op: Operation, targets: list[int], summary: JsonDict) -> str:
+        for index in range(0, len(targets), 25):
+            if op.runner.cancellation_requested(op.id):
+                break
+            chunk = targets[index:index + 25]
+            if not index:
+                op.progress("Moving duplicate files to Trash", 0, len(targets))
+            with loser_cleanup_lock:
+                reply = current_app.make_response(_trash_loser_files(op.db, chunk))
+            data = reply.get_json()
+            summary["trashed"] += data.get("trashed", 0)
+            for field in ("failed", "skipped"):
+                summary[field].extend(data.get(field, []))
+            if reply.status_code >= 400:
+                return data["error"]
+            summary["completed"] += len(chunk)
+            op.checkpoint_result(summary=f"{summary['trashed']} moved to Trash, {len(summary['failed'])} failed, "
+                                 f"{len(targets) - summary['completed']} left")
+            op.progress("Moving duplicate files to Trash", summary["completed"], len(targets),
+                        details=dict(trashed=summary["trashed"], failed=len(summary["failed"]),
+                                     skipped=len(summary["skipped"])))
+        return ""
 
     def _loser_photo_ids_from_request() -> tuple[list[int], ErrorResponse | None]:
         """The validated ``photo_ids`` list, or ``([], error_response)``."""

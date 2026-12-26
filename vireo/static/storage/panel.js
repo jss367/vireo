@@ -12,7 +12,7 @@ import { hfCacheCardNote } from './hf-cache.js';
 import { loadMasksCard } from './masks.js';
 import { renderStorageCards, showStorageLoadError } from './overview.js';
 import { loadRetainedStorage } from './retained.js';
-import { confirmInPage, formatTime, revealLabel, safeFetch, storageVisitOptions, showToast } from './shared.js';
+import { runOperation, previewRequest, confirmInPage, formatTime, revealLabel, safeFetch, storageVisitOptions, showToast } from './shared.js';
 
 /** @param {string} id */
 export function storageEl(id) {
@@ -156,11 +156,11 @@ export async function cleanupStorage(button) {
   button.disabled = true;
   button.textContent = kind === 'species' ? 'Verifying and removing…' : 'Removing…';
   try {
-    await safeFetch('/api/storage/cleanup', {
+    await runOperation('/api/storage/cleanup', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({location: button.dataset.location, token: button.dataset.token, confirm: true}),
-    }, {toast: false});
+    });
     showToast(kind === 'catalog' ? 'Old catalog moved to the Trash' : 'Files removed', 'success');
   } catch(e) {
     showToast((e instanceof Error && e.message) || 'Could not remove files', 'error');
@@ -191,11 +191,16 @@ export function renderStorageBreakdown(auxiliaryCategories) {
   storageEl('storageBreakdown').innerHTML = breakdownHtml;
 }
 
+const measurement = previewRequest('storage');
+
 export async function loadStoragePanel(allowRecent = false) {
+  const options = measurement(storageVisitOptions(allowRecent));
+  storageEl('storageUpdatedAt').textContent = 'Measuring storage…';
   /** @type {StorageReport | undefined} */
   var s;
   try {
-    s = /** @type {StorageReport} */ (await safeFetch('/api/storage', storageVisitOptions(allowRecent), { toast: false }));
+    s = /** @type {StorageReport} */ (await safeFetch('/api/storage', options, { toast: false }));
+    if (options.signal.aborted) return;
     storageEl('storageTotalSize').textContent = storageFormatBytes(s.total);
     storageEl('storageReclaimableSize').textContent = storageFormatBytes(s.reclaimable);
     renderStorageVolumes(s);
@@ -213,6 +218,7 @@ export async function loadStoragePanel(allowRecent = false) {
     storageEl('storageUpdatedAt').textContent =
       'Updated ' + formatTime(measuredAt, {hour: 'numeric', minute: '2-digit', second: '2-digit'});
   } catch(e) {
+    if (options.signal.aborted) return;
     // Usage is unknown until the next successful scan; keep Apply disabled
     // so a stale zero can't skip the eviction confirmation.
     state.workingCopySizeBytes = null;

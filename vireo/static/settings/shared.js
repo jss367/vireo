@@ -166,3 +166,5 @@ export async function saveUpdateChannel(channel) {
   if (!window.__TAURI_INTERNALS__) throw new Error('Open the Vireo desktop app.');
   return window.__TAURI_INTERNALS__.invoke('set_update_channel', {channel});
 }
+
+export const {runOperation, reportUrl} = window.vireoOperations;

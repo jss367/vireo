@@ -5,11 +5,14 @@ import logging
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import dir_listing_cache
 from db import Database
 from image_loader import load_image
+from job_runner.lineage import JobLineage
+from job_runner.work_control import JobCancelled
 from library_view import digest
 from new_images import count_new_images_for_workspace
 from services.imports import ImportFailure
@@ -17,7 +20,7 @@ from services.library_sources import configure, exclusions, identity, inside, st
 
 if TYPE_CHECKING:
     from services.imports import ImportService
-    from services.service_types import JsonDict
+    from services.service_types import JobDict, JsonDict
 
 log = logging.getLogger(__name__)
 BATCH = 500
@@ -38,30 +41,76 @@ class LibrarySources:
         threading.Thread(target=self._run, daemon=True, name="Library folders").start()
 
     def _run(self) -> None:
-        delay = 15
+        self.delay = 15
         while not self.stopped.is_set():
-            self.wake.wait(delay)
+            self.wake.wait(self.delay)
             self.wake.clear()
             if self.stopped.is_set():
                 return
-            delay = 120
+            self.delay = 120
+            completed = None
             try:
                 with Database(self.service.db_path, initialize_schema=False) as db:
-                    for source in db.library.sources():
-                        if self.stopped.is_set():
-                            return
-                        if source["mode"] == "paused":
-                            continue
-                        try:
-                            result = self.check(db, source["id"], automatic=True)
-                            if result.get("waiting"):
-                                delay = 20
-                        except (ValueError, OSError) as exc:
-                            log.info("Library folder %s deferred: %s", source["id"], exc)
+                    if any(s["mode"] != "paused" for s in db.library.sources()):
+                        completed = threading.Event()
+                        job_id = self.schedule(db.catalog_key, completed)
+                if completed is not None:
+                    while not self.stopped.is_set() and not completed.wait(1):
+                        # A cancelled launch may never enter the worker.
+                        job = self.service.get_runner().get(job_id)
+                        if not job or job["status"] in {"failed", "completed", "cancelled"}:
+                            break
             except (sqlite3.Error, OSError, RuntimeError):
                 log.exception("Library folder check failed")
 
-    def check(self, db: Database, key: int, *, automatic: bool = False, token: str | None = None) -> JsonDict:
+    def schedule(self, catalog: int, completed: threading.Event) -> str:
+        runner = self.service.get_runner()
+
+        def work(job: JobDict) -> JsonDict:
+            try:
+                return discover(job)
+            finally:
+                completed.set()
+
+        def discover(job: JobDict) -> JsonDict:
+            def checkpoint() -> None:
+                if self.stopped.is_set() or runner.cancellation_requested(job["id"]):
+                    raise JobCancelled()
+
+            with Database(self.service.db_path, initialize_schema=False) as db:
+                db.verify_catalog_key(catalog)
+                sources = [s for s in db.library.sources() if s["mode"] != "paused"]
+                errors, changed, checked = [], 0, 0
+                self.delay = 120
+                for source in sources:
+                    checkpoint()
+                    runner.push_event(job["id"], "progress", dict(phase="Looking for new photos",
+                        current=checked, total=len(sources), unit="folders", current_file=source["path"]))
+                    try:
+                        result = self.check(db, source["id"], automatic=True, checkpoint=checkpoint)
+                        if result.get("waiting"):
+                            self.delay = 20
+                        if result["message"] != source.get("status") and result.get("count"):
+                            changed += 1
+                        checked += 1
+                    except (OSError, ValueError) as exc:
+                        errors.append(f"{source['path']} — {exc}")
+                runner.push_event(job["id"], "progress", dict(phase="Checked Library folders",
+                    current=checked, total=len(sources), unit="folders", current_file=""))
+                return dict(ok=not errors, errors=errors, noop=not changed and not errors,
+                            summary=f"Checked {checked} of {len(sources)} folders · {changed} with new results")
+
+        job_id, joined, _ = runner.start_singleton(
+            "library-discovery", work, singleton_key=f"auto-{catalog}", workspace_id=catalog,
+            lineage=JobLineage.system("Check watched Library folders for new photos"),
+            counts_for_badge=False, blocks_local_transitions=False,
+        )
+        if joined:
+            completed.set()
+        return job_id
+
+    def check(self, db: Database, key: int, *, automatic: bool = False, token: str | None = None,
+              checkpoint: Callable[[], None] | None = None) -> JsonDict:
         if not self.lock.acquire(blocking=False):
             raise ValueError("Another folder check is running")
         try:
@@ -77,7 +126,7 @@ class LibrarySources:
                        and job["status"] in ("running", "queued", "paused")
                        for job in self.service.get_runner().list_jobs()):
                     raise ValueError("Waiting for an import to finish. Check again when it completes.")
-                result = self._check(db, source, automatic, token)
+                result = self._check(db, source, automatic, token, checkpoint=checkpoint)
             except (OSError, ValueError) as exc:
                 with db.transaction():
                     db.library.source_result(source, time.time(), str(exc), None)
@@ -124,7 +173,7 @@ class LibrarySources:
         return files, occupied, skipped
 
     def _check(self, db: Database, source: JsonDict, automatic: bool, token: str | None,
-               *, preview: bool = False) -> JsonDict:
+               *, preview: bool = False, checkpoint: Callable[[], None] | None = None) -> JsonDict:
         from services.import_in_place import enqueue_library_batch
 
         key = source["id"]
@@ -134,9 +183,12 @@ class LibrarySources:
         skip = exclusions(db, source, self.service.config["THUMB_CACHE_DIR"])
         scan = count_new_images_for_workspace(
             db, db.catalog_key, sample_limit=None,
+            checkpoint=checkpoint,
             library_root={**source, "exclusions": skip}, manual=not automatic,
             listing_cache=dir_listing_cache.get_shared() if automatic else None,
         )
+        if checkpoint:
+            checkpoint()
         if scan["unreachable_roots"] or scan["incomplete_roots"]:
             raise ValueError("Folder unavailable or partially checked. No files added.")
         now = time.monotonic()
@@ -178,8 +230,11 @@ class LibrarySources:
                 return dict(result, message=message + " · could not decode images. Check the originals.")
         if self.stopped.is_set():
             raise ValueError("Library is closing")
+        if checkpoint:
+            checkpoint()
         job = enqueue_library_batch(self.service, db, source, batch)
         if isinstance(job, ImportFailure):
             raise ValueError(job.message)
         self.previous.pop(key, None)
-        return dict(job=job, message=f"Queued {len(batch['files'])} photos. Follow progress in Jobs.")
+        return dict(job=job, count=len(batch["files"]),
+                    message=f"Queued {len(batch['files'])} photos. Follow progress in Jobs.")

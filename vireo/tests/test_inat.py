@@ -2209,6 +2209,24 @@ def test_review_without_a_saved_token_asks_for_one_before_upload(app_and_db):
     post.assert_not_called()
 
 
+def test_submit_job_keeps_successful_observation_on_item_failure(app_and_db):
+    import config as cfg
+    from wait import wait_for_job_via_client
+
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "fake-token"})
+    client = app.test_client()
+    url = "https://www.inaturalist.org/observations/11111"
+    with patch("inat.submit_observation", return_value=(11111, url)) as submit:
+        reply = client.post("/api/jobs/inat-submit", json={
+            "submissions": [{"photo_id": pid}, {"photo_id": pid + 10000}]})
+        job = wait_for_job_via_client(client, reply.json["job_id"])
+    submit.assert_called_once()
+    assert job["status"] == "failed", job
+    assert job["result"]["submitted"] == [{"photo_id": pid, "observation_id": 11111, "partial": False}]
+    assert "1 of 2 observations submitted" in job["result"]["summary"]
+
+
 @pytest.mark.parametrize("batch", [False, True])
 def test_observation_accuracy_tracks_the_submitted_point(app_and_db, batch):
     import config as cfg

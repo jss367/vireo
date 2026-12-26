@@ -35,6 +35,15 @@ SNAPSHOT_REASON = (
 )
 
 UNPAUSABLE_JOBS = {
+    "duplicate-cleanup": "Cancel to stop after the current group or file batch.",
+    "assign-locations": "Cancel to stop after the current group of photos.",
+    "inat-submit": "Cancel to stop after the current observation.",
+    "recompute-misses": "The catalog updates the flags in one pass.",
+    "cache-cleanup": "Removing confirmed files cannot be paused.",
+    "cache-import": "Importing a bundle cannot be paused.",
+    "cache-export": "Cancel to discard the unfinished bundle.",
+    "folder-health": "Cancel to stop checking folders.",
+    "library-discovery": "Cancel to stop checking watched folders.",
     "video-proxy": "Cancel the conversion to stop preparing the playback copy.",
     "download-model": DOWNLOAD_REASON,
     "download-taxonomy": DOWNLOAD_REASON,

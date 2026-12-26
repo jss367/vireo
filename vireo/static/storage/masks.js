@@ -3,7 +3,7 @@
 import { state } from './state.js';
 import { storageEscapeHtml, storageFormatBytes } from './format.js';
 import { loadStoragePanel } from './panel.js';
-import { confirmInPage, safeFetch, showToast } from './shared.js';
+import { runOperation, confirmInPage, safeFetch, showToast } from './shared.js';
 
 /** @param {StorageMasks | undefined} storageData The masks summary /api/storage already returned, if any. */
 export async function loadMasksCard(storageData) {
@@ -153,16 +153,9 @@ export async function deleteMaskVariant(variant) {
     danger: true,
   }))) return;
   try {
-    var resp = await fetch('/api/storage/masks/delete-variant', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({variant: variant}),
+    await runOperation('/api/storage/masks/delete-variant', {
+      method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({variant}),
     });
-    var body = await resp.json();
-    if (!resp.ok) {
-      _showMasksModalError(body.message || body.error || ('HTTP ' + resp.status));
-      return;
-    }
     /** @type {HTMLElement} */ (document.getElementById('masksModalError')).style.display = 'none';
   } catch(e) {
     _showMasksModalError(String(e));
@@ -181,11 +174,11 @@ export async function deleteInactiveMasks() {
     danger: true,
   }))) return;
   try {
-    await safeFetch('/api/storage/masks/delete-inactive', {
+    await runOperation('/api/storage/masks/delete-inactive', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
     });
-  } catch(e) {}
+  } catch(e) { showToast(e instanceof Error ? e.message : 'Cache cleanup failed', 'error'); }
   await loadStoragePanel();
 }
 
@@ -198,7 +191,7 @@ export async function deleteStaleMasks() {
   }))) return;
   try {
     /** @type {{deleted: number, snapshots_deleted: number}} */
-    var result = await safeFetch('/api/storage/masks/delete-stale', {
+    var result = await runOperation('/api/storage/masks/delete-stale', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
     });

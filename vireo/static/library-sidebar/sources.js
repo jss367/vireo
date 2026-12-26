@@ -1,5 +1,5 @@
 import {button, dialogGeneration, entry, modal, node, panel, select} from './controls.js';
-import {browseForFolder, request} from './shared.js';
+import { postOperation,browseForFolder, request} from './shared.js';
 
 /** @typedef {Record<string, any>} Data */
 const modes = new Map([['review','Review first'],['auto','Automatically add new photos'],['paused','Paused']]);
@@ -10,7 +10,7 @@ async function check(catalog,row) {
   const status = node('p','Looking for new photos…');
   modal.append(node('p',row.path),status);
   const body = {catalog,id:row.id};
-  const preview = await request('library/folders',{...body,action:'check'});
+  const preview = await postOperation('/api/jobs/library-discovery',body);
   if (seq !== dialogGeneration) return;
   status.textContent = preview.message;
   for (const path of preview.sample || []) modal.append(node('p',path,'lv-path'));

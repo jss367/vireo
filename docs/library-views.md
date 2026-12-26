@@ -149,9 +149,9 @@ Choose a tab to switch tools. Open **Pages** to see every tool that works with t
 
 **Identify**, **By species**, **ID Conflicts**, **Review Photo Locations**, **Possible misses** and **Audit** are review tools. In **All photos** with no filters, the **Identify**, **ID Conflicts**, **Review Photo Locations**, **Possible misses** and **Audit** tabs open their tool on your whole library. The tool then ignores the collection, single photo and filters it was left on. In a saved or filtered view, the tab keeps the grid and adds one button, such as **Review these 412 photos in Identify**. That button opens the tool on exactly the photos in the grid. To review only some photos, check them, then choose the tab. A tool that cannot show your whole library gets the same button in **All photos** instead of opening directly. **By species** always does: opened on its own, it shows the analysis it last stored, which can cover only part of your library. ID Conflicts does when no collection holds every photo, because it reads one collection at a time.
 
-Choose **Pages → Audit** to check a saved view, the filtered grid or just the photos you checked. Confirm the review set shown above the grid. For time zone and GPS problems, run **Check Camera Clocks** and **Check GPS jumps** individually. **Run All Photo Checks** also compares keywords with XMP sidecars, checks for missing originals, reviews subject evidence and verifies file hashes. Untracked files and stray sidecars have no matching catalog photo, so those two checks require the **whole workspace** link on Audit.
+Choose **Pages → Audit** to check a saved view, the filtered grid or just the photos you checked. Confirm the review set shown above the grid. For time zone and GPS problems, run **Check Camera Clocks** and **Check GPS jumps** individually. **Run All Photo Checks** also compares keywords with XMP sidecars, checks for missing originals, reviews subject evidence and verifies file hashes. Untracked files and stray sidecars have no matching catalog photo, so those two checks require the **whole library** link on Audit.
 
-You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see progress, pause, resume or cancel. **Open audit results** returns to that run. Each completed check keeps its findings even if you cancel a later check. Results from a fixed review stay separate from the whole workspace summary. Vireo must stay open for the job to continue.
+You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see progress, pause, resume or cancel. **Open audit results** returns to that run. Each completed check keeps its findings even if you cancel a later check. Results from a fixed review stay separate from the whole library summary. Vireo must stay open for the job to continue.
 
 **Highlights** opens on its own page and ranks the photos of the current photo view. The picker still names the view there, and you can pick **All photos** or a saved view in it. To narrow by folder, date, species or place, choose **Open these photos in the Library**, use the sidebar, and open **Highlights** again.
 
@@ -159,12 +159,19 @@ While you are in a review tool or on the Highlights page, choose **Library** in 
 
 Switching between Library tools keeps your view and the photos you checked. The **Actions** badge shows the selection count. Map, Dashboard and Life List summarize the current view. Use **Show on map** to restrict Map to a selection. Older bookmarks with `classic=1` still open their original pages.
 
+### Check photos with Audit
+
+Choose **Pages → Audit**. In a filtered view, confirm the photo count before opening Audit. Check individual photos first to limit the review to your selection. A fixed review checks keywords, missing originals, subjects, camera clocks, GPS jumps and file hashes. Run Audit on all photos to also look for untracked files and stray sidecars. A fixed review leaves the whole library’s audit summary unchanged.
+
+**Run All Checks** creates one job. Expand it in **Jobs** to see each check. You can also run a single check from its tab. Leave the page while it runs and choose **Open audit** in Jobs to see the findings. Canceling keeps the reports for finished checks. An older report shows what Vireo found at the time of the check.
+
 ## Check the library for time and location problems
 
 Open **Pages → Audit**. **Camera Clocks** checks capture times and time zones.
 **GPS Jumps** flags implausible changes in position between shots. Both use
-stored metadata from available photos across the library, even when you open
-Audit from a filtered view. Each check shows its findings before you apply a fix.
+stored metadata from available photos in the library, or in the fixed review
+when you open Audit from a filtered view or selection. Each check shows its
+findings before you apply a fix.
 
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.

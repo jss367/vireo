@@ -83,6 +83,7 @@ from web.misses import create_misses_blueprint
 from web.models import create_models_blueprint
 from web.move_cleanup import create_move_cleanup_blueprint
 from web.moves import create_moves_blueprint
+from web.operations import create_operations_blueprint
 from web.pages import create_pages_blueprint
 from web.photo_edit_recipes import create_photo_edit_recipes_blueprint
 from web.photo_labels import create_photo_labels_blueprint
@@ -1102,6 +1103,7 @@ def _register_core_blueprints(app, w):
     """
     _get_db, db_path, missing_originals = w.get_db, w.db_path, w.missing_originals
     app.register_blueprint(create_pages_blueprint(_get_db))
+    app.register_blueprint(create_operations_blueprint(_get_db, lambda: app._job_runner, db_path))
     app.register_blueprint(create_library_blueprint(
         _get_db, app.config, w.visual_scope, app._browse_summary_cache, w.render_cache,
         suggest_edits=w.suggestion_jobs.start_for_new_choice,

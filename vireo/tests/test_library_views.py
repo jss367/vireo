@@ -1492,6 +1492,31 @@ def test_saving_a_view_says_whether_the_name_is_empty_or_too_long(shared, name, 
     assert result.get_json()["error"] == message
 
 
+def test_background_audit_respects_a_fixed_review(shared, monkeypatch):
+    from wait import wait_for_job_via_client
+
+    client, db, owner, remote, sibling = shared
+    preview = client.post("/api/library/preview", json=dict(action="collection", view=view(), selection=[2]))
+    result = client.post("/api/library/collections", json=dict(
+        token=preview.json["token"], name="Review", action="collection"))
+    review = result.json["review"]
+    headers = {"X-Vireo-Review": review}
+    untracked = client.post("/api/jobs/audit", headers=headers, json={"check": "untracked", "review": review})
+    assert untracked.status_code == 400, untracked.json
+    import audit
+
+    seen = []
+    monkeypatch.setattr(audit, "_photo_drift", lambda db, photo, folder: seen.append(photo["id"]))
+    reply = client.post("/api/jobs/audit", headers=headers, json={"check": "all", "review": review})
+    assert reply.status_code == 200, reply.json
+    job = wait_for_job_via_client(client, reply.json["job_id"], wait_for_history=True)
+    assert job["status"] == "completed", job
+    assert set(job["result"]["counts"]) == {"drift", "gps", "clocks", "orphans", "subjects", "integrity"}
+    assert seen == [2]
+    assert job["config"]["review"] == result.json["review"]
+    assert not db.audit.get_runs()
+
+
 def test_keyword_manager_includes_independent_photos_and_excludes_hidden_siblings(shared):
     client, db, _, photo, sibling = shared
     place = db.get_or_create_text_location("Forest garden")

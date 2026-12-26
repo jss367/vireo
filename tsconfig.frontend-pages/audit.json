@@ -4,6 +4,7 @@
     "../types/in-page-dialogs.d.ts",
     "../types/pages/audit.d.ts",
     "../vireo/static/audit/boot.js",
+    "../vireo/static/audit/jobs.js",
     "../vireo/static/audit/clocks.js",
     "../vireo/static/audit/drift.js",
     "../vireo/static/audit/gps.js",

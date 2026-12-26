@@ -4,6 +4,8 @@ import { bindPublicationPreviews } from './inat-preview.js';
 import { editInatReview, takeInatReview } from '../navbar-edit-nav.js';
 import { bindExternalLinks, safeEventSource, safeFetch, showToast } from '../navbar-shared-helpers.js';
 
+const { postOperation } = window.vireoOperations;
+
 /* ---------- iNat Submission ---------- */
 /** @type {number | null} */ var _inatEscToken = null;
 
@@ -1262,6 +1264,60 @@ function beginSubmission(btn) {
   return {fill, text};
 }
 
+/**
+ * @param {InatQueueItem[]} queue @param {ReturnType<typeof readInatSubmission>[]} submissions
+ * @param {number} generation @param {number} owner @param {HTMLButtonElement} btn
+ * @param {HTMLElement} fill @param {HTMLElement} text
+ */
+async function submitQueue(queue, submissions, generation, owner, btn, fill, text) {
+  const pending = queue.filter(item => !item.submitted);
+  const body = submissions.filter((_, i) => !queue[i]?.submitted);
+  const close = document.querySelector('#inatActions .modal-btn-cancel');
+  if (close) close.textContent = 'Close · continues in Jobs';
+  let succeeded = 0, tokenNeeded = false;
+  try {
+    const data = await postOperation('/api/jobs/inat-submit', {submissions:body}, job => {
+      if (generation !== _inatModalGeneration) return;
+      const done = job.progress?.current || 0;
+      fill.style.width = Math.round(done / pending.length * 100) + '%';
+      text.textContent = done + ' / ' + pending.length + ' processed · Cancel in Jobs';
+    });
+    if (generation !== _inatModalGeneration) return;
+    for (const [index, item] of pending.entries()) {
+      const status = /** @type {HTMLElement} */ (document.getElementById('inatStatus' + item.cardIndex));
+      const result = data.results[index];
+      if (!result || result.error) {
+        showInatSubmitFailure(item, status, Object.assign(new Error(result?.error || 'Not submitted'), {body:result}));
+        if (result?.code === 'inat_token_needed') {
+          tokenNeeded = true;
+          showInatTokenRetry(result.error, body[index]?.expected_login);
+          break;
+        }
+      } else {
+        showInatSubmitted(item, status, result.observation_url);
+        succeeded++;
+        const sub = body[index];
+        if (sub?.taxon_id) document.dispatchEvent(new CustomEvent('inat:species-submitted', {
+          detail:{login:sub.expected_login,id:sub.taxon_id,url:result.observation_url},
+        }));
+      }
+      document.getElementById('inatTab' + item.cardIndex)?.classList.add(result && !result.error ? 'success' : 'error');
+    }
+    text.textContent = succeeded + ' / ' + pending.length + ' submitted. See Jobs for details.';
+  } catch (error) {
+    showToast((error instanceof Error ? error.message : 'Submission interrupted') +
+      ' Check Jobs before submitting again.', 'error');
+  } finally {
+    if (owner === _inatSubmitOwner) {
+      if (generation === _inatModalGeneration) finishInatSubmit(btn, queue, generation, succeeded, pending.length, tokenNeeded);
+      else {
+        _inatSubmitting = false;
+        if (inatQueue === queue) inatQueue = [];
+      }
+    }
+  }
+}
+
 export async function inatDoSubmit() {
   if (_lbGuardReadOnly()) return false;
   const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
@@ -1282,6 +1338,11 @@ export async function inatDoSubmit() {
   var tokenNeeded = false;
   _inatSubmitting = true;
   _inatCancelled = false;
+
+  if (queue.length > 1) {
+    await submitQueue(queue, submissions, generation, owner, btn, fill, text);
+    return;
+  }
 
   // Walk the whole queue: after a token retry, earlier cards may already be
   // submitted, so `total` (the pending count) is not a valid index bound.

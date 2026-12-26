@@ -5,7 +5,7 @@ import { state } from './state.js';
 import { loadEmbeddingCache, loadPreviewCacheStatus } from './caches.js';
 import { storageEscapeHtml, storageFormatBytes } from './format.js';
 import { loadStoragePanel } from './panel.js';
-import { confirmInPage, safeFetch } from './shared.js';
+import { runOperation, confirmInPage, safeFetch, showToast } from './shared.js';
 
 export const STORAGE_MODAL_FILE_LIMIT = 500;
 /** @type {Record<string, {title: string, desc: string}>} */
@@ -141,12 +141,12 @@ export async function deleteSelectedFiles() {
     title: 'Delete ' + names.length + ' file(s)?', confirmLabel: 'Delete files', danger: true,
   }))) return;
   try {
-    await safeFetch('/api/storage/delete-files', {
+    await runOperation('/api/storage/delete-files', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({type: type, files: names}),
     });
-  } catch(e) {}
+  } catch(e) { showToast(e instanceof Error ? e.message : 'Cache cleanup failed', 'error'); }
   loadStoragePanel();
   loadPreviewCacheStatus();
   loadEmbeddingCache();
@@ -165,12 +165,12 @@ export async function deleteAllFiles() {
     danger: true,
   }))) return;
   try {
-    await safeFetch('/api/storage/clear', {
+    await runOperation('/api/storage/clear', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({type: type}),
     });
-  } catch(e) {}
+  } catch(e) { showToast(e instanceof Error ? e.message : 'Cache cleanup failed', 'error'); }
   loadStoragePanel();
   loadPreviewCacheStatus();
   loadEmbeddingCache();

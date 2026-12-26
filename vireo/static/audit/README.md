@@ -32,7 +32,7 @@ at a time. A Jobs link specifies the job ID. Otherwise each tab shows its
 latest saved report. A selection generation drops responses after a tab
 change. The job and report keys include the Library review token when
 present. A review uses the fixed collection, skips both folder walks, and
-never records workspace coverage.
+never records whole-library coverage.
 
 Every completed check refreshes the summary banner. Rendered rows carry
 `data-photo-id` (Drift also `data-direction`) or a row index `data-idx`
@@ -42,6 +42,13 @@ rows carry `data-finding` and `data-fix` indexes into `state.clockData`, so the
 photo ids a fix rewrites never pass through markup. The summary chips
 carry `data-tab`. The page registers no page hooks and writes no `window`
 globals.
+
+## Running checks
+
+`POST /api/jobs/audit` starts a single check or a plan of checks. The page
+keeps the job ID in the URL. Opening a job follows the existing run and
+loads individual reports on demand. Jobs keeps the small counts and step
+statuses in history, with compressed reports beside the catalog.
 
 ## What a check covers
 

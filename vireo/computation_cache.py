@@ -1289,11 +1289,13 @@ class ArtifactStore:
                 os.unlink(temp_name)
 
 
-def write_bundle(destination, artifacts, device_label=None):
+def write_bundle(destination, artifacts, device_label=None, *, progress=None):
     """Atomically write a validated `.vireo-cache` ZIP bundle."""
     destination = Path(destination)
     objects = {}
-    for artifact in artifacts:
+    for index, artifact in enumerate(artifacts):
+        if progress:
+            progress("Validating results", index, len(artifacts))
         normalized = validate_artifact(artifact)
         body = canonical_bytes(normalized)
         if len(body) > MAX_OBJECT_BYTES:
@@ -1327,8 +1329,12 @@ def write_bundle(destination, artifacts, device_label=None):
             temp_name, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6,
         ) as archive:
             archive.writestr("manifest.json", manifest_body)
-            for digest, body in sorted(objects.items()):
+            for index, (digest, body) in enumerate(sorted(objects.items())):
+                if progress:
+                    progress("Writing results", index, len(objects))
                 archive.writestr(f"objects/{digest}.json", body)
+            if progress:
+                progress("Writing results", len(objects), len(objects))
         replace_file(temp_name, destination)
     finally:
         with contextlib.suppress(FileNotFoundError):
@@ -1372,7 +1378,7 @@ def _safe_zip_members(archive):
     return {info.filename: info for info in infos}
 
 
-def read_bundle(source, on_artifact=None):
+def read_bundle(source, on_artifact=None, *, progress=None):
     """Validate an entire bundle without extracting it.
 
     When ``on_artifact`` is provided, each validated artifact is passed to
@@ -1422,7 +1428,9 @@ def read_bundle(source, on_artifact=None):
         artifacts = []
         declared_total = 0
         seen = set()
-        for declaration in declarations:
+        for index, declaration in enumerate(declarations):
+            if progress:
+                progress("Validating results", index, len(declarations))
             if not isinstance(declaration, dict):
                 raise CacheFormatError("invalid object declaration")
             digest = declaration.get("digest")
@@ -1471,7 +1479,7 @@ def read_bundle(source, on_artifact=None):
         return manifest, artifacts
 
 
-def import_bundle(source, store):
+def import_bundle(source, store, *, progress=None, before_commit=None):
     """Validate the whole bundle, then immutably publish its objects.
 
     Validation is all-or-nothing: each artifact is spooled to a
@@ -1510,9 +1518,12 @@ def import_bundle(source, store):
                 artifact.get("runtime_fingerprint"),
             ))
 
-        manifest, _artifacts = read_bundle(source, on_artifact=_stage)
-
+        manifest, _artifacts = read_bundle(source, on_artifact=_stage, progress=progress)
+        if before_commit:
+            before_commit()
         for _digest, path, artifact_type, runtime in staged:
+            if progress:
+                progress("Saving results", added + existing, len(staged))
             with open(path, "rb") as handle:
                 body = handle.read()
             artifact = validate_artifact(json.loads(body))

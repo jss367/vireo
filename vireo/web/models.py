@@ -25,6 +25,7 @@ from model_manifest import PIPELINE_MODELS
 from services import workspace_config
 from services.hf_cache_lock import cache_access
 from web.background_jobs import make_background_job
+from web.operations import cache_action
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
@@ -753,7 +754,8 @@ def create_models_blueprint(
         )
 
     @blueprint.route("/api/embedding-cache", methods=["DELETE"])
-    def api_embedding_cache_clear() -> ResponseReturnValue:
+    @cache_action(get_db, "Clear label embeddings")
+    def api_embedding_cache_clear(db: Database, body: JsonDict) -> ResponseReturnValue:
         """Clear all cached label embeddings."""
         import shutil
 

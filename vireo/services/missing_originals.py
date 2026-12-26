@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import threading
 import time
 import unicodedata
@@ -36,7 +37,9 @@ import nas_inventory
 from app_paths import media_root
 from db import _SQLITE_PARAM_CHUNK_SIZE as SQLITE_PARAM_CHUNK_SIZE
 from db import Database, MissingPhotosCancelled
+from job_contract import ProgressInterval
 from job_runner.lineage import JobLineage
+from job_runner.work_control import JobCancelled
 from photo_payload import attach_nested_edit_recipes
 from services import workspace_folders
 from sidecar_identity import photo_sidecars, sidecar_slot_taken
@@ -980,34 +983,58 @@ class MissingOriginals:
         if self._get_runner().storage_transfer_active():
             raise _FolderHealthDeferred()
 
-    def folder_health_loop(self) -> None:
-        """Periodically check folder health."""
-        time.sleep(30)  # Initial delay
-        while True:
-            health_db = None
-            deferred = False
-            try:
-                if self._get_runner().storage_transfer_active():
-                    time.sleep(30)
-                    continue
-                health_db = Database(self.db_path)
-                changed = workspace_folders.check_folder_health(
-                    health_db, checkpoint=self._folder_health_checkpoint)
+    def schedule_folder_health(self, catalog: int) -> str:
+        runner = self._get_runner()
+
+        def work(job: JobDict) -> JsonDict:
+            interval = ProgressInterval()
+
+            def checkpoint() -> None:
+                if runner.cancellation_requested(job["id"]):
+                    raise JobCancelled()
+                self._folder_health_checkpoint()
+
+            def progress(current: int, total: int, missing: int, path: str | None) -> None:
+                if interval.due(current, total):
+                    runner.push_event(job["id"], "progress", dict(phase="Checking folder availability",
+                        current=current, total=total, current_file=path or "", unit="folders", missing=missing))
+
+            with Database(self.db_path, initialize_schema=False) as db:
+                db.verify_catalog_key(catalog)
+                try:
+                    changed = workspace_folders.check_folder_health(db, checkpoint=checkpoint, progress=progress)
+                except _FolderHealthDeferred:
+                    return dict(deferred=True, noop=True, summary="Deferred during a photo transfer")
                 if changed:
-                    log.info("Folder health check: %d folder(s) changed status", changed)
-                    # A background ok↔missing flip would otherwise leave a
-                    # ready /api/photos/missing cache serving the pre-flip
-                    # photo list: the modal/banner could offer to delete
-                    # rows whose folder just went offline, or hide ghosts
-                    # from a folder that just came back, until a later
-                    # rescan replaced the entry.
+                    # A folder flip invalidates the cached missing-photo list.
                     self.invalidate()
-            except _FolderHealthDeferred:
-                deferred = True
-                log.debug("Folder health check deferred to photo transfer")
-            except Exception:
+                return dict(changed=changed, noop=not changed, summary=f"{changed} folders changed availability")
+
+        # Keep the automatic pass off the "{catalog}:exclusive" key that the
+        # Missing Folders modal uses. Joining this job would get a 409 because it
+        # has no operation_key, and it never writes the modal's response report.
+        job_id, _, _ = runner.start_singleton(
+            "folder-health", work, singleton_key=f"auto-{catalog}", workspace_id=catalog,
+            lineage=JobLineage.system("Check whether photo folders are available"),
+            counts_for_badge=False, blocks_local_transitions=False,
+        )
+        return job_id
+
+    def folder_health_loop(self) -> None:
+        """Retry deferred passes promptly. Leave the worker in charge of the scan."""
+        delay = 30
+        while True:
+            time.sleep(delay)
+            delay = 30
+            try:
+                runner = self._get_runner()
+                if runner.storage_transfer_active():
+                    continue
+                with Database(self.db_path) as db:
+                    job_id = self.schedule_folder_health(db.catalog_key)
+                while (job := runner.get(job_id)) and job["status"] in {"running", "queued", "cancelling"}:
+                    time.sleep(1)
+                if not job or not (job.get("result") or {}).get("deferred"):
+                    delay = 600
+            except (RuntimeError, OSError, sqlite3.Error):
                 log.debug("Folder health check failed", exc_info=True)
-            finally:
-                if health_db is not None:
-                    health_db.close()
-            time.sleep(30 if deferred else 600)  # Retry deferred passes promptly.

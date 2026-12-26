@@ -270,6 +270,8 @@ def check_untracked(db, root_paths, progress=None):
         # classification call alone would re-trip the macOS TCC prompt.
         # rglob offered no way to stop descending; this walker does.
         for dirpath, _dirnames, filenames in safe_scan_walk(root):
+            if progress:
+                progress(0, 0, dirpath)
             for name in filenames:
                 if progress:
                     progress(scanned, 0, name)
@@ -326,6 +328,8 @@ def check_stray_sidecars(root_paths, progress=None):
         # See check_untracked_files for why safe_scan_walk supersedes
         # os.walk + prune_scan_dirs here.
         for dirpath, _dirnames, filenames in safe_scan_walk(root):
+            if progress:
+                progress(0, 0, dirpath)
             image_names = set()
             xmps = []
             for name in filenames:

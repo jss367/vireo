@@ -3,6 +3,7 @@
 
 import { settingsErrorMessage } from './page.js';
 import {
+  runOperation, reportUrl,
   confirmInPage, escapeAttr, escapeHtml, formatBytes, safeEventSource, safeFetch, showToast,
 } from './shared.js';
 
@@ -165,7 +166,7 @@ function selectedComputationCacheTypes() {
   return types;
 }
 
-export function exportComputationCache() {
+export async function exportComputationCache() {
   var types = selectedComputationCacheTypes();
   if (!types.length) {
     showToast('Select at least one result type to export.', 'warning');
@@ -173,10 +174,14 @@ export function exportComputationCache() {
   }
   var action = /** @type {HTMLElement} */ (document.getElementById('computationCacheAction'));
   action.textContent = String('Preparing download…');
-  window.location.href = '/api/computation-cache/export?types=' + encodeURIComponent(types.join(','));
-  window.setTimeout(function() {
-    action.textContent = String('Download requested. Legacy results without a portable runtime identity are skipped.');
-  }, 500);
+  try {
+    const data = await runOperation('/api/jobs/cache-export', {method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({types:types.join(',')})});
+    window.location.href = reportUrl(data.job_id,'bundle');
+    action.textContent = 'Download requested. You can download the results again from Jobs.';
+  } catch (error) {
+    action.textContent = error instanceof Error ? error.message : 'Export failed.';
+  }
 }
 
 /** @param {File|undefined} file */ export async function importComputationCache(file) {
@@ -189,12 +194,7 @@ export function exportComputationCache() {
   var form = new FormData();
   form.append('file', file, file.name);
   try {
-    var response = await fetch('/api/computation-cache/import', {
-      method: 'POST',
-      body: form,
-    });
-    var data = await response.json().catch(function() { return {}; });
-    if (!response.ok) throw new Error(data.error || response.statusText || 'Import failed');
+    const data = await runOperation('/api/computation-cache/import', {method:'POST', body:form});
     action.style.color = 'var(--accent)';
     action.textContent = String('Imported ' + (data.added || 0).toLocaleString() +
       ' new objects; applied ' + (data.detector_runs_applied || 0).toLocaleString() +

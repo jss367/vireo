@@ -22,7 +22,7 @@ from app_paths import media_root
 from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from file_replace import replace_file
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from inat_oauth import OAuthError
 from keyword_normalization import keyword_match_key
 from render_fingerprint import cache_save_options as _render_cache_save_options
@@ -47,6 +47,8 @@ from species_identity import SpeciesResolver, resolved_prediction_taxonomy
 from web.background_jobs import make_background_job
 from web.inat_oauth import register_inat_oauth
 from web.location_edits import accuracy_error
+from web.operations import Operation, operation_job
+from web.operations import start as start_operation
 from web.request_args import MAX_SELECTION_PHOTOS
 from working_copy_cache import working_copy_publication_guard
 
@@ -1267,14 +1269,56 @@ def create_inat_blueprint(
     def api_inat_submit() -> ResponseReturnValue:
         """Submit a single observation to iNaturalist."""
         with contextlib.ExitStack() as files:
-            return submit_one(files)
+            return submit_one(files, get_db(), request.json or {})
 
-    def submit_one(files: contextlib.ExitStack) -> ResponseReturnValue:
+    @blueprint.post("/api/jobs/inat-submit")
+    @operation_job
+    def submit_observations(ctx: JobLaunch) -> ResponseReturnValue:
+        submissions = (request.get_json(silent=True) or {}).get("submissions")
+        if not isinstance(submissions, list) or not submissions or not all(isinstance(s, dict) for s in submissions):
+            return json_error("Choose observations to submit.")
+
+        @guarded_reader("inat-uploads")
+        def work(op: Operation) -> JsonDict:
+            results = []
+            errors = []
+            total = len(submissions)
+            submitted = []
+            summary = f"0 of {total} observations submitted"
+            for index, item in enumerate(submissions):
+                if op.runner.cancellation_requested(op.id):
+                    break
+                op.progress("Submitting to iNaturalist", index, total, unit="observations")
+                try:
+                    with contextlib.ExitStack() as files:
+                        reply = current_app.make_response(submit_one(files, op.db, item))
+                    result = reply.get_json()
+                except OAuthError as exc:
+                    result = {"error": str(exc), "code": exc.code}
+                result["photo_id"] = item.get("photo_id")
+                results.append(result)
+                if result.get("error"):
+                    errors.append(f"Observation {index + 1} — {result['error']}")
+                if result.get("observation_id"):
+                    submitted.append(dict(photo_id=result["photo_id"], observation_id=result["observation_id"],
+                                          partial=bool(result.get("partial"))))
+                summary = (f"{len(results) - len(errors)} of {total} observations submitted · "
+                           f"{len(errors)} errors · {total - len(results)} unattempted")
+                op.checkpoint_result(summary=summary, errors=list(errors), submitted=list(submitted))
+                op.progress("Submitting to iNaturalist", len(results), total, unit="observations")
+                if result.get("code") == TOKEN_NEEDED:
+                    break
+            saved = op.response(jsonify(results=results), summary)
+            saved.update(ok=not errors, errors=errors, submitted=submitted)
+            return saved
+
+        return start_operation(ctx, "inat-submit", submissions, work, exclusive=True, config={"total": len(submissions)})
+
+    def submit_one(files: contextlib.ExitStack, db: Database, data: JsonDict) -> ResponseReturnValue:
         import config as cfg
         import inat
 
         user_cfg = cfg.load()
-        data = request.json or {}
         if error := _tag_error(data) or _observation_accuracy_error(data):
             return json_error(error)
         token = upload_token(user_cfg, [data])
@@ -1282,7 +1326,6 @@ def create_inat_blueprint(
         if not photo_id:
             return json_error("photo_id is required")
 
-        db = get_db()
         photo = db.photos.get_with_folder_path(photo_id)
         if not photo:
             return json_error("Photo not found", 404)
