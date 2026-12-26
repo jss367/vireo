@@ -89,7 +89,7 @@ export const state = {
   /** @type {number | null} */
   detailPredictionGroupsPhotoId: null,
   showDetectionBoxes: false,
-  cardFields: ["filename", "location_status", "rating", "flag", "sharpness"], // default, overridden by config
+  cardFields: ["filename", "species", "location_name", "capture_date", "rating", "flag", "sharpness"], // default, overridden by config
   /** @type {Record<string, boolean>} */
   inatSubmitted: {}, // {photo_id: true}
   /** @type {Record<string, string>} */
@@ -237,6 +237,11 @@ export const state = {
 // kept inside it rather than allowed to fail: see buildBrowsePageRequest. A
 // field, so a browser test can lower it.
 export const browseLimits = {maxFocusCandidates: 200};
+
+export function updateCardLocation(/** @type {BrowsePhoto} */ local, /** @type {BrowsePhoto} */ updated) {
+  local.location_name = updated.location_name;
+  local.location_status = updated.location_status || 'none';
+}
 
 export function _pushBrowseStackExpansionRequest(/** @type {string} */ cacheKey, /** @type {BrowseStackRequest} */ request) {
   var list = state.browseStackExpansionRequests[cacheKey];

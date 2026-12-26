@@ -648,11 +648,13 @@ class Publication:
         result = self.recommendation
         summary = self.summary(ids)
         if not ids:
-            return {"ok": False, "errors": self.review, "preparation": summary, "recommendation": result}
+            return {"ok": False, "errors": self.review, "species": entry.get("species"),
+                    "preparation": summary, "recommendation": result}
         photos = [dict(id=p["id"], filename=p["filename"], timestamp=p.get("timestamp"),
                        location_name=p.get("location_name"), token=self.preview(p["id"]))
                   for p in entry["photos"] if p["id"] in ids]
-        return {"ok": True, "photo_id": result["inat"], "publication_token": self.preview(result["inat"]),
+        return {"ok": True, "species": entry.get("species"), "photo_id": result["inat"],
+                "publication_token": self.preview(result["inat"]),
                 "recommendation": {**result, "photos": photos}, "preparation": summary}
 
     def explicit(self, pid):

@@ -7,7 +7,7 @@ interface JobHistoryRow {
   origin?: 'user' | 'system';
   reason?: string | null;
   type: string; status: string; started_at?: string | null; duration?: number | null;
-  summary?: string | null; result?: unknown; error_count?: number;
+  summary?: string | null; error?: string | null; coverage_incomplete?: boolean;
 }
 interface Window {
   escapeHtml(value: unknown): string;

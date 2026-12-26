@@ -99,7 +99,7 @@ function populateConfigForm(cfg) {
     /** @type {HTMLElement} */ (document.getElementById('cfgBrowseThumbVal')).textContent = String(bt + 'px');
     /** @type {HTMLInputElement} */ (document.getElementById('cfgOpenInBrowser')).checked = cfg.open_in_browser === true;
     // Load browse card fields
-    loadCardFieldCheckboxes(cfg.browse_card_fields || ["filename", "species", "capture_date", "rating", "flag", "sharpness"]);
+    loadCardFieldCheckboxes(cfg.browse_card_fields || ["filename", "species", "location_name", "capture_date", "rating", "flag", "sharpness"]);
     // Load the filter bar's quick-filter buttons
     loadFilterShortcuts(cfg.filter_shortcuts);
     // Load detection settings
@@ -214,6 +214,7 @@ var CARD_FIELD_OPTIONS = [
   { id: 'color_label', label: 'Color label dot', desc: 'Color-label dot with its description on hover (the card is tinted regardless)' },
   { id: 'sharpness', label: 'Sharpness', desc: 'Sharpness score' },
   { id: 'species', label: 'Species', desc: 'Species identification badges' },
+  { id: 'location_name', label: 'Place tag', desc: 'Assigned place name, even without GPS coordinates' },
   { id: 'dimensions', label: 'Dimensions', desc: 'Image width \u00d7 height' },
   { id: 'file_size', label: 'File size', desc: 'e.g. "4.2 MB"' },
   { id: 'capture_date', label: 'Capture date & time', desc: 'Date and time photo was taken (to the minute)' },

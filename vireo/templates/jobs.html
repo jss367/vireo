@@ -103,7 +103,7 @@
 }
 .job-list-item-type {
   font-size: 13px; font-weight: 600; color: var(--text-primary);
-  text-transform: capitalize; flex: 1;
+  flex: 1; min-width: 0; overflow-wrap: anywhere;
 }
 .job-list-item-time {
   font-size: 11px; color: var(--text-ghost); font-variant-numeric: tabular-nums;
@@ -132,7 +132,7 @@
 }
 .job-detail-title {
   font-size: 16px; font-weight: 600; color: var(--text-primary);
-  text-transform: capitalize; flex: 1;
+  flex: 1; min-width: 0; overflow-wrap: anywhere;
 }
 .job-detail-status {
   font-size: 12px; padding: 3px 10px; border-radius: 4px; font-weight: 500;
@@ -239,9 +239,28 @@
 }
 .tree-repair-item { padding: 2px 0; }
 .tree-step-summary { font-size: 12px; color: var(--text-muted); }
-.job-result-summary { color: var(--text-primary, inherit); font-weight: 500; }
-.job-result-details { margin-top: 6px; font-size: 12px; }
-.job-result-detail-line { padding: 2px 0; overflow-wrap: anywhere; }
+.job-outcome {
+  padding: 16px 24px 4px; display: flex; gap: 16px; align-items: start;
+  color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere;
+}
+.job-outcome > div { min-width: 0; }
+.job-result-photo { flex: 0 0 min(25%, 136px); }
+.job-result-photo img {
+  display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 6px;
+  object-fit: contain; background: var(--bg-tertiary);
+}
+.job-result-summary { color: var(--text-primary); font-size: 15px; font-weight: 600; }
+.job-result-error { margin-top: 4px; color: var(--danger); }
+.job-result-details { margin-top: 5px; line-height: 1.5; }
+.job-result-detail-line + .job-result-detail-line { margin-top: 2px; }
+.job-outcome-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
+.job-outcome-actions a { color: var(--accent); text-underline-offset: 3px; }
+.job-review {
+  padding: 7px 12px; border-radius: 5px; border: 0; background: var(--accent);
+  color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer;
+}
+.job-review:hover { filter: brightness(1.06); }
+.job-timing { color: var(--text-muted); padding: 10px 24px 0; font-size: 12px; }
 .tree-step-progress-text {
   font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums;
 }

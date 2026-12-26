@@ -17,7 +17,7 @@ from operator import itemgetter
 
 import nearby_species
 from db import text_search_match
-from photo_payload import attach_edit_recipes
+from photo_payload import attach_edit_recipes, attach_location_names
 from scoring import detail_measurement, eye_measurement_reliable, subject_focus_claimable
 from species_memberships import (
     HighlightMembership,
@@ -2140,10 +2140,7 @@ def _hydrate_life_list_photos(db, species_entries, trip):
         life_list_photos.extend(entry.get("photos") or [])
         life_list_photos.extend((entry.get("preparation") or {}).get("photos", []))
     if trip is not None:
-        places = db.locations.get_photo_leaves([photo["id"] for photo in life_list_photos])
-        for photo in life_list_photos:
-            place = places.get(photo["id"])
-            photo["location_name"] = place["name"] if place else None
+        attach_location_names(db, life_list_photos)
     attach_edit_recipes(db, life_list_photos)
 
 

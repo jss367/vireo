@@ -382,12 +382,17 @@ def test_clear_button_returns_to_empty(live_server, page):
     inp.press("Enter")
 
     expect(page.locator("#locationFilled")).to_be_visible()
+    expect(first.locator(".grid-card-place")).to_contain_text("test location")
 
     # Clear it.
     page.locator("#locationFilled .clear-location").click()
 
     expect(page.locator("#locationFilled")).to_be_hidden()
     expect(page.locator("#locationEmpty")).to_be_visible()
+    expect(first.locator(".grid-card-place")).to_have_count(0)
+
+    page.evaluate("() => doUndo()")
+    expect(first.locator(".grid-card-place")).to_contain_text("test location")
 
 
 def test_location_persists_across_reload(live_server, page):
@@ -414,6 +419,7 @@ def test_location_persists_across_reload(live_server, page):
     # photo is reopened.
     page.reload()
     page.locator(".grid-card").first.wait_for(state="visible")
+    expect(page.locator(".grid-card").first.locator(".grid-card-place")).to_contain_text("Persistent Place")
     page.locator(".grid-card").first.click()
 
     expect(page.locator("#locationFilled")).to_be_visible()

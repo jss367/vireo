@@ -141,12 +141,19 @@ export function directFields(item) {
       <div class="inat-geo-fields">
         <label>Latitude<input id="inatLat${idx}" inputmode="decimal" aria-describedby="inatGeoHint${idx}" value="${escapeAttr(item.latitude)}"></label>
         <label>Longitude<input id="inatLng${idx}" inputmode="decimal" aria-describedby="inatGeoHint${idx}" value="${escapeAttr(item.longitude)}"></label>
+        <label>Accuracy radius (m)<input id="inatRadius${idx}" inputmode="numeric" placeholder="Unknown"
+          aria-describedby="inatGeoHint${idx}" value="${escapeAttr(item.positional_accuracy ?? '')}"></label>
         <label>Geoprivacy<select id="inatGeo${idx}" aria-describedby="inatGeoHint${idx}">
           <option value="open">Open</option><option value="obscured">Obscured</option><option value="private">Private</option>
         </select></label>
       </div>
       <div class="inat-hint" id="inatGeoHint${idx}" aria-live="polite"></div>
     </div>`;
+}
+
+/** @param {number} meters */
+export function validRadius(meters) {
+  return Number.isInteger(meters) && meters >= 1 && meters <= 20015087;
 }
 
 /** @param {HTMLElement} card @param {InatQueueItem} item @param {boolean} quick */
@@ -166,6 +173,9 @@ export function bindCoordinates(card, item, quick) {
   }
   const latitude = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatLat"]'));
   const longitude = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatLng"]'));
+  const radius = /** @type {HTMLInputElement} */ (card.querySelector('input[id^="inatRadius"]'));
+  // A manually changed point needs a fresh estimate.
+  for (const field of [latitude, longitude]) field.addEventListener('input', () => { radius.value = ''; });
   const privacy = /** @type {HTMLSelectElement} */ (card.querySelector('select[id^="inatGeo"]'));
   box.checked = item.latitude !== '' || item.longitude !== '';
   function refresh() {
@@ -175,18 +185,22 @@ export function bindCoordinates(card, item, quick) {
     const empty = !box.checked || (!lat && !lng);
     const badLat = !empty && !(lat && Math.abs(Number(lat)) <= 90);
     const badLng = !empty && !(lng && Math.abs(Number(lng)) <= 180);
-    const invalid = badLat || badLng;
+    radius.disabled = empty || badLat || badLng;
+    const badRadius = !radius.disabled && !!radius.value.trim() && !validRadius(Number(radius.value));
+    radius.setAttribute('aria-invalid', String(badRadius));
+    const invalid = badLat || badLng || badRadius;
     privacy.disabled = empty || invalid;
     latitude.setAttribute('aria-invalid', String(badLat));
     longitude.setAttribute('aria-invalid', String(badLng));
     hint.classList.toggle('error', invalid);
-    hint.textContent = invalid ? 'Enter a valid latitude and longitude or clear both.'
+    hint.textContent = badRadius ? 'Enter a whole number from 1 to 20,015,087 meters or leave accuracy blank.'
+      : invalid ? 'Enter a valid latitude and longitude or clear both.'
       : empty ? 'No coordinates will be sent.'
       : privacy.value === 'private' ? 'iNaturalist receives the exact location and hides it from public view.'
       : privacy.value === 'obscured' ? 'iNaturalist receives the exact location and shows a nearby point publicly.'
       : 'Anyone may see the exact location.';
   }
-  for (const field of [box, latitude, longitude, privacy]) field.addEventListener('input', refresh);
+  for (const field of [box, latitude, longitude, radius, privacy]) field.addEventListener('input', refresh);
   refresh();
 }
 

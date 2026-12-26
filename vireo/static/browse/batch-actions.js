@@ -2,7 +2,7 @@
    browse/README.md). */
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
-import { _noteColorLabelEdits, state } from './state.js';
+import { _noteColorLabelEdits, state, updateCardLocation } from './state.js';
 import {
   VireoDialog, closeCommandPalette, closeHelpModal, closeLightbox, closeReportModal,
   escapeAttr, escapeHtml, estimateSuffix, lightboxEscToken, safeEventSource, safeFetch,
@@ -217,6 +217,7 @@ export async function _refreshBrowseKeywordState(/** @type {readonly number[]} *
         var local = findBrowsePhoto(updated.id);
         if (!local) return;
         local.species = Array.isArray(updated.species) ? updated.species : [];
+        updateCardLocation(local, updated);
         local.life_list = Array.isArray(updated.life_list) ? updated.life_list : [];
         local.species_representatives = Array.isArray(updated.species_representatives)
           ? updated.species_representatives

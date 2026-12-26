@@ -13,6 +13,19 @@ empty-subject-mask test (``EMPTY_ACTIVE_MASK_SQL``).
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 
+# Separate indexed membership for whole folders and individual photos.
+LIBRARY_VISIBLE = """(p.folder_id IN (SELECT folder_id FROM library_folders)
+              OR p.id IN (SELECT photo_id FROM library_photos))"""
+
+
+def keyword_photo_scope(workspace_id: int, *, library: bool) -> tuple[str, tuple[int, ...]]:
+    """Count each photo once, including independent grants in the Library manager."""
+    if library:
+        return f"WHERE {LIBRARY_VISIBLE}", ()
+    return ("JOIN photo_workspace_visibility wf ON wf.photo_id = p.id WHERE wf.workspace_id = ?",
+            (workspace_id,))
+
+
 # Keep the input snapshot identical on write and read. A primary switch,
 # a new detector frame, or replacement of the original invalidates the
 # answer even if the new detection happens to reuse the same SQLite id.

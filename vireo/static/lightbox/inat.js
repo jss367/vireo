@@ -1,5 +1,5 @@
 import { _lbGuardReadOnly, _lbPageBrowseDisabledHint } from './state.js';
-import {bindCoordinates, bindPreview, bindTags, bindViews, chooseObservation, choosePhoto, directFields, photoPreview} from './inat-review.js';
+import {bindCoordinates, bindPreview, bindTags, bindViews, chooseObservation, choosePhoto, directFields, photoPreview, validRadius} from './inat-review.js';
 import { bindPublicationPreviews } from './inat-preview.js';
 import { editInatReview, takeInatReview } from '../navbar-edit-nav.js';
 import { bindExternalLinks, safeEventSource, safeFetch, showToast } from '../navbar-shared-helpers.js';
@@ -46,6 +46,7 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
     observed_on: data.timestamp ? data.timestamp.substring(0, 10) : '',
     latitude: data.latitude != null ? data.latitude : '',
     longitude: data.longitude != null ? data.longitude : '',
+    positional_accuracy: data.positional_accuracy,
     description: '',
     geoprivacy: 'open',
     filename: data.filename,
@@ -182,7 +183,7 @@ function _inatQuickOptions(item, idx) {
   var taxonText = hasTaxon ? item.taxon_name : 'No detected taxon';
   var dateText = hasDate ? item.observed_on : 'No observation date';
   var locationText = hasLocation
-    ? String(item.latitude) + ', ' + String(item.longitude)
+    ? String(item.latitude) + ', ' + String(item.longitude) + (item.positional_accuracy ? ' · ±' + item.positional_accuracy + ' m' : '')
     : 'No location';
   return `<fieldset class="inat-quick">
     <legend>Include with this photo</legend>
@@ -658,6 +659,7 @@ function _inatQuickExportSubmissions() {
       observed_on: item.observed_on || '',
       latitude: item.latitude,
       longitude: item.longitude,
+      positional_accuracy: item.positional_accuracy,
       include_taxon: !!(/** @type {HTMLInputElement | null} */ (document.getElementById('inatIncludeTaxon' + idx)) || {checked: false}).checked,
       include_date: !!(/** @type {HTMLInputElement | null} */ (document.getElementById('inatIncludeDate' + idx)) || {checked: false}).checked,
       include_location: !!(/** @type {HTMLInputElement | null} */ (document.getElementById('inatIncludeLocation' + idx)) || {checked: false}).checked,
@@ -684,6 +686,7 @@ function _inatApplyQuickChoicesToQueue() {
     if (!choice.include_location) {
       item.latitude = '';
       item.longitude = '';
+      item.positional_accuracy = null;
     }
     item.description = choice.include_description ? choice.description : '';
   });
@@ -1025,6 +1028,7 @@ function readInatSubmission(item) {
   const include = /** @type {HTMLInputElement} */ (document.getElementById('inatIncludeLocation' + i)).checked;
   const lat = include ? field('inatLat').trim() : '';
   const lng = include ? field('inatLng').trim() : '';
+  const radius = lat && lng ? field('inatRadius').trim() : '';
   return {
     photo_id: item.photo_id,
     oauth_login: item.oauth_login,
@@ -1036,6 +1040,7 @@ function readInatSubmission(item) {
     observed_on: field('inatDate'),
     latitude: lat === '' ? null : Number(lat),
     longitude: lng === '' ? null : Number(lng),
+    positional_accuracy: radius ? Number(radius) : undefined,
     description: field('inatDesc').trim(),
     tags: item.tags.filter(tag => tag.included).map(tag => tag.name),
     geoprivacy: lat && lng ? field('inatGeo') : 'open',
@@ -1123,7 +1128,9 @@ async function openInatResult(tab, url) {
 
 function checkedSubmissions() {
   const submissions = inatQueue.map(readInatSubmission);
-  const invalid = submissions.findIndex(s => (s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s));
+  const invalid = submissions.findIndex(s =>
+    ((s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s)) ||
+    (s.positional_accuracy != null && !validRadius(s.positional_accuracy)));
   if (invalid >= 0) {
     const idx = inatQueue[invalid]?.cardIndex ?? 0;
     selectObservation(idx);

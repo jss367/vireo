@@ -1,0 +1,61 @@
+<dialog id="kwMergeDialog" class="kw-merge-dialog" aria-labelledby="kwMergeTitle">
+  <h3 id="kwMergeTitle">Merge selected keywords</h3>
+  <p>Pick the record to keep, then set what the combined keyword looks like. Every
+    selected keyword's photos end up on it. Changing the record to keep resets the
+    fields below to that record's own values.</p>
+  <label class="modal-label" for="kwMergeTarget">Record to keep</label>
+  <select id="kwMergeTarget" class="modal-input"></select>
+  <div id="kwMergeFields"></div>
+  <div id="kwMergeMap" hidden></div>
+  <p id="kwMergeMapNote" hidden></p>
+  <div id="kwMergePreview" role="status" aria-live="polite"></div>
+  <p id="kwMergeError" role="alert" hidden></p>
+  <p>This combines photo tags across the entire catalog.
+    The other selected keyword records will be removed. This merge cannot be undone.</p>
+  <div class="modal-actions">
+    <button class="modal-btn modal-btn-cancel" id="kwMergeCancel" type="button">Cancel</button>
+    <button class="modal-btn modal-btn-primary" id="kwMergeConfirm" type="button" disabled>Merge keywords</button>
+  </div>
+</dialog>
+
+<!-- Link-to-Google-place modal -->
+<div class="modal-overlay" id="linkPlaceModal">
+  <div class="modal">
+    <h3>Link keyword to Google place</h3>
+    <p class="modal-help">
+      Pick the Google place this location keyword represents.
+      Coordinates and the parent chain (city, state, country) will be attached.
+    </p>
+    <input type="text" id="linkPlaceInput" class="modal-input"
+           placeholder="Type a place name..." autocomplete="off" />
+    <div id="linkPlaceError" class="modal-error"></div>
+    <div class="modal-actions">
+      <button class="modal-btn modal-btn-cancel" id="linkPlaceCancel" type="button">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="kwPoint" class="kw-merge-dialog" aria-labelledby="kwPointTitle">
+  <form id="kwPointForm">
+    <h3 id="kwPointTitle"></h3>
+    <p id="kwPointScope"></p>
+    <div id="kwPointMap"></div>
+    <p id="kwPointNote" role="status"></p>
+    <div class="kw-point-fields">
+      <label>Latitude, longitude
+        <input class="modal-input" id="kwPointCoords" placeholder="32.845, -117.035" autocomplete="off" required>
+      </label>
+      <button type="button" class="modal-btn modal-btn-cancel" id="kwPointCenter">Show point</button>
+      <label>Accuracy radius (m)
+        <input class="modal-input" id="kwPointRadius" inputmode="numeric" placeholder="Unknown" autocomplete="off">
+      </label>
+    </div>
+    <p>Choose a radius that covers where the wildlife could have been. Leave it blank if unknown. You can adjust it before publishing to iNaturalist.</p>
+    <p id="kwPointError" role="alert"></p>
+    <div class="modal-actions">
+      <button type="button" class="modal-btn modal-btn-cancel" id="kwPointRemove">Remove pin</button>
+      <button type="button" class="modal-btn modal-btn-cancel" id="kwPointCancel">Cancel</button>
+      <button type="submit" class="modal-btn modal-btn-primary" id="kwPointSave">Save pin</button>
+    </div>
+  </form>
+</dialog>

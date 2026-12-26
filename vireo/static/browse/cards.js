@@ -79,6 +79,10 @@ function renderCardField(/** @type {string} */ field, /** @type {BrowsePhoto} */
       return '';
     case 'species':
       return renderSpeciesBadges(p.species, true);
+    case 'location_name':
+      if (!p.location_name) return '';
+      return '<div class="grid-card-place" title="' + escapeAttr(p.location_name) + '">' +
+        '<span aria-hidden="true">📍 </span>' + escapeHtml(p.location_name) + '</div>';
     case 'dimensions':
       if (p.width && p.height) return '<span style="font-size:10px;color:var(--text-ghost);">' + p.width + ' \u00d7 ' + p.height + '</span>';
       return '';
