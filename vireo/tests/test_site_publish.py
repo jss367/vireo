@@ -1621,7 +1621,9 @@ def test_new_candidate_and_failed_probe_are_reconsidered(tmp_path, monkeypatch):
     monkeypatch.setattr(publication, "_probe", unreadable)
     partial = _automatic_publish(client, dest)["result"]["preparation"]
     assert partial["reused"] == 0 and partial["unmeasured"] == 1
-    assert _cardinal_status(client)["state"] == "review"
+    status = _cardinal_status(client)
+    assert status["state"] == "review" and status["retry"] is True
+    assert "could not open or measure 1 of these photos" in status["problem"]
     monkeypatch.setattr(publication, "_probe", probe)
     recovered = _automatic_publish(client, dest)["result"]["preparation"]
     # Only the transient failure needs another probe. The previous winner's measurements survive.
@@ -1799,7 +1801,9 @@ def test_inat_prepare_all_saves_winner_and_single_photo_review_without_upload(tm
     assert "token" not in str(job["result"])
     assert _cardinal_status(client)["inat"] == pid
     entries = client.get("/api/life-list?trip=1").json["species"]
-    assert next(e for e in entries if e["species"] == "House Sparrow")["preparation"]["state"] == "review"
+    held = next(e for e in entries if e["species"] == "House Sparrow")["preparation"]
+    assert held["state"] == "review" and held["retry"] is False
+    assert held["problem"].startswith("The only photo did not pass Vireo's photo check.")
     assert not db.species_curation.get_highlights()
     assert not db.get_photo_edit_recipe(pid)
     assert not db.inat.get_submissions([1, 2, pid])
@@ -1812,6 +1816,41 @@ def test_inat_prepare_all_saves_winner_and_single_photo_review_without_upload(tm
     again = wait_for_job_via_client(client, response.json["job_id"])
     assert again["status"] == "completed" and again["result"]["ready"] == 1
     db.close()
+
+
+def test_inat_review_offers_a_pick_that_fails_the_photo_check(tmp_path, monkeypatch):
+    client, db, _, rows = _inat_batch(tmp_path, monkeypatch)
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=2")
+    result = wait_for_job_via_client(client, client.post("/api/jobs/prepare-inat?trip=1", json={
+        **rows[1], "login": "birder"}).json["job_id"])["result"]
+    # The pick ends the search, so it is offered for review instead of nothing.
+    assert result["ok"] and result["photo_id"] == 2 and result["publication_token"]
+    rec = result["recommendation"]
+    assert (rec["state"], rec["primary"], rec["inat"], rec["retry"]) == ("review", 2, 2, False)
+    assert rec["problem"].startswith("Your pick sparrow.jpg did not pass Vireo's photo check: ")
+    assert [p["id"] for p in rec["photos"]] == [2]
+    entries = client.get("/api/life-list?trip=1").json["species"]
+    saved = next(e for e in entries if e["species"] == "House Sparrow")["preparation"]
+    assert saved["problem"] == rec["problem"] and [p["id"] for p in saved["photos"]] == [2]
+    assert not db.inat.get_submissions([2])
+    db.close()
+
+
+def test_quality_problem_names_the_first_failed_check():
+    from publication import Version, _quality_problem
+    from publication_quality import Appearance
+
+    def problem(recipe=None, **values):
+        look = Appearance(**{"score": .5, "detail": 100., "clipping": 0., "visible": 1., **values})
+        return _quality_problem(Version(look, recipe, False))
+
+    assert problem(visible=.277, score=.1, recipe={"crop": {"x": 0, "y": 0, "w": .5, "h": .5}}) == (
+        "only 28% of its saved animal region is inside your crop")
+    assert problem(visible=.5) == "only 50% of its saved animal region is inside the frame"
+    assert problem(clipping=.7, detail=1.) == "70% of the animal is pure white or pure black"
+    assert problem(detail=10.) == "the animal shows too little fine detail"
+    assert problem(score=.2) == "the animal scored 20 out of 100, and Vireo needs 32"
 
 
 def test_inat_prepare_all_keeps_view_and_date_filters_and_continues_after_stale_row(tmp_path, monkeypatch):

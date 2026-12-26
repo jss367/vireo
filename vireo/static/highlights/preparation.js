@@ -5,15 +5,33 @@ import { bestPhotoLabel, highlightsScopeParams } from './scope.js';
 import { makeTopHighlight } from './species.js';
 import { state } from './state.js';
 
+/** A rerun cannot change a review that waits for the photographer. @param {HighlightPreparation | undefined} rec */
+function awaitsChoice(rec) {
+  return rec?.state === 'review' && rec.retry === false;
+}
+
+/** @param {HighlightPreparation} rec */
+function reviewLabel(rec) {
+  return awaitsChoice(rec) ? 'Needs review' : 'Needs review · Retry';
+}
+
 /** @param {HighlightsBucket} bucket */
 export function preparationButton(bucket) {
   const rec = bucket.preparation;
   const label = rec?.state === 'ready' ? '✓ Ready · Review photos'
     : rec?.state === 'new' ? 'Compare ' + rec.count + ' new ' + (rec.count === 1 ? 'photo' : 'photos')
-    : rec?.state === 'review' ? 'Needs review · Retry'
+    : rec?.state === 'review' ? reviewLabel(rec)
     : rec?.state === 'changed' ? 'Update comparison' : 'Prepare best photo';
+  const title = rec?.state === 'review' && rec.problem ? '" title="' + escapeAttr(rec.problem) : '';
   return '<button class="bucket-action prepare-photo' + (rec?.state === 'ready' ? ' ready' : '')
-    + '" data-action="prepare-photo" data-species="' + escapeAttr(bucket.species) + '">' + label + '</button>';
+    + '" data-action="prepare-photo" data-species="' + escapeAttr(bucket.species) + title + '">' + label + '</button>';
+}
+
+/** Show why a row needs review, with the photo Vireo held back when there is one.
+ * @param {HTMLButtonElement} button @param {HighlightsBucket} bucket @param {HighlightPreparation} rec */
+function explainReview(button, bucket, rec) {
+  showToast(rec.problem || 'No clear choice. Check the photos or choose a Highlight.', 'warning');
+  if (rec.photos?.length && !button.closest('.bucket')?.querySelector('.prepared-photos')) showPhotos(button, bucket);
 }
 
 /** @param {HTMLButtonElement} button @param {HighlightsBucket} bucket */
@@ -50,7 +68,8 @@ function showPhotos(button, bucket) {
     panel.append(card);
   }
   const note = document.createElement('p');
-  note.textContent = rec.primary === rec.inat ? 'The same photo leads for both uses.'
+  note.textContent = rec.state === 'review' ? rec.problem || 'This photo needs review.'
+    : rec.primary === rec.inat ? 'The same photo leads for both uses.'
     : rec.reason || 'Select either photo to view it in the lightbox.';
   panel.append(note);
   row.querySelector('.bucket-header')?.after(panel);
@@ -63,6 +82,8 @@ export async function preparePhotos(button, bucket) {
     && button.isConnected && state.currentData?.buckets?.includes(bucket);
   if (!current()) return;
   if (bucket.preparation?.state === 'ready') return showPhotos(button, bucket);
+  const saved = bucket.preparation;
+  if (saved && awaitsChoice(saved)) return explainReview(button, bucket, saved);
   const label = button.textContent;
   button.textContent = 'Comparing…';
   try {
@@ -86,10 +107,11 @@ export async function preparePhotos(button, bucket) {
     if (!current()) return;
     bucket.preparation = rec;
     const ready = rec.state === 'ready';
-    button.textContent = ready ? '✓ Ready · Review photos' : 'Needs review · Retry';
+    button.textContent = ready ? '✓ Ready · Review photos' : reviewLabel(rec);
+    button.title = !ready && rec.problem ? rec.problem : '';
     button.classList.toggle('ready', ready);
     if (ready) showPhotos(button, bucket);
-    else showToast('No clear choice. Check the photos or choose a Highlight.', 'warning');
+    else explainReview(button, bucket, rec);
   } catch (error) {
     button.textContent = label;
     if (current()) showToast(error instanceof Error ? error.message : String(error), 'error');

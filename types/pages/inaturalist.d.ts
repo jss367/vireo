@@ -3,6 +3,8 @@
 interface CandidatePhoto {id: number; filename: string; timestamp?: string; location_name?: string}
 interface PreparedSpecies {
   state: 'ready' | 'review' | 'changed' | 'new'; count?: number; reason?: string; primary?: number; inat?: number;
+  /** Why a review row needs the photographer; `retry` is false when a rerun would give the same answer. */
+  problem?: string; retry?: boolean;
   photos?: (CandidatePhoto & {token?: string})[];
 }
 interface Window {

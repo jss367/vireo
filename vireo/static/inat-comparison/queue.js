@@ -23,6 +23,8 @@ const prepareAll = /** @type {HTMLButtonElement} */ (panel.querySelector('#inatP
 const counts = /** @type {HTMLElement} */ (panel.querySelector('#inatBatchCounts'));
 const progress = /** @type {HTMLElement} */ (panel.querySelector('#inatBatchProgress'));
 /** @type {WeakMap<QueueEntry, () => void>} */ const updateRow = new WeakMap();
+/** @type {WeakMap<QueueEntry, HTMLElement>} */ const rowOf = new WeakMap();
+let reviewJump = -1;
 /** @type {QueueEntry[]} */ let shown = [];
 /** @type {number | null} */ let batchGeneration = null;
 const storageKey = 'vireo.inaturalist.observer';
@@ -81,14 +83,35 @@ function tripSpecies() {
   return tripList('/api/life-list?photos_per_species=1&' + tripParams());
 }
 
+/** A review row waits for the photographer unless a second run could change it. @param {QueueEntry} entry */
+function awaitsChoice(entry) {
+  return entry.preparation?.state === 'review' && entry.preparation.retry === false;
+}
+
+/** Scroll to the next row that needs review, cycling through them. */
+function jumpToReview() {
+  const rows = shown.filter(e => e.preparation?.state === 'review');
+  if (!rows.length) return;
+  reviewJump = (reviewJump + 1) % rows.length;
+  const target = rows[reviewJump];
+  const row = target && rowOf.get(target);
+  row?.scrollIntoView({block: 'center', behavior: 'smooth'});
+  /** @type {HTMLElement | null | undefined} */ (row?.querySelector('.preparation'))?.focus({preventScroll: true});
+}
+
 function updateBatch() {
   batch.hidden = !shown.length;
   const ready = shown.filter(e => e.preparation?.state === 'ready').length;
   const review = shown.filter(e => e.preparation?.state === 'review').length;
-  counts.textContent = ready + ' of ' + shown.length + ' species ready'
-    + (review ? ' · Needs review (' + review + ')' : '')
-    + (shown.length > ready + review ? ' · ' + (shown.length - ready - review) + ' to prepare' : '');
-  prepareAll.disabled = batchGeneration !== null || ready === shown.length;
+  counts.replaceChildren(ready + ' of ' + shown.length + ' species ready');
+  if (review) {
+    const jump = button('Needs review (' + review + ')', jumpToReview);
+    jump.className = 'link-button';
+    jump.title = review === 1 ? 'Show the species that needs review' : 'Show the next species that needs review';
+    counts.append(' · ', jump);
+  }
+  if (shown.length > ready + review) counts.append(' · ' + (shown.length - ready - review) + ' to prepare');
+  prepareAll.disabled = batchGeneration !== null || shown.every(e => e.preparation?.state === 'ready' || awaitsChoice(e));
   if (batchGeneration !== null && batchGeneration !== generation) {
     progress.textContent = 'Preparation is running for an earlier selection. See Jobs for progress.';
   }
@@ -118,7 +141,7 @@ async function recoverRecommendations(targets) {
 }
 
 prepareAll.addEventListener('click', async () => {
-  const pending = shown.filter(e => e.preparation?.state !== 'ready');
+  const pending = shown.filter(e => e.preparation?.state !== 'ready' && !awaitsChoice(e));
   if (batchGeneration !== null || !pending.length) return;
   const targets = new Map(pending.map(entry => [entry.taxon_id, entry]));
   const current = generation;
@@ -243,10 +266,32 @@ function appendChoices(panel, rec, selected, selectPhoto) {
   }
 }
 
-/** @param {QueueEntry} entry @param {string} login @param {URLSearchParams} scope */
-function prepareBest(entry, login, scope) {
+/** Say why a row needs review and offer the photo Vireo held back, if any.
+ * @param {HTMLElement} panel @param {PreparedSpecies} rec @param {(ids: number[]) => unknown} send */
+function appendReview(panel, rec, send) {
+  const state = document.createElement('span');
+  state.className = 'details problem';
+  state.textContent = 'Needs review · ' + (rec.problem || 'Choose a photo manually or retry');
+  panel.append(state);
+  const photos = rec.photos || [];
+  const initial = photos.find(p => p.id === rec.inat) || photos.find(p => p.id === rec.primary);
+  if (initial) {
+    let held = initial;
+    const sendHeld = button('Send ' + held.filename + ' anyway', () => send([held.id]));
+    appendChoices(panel, rec, held.id, id => {
+      held = photos.find(p => p.id === id) || held;
+      sendHeld.textContent = 'Send ' + held.filename + ' anyway';
+    });
+    panel.append(sendHeld);
+  }
+}
+
+/** @param {QueueEntry} entry @param {string} login @param {URLSearchParams} scope
+ * @param {(ids: number[]) => unknown} send */
+function prepareBest(entry, login, scope, send) {
   const panel = document.createElement('div');
   panel.className = 'preparation';
+  panel.tabIndex = -1;
   panel.setAttribute('aria-live', 'polite');
   const prepare = button('', compare);
   let label = '';
@@ -256,10 +301,11 @@ function prepareBest(entry, login, scope) {
     const rec = entry.preparation;
     panel.hidden = entry.photo_count === 1 && !rec;
     const ready = rec?.state === 'ready';
+    const review = rec?.state === 'review';
     if (!ready || !rec.photos?.some(p => p.id === requested)) requested = ready && rec.inat || 0;
     label = ready ? 'Review observation' : rec?.state === 'new' ? 'Compare ' + rec.count + ' new '
       + (rec.count === 1 ? 'photo' : 'photos') : rec?.state === 'changed' ? 'Update comparison'
-      : rec?.state === 'review' ? 'Try again' : 'Prepare best photo';
+      : review ? 'Try again' : 'Prepare best photo';
     prepare.textContent = label;
     panel.replaceChildren();
     const state = document.createElement('span');
@@ -268,11 +314,11 @@ function prepareBest(entry, login, scope) {
       state.textContent = rec.primary === rec.inat ? '✓ Ready · Same photo for both' : '✓ Ready · Choose a photo';
       panel.append(state);
       appendChoices(panel, rec, requested, id => { requested = id; });
-    } else if (rec?.state === 'review') {
-      state.textContent = 'Needs review · Choose a photo manually or retry';
-      panel.append(state);
+    } else if (review) {
+      appendReview(panel, rec, send);
     }
-    panel.append(prepare);
+    // Rerunning an unchanged comparison returns the same answer.
+    if (!review || rec.retry !== false) panel.append(prepare);
     if (ready && rec.reason) {
       const reason = document.createElement('small');
       reason.textContent = rec.reason;
@@ -314,13 +360,13 @@ function prepareBest(entry, login, scope) {
               + (prep.measurements_reused === 1 ? ' photo' : ' photos') : '')
             + (prep.measurement_note ? ' · ' + prep.measurement_note : '') : '';
           if (done.status !== 'completed' || !result?.photo_id || !result.publication_token) {
-            const message = done.error || result?.errors?.[0] || 'No photo prepared. Pick a view to send.';
+            const message = done.error || rec?.problem || result?.errors?.[0] || 'No photo prepared. Pick a view to send.';
             report(note ? message + ' ' + note : message);
             return;
           }
           const chosen = rec?.photos?.find(p => p.id === selected);
           if (rec && (rec.state === 'review' || (selected && !chosen) || (!selected && rec.primary !== rec.inat))) {
-            report(rec.state === 'review' ? 'Some candidates could not be checked. Please review this species.'
+            report(rec.state === 'review' ? rec.problem || 'This species needs review.'
               : 'Review the recommendations and choose the photo for this observation.');
             return;
           }
@@ -420,6 +466,7 @@ function candidate(entry, login) {
   update();
   if (entry.photo_count > 1) controls.append(previous, position, next);
   row.append(preview, info, controls);
+  rowOf.set(entry, row);
   if (view.value === 'unmatched') {
     details.textContent = entry.taxon_rank ? 'Matched rank: ' + entry.taxon_rank + ' · No linked iNaturalist species'
       : 'No linked taxon';
@@ -429,7 +476,7 @@ function candidate(entry, login) {
   } else {
     row.append(button(entry.photo_count > 1 ? 'Send this photo' : 'Send to iNaturalist',
       () => send([(photos[index] || entry.best).id])));
-    row.append(prepareBest(entry, login, scope));
+    row.append(prepareBest(entry, login, scope, send));
     if (entry.photo_count > 1) row.append(contactSheet(photos, more,
       () => photos.length < entry.photo_count, send, reportError));
   }

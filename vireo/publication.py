@@ -171,6 +171,19 @@ def _tiers(photos, decision, cover):
             yield group, picked
 
 
+def _quality_problem(version):
+    """Name the first check a rendered photo failed, in the order a photographer can act on."""
+    look = version.appearance
+    if look.visible < .85:
+        place = "your crop" if (version.recipe or {}).get("crop") else "the frame"
+        return f"only {look.visible:.0%} of its saved animal region is inside {place}"
+    if look.clipping >= .65:
+        return f"{look.clipping:.0%} of the animal is pure white or pure black"
+    if look.detail < 40:
+        return "the animal shows too little fine detail"
+    return f"the animal scored {100 * look.score:.0f} out of 100, and Vireo needs 32"
+
+
 class Publication:
     """One cancellable run. Retain recipes and measurements, never decoded images."""
 
@@ -204,6 +217,11 @@ class Publication:
         self._reused_ids = set()
         self._site_checks = []
         self.unmeasured = Counter()
+        # Why this entry's chosen photos or comparison need the photographer.
+        self.held = {}
+        self.tied = False
+        self.conflicts = ""
+        self._unmeasured_before = Counter()
         self.review = []
         self.changed = []
 
@@ -461,6 +479,7 @@ class Publication:
             if not version.automatic and not version.appearance.usable:
                 if chosen:
                     self.review.append(f"{candidate.photo['filename']} — selected photo failed the quality check")
+                    self.held.setdefault(candidate.pid, (candidate.photo, _quality_problem(version)))
                 continue
             # Rank the original or the photographer's saved edit. An automatic
             # tone or sharpening pass must never promote a different frame.
@@ -484,6 +503,7 @@ class Publication:
                 self.alternatives[primary.pid] = (alternate.pid, round(100 * gain, 1))
         if len(ready) > limit and abs(ready[limit-1].score - ready[limit].score) < .0001:
             self.review.append(f"{ready[limit-1].photo['filename']} — indistinguishable finalists")
+            self.tied = True
             end = limit - 1
             while end and abs(ready[end - 1].score - ready[end].score) < .0001:
                 end -= 1
@@ -568,6 +588,7 @@ class Publication:
                 self._site_checks.append((entry, confirmed, True))
         if len(replacements) < len(conflicts):
             reasons = ", ".join(dict.fromkeys(conflicts.values()))
+            self.conflicts = reasons
             self.review.append(f"{entry['species']} — {reasons}. No clear replacement. Choose a Highlight to publish.")
         return kept + replacements
 
@@ -581,6 +602,10 @@ class Publication:
         self._compared_ids.clear()
         self._reused_ids.clear()
         self.alternatives.clear()
+        self.held.clear()
+        self.tied = False
+        self.conflicts = ""
+        self._unmeasured_before = self.unmeasured.copy()
         if self.prepared:
             self.prepared.begin(entry)
         if subjects and photos:
@@ -607,7 +632,7 @@ class Publication:
 
     def _recommend(self, entry, selected, subjects):
         if not selected:
-            self.recommendation = {"state": "review"}
+            self.recommendation = self._held_recommendation(entry)
         else:
             primary = selected[0]["id"]
             alternate, gain = self.alternatives.get(primary, (primary, 0))
@@ -621,10 +646,41 @@ class Publication:
                     f"The iNaturalist photo scores {gain:g} points higher out of 100 for identification. "
                     "That score gives more weight to detail and size, and less to a clean background."
                 )
-        if self.unreliable.intersection(self._compared_ids):
-            self.recommendation["state"] = "review"
+        unreadable = self.unreliable.intersection(self._compared_ids)
+        if unreadable:
+            # Only a failed read or measurement can change on a second run.
+            count = len(unreadable)
+            self.recommendation.update(state="review", retry=True, problem=(
+                f"Vireo could not open or measure {count:,} of these photos. "
+                "Check that the originals are available, for example that their drive is connected, then try again."
+            ))
         assert self.prepared is not None
         self.prepared.remember(entry, self.recommendation)
+
+    def _held_recommendation(self, entry):
+        """Explain an empty result. A rerun with the same inputs gives the same answer."""
+        if self.held:
+            pid, (photo, problem) = next(iter(self.held.items()))
+            label = ("Your Highlight" if photo.get("is_highlighted")
+                     else "Your pick" if photo.get("flag") == "flagged" else "The chosen photo")
+            return {"state": "review", "primary": pid, "inat": pid, "retry": False,
+                    "problem": f"{label} {photo['filename']} did not pass Vireo's photo check: {problem}."}
+        if self.conflicts:
+            problem = (f"The best photos may show a different animal ({self.conflicts}), "
+                       "and no other photo was a clear replacement. Choose a photo yourself.")
+        elif self.tied:
+            problem = "Several photos scored the same, so Vireo did not choose between them. Choose one yourself."
+        else:
+            count = len(entry["photos"])
+            problem = (f"None of the {count:,} photos passed Vireo's photo check." if count > 1
+                       else "The only photo did not pass Vireo's photo check.")
+            unmeasured = self.unmeasured - self._unmeasured_before
+            if unmeasured:
+                reasons = ", ".join(f"{reason.lower()} ({n:,})" for reason, n in unmeasured.most_common())
+                problem += (f" Vireo could not measure {unmeasured.total():,}: {reasons}."
+                            " Running Process on these photos can help it locate the animal.")
+            problem += " Choose a photo yourself."
+        return {"state": "review", "retry": False, "problem": problem}
 
     def save_preparation(self):
         if self.selections:
@@ -634,9 +690,10 @@ class Publication:
 
     def prepare_recommendation(self, entry, *, life):
         """Save both recommendations without publishing or promoting a Highlight."""
-        selected = self.choose(entry, life=life, subjects=WebsiteSubjects(self.db, self.checkpoint))
+        self.choose(entry, life=life, subjects=WebsiteSubjects(self.db, self.checkpoint))
         result = self.recommendation
-        ids = {result["primary"], result["inat"]} if selected else set()
+        # A held pick has no automatic winner but is still offered for review.
+        ids = {result[key] for key in ("primary", "inat") if result.get(key)}
         self.validate(ids)
         self.checkpoint()
         self.save_preparation()
