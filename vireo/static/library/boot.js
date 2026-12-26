@@ -7,7 +7,7 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoFacts,photoFlagNote,photoHeading} from './photo-actions.js';
-import {describe,chipLabel,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
+import {describe,chipLabel,initBar,restoreBar,pausedBar,barIndex,showFilters,missingTagNote} from './filters.js';
 import {editLabel,openActions,showSelection} from './actions-menu.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
@@ -266,6 +266,7 @@ function toolbar() {
   const grid = reviewTools.has(tool) || ['browse','process','export'].includes(tool);
   for (const id of ['viewGroup','viewSort','stackLabel','detailsView','clearSelection']) el(id).hidden = !grid;
   el('sizeLabel').hidden = ['dashboard','map','compare','inaturalist'].includes(tool);
+  showFilters(tool);
   chips();
 }
 /** @param {string} axis @param {Choice|null} choice */
@@ -1063,6 +1064,8 @@ function render(position) {
       '  ' + total.toLocaleString() + ' tags used in this view');
   }
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
+  const note = missingTagNote(tool, scope.view);
+  if (note) status.append(node('p', note));
   if (tool === 'process' || tool === 'export') status.append(button(
     (tool === 'process' ? 'Preview process' : 'Preview export') + '…',()=>previewAction(tool),'lv-primary'));
   results.className = 'lv-grid';

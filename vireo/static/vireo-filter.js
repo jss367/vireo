@@ -95,6 +95,7 @@
     advanced: false,
     ready: false,
     shortcuts: [],       // configured quick filters, rendered as the button row
+    hiddenMissingFields: [], // "missing tag" quick filters the open view cannot use
   });
 
   // Library owns the expression in each window's view and supplies the full
@@ -1516,6 +1517,13 @@
     }) && sanitizeExcludedValues(shortcut.rules) !== null;
   }
 
+  // A shortcut that asks for photos without a tag the open view is built
+  // from (Highlights and Life List group photos by their species tags).
+  function missingTagHidden(/** @type {FilterShortcut} */ shortcut) {
+    return allLeaves(shortcut.rules).some((leaf) => state.hiddenMissingFields.includes(leaf.field) &&
+      leaf.op === 'is' && [0, false, '0'].includes(/** @type {FilterScalar} */ (leaf.value)));
+  }
+
   // Two presets that together match no photo: yes and no on one field, or
   // ``is`` and ``is not`` on one value.
   function opposes(/** @type {FilterLeaf} */ a, /** @type {FilterLeaf} */ b) {
@@ -1570,8 +1578,11 @@
     /** @type {HTMLElement[]} */ ($$('.vf-preset-groups [data-preset]')).forEach((btn) => {
       const preset = PRESETS.find(([label]) => label === btn.dataset.preset);
       if (!preset) return;
-      btn.hidden = !shortcutAvailable(presetShortcut(preset[0], preset[1]));
+      const shortcut = presetShortcut(preset[0], preset[1]);
       const active = presetActive(preset);
+      // As with the quick-filter buttons, a preset in force stays visible
+      // so the filter keeps the control that turns it off.
+      btn.hidden = !shortcutAvailable(shortcut) || (missingTagHidden(shortcut) && !active);
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -1609,8 +1620,10 @@
     /** @type {HTMLElement[]} */ ($$('.vf-shortcuts [data-shortcut]')).forEach((btn) => {
       const shortcut = shortcutById(btn.dataset.shortcut);
       if (!shortcut) { btn.hidden = true; return; }
-      btn.hidden = !shortcutAvailable(shortcut);
       const active = shortcutActive(shortcut);
+      // A button the view has no use for stays visible while it is on, so
+      // the filter in force keeps the control that turns it off.
+      btn.hidden = !shortcutAvailable(shortcut) || (missingTagHidden(shortcut) && !active);
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -3244,6 +3257,10 @@
     setScopeLabel(label) {
       state.scopeLabel = label;
       if (state.ready) renderChips();
+    },
+    hideMissingShortcuts(fields) {
+      state.hiddenMissingFields = fields.slice();
+      if (state.ready) renderQuick();
     },
     setResultTotal(total) {
       state.resultTotal = total;
