@@ -123,3 +123,24 @@ def test_adjustments_read_as_one_line():
     assert line == "Exposure \u22120.7 EV, highlights \u221270, contrast +8, noise reduction 30"
     assert rules.describe_adjustments({"blacks": -40}) == "Blacks \u221240"
     assert rules.describe_adjustments({}) == ""
+
+
+def test_reviewed_crop_ignores_only_secondary_unconfirmed_scene_boxes():
+    scene = dict(_region(2, .025, .025, .95, .95), detector_model="megadetector-v6")
+    original = Evidence(regions=(BIRD, scene))
+    review = rules.suggestion_evidence(original)
+    assert review.regions == (BIRD,)
+    assert propose_crop(decide_subject(review), review.regions, FRAME)[0]
+    assert not propose_crop(decide_subject(original), original.regions, FRAME, publication=True)[0]
+
+    for other in (dict(scene, kept_subject=1), dict(scene, detector_model="reviewer-selected"),
+                  dict(scene, box_w=.94), dict(scene, box_h=.94), _region(3, .66, .45, .04, .04)):
+        review = rules.suggestion_evidence(Evidence(regions=(BIRD, scene, dict(other, id=4))))
+        assert len(review.regions) == 2
+        assert not propose_crop(decide_subject(review), review.regions, FRAME)[0]
+
+    for primary in (scene, dict(scene, box_h=.2)):
+        evidence = Evidence(regions=(primary, dict(scene, id=4)))
+        assert rules.suggestion_evidence(evidence) == evidence
+    doubtful = Evidence(regions=(BIRD, scene), background_like=frozenset({1}))
+    assert decide_subject(rules.suggestion_evidence(doubtful)).note == rules.NOTE_UNCERTAIN
