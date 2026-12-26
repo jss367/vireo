@@ -235,6 +235,7 @@ def test_interrupted_drift_cannot_replace_last_good_report(app_and_db, monkeypat
 
 def test_reports_migration_preserves_previous_workspace_summary(tmp_path):
     import schema
+    from canonical_schema import SCHEMA_VERSION
     from db import Database
 
     path = str(tmp_path / "catalog.db")
@@ -245,5 +246,6 @@ def test_reports_migration_preserves_previous_workspace_summary(tmp_path):
         db.conn.execute("DROP TABLE audit_reports")
         db.conn.execute("PRAGMA user_version=84")
         schema._apply_pending(db.conn)
+        assert db.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert db.audit.get_runs() == previous
         assert db.audit.reports(None) == {}
