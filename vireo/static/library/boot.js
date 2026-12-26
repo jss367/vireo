@@ -11,7 +11,7 @@ import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filt
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
-import {burst,compare,photoMenu,rank} from './selection.js';
+import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,marks,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
@@ -795,7 +795,7 @@ function card(row) {
       const group = members(row);
       const ids = group.every(id => selected.has(id)) ? [...selected] : group;
       photoMenu(event, ids, row, {
-        open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
+        open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), mapHint:mapHint(ids,result.photos || []), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
       });
@@ -837,6 +837,16 @@ function showOnMap(ids) {
   refine({field:'photo_ids',value:ids});
   tool = 'map';
   change();
+}
+
+// Actions offers the same command as the photo menu, off for the same reason.
+/** @param {number[]} ids */
+function mapButton(ids) {
+  const show = button('Show on map',() => showOnMap(ids));
+  const hint = mapHint(ids,result.photos || []);
+  show.disabled = !!hint;
+  if (hint) show.title = hint;
+  return show;
 }
 
 /** @param {number[]} ids */
@@ -1188,13 +1198,13 @@ el('actionMenu').addEventListener('click', () => {
   }
   const ids = [...selected];
   if (ids.length > 1) box.append(button('Compare in pairs',()=>compare(ids)),button('Review as a burst',()=>burst(ids)));
-  if (ids.length) box.append(button(ids.length > 1 ? 'Rank these photos' : 'Rank related frames',()=>rank(ids)),
+  if (ids.length) box.append(button(ids.length > 1 ? 'Rank these photos' : 'Rank this burst',()=>rank(ids)),
     button('Add keyword…',()=>openDetails(ids,'keyword')),button('Add to collection…',()=>openDetails(ids,'collection')),
     button('Adjust capture time…',()=>openDetails(ids,'time')),button('Export settings…',()=>openDetails(ids,'export')),
-    button('Details and metadata…',()=>openDetails(ids)),button('Show on map',()=>showOnMap(ids)),
+    button('Details and metadata…',()=>openDetails(ids)),mapButton(ids),
     button('Edit selected photos…',()=>openDetails(ids,'edit')),
-    button('Prepare full-resolution previews and originals',()=>openDetails(ids,'prepare')),
-    button('Delete…',()=>openDetails(ids,'delete')));
+    button('Prepare full-resolution files',()=>openDetails(ids,'prepare')),
+    button(deleteLabel(ids),()=>openDetails(ids,'delete'),'lv-danger'));
   if (selected.size) box.append(button('Clear selection',()=>{
     if (gridActions) gridActions.clear();
     else selected.clear();

@@ -69,13 +69,13 @@ def test_lightbox_right_click_opens_menu(live_server, page):
         menu.locator(".vireo-ctx-item", has_text="Reveal in")
     ).to_be_visible()
     expect(
-        menu.locator(".vireo-ctx-item", has_text="Copy Path")
+        menu.locator(".vireo-ctx-item", has_text="Copy path")
     ).to_be_visible()
     expect(
         menu.locator(".vireo-ctx-item", has_text="Export…")
     ).to_be_visible()
     expect(
-        menu.locator(".vireo-ctx-item", has_text="Close Lightbox")
+        menu.locator(".vireo-ctx-item", has_text="Close lightbox")
     ).to_be_visible()
     expect(
         menu.locator(".vireo-ctx-item", has_text="Wildlife classification")
@@ -184,12 +184,12 @@ def test_lightbox_color_description_opens_editor(live_server, page):
 
     blue = page.locator('.vireo-ctx-chip[data-color="blue"]')
     expect(blue).to_have_attribute(
-        "title", "Blue — Waterbirds · Right-click to edit"
+        "title", "Set blue label — Waterbirds · Right-click to edit"
     )
     # Regression: context-menu chips built after the description finished
-    # loading used to keep the hardcoded "Blue label" aria-label because
+    # loading used to keep the hardcoded "Set blue label" aria-label because
     # no later refreshControls() pass revisited them.
-    expect(blue).to_have_attribute("aria-label", "Blue label: Waterbirds")
+    expect(blue).to_have_attribute("aria-label", "Set blue label: Waterbirds")
     expect(page.locator('.vireo-ctx-chip[data-color="purple"]')).to_be_visible()
 
     blue.click(button="right")
@@ -567,14 +567,14 @@ def test_mask_toggle_off_detaches_loaded_overlay_image(live_server, page):
 
 
 def test_lightbox_close_menu_item_closes_overlay(live_server, page):
-    """The 'Close Lightbox' menu item dismisses the overlay."""
+    """The 'Close lightbox' menu item dismisses the overlay."""
     url = live_server["url"]
     _open_lightbox(page, url)
 
     _fire_contextmenu_on_lightbox(page)
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    menu.locator(".vireo-ctx-item", has_text="Close Lightbox").click()
+    menu.locator(".vireo-ctx-item", has_text="Close lightbox").click()
     expect(menu).to_be_hidden()
     page.wait_for_function(
         "!document.getElementById('lightboxOverlay').classList.contains('active')",
@@ -651,24 +651,24 @@ def _click_menu_item_and_expect_overlay(page, url, label, overlay_id):
 
 
 def test_lightbox_menu_inspect_pipeline_opens_inspector(live_server, page):
-    """Inspect Pipeline moved from the action bar into the context menu."""
+    """Show processing steps moved from the action bar into the context menu."""
     _click_menu_item_and_expect_overlay(
-        page, live_server["url"], "Inspect Pipeline", "pipelineOverlay"
+        page, live_server["url"], "Show processing steps", "pipelineOverlay"
     )
 
 
 def test_lightbox_menu_find_similar_opens_above_lightbox(live_server, page):
     """Find Similar closes the lightbox so its overlay is not hidden behind it."""
     _click_menu_item_and_expect_overlay(
-        page, live_server["url"], "Find Similar", "similarOverlay"
+        page, live_server["url"], "Find similar", "similarOverlay"
     )
 
 
 @pytest.mark.parametrize(
     "label, endpoint, overlay_id",
     [
-        ("Find Similar", "similar", "similarOverlay"),
-        ("Inspect Pipeline", "pipeline", "pipelineOverlay"),
+        ("Find similar", "similar", "similarOverlay"),
+        ("Show processing steps", "pipeline", "pipelineOverlay"),
     ],
 )
 def test_lightbox_menu_tools_follow_menu_open_navigation(

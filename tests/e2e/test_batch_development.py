@@ -216,7 +216,7 @@ def test_menu_edits_both_selected_photos(live_server, page, batch_photos, entry)
         page.locator("#batchMoreBtn").click()
     else:
         card.click(button="right")
-    page.get_by_role("menuitem", name="Edit Selected Photos…", exact=True).click()
+    page.get_by_role("menuitem", name="Edit selected photos…", exact=True).click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_label("Adjustment", exact=True)).to_be_enabled()
     expect(dialog.get_by_text("Current values differ.", exact=False)).to_be_visible()

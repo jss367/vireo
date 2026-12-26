@@ -517,7 +517,7 @@ async function openLibrarySelection(/** @type {string} */ key) {
     const stillCurrent = observeBrowseWindow();
     const count = ids.length === 1 ? '1 photo' : ids.length.toLocaleString() + ' photos';
     const confirmed = await confirmInPage({
-      title:'Prepare full-resolution previews and originals for ' + count + '?',
+      title:'Prepare full-resolution files for ' + count + '?',
       message:'This may copy originals to the local cache and use disk space.',
       confirmLabel:'Prepare',
     });

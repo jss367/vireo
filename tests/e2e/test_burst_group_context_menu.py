@@ -100,11 +100,11 @@ def test_burst_card_right_click_opens_menu(live_server, page):
         "Move to Picks",
         "Move to Rejects",
         "Move to Candidates",
-        "Open in Lightbox",
+        "Inspect",
         "Open in Browse",
         "Reveal in",
-        "Copy Path",
-        "Remove from Group",
+        "Copy path",
+        "Remove from group",
     ):
         expect(menu.locator(".vireo-ctx-item", has_text=label)).to_be_visible()
 
@@ -426,4 +426,4 @@ def test_review_card_menu_has_no_burst_items(live_server, page):
     expect(menu).to_be_visible()
     # Move to Picks is unique to the burst menu; it must not be here.
     assert menu.locator(".vireo-ctx-item", has_text="Move to Picks").count() == 0
-    assert menu.locator(".vireo-ctx-item", has_text="Remove from Group").count() == 0
+    assert menu.locator(".vireo-ctx-item", has_text="Remove from group").count() == 0

@@ -18,9 +18,9 @@ def test_review_card_right_click_opens_menu(live_server, page):
     expect(menu.locator(".vireo-ctx-item", has_text="Not ")).to_be_visible()
 
     # Navigation + file-system actions.
-    expect(menu.locator(".vireo-ctx-item", has_text="Open in Lightbox")).to_be_visible()
+    expect(menu.locator(".vireo-ctx-item", has_text="Inspect")).to_be_visible()
     expect(menu.locator(".vireo-ctx-item", has_text="Reveal in")).to_be_visible()
-    expect(menu.locator(".vireo-ctx-item", has_text="Copy Path")).to_be_visible()
+    expect(menu.locator(".vireo-ctx-item", has_text="Copy path")).to_be_visible()
 
     # Six ratings, six color controls and three flag controls.
     expect(menu.locator(".vireo-ctx-chip")).to_have_count(15)
@@ -115,7 +115,7 @@ def test_review_card_open_lightbox_opens_overlay(live_server, page):
 
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    menu.locator(".vireo-ctx-item", has_text="Open in Lightbox").click()
+    menu.locator(".vireo-ctx-item", has_text="Inspect").click()
 
     expect(page.locator("#lightboxOverlay")).to_be_visible()
 
@@ -129,7 +129,7 @@ def test_review_lightbox_reveal_fires_endpoint(live_server, page):
     card.wait_for(state="visible")
     card.click(button="right")
     menu = page.locator(".vireo-ctx-menu")
-    menu.locator(".vireo-ctx-item", has_text="Open in Lightbox").click()
+    menu.locator(".vireo-ctx-item", has_text="Inspect").click()
     expect(page.locator("#lightboxOverlay")).to_be_visible()
 
     page.evaluate(
@@ -166,7 +166,7 @@ def test_review_lightbox_rating_chip_posts_batch(live_server, page):
     card.click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    menu.locator(".vireo-ctx-item", has_text="Open in Lightbox").click()
+    menu.locator(".vireo-ctx-item", has_text="Inspect").click()
     expect(page.locator("#lightboxOverlay")).to_be_visible()
 
     # Wait for the lightbox to settle on a photo id.

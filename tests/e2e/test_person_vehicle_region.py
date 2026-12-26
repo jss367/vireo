@@ -70,7 +70,7 @@ def test_keep_a_person_region_as_an_animal_and_undo(live_server, page, tmp_path)
     assert db.detections.row(region)["category"] == "animal"
 
     page.locator("#lightboxImg").click(button="right")
-    page.locator(".vireo-ctx-item", has_text="Inspect Pipeline").click()
+    page.locator(".vireo-ctx-item", has_text="Show processing steps").click()
     expect(page.locator("#pipelineContent")).to_contain_text(
         "megadetector-v6 44% as person, kept: you marked it as an animal",
     )

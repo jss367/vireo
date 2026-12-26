@@ -2,12 +2,12 @@
 
 Menu items (simplified per task prompt — the plan listed two redundant
 "Filter Browse" / "Show Photos" items that jump to the same place; keeping
-only "Show Photos with this Keyword"):
+only "Show photos with this keyword"):
 
 - Rename                          (single only)
 - Set Type chip row (5 types)
 - separator
-- Show Photos with this Keyword   (single only)
+- Show photos with this keyword   (single only)
 - separator
 - Delete
 """
@@ -41,7 +41,7 @@ def test_keyword_right_click_opens_menu(live_server, page):
     expect(menu).to_be_visible()
     for label in [
         "Rename",
-        "Show Photos with this Keyword",
+        "Show photos with this keyword",
         "Delete",
     ]:
         expect(
@@ -75,7 +75,7 @@ def test_keyword_right_click_set_type_chip_fires_put(live_server, page):
 
 
 def test_keyword_right_click_show_photos_navigates(live_server, page):
-    """Clicking 'Show Photos with this Keyword' navigates to /browse?keyword=..."""
+    """Clicking 'Show photos with this keyword' navigates to /browse?keyword=..."""
     url = live_server["url"]
     page.goto(f"{url}/keywords")
 
@@ -88,7 +88,7 @@ def test_keyword_right_click_show_photos_navigates(live_server, page):
     expect(menu).to_be_visible()
 
     menu.locator(
-        ".vireo-ctx-item", has_text="Show Photos with this Keyword"
+        ".vireo-ctx-item", has_text="Show photos with this keyword"
     ).click()
 
     # Wait for navigation.
@@ -170,7 +170,7 @@ def test_keyword_right_click_multi_disables_single_only_items(live_server, page)
 
     rename = menu.locator(".vireo-ctx-item", has_text="Rename")
     show = menu.locator(
-        ".vireo-ctx-item", has_text="Show Photos with this Keyword"
+        ".vireo-ctx-item", has_text="Show photos with this keyword"
     )
     expect(rename).to_have_class("vireo-ctx-item vireo-ctx-disabled")
     expect(show).to_have_class("vireo-ctx-item vireo-ctx-disabled")

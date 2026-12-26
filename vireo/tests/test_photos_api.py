@@ -1099,7 +1099,7 @@ def test_api_photo_detail_reports_workspace_preview_size(app_and_db, preview_siz
 def test_api_photo_detail_includes_on_disk_path(app_and_db):
     """GET /api/photos/<id> returns a `path` field equal to folder_path + '/' + filename.
 
-    The browse-grid right-click "Copy Path" action depends on this field being
+    The browse-grid right-click "Copy path" action depends on this field being
     present in the photo detail response. PHOTO_DETAIL_COLS intentionally does
     not store the full on-disk path in the photos table, so the route handler
     must compute it by joining the owning folder's path with the photo's

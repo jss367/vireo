@@ -141,7 +141,7 @@ def test_more_stays_above_the_trigger_and_closes_on_navigation(live_server, page
     expect(menu).to_be_in_viewport(ratio=1)
     rect = menu.bounding_box()
     assert rect["y"] + rect["height"] < button.bounding_box()["y"]
-    expect(menu.get_by_text("Edit Photo", exact=True)).to_have_count(0)
+    expect(menu.get_by_text("Edit photo", exact=True)).to_have_count(0)
     page.keyboard.press("End")
     expect(menu.get_by_text("Delete photo…", exact=True)).to_be_focused()
     page.keyboard.press("Escape")

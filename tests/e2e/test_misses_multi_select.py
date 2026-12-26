@@ -1137,7 +1137,7 @@ def test_miss_menu_respects_selected_photos_and_separate_categories(live_server,
     cards[0].click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_contain_text("2 photos selected")
-    expect(menu.get_by_text("Open this photo in Lightbox")).to_have_attribute("aria-disabled", "false")
+    expect(menu.get_by_text("Inspect this photo")).to_have_attribute("aria-disabled", "false")
     with page.expect_request("**/api/batch/rating") as request:
         menu.get_by_role("menuitem", name="Rate 3").click()
     assert sorted(request.value.post_data_json["photo_ids"]) == sorted([first, second])
