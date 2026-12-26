@@ -1,7 +1,7 @@
 // The full frame and the exact region sit together for visual adjudication.
+import { scan } from './jobs.js';
 import { byId, showCheckError } from './helpers.js';
 import { loadSummary } from './summary.js';
-import { safeFetch } from './shared.js';
 
 /** @param {AuditSubjectPhoto} row */
 function card(row) {
@@ -52,13 +52,15 @@ function section(title, rows) {
 /** @type {Promise<void> | null} */
 let subjectCheck = null;
 
-export function runSubjectCheck() {
+/** @param {string} [report] */
+export function runSubjectCheck(report) {
   if (subjectCheck) return subjectCheck;
-  subjectCheck = checkSubjects().finally(() => { subjectCheck = null; });
+  subjectCheck = checkSubjects(report).finally(() => { subjectCheck = null; });
   return subjectCheck;
 }
 
-async function checkSubjects() {
+/** @param {string} [report] */
+async function checkSubjects(report) {
   const button = /** @type {HTMLButtonElement} */ (byId('btnSubjects'));
   button.disabled = true;
   const status = byId('subjectStatus');
@@ -67,7 +69,8 @@ async function checkSubjects() {
   const content = byId('subjectContent');
   content.replaceChildren();
   try {
-    const result = /** @type {AuditSubjectReport} */ (await safeFetch('/api/audit/subjects', {}, {toast: false}));
+    const result = /** @type {AuditSubjectReport} */ (await scan('subjects', report));
+    byId('subjectBadge').textContent = String(result.findings.length);
     content.append(section('Reviewer boxes to confirm on the original', result.findings.filter(r => r.unverified_box)),
       section('Subjects missing a classification despite a whole-frame prediction', result.findings.filter(r => r.unnamed)),
       section('Active masks with a different prompt', result.findings.filter(r => r.stale_mask)),

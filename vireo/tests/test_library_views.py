@@ -1486,3 +1486,26 @@ def test_saving_a_view_says_whether_the_name_is_empty_or_too_long(shared, name, 
     )
     assert result.status_code == 400
     assert result.get_json()["error"] == message
+
+
+def test_background_audit_respects_a_fixed_review(shared, monkeypatch):
+    from wait import wait_for_job_via_client
+
+    client, db, owner, remote, sibling = shared
+    preview = client.post("/api/library/preview", json=dict(action="collection", view=view(), selection=[2]))
+    result = client.post("/api/library/collections", json=dict(
+        token=preview.json["token"], name="Review", action="collection"))
+    headers = {"X-Vireo-Review": result.json["review"]}
+    assert client.post("/api/jobs/audit", headers=headers, json={"check": "untracked"}).status_code == 400
+    import audit
+
+    seen = []
+    monkeypatch.setattr(audit, "_photo_drift", lambda db, photo, folder: seen.append(photo["id"]))
+    reply = client.post("/api/jobs/audit", headers=headers, json={"check": "all"})
+    assert reply.status_code == 202, reply.json
+    job = wait_for_job_via_client(client, reply.json["job_id"], wait_for_history=True)
+    assert job["status"] == "completed", job
+    assert set(job["result"]["counts"]) == {"drift", "gps", "clocks", "orphans", "subjects", "integrity"}
+    assert seen == [2]
+    assert job["config"]["review"] == result.json["review"]
+    assert not db.audit.get_runs()

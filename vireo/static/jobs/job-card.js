@@ -8,7 +8,7 @@ import {
   importTakeoverNote, inPlaceRestartJobId, isResumableImport,
 } from './import-retry.js';
 import { findJob, followUpText, isSystemJob, repeatText } from './lineage.js';
-import { renderOutcome } from './outcome.js';
+import { auditLink, renderOutcome } from './outcome.js';
 import { renderMoveRoute } from './move-route.js';
 import { renderSourceCleanup } from './source-cleanup.js';
 import { renderRichStep } from './steps.js';
@@ -203,6 +203,7 @@ function jobElapsed(job, isLive) {
     if (job.started_at) html += '<span>Started: ' + formatTime(new Date(job.started_at)) + '</span>';
     if (elapsed) html += '<span>Elapsed: ' + elapsed + '</span>';
     html += renderProgressMeta(job) + '</div>';
+    if (job.type === 'audit') html += '<div class="job-outcome-actions">' + auditLink(job) + '</div>';
   } else {
     if (job.result?.interrupted) {
       html += '<div class="job-pause-banner">' + escapeHtml(interruptedText(job)) + '</div>';

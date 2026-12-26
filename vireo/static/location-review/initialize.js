@@ -3,7 +3,7 @@
 import { formatNumber } from './format.js';
 import { initMap } from './map.js';
 import { renderCurrentGroup, showEmpty, updateProgress } from './queue.js';
-import { checkPendingSync, safeFetch, showToast } from './shared.js';
+import { previewRequest, checkPendingSync, safeFetch, showToast } from './shared.js';
 import { loadCollectionChoices, parseSource } from './source.js';
 import { state } from './state.js';
 
@@ -71,12 +71,18 @@ export async function initialize() {
   await refreshLocationReview();
 }
 
+const previewOptions = previewRequest('location-review');
+
 export async function refreshLocationReview() {
   if (!state.source) return;
+  const scope = /** @type {HTMLElement} */ (document.getElementById('locationReviewScope'));
+  scope.textContent = state.mode === 'discrepancies' ? 'Checking GPS differences…' : 'Grouping photos…';
+  const options = previewOptions({
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign({}, state.source, {mode: state.mode, gap_minutes: state.gapMinutes, minimum_distance_m: state.minimumDistance, include_reviewed: state.includeKept}))
+  });
   try {
-    /** @type {LocationPreview} */ var preview = await safeFetch('/api/location-review/preview', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign({}, state.source, {mode: state.mode, gap_minutes: state.gapMinutes, minimum_distance_m: state.minimumDistance, include_reviewed: state.includeKept}))
-    });
+    /** @type {LocationPreview} */ var preview = await safeFetch('/api/location-review/preview', options, {toast:false});
+    if (options.signal.aborted) return;
     state.groups = preview.groups || [];
     state.currentIndex = 0;
     state.assignedGroups = 0;
@@ -98,6 +104,8 @@ export async function refreshLocationReview() {
     }
     renderCurrentGroup();
   } catch (e) {
+    if (options.signal.aborted) return;
+    scope.textContent = 'Preview unavailable';
     showEmpty('Could not load locations', (e instanceof Error ? e.message : '') || 'The location review set could not be opened.', true);
   }
 }

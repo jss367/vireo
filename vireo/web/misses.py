@@ -16,15 +16,18 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from config import settings_write_lock
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from photo_payload import attach_edit_recipes, attach_species_representatives
 from services import miss_flags
 from services.visual_scope import inject_active_visual_model, validate_visual_arg
+from web.operations import Operation, operation_job
+from web.operations import start as start_operation
 
 if TYPE_CHECKING:
     from db import Database
     from flask.typing import ResponseReturnValue
     from services.service_types import JsonDict, JsonError
+    from web.background_jobs import JobLaunch
     from web.web_types import GetDb, ResolveVisual
 
 # ``values`` is the query string or a JSON body: raw request values.
@@ -400,29 +403,50 @@ def create_misses_blueprint(
     @blueprint.route("/api/misses/recompute", methods=["POST"])
     def api_misses_recompute() -> ResponseReturnValue:
         """Recompute persisted miss flags with Misses-page thresholds."""
+        return recompute(get_db(), request.get_json(silent=True) or {})
+
+    @blueprint.post("/api/jobs/recompute-misses")
+    @operation_job
+    def job_recompute(ctx: JobLaunch) -> ResponseReturnValue:
+        body = request.get_json(silent=True) or {}
+
+        def work(op: Operation) -> JsonDict:
+            op.progress("Recomputing possible misses")
+            result = current_app.make_response(recompute(op.db, body, op))
+            updated = result.get_json().get("updated", 0)
+            return op.response(result, f"Recomputed possible misses · {updated:,} photos updated")
+
+        return start_operation(ctx, "recompute-misses", body, work, exclusive=True)
+
+    def recompute(db: Database, body: JsonDict, op: Operation | None = None) -> ResponseReturnValue:
         from misses import compute_misses_for_workspace, preview_misses_for_workspace
 
-        db = get_db()
-        body = request.get_json(silent=True) or {}
         try:
-            values, pipeline, detector_confidence = (
-                _miss_threshold_config_from_body(db, body)
-            )
-        except ValueError as e:
-            return json_error(str(e))
-        try:
+            values, pipeline, detector_confidence = _miss_threshold_config_from_body(db, body)
             photo_ids, visual_info = _miss_filter_photo_ids(db, body)
         except ValueError as e:
             return json_error(str(e), 400)
 
-        if body.get("save_defaults") is True:
-            _save_miss_threshold_overrides(db, values, pipeline)
+        def progress(current: int, total: int) -> None:
+            if op:
+                op.check()
+                op.progress("Checking photos for possible misses", current, total)
+
+        def save() -> None:
+            if op:
+                op.commit_phase()
+                op.progress("Saving possible misses")
+            if body.get("save_defaults") is True:
+                _save_miss_threshold_overrides(db, values, pipeline)
 
         since = body.get("since") or None
         updated = compute_misses_for_workspace(
             db, pipeline, detector_confidence=detector_confidence, since=since,
-            photo_ids=photo_ids,
+            photo_ids=photo_ids, progress=progress if op else None, before_commit=save,
         )
+        if op:
+            op.checkpoint_result(summary=f"Updated {updated:,} photos")
+            op.progress("Preparing possible misses for review")
         grouped: JsonDict = preview_misses_for_workspace(
             db, pipeline, detector_confidence=detector_confidence, since=since,
             photo_ids=photo_ids,

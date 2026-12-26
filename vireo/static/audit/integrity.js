@@ -3,9 +3,10 @@
 // content as its new baseline.
 // ES module.
 
+import { scan } from './jobs.js';
 import { HASH_STATUS_LABELS, state } from './state.js';
 import { byId, errorMessage, postAuditAction } from './helpers.js';
-import { escapeAttr, escapeHtml, estimateSuffix, safeFetch, timeAgo } from './shared.js';
+import { escapeAttr, escapeHtml, safeFetch, timeAgo } from './shared.js';
 import { loadSummary } from './summary.js';
 
 export async function loadIntegrity() {
@@ -57,20 +58,6 @@ async function acceptHash(photoId) {
   loadSummary();
 }
 
-/** Poll the verify-hashes job once a second until it ends, showing its progress. @param {string} jobId @param {HTMLElement} status */
-async function waitForVerifyJob(jobId, status) {
-  while (true) {
-    await new Promise(function(r) { setTimeout(r, 1000); });
-    var job = /** @type {AuditVerifyJob} */ (await safeFetch('/api/jobs/' + jobId, {}, { toast: false }));
-    if (['completed', 'failed', 'cancelled', 'expired'].includes(job.status)) return job;
-    var p = job.progress || {};
-    if (p.total) {
-      status.textContent = 'Hashing ' + p.current + ' / ' + p.total +
-        (p.current_file ? ' — ' + p.current_file : '') + (job.status === 'running' ? estimateSuffix(p) : '');
-    }
-  }
-}
-
 /** @param {AuditVerifyJob} job @param {HTMLElement} status */
 function showVerifyResult(job, status) {
   if (job.status === 'completed' && job.result) {
@@ -88,19 +75,15 @@ function showVerifyResult(job, status) {
   }
 }
 
-export async function runHashVerify() {
+/** @param {string} [report] */
+export async function runHashVerify(report) {
   var status = byId('integrityStatus');
   var btn = /** @type {HTMLButtonElement} */ (byId('btnVerify'));
   btn.disabled = true;
   status.textContent = 'Starting hash verification...';
   status.style.color = '';
   try {
-    var resp = /** @type {{job_id: string}} */ (await safeFetch('/api/jobs/verify-hashes', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: '{}',
-    }, { toast: false }));
-    showVerifyResult(await waitForVerifyJob(resp.job_id, status), status);
+    showVerifyResult({status:'completed',result:await scan('integrity',report)},status);
   } catch(e) {
     status.textContent = 'Error: ' + errorMessage(e);
     status.style.color = 'var(--danger)';

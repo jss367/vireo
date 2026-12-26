@@ -21,6 +21,16 @@ start has no entry here.
 from __future__ import annotations
 
 JOB_TYPE_NAMES: dict[str, str] = {
+    "audit": "Audit photos and files",
+    "duplicate-cleanup": "Clean up duplicate photos",
+    "assign-locations": "Assign photo locations",
+    "inat-submit": "Submit iNaturalist observations",
+    "recompute-misses": "Recompute possible misses",
+    "cache-cleanup": "Clear cached files",
+    "cache-import": "Import saved analysis results",
+    "cache-export": "Export saved analysis results",
+    "folder-health": "Check folder availability",
+    "library-discovery": "Look for new photos in watched folders",
     # Importing and scanning
     "import": "Import photos",
     "import-in-place": "Import photos in place",

@@ -116,3 +116,5 @@ export function leaflet() {
 export function registerPageHooks(hooks) {
   window.Vireo.registerPageHooks(hooks);
 }
+
+export const {postOperation, previewRequest} = window.vireoOperations;

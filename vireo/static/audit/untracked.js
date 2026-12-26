@@ -2,12 +2,14 @@
 // a time or all at once, or handed to Process.
 // ES module.
 
+import { scan } from './jobs.js';
 import { state } from './state.js';
 import { byId, paintFirst, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
-import { escapeHtml, safeFetch, showToast } from './shared.js';
+import { escapeHtml, showToast } from './shared.js';
 import { loadSummary } from './summary.js';
 
-export async function runUntrackedCheck() {
+/** @param {string} [report] */
+export async function runUntrackedCheck(report) {
   var status = byId('untrackedStatus');
   var btn = /** @type {HTMLButtonElement} */ (byId('btnUntracked'));
   btn.disabled = true;
@@ -17,7 +19,7 @@ export async function runUntrackedCheck() {
   try {
     // Scan roots are derived server-side from the active workspace so
     // the recorded audit run always covers the whole workspace.
-    state.untrackedData = await safeFetch('/api/audit/untracked', {}, { toast: false });
+    state.untrackedData = await scan('untracked', report);
     byId('untrackedBadge').textContent = String(state.untrackedData.length);
     renderUntracked();
     showCheckResult(status, state.untrackedData.length, 'untracked file(s) found', 'No untracked files');

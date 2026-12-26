@@ -5,7 +5,7 @@ import { resolveDiscrepancies } from './discrepancies.js';
 import { formatNumber } from './format.js';
 import { lightboxIsOpen } from './photos.js';
 import { currentGroup, locationGroupCenter, renderCurrentGroup } from './queue.js';
-import { closeLightbox, googleMaps, safeFetch, showToast } from './shared.js';
+import { postOperation, closeLightbox, googleMaps, showToast } from './shared.js';
 import { state } from './state.js';
 import { googleResultToChoice } from './suggestions.js';
 
@@ -165,21 +165,11 @@ export async function assignCurrentGroup() {
   updateAssignmentProgress(assignment.completed, assignment.total);
   try {
     if (choice.kind === 'google') choice = await hydrateGoogleChoice(choice);
-    while (true) {
-      // Rebuild the pending set from photoIds \ processedIds each iteration
-      // so a concurrent reconciliation (from lightbox:photodeleted) drops
-      // deleted IDs out of the next chunk instead of forcing the batch to
-      // 404 on a now-missing photo.
-      var pending = assignment.photoIds.filter(function(id) {
-        return !assignment.processedIds.has(id);
-      });
-      if (!pending.length) break;
-      var chunk = pending.slice(0, 1000);
-      var endpoint = '/api/batch/location';
+    const chunk = assignment.photoIds.filter(id => !assignment.processedIds.has(id));
+    if (chunk.length) {
       /** @type {LocationAssignmentBody} */ var body = {photo_ids: chunk};
       if (choice.kind === 'keyword') body.keyword_id = choice.keyword_id;
       else if (choice.kind === 'custom') {
-        endpoint = '/api/batch/location/text';
         body.name = choice.name;
         if (group.center) {
           body.latitude = locationGroupCenter(group).lat;
@@ -189,13 +179,18 @@ export async function assignCurrentGroup() {
         body.place_id = choice.place_id;
         body.place = normalizePlaceForSubmit(choice);
       }
-      /** @type {{location?:LocationSaved & {keyword_id:number}}} */ var result = await safeFetch(endpoint, {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
-      });
-      chunk.forEach(function(id) { assignment.processedIds.add(id); });
-      assignment.total = assignment.photoIds.length;
-      assignment.completed = countProcessedInPhotoIds(assignment);
-      updateAssignmentProgress(assignment.completed, assignment.total);
+      let confirmed = 0;
+      /** @param {number} count */
+      function record(count) {
+        while (confirmed < count && confirmed < chunk.length) assignment.processedIds.add(Number(chunk[confirmed++]));
+        assignment.total = assignment.photoIds.length;
+        assignment.completed = countProcessedInPhotoIds(assignment);
+        updateAssignmentProgress(assignment.completed, assignment.total);
+      }
+      const result = await postOperation('/api/jobs/assign-locations', {...body,text:choice.kind === 'custom'},
+        job => record(job.result?.completed ?? job.progress?.current ?? 0));
+      record(result.completed);
+      if (result.completed < chunk.length) throw new Error('Assignment cancelled. See Jobs for details.');
       if (state.mode === 'time' && result && result.location && result.location.keyword_id) {
         var saved = result.location;
         var previous = state.savedLocations.find(function(item) { return item.id === saved.keyword_id; });
@@ -216,6 +211,7 @@ export async function assignCurrentGroup() {
     if (state.currentIndex >= state.groups.length) state.currentIndex = Math.max(0, state.groups.length - 1);
     renderCurrentGroup();
   } catch (e) {
+    showToast(e instanceof Error ? e.message : 'Could not assign locations.', 'error');
     state.isAssigning = false;
     button.disabled = false;
     // Resync counters in case a reconciliation landed between the last

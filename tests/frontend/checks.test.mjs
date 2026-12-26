@@ -196,11 +196,13 @@ function requestQueue() {
 
 function subjectHarness() {
   const queue = requestQueue();
-  const elements = {btnSubjects: {disabled: false}, subjectStatus: {style: {}},
-    subjectContent: {replaceChildren() {}, append() {}}, btnRunAll: {}, summaryNote: {}};
+  const elements = {subjectBadge: {}, btnSubjects: {disabled: false}, subjectStatus: {style: {}},
+    subjectContent: {replaceChildren() {}, append() {}}, btnRunAll: {}, auditActivity: {}};
   const phases = [];
   const context = vm.createContext({
-    byId: id => elements[id], safeFetch: queue.fetch,
+    byId: id => elements[id], scan: queue.fetch,
+    auditJob: async key => { phases.push(key); return queue.fetch(); },
+    location:{hash:''}, registerReports() {}, showReport: (key,id) => phases.push([key,id]),
     loadSummary: async () => phases.push('summary'),
     showCheckError: (status, error) => { status.textContent = String(error); status.style.color = 'var(--danger)'; },
     document: {createElement: () => ({addEventListener() {}, append() {}})},
@@ -217,21 +219,27 @@ function subjectHarness() {
 
 const emptyReport = {findings: [], review: [], references: []};
 
-test('Run All awaits an already running subject check and a later click starts a fresh check', async () => {
+test('Run All launches one server plan and opens a report without resubmitting checks', async () => {
+  const h = subjectHarness();
+  const all = h.context.runAllChecks();
+  assert.deepEqual(h.phases,['all']);
+  assert.equal(h.elements.btnRunAll.disabled,true);
+  h.requests[0].resolve({id:'audit-1',result:{counts:{subjects:0}}});
+  await all;
+  assert.deepEqual(h.phases,['all',['subjects','audit-1'],'summary']);
+  assert.equal(h.elements.btnRunAll.disabled,false);
+});
+
+test('overlapping subject checks share the request and a later click starts a fresh check', async () => {
   const h = subjectHarness();
   const manual = h.context.runSubjectCheck();
-  let complete = false;
-  const all = h.context.runAllChecks().then(() => { complete = true; });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(h.requests.length, 1);
-  assert.equal(complete, false);
-  assert.equal(h.phases.includes('runClockCheck'), false);
+  const second = h.context.runSubjectCheck();
+  assert.equal(h.requests.length,1);
   h.requests[0].resolve(emptyReport);
-  await Promise.all([manual, all]);
-  assert.equal(complete, true);
-  assert.equal(h.elements.btnSubjects.disabled, false);
+  await Promise.all([manual,second]);
+  assert.equal(h.elements.btnSubjects.disabled,false);
   const next = h.context.runSubjectCheck();
-  assert.equal(h.requests.length, 2);
+  assert.equal(h.requests.length,2);
   h.requests[1].resolve(emptyReport);
   await next;
 });
@@ -286,4 +294,89 @@ test('subject counts show boxes to confirm when reported', async () => {
   h.requests[0].resolve({unverified_box: 3, unnamed: 7, stale_mask: 8, stale_score: 9});
   await request;
   assert.match(h.result.textContent, /^3 reviewer boxes to confirm · 7 unclassified/);
+});
+
+function operationHarness(fetch) {
+  const events = {};
+  const window = {
+    fetch, location:new URL('http://vireo.local/audit?library_review=birds'),
+    addEventListener(name, callback) { (events[name] ||= []).push(callback); },
+  };
+  const context = vm.createContext({window, URL, URLSearchParams, AbortController, Request, Headers,
+    setTimeout:fn => queueMicrotask(fn), clearTimeout});
+  vm.runInContext(readFileSync('vireo/static/vireo-api.js', 'utf8'), context);
+  return {window, events, ...window.vireoOperations};
+}
+
+test('a transient polling error retries only the read and keeps the Library review', async () => {
+  const calls = [];
+  const h = operationHarness(async (url, init) => {
+    calls.push([url, init.method || 'GET']);
+    assert.equal(init.headers.get('X-Vireo-Review'), 'birds');
+    if (calls.length === 1) {
+      assert.equal(init.headers.get('Prefer'), 'respond-async');
+      return Response.json({job_id:'assign-locations-1-1'}, {status:202});
+    }
+    if (calls.length === 2) throw new Error('connection reset');
+    if (calls.length === 3) return Response.json({status:'completed',result:{response_status:200}});
+    return Response.json({completed:3});
+  });
+  const result = await h.postOperation('/api/jobs/assign-locations', {photo_ids:[1,2,3]});
+  assert.equal(result.completed,3);
+  assert.deepEqual(calls, [
+    ['/api/jobs/assign-locations','POST'], ['/api/jobs/assign-locations-1-1','GET'],
+    ['/api/jobs/assign-locations-1-1','GET'], ['/api/jobs/assign-locations-1-1/reports/response','GET'],
+  ]);
+});
+
+test('leaving stops the latest preview without cancelling any background job', async () => {
+  const calls = [];
+  let finish;
+  const h = operationHarness((url, init) => {
+    calls.push({url,init});
+    return new Promise(resolve => { if (url === '/api/storage') finish = resolve; else resolve(Response.json({})); });
+  });
+  const options = h.previewRequest('storage');
+  const first = options({});
+  const latest = options({});
+  assert.equal(first.signal.aborted, true);
+  const read = h.window.fetch('/api/storage', latest);
+  for (const listener of h.events.pagehide) listener({persisted:false});
+  assert.equal(latest.signal.aborted, true);
+  assert.equal(calls[1].url, '/api/search/cancel');
+  assert.equal(calls[1].init.keepalive, true);
+  assert.equal(calls[1].init.headers.get('X-Vireo-Search-Lane'), latest.headers.get('X-Vireo-Search-Lane'));
+  assert.equal(calls[1].init.headers.get('X-Vireo-Search-Seq'), '3');
+  finish(Response.json({}));
+  await read;
+});
+
+test('reopening a scoped audit restores counts and reads only the requested report', async () => {
+  const badge = {};
+  const urls = [];
+  const context = vm.createContext({
+    URL, URLSearchParams, CSS:{escape:s => s},
+    location:new URL('http://vireo.local/audit?library_review=birds&job=audit-1-1'),
+    history:{replaceState() {}},
+    document:{createElement:() => ({}),querySelector:selector => selector.includes('gps') ? badge : null},
+    byId:() => ({replaceChildren() {}}),
+    reportUrl:(id,key) => '/api/jobs/' + id + '/reports/' + key,
+    safeFetch:async url => {urls.push(url); return [];},
+    followOperation:async (id,update) => {
+      const job = {id,type:'audit',status:'completed',config:{review:'birds'},
+        result:{counts:{gps:2,drift:7},summary:'Finished'}};
+      update(job);
+      return job;
+    },
+  });
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/audit/jobs.js','utf8')), context);
+  const job = await context.auditJob('all','audit-1-1');
+  context.registerReports(job);
+  assert.equal(badge.textContent,'2');
+  assert.deepEqual(urls,[]);
+  await vm.runInContext("scan('gps', reports.get('gps'))",context);
+  assert.deepEqual(urls,['/api/jobs/audit-1-1/reports/gps']);
+  assert.equal(vm.runInContext("reports.has('gps') || !reports.has('drift')",context),false);
+  context.location = new URL('http://vireo.local/audit?library_review=other&job=audit-1-1');
+  await assert.rejects(context.auditJob('all','audit-1-1'), /correct set of photos/);
 });

@@ -71,3 +71,5 @@ export function registerPageHooks(hooks) {
 export function storageVisitOptions(allowRecent) {
   return allowRecent ? {headers: {'X-Vireo-Storage-Visit': '1'}} : {};
 }
+
+export const {runOperation, previewRequest} = window.vireoOperations;

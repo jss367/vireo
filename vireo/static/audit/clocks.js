@@ -4,12 +4,14 @@
 // evidence for each, and fixes applied through the capture-time job.
 // ES module.
 
+import { scan } from './jobs.js';
 import { state } from './state.js';
 import { byId, errorMessage, paintFirst, showCheckError, showCheckResult } from './helpers.js';
 import { escapeHtml, estimateSuffix, safeFetch } from './shared.js';
 import { loadSummary } from './summary.js';
 
-export async function runClockCheck() {
+/** @param {string} [report] */
+export async function runClockCheck(report) {
   var status = byId('clockStatus');
   var btn = /** @type {HTMLButtonElement} */ (byId('btnClocks'));
   btn.disabled = true;
@@ -17,7 +19,7 @@ export async function runClockCheck() {
   status.style.color = '';
   await paintFirst();
   try {
-    state.clockData = /** @type {AuditClockResult} */ (await safeFetch('/api/audit/camera-clocks', {}, { toast: false }));
+    state.clockData = /** @type {AuditClockResult} */ (await scan('clocks', report));
     var findings = state.clockData.findings;
     byId('clockBadge').textContent = String(findings.length);
     renderClocks();

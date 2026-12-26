@@ -30,6 +30,7 @@ from services.gps_locations import (
     summarize_details,
 )
 from services.pending_changes import queue_location_sync_if_enabled
+from web.app_hooks import check_search_lane, claim_search_lane
 from web.location_edits import (
     extract_place_id,
     location_name_conflict_response,
@@ -419,6 +420,8 @@ def create_locations_blueprint(
         if type(gap_minutes) is not int or gap_minutes not in (15, 30, 60, 120):
             return json_error("gap_minutes must be 15, 30, 60, or 120", 400)
         db = get_db()
+        claim_search_lane(db)
+        check_search_lane()
         if body.get("scope") == "all":
             if "photo_ids" in body or "collection_id" in body:
                 return json_error("Choose all photos, photo_ids, or collection_id, not multiple sources", 400)
@@ -439,13 +442,16 @@ def create_locations_blueprint(
         photos_map = db.photos.get_by_ids(photo_ids)
         if len(photos_map) != len(photo_ids):
             return json_error("One or more photos were not found", 404)
-        for photo_id in photo_ids:
+        for index, photo_id in enumerate(photo_ids):
+            if index % 100 == 0:
+                check_search_lane()
             edit_error = location_errors.photo_location_edit_error(db, photo_id)
             if edit_error is not None:
                 return edit_error
 
         if mode == "discrepancies":
-            photos = location_review.gps_discrepancies(db, photo_ids, minimum_distance, include_reviewed)
+            photos = location_review.gps_discrepancies(db, photo_ids, minimum_distance, include_reviewed,
+                                                      checkpoint=check_search_lane)
             return jsonify({
                 "total": len(photo_ids), "reviewable": len(photos),
                 "groups": location_review.discrepancy_groups(photos), "unresolved": [], "skipped": [],

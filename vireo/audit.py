@@ -170,7 +170,7 @@ def _photo_drift(db, photo, folder_path):
     }
 
 
-def check_drift(db):
+def check_drift(db, progress=None):
     """Find photos where DB and XMP sidecar disagree.
 
     Checks both directions:
@@ -192,7 +192,9 @@ def check_drift(db):
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
     drifts = []
 
-    for photo in photos:
+    for index, photo in enumerate(photos):
+        if progress:
+            progress(index, len(photos), photo["filename"])
         drift = _photo_drift(db, photo, folders.get(photo["folder_id"], ""))
         if drift is not None:
             drifts.append(drift)
@@ -210,7 +212,7 @@ def drift_for_photo(db, photo_id):
     return _photo_drift(db, photo, folder["path"] if folder else "")
 
 
-def check_orphans(db):
+def check_orphans(db, **options):
     """Find DB entries where the file no longer exists on disk.
 
     Returns:
@@ -219,14 +221,14 @@ def check_orphans(db):
     orphans = [
         {"photo_id": photo["id"], "filename": photo["filename"],
          "folder_path": photo["folder_path"]}
-        for photo in missing_originals.get_missing_photos(db)
+        for photo in missing_originals.get_missing_photos(db, **options)
     ]
 
     log.info("Orphan check: %d orphaned entries found", len(orphans))
     return orphans
 
 
-def check_untracked(db, root_paths):
+def check_untracked(db, root_paths, progress=None):
     """Find files on disk not in the database.
 
     Args:
@@ -264,6 +266,8 @@ def check_untracked(db, root_paths):
         # classification call alone would re-trip the macOS TCC prompt.
         # rglob offered no way to stop descending; this walker does.
         for dirpath, _dirnames, filenames in safe_scan_walk(root):
+            if progress:
+                progress(0, 0, dirpath)
             for name in filenames:
                 if name.startswith(".") or os.path.splitext(name)[1].lower() not in SUPPORTED_EXTENSIONS:
                     continue
@@ -285,7 +289,7 @@ def check_untracked(db, root_paths):
     return untracked
 
 
-def check_stray_sidecars(root_paths):
+def check_stray_sidecars(root_paths, progress=None):
     """Find .xmp sidecar files with no corresponding file on disk.
 
     Matches both sidecar naming styles: ``bird.xmp`` next to ``bird.jpg``
@@ -314,6 +318,8 @@ def check_stray_sidecars(root_paths):
         # See check_untracked_files for why safe_scan_walk supersedes
         # os.walk + prune_scan_dirs here.
         for dirpath, _dirnames, filenames in safe_scan_walk(root):
+            if progress:
+                progress(0, 0, dirpath)
             image_names = set()
             xmps = []
             for name in filenames:
@@ -468,7 +474,7 @@ def _record_hash_verdict(db, photo, path, actual, stats):
         stats[status] += 1
 
 
-def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None, pause_callback=None):
+def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None, pause_callback=None, *, record_run=True):
     """Re-hash every workspace photo and compare against the stored SHA-256.
 
     Verdicts per photo (stored in photos.hash_status):
@@ -551,7 +557,7 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
         pause_callback()
     if should_cancel and should_cancel():
         stats["cancelled"] = True
-    if not stats["cancelled"]:
+    if not stats["cancelled"] and record_run:
         _record_integrity_runs(db, stats)
 
     log.info(

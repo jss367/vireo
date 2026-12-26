@@ -263,3 +263,25 @@ test('publishing distinguishes candidate progress from photo export and shares t
   job.status = 'paused';
   assert.doesNotMatch(context.renderJobList([job]) + context.renderProgressMeta(job), /left in this phase/);
 });
+
+test('audit links keep the fixed review while running and in history', () => {
+  const {context} = harness();
+  for (const status of ['running', 'completed', 'cancelled']) {
+    const job = row({type:'audit', id:'audit-1-1', status, config:{review:'my photos'}});
+    const card = context.renderJobCard(job);
+    assert.match(card, /audit\?job=audit-1-1&amp;library_review=my%20photos/);
+    assert.match(card, /Open audit · Library view/);
+  }
+});
+
+test('batch outcomes use the submitted observation ID and local report routes', () => {
+  const {context} = harness();
+  const result = {response_status:200, submitted:[{observation_id:42,photo_id:4,partial:true},
+    {observation_id:'https://untrusted.example',photo_id:2}]};
+  const card = context.renderJobCard(row({type:'inat-submit',status:'failed',result}));
+  assert.match(card, /www.inaturalist.org\/observations\/42/);
+  assert.match(card, /incomplete upload/);
+  assert.doesNotMatch(card, /untrusted/);
+  assert.match(card, /\/api\/jobs\/job\/reports\/response/);
+  assert.match(context.renderJobCard(row({type:'cache-export'})), /\/reports\/bundle/);
+});

@@ -14,7 +14,9 @@ import {
 import { bindImportRecoveryRefresh, checkImportSpace, retryFailedImport, startImport } from './jobs.js';
 import { initImportPage } from './loading.js';
 import { onHideDuplicatesToggle } from './preview-grid.js';
-import { previewImport } from './preview.js';
+import { clearScheduledImportPreview, previewImport } from './preview.js';
+import { cancelImportLocations } from './locations.js';
+import { state } from './state.js';
 import { installImportExiftool, startMetadataRepair } from './readiness.js';
 import { openCardCleanupPage } from './results.js';
 import { addSource, refreshSourceCounts } from './sources.js';
@@ -55,6 +57,13 @@ const IMPORT_HANDLERS = {
   checkImportSpace: () => checkImportSpace(),
   startImport: () => startImport(),
 };
+
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  clearScheduledImportPreview();
+  state.importPreviewAbort?.abort();
+  cancelImportLocations();
+});
 
 function bindImportMarkup() {
   if (document.documentElement.dataset.libraryMode) {

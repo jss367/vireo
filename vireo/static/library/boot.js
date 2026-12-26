@@ -25,8 +25,8 @@ import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
 const tools = new Map(Object.entries({browse:'Browse', map:'Map',
   dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Life List', cull:'By species', review:'Identify',
   inaturalist:'iNaturalist', locations:'Review Photo Locations', 'id-conflicts':'ID Conflicts',
-  misses:'Possible misses', process:'Process', export:'Export'}));
-const reviewTools = new Set(['cull','review','locations','id-conflicts','misses']);
+  audit:'Audit', misses:'Possible misses', process:'Process', export:'Export'}));
+const reviewTools = new Set(['audit','cull','review','locations','id-conflicts','misses']);
 /** @param {string} name */
 function toolPath(name) { return name === 'locations' ? '/locations/review' : '/' + name; }
 const url = new URL(location.href);
@@ -1457,7 +1457,7 @@ window.addEventListener('popstate',event=>{
     loadFromHistory().catch(failure);
   } catch (error) { failure(error); }
 });
-window.addEventListener('pagehide', () => { if (grid) savePosition(); });
+window.addEventListener('pagehide', event => { if (grid) savePosition(); if (!event.persisted) cancel.abort(); });
 window.addEventListener('pageshow',event=>{
   if (event.persisted && scope) loadFromHistory().catch(failure);
 });

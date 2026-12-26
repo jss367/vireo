@@ -2,12 +2,14 @@
 // a time or all at once.
 // ES module.
 
+import { scan } from './jobs.js';
 import { state } from './state.js';
 import { byId, paintFirst, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
-import { escapeHtml, safeFetch } from './shared.js';
+import { escapeHtml } from './shared.js';
 import { loadSummary } from './summary.js';
 
-export async function runSidecarCheck() {
+/** @param {string} [report] */
+export async function runSidecarCheck(report) {
   var status = byId('sidecarStatus');
   var btn = /** @type {HTMLButtonElement} */ (byId('btnSidecars'));
   btn.disabled = true;
@@ -16,7 +18,7 @@ export async function runSidecarCheck() {
   await paintFirst();
   try {
     // Scan roots are derived server-side from the active workspace.
-    state.sidecarData = await safeFetch('/api/audit/sidecars', {}, { toast: false });
+    state.sidecarData = await scan('sidecars', report);
     byId('sidecarBadge').textContent = String(state.sidecarData.length);
     renderSidecars();
     showCheckResult(status, state.sidecarData.length, 'stray sidecar(s) found', 'No stray sidecars');

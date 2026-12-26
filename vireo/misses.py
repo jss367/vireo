@@ -179,7 +179,7 @@ def _target_ids_from_scope(rows, collection_id=None, db=None, since=None,
 
 
 def _derive_miss_updates(rows, pipeline_config, target_ids=None,
-                         exclude_photo_ids=None, now=None):
+                         exclude_photo_ids=None, now=None, progress=None):
     """Classify rows and return update tuples plus flags by photo id."""
     excluded = set(exclude_photo_ids) if exclude_photo_ids else set()
     override_conf = _miss_threshold(
@@ -207,7 +207,13 @@ def _derive_miss_updates(rows, pipeline_config, target_ids=None,
             return {**flags, "no_subject": False}
         return flags
 
+    considered = 0
+
     def _should_update(row):
+        nonlocal considered
+        if progress:
+            progress(considered, len(rows))
+        considered += 1
         if target_ids is not None and row["id"] not in target_ids:
             return False
         return row["id"] not in excluded
@@ -351,7 +357,7 @@ def preview_misses_for_workspace(db, pipeline_config, detector_confidence=None,
 
 def compute_misses_for_workspace(
     db, pipeline_config, collection_id=None, exclude_photo_ids=None, now=None,
-    detector_confidence=None, since=None, photo_ids=None,
+    detector_confidence=None, since=None, photo_ids=None, *, progress=None, before_commit=None,
 ):
     """Compute and persist miss flags for photos in the active workspace.
 
@@ -385,6 +391,8 @@ def compute_misses_for_workspace(
     UI's run-scoped `?since=` window matches what the DB stores.
     """
     if not pipeline_config.get("miss_enabled", True):
+        if before_commit:
+            before_commit()
         log.info("Miss detection disabled via miss_enabled=false")
         return 0
 
@@ -422,9 +430,12 @@ def compute_misses_for_workspace(
         now = datetime.now(UTC).isoformat(timespec="microseconds")
     updates, _ = _derive_miss_updates(
         rows, pipeline_config, target_ids=target_ids,
-        exclude_photo_ids=exclude_photo_ids, now=now,
+        exclude_photo_ids=exclude_photo_ids, now=now, progress=progress,
     )
-
+    if progress:
+        progress(len(rows), len(rows))
+    if before_commit:
+        before_commit()
     db.detections.write_miss_flags(updates)
     db.commit_with_retry()
     return len(updates)

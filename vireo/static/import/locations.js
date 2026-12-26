@@ -42,7 +42,7 @@ function importLocationCandidatePaths() {
     .filter(p => !state.importDeselected.has(p)));
 }
 
-function cancelImportLocations() {
+export function cancelImportLocations() {
   if (importLocations.abort) importLocations.abort.abort();
   importLocations = {
     signature: null, pending: false, error: '', reading: 0, naming: 0, nearby: 0, total: 0,

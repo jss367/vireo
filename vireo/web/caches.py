@@ -12,13 +12,14 @@ from photos; nothing here downloads or configures a model (that is
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import math
 import os
 import tempfile
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import IO, TYPE_CHECKING
 
 from app_paths import media_root
 from config import config_value
@@ -26,12 +27,15 @@ from flask import Blueprint, jsonify, make_response, request
 from keep_safety import review_culling_suggestions
 from photo_payload import attach_nested_edit_recipes
 from services import detection_store
+from web.operations import Operation, cache_action, operation_job
+from web.operations import start as start_operation
 
 if TYPE_CHECKING:
     from computation_cache import ArtifactStore
     from db import Database
     from flask.typing import ResponseReturnValue
     from services.service_types import JsonDict, JsonError
+    from web.background_jobs import JobLaunch
     from web.web_types import AppConfig, GetDb
 
 log = logging.getLogger(__name__)
@@ -88,11 +92,30 @@ def create_caches_blueprint(
     @blueprint.route("/api/computation-cache/export")
     def api_computation_cache_export() -> ResponseReturnValue:
         """Download portable detector/classifier results as a cache bundle."""
+        return export_cache(get_db(), request.args.get("types", "detection,classification"),
+                            request.args.get("device_label"))
+
+    @blueprint.post("/api/jobs/cache-export")
+    @operation_job
+    def export_job(ctx: JobLaunch) -> ResponseReturnValue:
+        body = request.get_json(silent=True) or {}
+        requested = body.get("types", "")
+        if not isinstance(requested, str) or not requested:
+            return json_error("Choose at least one result type.")
+
+        def work(op: Operation) -> JsonDict:
+            op.progress("Preparing analysis results")
+            reply = export_cache(op.db, requested, None, op)
+            return op.response(reply, "Analysis results ready to download")
+
+        return start_operation(ctx, "cache-export", requested, work)
+
+    def export_cache(db: Database, requested: str, device: str | None,
+                     op: Operation | None = None) -> ResponseReturnValue:
         import datetime as _datetime
 
         from computation_cache import exportable_artifacts, write_bundle
 
-        requested = request.args.get("types", "detection,classification")
         artifact_types = {part.strip() for part in requested.split(",") if part.strip()}
         # exportable_artifacts dependency-closes the copy set — a classifier
         # export always drags its detector dependencies along.  Mirror that
@@ -105,21 +128,31 @@ def create_caches_blueprint(
             artifact_types = artifact_types | {"detection"}
         try:
             database_artifacts, summary = exportable_artifacts(
-                get_db(), artifact_types=artifact_types,
+                db, artifact_types=artifact_types,
             )
             stored_artifacts = [
                 artifact for _digest, artifact
                 in (_computation_store().iter_artifacts() or ())
                 if artifact["type"] in artifact_types
             ]
-            fd, temp_path = tempfile.mkstemp(suffix=".vireo-cache")
+            if op:
+                op.check()
+                op.progress("Writing analysis bundle")
+                op.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd, temp_path = tempfile.mkstemp(suffix=".vireo-cache", dir=op.directory if op else None)
             os.close(fd)
             try:
                 manifest = write_bundle(
                     temp_path,
                     [*database_artifacts, *stored_artifacts],
-                    device_label=request.args.get("device_label") or None,
+                    device_label=device or None,
+                    progress=op.bundle_progress if op else None,
                 )
+                if op:
+                    from file_replace import replace_file
+                    op.commit_phase()
+                    replace_file(temp_path, op.directory / "results.vireo-cache")
+                    return jsonify(objects=manifest["object_count"], job_id=op.id)
                 with open(temp_path, "rb") as handle:
                     body = handle.read()
             finally:
@@ -143,6 +176,38 @@ def create_caches_blueprint(
     @blueprint.route("/api/computation-cache/import", methods=["POST"])
     def api_computation_cache_import() -> ResponseReturnValue:
         """Validate, store, and immediately apply an uploaded cache bundle."""
+        upload = request.files.get("file")
+        if not upload or not upload.filename:
+            return json_error("a .vireo-cache file is required")
+        if request.headers.get("Prefer") != "respond-async":
+            return import_cache(get_db(), upload.stream)
+        # Flask closes its upload at request teardown. Keep the worker's
+        # private copy off the job dict, including for very large bundles.
+        staged = tempfile.TemporaryFile()  # noqa: SIM115 - ownership transfers to the job below
+        digest = hashlib.sha256()
+        while chunk := upload.stream.read(1024 * 1024):
+            digest.update(chunk)
+            staged.write(chunk)
+        staged.seek(0)
+
+        def work(op: Operation) -> JsonDict:
+            with staged:
+                op.progress("Validating analysis results")
+                result = make_response(import_cache(op.db, staged, op))
+                return op.response(result, f"Imported {result.get_json().get('added', 0):,} new analysis results")
+
+        try:
+            reply = make_response(operation_job(
+                lambda ctx: start_operation(ctx, "cache-import", digest.hexdigest(), work, exclusive=True)
+            )())
+        except BaseException:
+            staged.close()
+            raise
+        if reply.status_code != 202 or reply.get_json()["joined"]:
+            staged.close()
+        return reply
+
+    def import_cache(db: Database, stream: IO[bytes], op: Operation | None = None) -> ResponseReturnValue:
         import zipfile
 
         from computation_cache import (
@@ -151,16 +216,16 @@ def create_caches_blueprint(
             materialize_local_store,
         )
 
-        upload = request.files.get("file")
-        if upload is None or not upload.filename:
-            return json_error("a .vireo-cache file is required", status=400)
         try:
             store = _computation_store()
             # Stream the upload through the store so a large bundle never
             # accumulates every parsed artifact in Python at once — the
             # returned "artifacts" field is intentionally empty and
             # materialization reads back from the store's on-disk objects.
-            imported = import_bundle(upload.stream, store)
+            imported = import_bundle(stream, store, progress=op.bundle_progress if op else None,
+                                     before_commit=op.commit_phase if op else None)
+            if op:
+                op.progress("Applying saved results to photos")
             # An explicit user-initiated import is a trust action for the
             # runtimes this bundle carries: quarantine gates for unknown
             # detector/classifier runtimes exist to keep drive-by
@@ -181,7 +246,7 @@ def create_caches_blueprint(
                 classifier_runtimes=classifier_rts,
             )
             applied = materialize_local_store(
-                get_db(), store=store,
+                db, store=store,
                 known_runtimes=detector_rts,
                 known_classifier_runtimes=classifier_rts,
             )
@@ -232,7 +297,8 @@ def create_caches_blueprint(
         })
 
     @blueprint.route("/api/preview-cache/clear", methods=["POST"])
-    def api_preview_cache_clear() -> ResponseReturnValue:
+    @cache_action(get_db, "Clear preview cache")
+    def api_preview_cache_clear(db: Database, body: JsonDict) -> ResponseReturnValue:
         """Delete every preview_cache file and row, including legacy and
         untracked files in the previews directory.
 
@@ -244,7 +310,6 @@ def create_caches_blueprint(
         """
         import re
 
-        db = get_db()
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         preview_dir = os.path.join(vireo_dir, "previews")
 

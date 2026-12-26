@@ -2,7 +2,7 @@
    browse/README.md). */
 import { selection } from './selection-state.js';
 import { state, updateCardLocation } from './state.js';
-import { VireoFilter, speciesNavigation, escapeHtml, googleMaps, safeFetch, setGoogleMapsCallback } from './shared.js';
+import { postOperation, VireoFilter, speciesNavigation, escapeHtml, googleMaps, safeFetch, setGoogleMapsCallback } from './shared.js';
 import { confirmBatchKeyword } from './batch-actions.js';
 import { _cfgPromise } from './config.js';
 import { loadDetail, loadSummary } from './detail.js';
@@ -163,12 +163,6 @@ function _locationApplyPhotoIds() {
   return getActiveSelection();
 }
 
-// The batch location endpoints reject more than 1000 photo_ids per request
-// (vireo/app.py), and reject the whole request — so posting a bigger selection
-// in one shot applied the location to *nothing*. Split it. location_review.html
-// chunks against the same cap.
-var LOCATION_BATCH_LIMIT = 1000;
-
 // A location save is async (a big batch posts 1000 ids per request, so it can
 // take seconds) and the user can open another photo meanwhile. The response
 // describes the photos the save targeted (a batch returns photo_ids[0]'s
@@ -180,18 +174,11 @@ function _locationTargetKey() {
 }
 
 async function _postLocationBatched(/** @type {string} */ endpoint, /** @type {BrowseLocationBody} */ baseBody, /** @type {number[]} */ ids) {
-  var last = null;
-  for (var offset = 0; offset < ids.length; offset += LOCATION_BATCH_LIMIT) {
-    var body = Object.assign({}, baseBody, {
-      photo_ids: ids.slice(offset, offset + LOCATION_BATCH_LIMIT),
-    });
-    last = await safeFetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  }
-  return last;
+  const result = await postOperation('/api/jobs/assign-locations', {
+    ...baseBody, text:endpoint.endsWith('/text'), photo_ids:ids,
+  });
+  if (result.completed < ids.length) throw new Error('Stopped after ' + result.completed + ' photos. See Jobs.');
+  return result;
 }
 
 /** @param {number[]} photoIds */

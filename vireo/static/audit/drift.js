@@ -2,9 +2,10 @@
 // per row or all at once in either direction.
 // ES module.
 
+import { scan } from './jobs.js';
 import { state } from './state.js';
 import { byId, paintFirst, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
-import { confirmAction, escapeHtml, safeFetch, showToast } from './shared.js';
+import { confirmAction, escapeHtml, showToast } from './shared.js';
 import { loadSummary } from './summary.js';
 
 let reviewedToken = '';
@@ -19,7 +20,8 @@ function setBulkControls() {
   }
 }
 
-export async function runDriftCheck() {
+/** @param {string} [report] */
+export async function runDriftCheck(report) {
   var status = byId('driftStatus');
   var btn = /** @type {HTMLButtonElement} */ (byId('btnDrift'));
   if (btn.disabled || repairing) return;
@@ -27,7 +29,7 @@ export async function runDriftCheck() {
   reviewedToken = '';
   setBulkControls();
   byId('driftContent').replaceChildren();
-  status.textContent = 'Scanning all photos for drift between database and XMP files...';
+  status.textContent = 'Comparing catalog and XMP keywords…';
   status.style.color = '';
 
   // Let the UI update before the blocking fetch
@@ -35,7 +37,7 @@ export async function runDriftCheck() {
 
   try {
     /** @type {{rows: AuditDrift[], review_token: string}} */
-    const preview = await safeFetch('/api/audit/drift?review=1', {}, { toast: false });
+    const preview = await scan('drift', report);
     state.driftData = preview.rows;
     byId('driftBadge').textContent = String(state.driftData.length);
     renderDrift();
@@ -49,13 +51,14 @@ export async function runDriftCheck() {
   loadSummary();
 }
 
-function renderDrift() {
+function renderDrift(page = 0) {
   if (state.driftData.length === 0) {
     byId('driftContent').innerHTML = '<div class="empty-msg">No drift detected. Database and XMP files are in sync.</div>';
     return;
   }
   var html = '<table class="audit-table"><thead><tr><th>File</th><th>Field</th><th>Database</th><th>XMP</th><th>Actions</th></tr></thead><tbody>';
-  state.driftData.forEach(function(d) {
+  const size = 200;
+  state.driftData.slice(page * size, (page + 1) * size).forEach(function(d) {
     var dbVal = Array.isArray(d.db_value) ? d.db_value.join(', ') : d.db_value;
     var unreadable = d.direction === 'sidecar_unreadable' || d.xmp_problem === 'missing';
     // Vireo never saw an unreadable sidecar's keywords; say why instead.
@@ -67,7 +70,19 @@ function renderDrift() {
       '<td>' + driftActions(d, unreadable) + '</td></tr>';
   });
   html += '</tbody></table>';
-  byId('driftContent').innerHTML = html;
+  const content = byId('driftContent');
+  content.innerHTML = html;
+  if (state.driftData.length > size) {
+    const pager = document.createElement('div');
+    const previous = document.createElement('button'), next = document.createElement('button');
+    previous.textContent = 'Previous'; next.textContent = 'Next';
+    previous.disabled = !page;
+    next.disabled = (page + 1) * size >= state.driftData.length;
+    previous.addEventListener('click', () => renderDrift(page - 1));
+    next.addEventListener('click', () => renderDrift(page + 1));
+    pager.append(previous, ' Page ' + (page + 1) + ' of ' + Math.ceil(state.driftData.length / size) + ' ', next);
+    content.prepend(pager);
+  }
 }
 
 /** Only the resolutions the server says can apply to this row. @param {AuditDrift} d @param {boolean} unreadable */

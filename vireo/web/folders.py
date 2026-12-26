@@ -22,7 +22,7 @@ from burst_evidence import (
     numeric_query_arg,
 )
 from db import Database
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 from proc import no_window_kwargs
 from services import archive_changes, browse_queries, catalog_deletion, missing_originals, workspace_folders
 from services.folder_relocation import relocate_folder
@@ -35,11 +35,13 @@ from services.local_folder import (
 from services.local_workspace import folder_has_local_workspace, stage_boundary_lock
 from services.offline_removal import OfflineRemoval
 from web.background_jobs import make_background_job
+from web.operations import Operation
+from web.operations import start as start_operation
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
     from repositories.folders import FolderCheckProgress
-    from services.service_types import ErrorResponse, JsonError
+    from services.service_types import ErrorResponse, JsonDict, JsonError
     from web.background_jobs import JobLaunch
     from web.web_types import BuildScanWork, CleanupCachedFiles, GetDb, GetRunner, InvalidateMissingOriginals
 
@@ -173,7 +175,20 @@ def create_folders_blueprint(
             with checks_lock:
                 del checks[key]
 
-    def run_folder_check(db: Database, progress: FolderCheckProgress | None = None) -> ResponseReturnValue:
+    @blueprint.post("/api/jobs/folder-health")
+    @background_job
+    def folder_health(ctx: JobLaunch) -> ResponseReturnValue:
+        def work(op: Operation) -> JsonDict:
+            def progress(checked: int, total: int, missing: int, path: str | None) -> None:
+                op.progress(f"Checking folders · {missing} missing", checked, total, path or "", unit="folders")
+
+            reply = run_folder_check(op.db, progress, op)
+            data = reply.get_json()
+            return op.response(reply, f"Checked folders · {len(data['missing'])} missing in this library")
+        return start_operation(ctx, "folder-health", {}, work, exclusive=True)
+
+    def run_folder_check(db: Database, progress: FolderCheckProgress | None = None,
+                         op: Operation | None = None) -> Response:
         # ``folders.check_health()`` scans every folder in the DB and returns a
         # global change count, but the client needs to know whether the
         # ACTIVE workspace's missing set changed. Snapshot the workspace-
@@ -183,7 +198,8 @@ def create_folders_blueprint(
         # flip — which must NOT reset the active Browse — from a real
         # active-workspace transition that still needs to notify Browse.
         ws_missing_before = {f["id"] for f in db.folders.missing()}
-        changed = workspace_folders.check_folder_health(db, progress=progress)
+        changed = (workspace_folders.check_folder_health(db, progress=progress, checkpoint=op.check)
+                   if op else workspace_folders.check_folder_health(db, progress=progress))
         # A folder flipping ok→missing turns every one of its photos into a
         # ghost, and missing→ok resurrects them. Either transition would
         # otherwise be masked by a ready /api/photos/missing cache until the

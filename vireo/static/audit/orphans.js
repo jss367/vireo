@@ -2,12 +2,14 @@
 // or all at once.
 // ES module.
 
+import { scan } from './jobs.js';
 import { state } from './state.js';
 import { byId, paintFirst, showCheckError, showCheckResult } from './helpers.js';
-import { escapeHtml, requestRemoval, safeFetch } from './shared.js';
+import { escapeHtml, requestRemoval } from './shared.js';
 import { loadSummary } from './summary.js';
 
-export async function runOrphanCheck() {
+/** @param {string} [report] */
+export async function runOrphanCheck(report) {
   var status = byId('orphanStatus');
   var btn = /** @type {HTMLButtonElement} */ (byId('btnOrphans'));
   btn.disabled = true;
@@ -15,7 +17,7 @@ export async function runOrphanCheck() {
   status.style.color = '';
   await paintFirst();
   try {
-    state.orphanData = await safeFetch('/api/audit/orphans', {}, { toast: false });
+    state.orphanData = await scan('orphans', report);
     byId('orphanBadge').textContent = String(state.orphanData.length);
     renderOrphans();
     showCheckResult(status, state.orphanData.length, 'orphan(s) found', 'No orphans — all entries have files');

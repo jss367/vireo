@@ -24,7 +24,9 @@ from db import Database
 from flask import Blueprint, jsonify, request
 from proc import no_window_kwargs
 from services import subject_masks, workspace_config
+from web.app_hooks import check_search_lane, claim_search_lane
 from web.background_jobs import make_background_job
+from web.operations import cache_action
 from working_copy_cache import working_copy_stats
 
 if TYPE_CHECKING:
@@ -311,6 +313,8 @@ def create_storage_blueprint(
     def api_storage() -> ResponseReturnValue:
         from working_copy_cache import working_copy_quota_bytes
 
+        claim_search_lane(get_db())
+        check_search_lane()
         report, measured_at = overview.read(measure_storage, allow_recent=_allow_recent_measurement())
         working = {**report["working_copies"], "quota_bytes": working_copy_quota_bytes()}
         return jsonify({**report, "working_copies": working, "measured_at": measured_at})
@@ -326,7 +330,7 @@ def create_storage_blueprint(
         tree_sizes: dict[str, int] = {}
 
         def cache_stats(path: str, *, include_paired: bool = False) -> JsonDict:
-            count, size, tree_size = cache_directory_usage(path, include_paired)
+            count, size, tree_size = cache_directory_usage(path, include_paired, checkpoint=check_search_lane)
             tree_sizes[os.path.abspath(path)] = tree_size
             return {"count": count, "size": size, "path": path}
 
@@ -340,7 +344,7 @@ def create_storage_blueprint(
             media_root(config["THUMB_CACHE_DIR"])
         )
         emb = cache_stats(EMB_CACHE_DIR)
-        models_size = directory_bytes(DEFAULT_MODELS_DIR)
+        models_size = directory_bytes(DEFAULT_MODELS_DIR, checkpoint=check_search_lane)
         tree_sizes[os.path.abspath(DEFAULT_MODELS_DIR)] = models_size
         db = get_db()
         offline_size = db.caches.offline_original_total_bytes()
@@ -397,7 +401,7 @@ def create_storage_blueprint(
                 if os.path.isfile(path):
                     size = os.path.getsize(path)
                 else:
-                    size = directory_bytes(path, measured=tree_sizes)
+                    size = directory_bytes(path, measured=tree_sizes, checkpoint=check_search_lane)
             except OSError:
                 continue
             accounted = sum(
@@ -488,15 +492,14 @@ def create_storage_blueprint(
         return jsonify(_storage_masks_data(get_db()))
 
     @blueprint.route("/api/storage/masks/delete-variant", methods=["POST"])
-    def api_storage_masks_delete_variant() -> ResponseReturnValue:
+    @cache_action(get_db, "Delete masks for a variant")
+    def api_storage_masks_delete_variant(db: Database, body: JsonDict) -> ResponseReturnValue:
         """Delete all photo_masks rows + files for the given variant.
         Returns 400 when the variant is currently active for any photo.
         """
-        body = request.get_json(silent=True) or {}
         variant = body.get("variant", "")
         if not variant:
             return json_error("variant required")
-        db = get_db()
         try:
             with db.transaction():
                 n = db.masks_features.delete_for_variant(variant)
@@ -506,21 +509,21 @@ def create_storage_blueprint(
         return jsonify({"ok": True, "deleted": n})
 
     @blueprint.route("/api/storage/masks/delete-inactive", methods=["POST"])
-    def api_storage_masks_delete_inactive() -> ResponseReturnValue:
+    @cache_action(get_db, "Delete inactive masks")
+    def api_storage_masks_delete_inactive(db: Database, body: JsonDict) -> ResponseReturnValue:
         """Delete all non-active variant masks across all photos."""
-        db = get_db()
         with db.transaction():
             n = db.masks_features.delete_inactive()
         log.info("Deleted %d inactive-variant masks", n)
         return jsonify({"ok": True, "deleted": n})
 
     @blueprint.route("/api/storage/masks/delete-stale", methods=["POST"])
-    def api_storage_masks_delete_stale() -> ResponseReturnValue:
+    @cache_action(get_db, "Delete stale masks")
+    def api_storage_masks_delete_stale(db: Database, body: JsonDict) -> ResponseReturnValue:
         """Delete masks whose stored prompt no longer matches the current
         primary detection. Skips active variants."""
         import config as cfg
 
-        db = get_db()
         # Use the same catalog threshold as the stale count above.
         min_detector_conf = workspace_config.catalog_detector_confidence(
             db, cfg.load()
@@ -615,7 +618,7 @@ def create_storage_blueprint(
             "limit": limit,
         })
 
-    def _clear_storage_cache(cache_type: str) -> Response | ErrorResponse:
+    def _clear_storage_cache(db: Database, cache_type: str) -> Response | ErrorResponse:
         if cache_type == "previews":
             preview_dir = os.path.join(
                 media_root(config["THUMB_CACHE_DIR"]), "previews"
@@ -625,7 +628,6 @@ def create_storage_blueprint(
                 log.info("Preview cache cleared")
             # Keep preview_cache table in sync with the filesystem so
             # Settings "Current usage" and eviction don't see phantoms.
-            db = get_db()
             with db.transaction():
                 db.caches.preview_clear_all()
             return jsonify({"ok": True})
@@ -642,7 +644,6 @@ def create_storage_blueprint(
             # after wiping the cache would make the Previews pill
             # report "Already done" even though the next run would
             # regenerate every thumbnail.
-            db = get_db()
             with db.transaction():
                 db.photos.clear_all_thumb_paths()
             return jsonify({"ok": True})
@@ -657,10 +658,10 @@ def create_storage_blueprint(
             return json_error("Unknown cache type")
 
     @blueprint.route("/api/storage/clear", methods=["POST"])
-    def api_storage_clear() -> ResponseReturnValue:
+    @cache_action(get_db, "Clear selected cache")
+    def api_storage_clear(db: Database, body: JsonDict) -> ResponseReturnValue:
         """Clear a specific cache."""
-        body = request.get_json(silent=True) or {}
-        return _clear_storage_cache(body.get("type", ""))
+        return _clear_storage_cache(db, body.get("type", ""))
 
     @blueprint.route("/api/storage/review-cleanup", methods=["POST"])
     @background_job
@@ -691,10 +692,11 @@ def create_storage_blueprint(
         return ctx.start("browsing-cache-cleanup" if selection else "browsing-cache-review", work)
 
     @blueprint.route("/api/storage/clear-safe", methods=["POST"])
-    def api_storage_clear_safe() -> ResponseReturnValue:
+    @cache_action(get_db, "Clear browsing caches")
+    def api_storage_clear_safe(db: Database, body: JsonDict) -> ResponseReturnValue:
         """Clear every regenerable cache without touching models or originals."""
         for cache_type in ("thumbnails", "previews", "embeddings"):
-            _clear_storage_cache(cache_type)
+            _clear_storage_cache(db, cache_type)
         return jsonify({
             "ok": True,
             "cleared": ["thumbnails", "previews", "embeddings"],
@@ -708,7 +710,8 @@ def create_storage_blueprint(
         return jsonify(hf_cache_service.inventory())
 
     @blueprint.route("/api/storage/hf-cache/remove", methods=["POST"])
-    def api_storage_hf_cache_remove() -> ResponseReturnValue:
+    @cache_action(get_db, "Remove model cache files")
+    def api_storage_hf_cache_remove(db: Database, body: JsonDict) -> ResponseReturnValue:
         """Remove cache entries by keys, unused entries, or existing model folders.
 
         Keys are the ones the inventory handed out; anything else is a 404,
@@ -716,7 +719,6 @@ def create_storage_blueprint(
         """
         from services import hf_cache as hf_cache_service
 
-        body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
             return json_error("Expected a JSON object")
         if sum(key in body for key in ("keys", "unused", "installed")) != 1:
@@ -755,14 +757,14 @@ def create_storage_blueprint(
         })
 
     @blueprint.route("/api/storage/cleanup", methods=["POST"])
-    def api_storage_cleanup() -> ResponseReturnValue:
+    @cache_action(get_db, "Clean up storage")
+    def api_storage_cleanup(db: Database, body: JsonDict) -> ResponseReturnValue:
         from services.storage_cleanup import cleanup_for, remove
         from services.storage_paths import auxiliary_paths, location_id
 
-        body = request.get_json(silent=True)
         if not isinstance(body, dict) or body.get("confirm") is not True:
             return json_error("Confirm cleanup first.")
-        for owned in auxiliary_paths(db_path, config["THUMB_CACHE_DIR"], config, get_db()):
+        for owned in auxiliary_paths(db_path, config["THUMB_CACHE_DIR"], config, db):
             path = os.path.abspath(owned)
             if location_id(path) != body.get("location"):
                 continue
@@ -841,11 +843,11 @@ def create_storage_blueprint(
         return jsonify({"ok": True})
 
     @blueprint.route("/api/storage/delete-files", methods=["POST"])
-    def api_storage_delete_files() -> ResponseReturnValue:
+    @cache_action(get_db, "Delete selected cached files", file_batches=True)
+    def api_storage_delete_files(db: Database, body: JsonDict) -> ResponseReturnValue:
         """Delete specific files from a cache directory."""
         from classifier import CACHE_DIR as EMB_CACHE_DIR
 
-        body = request.get_json(silent=True) or {}
         cache_type = body.get("type", "")
         filenames = body.get("files", [])
         dirs = {
@@ -874,7 +876,6 @@ def create_storage_blueprint(
             import re
             sized_pat = re.compile(r"^(\d+)_(\d+)\.jpg$")
             thumb_pat = re.compile(r"^(\d+)\.jpg$")
-            db = get_db()
         for fname in filenames:
             # Prevent path traversal
             safe = os.path.basename(fname)

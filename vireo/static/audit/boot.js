@@ -43,5 +43,12 @@ bindSidecarTable();
 bindIntegrityTable();
 bindClockTable();
 
+const params = new URLSearchParams(location.search);
+if (params.has('library_review')) {
+  for (const tab of document.querySelectorAll('.tab[data-tab="untracked"],.tab[data-tab="sidecars"]')) tab.remove();
+  byId('btnRunAll').textContent = 'Run checks on this view';
+}
+const job = params.get('job');
+if (job) void runAllChecks(job);
 loadSummary();
 loadIntegrity();

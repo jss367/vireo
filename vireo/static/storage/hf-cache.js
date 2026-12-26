@@ -10,7 +10,7 @@
 import { state } from './state.js';
 import { storageFormatBytes } from './format.js';
 import { loadStoragePanel } from './panel.js';
-import { confirmInPage, safeFetch, showToast } from './shared.js';
+import { runOperation, confirmInPage, safeFetch, showToast } from './shared.js';
 
 /** @param {{size?:number;unused_size?:number;retained_size?:number;installed_size?:number} | null | undefined} hf @returns {string | null} */
 export function hfCacheCardNote(hf) {
@@ -131,11 +131,11 @@ export function renderHfCacheRows() {
 export async function _postHfCacheRemove(body, failure) {
   /** @type {HTMLElement} */ (document.getElementById('hfCacheError')).style.display = 'none';
   try {
-    /** @type {HfCacheInventory} */ var result = await safeFetch('/api/storage/hf-cache/remove', {
+    /** @type {HfCacheInventory} */ var result = await runOperation('/api/storage/hf-cache/remove', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(body),
-    }, { toast: false });
+    });
     state.hfCacheInventory = result;
     var first = result.failed && result.failed[0];
     if (first) {

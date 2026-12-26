@@ -39,3 +39,5 @@ export function requestRemoval(url, init) {
 export function confirmAction(options) {
   return window.Vireo.confirm(options);
 }
+
+export const {failure, followOperation, reportUrl} = window.vireoOperations;

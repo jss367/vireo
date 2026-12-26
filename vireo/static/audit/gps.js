@@ -1,6 +1,6 @@
 // GPS jumps and reversible catalog corrections.
+import { scan } from './jobs.js';
 import { byId, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
-import { safeFetch } from './shared.js';
 import { loadSummary } from './summary.js';
 
 /** @typedef {{kind:string, folder_id:number, key:string, ids:number[], folder:string, camera:string, first:string, last:string, before:string, after:string, distance:number, seconds:number, back:number, return_seconds:number, original:Point, suggested:Point, neighbor:string, reviewed:boolean, conflict:boolean}} Finding */
@@ -61,11 +61,12 @@ function findingRow(f) {
   return row;
 }
 
-export async function runGpsCheck() {
+/** @param {string} [report] */
+export async function runGpsCheck(report) {
   const status = byId('gpsStatus');
   status.textContent = 'Checking GPS positions in shot order…';
   try {
-    const findings = /** @type {Finding[]} */ (await safeFetch('/api/audit/gps-jumps'));
+    const findings = /** @type {Finding[]} */ (await scan('gps', report));
     const count = findings.filter(f => !f.reviewed).length;
     byId('gpsBadge').textContent = String(count);
     byId('gpsContent').replaceChildren(...findings.map(findingRow));

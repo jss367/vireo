@@ -99,3 +99,5 @@ export function confirmInPage(options) {
 export function buildPhotoMenu(ids, options) {
   return window.buildPhotoMenu(ids, options);
 }
+
+export const {postOperation} = window.vireoOperations;

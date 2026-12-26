@@ -20,7 +20,7 @@ from db import KEYWORD_TYPES
 from flask import Blueprint, current_app, jsonify, request
 from keep_safety import best_batch_application_error
 from services import keyword_tagging
-from services.edit_history import atomic_edit, change_photo_location
+from services.edit_history import atomic_edit, change_photo_location, run_atomic_edit
 from services.offline_removal import OfflineCopiesAtRisk, OfflineRemoval
 from services.pending_changes import (
     queue_keyword_add,
@@ -36,6 +36,8 @@ from web.location_edits import (
     normalize_client_place_details,
     serialize_photo_location,
 )
+from web.operations import Operation, operation_job
+from web.operations import start as start_operation
 from web.request_args import MAX_SELECTION_PHOTOS, parse_selection_photo_ids, too_many_photo_ids
 from web.review_guards import check_location, inspector_targets
 
@@ -45,6 +47,7 @@ if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
     from services.gps_locations import ValueOrError
     from services.service_types import ErrorResponse, JsonDict, JsonError
+    from web.background_jobs import JobLaunch
     from web.location_edits import LocationErrors
     from web.web_types import GetDb, InvalidateMissingOriginals, RunBatchDelete
 
@@ -89,6 +92,42 @@ def create_batch_blueprint(
     """
     blueprint = Blueprint("batch", __name__)
 
+    @blueprint.post("/api/jobs/assign-locations")
+    @operation_job
+    def assign_locations(ctx: JobLaunch) -> ResponseReturnValue:
+        body = request.get_json(silent=True) or {}
+        raw = body.get("photo_ids")
+        if not isinstance(raw, list) or not raw or any(type(i) is not int or i <= 0 for i in raw):
+            return json_error("Select photos to assign a location.")
+        if "inspector_revision" in body or "observed_review" in body:
+            return json_error("Use the inspector to apply this review.")
+        ids = list(dict.fromkeys(raw))
+        apply = assign_text if body.get("text") is True else assign
+
+        def work(op: Operation) -> JsonDict:
+            done = 0
+            last: JsonDict = {}
+            op.progress("Assigning locations", 0, len(ids))
+            for offset in range(0, len(ids), MAX_SELECTION_PHOTOS):
+                if op.runner.cancellation_requested(op.id):
+                    break
+                chunk = ids[offset:offset + MAX_SELECTION_PHOTOS]
+                values = {**body, "photo_ids": chunk}
+                result = current_app.make_response(run_atomic_edit(op.db, lambda values=values: apply(op.db, values)))
+                if result.status_code >= 400:
+                    payload = result.get_json()
+                    payload["completed"] = done
+                    payload["error"] = f"{done} of {len(ids)} assigned. " + payload["error"]
+                    return op.response((jsonify(payload), result.status_code), payload["error"])
+                last = result.get_json()
+                done += len(chunk)
+                op.checkpoint_result(completed=done, summary=f"Assigned locations to {done:,} of {len(ids):,} photos")
+                op.progress("Assigning locations", done, len(ids))
+            return op.response(jsonify({**last, "completed": done}),
+                               f"Assigned locations to {done:,} of {len(ids):,} photos")
+
+        return start_operation(ctx, "assign-locations", body, work, config={"total": len(ids)})
+
     def location_targets(db: Database, body: JsonDict) -> tuple[list[int], ErrorResponse | None]:
         """Validate the whole selection before either location route writes to it."""
         raw_ids = body.get("photo_ids", [])
@@ -115,8 +154,9 @@ def create_batch_blueprint(
     @atomic_edit(get_db)
     def api_batch_set_photo_location_text() -> ResponseReturnValue:
         """Attach one free-text location keyword to multiple photos."""
-        body = request.get_json(silent=True) or {}
-        db = get_db()
+        return assign_text(get_db(), request.get_json(silent=True) or {})
+
+    def assign_text(db: Database, body: JsonDict) -> ResponseReturnValue:
         photo_ids, error = location_targets(db, body)
         if error is not None:
             return error
@@ -171,8 +211,9 @@ def create_batch_blueprint(
     @atomic_edit(get_db)
     def api_batch_set_photo_location() -> ResponseReturnValue:
         """Attach one Google place location to multiple photos."""
-        body = request.get_json(silent=True) or {}
-        db = get_db()
+        return assign(get_db(), request.get_json(silent=True) or {})
+
+    def assign(db: Database, body: JsonDict) -> ResponseReturnValue:
         photo_ids, error = location_targets(db, body)
         if error is not None:
             return error

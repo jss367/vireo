@@ -13,6 +13,7 @@ conventions). The template loads one entry module after the shared navbar:
 | `state.js` | The `state` object (each check's last results) and the check and hash-status labels |
 | `shared.js` | The boundary with shared code: `safeFetch`, `showToast`, the escape helpers |
 | `helpers.js` | `byId`, the status line's found/clean/error states, the paint-before-scan pause, and posting an audit action |
+| `jobs.js` | Starts or follows an audit and loads saved findings by check |
 | `summary.js` | The tabs, the summary banner and its chips, and Run All Checks |
 | `drift.js` | Drift between the catalog and XMP sidecars, resolved per row or in bulk |
 | `orphans.js` | Catalog entries whose file is gone |
@@ -33,10 +34,17 @@ photo ids a fix rewrites never pass through markup. The summary chips
 carry `data-tab`. The page registers no page hooks and writes no `window`
 globals.
 
+## Running checks
+
+`POST /api/jobs/audit` starts a single check or a plan of checks. The page
+keeps the job ID in the URL. Opening a job follows the existing run and
+loads individual reports on demand. Jobs keeps the small counts and step
+statuses in history, with compressed reports beside the catalog.
+
 ## Bulk keyword repairs
 
-The Drift table requests `GET /api/audit/drift?review=1` to get the rows
-and a `review_token` for the workspace and its differences. The ordinary
+The Drift report contains the rows and a `review_token` for the photos
+and their differences. The ordinary
 drift endpoint still returns an array for the workspace switcher.
 `POST /api/audit/resolve-all` requires that token and a direction. A stale
 review returns HTTP 409 and the page scans again. Each repair rechecks

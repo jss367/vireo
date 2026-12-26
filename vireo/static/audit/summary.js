@@ -2,6 +2,7 @@
 // headline, one chip per check, and Run All Checks.
 // ES module.
 
+import { auditJob, registerReports, reports, scoped } from './jobs.js';
 import { CHECK_LABELS } from './state.js';
 import { runSubjectCheck } from './subjects.js';
 import { runGpsCheck } from './gps.js';
@@ -28,7 +29,10 @@ export function switchTab(name) {
 export async function loadSummary() {
   try {
     var s = /** @type {AuditSummary} */ (await safeFetch('/api/audit/summary', {}, { toast: false }));
-    renderSummary(s);
+    if (scoped) {
+      byId('summaryTitle').textContent = 'Library view · ' + /** @type {{count:number}} */ (/** @type {unknown} */ (s)).count.toLocaleString() + ' photos';
+      byId('summaryNote').textContent = 'Folder checks are excluded. Results apply only to this view.';
+    } else renderSummary(s);
   } catch(e) {
     byId('summaryTitle').textContent = 'Could not load audit summary: ' + errorMessage(e);
   }
@@ -90,39 +94,48 @@ function renderSummary(s) {
   byId('summaryNote').textContent = notes.join(' · ');
 }
 
+/** @param {string} key */
+function openTab(key) {
+  const id = reports.get(key);
+  if (id) showReport(key,id);
+  else switchTab(key);
+}
+
 /** The tab bar and the summary chips switch tabs; the chips are re-rendered, so that listener is delegated. */
 export function bindTabs() {
   document.querySelectorAll('.tabs .tab').forEach(function(node) {
     var tab = /** @type {HTMLElement} */ (node);
-    tab.addEventListener('click', function() { switchTab(tab.dataset.tab || ''); });
+    tab.addEventListener('click', function() { openTab(tab.dataset.tab || ''); });
   });
   byId('summaryChips').addEventListener('click', function(event) {
     var chip = event.target instanceof Element ? event.target.closest('.summary-chip') : null;
-    if (chip instanceof HTMLElement && chip.dataset.tab) switchTab(chip.dataset.tab);
+    if (chip instanceof HTMLElement && chip.dataset.tab) openTab(chip.dataset.tab);
   });
 }
 
-export async function runAllChecks() {
-  var btn = /** @type {HTMLButtonElement} */ (byId('btnRunAll'));
-  var note = byId('summaryNote');
+/** @type {Record<string,(id?:string)=>Promise<void>>} */
+const checks = {drift:runDriftCheck, orphans:runOrphanCheck, untracked:runUntrackedCheck,
+  sidecars:runSidecarCheck, subjects:runSubjectCheck, clocks:runClockCheck, gps:runGpsCheck, integrity:runHashVerify};
+
+/** @param {string} key @param {string} id */
+function showReport(key,id) {
+  switchTab(key);
+  void checks[key]?.(id);
+}
+
+/** @param {string} [id] */
+export async function runAllChecks(id) {
+  const btn = /** @type {HTMLButtonElement} */ (byId('btnRunAll'));
   btn.disabled = true;
   try {
-    note.textContent = 'Running drift check…';
-    await runDriftCheck();
-    note.textContent = 'Running orphan check…';
-    await runOrphanCheck();
-    note.textContent = 'Running untracked check…';
-    await runUntrackedCheck();
-    note.textContent = 'Running sidecar check…';
-    await runSidecarCheck();
-    note.textContent = 'Checking subject evidence…';
-    await runSubjectCheck();
-    note.textContent = 'Checking camera clocks…';
-    await runClockCheck();
-    note.textContent = 'Checking GPS jumps…';
-    await runGpsCheck();
-    note.textContent = 'Verifying file hashes…';
-    await runHashVerify();
+    const job = await auditJob('all', id);
+    registerReports(job);
+    const available = Object.keys(job.result?.counts || {});
+    const key = location.hash.slice(1);
+    const first = available.includes(key) ? key : available[0];
+    if (first) showReport(first, job.id);
+  } catch (error) {
+    byId('auditActivity').textContent = error instanceof Error ? error.message : String(error);
   } finally {
     btn.disabled = false;
   }

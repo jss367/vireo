@@ -8,7 +8,7 @@ import { isBulkTrashProtected, pruneResolvedHashesFromScan, renderResolvedGroup 
 import { renderResults } from './results.js';
 import { bucketRevealButton } from './reveal.js';
 import { isActionableSkip, updateTrashProgress } from './trash-progress.js';
-import { confirmInPage, safeFetch, showToast } from './shared.js';
+import { postOperation, confirmInPage, safeFetch, showToast } from './shared.js';
 
 /** @param {number} photoId */
 export function duplicateFileTrashIsPending(photoId) {
@@ -468,13 +468,12 @@ export async function bulkResolveByFolder(bi, keepFolder) {
   if (status) status.textContent = 'Resolving ' + n + ' group' + (n === 1 ? '' : 's') + '...';
 
   try {
-    /** @type {{resolved?:Array<{file_hash:string;loser_ids?:number[]}>;skipped?:unknown[]}} */ var data = await safeFetch('/api/duplicates/bulk-resolve', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        file_hashes: bucket.file_hashes,
-        keep_folder: keepFolder,
-      }),
+    /** @type {{resolved?:Array<{file_hash:string;loser_ids?:number[]}>;skipped?:unknown[];trash:DuplicateTrashSummary;error?:string}} */
+    const data = await postOperation('/api/jobs/duplicate-cleanup', {
+      file_hashes:bucket.file_hashes, keep_folder:keepFolder, trash:deleteFiles,
+    }, job => {
+      const p = job.progress;
+      if (status && p?.phase) status.textContent = p.phase + ' · ' + p.current + ' of ' + p.total;
     });
     var resolved = data.resolved || [];
     var skippedCount = (data.skipped || []).length;
@@ -495,10 +494,10 @@ export async function bulkResolveByFolder(bi, keepFolder) {
         status.hidden = false;
       }
       try {
-        var trashData = await trashLoserFilesInBatches(
-          loserIds,
-          function(progress) { updateTrashProgress(status, progress); }
-        );
+        const trashData = data.trash;
+        if (data.error || trashData.completed < loserIds.length) {
+          throw Object.assign(new Error(data.error || 'Cancelled'), {trashSummary:trashData});
+        }
         var trashed = trashData.trashed || 0;
         var trashFailed = (trashData.failed || []).length;
         var msg = 'Resolved ' + resolved.length + ', moved ' + trashed + ' to Trash';
@@ -538,7 +537,7 @@ export async function bulkResolveByFolder(bi, keepFolder) {
     var resolveMsg = 'Resolved ' + resolved.length + ' group' +
       (resolved.length === 1 ? '' : 's');
     if (skippedCount) resolveMsg += ', ' + skippedCount + ' skipped';
-    showToast(resolveMsg, 'success');
+    showToast(data.error || resolveMsg, data.error ? 'warning' : 'success');
     }
 
     if (pendingTrashIds && pendingTrashIds.length > 0) {
@@ -570,64 +569,26 @@ export async function bulkResolveByFolder(bi, keepFolder) {
 
 /** @param {number[]} photoIds @param {(progress:DuplicateTrashProgress)=>void} [onProgress] @param {(data:DuplicateTrashResponse,ids:number[])=>void} [onBatch] */
 export async function trashLoserFilesInBatches(photoIds, onProgress, onBatch) {
-  /** @type {DuplicateTrashSummary} */ var summary = {trashed: 0, skipped: [], failed: [], completed: 0,
-                 total: photoIds.length};
-  var owner = {};
+  const owner = {};
   prepareDuplicateTrashBatch(photoIds, owner);
   try {
-    for (var offset = 0; offset < photoIds.length; offset += TRASH_BATCH_SIZE) {
-      var batch = photoIds.slice(offset, offset + TRASH_BATCH_SIZE);
-      batch.forEach(function(id) {
-        var trashState = state.duplicateFileTrashState.get(id); if (trashState) trashState.message = 'Moving to Trash...';
-        updateDuplicateFileTrashCard(id);
-      });
-      var actionableSkipSoFar = summary.skipped.filter(isActionableSkip).length;
-      /** @type {DuplicateTrashProgress} */ var progress = {
-        phase: 'moving', total: photoIds.length, completed: offset,
-        batchStart: offset + 1, batchEnd: offset + batch.length,
-        trashed: summary.trashed, skipped: actionableSkipSoFar,
-        failed: summary.failed.length,
-      };
-      if (onProgress) onProgress(progress);
-
-      /** @type {DuplicateTrashResponse} */ var data;
-      try {
-        data = await safeFetch('/api/duplicates/delete-loser-files', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ photo_ids: batch }),
-        }, {toast: false});
-      } catch (caught) { const e = duplicateRequestError(caught);
-        recordDuplicateTrashBatch({failed: batch.map(function(id) {
-          return {id: id, error: e.message || 'request failed'};
-        })}, batch, owner);
-        progress.phase = 'error';
-        progress.completed = summary.completed;
-        if (onProgress) onProgress(progress);
-        e.trashSummary = summary;
-        throw e;
-      }
-
-      recordDuplicateTrashBatch(data, batch, owner);
-      summary.trashed += data.trashed || 0;
-      summary.skipped = summary.skipped.concat(data.skipped || []);
-      summary.failed = summary.failed.concat(data.failed || []);
-      summary.completed += batch.length;
-      if (onBatch) onBatch(data, batch);
-
-      var actionableSkipCount = summary.skipped.filter(isActionableSkip).length;
-      if (onProgress) onProgress({
-        phase: summary.completed === photoIds.length
-          ? (summary.failed.length || actionableSkipCount
-              ? 'complete_with_errors' : 'complete')
-          : 'moving',
-        total: photoIds.length, completed: summary.completed,
-        batchStart: summary.completed === photoIds.length ? summary.completed : summary.completed + 1,
-        batchEnd: Math.min(summary.completed + TRASH_BATCH_SIZE, photoIds.length),
-        trashed: summary.trashed, skipped: actionableSkipCount,
-        failed: summary.failed.length,
-      });
-    }
+    const data = await postOperation('/api/jobs/duplicate-cleanup', {photo_ids:photoIds, trash:true}, job => {
+      const p = job.progress;
+      if (!p?.total || p.current >= p.total) return;
+      onProgress?.({phase:'moving', total:p.total, completed:p.current, batchStart:p.current + 1,
+        batchEnd:Math.min(p.current + TRASH_BATCH_SIZE,p.total),
+        trashed:p.trashed || 0, skipped:p.skipped || 0, failed:p.failed || 0});
+    });
+    const summary = /** @type {DuplicateTrashSummary} */ (data.trash);
+    const ids = photoIds.slice(0,summary.completed);
+    recordDuplicateTrashBatch(summary, ids, owner);
+    onBatch?.(summary,ids);
+    const skipped = summary.skipped.filter(isActionableSkip).length;
+    const stopped = summary.completed < photoIds.length || !!data.error;
+    onProgress?.({phase:stopped ? 'error' : (summary.failed.length || skipped ? 'complete_with_errors' : 'complete'),
+      total:summary.total,completed:summary.completed,batchStart:summary.completed,batchEnd:summary.completed,
+      trashed:summary.trashed, skipped, failed:summary.failed.length});
+    if (stopped) throw Object.assign(new Error(data.error || 'Cancelled'), {trashSummary:summary});
     return summary;
   } finally {
     releasePausedDuplicateTrashBatch(photoIds, owner);

@@ -13,3 +13,5 @@ export async function request(path, body, signal, headers) {
   if (!response.ok) throw new Error(data.error || 'Request failed');
   return data;
 }
+
+export const {postOperation} = window.vireoOperations;

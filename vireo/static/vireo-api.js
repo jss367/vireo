@@ -28,7 +28,7 @@
   function withBrowserHeader(input, init) {
     var requestMethod = input instanceof Request ? input.method : 'GET';
     var method = String((init && init.method) || requestMethod || 'GET').toUpperCase();
-    const review = ['/review','/cull','/browse','/locations/review','/id-conflicts','/id-conflicts/review','/misses'].includes(global.location.pathname)
+    const review = ['/review','/cull','/browse','/locations/review','/audit','/id-conflicts','/id-conflicts/review','/misses'].includes(global.location.pathname)
       ? new URLSearchParams(global.location.search).get('library_review') : null;
     if ((!review && SAFE_METHODS[method]) || !isSameOrigin(input)) return init;
 
@@ -62,13 +62,21 @@
     return response;
   }
 
+  // Only lanes explicitly opted into supersession can be stopped on navigation.
+  /** @type {Set<Headers>} */
+  const pendingReads = new Set();
+
   /** @param {RequestInfo | URL} input @param {RequestInit} [init] */
   function browserFetch(input, init) {
     var next = withBrowserHeader(input, init);
     var sameOrigin = isSameOrigin(input);
     var send = function() {
       var response = nativeFetch(input, next);
-      return sameOrigin ? response.then(showConfigRecovery) : response;
+      if (!sameOrigin) return response;
+      const headers = next?.headers && new Headers(next.headers);
+      if (!headers || !headers.has('X-Vireo-Search-Lane')) return response.then(showConfigRecovery);
+      pendingReads.add(headers);
+      return response.then(showConfigRecovery).finally(() => pendingReads.delete(headers));
     };
     var historyRequest = Vireo.api && Vireo.api.trackHistoryRequest;
     if (sameOrigin && typeof historyRequest === 'function') {
@@ -103,6 +111,13 @@
   });
   global.addEventListener('pagehide', function() {
     leftPage = true;
+    for (const request of pendingReads) {
+      const headers = new Headers({'X-Vireo-Client':'browser'});
+      headers.set('X-Vireo-Search-Lane', request.get('X-Vireo-Search-Lane') || '');
+      headers.set('X-Vireo-Search-Seq', String(Number(request.get('X-Vireo-Search-Seq')) + 1));
+      void nativeFetch('/api/search/cancel', {method:'POST', headers, keepalive:true}).catch(() => {});
+    }
+    pendingReads.clear();
     dropHeldUnreachableNotice();
   });
   global.addEventListener('pageshow', function() {
@@ -199,4 +214,83 @@
   // Page requests can start even if the deferred navbar module fails to load.
   global.safeFetch = (input, init, options) => api.json(input, init, options);
   global.fetch = browserFetch;
+
+  // The server owns the work. Following it here is optional and never restarts it.
+  /** @typedef {Record<string, any>} Job */
+  /** @param {string} id @param {(job:Job)=>void} [update] */
+  async function followOperation(id, update) {
+    let retries = 0;
+    for (;;) {
+      /** @type {Job} */
+      let job;
+      try {
+        job = await global.safeFetch('/api/jobs/' + encodeURIComponent(id), {}, {toast:false});
+        retries = 0;
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'network_error')) throw error;
+        if (++retries > 3) throw new Error('Lost contact with Vireo. Check Jobs before starting again.', {cause:error});
+        await new Promise(resolve => setTimeout(resolve, retries * 1000));
+        continue;
+      }
+      update?.(job);
+      if (['completed','cancelled','failed','expired'].includes(job.status)) return job;
+      await new Promise(resolve => setTimeout(resolve, 900));
+    }
+  }
+
+  /** @param {string} id @param {string} [name] */
+  function reportUrl(id, name = 'response') {
+    return '/api/jobs/' + encodeURIComponent(id) + '/reports/' + encodeURIComponent(name);
+  }
+
+  /** @param {Job} job */
+  function failure(job) {
+    return new Error(job.status === 'cancelled' ? 'Cancelled. Check Jobs for completed work.' :
+      job.errors?.[0] || job.summary || 'Operation failed. Check Jobs for details.');
+  }
+
+  /** @param {string} url @param {RequestInit} init @param {(job:Job)=>void} [update] @returns {Promise<any>} */
+  async function runOperation(url, init, update) {
+    const headers = new Headers(init.headers);
+    headers.set('Prefer', 'respond-async');
+    const launch = /** @type {Job} */ (await global.safeFetch(url, {...init, headers}, {toast:false}));
+    const job = await followOperation(launch.job_id, update);
+    if (!job.result?.response_status || (job.type === 'cache-cleanup' && job.status === 'cancelled')) {
+      throw failure(job);
+    }
+    const data = /** @type {Job} */ (await global.safeFetch(reportUrl(launch.job_id), {}, {toast:false}));
+    if (job.type === 'cache-cleanup' && job.status === 'failed' && !data.failed && job.result.response_status < 400) {
+      throw failure(job);
+    }
+    if (job.result.response_status >= 400) {
+      throw Object.assign(new Error(data.message || data.error || job.summary), {
+        status:job.result.response_status, body:data, code:data.code,
+      });
+    }
+    return data;
+  }
+
+  /** @param {string} url @param {Job} body @param {(job:Job)=>void} [update] */
+  function postOperation(url, body, update) {
+    return runOperation(url, {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}, update);
+  }
+
+  // Storage and location previews only need the most recent answer for this page.
+  /** @param {string} name */
+  function previewRequest(name) {
+    let sequence = 0;
+    /** @type {AbortController | undefined} */
+    let controller;
+    global.addEventListener('pagehide', event => { if (!event.persisted) controller?.abort(); });
+    /** @param {RequestInit} options */
+    return function(options) {
+      controller?.abort();
+      controller = new AbortController();
+      const headers = new Headers(options.headers);
+      for (const [key, value] of Object.entries(searchLaneHeaders(name, ++sequence))) headers.set(key,value);
+      return {...options, headers, signal:controller.signal};
+    };
+  }
+
+  global.vireoOperations = {previewRequest, runOperation, postOperation, followOperation, failure, reportUrl};
 })(window);

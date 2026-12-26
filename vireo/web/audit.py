@@ -18,7 +18,7 @@ import os
 from typing import TYPE_CHECKING
 
 from app_paths import media_root
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from metadata import scan_metadata_warning
 from services import workspace_folders
 from services.local_folder import (
@@ -85,7 +85,10 @@ def create_audit_blueprint(
     ``trash`` (the app's ``TrashService``) moves deleted stray sidecars to
     the Trash.
     """
+    from web.audit_jobs import register_audit_jobs
+
     blueprint = Blueprint("audit", __name__)
+    register_audit_jobs(blueprint, _drift_token)
 
     def _path_within(path: str, root: str) -> bool:
         """True if ``path`` is strictly below ``root`` (separator-aware).
@@ -117,14 +120,18 @@ def create_audit_blueprint(
         except (ValueError, OSError):
             return False
 
+    def record_check(db: Database, key: str, count: int) -> None:
+        if not getattr(g, "library_review", None):
+            with db.transaction():
+                db.audit.record_run(key, count)
+
     @blueprint.route("/api/audit/subjects")
     def api_subject_audit() -> ResponseReturnValue:
         from services.subject_audit import subject_audit
 
         db = get_db()
         report = subject_audit(db)
-        with db.transaction():
-            db.audit.record_run("subjects", len(report["findings"]))
+        record_check(db, "subjects", len(report["findings"]))
         return jsonify(report)
 
     @blueprint.route("/api/audit/subjects/counts")
@@ -141,8 +148,7 @@ def create_audit_blueprint(
         from audit import check_drift
 
         drifts = check_drift(db)
-        with db.transaction():
-            db.audit.record_run("drift", len(drifts))
+        record_check(db, "drift", len(drifts))
         if request.args.get("review") == "1":
             return jsonify(rows=drifts, review_token=_drift_token(db, drifts))
         return jsonify(drifts)
@@ -153,8 +159,7 @@ def create_audit_blueprint(
         from audit import check_orphans
 
         orphans = check_orphans(db)
-        with db.transaction():
-            db.audit.record_run("orphans", len(orphans))
+        record_check(db, "orphans", len(orphans))
         return jsonify(orphans)
 
     def _audit_workspace_roots(db: Database) -> list[str]:
@@ -174,8 +179,7 @@ def create_audit_blueprint(
         from audit import check_untracked
 
         untracked = check_untracked(db, _audit_workspace_roots(db))
-        with db.transaction():
-            db.audit.record_run("untracked", len(untracked))
+        record_check(db, "untracked", len(untracked))
         return jsonify(untracked)
 
     @blueprint.route("/api/audit/sidecars")
@@ -184,8 +188,7 @@ def create_audit_blueprint(
         from audit import check_stray_sidecars
 
         strays = check_stray_sidecars(_audit_workspace_roots(db))
-        with db.transaction():
-            db.audit.record_run("sidecars", len(strays))
+        record_check(db, "sidecars", len(strays))
         return jsonify(strays)
 
     @blueprint.route("/api/audit/delete-sidecars", methods=["POST"])
@@ -224,8 +227,7 @@ def create_audit_blueprint(
         from services.camera_clocks import check_camera_clocks
 
         result = check_camera_clocks(db)
-        with db.transaction():
-            db.audit.record_run("clocks", len(result["findings"]))
+        record_check(db, "clocks", len(result["findings"]))
         return jsonify(result)
 
     @blueprint.get("/api/audit/gps-jumps")
@@ -234,8 +236,7 @@ def create_audit_blueprint(
 
         db = get_db()
         findings = check_gps_jumps(db)
-        with db.transaction():
-            db.audit.record_run("gps", sum(not f["reviewed"] for f in findings))
+        record_check(db, "gps", sum(not f["reviewed"] for f in findings))
         return jsonify(findings)
 
     @blueprint.post("/api/audit/gps-jumps")
@@ -279,6 +280,8 @@ def create_audit_blueprint(
         db = get_db()
         from audit import build_summary
 
+        if getattr(g, "library_review", None):
+            return jsonify(scoped=True, count=len(db.photos.get_ids()))
         return jsonify(build_summary(db))
 
     @blueprint.route("/api/audit/resolve", methods=["POST"])

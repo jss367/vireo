@@ -3,7 +3,7 @@
 // ES module.
 
 import { state, MISS_TUNING_CONTROL_IDS } from './state.js';
-import { showToast } from './shared.js';
+import { postOperation, showToast } from './shared.js';
 import { getSinceParam } from './helpers.js';
 import {
   addFilterPayloadToBody, cloneMissFilterPayload, missFilterPayload, sameMissFilterPayload,
@@ -198,13 +198,7 @@ export async function recomputeMisses() {
   state.previewPayload = null;
   setMissTuningStatus('Recomputing...');
   try {
-    var r = await fetch('/api/misses/recompute', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!r.ok) throw new Error('http ' + r.status);
-    var data = await r.json();
+    const data = await postOperation('/api/jobs/recompute-misses', body);
     if (data.skipped === 'disabled') {
       disableMissTuning();
       await loadMisses();

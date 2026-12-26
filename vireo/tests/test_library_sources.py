@@ -230,3 +230,18 @@ def test_mixed_import_review_only_extends_access_for_the_recorded_library_member
     queue = client.get("/api/review/imports/queue", query_string=dict(args, task="quality")).json
     assert {pid for group in queue["groups"] for pid in group["photo_ids"]} == {1, approved}
     assert db.photo_visibility.visible_photo_ids([approved, sibling]) == []
+
+
+def test_manual_and_automatic_discovery(app_and_db, tmp_path):
+    import threading
+
+    app, db = app_and_db
+    root, client, call = _setup(app_and_db, tmp_path)
+    key = call("save", path=str(root), exclusions=["Exports"]).json["id"]
+    reply = client.post("/api/jobs/library-discovery", json={"catalog": db.library.catalog(), "id": key})
+    manual = wait_for_job_via_client(client, reply.json["job_id"])
+    assert manual["status"] == "completed", manual
+    manager = app.extensions["library_sources"]
+    automatic = wait_for_job_via_client(client, manager.schedule(db.catalog_key, threading.Event()))
+    assert automatic["result"]["noop"], automatic
+    assert automatic["origin"] != manual["origin"]

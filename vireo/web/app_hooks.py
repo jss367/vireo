@@ -166,7 +166,7 @@ def _review_token() -> str | None:
     if not token and request.headers.get("Sec-Fetch-Dest") == "image" and request.referrer:
         ref = urlsplit(request.referrer)
         if ref.netloc == request.host and ref.path in (
-            "/cull", "/review", "/browse", "/locations/review", "/id-conflicts", "/id-conflicts/review", "/misses",
+            "/cull", "/review", "/browse", "/audit", "/locations/review", "/id-conflicts", "/id-conflicts/review", "/misses",
         ):
             token = parse_qs(ref.query).get("library_review", [None])[0]
     return token
@@ -218,6 +218,13 @@ def claim_search_lane(db: Database) -> None:
     superseded = search_lanes.SEARCH_LANES.claim(*parsed)
     g.search_superseded = superseded
     search_lanes.cancel_when_superseded(db, superseded)
+
+
+def check_search_lane() -> None:
+    """Honor supersession between filesystem reads as well as during SQL."""
+    if g.get("search_superseded") and g.search_superseded():
+        import sqlite3
+        raise sqlite3.OperationalError("interrupted")
 
 
 def _start_timer() -> None:
