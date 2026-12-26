@@ -26,6 +26,8 @@ def test_issue_review_and_download(live_server, page):
     bundle = json.loads(download.value.path().read_text())
     assert bundle["description"] == description.input_value()
     assert "logs" in bundle and "config" in bundle
+    assert bundle["app_state"]["library"] == "Library"
+    assert "workspace" not in bundle["app_state"]
     assert page.evaluate("window.openedIssue") is None
     page.get_by_role("button", name="Open on GitHub").click()
     url = urlsplit(page.evaluate("window.openedIssue"))

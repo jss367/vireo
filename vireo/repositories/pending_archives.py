@@ -14,10 +14,24 @@ scoped to the library.
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from sql_chunks import chunked
+
+
+@contextmanager
+def pending_transfer_errors() -> Iterator[None]:
+    """Translate the trigger messages stored in existing catalogs."""
+    try:
+        yield
+    except sqlite3.IntegrityError as exc:
+        if str(exc) == "Pending NAS transfer workspace no longer exists":
+            raise sqlite3.IntegrityError("The library for this NAS transfer is unavailable.") from None
+        if str(exc) == "Send pending photos to NAS before deleting this workspace":
+            raise sqlite3.IntegrityError("Send pending photos to the NAS before upgrading the library.") from None
+        raise
 
 
 class PendingArchiveRepository:
@@ -33,11 +47,12 @@ class PendingArchiveRepository:
 
         ``target`` is stored as JSON in ``target_json``.
         """
-        self.conn.execute(
-            "INSERT OR IGNORE INTO pending_archives "
-            "(id, workspace_id, destination, staging_destination, target_json) VALUES (?, ?, ?, ?, ?)",
-            (archive_id, self.workspace_id_fn(), destination, staging_destination, json.dumps(target)),
-        )
+        with pending_transfer_errors():
+            self.conn.execute(
+                "INSERT OR IGNORE INTO pending_archives "
+                "(id, workspace_id, destination, staging_destination, target_json) VALUES (?, ?, ?, ?, ?)",
+                (archive_id, self.workspace_id_fn(), destination, staging_destination, json.dumps(target)),
+            )
 
     def get(self, archive_id: str) -> sqlite3.Row | None:
         """One of the library's transfers by id, or None."""
@@ -54,13 +69,13 @@ class PendingArchiveRepository:
         )
 
     def open_staging_paths(self) -> list[str]:
-        """Retained originals in every workspace, for filesystem overlap guards."""
+        """Retained originals for filesystem overlap checks."""
         return [row["staging_destination"] for row in self.conn.execute(
             "SELECT staging_destination FROM pending_archives WHERE state != 'complete'"
         )]
 
     def open_with_review_collection(self) -> list[sqlite3.Row]:
-        """The workspace's transfers not yet ``complete``, oldest first.
+        """The library's transfers not yet ``complete``, oldest first.
 
         Each row is every ``pending_archives`` column plus
         ``review_collection_id`` and ``collection_name`` from the import's

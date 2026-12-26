@@ -5,6 +5,12 @@ import json
 from job_summaries import describe_result
 
 
+def test_storage_maintenance_describes_unused_results():
+    out = describe_result("retained-cache-maintenance", {"orphan_results_removed": 2})
+    assert "removed 2 unused result files" in out["summary"]
+    assert "workspace" not in out["summary"].lower()
+
+
 def test_batch_delete_trash_mode_reads_as_prose():
     result = {"deleted": 28, "failed_photo_ids": [], "ok": True,
               "trash_failed": [], "trashed": 28}

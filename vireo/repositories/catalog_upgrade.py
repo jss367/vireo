@@ -11,6 +11,7 @@ import time
 from typing import Any
 
 from keyword_normalization import keyword_match_key
+from repositories.pending_archives import pending_transfer_errors
 
 # Only caches, duplicate keys and archived settings are ever removed. Keep
 # every photo, analysis result, edit, pending change and import review by ID.
@@ -372,7 +373,8 @@ def merge_library_records(conn: sqlite3.Connection) -> None:
                 raise sqlite3.IntegrityError(f"Unmigrated records in {table}")
         if conn.execute("SELECT 1 FROM archive_plans WHERE workspace<>?", (catalog,)).fetchone():
             raise sqlite3.IntegrityError("Unmigrated archive plan")
-        conn.execute("DELETE FROM catalog_settings WHERE id<>?", (catalog,))
+        with pending_transfer_errors():
+            conn.execute("DELETE FROM catalog_settings WHERE id<>?", (catalog,))
     conn.execute("UPDATE catalog_settings SET name='Library',last_opened_at=NULL,pinned_at=NULL")
     # Individually imported files are full library members, including for
     # editing, backup, review and CLI access. Never grant their siblings.

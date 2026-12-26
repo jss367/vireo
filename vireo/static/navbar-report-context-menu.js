@@ -102,6 +102,12 @@ async function prepareReport(action) {
       c.body.focus();
       if (!prefilled) c.body.select();
     } else {
+      // Keep the API field compatible and use the Library label in the downloaded file.
+      const appState = data.diagnostics.app_state;
+      if (appState && 'workspace' in appState) {
+        appState.library = appState.workspace;
+        delete appState.workspace;
+      }
       const blob = new Blob([JSON.stringify(data.diagnostics, null, 2)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

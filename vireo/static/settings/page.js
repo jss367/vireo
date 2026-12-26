@@ -89,7 +89,11 @@ export function applySettingsAddress() {
   }
   /** @type {HTMLSelectElement} */ (settingsElement('settingsCategoryPicker')).value = key;
   filterSettings(id ? 'all' : url.searchParams.get('filter') || 'all');
-  if (id.startsWith('setting-')) setSettingsScope(url.searchParams.get('scope') || 'global');
+  if (id.startsWith('setting-')) {
+    const scope = url.searchParams.get('scope') || 'global';
+    // Old bookmarks use the same name as the settings API.
+    setSettingsScope(scope === 'library' ? 'workspace' : scope);
+  }
   if (target && id !== 'nas-setup') {
     revealSettingsTarget(document.getElementById(id) || target);
   } else window.scrollTo(0,0);
@@ -194,7 +198,7 @@ function showSettingsResults() {
         return;
       }
       const key = result.target.dataset.key;
-      const scope = key && state.allSettings.schema?.[key]?.scope === 'workspace' ? 'workspace' : '';
+      const scope = key && state.allSettings.schema?.[key]?.scope === 'workspace' ? 'library' : '';
       goToSettings(result.category,result.target.id,scope);
       if (!result.target.id) revealSettingsTarget(result.target);
     });
@@ -280,7 +284,7 @@ export function renderOverrideLinks() {
       }
       if (spec.scope !== 'both') continue;
       const link = document.createElement('a');
-      link.href = '?category=advanced&scope=workspace#setting-'+key;
+      link.href = '?category=advanced&scope=library#setting-'+key;
       if (Object.hasOwn(cache.values.workspace,key)) {
         const qualifier = el.dataset.settingKeys?.includes(' ') ? spec.label+' · ' : '';
         link.textContent = qualifier+state.workspaceName+' uses '+cache.values.workspace[key]+' · Edit override';
@@ -289,7 +293,7 @@ export function renderOverrideLinks() {
         link.textContent = 'Override for this library';
       }
       link.setAttribute('aria-label',link.textContent+' — '+spec.label);
-      link.addEventListener('click', event => {event.preventDefault();goToSettings('advanced','setting-'+key,'workspace');});
+      link.addEventListener('click', event => {event.preventDefault();goToSettings('advanced','setting-'+key,'library');});
       links.append(link);
     }
     if (links.childElementCount) row.append(links);

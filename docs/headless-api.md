@@ -34,6 +34,11 @@ Desktop, paste the JSON from the same Settings section into
 `GET /api/system/mcp-config` returns the command, the Claude Code one-liner
 and the Claude Desktop JSON for the running install.
 
+In `list_folders`, `is_library_root` marks folders added as library roots.
+In `preview_process`, each unfinished job includes its `catalog_id`.
+The corresponding `is_workspace_root` and `workspace_id` fields remain
+available for older clients. Changing Library views leaves these values unchanged.
+
 Import measurement tools include `start_import_review`, `report_import_review` and
 `get_import_review`. Use `get_import_review_queue` to resume a task and
 `retry_import_review_analysis` for explicitly selected recovery.
