@@ -1677,7 +1677,19 @@ def test_folder_health_refresh_drops_selection_when_photo_goes_offline(
     )
     target_id = live_server["data"]["photos"][3]
 
-    page.goto(f"{live_server['url']}/browse?collection_id={collection_id}")
+    # A collection link is opened into the filter bar once the bar has loaded,
+    # and that reload turns "Show offline photos" off. Let it finish, so it
+    # cannot undo the toggle this test turns on below.
+    with page.expect_response(
+        lambda response: response.url.endswith("/api/photos/query")
+    ):
+        page.goto(f"{live_server['url']}/browse?collection_id={collection_id}")
+    page.wait_for_function(
+        "id => browseState.openedCollectionId === id"
+        " && pageModules.pagination.pagination.ready"
+        " && !pageModules.pagination.pagination.loading",
+        arg=collection_id,
+    )
     target = page.locator(f'.grid-card[data-id="{target_id}"]')
     target.wait_for(state="visible")
     target.click()
