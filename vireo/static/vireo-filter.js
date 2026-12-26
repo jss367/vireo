@@ -550,7 +550,9 @@
       const pair = Array.isArray(rule.value) ? rule.value : ['', ''];
       return `${pair[0]} and ${pair[1]}`;
     }
-    if (spec.type === 'boolean') return plainForm(rule)?.value === 0 ? 'No' : 'Yes';
+    // The value as stored: the chip prints the rule's own operator beside it,
+    // so ``is not`` true reads "is not Yes", never the inverted "is not No".
+    if (spec.type === 'boolean') return NO.includes(/** @type {FilterScalar} */ (rule.value)) ? 'No' : 'Yes';
     if (spec.type === 'rating') {
       return `${rule.value} ${Number(rule.value) === 1 ? 'star' : 'stars'}`;
     }

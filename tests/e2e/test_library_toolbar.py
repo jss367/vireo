@@ -84,6 +84,22 @@ def test_view_saved_with_a_dropdown_preset_still_loads_with_its_chip(live_server
     expect(cards).to_have_count(5)
 
 
+@pytest.mark.parametrize(("rule", "label"), [
+    ({"field": "has_reviewed_gps", "op": "is not", "value": True}, "Has reviewed GPS is not Yes"),
+    ({"field": "has_reviewed_gps", "op": "is not", "value": "0"}, "Has reviewed GPS is not No"),
+    ({"field": "has_reviewed_gps", "op": "is", "value": False}, "Has reviewed GPS is No"),
+    ({"field": "has_reviewed_gps", "op": "is", "value": 1}, "Has reviewed GPS is Yes"),
+])
+def test_yes_no_chip_reads_its_value_beside_its_own_operator(live_server, page, rule, label):
+    # A stored ``is not`` on a yes/no field keeps its operator in the chip, so
+    # the value beside it must be the stored one, not the negated one.
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    page.evaluate("rules => VireoFilter.loadExpression(rules)", {"mode": "all", "rules": [rule]})
+    chips = page.locator("#libraryFilters .vf-chip > span:first-child").all_text_contents()
+    assert chips == [label]
+
+
 def test_actions_menu_names_its_targets_and_works_from_the_keyboard(live_server, page):
     cards = _open(live_server, page)
     expect(cards).to_have_count(5)
