@@ -14,6 +14,7 @@ data without a live API call.
 
 import json
 
+import config
 import pytest
 from playwright.sync_api import expect
 from services import gps_locations, photo_ingest, workspace_folders
@@ -136,10 +137,16 @@ def test_location_section_renders_empty(live_server, page):
     )
 
 
+def _show_coordinate_source_on_cards():
+    """The coordinate source is an opt-in card field, so these tests turn it on."""
+    config.save({**config.load(), "browse_card_fields": ["filename", "location_status", "rating", "flag"]})
+
+
 def test_browse_cards_and_inspector_distinguish_coordinate_sources(
     live_server, page
 ):
     """Cards and detail use three explicit, non-overlapping coordinate states."""
+    _show_coordinate_source_on_cards()
     db = live_server["db"]
     exif_id, assigned_id, none_id = live_server["data"]["photos"][:3]
     with db.conn:
@@ -185,6 +192,7 @@ def test_browse_cards_and_inspector_distinguish_coordinate_sources(
 
 def test_browse_coordinate_filter_deep_link(live_server, page):
     """Map links can open Browse already filtered to photos without coordinates."""
+    _show_coordinate_source_on_cards()
     db = live_server["db"]
     exif_id, reviewed_id = live_server["data"]["photos"][:2]
     with db.conn:
