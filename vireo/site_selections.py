@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 # Bump when ranking, sampling or publication edits change independently of
 # EDIT_MATH_VERSION and the edit suggestion rules.
-_SELECTION_VERSION = 3
+_SELECTION_VERSION = 4
 
 
 def _digest(value):
