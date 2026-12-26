@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/static/vireo-base.css">
 <link rel="stylesheet" href="/static/vireo-folder-browser.css">
 <link rel="stylesheet" href="/static/vireo-library.css">
+<link rel="stylesheet" href="/static/vireo-keywords.css">
 <link rel="stylesheet" href="/static/vireo-export-history.css">
 <link rel="stylesheet" href="/static/vireo-inaturalist.css">
 </head>
@@ -79,6 +80,10 @@
     <div id="earlierResults" class="lv-loading" role="status"></div>
     <div id="viewResults" aria-live="polite"></div>
     <div id="laterResults" class="lv-loading" role="status"></div>
+    <section id="keywordManager" aria-label="Manage keywords" hidden>
+      <button type="button" id="backToKeywords">← Keywords in this view</button>
+      {% include '_keyword_manager.html' %}
+    </section>
   </main>
   <div id="inspectorDivider" role="separator" aria-orientation="vertical" aria-label="Inspector width"
        aria-controls="libraryInspector" aria-valuemin="270" tabindex="0" title="Drag to resize. Double-click to reset." hidden></div>
@@ -91,6 +96,7 @@
   </section>
   {% include '_library_dialog.html' %}
 </div>
+{% include '_keyword_dialogs.html' %}
 {% include '_folder_browser.html' %}
 <template id="inatTemplate">
   {% include '_inat_comparison.html' %}

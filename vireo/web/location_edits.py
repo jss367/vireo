@@ -33,6 +33,13 @@ LOCATION_NAME_PIPE_ERROR = (
 )
 
 
+def accuracy_error(value: object) -> str | None:
+    """An optional whole-meter radius, up to the farthest point on Earth."""
+    if value is not None and (type(value) is not int or not 1 <= value <= 20_015_087):
+        return "Enter an accuracy radius from 1 to 20,015,087 whole meters or leave it blank."
+    return None
+
+
 def location_name_conflict_payload(err: Exception) -> JsonDict:
     """Describe a location-keyword collision for both people and clients.
 

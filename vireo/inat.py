@@ -65,7 +65,8 @@ def validate_token(token):
 
 def create_observation(token, taxon_name=None, observed_on=None,
                        latitude=None, longitude=None,
-                       description=None, geoprivacy="open", taxon_id=None, tags=None):
+                       description=None, geoprivacy="open", taxon_id=None, tags=None,
+                       positional_accuracy=None):
     """Create an iNaturalist observation. Returns observation dict."""
     obs = {}
     if taxon_name:
@@ -77,6 +78,8 @@ def create_observation(token, taxon_name=None, observed_on=None,
     if latitude is not None and longitude is not None:
         obs["latitude"] = latitude
         obs["longitude"] = longitude
+        if positional_accuracy is not None:
+            obs["positional_accuracy"] = positional_accuracy
     if description:
         obs["description"] = description
     if tags:
@@ -119,7 +122,8 @@ def upload_photo(token, observation_id, photo_path):
     return resp.json()
 
 
-def upload_for_review(token, photo_path, *, taxon_id, taxon_name, observed_on, latitude, longitude):
+def upload_for_review(token, photo_path, *, taxon_id, taxon_name, observed_on, latitude, longitude,
+                      positional_accuracy=None):
     """Upload an unattached photo and return the unsaved new-observation form."""
     try:
         with open(photo_path, "rb") as photo:
@@ -151,12 +155,15 @@ def upload_for_review(token, photo_path, *, taxon_id, taxon_name, observed_on, l
         params["observed_on_string"] = observed_on
     if latitude is not None and longitude is not None:
         params.update(latitude=latitude, longitude=longitude)
+        if positional_accuracy is not None:
+            params["positional_accuracy"] = positional_accuracy
     return f"{INAT_RAILS}/observations/new?{urlencode(params)}"
 
 
 def submit_observation(token, photo_path, taxon_name=None, observed_on=None,
                        latitude=None, longitude=None,
-                       description=None, geoprivacy="open", taxon_id=None, tags=None):
+                       description=None, geoprivacy="open", taxon_id=None, tags=None,
+                       positional_accuracy=None):
     """Create observation + upload photo. Returns (observation_id, observation_url).
 
     Note: If create_observation succeeds but upload_photo fails, the observation
@@ -165,7 +172,7 @@ def submit_observation(token, photo_path, taxon_name=None, observed_on=None,
     obs = create_observation(
         token, taxon_name=taxon_name, observed_on=observed_on,
         taxon_id=taxon_id,
-        latitude=latitude, longitude=longitude,
+        latitude=latitude, longitude=longitude, positional_accuracy=positional_accuracy,
         description=description, geoprivacy=geoprivacy, tags=tags,
     )
     obs_id = obs["id"]

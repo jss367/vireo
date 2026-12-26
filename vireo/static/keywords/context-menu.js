@@ -9,7 +9,8 @@ import { coerceSelectionOnContext, openContextMenu, promptInPage } from './share
 
 // -- Right-click context menu on keyword rows --
 
-/** @param {number[]} kwIds */ export function buildKeywordContextMenu(kwIds) {
+/** @param {number[]} kwIds @param {ShowKeywordPhotos} [showPhotos] */
+export function buildKeywordContextMenu(kwIds, showPhotos) {
   const one = kwIds.length === 1;
   const hint = one ? undefined : 'Select a single keyword';
   const singleKw = one ? state.allKeywords.find(k => k.id === kwIds[0]) : null;
@@ -38,10 +39,15 @@ import { coerceSelectionOnContext, openContextMenu, promptInPage } from './share
     ...(kwIds.length > 1 ? [{label: 'Merge selected…', onClick: () => openMergeDialog(kwIds)}] : []),
     { chips: TYPES.map(typeChip) },
     { separator: true },
-    { label: 'Show photos with this keyword',
+    { label: showPhotos ? 'Show matching photos in this view' : 'Show photos with this keyword',
       disabled: !one, disabledHint: hint,
       onClick: function() {
         if (!singleKw) return;
+        if (showPhotos) {
+          const group = state.identityGroups.find(g => g.members.some(k => k.id === singleKw.id));
+          if (group) showPhotos(group.identity, group.name);
+          return;
+        }
         window.location.href = '/browse?keyword=' + encodeURIComponent(singleKw.name);
       } },
     { separator: true },
@@ -50,8 +56,9 @@ import { coerceSelectionOnContext, openContextMenu, promptInPage } from './share
   ];
 }
 
-export function bindKeywordContextMenu() {
-  document.addEventListener('contextmenu', function(e) {
+/** @param {ShowKeywordPhotos} [showPhotos] */
+export function bindKeywordContextMenu(showPhotos) {
+  document.getElementById('kwBody')?.addEventListener('contextmenu', function(e) {
     if (!(e.target instanceof Element)) return; const row = e.target.closest(/** @type {'tr'} */ ('tr[data-id]'));
     if (!row) return;
     // Ignore right-clicks that land inside the context menu itself.
@@ -62,7 +69,8 @@ export function bindKeywordContextMenu() {
     const group = !state.showRecords && state.identityGroups.find(k => k.id === kwId);
     if (group && group.members.length > 1) {
       openContextMenu(e, [
-        {label: 'Show photos', onClick: function() {
+        {label: showPhotos ? 'Show matching photos in this view' : 'Show photos', onClick: function() {
+          if (showPhotos) return showPhotos(group.identity, group.name);
           window.location.href = '/browse?keyword_identity=' + encodeURIComponent(group.identity) +
             '&keyword_label=' + encodeURIComponent(group.name);
         }},
@@ -79,6 +87,6 @@ export function bindKeywordContextMenu() {
     const ids = coerceSelectionOnContext(state.selectedIds, kwId);
     // Re-render so the checkbox visual state reflects the coerced selection.
     render();
-    openContextMenu(e, buildKeywordContextMenu(ids));
+    openContextMenu(e, buildKeywordContextMenu(ids, showPhotos));
   });
 }

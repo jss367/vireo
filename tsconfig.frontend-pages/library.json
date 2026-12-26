@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/pages/keywords.d.ts",
     "../vireo/static/export-history/panel.js",
     "../types/pages/library.d.ts",
     "../types/in-page-dialogs.d.ts",

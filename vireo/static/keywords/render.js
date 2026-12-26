@@ -34,23 +34,24 @@ export function render() {
     const taxonStr = k.taxon_common_name ? (k.taxon_common_name + (k.taxon_name ? ' (' + k.taxon_name + ')' : ''))
                      : (k.taxon_name || '');
     const coordStr = (k.latitude != null && k.longitude != null)
-                     ? k.latitude.toFixed(4) + ', ' + k.longitude.toFixed(4) : '';
+                     ? k.latitude.toFixed(4) + ', ' + k.longitude.toFixed(4) +
+                       (k.accuracy_m != null ? ' · ±' + k.accuracy_m.toLocaleString() + ' m' : '') : '';
 
-    // Per-row Link cell:
-    //   * linked location                 -> 📍 linked badge
-    //   * directly tagged unlinked place  -> 📍 Link... button
-    //   * parent-only chain rows          -> empty
-    //   * other types                     -> empty
+    // A saved pin can coexist with a Google place link. Edit grouped pins on individual records.
     let linkCell = '';
     if (t === 'location') {
       if (k.place_id) {
         linkCell = '<span class="kw-linked-badge" title="Linked to Google place">📍 linked</span>';
       } else if (isActionableUnlinkedLocation(k)) {
         linkCell = '<button class="kw-link-btn" data-link-id="' + k.id + '" type="button">' +
-          '📍 Link…</button>';
+          'Link to Google…</button>';
       }
     }
 
+    if (t === 'location' && !grouped) {
+      linkCell = '<button type="button" class="kw-point-btn" data-point-id="' + k.id + '">' +
+        (coordStr ? 'Edit pin…' : 'Set pin…') + '</button> ' + linkCell;
+    }
     const details = !state.showRecords && k.paths && k.paths.length > 1
       ? '<details><summary>' + k.paths.length + ' names and paths</summary>' +
         k.paths.map(path => '<div class="kw-parent">' + escapeHtml(path.join(' → ')) + '</div>').join('') +

@@ -1,15 +1,15 @@
-# Keywords page JavaScript
+# Keyword management
 
-`vireo/templates/keywords.html` (Keywords, at `/keywords`) is a **module
-page** (`frontend-module-pages.json`; see `vireo/static/misses/README.md` for
-the pattern). After the shared `keywords-link-place-url.js`, the template
-loads one entry module:
+The Library's Keywords tab and the standalone `/keywords` page share
+`_keyword_manager.html`, `_keyword_dialogs.html` and `vireo-keywords.css`.
+The Library loads `manager.js` when someone opens the editor. The Browse
+Inspector can load `place-editor.js` independently. The standalone page
+loads `keywords-link-place-url.js` and `keywords/boot.js` for existing links.
 
-```html
-<script type="module" src="/static/keywords/boot.js"></script>
-```
-
-and the browser loads every other file through `boot.js`'s imports.
+The Library manager counts all Library photos, including independently
+kept photos, regardless of the current filters. Its Show photos action adds
+a keyword filter to the current view. The standalone page keeps its existing
+photo scope and Browse links.
 
 | File | Responsibility |
 | --- | --- |
@@ -32,7 +32,9 @@ and the browser loads every other file through `boot.js`'s imports.
 | `bulk.js` | Bulk apply type and `deleteSelectedKeywords` |
 | `context-menu.js` | `buildKeywordContextMenu` and the identity-group menu |
 | `link-place.js` | The link-to-Google-place flow: `loadGoogleMapsJs`, the `/api/config` fetch (`_cfgPromise`), the modal, `normalizeGooglePlaceForSubmit`, `submitLinkPlace`, and the per-row Link button and modal close controls |
-| `boot.js` | The entry module: binding every listener in the old inline script's order, then the first `loadKeywords()` and the `?link_place=` deep link |
+| `boot.js` | Initialize the standalone page and handle `?link_place=` deep links |
+| `manager.js` | Bind the shared controls once and reset the editor when entering from Library |
+| `place-editor.js` | Edit the saved point and optional accuracy radius. Reuse the merge map loader and allow manual entry offline. |
 
 Page state is the one `state` object in `state.js`; files write its fields,
 since a module cannot reassign another module's binding. The page registers
@@ -46,19 +48,8 @@ to be `window.GOOGLE_MAPS_*` globals are `state.googleMapsApiKey` and
 
 Module scripts run after the document is parsed, so `merge-state.js` can read
 the dialog's elements when it is evaluated, and `link-place.js` starts the
-`/api/config` fetch that `openLinkPlaceModal` awaits. The listeners the old
-inline script attached at load are wrapped in `bind*()` functions
-(`bindKeywordRecordToggles`, `bindLocationReview`, `bindKeywordSearch`,
-`bindKeywordFilterButtons`, `bindKeywordSorting`, `bindKeywordSelection`,
-`bindMergeFieldDelegates`, `bindMergeDialog`, `bindKeywordTypeBadges`,
-`bindKeywordRename`, `bindKeywordBulkApply`, `bindKeywordContextMenu`,
-`bindLinkPlaceControls`); boot calls them in the original order, with the
-one-line registrations in their places between them: the search options'
-match-case and whole-word buttons (which used to carry inline `onclick`s),
-the merge dialog's OpenStreetMap links (`a[data-external-link]`, routed
-through `openExternalLink`), `closeDropdown` on document click, and
-`deleteSelectedKeywords` on the bulk delete button. `#kwBody` has three click
-listeners (edit-records, type badge, Link button) whose order boot preserves.
+`/api/config` fetch that `openLinkPlaceModal` awaits. The manager binds table commands to
+`#kwBody` so other Library tables keep their own behavior.
 
 Browser tests reach the modules through `tests/e2e/module_pages.py`
 (`install_page_module_exposure(page, "keywords", "keywordsState")`): they read
@@ -87,9 +78,9 @@ Keep these guards intact when changing this code:
 - `bindMergeFieldDelegates()` registers the chip and radio handlers on the
   persistent `#kwMergeFields` container once; `wireMergeFields` only binds the
   per-control inputs that the next render discards.
-- Every edit (type, rename, bulk type, delete, merge, link) refetches through
+- Every edit (type, rename, bulk type, delete, merge, link, pin) refetches through
   `loadKeywords()` because the server may answer `merged`, deleting the
-  requested id in favour of a normalized-equal peer.
+  requested id in favor of a normalized-equal peer.
 - `openLinkPlaceModal` awaits `_cfgPromise` before deciding between
   autocomplete and the missing-key error; `loadGoogleMapsJs` memoizes its
   promise (including a rejection) so the Maps script is requested once.

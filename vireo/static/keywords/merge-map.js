@@ -23,7 +23,12 @@ import { escapeHtml, leaflet } from './shared.js';
       const loadedNow = leaflet();
       if (loadedNow) resolve(loadedNow); else reject(new Error('Could not load the map.'));
     });
-    script.addEventListener('error', function() { reject(new Error('Could not load the map.')); });
+    script.addEventListener('error', function() {
+      leafletPromise = null;
+      script.remove();
+      link.remove();
+      reject(new Error('Could not load the map.'));
+    });
     document.head.appendChild(script);
   });
   return leafletPromise;

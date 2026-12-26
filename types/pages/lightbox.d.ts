@@ -325,6 +325,7 @@ interface PublicationPreview {
   publication_warning?:string;
 }
 interface InatPreparedPhoto extends PublicationPreview {
+  positional_accuracy?: number | null;
   tag_options?: string[];
   oauth_login?: string;
   error?: string; mode?: string; scientific_name?: string; species?: string;
@@ -336,6 +337,7 @@ interface InatPreparedPhoto extends PublicationPreview {
   existing_observation_url?: string; upload_url?: string;
 }
 interface InatQueueItem extends PublicationPreview {
+  positional_accuracy?: number | null;
   cardIndex: number;
   tags: {name: string; included: boolean}[];
   oauth_login?: string;

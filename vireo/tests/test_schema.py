@@ -1214,3 +1214,15 @@ def test_version_82_builds_metadata_index_for_existing_photos(tmp_path):
         assert db.collections.query_photo_ids([
             {"field": "metadata", "op": "contains", "value": "swallo"},
         ]) == [photo]
+
+
+def test_version_84_preserves_places_with_unknown_accuracy(tmp_path):
+    with Database(str(tmp_path / "places.db")) as db:
+        kid = db.get_or_create_text_location("Lookout")
+        db.update_keyword(kid, latitude=0, longitude=-10)
+        db.commit()
+        db.conn.execute("ALTER TABLE keywords DROP COLUMN accuracy_m")
+        db.conn.execute("PRAGMA user_version=84")
+        schema._apply_pending(db.conn)
+        row = db.keyword_merges.identity_fields(kid)
+        assert (row["name"], row["latitude"], row["longitude"], row["accuracy_m"]) == ("Lookout", 0, -10, None)

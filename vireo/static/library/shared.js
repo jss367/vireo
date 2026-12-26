@@ -1,3 +1,6 @@
+/** Load catalog editing only when the user opens it. */
+export async function placeEditor() { return import('../keywords/place-editor.js'); }
+export async function keywordManager() { return import('../keywords/manager.js'); }
 export {showComparison} from '../inat-comparison/queue.js';
 export {bindAxes,dateLabel,drawSavedViews} from '../library-sidebar/sidebar.js';
 export {request} from '../library-sidebar/shared.js';
