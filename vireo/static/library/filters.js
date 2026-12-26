@@ -2,37 +2,6 @@ import {dateLabel} from './shared.js';
 
 /** @typedef {Record<string, any>} Rule */
 
-/** @type {[string, Rule][]} */
-const shortcuts = [
-  ['Picked', {field:'flag',op:'is',value:'flagged'}],
-  ['Exclude rejected', {field:'flag',op:'is not',value:'rejected'}],
-  ['Unrated', {field:'rating',op:'equals',value:0}],
-  ['Three stars and up', {field:'rating',op:'>=',value:3}],
-  ['Four stars and up', {field:'rating',op:'>=',value:4}],
-  ['Five stars', {field:'rating',op:'>=',value:5}],
-  ['With GPS', {field:'has_gps',op:'is',value:true}],
-  ['Missing GPS', {field:'has_gps',op:'is',value:false}],
-  ['With a place tag', {field:'has_location_keyword',op:'is',value:true}],
-  ['Missing place tag', {field:'has_location_keyword',op:'is',value:false}],
-  ['Exported', {field:'has_exports',op:'is',value:true}],
-  ['Not yet exported', {field:'has_exports',op:'is',value:false}],
-  ['Edited', {field:'has_edits',op:'is',value:true}],
-  ['Rejected', {field:'flag',op:'is',value:'rejected'}],
-  ['Missing species', {field:'has_species',op:'is',value:false}],
-  ['Not yet edited', {field:'has_edits',op:'is',value:false}],
-];
-
-/** @param {HTMLSelectElement} field @param {(rule:Rule)=>void} apply */
-export function initFilters(field,apply) {
-  shortcuts.forEach(([label],i)=>field.add(new Option(label,String(i))));
-  field.addEventListener('change',()=>{
-    if (!field.value) return;
-    const option = shortcuts[Number(field.value)];
-    field.value = '';
-    if (option) apply(option[1]);
-  });
-}
-
 /** @param {number} count */
 function specificPhotos(count) {
   return count.toLocaleString() + (count === 1 ? ' specific photo' : ' specific photos');
@@ -56,12 +25,11 @@ const leaves = {
 
 /** @param {Rule} rule */
 function fieldWords(rule) {
-  // The filter bar words every field in its own list. For a field outside
-  // that list it returns the raw field name, which is replaced below.
-  if (bar.isReady()) {
-    const text = bar.describeRule(/** @type {FilterRule} */ (rule));
-    if (text.split(/[ :]/)[0] !== rule.field) return text;
-  }
+  // The filter bar words a rule here as it words its own chips, so a rule
+  // reads the same inside the bar and outside it. For a field outside the
+  // bar's list it returns the raw field name, which is replaced below.
+  const text = bar.chipLabel(/** @type {FilterRule} */ (rule));
+  if (text && text.split(/[ :]/)[0] !== rule.field) return text;
   const name = rule.field.replaceAll('_', ' ');
   const value = rule.value === true ? 'yes' : rule.value === false ? 'no' : rule.value;
   return [name.charAt(0).toUpperCase() + name.slice(1), bar.opLabels()[rule.op] || rule.op,
@@ -75,8 +43,7 @@ export function describe(rule) {
     const mode = rule.mode === 'any' ? 'Any of' : rule.mode === 'none' ? 'None of' : 'All of';
     return mode + ' (' + rule.rules.map(describe).join(', ') + ')';
   }
-  const preset = shortcuts.find(([,s])=>s.field === rule.field && s.op === rule.op && s.value === rule.value);
-  return preset?.[0] || leaves[rule.field]?.(rule) || fieldWords(rule);
+  return leaves[rule.field]?.(rule) || fieldWords(rule);
 }
 
 /** @type {Record<string, string>} */

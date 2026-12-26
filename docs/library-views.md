@@ -4,6 +4,8 @@ Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a
 
 Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
 
+The grid follows the changes you make in this window. In Browse it also checks about every 20 seconds for new imports and for folders that went offline or came back. New imports wait while a photo is open or photos are checked, and a snapshot never adds them. Choose **Refresh** above the grid for everything else: ratings, flags, keywords or species changed in another window, by a Process run or by a connected agent, and photos imported while another tool is open.
+
 Choose **Reorder** beside **Browse by** to drag sections into place or use the up and down buttons. Choose **Done** to return to browsing. Vireo remembers the order on this device across Browse and Website. **Reset order** restores the defaults. If you mix sections from different groups, the group headings disappear.
 
 Drag the divider beside **Browse by** to resize the sidebar. You can also focus the divider and use the arrow keys. Double-click to reset its width.
@@ -12,7 +14,7 @@ Drag the divider beside **Browse by** to resize the sidebar. You can also focus 
 
 Press **Command+F** or **Ctrl+F** and type in **Search photos**. Each word can match part of a name. For example, `swallow tailed humm` matches *Swallow-tailed Hummingbird* even when **Places → Brazil** is selected. Quotation marks require the phrase as written. You can combine terms with **AND**, **OR**, **NOT** and parentheses.
 
-Use **Keywords** to search keyword names only. Open **Filters** to combine conditions or choose a quick filter. **Pause** temporarily removes the filter bar’s conditions while keeping your sidebar choices and other refinements. Choosing a visual search suggestion ranks matches by similarity within each group.
+Use **Keywords** to search keyword names only. Open **Filters** to choose a quick filter or combine conditions. The quick filters cover rating, color label, flag, GPS, place tags, species, exports and edits. Two quick filters that cannot both be true, such as **With GPS** and **Missing GPS**, replace each other. Each filter you add appears as a chip under the search box. Click the chip’s **×** to remove it. **Pause** temporarily removes the filter bar’s conditions while keeping your sidebar choices and other refinements. Choosing a visual search suggestion ranks matches by similarity within each group.
 
 **Predicted species** shows each photo’s highest-ranked prediction, including photos without a confirmed species tag. Choose a prediction to narrow the current search. **Species** continues to show confirmed tags.
 
@@ -54,13 +56,17 @@ Saving a new crop keeps an existing choice in place. Publish the website again t
 - Press **Space**, check a box or Command-click a thumbnail (Ctrl-click on Windows and Linux) to toggle its selection. Shift-click or hold **Shift** while using the arrows to extend a range. A checked stack includes all matching frames. Choose **Show frames** on the stack to check individual photos. A dash in the stack checkbox means only some frames are selected.
 - **Command+A** or **Ctrl+A** selects all matching photos, including those below the loaded grid. **Escape** clears the selection. Moving with an arrow key alone starts over with the newly focused card.
 - Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. In the grid, **0** clears the rating. In the viewer, **0** fits the photo to the window, so click the current star to clear the rating. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.
-- Use **6–9** for red, yellow, green and blue labels. **Actions → Set color label** also offers purple and a way to clear the label, and so do the color buttons in the viewer.
+- Use **6–9** for red, yellow, green and blue labels. The **Color** row in **Actions** also offers purple and a way to clear the label, and so do the color buttons in the viewer.
 - Select two or more photos and press **C** to compare them in pairs. Use the arrow keys to move through the comparison and **Escape** to close it.
 - Right-click a thumbnail for photo actions. Right-clicking a checked photo acts on the checked group. Right-clicking another photo acts on that photo or its stack.
 
 To reuse adjustments, right-click the source frame and choose **Copy edit settings**. Select the targets, right-click one of them and choose **Paste edit settings**. Review the settings before applying. **Show on map** opens the map for just the chosen photos. It is unavailable when none of them has coordinates.
 
-Use **Actions** to open the batch editor, prepare full-resolution files or review a deletion. These commands open the detailed grid with the chosen photos. Confirm the targets and file options before deleting.
+**Actions** opens a menu under its button. A badge on the button counts the checked photos. The menu’s first line names the photos it acts on, such as **3 selected photos** or **All 36 photos in view**. Use the arrow keys to move through the menu and **Escape** to close it.
+
+Choose a rating, color label or flag in the menu’s first rows. With 1 to 100 photos checked, the choice applies at once. With more photos checked, or none, Vireo shows how many photos would change and waits for you to confirm.
+
+The menu also opens the batch editor, prepares full-resolution files and reviews a deletion. These commands open the detailed grid with the chosen photos. Confirm the targets and file options before deleting.
 
 ### Inspect and tag photos in the grid
 
@@ -146,7 +152,7 @@ In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates firs
 
 The grid shows a date, trip or folder oldest first, so bursts play in the order you shot them. Other views, including **All photos**, start with the newest. This also applies to saved views and to **Filters** that limit photos to a date range or folder. Pick another order from the menu above the grid to use it in every view on this device. To return to these defaults, pick the order the current view starts with: **Oldest** in a date, trip or folder, **Newest** elsewhere.
 
-The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. If someone changes or deletes a view in another window, refresh to read the latest definition or restore the deleted view from the sidebar.
+The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. If someone changes or deletes a view in another window, choose **Refresh** to read the latest definition or restore the deleted view from the sidebar.
 
 ## What each choice includes
 
@@ -170,7 +176,7 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 Life List shows your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. The Highlights page ranks every species in the view, including species that only have AI predictions, and leaves out rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
 
-Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count. Ratings and flags change shared photo metadata. The original settings context still holds undo history. For **By species**, **Identify**, **ID Conflicts**, **Review Photo Locations**, or **Possible misses**, choose **Prepare collection** to open a fixed selection in the full tool. Give the collection a name, choose **Create collection**, then open it in the review tool. Later changes to a live view leave the review set intact. Return to the same selection through **Library tools → Reopen review**. A collection spanning several earlier photo sets only appears in pickers that can show all its photos. The separate **Review** tab opens encounter review with its own history.
+Use **Actions** on a selection, or on the whole matching set when nothing is selected. The menu’s first line says which. A checked stack includes its matching frames. A rating, flag or color label applies at once to a selection of up to 100 photos. For a larger selection or the whole view, review the count and confirm. Ratings, flags and color labels change shared photo metadata. The original settings context still holds undo history. For **By species**, **Identify**, **ID Conflicts**, **Review Photo Locations**, or **Possible misses**, choose **Prepare collection** to open a fixed selection in the full tool. Give the collection a name, choose **Create collection**, then open it in the review tool. Later changes to a live view leave the review set intact. Return to the same selection through **Library tools → Reopen review**. A collection spanning several earlier photo sets only appears in pickers that can show all its photos. The separate **Review** tab opens encounter review with its own history.
 
 Choose **Actions → Export** to preview the files before exporting. Export and Process identify offline skips. Review the export preset and destination or the saved process and stage plan. To export a named edit, open one photo and choose its version. A change in the targets, settings, version or source content can require a new preview. Follow progress and cancellation in Jobs.
 

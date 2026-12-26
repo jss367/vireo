@@ -8,6 +8,7 @@ from PIL import Image
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import DIALOG, accept_dialog, dismiss_dialog
+from e2e.library_filters import add_filter, add_rating_filter
 
 
 def _home(live_server, page, count=5):
@@ -136,7 +137,7 @@ def test_right_click_changes_the_range_anchor_and_preserves_a_checked_batch(live
     cards.last.locator("img").click(modifiers=["Shift"])
     expect(page.locator(".lv-card input:checked")).to_have_count(3)
     cards.nth(3).locator("img").click(button="right")
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
+    expect(page.locator("#selectedCount")).to_have_text("3")
     page.keyboard.press("Escape")
     page.keyboard.press("6")
     expect(page.locator('.lv-card[data-color-label="red"]')).to_have_count(3)
@@ -158,7 +159,7 @@ def test_sort_and_filter_removal_keep_the_active_photo(live_server, page):
     expect(cards).to_have_count(5)
     expect(chosen.locator("button")).to_be_focused()
     expect(chosen.locator("input")).to_be_checked()
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 1 selected")
+    expect(page.locator("#selectedCount")).to_have_text("1")
 
 
 def test_sidebar_pointer_and_keyboard_resize_preserve_selection(live_server, page):
@@ -199,7 +200,7 @@ def test_expand_stack_review_a_member_and_keep_partial_selection(live_server, pa
     frame = frames.filter(has_text="hawk2.jpg")
     frame.locator("input").check()
     expect(stack.locator(":scope > input")).to_have_js_property("indeterminate", True)
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 1 selected")
+    expect(page.locator("#selectedCount")).to_have_text("1")
     expect(page.locator("#libraryInspector")).to_contain_text("hawk2.jpg")
     frame.locator("img").click()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk2.jpg")
@@ -233,7 +234,7 @@ def test_clear_search_reveals_the_selected_frame_inside_its_stack(live_server, p
     frame = page.locator(f'.lv-frame[data-photo="{ids[0]}"]')
     expect(frame.locator("button")).to_be_focused()
     expect(frame.locator("input")).to_be_checked()
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 1 selected")
+    expect(page.locator("#selectedCount")).to_have_text("1")
     page.keyboard.press("f")
     expect(page.get_by_role("button", name="Exit fullscreen")).to_be_visible()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
@@ -257,7 +258,7 @@ def test_stack_expansion_rejects_a_late_response_after_collapse(live_server, pag
     held.pop().continue_()
     stack.locator(".lv-frame input").first.check()
     stack.locator(".lv-frame img").last.click(modifiers=["Shift"])
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
+    expect(page.locator("#selectedCount")).to_have_text("3")
     expect(stack.locator(":scope > input")).to_be_checked()
 
 
@@ -281,11 +282,11 @@ def test_folder_health_refreshes_offline_status_without_interrupting_viewer(live
 
 def test_empty_reject_filter_can_be_cleared_and_missing_species_is_scoped(live_server, page):
     cards = _home(live_server, page)
-    page.locator("#viewFilter").select_option(label="Rejected")
+    add_filter(page, "Rejected")
     expect(page.locator(".lv-empty")).to_contain_text("No matching photos")
     page.locator(".lv-empty").get_by_role("button", name="Show all photos").click()
     expect(cards).to_have_count(5)
-    page.locator("#viewFilter").select_option(label="Missing species")
+    add_filter(page, "Missing species")
     expect(cards).to_have_count(3)
     expect(cards.locator("strong")).to_have_text(["robin2.jpg", "hawk3.jpg", "hawk2.jpg"])
 
@@ -365,9 +366,9 @@ def test_map_action_is_off_when_no_chosen_photo_has_coordinates(live_server, pag
     expect(item).to_have_attribute("title", "None of these photos has coordinates")
     page.keyboard.press("Escape")
     page.locator("#actionMenu").click()
-    button = page.locator("#dialogBody").get_by_role("button", name="Show on map", exact=True)
-    expect(button).to_be_disabled()
-    expect(button).to_have_attribute("title", "None of these photos has coordinates")
+    action = page.locator("#actionItems").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(action).to_have_attribute("aria-disabled", "true")
+    expect(action).to_have_attribute("title", "None of these photos has coordinates")
 
 
 def test_map_action_knows_coordinates_without_the_location_card_field(live_server, page):
@@ -429,8 +430,8 @@ def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server
     cards.first.locator("input").check()
     cards.last.locator("input").check()
     page.locator("#actionMenu").click()
-    delete = page.locator("#dialogBody").get_by_role("button", name="Delete 2 photos…", exact=True)
-    expect(delete).to_have_class("lv-danger")
+    delete = page.get_by_role("menuitem", name="Delete 2 photos…", exact=True)
+    expect(delete).to_have_class("vireo-ctx-item vireo-ctx-danger")
     delete.click()
     modal = page.locator("#deleteModal")
     expect(modal).to_be_visible()
@@ -455,7 +456,7 @@ def test_prepare_full_resolution_handoff_receives_only_checked_frames(live_serve
 
     page.route("**/api/jobs/prepare-full-resolution", prepare)
     page.locator("#actionMenu").click()
-    page.locator("#dialogBody").get_by_text("Prepare full-resolution files").click()
+    page.get_by_role("menuitem", name="Prepare full-resolution files").click()
     question = page.locator(DIALOG)
     expect(question).to_be_visible()
     expect(question).to_contain_text("2 photos")
@@ -478,7 +479,7 @@ def test_prepare_refuses_a_recycled_photo_id_while_confirming(live_server, page)
     cards.last.locator("input").check()
     photo_id = int(cards.first.get_attribute("data-photo"))
     page.locator("#actionMenu").click()
-    page.locator("#dialogBody").get_by_text("Prepare full-resolution files").click()
+    page.get_by_role("menuitem", name="Prepare full-resolution files").click()
     expect(page.locator(DIALOG)).to_contain_text("2 photos")
 
     db = live_server["db"]
@@ -544,10 +545,13 @@ def test_review_targets_never_allow_a_partial_rating(live_server, page):
     cards.first.locator("input").check()
     cards.last.locator("input").check()
     page.route("**/api/library/preview", lambda route: route.fulfill(json={"count": 1, "offline": 0, "token": "stale"}))
+    writes = []
+    page.on("request", lambda req: writes.append(req.url) if "/api/batch/" in req.url else None)
     page.locator("#actionMenu").click()
-    page.locator("#dialogBody").get_by_text("Set rating…", exact=True).click()
-    expect(page.locator("#dialogError")).to_contain_text("Selection changed")
-    expect(page.locator("#dialogBody").get_by_text("Apply rating")).to_have_count(0)
+    with page.expect_response("**/api/library/preview"):
+        page.get_by_role("menuitem", name="Set rating to 3 ★", exact=True).click()
+    expect(page.locator("#viewError")).to_contain_text("Selection changed")
+    assert not writes
 
 
 def test_predicted_species_includes_untagged_matches_and_keeps_search(live_server, page):
@@ -822,7 +826,7 @@ def test_grid_inspector_selects_every_matching_frame_beyond_loaded_cards(live_se
     location.press("Enter")
     accept_dialog(page)
     expect(inspector.locator(".li-tag").filter(has_text="Marsh")).to_contain_text("On all 1349")
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 1349 selected")
+    expect(page.locator("#selectedCount")).to_have_text("1,349")
     cards.first.locator("button").press("ControlOrMeta+z")
     expect(wetlands).to_contain_text("On all 1349")
     cards.first.locator("button").press("ControlOrMeta+z")
@@ -850,7 +854,7 @@ def test_grid_inspector_cancels_pending_edit_when_selection_changes(live_server,
 
 def test_grid_inspector_rechecks_filtered_selection_after_each_edit(live_server, page):
     cards = _home(live_server, page)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     cards.first.locator("input").check()
     pane = page.locator("#libraryInspector")
@@ -859,4 +863,4 @@ def test_grid_inspector_rechecks_filtered_selection_after_each_edit(live_server,
     expect(cards).to_have_count(0)
     expect(pane).to_contain_text("Current view")
     expect(pane.get_by_label("Rating")).to_have_count(0)
-    expect(page.locator("#actionMenu")).to_have_text("Actions…")
+    expect(page.locator("#selectedCount")).to_be_hidden()
