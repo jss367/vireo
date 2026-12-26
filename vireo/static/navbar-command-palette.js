@@ -1,4 +1,4 @@
-import { handleNativeMenuCommand, nativeMenuActivePhotoIds, showToast } from './navbar-shared-helpers.js';
+import { handleNativeMenuCommand, nativeMenuActivePhotoIds, showBottomPanel, showToast } from './navbar-shared-helpers.js';
 import { createPageSearch } from './navbar-page-search.js';
 import { closeCommandPalette, revealCommandPalette } from './navbar-command-palette-open.js';
 import {
@@ -21,9 +21,17 @@ const pageTasks = {
 
 const videoTask = {id: 'videos', label: 'Manage videos', href: '/browse?panel=videos', aliases: ['video', 'videos', 'clips']};
 
-/** @type {NavPage[]} */
+/** @typedef {NavPage & {panel?: 'history' | 'jobs' | 'logs'}} PaletteItem */
+
+/** @type {PaletteItem[]} */
 const tasks = [
   videoTask,
+  {id: 'show_history', label: 'Show Edit History', href: '#bpHistory', panel: 'history',
+    description: 'Open in the bottom panel', aliases: ['history', 'edits', 'undo', 'recent actions']},
+  {id: 'show_jobs', label: 'Show Jobs', href: '#bpJobs', panel: 'jobs',
+    description: 'Open in the bottom panel', aliases: ['jobs panel']},
+  {id: 'show_logs', label: 'Show Logs', href: '#bpLogs', panel: 'logs',
+    description: 'Open in the bottom panel', aliases: ['logs panel']},
   {id: 'backups', label: 'Catalog backups', href: '/settings#catalogBackupsSection', aliases: ['backup', 'backups', 'restore catalog']},
   {id: 'sync', label: 'Review pending changes', href: '/browse?panel=sync', aliases: ['sync', 'sync metadata', 'metadata sync'],
     description: 'Preview changes before syncing metadata'},
@@ -136,9 +144,10 @@ export function manageVideos() {
   navigateTo(videoTask);
 }
 
-/** @param {NavPage} page */
+/** @param {PaletteItem} page */
 function navigateTo(page) {
   closeCommandPalette();
+  if (page.panel) return showBottomPanel(page.panel);
   // Resolve targets only after closing the palette. The same overlay guards
   // used by desktop commands protect a selection behind a preview or dialog.
   if (page.id === 'export' && (location.pathname === '/library' ||
