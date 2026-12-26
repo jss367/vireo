@@ -2,9 +2,9 @@
 
 Open **Storage** to see how much space Vireo uses on each drive. Expand
 a category to see the paths behind its total. The totals cover Vireo's
-managed files across workspaces. Original photo folders you cataloged in
+managed files. Original photo folders you cataloged in
 place can occupy additional space. Imported photos waiting for transfer
-are shown separately for the current workspace.
+are shown separately.
 
 ## Free up space before a trip
 
@@ -41,15 +41,14 @@ menu or the **More** menu.
   images the lightbox displays, including saved edits. Choose this before
   reviewing a set at full size without the source drive.
 - To work on an entire folder, right-click its row and choose **Work
-  Locally**. Use **Manage local copy** to open **Workspace** and sync
+  Locally**. Use **Manage local copy** to open **Library tools** and sync
   changes back to the source or discard the copy. A pending import has
   separate controls for sending files to network storage.
 
 **Release cached originals** applies to the selected photos, a folder and
-its subfolders, or every workspace when started from **Storage**. The
+its subfolders, or the entire cache when started from **Storage**. The
 confirmation estimates the space occupied by the cached originals. Vireo
-checks the sources and keeps copies it cannot safely release. All workspaces
-share the cache. Releasing it leaves your source photos, edits and local
+checks the sources and keeps copies it cannot safely release. Releasing cached originals leaves your source photos, edits and local
 working folders intact.
 
 A thumbnail or preview cannot replace an original. Verify transfers and
@@ -57,7 +56,7 @@ keep a separate [backup](backup-and-restore.md) of your photos.
 
 ## Choose a storage policy
 
-Choose **Storage policy** to set the limits below across all workspaces.
+Choose **Storage policy** to set the limits below for the app.
 **Review policy** shows the effect before you apply it.
 
 | Policy | Previews | Working copies | Renders and imported results | Age limit for renders and results |
@@ -79,5 +78,5 @@ It does not copy originals or reserve space on disk.
 Search **Settings** for a task such as “thumbnail” to distinguish the
 display size in Browse from the resolution Vireo saves on disk. **Changed
 settings** lists app preferences that differ from defaults and overrides
-in the active workspace. **Workspace overrides** isolates local choices.
-Reset a workspace setting to use the app preference again.
+for this library. **Library overrides** shows just those overrides.
+Reset a library setting to use the app preference again.

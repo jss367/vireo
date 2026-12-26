@@ -1,7 +1,7 @@
 """Species name lookups: the accepted-species list and name autocomplete.
 
-``/api/species`` lists species with accepted predictions in the active
-workspace; ``/api/species/search`` suggests names for hand-tagging from the
+``/api/species`` lists species with accepted predictions in the
+library; ``/api/species/search`` suggests names for hand-tagging from the
 active label sets plus existing species keywords.
 """
 

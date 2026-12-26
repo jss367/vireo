@@ -8,7 +8,7 @@ placed behind; each row is one comparison. A choice with neither records
 only who highlighted the photo and why.
 
 Catalog-wide, like ``species_representatives`` (the highlights themselves):
-a choice is about the photos, not about the workspace it was made in.
+a choice is about the photos, not about the library it was made in.
 ``species`` holds the spelling the highlight rows use
 (``KeywordTaxonRepository.resolve_species_display``), which the caller
 resolves before writing.

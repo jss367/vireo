@@ -68,7 +68,7 @@ VireoFilter.init({
   page: 'misses',
   root: /** @type {HTMLElement} */ (document.getElementById('vireoFilterBar')),
   scopeLabel: missSince
-    ? 'Possible misses · Current pipeline run'
+    ? 'Possible misses · Current Process run'
     : 'Review · Possible misses',
   excludedValues: { flag: ['rejected'] },
   // The Library names the photos: every possible miss in the library, or

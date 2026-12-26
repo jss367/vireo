@@ -109,7 +109,7 @@ class PhotoDeletion:
         user was asked about this permanent delete and agreed. Without it the
         call raises before any file or row is touched.
 
-        Only photos visible in ``db``'s active workspace are acted on: photos
+        Only photos visible in the library are acted on: photos
         are global, so an id from another workspace would otherwise let one
         workspace delete (or trash) another's originals. Ids that are not
         visible are dropped before anything is resolved.
@@ -133,7 +133,7 @@ class PhotoDeletion:
         requested_ids = []
         for raw_id in photo_ids:
             # ``int(raw_id)`` would silently truncate a float like ``1.9``
-            # to ``1``: the workspace filter would then accept photo 1 and
+            # to ``1``: the library filter would then accept photo 1 and
             # the mode could delete it and its original even though the
             # caller never asked for it. Require an actual int (matching
             # ``parse_selection_photo_ids``).
@@ -360,13 +360,13 @@ class _BatchDeleteRun:
 
     def _clean_up_after_catalog_removal(self, result: CatalogRemoval) -> None:
         """Prune the pipeline cache and sweep cached files for removed rows."""
-        self.emit("Pruning pipeline cache", 0, 1)
+        self.emit("Updating review cache", 0, 1)
         try:
             catalog_deletion.prune_pipeline_cache_for_ids(self.db, result["ids"])
         except BaseException as exc:
             reraise_fatal_cleanup_error(exc)
-            log.exception("Failed to prune pipeline cache after delete")
-        self.emit("Pruning pipeline cache", 1, 1)
+            log.exception("Failed to prune review cache after delete")
+        self.emit("Updating review cache", 1, 1)
 
         def cache_progress(current: int, total_files: int, filename: str) -> None:
             self.emit("Cleaning cached files", current, total_files, filename)

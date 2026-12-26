@@ -1,4 +1,4 @@
-"""Process Review shows the saved review without waiting for the readiness counts."""
+"""Review shows saved results without waiting for the readiness counts."""
 
 import io
 
@@ -19,7 +19,7 @@ READINESS = {
 
 @pytest.fixture
 def page(browser, page):
-    """Pipeline Review's modules as ``pageModules.<file>`` and its state as
+    """Review modules as ``pageModules.<file>`` and its state as
     ``pipelineReviewState`` after every navigation to it (see
     module_pages.py). Asks for ``browser`` first, as conftest's ``page``
     does, so the browser launches before ``live_server`` moves HOME."""
@@ -47,7 +47,7 @@ def _saved_review():
 
 
 def _open_review(page, live_server, results):
-    """Open Process Review with the readiness request held; return what was asked for."""
+    """Open Review and hold the readiness request for the test."""
     asked = {"results": 0, "readiness": []}
 
     def page_init(route):
@@ -96,6 +96,20 @@ def test_review_without_saved_results_waits_for_readiness_to_explain_why(live_se
 
     expect(page.locator("#emptyStateHeading")).to_have_text("Ready to compute results")
     expect(page.locator("#readinessStages")).to_contain_text("0 / 4")
+
+
+def test_empty_library_introduces_review_and_links_to_import(live_server, page):
+    asked = _open_review(page, live_server, None)
+    empty = {
+        "state": "empty", "total_photos": 0, "with_predictions": 0, "with_masks": 0,
+        "with_embeddings": 0, "with_eye_keypoints": 0, "enhancing_missing": [], "missing_required": [],
+    }
+    asked["readiness"][0].fulfill(json={"workspace_id": 1, "review_readiness": empty})
+
+    expect(page.locator("#emptyStateHeading")).to_have_text("Get started with Review")
+    actions = page.locator("#readinessActions")
+    expect(actions).to_contain_text("No photos in this library.")
+    expect(actions.get_by_role("link", name="Import photos")).to_have_attribute("href", "/import")
 
 
 def test_review_reports_a_failed_readiness_check_and_keeps_the_photos(live_server, page):

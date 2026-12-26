@@ -519,8 +519,8 @@ def create_photo_edit_recipes_blueprint(
         """Apply one edit recipe to many photos (copy/paste edit settings).
 
         Replaces or merges selected settings and records a
-        single undoable batch history entry. Photos missing from the active
-        workspace are skipped (reported in ``skipped``) rather than failing
+        single undoable batch history entry. Photos missing from the
+        library are skipped (reported in ``skipped``) rather than failing
         the whole request.
         """
         db = get_db()

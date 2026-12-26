@@ -48,7 +48,7 @@ returning unchanged encounters. `base_structure_digest` binds the patch to the
 ordered encounter and burst memberships before the edit. The client checks this
 digest and the removed memberships before splicing; stale grouping state triggers
 an authoritative reload, with no partial patch or summary update. Reload responses
-cannot overwrite a newer workspace or scope navigation. No encounter cache produces
+cannot overwrite a later change of view or catalog. No encounter cache produces
 an empty patch. Summary counts describe the saved result. The review grid and Group Review request compact
 responses and apply these changes locally, preserving unrelated encounter objects.
 They do not fetch or POST a complete encounter tree after a species addition when
@@ -61,7 +61,7 @@ An undo reference is either null (no edit was recorded) or:
 ```
 
 POST `{"edit_id": 123}` to the endpoint. It reverses that edit only if it is still
-the latest undoable edit in the active workspace; otherwise it returns 409 without
+the latest undoable edit in the library; otherwise it returns 409 without
 undoing a newer action. An ordinary POST without `edit_id` retains existing LIFO
 behavior. Redo uses the existing `/api/redo` endpoint.
 
@@ -91,7 +91,7 @@ preserved. Replace, remove, splitting and combined flag edits continue to use th
 individual confirmation endpoint and its existing preview workflow; unsupported
 bulk fields are rejected explicitly.
 
-All selections are validated under the workspace regroup and database writer locks
+All selections are validated under the catalog regroup and database writer locks
 before writes. Invalid selections report their zero-based assignment index and
 apply nothing. Runtime errors roll back every keyword, pending sidecar change and
 history record, restoring the prior cache after an attempted write. There is no

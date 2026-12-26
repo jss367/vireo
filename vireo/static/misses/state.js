@@ -50,7 +50,7 @@ export const MISS_TUNING_CONTROL_IDS = [
  *   ?folder_id= deep link points at a scope we can't resolve at boot (deleted
  *   collection/folder, degraded collection, or a /api/collections|/api/folders
  *   fetch failure). Skipping the missing rule silently would widen the initial
- *   /api/misses POST to the entire workspace, and bulk reject/recompute would
+ *   /api/misses POST to the entire library, and bulk reject/recompute would
  *   then operate on photos the user never scoped. Fail closed instead: render
  *   an empty grid with an explanatory banner and block recompute until the
  *   user edits the filter bar.

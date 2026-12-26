@@ -139,7 +139,7 @@ def scanner_stage(
             scan.mark_scan_cancelled()
         else:
             run.errors.append(f"[scan] Fatal: {e}")
-            log.exception("Pipeline scan stage failed")
+            log.exception("Scan stage failed")
             run.abort.set()
             run.stages["scan"]["status"] = "failed"
             run.runner.update_step(run.job["id"], "scan", status="failed", error=str(e))
@@ -980,10 +980,10 @@ class _ScanPass:
             # Stop the run here. Without abort, scanner/previews/
             # classify/regroup would all execute against the
             # partial subset ingest did manage to copy — regroup
-            # in particular overwrites the workspace pipeline
+            # in particular overwrites the library pipeline
             # results with photo IDs that archive_stage's
             # deindex_staging is then going to delete, leaving
-            # the workspace pointing at rows that no longer
+            # the library pointing at rows that no longer
             # exist. archive_stage already gates on abort and
             # any earlier-stage failure, so this also publishes
             # nothing. Finalize the remaining step rows as
@@ -1103,7 +1103,7 @@ class _ScanPass:
                 summary=summary,
             )
         except Exception as e:  # broad: preflight boundary; any failure stops the run with the reason on the storage step
-            log.exception("Pipeline local-storage preflight failed")
+            log.exception("Local storage preflight failed")
             self._bail_storage(str(e))
             return False
         return True
@@ -1623,7 +1623,7 @@ class _ScanPass:
         at the destination, preserving parent folder links. Include
         folders that received copies AND folders that already hold
         duplicates of the source files — both need to be linked to
-        the active workspace. Guard every candidate at this seam:
+        the library. Guard every candidate at this seam:
         scanner._ensure_folder recurses parents until it equals the
         scan root; a non-descendant path would recurse all the way
         to '/', so restrict_dirs must contain only descendants of
@@ -1787,7 +1787,7 @@ def _collection_stage_body(
 
         missing = len(snapshot_paths) - len(snapshot_photo_ids)
         log.info(
-            "pipeline: snapshot %s had %d files, %d ingested, %d missing on disk",
+            "Process snapshot %s had %d files, %d ingested, %d missing on disk",
             run.params.source_snapshot_id,
             len(snapshot_paths),
             len(snapshot_photo_ids),
@@ -1808,7 +1808,7 @@ def _collection_stage_body(
     thread_db.verify_catalog_key(run.workspace_id)
     from datetime import datetime as dt
 
-    name = "Pipeline " + dt.now().strftime("%Y-%m-%d %H:%M")
+    name = "Process " + dt.now().strftime("%Y-%m-%d %H:%M")
     with thread_db.transaction():
         run.collection_id = thread_db.collections.add(
             name,
@@ -1834,7 +1834,7 @@ def collection_stage(
         _collection_stage_body()
     except Exception as e:  # broad: stage boundary; any failure is recorded as this stage's fatal error
         run.errors.append(f"[collection] Fatal: {e}")
-        log.exception("Pipeline collection stage failed")
+        log.exception("Collection stage failed")
         run.abort.set()
         run.stages["collection"] = {
             "status": "failed",

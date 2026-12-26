@@ -16,12 +16,12 @@ def folder_subtree_ids(
 ) -> list[int]:
     """Return the seed plus visible descendants, skipping hidden ancestors.
 
-    The root is always included as-is so callers' own workspace filter on
+    The root is always included as-is so callers' own library filter on
     photos still applies. The folder tree reparents a visible descendant to
     its nearest visible ancestor. Walk physical nodes first so selecting that
     displayed parent reaches the same descendants, without returning hidden
     folders. A seed outside ``workspace_id`` never expands, so a stale or
-    crafted ``folder_id`` for a folder no longer in the workspace will not
+    crafted ``folder_id`` for a folder no longer in the library will not
     expand into its visible descendants.
 
     Repositories that scope a query to a folder subtree call this on their

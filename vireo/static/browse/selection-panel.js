@@ -356,7 +356,7 @@ async function renderSelectionWildlifeState(/** @type {number[]} */ ids) {
   }
   // Surface missing IDs the same way the state endpoint reports them so
   // the panel never implies its counts cover the full user selection when
-  // some photos are unavailable in the active workspace.
+  // some photos are unavailable in the library.
   if (missingCount > 0) {
     var missingText = missingCount + ' unavailable in this library';
     statusText = statusText ? statusText + ' · ' + missingText : missingText;
@@ -397,7 +397,7 @@ export async function setSelectionWildlifeExcluded(/** @type {boolean} */ exclud
   renderSelectionWildlifeState(getActiveSelection());
   scheduleCollectionCountsRefresh();
   refreshActiveCollectionAfterMembershipChange([MUTATION_WILDLIFE]);
-  // The batch endpoint skips missing/out-of-workspace IDs instead of
+  // The batch endpoint skips missing/out-of-library IDs instead of
   // rejecting the whole selection; tell the user how many were skipped
   // so a partial apply is never invisible.
   var skipped = (data && data.skipped_count) || 0;

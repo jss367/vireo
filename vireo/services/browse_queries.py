@@ -1,6 +1,6 @@
 """Browse's reads that compose more than one repository call.
 
-The summary panel's aggregates (with the workspace-effective detector floor
+The summary panel's aggregates (with the effective library detector floor
 resolved lazily), whether a rule tree compiles at all, and the stack-projected
 counts, positions and id lists Browse pages and selects with. The SQL lives in
 ``db.photos`` and ``db.collections``; ``rules_resolvable`` compiles through
@@ -47,7 +47,7 @@ def get_browse_summary(
     db: Database, folder_id: int | None = None, collection_id: int | None = None,
     rules: Any = None, *, cache: CatalogReadCache | None = None,
 ) -> JsonDict:
-    """Return summary stats for the browse panel, scoped to active workspace and filters.
+    """Return summary stats for the browse panel, scoped to the library and filters.
 
     ``rules`` (a universal-filter rule tree) restricts every aggregate to
     the matching photo set, exactly like the collection_id subquery path —

@@ -686,8 +686,8 @@ function grmRefreshEyeAlignButton() {
       (missing ? ' ' + missing + ' have no usable eye position (none detected, or a rotate/crop edit) and will show the entire frame.' : '');
   } else {
     text = 'Center on eyes \u00b7 no eyes detected';
-    title = 'None of these photos has a detected eye position. Eye positions come from ' +
-      'eye-focus detection in the pipeline (Settings), and are ignored on photos with a rotate/crop edit.';
+    title = 'No eye positions were found. Run Eye Keypoints on the Process page. ' +
+      'Photos with a rotation or crop edit always show the full frame.';
   }
   if (btn.textContent !== text) btn.textContent = text;
   if (btn.title !== title) btn.title = title;

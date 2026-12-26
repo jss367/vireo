@@ -424,7 +424,7 @@ export function refreshBrowseSidebarCounts() {
 
 export async function filterByCollection(/** @type {number} */ id, /** @type {{preserveAnchor?: boolean, replaceView?: boolean} | undefined} */ options = undefined) {
   // The sidebar collection list is rendered from the initial /photos payload,
-  // so a slow /api/filters/fields (or workspace) round-trip leaves clickable
+  // so a slow /api/filters/fields (or library) round-trip leaves clickable
   // collections in the DOM before VireoFilter.init resolves. Without this
   // guard, the saved expression is pushed into the filter bar while
   // state.fields is still null and the in-flight init's restorePersisted/

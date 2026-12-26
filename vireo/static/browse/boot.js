@@ -271,7 +271,7 @@ async function bootstrapBrowse() {
 // fires while ``_cfgPromise`` is still pending runs
 // refreshBrowseAfterFolderHealthChange(), which calls resetAndLoad() from
 // the current ``activeFolderId`` / ``activeCollectionId``. If those were
-// still null the refresh loads the unscoped workspace grid, and then this
+// still null the refresh loads the unscoped library grid, and then this
 // bootstrap's folder-scoped init response is thrown away by the
 // healthChangedDuringInit guard below — for a plain collection deep link
 // the browseFilterInitPromise.then replay reopens it, but a folder-only
@@ -316,7 +316,7 @@ async function loadBootstrapPage(/** @type {number} */ healthSeq, /** @type {() 
   var data = await safeFetch('/api/browse/init?' + browseInitQuery());
   var healthChangedDuringInit = state.folderHealthRefreshSeq !== healthSeq;
 
-  // Seed the navbar's missing-folder snapshot from init's workspace-scoped
+  // Seed the navbar's missing-folder snapshot from init's library-scoped
   // view so the first /api/folders/missing observation has a baseline to
   // compare against. Without this, a background _folder_health_loop flip
   // that runs between /api/browse/init and the first navbar poll leaves
@@ -643,8 +643,8 @@ function missingSnapshotVersionNow() {
 }
 
 function renderInitSidebars(/** @type {any} */ data) {
-  // Pin the workspace this tree came from so a later Remove action
-  // targets the same workspace even on the deep-link entry point.
+  // Pin the library this tree came from so a later Remove action
+  // targets the same library even on the deep-link entry point.
   if (data.active_workspace_id != null) {
     state.browseWorkspaceId = Number(data.active_workspace_id);
     speciesNavigation.setWorkspace(state.browseWorkspaceId, data.active_workspace_name || '');
@@ -743,7 +743,7 @@ function enterDeepLinkFolder(/** @type {BrowsePhotoDeepLink} */ link, /** @type 
   // ran resetAndLoad(), which advanced loadEpoch and started its own
   // loadPhotos(). Merely snapshotting the epoch that reset installed would
   // leave that in-flight load valid: it would land after this deep link had
-  // claimed the target folder and append its unscoped workspace rows into
+  // claimed the target folder and append its unscoped library rows into
   // the folder-scoped grid (and, once earliestPage is set below, leave the
   // "N earlier photos aren't loaded" banner counting against a dataset that
   // is no longer on screen). Claiming discards every load started before
@@ -791,7 +791,7 @@ async function loadDeepLinkFolderPage(/** @type {BrowsePhotoDeepLink} */ link, /
   var stop = deepLinkStop(link);
   if (stop) return stop;
   if (!initData) throw new Error('The linked folder could not be loaded.');
-  // Seed the navbar's missing-folder snapshot from init's workspace-scoped
+  // Seed the navbar's missing-folder snapshot from init's library-scoped
   // view so the first /api/folders/missing observation has a baseline to
   // compare against. bootstrapBrowse() does the same seed but returns
   // immediately for ?photo_id=..., so without this the deep-link path
@@ -889,7 +889,7 @@ function flashDeepLinkedCard(/** @type {HTMLElement} */ el) {
 // has no event handlers: quick-search does nothing, chips can't be
 // added, and the total stays at "–". Initialize here so the bar is
 // live once the deep-link has finished loading. Drop any persisted
-// workspace filter — the explicit ?photo_id link should not be
+// library filter — the explicit ?photo_id link should not be
 // silently overridden by whatever the user had saved on Browse.
 function startDeepLinkFilterBar() {
   if (VireoFilter && !VireoFilter.isReady()) {
@@ -919,7 +919,7 @@ function startDeepLinkFilterBar() {
   // If a folder-health refresh interrupts us, wait for it to finish and
   // retry — otherwise the deep-link is silently abandoned and Browse is
   // left on whatever the refresh happened to load (usually the unscoped
-  // workspace grid, with the target photo never scrolled into view and
+  // library grid, with the target photo never scrolled into view and
   // VireoFilter uninitialized).
   for (var attempt = 0; attempt < _DEEP_LINK_MAX_RETRIES; attempt++) {
     var wasSuperseded = await _runPhotoDeepLink(photoId);

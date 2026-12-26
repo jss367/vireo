@@ -118,7 +118,7 @@ def nested_focus_candidate(primary, detections, focus):
     """Find a second interpretation of a large box for visual review only.
 
     A branch and a bird can both contain the camera focus point. A much
-    tighter box on that point is worth showing even below the workspace
+    tighter box on that point is worth showing even below the library
     floor. Never substitute it: it might cover just the head or a bystander.
     """
     from focus_point import FocusMatch

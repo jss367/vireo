@@ -9,7 +9,7 @@ import numpy as np
 from background_match import BACKGROUND_MARGIN
 from clipped_subjects import iou
 
-# These are comparison prompts, independent of the workspace species list.
+# These are comparison prompts, independent of the library species list.
 ANIMALS = ("bird", "mammal", "reptile", "amphibian", "insect", "spider", "fish")
 MAX_CROPS = 8
 _cache = OrderedDict()

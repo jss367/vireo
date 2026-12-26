@@ -99,7 +99,7 @@ function runRenderedActions(event, root, attribute, actions) {
     var name = node.getAttribute(attribute);
     if (name) {
       var action = actions[name];
-      if (!action) throw new Error('Unknown Pipeline Review action: ' + name);
+      if (!action) throw new Error('Unknown Review action: ' + name);
       if (node.hasAttribute('data-pr-stop')) event.stopPropagation();
       action(event, node);
     }

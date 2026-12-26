@@ -19,7 +19,7 @@ export function applyReviewQueryParams() {
   if (qsModel) state.currentModel = qsModel;
   if (qsFp) state.currentLabelsFingerprint = qsFp;
   // Browse's prediction panel sends ambiguous predictions here rather than
-  // offering a bare Accept it can't honour. Landing on the full workspace
+  // offering a bare Accept it can't honor. Landing on the full library
   // queue would make the user hunt for the photo they just clicked, so the
   // deep link narrows Review to it.
   var qsPhoto = parseInt(qs.get('photo_id') || '', 10);

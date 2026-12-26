@@ -231,7 +231,7 @@ class Publication:
 
     def _retry(self, pid, image):
         # A lower browsing threshold alone cannot qualify a weak automatic
-        # choice. A stricter workspace threshold still applies to both views.
+        # choice. A stricter library threshold still applies to both views.
         minimum = max(self.floor, DEFAULTS["detector_confidence"])
         return detector.retry_preview_animals(image, minimum, focus=self.db.subjects.focus_point(pid),
                                               checkpoint=self.checkpoint)

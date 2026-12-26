@@ -1,4 +1,4 @@
-"""Workspace-scoped photo rating and flag endpoints.
+"""Library-scoped photo rating and flag endpoints.
 
 A flag write may carry provenance: ``source`` (who decided, e.g. the model
 id of a headless reviewer) and ``reason`` (why). Both land in the edit's

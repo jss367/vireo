@@ -1,7 +1,7 @@
 """Persistence for iNaturalist submissions.
 
 Submissions are catalog-wide (keyed by photo, not workspace), so the
-repository takes no workspace id. Callers reach it as ``db.inat`` (a fresh
+repository takes no catalog key. Callers reach it as ``db.inat`` (a fresh
 repository per access, see ``Database.inat``); there are no forwarding
 wrappers on ``Database``.
 """

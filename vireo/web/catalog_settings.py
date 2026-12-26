@@ -405,7 +405,7 @@ def create_catalog_blueprint(
     invalidate_missing_originals: InvalidateMissingOriginals,
     new_images_walk_progress: dict[tuple[str, int], dict[str, int]],
 ) -> Blueprint:
-    """Build the workspaces blueprint.
+    """Build the catalog settings blueprint.
 
     Per-app state injected from ``create_app``:
 
@@ -416,7 +416,7 @@ def create_catalog_blueprint(
     - ``new_images_walk_progress``: the ``app._new_images_walk_progress`` dict,
       so pending new-images responses report live walk totals.
 
-    The curated workspace config and subject-types writes take
+    The curated library config and subject-types writes take
     ``config.settings_write_lock`` so they can't race a schema-driven
     settings autosave; automatic background walks defer on the Missing
     Originals scan's heavy job types.
@@ -586,7 +586,7 @@ def create_catalog_blueprint(
         # object, including its own override for ``write_location_keywords_to_xmp``.
         # The per-key PATCH and DELETE endpoints already run the effective-value
         # transition check that queues cleanup on a True → False flip; the
-        # bulk PUT must too, otherwise the located photos in this workspace
+        # bulk PUT must too, otherwise the located photos in the library
         # keep their Vireo-written keywords and markers in XMP indefinitely.
         prev_effective_location_keywords = None
         if overrides_changing:
@@ -664,14 +664,14 @@ def create_catalog_blueprint(
     def api_remove_workspace_folder(folder_id: int) -> ResponseReturnValue:
         ws_id = get_db().catalog_key
         db = get_db()
-        # Pre-check the workspace — an unknown id would otherwise hit the
+        # Pre-check the library — an unknown id would otherwise hit the
         # workspace_folder_removals FK when we record the tombstone and 500.
         if not db.catalog_settings.get(ws_id):
             return json_error("Catalog is unavailable", 404)
         # Removing a staged root while local work is active would leave
         # local_workspace_folders and the manifest covering paths the UI no
         # longer shows, so a later sync could publish/delete files for a
-        # folder the workspace has already dropped. Guard and DELETE run
+        # folder the library has already dropped. Guard and DELETE run
         # under stage_boundary_lock so a stage claim cannot commit between
         # them.
         with stage_boundary_lock():
@@ -712,7 +712,7 @@ def create_catalog_blueprint(
                 db.workspace_folders.unlink_exact(ws_id, mapped_ids)
             if descendant_root_ids:
                 db.commit()
-        # Unlinking a folder tree removes photos from the workspace's scope;
+        # Unlinking a folder tree removes photos from the library's scope;
         # the cached ready payload would otherwise keep listing ghosts from
         # the now-detached folders until a manual rescan.
         invalidate_missing_originals()
@@ -720,7 +720,7 @@ def create_catalog_blueprint(
 
     @blueprint.route("/api/catalog/config")
     def api_workspace_config() -> ResponseReturnValue:
-        """Get the active workspace's config overrides."""
+        """Get the library's config overrides."""
         db = get_db()
         ws = db.catalog_settings.get(db.catalog_key)
         if not ws:
@@ -730,7 +730,7 @@ def create_catalog_blueprint(
             try:
                 overrides = json.loads(ws["config_overrides"]) if isinstance(ws["config_overrides"], str) else ws["config_overrides"]
             except (TypeError, ValueError):
-                log.warning("Workspace %s has unreadable config overrides", ws["id"], exc_info=True)
+                log.warning("Library %s has unreadable config overrides", ws["id"], exc_info=True)
         return jsonify(overrides)
 
     @blueprint.route("/api/catalog/config", methods=["POST"])
@@ -751,7 +751,7 @@ def create_catalog_blueprint(
             """Why ``v`` can't be stored for ``k``, or None when it can.
 
             review_min_confidence is Pipeline Review's confidence slider,
-            kept only as a workspace override, so it has no schema entry;
+            kept only as a library override, so it has no schema entry;
             the slider posts a percentage.
             """
             if k == "review_min_confidence":
@@ -778,7 +778,7 @@ def create_catalog_blueprint(
                     existing = json.loads(ws["config_overrides"]) if isinstance(ws["config_overrides"], str) else ws["config_overrides"]
                 except (TypeError, ValueError):
                     log.warning(
-                        "Workspace %s has unreadable config overrides; this save replaces them",
+                        "Library %s has unreadable config overrides; this save replaces them",
                         ws["id"], exc_info=True,
                     )
             if not isinstance(existing, dict):
@@ -812,8 +812,8 @@ def create_catalog_blueprint(
 
     @blueprint.route("/api/catalog/subject-types", methods=["GET"])
     def api_get_active_subject_types() -> ResponseReturnValue:
-        """Return the active workspace's effective subject_types — global
-        defaults merged with workspace overrides. The workspace settings UI
+        """Return the library's effective subject_types — global
+        defaults merged with library overrides. The library settings UI
         needs this rather than just the override JSON, so checkboxes render
         the actual current state when the user has only customized at the
         global config layer."""
@@ -847,7 +847,7 @@ def create_catalog_blueprint(
                 dropped, ws_id,
             )
         if not cleaned:
-            log.warning("subject-types: empty list set for workspace %s", ws_id)
+            log.warning("subject-types: empty list set for library %s", ws_id)
         # Share the schema-driven settings write lock so a concurrent
         # autosave on the same workspace can't read this same overrides
         # snapshot and overwrite our subject_types change with stale data.
@@ -861,7 +861,7 @@ def create_catalog_blueprint(
                     existing = json.loads(ws["config_overrides"]) if isinstance(ws["config_overrides"], str) else ws["config_overrides"]
                 except (TypeError, ValueError):
                     log.warning(
-                        "Workspace %s has unreadable config overrides; this save replaces them",
+                        "Library %s has unreadable config overrides; this save replaces them",
                         ws_id, exc_info=True,
                     )
                     existing = {}
@@ -931,7 +931,7 @@ def create_catalog_blueprint(
         # worker (cache truly cold) — cache hits and reuse of an in-flight
         # walk skip job creation, so navbar polls don't clutter the list.
         ws_row = db.catalog_settings.get(ws_id)
-        ws_name = ws_row["name"] if ws_row else f"workspace #{ws_id}"
+        ws_name = ws_row["name"] if ws_row else f"Library #{ws_id}"
         runner = get_runner()
 
         def on_spawn(spawn_event: threading.Event) -> Callable[..., None]:
@@ -1224,7 +1224,7 @@ def create_catalog_blueprint(
 
     @blueprint.route("/api/catalog/classification-inventory")
     def api_workspace_classification_inventory() -> ResponseReturnValue:
-        """Per-(model × label-set) classification coverage for the active workspace.
+        """Per-(model × label-set) classification coverage for the library.
 
         Builds a cross-product of downloaded or previously used classifier
         models × label sets on disk, merges in counts from `classifier_runs`, identifies
@@ -1267,7 +1267,7 @@ def create_catalog_blueprint(
 
         for m in all_models:
             model_name = m.get("name") or m.get("id")
-            # Uninstalled models with no history in this workspace are not
+            # Uninstalled models with no history in the library are not
             # pending work and should not inflate inventory coverage totals.
             if not m.get("downloaded") and model_name not in used_model_names:
                 continue

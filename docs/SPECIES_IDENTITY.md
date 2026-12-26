@@ -67,7 +67,7 @@ and iNaturalist taxon 18976.
 
 On the first normal database initialization after upgrade, Vireo repairs matching
 legacy custom-label BioCLIP predictions. It preserves prediction IDs, raw labels,
-confidence, keywords, and every workspace's review decisions. Fixed-head outputs,
+confidence, keywords, and the library's review decisions. Fixed-head outputs,
 source-backed predictions, hybrids, and other ambiguous historical mismatches
 are excluded. This is not a general replacement of “Amazon” with “Parrot.”
 

@@ -47,7 +47,7 @@ def test_pipeline_plan_requires_source_and_clears_counts(live_server, page, sour
         page.click("[data-testid='source-collection']")
 
     summary = page.locator("#pipelinePlanSummary")
-    expect(summary).to_have_text("Select a source to see the pipeline plan.")
+    expect(summary).to_have_text("Select a source to see the processing plan.")
     expect(page.locator("#pillPreviews")).to_have_text("Select a source")
     expect(page.locator("#pipelineActionStatus")).to_contain_text("Select library folders")
     # Let initial model/label loading and the debounce finish before checking
@@ -71,7 +71,7 @@ def test_pipeline_plan_requires_source_and_clears_counts(live_server, page, sour
         folder.uncheck()
     else:
         page.select_option("#collectionPicker", "")
-    expect(summary).to_have_text("Select a source to see the pipeline plan.")
+    expect(summary).to_have_text("Select a source to see the processing plan.")
     for suffix in ("Scan", "Previews", "Classify", "Extract", "EyeKeypoints", "Group"):
         expect(page.locator(f"#pill{suffix}")).to_have_text("Select a source")
     for selector in ("#summaryPreviews", "#txtDetections", "#txtMasks",
@@ -131,6 +131,9 @@ def test_pipeline_late_plan_cannot_restore_counts_after_source_cleared(live_serv
         const oldPlan = processState.pipelinePlan;
         window.safeFetch = function(url, ...args) {
             if (url === '/api/pipeline/plan') {
+                // Only hold this request. A background refresh must not
+                // replace the resolver for the promise awaited below.
+                window.safeFetch = fetch;
                 return new Promise(resolve => {
                     window.releasePlan = () => resolve(oldPlan);
                 });
@@ -142,7 +145,7 @@ def test_pipeline_late_plan_cannot_restore_counts_after_source_cleared(live_serv
     page.click("[data-testid='source-collection']")
     page.evaluate("async () => { releasePlan(); await heldPlan; }")
     expect(page.locator("#pipelinePlanSummary")).to_have_text(
-        "Select a source to see the pipeline plan."
+        "Select a source to see the processing plan."
     )
     expect(page.locator("#summaryPreviews")).to_be_empty()
     expect(page.locator("#btnStartPipeline")).to_be_disabled()
@@ -1357,7 +1360,7 @@ def test_pipeline_start_button_stops_the_run_it_started(live_server, page):
     expect(button).to_be_enabled()
 
     button.click()
-    expect(button).to_have_text("Stop Pipeline")
+    expect(button).to_have_text("Stop Process")
     button.click()
     expect(button).to_have_text("Stopping...")
     expect(page.locator("#pipelineActionStatus")).to_contain_text("Cancellation requested")

@@ -42,7 +42,7 @@ EMPTY_MASK_SAMPLE_LIMIT = 20
 
 @dataclass(frozen=True)
 class MaskExtractionOptions:
-    """Workspace-effective settings captured when the extraction is requested."""
+    """Effective library settings captured when the extraction is requested."""
 
     collection_id: int | None
     sam2_variant: str
@@ -55,7 +55,7 @@ def extract_masks(
     job: JobDict, db_path: str, *, runner: JobRunner,
     open_db: Callable[[], Database], options: MaskExtractionOptions,
 ) -> JsonDict:
-    """Run mask extraction using the caller's workspace-bound worker database.
+    """Run mask extraction using the caller's catalog-bound worker database.
 
     ``open_db`` runs on the worker thread. This service closes the returned
     connection on success, cancellation or failure. No Flask context is needed.
@@ -318,7 +318,7 @@ class _MaskExtractionRun:
         return photos
 
     def _workspace_candidates(self) -> list[JsonDict]:
-        """All workspace photos with at least one real (non full-image) detection.
+        """All library photos with at least one real (non full-image) detection.
 
         One query keeps this one round-trip to SQLite per workspace; the
         per-photo cache check inside the loop handles "skip when already

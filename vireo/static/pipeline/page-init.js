@@ -56,7 +56,7 @@ export function initPipelinePage() {
       updateSamVariantWarning(data.sam_variant_warning || null);
     })
     .catch(function(e) {
-      console.error('Failed to load pipeline page data:', e);
+      console.error('Failed to load the Process page:', e);
     })
     .finally(function() {
       state.pageInitPending = false;
@@ -81,7 +81,7 @@ export function initPipelinePage() {
   var prefillFolders = urlParams.getAll('folder');
   if (prefillFolders.length > 0) {
     // Paths from the deep link; loadFolderScopeList checks the matching
-    // scope boxes once the workspace folder list arrives.
+    // scope boxes once the library folder list arrives.
     state.prefillFolderPaths = prefillFolders;
     selectSourceMode('folders');
     updateStartButton();

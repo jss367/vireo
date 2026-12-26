@@ -1,4 +1,4 @@
-"""Local, workspace-scoped review measurements. Writers own the transaction."""
+"""Local, library-scoped review measurements. Writers own the transaction."""
 
 from __future__ import annotations
 

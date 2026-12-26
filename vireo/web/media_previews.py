@@ -245,7 +245,7 @@ class _PreviewServer:
         """Allowlist for /photos/<id>/preview?size=N.
 
         Includes the fixed tier plus the user-configured preview_max_size
-        so /full can delegate here. Reads workspace-effective config so
+        so /full can delegate here. Reads effective library config so
         a per-workspace preview_max_size override is honored.
         """
         import config as cfg
@@ -577,8 +577,7 @@ class _PreviewServer:
     def serve_full_photo(self, photo_id: int) -> ResponseReturnValue:
         """Serve a display-sized preview (alias for /preview at preview_max_size).
 
-        Reads workspace-effective config so a per-workspace preview_max_size
-        override is honored. preview_max_size == 0 historically meant "full"
+        Use the library’s effective preview_max_size. preview_max_size == 0 historically meant "full"
         — we route to /original rather than generate a preview. Using a
         separate read/fallback (instead of `cfg.get(...) or 1920`) keeps
         the 0 sentinel reachable.

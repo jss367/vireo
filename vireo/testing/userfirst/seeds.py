@@ -260,7 +260,7 @@ def orphan_folder_seed(db_path, thumb_dir, photos_root):
     """Seed: a child folder whose parent is linked-then-unlinked.
 
     Reproduces the condition that caused #597 — ``folders.parent_id`` points
-    at a folder that is not linked to the active workspace. Before the
+    at a folder that is not linked to the library. Before the
     ``folders.tree`` fix, the child was invisible in the browse sidebar
     (stranded under an unreachable parent bucket). After the fix, the
     child reparents to root and renders.

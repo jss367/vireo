@@ -112,7 +112,7 @@ def _describe_cached_label_source(
     Returns ``None`` if we cannot recover any source — the caller then
     leaves the step unlabeled rather than inventing a description.
 
-    ``detector_confidence`` — mirror the workspace threshold
+    ``detector_confidence`` — mirror the library threshold
     ``_all_photos_cache_satisfied`` used, so the fingerprint lookup only
     considers the same eligible detections. Without this, a photo also
     carrying runs on sub-threshold detections (or torn runs without any
@@ -222,7 +222,7 @@ def describe_label_source(
     the exact sets that produced ``labels``. Without it, this falls back to
     ``_resolve_label_set_metas`` which re-resolves from ``params`` and ``db``
     and can disagree with ``labels`` if the on-disk sources shifted (a
-    configured file was deleted, or the workspace's active list was edited)
+    configured file was deleted, or the library's active list was edited)
     between when the classifier loaded and when the row is rendered.
     """
     if model_type == "timm":

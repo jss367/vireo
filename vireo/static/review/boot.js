@@ -158,7 +158,7 @@ async function initializeReviewPage() {
     // it separately as ``collection_id`` on /api/predictions. The Misses
     // handoff payload only serializes ``state.root``/``state.visual``, so
     // without exposing this scope the handoff menu would offer Misses under
-    // a Review-collection view and land on workspace-wide misses matching
+    // a Review-collection view and land on library-wide misses matching
     // the chip — with bulk reject/recompute enabled against photos
     // outside the source collection.
     getScope: function() {

@@ -27,7 +27,7 @@ Three callers, each with its own part:
   genus that are on the list (``nearby_relatives``). Opening Review or a
   photo reaches only this.
 
-The ``species_location_checks`` setting (global, with a workspace override)
+The ``species_location_checks`` setting (global, with a library override)
 turns all of it off: no request, and no nearby-species result on a page.
 
 A result is context. Nothing here orders, hides, relabels or accepts a

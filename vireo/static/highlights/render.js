@@ -495,10 +495,10 @@ export function render() {
   var data = /** @type {HighlightsData} */ (state.currentData);
 
   // Only bail to the empty state when NOTHING is renderable. Gating on
-  // folders alone would hide unscored-only workspaces (or subtrees): the
+  // folders alone would hide unscored-only libraries (or subtrees): the
   // folder dropdown is sourced from get_folders_with_quality_data, which is
   // scored-only, but the highlights payload can still return eligible
-  // buckets and unidentified photos from unscored candidates. The workspace
+  // buckets and unidentified photos from unscored candidates. The library
   // scope option is prepended unconditionally, so an empty folder list
   // remains navigable via that entry.
   var hasBuckets = (data.buckets || []).length > 0;

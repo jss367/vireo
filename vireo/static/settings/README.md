@@ -17,11 +17,11 @@ general; this file covers what is specific to Settings.
 
 | File | Responsibility |
 | --- | --- |
-| `state.js` | The `state` object the modules share: the autosave status, the debounce timer and import suspension of the global form, the changed-field baselines and failed keys per scope, the workspace name, the external-editor and remote-target lists, and the schema-driven settings |
+| `state.js` | The `state` object the modules share: the autosave status, the debounce timer and import suspension of the global form, the changed-field baselines and failed keys per scope, the library name, the external-editor and remote-target lists, and the schema-driven settings |
 | `shared.js` | The boundary with shared code: `safeFetch`, `safeEventSource`, `showToast`, the in-page dialogs, `escapeHtml`, `escapeAttr`, `formatBytes`, the theme, clock and navigation setters, the filter bar, the folder browser, the rsync install hints, the desktop file pickers, and `registerPageHooks()` |
-| `page.js` | Category routing, cross-category search, workspace override links, and theme selection |
+| `page.js` | Category routing, cross-category search, library override links, and theme selection |
 | `autosave.js` | Per-scope load state, changed-field baselines, serialized writes, failure links, and retries |
-| `workspace.js` | Workspace overrides and their debounced saves |
+| `workspace.js` | Library overrides and their debounced saves |
 | `external-editors.js` | External-editor list and form serialization |
 | `quick-filters.js` | Filter-shortcut editing, validation, and serialization |
 | `remote-targets.js` | Remote destination editor, folder browser, and connection checks |
@@ -130,7 +130,7 @@ out of the import cycles.
 Boot then registers the page hook, binds the `data-settings-on` controls and
 the delegated listeners, clears both baselines, and starts the page's requests
 in this order: models, taxonomy, system information, the MCP snippets, the
-global form, the workspace overrides, the saved scan folders, the version, the
+global form, the library overrides, the saved scan folders, the version, the
 theme picker, the Advanced rows, the computation cache, the catalog backups and
 the location-write status. It then sets up the settings search and the folder
 browser, opens the wizard for a `#nas-setup` link, loads the species lists, the
@@ -155,7 +155,7 @@ as globals. They import the modules they need with
 `pageModules.<file>` (`pageModules.state.state` is the state object,
 `pageModules['nas-setup'].nwSave()` the wizard's save).
 Tests wait for `data-settings-ready="true"` on `<body>` before touching a
-field; `autosave.js` sets it once the global form and the workspace overrides
+field; `autosave.js` sets it once the global form and the library overrides
 have both loaded or failed. `tests/e2e/test_settings_bindings.py` drives the template controls and the
 delegated listeners with real events. Node tests run a module as a script
 through `tests/frontend/module-source.mjs`, which drops its `import`s and
@@ -163,7 +163,7 @@ through `tests/frontend/module-source.mjs`, which drops its `import`s and
 
 ## Guards
 
-Autosave is shared across both settings forms and workspace overrides. Keep
+Autosave is shared across both settings forms and library overrides. Keep
 these intact when changing those flows:
 
 - Every save carries a generation (`_nextSaveGen()` in `autosave.js`). The

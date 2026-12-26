@@ -228,14 +228,14 @@ def build_best_batch_response(db, seed_photo_id, rows, *, comparison=None,
         photos = [by_id.get(row["id"], dict(row)) for row in rows]
         return build_subject_comparison(db, seed_photo_id, photos, comparison, effective_cfg), None
     if len(photos) < 2:
-        return None, "At least two batch photos with pipeline features are required"
+        return None, "Best Batch needs at least two photos with extracted features"
     if not any(
         p.get("mask_path")
         or p.get("subject_tenengrad") is not None
         or p.get("eye_tenengrad") is not None
         for p in photos
     ):
-        return None, "Run the pipeline on these photos before using Best Batch"
+        return None, "Analyze these photos on the Process page before using Best Batch"
 
     results = serialize_results(run_selected_batch_review(photos, config=effective_cfg))
     result_photos = results.get("photos", [])

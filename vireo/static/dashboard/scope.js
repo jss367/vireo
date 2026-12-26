@@ -40,7 +40,7 @@ export function selectedFolderPath() {
 }
 
 export function processScopeIssues() {
-  // Pipeline recognises top-level workspace roots and collections; it maps
+  // Pipeline recognizes top-level library roots and collections; it maps
   // child-folder paths to the top-level root that contains them and has no
   // capture-date filter. Passing a narrower Dashboard scope would silently
   // run Process across a wider set than the attention card counted.

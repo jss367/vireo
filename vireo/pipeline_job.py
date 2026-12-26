@@ -964,7 +964,7 @@ def _retry_thumbnail_with_companion(
     ):
         return None
     log.info(
-        "Pipeline thumbnail RAW decode failed for photo %s; "
+        "RAW thumbnail decoding failed for photo %s; "
         "falling back to companion JPEG",
         photo_id,
     )
@@ -1008,7 +1008,7 @@ def _retry_thumbnail_with_working_copy(
     if not wc_path or os.path.abspath(wc_path) == os.path.abspath(raw_source_path):
         return None
     log.info(
-        "Pipeline thumbnail RAW decode failed for photo %s; "
+        "RAW thumbnail decoding failed for photo %s; "
         "falling back to near-full JPEG working copy",
         photo_id,
     )
@@ -1554,9 +1554,9 @@ def _current_stage_id(stages):
 
 
 def _stage_phase(stages, stage_id):
-    """The phase label of one stage, or "Pipeline" when none is running."""
+    """The phase label of one stage, or "Process" when none is running."""
     if stage_id is None:
-        return "Pipeline"
+        return "Process"
     return stages.get(stage_id, {}).get("label", stage_id)
 
 
@@ -1775,7 +1775,7 @@ def _reserve_archive_destination(job, params, final_destination,
     if not try_reserve_archive_destination(final_destination):
         raise RuntimeError(
             f"Archive destination {final_destination} is already "
-            "being used by another local-processing pipeline. Wait "
+            "being used by another local processing job. Wait "
             "for that job to finish, or pick a different destination."
         )
 
@@ -1886,7 +1886,7 @@ def _resolve_model_specs(params, effective_model_ids):
         except Exception as e:
             # broad: model discovery raises a wide set; reported to the user
             # through the pipeline's model step.
-            log.warning("Could not resolve pipeline models", exc_info=True)
+            log.warning("Could not resolve processing models", exc_info=True)
             resolution_error = str(e)
     return resolved_specs, resolution_error
 
@@ -2345,7 +2345,7 @@ def _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage):
     control.run_pause_participant("archive", archive_stage)
 
     # Last: every earlier stage, the archive's folder moves included, changes
-    # what the workspace's stored Highlights ranking was computed from.
+    # what the library's stored Highlights ranking was computed from.
     control.run_pause_participant("rank_highlights", stage_fns["rank_highlights"])
 
 
@@ -2438,7 +2438,7 @@ def _reject_retired_import_mode(params):
     """Refuse the removed pipeline import/archive mode up front."""
     if params.destination or params.local_processing or params.remote_target_id:
         raise RuntimeError(
-            "Pipeline import/archive mode has been removed. Use the Import "
+            "Process no longer imports photos. Use the Import "
             "page or /api/jobs/import-photos to copy photos into the archive, "
             "then run Process on the imported photos."
         )
@@ -2480,7 +2480,7 @@ def _retired_archive_stage(params):
     """
     if params.local_processing or params.destination:
         raise RuntimeError(
-            "Pipeline import/archive mode has been removed. Use the "
+            "Process no longer imports photos. Use the "
             "Import page or /api/jobs/import-photos to copy photos "
             "into the archive."
         )
@@ -2538,7 +2538,7 @@ def run_pipeline_job(job, runner, db_path, workspace_id, params,
         job: job dict from JobRunner (has id, progress, errors, etc.)
         runner: JobRunner instance for push_event()
         db_path: path to SQLite database
-        workspace_id: active workspace ID
+        workspace_id: catalog key
         params: PipelineParams with request parameters
         thumb_cache_dir: configured thumbnail cache directory. Forwarded
             to scanner.scan() and used by the thumbnail stage so the

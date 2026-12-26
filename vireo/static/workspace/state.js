@@ -1,10 +1,10 @@
-// Workspace page state. ES module: the page's other modules import `state`
+// Library tools page state. ES module: the page's other modules import `state`
 // and read and write its fields; nothing here is a global.
 
 import { safeFetch } from './shared.js';
 
 export const state = {
-  /** The active workspace's folders by id, from the last folder render. @type {Record<number, WorkspaceFolder>} */
+  /** The library's folders by id, from the last folder render. @type {Record<number, LibraryFolder>} */
   foldersById: {},
 };
 
@@ -13,7 +13,7 @@ export function byId(id) {
   return /** @type {HTMLElement} */ (document.getElementById(id));
 }
 
-/** The active workspace (`/api/catalog`). @returns {Promise<ActiveWorkspace>} */
-export function fetchActiveWorkspace() {
+/** The library (`/api/catalog`). @returns {Promise<LibraryCatalog>} */
+export function fetchCatalog() {
   return safeFetch('/api/catalog', {}, { toast: false });
 }

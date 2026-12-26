@@ -31,7 +31,7 @@ interface CullComparison {
 }
 interface CullRejectKeeper {
   photo_id: number; filename: string | null; comparison: CullComparison | null;
-  /** False when the keeper is not visible in the active workspace (no thumbnail then). */
+  /** False when the keeper is outside the library (no thumbnail then). */
   visible?: boolean;
 }
 interface CullRejection {photo_id: number; keeper_photo_id: number | null; comparison: CullComparison | null;}

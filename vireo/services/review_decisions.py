@@ -39,9 +39,9 @@ def update_prediction_status(db: Database, prediction_id: int, status: str) -> N
 
 
 def update_predictions_status_by_photo(db: Database, photo_id: int, status: str) -> None:
-    """Upsert review status for every prediction of a photo in the active workspace.
+    """Upsert review status for every prediction of a photo in the library.
 
-    Review state is workspace-scoped (``prediction_review``); detections
+    Review state is library-scoped (``prediction_review``); detections
     and predictions are global. The repository enumerates the prediction
     ids via the detections join and upserts each review row.
 
@@ -66,10 +66,10 @@ def update_predictions_status_by_photo(db: Database, photo_id: int, status: str)
 
 
 def ungroup_prediction(db: Database, prediction_id: int) -> None:
-    """Remove a prediction from its group in the active workspace (no commit).
+    """Remove a prediction from its group in the library (no commit).
 
     ``group_id`` lives in ``prediction_review``; this only clears the
-    review row for the current workspace.
+    review row for the library.
     """
     db.predictions.ungroup(prediction_id)
 

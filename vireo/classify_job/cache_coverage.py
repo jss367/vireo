@@ -30,7 +30,7 @@ def _all_photos_cache_satisfied(
     imported predictions instead of failing with "No model available".
 
     "Satisfied" here means: every photo in the collection has at least
-    one detection eligible at the workspace threshold (with synthetic
+    one detection eligible at the library threshold (with synthetic
     full-image anchors always eligible), and every eligible detection has a
     matching ``classifier_runs`` row.  When ``classifier_model`` and/or
     ``labels_fingerprint`` are given, matching also requires the run to

@@ -1,6 +1,6 @@
 """Persistence for folders: rows, trees, parent repair, health, relocation.
 
-``Database`` keeps the active-workspace state and the new-images cache, and a
+``Database`` keeps the fixed catalog key and the new-images cache, and a
 service makes every call into another domain. Where a folder method composes
 other domains mid-transaction (``delete_photos`` and the removal record in
 ``delete_folder``), the caller passes the function in, so the call happens at
@@ -10,9 +10,8 @@ service folds each photo across domains and calls this repository's steps
 (``path_conflict``, ``relocate_unclaimed``, ``photos_in_folder``,
 ``carry_merged_photo_keywords``, ``finish_merge``). Calls within this domain
 (``nearest_ancestor_id`` in parent repair) go through the repository itself.
-Workspace-scoped reads use ``self.workspace_id``, which resolves
-``Database._ws_id()`` at each read (raising when no workspace is active);
-catalog-wide methods never read it, so ``db.folders`` serves both.
+Library reads use the catalog key. Queries by folder ID also support
+catalog rows outside the library.
 Workspace-folder membership lives in ``repositories/workspace_folders.py``.
 """
 
@@ -40,8 +39,8 @@ class FolderRepository:
                  subtree_relative, join_subtree_path, chunk_size=800,
                  keyword_source_conflict_sql):
         self.conn = conn
-        # ``Database._ws_id``, uncalled: only the workspace-scoped reads
-        # resolve it, so the catalog-wide methods work with no workspace set.
+        # ``Database._ws_id``, uncalled: only the library-scoped reads
+        # resolve it. Catalog-wide methods operate on all folder rows.
         self._resolve_workspace_id = resolve_workspace_id
         # ``db``'s pure path helpers: platform-neutral subtree matching
         # (``\`` folded to ``/``), the stored parent path, and rebasing a
@@ -60,7 +59,7 @@ class FolderRepository:
 
     @property
     def workspace_id(self):
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self._resolve_workspace_id()
 
     def _chunks(self, values):
@@ -125,7 +124,7 @@ class FolderRepository:
         return paths
 
     def tree(self):
-        """Return the workspace's visible folders with parents rewritten to visible ancestors."""
+        """Return the library's visible folders with parents rewritten to visible ancestors."""
         ws = self.workspace_id
         return self.conn.execute(
             """WITH RECURSIVE
@@ -164,9 +163,9 @@ class FolderRepository:
         ).fetchall()
 
     def subtree_ids(self, folder_id: int) -> list[int]:
-        """Return the seed plus the active workspace's visible descendants.
+        """Return the seed plus the library's visible descendants.
 
-        See ``folder_subtree_ids``; the workspace is the active one.
+        Use ``folder_subtree_ids`` with the catalog key.
         """
         return folder_subtree_ids(self.conn, self.workspace_id, folder_id)
 
@@ -204,7 +203,7 @@ class FolderRepository:
         return [int(r["folder_id"]) for r in rows]
 
     def count(self):
-        """Return the number of ok/partial folders linked to the workspace."""
+        """Return the number of ok/partial folders linked to the library."""
         return self.conn.execute(
             """SELECT COUNT(*) FROM folders f
                JOIN workspace_visible_folders wf ON wf.folder_id = f.id
@@ -290,7 +289,7 @@ class FolderRepository:
         return [r["id"] for r in rows]
 
     def with_quality_data(self):
-        """Return workspace folders with scored photos in their subtree."""
+        """Return library folders with scored photos in their subtree."""
         ws = self.workspace_id
         # Traverse physical ancestors and emit only visible ones, matching
         # the effective-parent folder tree and folder_subtree_ids even
@@ -442,7 +441,7 @@ class FolderRepository:
         changed = 0
         newly_missing_paths = []
         # The check is catalog-wide. Only expose paths and missing counts
-        # from the active workspace to an interactive caller.
+        # from the library to an interactive caller.
         visible = set()
         missing = 0
         if progress:
@@ -500,7 +499,7 @@ class FolderRepository:
         return changed
 
     def missing(self):
-        """Return the workspace's missing folders with photo counts."""
+        """Return the library's missing folders with photo counts."""
         return self.conn.execute(
             """SELECT f.id, f.path, f.name, f.parent_id,
                       COUNT(p.id) as photo_count
@@ -528,20 +527,20 @@ class FolderRepository:
         )]
 
     def photos_in_present_folders(self, subtree_clause, params, *, include_missing=False):
-        """Return workspace photos for the missing-originals scan.
+        """Return library photos for the missing-originals scan.
 
         Photos in 'missing' folders are left out unless ``include_missing``.
         Include mount-offline folders and their status when the caller can
         check them independently over SSH or report them as unchecked.
 
-        ``params`` starts with the workspace id; ``subtree_clause`` is the
+        ``params`` starts with the catalog key; ``subtree_clause`` is the
         façade's optional folder restriction (inline ids or a staged
         temp table), with its ids appended to ``params``.
 
         Scope through ``photo_workspace_visibility`` on ``p.id`` rather than
         ``workspace_visible_folders`` on ``f.id`` so a photo-only grant in a
-        folder that also holds another workspace's photos does not pull every
-        sibling into this workspace's Missing Originals totals.
+        folder containing unlinked photos does not pull every
+        sibling into the library's Missing Originals totals.
         """
         status_field = ", f.status AS folder_status" if include_missing else ""
         status_filter = "" if include_missing else " AND f.status != 'missing'"
@@ -730,8 +729,8 @@ class FolderRepository:
                 photo_rows.delete(collection_remap)
 
     def _transfer_workspace_links(self, source_folder_id, target_folder_id):
-        """Give the target every workspace link the source folder had."""
-        # Transfer workspace visibility from source to target while preserving
+        """Give the target every library link the source folder had."""
+        # Transfer library visibility from source to target while preserving
         # whether the source link was a user-facing root or a materialized
         # descendant.
         workspace_links = self.conn.execute(
@@ -760,7 +759,7 @@ class FolderRepository:
         the merged folder (``drop_ids`` were folded into a duplicate or are
         phantoms; ``collection_remap`` maps each to its survivor or None).
         This deletes those rows, reparents child folders, gives the target
-        the source's workspace links, deletes the source folder, clears the
+        the source's library links, deletes the source folder, clears the
         stale move provenance on ``old_path``, refreshes the target and
         cascades to missing children. Returns the relocated child folder
         dicts.
@@ -926,10 +925,8 @@ class FolderRepository:
         return photo_ids
 
     def _unlink_kept_subtrees(self, active_ws, kept_subtree_ids, remember_removals):
-        """Drop the active workspace's links to the kept subtrees."""
-        # Kept subtrees disappear from this workspace's view: drop the
-        # active workspace's links, leaving the other workspaces' links
-        # (and the folder rows and photos) untouched.
+        """Drop the library's links to the kept subtrees."""
+        # Remove the library links while keeping the folder and photo rows.
         if active_ws is not None:
             remember_removals(active_ws, kept_subtree_ids, recursive=True)
             for chunk in self._chunks(kept_subtree_ids):
@@ -948,7 +945,7 @@ class FolderRepository:
     def delete(self, folder_id, active_ws, *, delete_photos, remember_removals, before_delete=None):
         """Delete a folder subtree and its photos in one transaction.
 
-        Folders another workspace links to are kept and only unlinked from
+        Folders with other references are kept and only unlinked from
         ``active_ws``. The callbacks are ``catalog_deletion.delete_photos``
         and ``workspace_folders.remember_workspace_folder_removals``.
         Returns ``(deleted_photo_ids, files)``.
@@ -957,13 +954,13 @@ class FolderRepository:
         # NULL-parent_id descendants a parent_id walk would miss.
         candidates = set(self.subtree_ids_by_path(folder_id))
 
-        # Candidates that another workspace has a link for are never
+        # Candidates with other links are never
         # deleted, and each protected folder keeps its whole subtree. Any
         # foreign link counts — root or scanner-materialized — since either
         # means the folder is still visible in that workspace. When the
         # target itself is protected, the kept set covers every candidate
         # and this degenerates to unlink-only: nothing is deleted, no
-        # reparenting happens, and only the active workspace's links go.
+        # reparenting happens, and only the library's links go.
         protected = self.linked_in_other_workspace(candidates, active_ws)
         kept_subtree_ids = set()
         for fid in protected:

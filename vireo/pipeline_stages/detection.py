@@ -84,7 +84,7 @@ def detect_stage(
         detect.run_all()
     except Exception as e:  # broad: stage boundary; any failure is recorded as this stage's fatal error
         run.errors.append(f"[detect] Fatal: {e}")
-        log.exception("Pipeline detect stage failed")
+        log.exception("Detect stage failed")
         run.abort.set()
         run.stages["detect"]["status"] = "failed"
         run.runner.update_step(run.job["id"], "detect", status="failed",
@@ -441,7 +441,7 @@ class _DetectPass:
             _det_conf = config_value(_effective_cfg, "detector_confidence")
         except Exception:  # broad: settings fall back to defaults so the anchors still get built
             log.warning(
-                "Could not read workspace detector settings; using defaults",
+                "Could not read library detector settings. Using defaults",
                 exc_info=True,
             )
             _effective_cfg = {}

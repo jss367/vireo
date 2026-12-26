@@ -141,7 +141,7 @@ function deleteProgressStageForPhase(/** @type {string} */ phase) {
   if (phase === 'Removing from Vireo' || phase === 'Removed from Vireo') {
     return 'catalog';
   }
-  if (phase === 'Pruning pipeline cache' || phase === 'Cleaning cached files') {
+  if (phase === 'Updating review cache' || phase === 'Cleaning cached files') {
     return 'cache';
   }
   if (phase === 'Starting delete') return _deleteProgressStageOrder[0];
@@ -207,7 +207,7 @@ function updateDeleteProgress(/** @type {LightboxDeleteProgress} */ data) {
       // Filesystem step finished with retained files -- surface the failure
       // now rather than letting a later phase mark this stage green.
       markDeleteStageFailed(stage, failed, current, total);
-    } else if (phase === 'Pruning pipeline cache') {
+    } else if (phase === 'Updating review cache') {
       // This usually completes too quickly to deserve its own bar. Keep the
       // cleanup bar monotonic at zero until per-photo cache cleanup begins.
       setDeleteProgressStage(stage, 'active', 0, 0, 'Updating review cache\u2026');

@@ -326,7 +326,7 @@ class _DetectBatchRun:
         self.processed_ids.add(photo["id"])
 
     def _resolve_threshold(self) -> None:
-        # Resolve workspace-effective threshold lazily on first actual
+        # Resolve effective library threshold lazily on first actual
         # detection call so a batch where every photo hits the
         # cached/already-detected short-circuit doesn't need a working
         # config/db at all (the cached-detections short-circuit test
@@ -846,7 +846,7 @@ class _DetectSubjectsRun:
         )
 
         # Load config once for the entire detection loop. Use the
-        # workspace-effective config so per-workspace overrides apply.
+        # effective library config so per-library overrides apply.
         import config as cfg
         effective_cfg = db.get_effective_config(cfg.load())
         self.det_conf_threshold = config_value(effective_cfg, "detector_confidence")
@@ -967,14 +967,14 @@ class _DetectSubjectsRun:
         if "ONNX model not available" in msg or "not found" in msg:
             log.warning(
                 "MegaDetector weights not available — detection skipped; classifying full images. "
-                "Download the MegaDetector V6 ONNX model from the pipeline models page to enable "
+                "Download the MegaDetector V6 ONNX model from Settings → Identification → Manage models to enable "
                 "subject detection, cropped classification, and mask extraction."
             )
             job["errors"].append(
                 "MegaDetector weights not downloaded — detection skipped. Classification ran on full "
                 "images (less accurate) and no detections were stored, which also prevents the mask "
-                "extraction stage from producing subject masks. Download MegaDetector V6 from the "
-                "pipeline models page to fix."
+                "extraction stage from producing subject masks. Download MegaDetector V6 from "
+                "Settings → Identification → Manage models."
             )
             runner.push_event(
                 job["id"],
@@ -1043,7 +1043,7 @@ def _detect_subjects(
     under this run's fingerprint instead of being wiped.
 
     ``detection_map`` holds only classifier candidates: MegaDetector animal
-    boxes at or above the workspace's ``detector_confidence``, the same set
+    boxes at or above the library's ``detector_confidence``, the same set
     the cached path and the pipeline classify. Photos whose only confident
     boxes are people or vehicles go in ``handoff.non_animal_ids`` (see
     ``DetectionHandoff``) so ``_classify_photos`` skips them.

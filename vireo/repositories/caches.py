@@ -5,7 +5,7 @@ It also reads and writes the "do not adopt this preview" markers in
 decides when to commit them).
 
 The caches are catalog-wide (keyed by photo id, not by workspace), so the
-repository takes no workspace id. No writer here commits: the route, job or
+repository takes no catalog key. No writer here commits: the route, job or
 service that calls it owns the transaction (``with db.transaction():``).
 
 The thumbnail cache's catalog column, ``photos.thumb_path``, is reconciled

@@ -1,10 +1,10 @@
 """The Misses page's workflows over the photos' miss flags.
 
-``list_misses`` and ``bulk_reject_miss_category`` scope to the active
-workspace and an optional photo scope (``StatsRepository.scope_clause``);
+``list_misses`` and ``bulk_reject_miss_category`` scope to the
+library and an optional photo scope (``StatsRepository.scope_clause``);
 ``list_misses`` also attaches each photo's primary and best raw detection
-under the workspace-effective ``detector_confidence``. ``clear_miss_flag``
-refuses a photo outside the active workspace.
+under the effective library ``detector_confidence``. ``clear_miss_flag``
+refuses a photo outside the library.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def list_misses(
     db: Database, category: str | None = None, since: str | None = None,
     photo_ids: Iterable[int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Return photos flagged as misses in the active workspace.
+    """Return photos flagged as misses in the library.
 
     category: None | "no_subject" | "clipped" | "oof"
     since: optional ISO timestamp; if set, restricts to photos whose
@@ -36,7 +36,7 @@ def list_misses(
         collection or filter scope. An empty iterable matches no photos.
 
     Excludes photos already flagged as rejected. Scoped to folders
-    linked to the active workspace. ``detection_box`` and
+    linked to the library. ``detection_box`` and
     ``detection_conf`` are sourced from the selected primary
     row in the ``detections`` table — the legacy ``photos`` columns are
     not populated by normal pipeline runs. ``raw_detection_conf`` exposes
@@ -67,7 +67,7 @@ def miss_coverage(
 def clear_miss_flag(db: Database, photo_id: int, category: str) -> None:
     """Set the given miss column to 0 on the given photo.
 
-    Raises ValueError if the photo is not in the active workspace, so
+    Raises ValueError if the photo is not in the library, so
     that `/api/misses/<id>/unflag` can't touch another workspace's photos.
     """
     db._verify_photo_in_workspace(photo_id)
@@ -80,7 +80,7 @@ def bulk_reject_miss_category(
     photo_ids: Iterable[int] | None = None,
 ) -> list[dict[str, Any]]:
     """Set flag='rejected' on every photo flagged with that miss category
-    in the active workspace and not already rejected.
+    in the library and not already rejected.
 
     ``since`` mirrors the filter on ``list_misses``: when set, only
     photos whose ``miss_computed_at >= since`` are rejected. This

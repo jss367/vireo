@@ -1649,13 +1649,13 @@ input[type="range"]::-moz-range-thumb {
         <input type="checkbox" id="showPhotoLabelsChk" data-pipeline-review-on="change:togglePhotoLabels">
         <span>
           Show automated triage labels
-          <small>Overlay pipeline-generated KEEP, REVIEW, and REJECT labels on thumbnails.</small>
+          <small>Show KEEP, REVIEW, and REJECT recommendations on thumbnails.</small>
         </span>
       </label>
     </div>
 
     <div class="sidebar-section">
-      <a href="/pipeline" class="back-link">&larr; Back to Pipeline</a>
+      <a href="/pipeline" class="back-link">&larr; Back to Process</a>
     </div>
     </div>
   </div>
@@ -1679,7 +1679,7 @@ input[type="range"]::-moz-range-thumb {
           <div class="summary-group" aria-label="Inventory counts">
             <div class="summary-group-title">Inventory</div>
             <div class="summary-group-stats">
-              <div class="summary-stat" title="Total photos included in this process review result">
+              <div class="summary-stat" title="Total photos in these review results">
                 <div class="num" id="statTotalPhotos">0</div>
                 <div class="label">Photos</div>
               </div>
@@ -1762,7 +1762,7 @@ input[type="range"]::-moz-range-thumb {
       <button class="filter-btn" id="hideWithoutSuggestionsBtn" data-pipeline-review-on="click:toggleHideWithoutSuggestions" title="Hide encounters whose header shows Add species">Hide without suggestions</button>
       <div class="species-filter-wrap">
         <div class="search-control">
-          <input type="text" id="speciesFilterInput" placeholder="Search species or filename..." aria-label="Search process review by species or filename" data-pipeline-review-on="input:setSpeciesFilter">
+          <input type="text" id="speciesFilterInput" placeholder="Search species or filename..." aria-label="Search review results by species or filename" data-pipeline-review-on="input:setSpeciesFilter">
           <button id="speciesFilterMatchCaseBtn" class="search-option-btn" type="button" aria-pressed="false" data-pipeline-review-on="click:toggleSpeciesFilterSearchOption" data-pipeline-review-arg="match_case" title="Match case">Aa</button>
           <button id="speciesFilterWholeWordBtn" class="search-option-btn" type="button" aria-pressed="false" data-pipeline-review-on="click:toggleSpeciesFilterSearchOption" data-pipeline-review-arg="whole_word" title="Match whole word">ab</button>
         </div>
@@ -1831,7 +1831,7 @@ input[type="range"]::-moz-range-thumb {
 
 
 
-<!-- Photo organization dialogs opened from the Process Review context menu. -->
+<!-- Photo organization dialogs opened from the Review context menu. -->
 <div class="modal-overlay" id="pipelineKeywordModal"
      data-pipeline-review-on="click:hidePipelineKeywordModalOnBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pipelineKeywordTitle">

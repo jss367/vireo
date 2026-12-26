@@ -229,7 +229,7 @@ class StartupTasks:
             return []
         for entry in pruned:
             log.info(
-                "Removed %d deleted photo(s) from collection %d %r (workspace %s)",
+                "Removed %d deleted photo(s) from collection %d %r (library %s)",
                 entry["removed"], entry["collection_id"], entry["name"],
                 entry["workspace_id"],
             )
@@ -851,7 +851,7 @@ def metadata_repair_count(db: Database, workspace_id: int, root_paths: Sequence[
     # button and start a job that finishes without ever touching the
     # offline photos, so the button keeps offering a repair that never
     # happens. The scoped count reflects only what the repair pass would
-    # actually process. ``None`` gives the unscoped, workspace-wide
+    # actually process. ``None`` gives the unscoped, library-wide
     # figure.
     rows = db.photo_visibility.metadata_repair_rows(workspace_id, root_paths)
 

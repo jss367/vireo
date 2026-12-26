@@ -60,7 +60,7 @@ function inputValue(element) {
 
 /** @type {Record<string, NavbarHandler>} */
 const HANDLERS = {
-  // Navbar strip and workspace menu.
+  // Navbar strip and Pages menu.
   openPhotoLibrary: function() { navigateToPage('/library'); },
   openRescanModal: function() { openRescanModal(); },
   manageVideos: function() {

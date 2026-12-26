@@ -240,9 +240,9 @@ def _cached_only_detection_map(thread_db: Database, photo_ids: list[int]) -> Det
     """The classifiable detections a cached-only finalize reconciles.
 
     Returns ``{photo_id: [detection, ...]}``: animal detections at the
-    workspace threshold plus every synthetic full-image anchor.
+    library threshold plus every synthetic full-image anchor.
     """
-    # Apply the workspace-effective detector_confidence so imported bundles
+    # Apply the effective library detector_confidence so imported bundles
     # from a machine with a lower threshold don't surface subjects the
     # destination workspace would hide.  The normal (non-cache) classify path
     # filters detections with the same threshold before grouping/review.

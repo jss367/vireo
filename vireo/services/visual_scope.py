@@ -167,7 +167,7 @@ def coerce_collection_id(raw: object) -> int | Literal[False] | None:
 
 
 def collection_row(db: Database, collection_id: int) -> sqlite3.Row | None:
-    """Return the (workspace-scoped) collection row or None."""
+    """Return the (library-scoped) collection row or None."""
     return db.collections.get(collection_id)
 
 

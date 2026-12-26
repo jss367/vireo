@@ -3,7 +3,7 @@
 The ``/api/misses/*`` routes back the Misses page: listing photos flagged
 as having no subject, a clipped subject or an out-of-focus subject, previewing
 and recomputing those flags under unsaved thresholds (optionally saving them
-as workspace defaults), bulk-rejecting a category, and clearing one flag on a
+as library defaults), bulk-rejecting a category, and clearing one flag on a
 single photo. Every route scopes its photos through the shared filter bar's
 ``rules``/``visual`` expression, or the legacy scalar Browse parameters.
 """
@@ -247,14 +247,14 @@ def create_misses_blueprint(
         return grouped
 
     def _miss_filter_photo_ids(db: Database, values: Mapping[str, Any]) -> tuple[set[int] | None, JsonDict | None]:
-        """Resolve Misses-page filters to an intersected workspace photo set.
+        """Resolve Misses-page filters to an intersected library photo set.
 
         The Misses UI sends the shared filter bar's ``rules``/``visual``
         expression.  The scalar parameters are still accepted from
         bookmarks and API callers; the page does not send them.
 
         Returns ``(photo_ids, visual_info)``.  ``photo_ids=None`` means the
-        full active-workspace scope; ``visual_info`` mirrors
+        full library scope; ``visual_info`` mirrors
         ``/api/photos/query`` so the shared bar can surface visual-search
         fallback states instead of silently widening the result set.
         """

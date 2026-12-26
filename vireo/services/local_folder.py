@@ -6,7 +6,7 @@ every workspace linked to the folder sees the same rebased catalog paths and
 the same managed copy.  Workspace-level actions are implemented as bulk
 operations over these folder sessions.
 
-The original workspace-scoped implementation remains available for recovery
+The original library-scoped implementation remains available for recovery
 of sessions created by Vireo 0.24.0.  New sessions are created here.
 """
 
@@ -482,7 +482,7 @@ def _path_overlaps_source(
 def _staged_root_visible_to_workspace(
     db: Database, root_folder_id: int, workspace_id: int | None,
 ) -> bool:
-    """Whether a staged root's mappings sit under a folder the workspace sees."""
+    """Whether a staged root's mappings sit under a folder the library sees."""
     if workspace_id is None:
         return False
     row = db.local_folders.workspace_has_root(workspace_id, root_folder_id)
@@ -600,7 +600,7 @@ def stage_pending_source_paths(
     into (its chosen local destination) slip through. Callers pass these
     reserved paths to :func:`local_copy_scan_conflict` alongside the DB
     check so a scan or import cannot be registered against a path
-    another workspace is about to make catalog-unsafe.
+    a staging operation is about to rebase.
 
     Sources come from ``folders.path`` for each ``root_folder_ids``
     entry (equal to the source before staging rebases it).
@@ -680,8 +680,7 @@ def local_copy_scan_conflict(
     one ``realpath`` per staged source instead of one per path.
 
     When the matching mapping is not visible from ``active_workspace_id``
-    (another workspace staged it and this workspace shares no folder
-    with that mapping), the refusal names only the caller's path -- not
+    (the library includes no folder from that mapping), the refusal names only the caller's path -- not
     the mapping's ``source_path``, which the caller could not otherwise
     see. Same for a queued folder-stage that overlaps: the caller is
     told a stage job overlaps their path, not which source it names.
@@ -790,7 +789,7 @@ def workspace_ids_for_folder_tree(db: Database, root_folder_id: int) -> list[int
     workspace_ids: set[int] = set()
     rows = db.workspace_folders.all_linked_paths()
     for row in rows:
-        # The Work Locally poll asks this for every root of the workspace, over
+        # The Work Locally poll asks this for every root of the library, over
         # every folder link in the catalog: one link of a workspace settles it,
         # and one common prefix answers both directions below.
         workspace_id = int(row["workspace_id"])
@@ -801,8 +800,8 @@ def workspace_ids_for_folder_tree(db: Database, root_folder_id: int) -> list[int
             common = os.path.commonpath([linked_path, root_path])
         except ValueError:
             continue
-        # Intersection is symmetric: a workspace root that contains the local
-        # root shares the same catalog subtree as a workspace root nested
+        # Intersection is symmetric: a library root that contains the local
+        # root shares the same catalog subtree as a library root nested
         # inside it. Missing the ancestor direction here would let
         # _busy_job/_pending_local_workspace_transition enqueue overlapping
         # jobs in an ancestor-linked workspace during the staging window.
@@ -987,7 +986,7 @@ def _catalog_records(
             existing["source_path"], source_path
         ):
             raise LocalWorkspaceError(
-                "Folder is part of an older workspace-local session. "
+                "Folder is part of an older Work Locally session for the whole library. "
                 "Finish or discard that session before staging this folder."
             )
 
@@ -1025,10 +1024,10 @@ def _delete_state_rows(db: Database, root_folder_id: int) -> None:
 def _materialize_ancestor_workspaces(db: Database, source_path: str, folders: Sequence[FolderMapping]) -> None:
     """Insert workspace_folders rows for ancestor-linked workspaces.
 
-    When workspace A links ``/parent`` and hasn't yet materialized
-    ``/parent/child``, staging ``/parent/child`` in another workspace rebases
+    When the library includes ``/parent`` and hasn't yet materialized
+    ``/parent/child``, staging ``/parent/child`` rebases
     the child ``folders.path`` under ``local-folders/``. After that move,
-    ``materialize_workspace_descendants(A)`` walks ``folders.path`` below
+    ``materialize_workspace_descendants`` walks ``folders.path`` below
     ``/parent`` and no longer finds the child, so A never gets a
     ``workspace_folders`` link to it. That link is what
     :func:`affected_workspace_ids` and :func:`workspace_local_root_ids` both
@@ -1050,7 +1049,7 @@ def _materialize_ancestor_workspaces(db: Database, source_path: str, folders: Se
         return
     folder_ids = [folder["folder_id"] for folder in folders]
     pairs = [(ws_id, folder_id) for ws_id in ancestor_ws_ids for folder_id in folder_ids]
-    # Staging in another workspace is automatic discovery, not an explicit
+    # Staging discovers folders automatically. It does not request a
     # restore. Check removals in the INSERT so even a concurrent unlink
     # cannot be undone by clearing its removal record in the link trigger.
     db.workspace_folders.materialize_local_copy_links(pairs)
@@ -1291,7 +1290,7 @@ def folder_status(db: Database, root_folder_id: int, vireo_dir: str) -> JsonDict
 
 
 def workspace_status(db: Database, workspace_id: int, vireo_dir: str) -> JsonDict:
-    """Aggregate the active workspace's root-folder residency."""
+    """Aggregate the library's root-folder residency."""
     roots = [dict(row) for row in workspace_folders.get_workspace_folder_roots(db, workspace_id)]
     items: list[JsonDict] = []
     seen_sessions: set[int] = set()
@@ -1307,14 +1306,13 @@ def workspace_status(db: Database, workspace_id: int, vireo_dir: str) -> JsonDic
         items.append(status)
         if status["state"] != "remote":
             seen_sessions.add(status["root_folder_id"])
-    # A workspace can also reach a shared local copy through a recursive
-    # ancestor: e.g. this workspace links /parent while another workspace
-    # stages /parent/child. Staging rebased the child's folders.path under
+    # A recursive root can include a staged folder. For example, the library
+    # may include /parent while /parent/child is staged. Staging rebased the child's folders.path under
     # local-folders/, so the loop above (keyed on the user-facing root)
-    # sees folder_status(/parent) as remote and would report the workspace
+    # sees folder_status(/parent) as remote and would report the library
     # as fully remote — hiding local work and offering Work Locally instead
     # of sync/discard. Surface each descendant session as its own item so
-    # the UI reflects that this workspace's catalog is partly rebased.
+    # the UI reflects that the library's catalog is partly rebased.
     for local_root_id in workspace_local_root_ids(db, workspace_id):
         if local_root_id in seen_sessions:
             continue
@@ -1332,7 +1330,7 @@ def workspace_status(db: Database, workspace_id: int, vireo_dir: str) -> JsonDic
         # repeating it on this session would double-count. If that ancestor
         # is missing, however, Browse has to synthesize this descendant as
         # the only visible recovery row. Give that row the session's exact
-        # workspace-scoped count instead of displaying a misleading zero.
+        # library-scoped count instead of displaying a misleading zero.
         descendant_status["workspace_photo_count"] = (
             0
             if visible_ancestor_id is not None

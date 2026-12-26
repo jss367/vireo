@@ -887,7 +887,7 @@ def test_maintenance_that_only_removed_orphan_results_is_kept_in_history(app_and
         "SELECT origin, summary FROM job_history WHERE id = ?", (job_id,),
     ).fetchone()
     assert row is not None and row["origin"] == "system"
-    assert "2 result files left by earlier workspaces" in row["summary"]
+    assert "removed 2 unused result files" in row["summary"]
 
 
 def test_automatic_maintenance_yields_between_files_and_resumes(app_and_db, monkeypatch):

@@ -34,7 +34,7 @@ CONFIG_PATH = (
 
 _lock = threading.Lock()
 
-# Serializes read-modify-write of config.json and the active workspace's
+# Serializes read-modify-write of config.json and the library's
 # config_overrides across the schema-driven settings endpoints (PATCH/DELETE/
 # import) and every other route that rewrites a settings block. Without it,
 # with per-field autosave and ``app.run(threaded=True)``, two concurrent
@@ -215,7 +215,7 @@ DEFAULTS = {
         # If any stored classifier prediction on a photo's detections has
         # confidence >= this, the photo cannot be flagged no_subject — the
         # classifier saw something even when the detector's confidence was
-        # below the workspace `detector_confidence` cutoff. Set to 1.01 to
+        # below the library `detector_confidence` cutoff. Set to 1.01 to
         # disable the override.
         "miss_classifier_override_conf": 0.8,
         # Contextual weak-detection rescue. The normal detector threshold
@@ -333,7 +333,7 @@ def config_value(values: Mapping[str, Any] | None, key: str, section: str | None
     stays its only source: ``config_value(effective_cfg,
     "detector_confidence")``, never ``effective_cfg.get("detector_confidence",
     0.2)``. ``values`` is any config mapping (``load()``, an effective
-    workspace config, a request body that may carry the setting) or None;
+    library config, a request body that may carry the setting) or None;
     ``section`` names the nested ``DEFAULTS`` section the key belongs to
     (``"pipeline"``, ``"ingest"``) when ``values`` is that section.
     ``test_config_default_literals.py`` fails on a restated default.
@@ -342,7 +342,7 @@ def config_value(values: Mapping[str, Any] | None, key: str, section: str | None
     return (values or {}).get(key, defaults[key])
 
 
-# The merge lives in config_schema so the data layer's workspace overrides
+# The merge lives in config_schema so the data layer's library overrides
 # (``Database.get_effective_config``) use it without importing this module.
 _deep_merge = deep_merge
 

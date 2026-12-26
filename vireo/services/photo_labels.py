@@ -21,7 +21,7 @@ class PhotoLabelService:
         return self.db.photo_labels.get_descriptions()
 
     def set_description(self, color: str, description: str) -> str:
-        # Read-modify-write of the workspace's config overrides.
+        # Read-modify-write of the library's config overrides.
         with self.db.transaction(immediate=True):
             return self.db.photo_labels.set_description(color, description)
 

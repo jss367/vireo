@@ -65,7 +65,7 @@ assigning a species. These decisions leave the prediction queue and photo flags
 alone. The inspector keeps draft forms while switching subjects on the same
 photo. Saving, reloading or leaving the photo discards unsaved forms.
 
-The decision request carries the version and workspace from the read, plus
+The decision request carries the version and catalog key from the read, plus
 either the saved observation ID or the current detection ID. A conflict
 requires a fresh review. Detached observations keep their own original box.
 Only the matching verified frame can supply a crop, marker or editable form.

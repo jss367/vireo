@@ -80,7 +80,7 @@ function applyFolderSnapshot(/** @type {BrowseLoadState<BrowseFolder[]>} */ snap
     }
   }
 
-  // Keep Remove pinned to the workspace that supplied the rendered rows.
+  // Keep Remove pinned to the library that supplied the rendered rows.
   if (snapshot.workspaceId != null) state.browseWorkspaceId = snapshot.workspaceId;
   state.archiveVersion = snapshot.archiveVersion || 0;
   if (sameWorkspace) {
@@ -124,7 +124,7 @@ export async function loadFolders(/** @type {{shouldRender?: () => boolean, work
     shouldRender: opts && opts.shouldRender
   };
   try {
-    // One request returns both the tree and the workspace it was scoped
+    // One request returns both the tree and the library it was scoped
     // to, so ``browseWorkspaceId`` moves in lockstep with
     // ``browseFolderRows`` no matter what another tab does in between.
     // A parallel ``/api/catalog`` call would leave a window
@@ -219,7 +219,7 @@ function redrawFolders() {
 
 /** @param {FolderScope} detail */
 async function loadFolderCounts({body, filtered, force}) {
-  // The initial tree already has direct workspace counts. Only List needs
+  // The initial tree already has direct library counts. Only List needs
   // last-capture dates, so skip the catalog scan for an unfiltered tree.
   if (!filtered && folderMode.value !== 'list') {
     if (countRequest || !countNotice.hidden) {
@@ -316,7 +316,7 @@ function folderLayout(rows, byParent, archived, expanded) {
       a.path.localeCompare(b.path)) : byParent.root || [];
   /** @param {BrowseFolder} f */
   function visibleChild(f) {
-    // Never elide a workspace root, a storage boundary, a fork, or a folder
+    // Never elide a library root, a storage boundary, a fork, or a folder
     // with its own files, even when those files fail the current filters.
     while (mode === 'compact' && f.parent_id && !f.is_workspace_root && !boundary(f) &&
         !f.photo_count && f.id !== state.activeFolderId && byParent[f.id]?.length === 1) {
@@ -450,8 +450,8 @@ function folderLocalStatuses(/** @type {BrowseFolder[]} */ folders, /** @type {R
 }
 
 // Job payloads report their target as the local root_folder_id, but a
-// visible workspace folder may be covered by a shared ancestor whose
-// root_folder_id isn't itself in this workspace's tree. Map each covering
+// visible library folder may be covered by a shared ancestor whose
+// root_folder_id isn't itself in the library's tree. Map each covering
 // root back to the visible requested_folder_id(s) so sync/discard badges
 // update instead of freezing on LOCAL. Each entry carries ``fallback``
 // so job status can inherit whether the visible id is the covering root
@@ -492,7 +492,7 @@ function recordLocalFolder(/** @type {BrowseLocalStatusScan} */ scan, /** @type 
       visibleId = ancestorId;
       isFallback = true;
     } else if (item.state === 'remote') {
-      // A purely remote workspace root that /api/folders doesn't
+      // A purely remote library root that /api/folders doesn't
       // return (unmounted, never staged) has nothing local to badge.
       // Synthesizing a phantom here would restore every such root as
       // a clickable zero-count folder with no local-status badge,
@@ -500,7 +500,7 @@ function recordLocalFolder(/** @type {BrowseLocalStatusScan} */ scan, /** @type 
       // Skip it entirely.
       return;
     } else {
-      // A top-level workspace root that has gone missing has no
+      // A top-level library root that has gone missing has no
       // visible ancestor to attach the badge to. Without a synthesized
       // entry the recovery state disappears entirely — the user loses
       // the only signal that their local copy needs attention. Emit a
@@ -510,7 +510,7 @@ function recordLocalFolder(/** @type {BrowseLocalStatusScan} */ scan, /** @type 
         scan.syntheticIds[requestedId] = true;
         var syntheticName = String(item.folder_name || '').trim() ||
           'Missing local folder';
-        // Seed the synthesized row with the root's real workspace photo
+        // Seed the synthesized row with the root's real library photo
         // count from workspace_status(). Hard-coding 0 would make the only
         // visible entry for a top-level missing local root read as an
         // empty folder even when the recovery session covers hundreds of

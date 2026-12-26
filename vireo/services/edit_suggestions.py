@@ -548,7 +548,7 @@ def suggestions_per_species(db: Database) -> int:
 
 
 def top_candidates(db: Database, collection_id: int | None, per_species: int) -> tuple[list[int], list[int]]:
-    """``(top, shown)`` for a collection, or the workspace when it is None.
+    """``(top, shown)`` for a collection, or the library when it is None.
 
     ``top`` are the first ``per_species`` photos of each species row of
     Highlights whose subject is that species, in row order. ``shown`` is

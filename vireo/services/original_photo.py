@@ -141,7 +141,7 @@ def _file_render_state(path: str | None) -> JsonDict | None:
 class OriginalPhoto:
     """The catalog facts one ``/original`` request looked up before it began.
 
-    ``photo`` is the workspace-verified photo row, ``folder_path`` its
+    ``photo`` is the library-verified photo row, ``folder_path`` its
     folder's path, ``recipe`` the stored edit recipe (``None`` when
     unedited) and ``primary_is_raw`` whether the catalogued file is a RAW.
     """

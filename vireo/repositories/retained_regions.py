@@ -6,7 +6,7 @@ def retained_region_sql(
 ) -> str:
     """Return the retention predicate for a detections row.
 
-    Alias and floor are trusted SQL expressions. Bind the workspace floor
+    Alias and floor are trusted SQL expressions. Bind the library floor
     once unless a per-photo floor expression was supplied. Review surfaces
     can include rejected boxes so the user can see and undo their decision.
     """

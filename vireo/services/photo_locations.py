@@ -2,18 +2,18 @@
 
 A photo's location comes from two places: EXIF GPS on the photo row, and the
 ``type='location'`` keyword it is tagged with. ``get_assigned_photo_location``
-reads the keyword's coordinates for one photo after checking the active
-workspace may see it (or, for the sync engine, may write its sidecar);
+reads the keyword's coordinates for one photo after checking the
+library may see it (or, for the sync engine, may write its sidecar);
 ``get_effective_photo_location`` prefers EXIF and falls back to the keyword.
 ``get_photo_location_keyword_ids`` and ``get_photo_location_paths`` name the
 leaf keyword and its chain for the sidecar's location keywords.
 ``queue_location_changes_for_tagged_photos`` queues a ``location`` change for
-every located photo in the workspace (the "write my existing locations to XMP"
+every located photo in the library (the "write my existing locations to XMP"
 backfill).
 
 The SQL is ``LocationRepository``'s (``db.locations``). The location-keyword
 writers (``set_photo_location``, ``upsert_place_chain``, ...) stay on
-``Database`` with the keyword workflows, and so do the workspace guards
+``Database`` with the keyword workflows, and so do the library guards
 (``_verify_photo_in_workspace``, ``_verify_photo_syncable_in_workspace``).
 """
 
@@ -83,7 +83,7 @@ def get_photo_location_paths(db: Database, photo_ids: Iterable[int]) -> dict[int
 
 
 def queue_location_changes_for_tagged_photos(db: Database) -> dict[str, int]:
-    """Queue a ``location`` change for every located photo in the workspace.
+    """Queue a ``location`` change for every located photo in the library.
 
     This is the backfill behind "write my existing locations to XMP":
     assigning a place queues the change at the time of assignment, so

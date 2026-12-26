@@ -74,6 +74,10 @@ def test_invalid_selection(review, values):
 
 def test_scope_is_bound_to_catalog_key(review):
     client, db, ids, scope = review
+    missing = client.post(PHOTOS, headers=TOKEN, json={"photo_ids": ids})
+    assert missing.status_code == 400
+    assert missing.get_json()["code"] == "invalid_workspace"
+    assert "catalog key" in missing.get_json()["error"]
     wrong = db.catalog_key + 1
     assert client.post(PHOTOS, headers=TOKEN, json={"expected_workspace_id": wrong, "photo_ids": ids}).status_code == 409
     for extra, status in [({"expected_workspace_id": wrong}, 409), ({"collection_id": 99999}, 409),

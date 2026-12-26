@@ -72,7 +72,7 @@ export async function cullAfterHistoryChange(result) {
       var data = /** @type {{results?: CullSourceResults} | null} */ (await safeFetch('/api/pipeline/cull-results', {}, {toast: false}));
       results = data && data.results;
     }
-    // A workspace may have no saved analysis; both callees treat that as empty.
+    // A library may have no saved analysis; both callees treat that as empty.
     syncCullSourceFlags(/** @type {CullSourceResults} */ (results));
     setPipelineResults(/** @type {CullSourceResults} */ (results),
       result.undone ? 'Undone: ' + result.undone : 'Redone: ' + result.redone, hasCullFilters());

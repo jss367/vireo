@@ -7,7 +7,11 @@ import { byId, postAuditAction, showCheckResult } from './helpers.js';
 import { escapeHtml } from './shared.js';
 import { startAudit } from './jobs.js';
 
-/** @param {AuditFileEntry[]} report */
+/**
+ * Show a saved report. The worker scans the library folder roots it derives
+ * server-side.
+ * @param {AuditFileEntry[]} report
+ */
 export function showSidecarReport(report) {
   const status = byId('sidecarStatus');
   state.sidecarData = report;

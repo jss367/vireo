@@ -74,7 +74,7 @@ def _coverage_snapshot(db: Database, collection_id: int, missing_snapshot: JsonD
 def _explicitly_unresolved_count(db: Database, collection_id: int) -> int | None:
     """Compose with the separately shipped unresolved-identification workflow.
 
-    Its accessor owns the workspace and visibility rules. An older build with
+    Its accessor owns the library and visibility rules. An older build with
     no such domain must report unknown, rather than turn absent species
     keywords into evidence of an explicit unresolved decision.
     """

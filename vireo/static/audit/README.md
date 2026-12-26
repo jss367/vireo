@@ -43,11 +43,21 @@ photo ids a fix rewrites never pass through markup. The summary chips
 carry `data-tab`. The page registers no page hooks and writes no `window`
 globals.
 
+## What a check covers
+
+An Audit run covers either the whole library or one Library view's fixed
+review. Filters or selections changed after the review was taken do not
+change what it checks. Camera Clocks and GPS Jumps read stored metadata for
+photos in available folders and group the usable evidence by folder and
+camera. Untracked Files and Stray Sidecars scan library folder roots, so
+they run only for the whole library. Adding a single photo does not include
+its siblings in a folder scan.
+
 ## Bulk keyword repairs
 
-The saved Drift report carries the rows and a `review_token` for their
-differences. The table displays 100 rows at a time. Bulk actions cover
-the complete report in this scope.
+The saved Drift report carries the rows and a `review_token` for the catalog
+and their differences. The table displays 100 rows at a time. Bulk actions
+cover the complete report in this scope.
 `POST /api/audit/resolve-all` requires that token and a direction. A stale
 review returns HTTP 409 and the page scans again. Each repair rechecks
 its row inside the history transaction so a later change stops the run

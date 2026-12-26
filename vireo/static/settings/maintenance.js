@@ -98,7 +98,7 @@ export async function loadPreviewCacheStatus() {
       var rec = d.recommended_mb || 0;
       // Quota=0 means "disabled" — that's a deliberate user choice, not a warning case.
       if (rec > 0 && quotaMb > 0 && quotaMb < rec) {
-        warnEl.textContent = String('Cache is smaller than your library — previews will regenerate from RAW on every pipeline run. Recommended: ' + rec.toLocaleString() + ' MB.');
+        warnEl.textContent = String('Cache is smaller than your library — previews will regenerate from RAW each time you process photos. Recommended: ' + rec.toLocaleString() + ' MB.');
         warnEl.style.display = 'block';
       } else {
         warnEl.style.display = 'none';

@@ -4,7 +4,7 @@
 // from resurrecting a photo the user just rejected, and the suggested edits.
 // ES module.
 
-/** The folder dropdown's value for the whole workspace. */
+/** The folder dropdown's value for the whole library. */
 export var WORKSPACE_SCOPE = '__workspace__';
 
 /**
@@ -60,11 +60,11 @@ export var WORKSPACE_SCOPE = '__workspace__';
  * @property {number[]} suggestionsMissing The loaded top photos, picks and
  *   highlights with no current suggestion; only "Prepare" starts work on them.
  * @property {{id: string, status?: string, current: number, total: number} | null} suggestionJob
- *   The workspace's running edit-suggestions job.
+ *   The library's running edit-suggestions job.
  * @property {boolean} suggestionJobFailed Whether the last job this page
  *   watched ended failed, so its photos are still without a suggestion.
  * @property {number} suggestionTopPerSpecies How many leading photos of a
- *   species row are its top candidates (the workspace's Suggested edits per
+ *   species row are its top candidates (the library's Suggested edits per
  *   species setting, from the status answer).
  * @property {string | null} suggestionStatusKey The photos and flags the last
  *   status request covered, so an unchanged page does not ask again.

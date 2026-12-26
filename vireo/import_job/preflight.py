@@ -348,7 +348,7 @@ def _rollback_on_mount_loss(
     # verified twins. The mount detach invalidates the proof those rested
     # on — a shadow file on the detached mount stub can match the source
     # bytes just as a real archive object can — so a failed batch must
-    # not leave workspace visibility expanded or make a missing folder
+    # not leave library visibility expanded or make a missing folder
     # read as present. Revoke only what the tracked grant path inserted
     # this batch, leaving pre-existing grants and prior promotions
     # untouched.

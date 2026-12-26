@@ -9,7 +9,7 @@
 /** @type {SettingsState} */
 export const state = {
   // ---------- Autosave status ----------
-  // The curated forms on this page (global config and workspace overrides)
+  // The curated forms on this page (global config and library overrides)
   // autosave on every change. Each save path reports its lifecycle here so
   // the pill at the top-right answers "did my edit persist?" honestly:
   //   pending  — a debounced write is queued but not yet sent
@@ -17,7 +17,7 @@ export const state = {
   //   ok       — the server accepted it
   //   error    — the server rejected it or the network failed
   // Paths are tracked separately so a failed config save is not masked by a
-  // later successful workspace-override save (they persist to different
+  // later successful library-override save (they persist to different
   // places; only a retry of the SAME path clears its failure).
   //
   // Every save carries a monotonically increasing generation token so that
@@ -43,7 +43,7 @@ export const state = {
   // The keys whose last save failed, per scope; a retry posts them again even
   // when the form matches the baseline.
   failures: {},
-  // The active workspace's name, for messages and override links.
+  // The library's name, for messages and override links.
   workspaceName: 'Library',
 
   // Source of truth for the external-editor list. Populated by loadConfig()
@@ -54,7 +54,7 @@ export const state = {
   remoteTargets: [],
 
   // The schema-driven settings: the schema, its category order, the default,
-  // global and workspace value layers, and a counter that curated saves bump
+  // global and library value layers, and a counter that curated saves bump
   // so an Advanced read in flight across one is fetched again.
   allSettings: { schema: null, categories: null, values: null, curatedRevision: 0 },
 };

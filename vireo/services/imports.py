@@ -1152,11 +1152,9 @@ class ImportService:
         a retry against a different SD card mounted at the same path,
         or a source whose files were edited between runs.
 
-        Cross-workspace parents are refused: photos and folders live
-        globally, so a caller who names a parent from another workspace
-        would smuggle that workspace's photos into this workspace's
-        after-import chain and (with after_process_move) its NAS
-        transfer scope. Falls through to job_history when the runner
+        The parent must have the same catalog key. Otherwise a retry could
+        add unrelated photos to processing and the subsequent NAS transfer.
+        Look up the parent in job_history when the runner
         has already pruned the finished job.
         """
         (parent_config, parent_result, parent_workspace, parent_status,
@@ -1222,7 +1220,7 @@ class ImportService:
 
         Returns ``(parent_config, parent_result, parent_workspace,
         parent_status, None)``, or ``(None, None, None, None, error)`` when
-        the parent is not a finished import in the active workspace.
+        the parent is not a finished import in the library.
         """
         runner = self.get_runner()
         parent = runner.get(parent_id)

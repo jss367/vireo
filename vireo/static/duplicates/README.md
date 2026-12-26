@@ -116,7 +116,7 @@ Keep these intact when changing this code:
   Scans and catalog reloads wait for pending review saves before replacing the
   displayed snapshot.
 - Comparison uses the duplicate-authorized thumbnail endpoint, including members
-  outside the active workspace. It labels cached thumbnails and missing images
+  outside the library. It labels cached thumbnails and missing images
   explicitly; it never claims pixel identity or full-resolution verification.
   Review notes never alter files, metadata, ratings, rejection flags or cleanup.
 - Bucket indexes stay stable: buckets are rendered from the unfiltered list,

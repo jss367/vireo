@@ -104,7 +104,7 @@ In Browse, expand **Folders** and choose **Library folders → Add folder**, or 
 - **Automatically add new photos** checks while Vireo is running. The first check after launch catches up on changes made while it was closed. Vireo waits for two matching observations of each file and checks that it can decode the image before queuing it. Use **After import** to choose a saved process. The default only imports.
 - **Paused** suspends checks. **Stop checking** removes the folder from this list. Both choices preserve cataloged photos, edits and originals. A drive that looks different at the same path requires verification in **Settings**.
 
-To review an imported batch, open **Library tools → Reopen review** in the workspace that recorded it. Choose **Review quality** or **Review species**. Each queue follows the imported photos and remembers your progress. Other photos in the same folder stay outside the review.
+To review an imported batch, open **Library tools → Reopen review**. Choose **Review quality** or **Review species**. Each queue follows the imported photos and remembers your progress. Other photos in the same folder stay outside the review.
 
 Adding a folder is optional. Existing imports stay visible and one-time imports remain available. Upgrading never schedules a new folder. Store exports separately from originals. Vireo skips known website and export destinations within watched folders.
 
@@ -151,6 +151,16 @@ You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see p
 While you are in a review tool or on the Highlights page, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection, and **Library** still returns to your view.
 
 The **Library** button and the Library's tabs stay in a browser tab until you ask for classic navigation there. Changing an option inside a tool, following a link, reloading and going back all keep them. To leave, open **Library tools** in the Library sidebar and choose the **Classic** entry, such as **Classic Browse**. An address with `classic=1` in its query does the same. Closing the browser tab also ends it.
+
+## Check the library for time and location problems
+
+Open **Pages → Audit**. **Camera Clocks** checks capture times and time zones.
+**GPS Jumps** flags implausible changes in position between shots. Both use
+stored metadata from available photos across the library, even when you open
+Audit from a filtered view. Each check shows its findings before you apply a fix.
+
+To compare coordinates with assigned places for a view or selection, open
+**Review Photo Locations** in the Library and choose **GPS differs from assigned place**.
 
 ## Upgrading from workspaces
 

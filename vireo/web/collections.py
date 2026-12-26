@@ -101,7 +101,7 @@ def _collection_list_entry(db: Database, c: Row) -> JsonDict:
     # Visual collections narrow the result set at open time via the
     # filter bar's visual clause; ``count_collection_photos`` only
     # evaluates ``rules``, so a saved visual collection with e.g.
-    # ``rules: []`` would return the workspace-wide metadata count
+    # ``rules: []`` would return the library-wide metadata count
     # here while Browse shows a much smaller set on reopen.
     # Omit that count to avoid running an embedding for each visual collection.
     #
@@ -471,7 +471,7 @@ def create_collections_blueprint(
 
     @blueprint.route("/api/collections/<int:collection_id>/duplicate", methods=["POST"])
     def api_collection_duplicate(collection_id: int) -> ResponseReturnValue:
-        """Duplicate a collection within the active workspace. Returns {id}."""
+        """Duplicate a collection within the library. Returns {id}."""
         db = get_db()
         try:
             with db.transaction():
@@ -489,7 +489,7 @@ def create_collections_blueprint(
         # visual collections up front so the pipeline/review/etc. consumers
         # that hit it don't silently scope to every metadata-matching
         # photo instead of the visually-matched subset.
-        # An unknown or other-workspace id would otherwise evaluate to an
+        # An unknown or other-catalog key would otherwise evaluate to an
         # empty page with a 200, which reads as "this collection is empty".
         if collection_row(db, collection_id) is None:
             return json_error("collection not found", 404)

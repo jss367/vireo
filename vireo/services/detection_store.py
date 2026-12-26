@@ -2,7 +2,7 @@
 
 Writes pair a detection batch with its ``detector_runs`` row (and the
 model-runs pin check), or re-sync each touched photo's primary subject after a
-delete. Reads resolve the workspace-effective detector or classifier floor
+delete. Reads resolve the effective library detector or classifier floor
 (through ``Database.get_effective_config``) when the caller passes none; the
 detections table itself is global, so only the floor is workspace-specific.
 The single-table writes (``db.detections.save``, ...) are reached through the
@@ -92,7 +92,7 @@ def get_detections(
     Args:
         photo_id: the photo
         min_conf: confidence floor. ``None`` pulls ``detector_confidence``
-            from the active workspace's effective config (default 0.2).
+            from the library's effective config (default 0.2).
             ``0`` returns raw rows with no confidence filtering.
         detector_model: optional — filter to a single detector model.
         include_rejected: also return regions the user rejected as
@@ -190,8 +190,8 @@ def get_detections_for_photos(
 
     Args:
         photo_ids: iterable of photo ids
-        min_conf: confidence floor. ``None`` resolves to the active
-            workspace's effective ``detector_confidence`` (default 0.2).
+        min_conf: confidence floor. ``None`` resolves to the
+            library's effective ``detector_confidence`` (default 0.2).
             ``0`` returns raw rows.
         detector_model: optional — filter to a single detector model.
     """
@@ -209,12 +209,12 @@ def get_predictions_for_detection(
 
     Reads the global ``predictions`` table. Review status (accepted /
     rejected / pending) lives in ``prediction_review`` and is joined in
-    by callers that need workspace-scoped review state.
+    by callers that need library-scoped review state.
 
     Args:
         detection_id: the detection whose predictions to fetch.
         min_classifier_conf: confidence floor. ``None`` resolves to the
-            active workspace's effective ``classifier_confidence`` (0.0
+            library's effective ``classifier_confidence`` (0.0
             if unset). ``0`` returns all rows.
         classifier_model: optional — filter to a single classifier model.
         labels_fingerprint: optional — filter to predictions produced
@@ -264,9 +264,9 @@ def upsert_photo_embedding(
 
     Args:
         verify_workspace: when True, raises ValueError if the photo is
-            not in the active workspace. Defaults to False because this
+            not in the library. Defaults to False because this
             method is typically called from background classify jobs that
-            already iterate only over workspace-scoped photos.
+            already iterate only over library-scoped photos.
     """
     if verify_workspace:
         db._verify_photo_in_workspace(photo_id)

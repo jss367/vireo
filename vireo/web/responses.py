@@ -41,7 +41,7 @@ def json_error(
 
 
 def photo_not_found_error(*, legacy_error: str = "photo_not_found") -> ErrorResponse:
-    """404 for a photo id that is gone or outside the active workspace."""
+    """404 for a photo id that is gone or outside the library."""
     return json_error(
         legacy_error,
         404,

@@ -5,7 +5,7 @@ import {
   NAV_ALL_PAGES, NAV_DEFAULT_TABS, _navTabs, currentPageId, navigateToPage,
 } from './navbar-tabs.js';
 
-// Enrich the workspace's pages locally. Tasks can open dialogs and should
+// Enrich the library's pages locally. Tasks can open dialogs and should
 // never appear as pinnable tabs or displace a page in the unfiltered list.
 /** @type {Record<string, {description: string, aliases: string[]}>} */
 const pageTasks = {
@@ -68,7 +68,7 @@ function taskDescription(page) {
 
 // Seed from the same hardcoded globals the navbar strip uses so the
 // palette is usable even when /api/catalog/tabs fails on initial
-// load. refreshFromTabsState() replaces these with the workspace's
+// load. refreshFromTabsState() replaces these with the library's
 // actual state on success.
 let allPages = palettePages(NAV_ALL_PAGES || []);
 let pinnedSet = new Set(NAV_DEFAULT_TABS || []);

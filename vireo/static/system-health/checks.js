@@ -76,7 +76,7 @@ async function disk(signal) {
 
 /** @param {AbortSignal} signal */
 async function folders(signal) {
-  // Opening the page should not start an all-workspace scan of network
+  // Opening the page should not start an all-library scan of network
   // volumes. Check folders opens the existing live scan and relocation UI.
   const missing = await read('/api/folders/missing', signal);
   if (!Array.isArray(missing)) throw new Error('Invalid folder status');

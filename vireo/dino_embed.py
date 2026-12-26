@@ -243,7 +243,7 @@ def _hf_download_dinov2_weights(variant, progress_callback=None):
             raise RuntimeError(
                 f"Failed to download DINOv2 weights ({variant}): {e}. "
                 "Check your network connection and retry, or download "
-                "manually from the pipeline models page."
+                "manually from Settings → Identification → Manage models."
             ) from e
 
         if not (os.path.isfile(model_path) and os.path.isfile(data_path)):

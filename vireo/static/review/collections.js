@@ -99,7 +99,7 @@ var _switchCollectionEpoch = 0;
   // against the new collection (not the stale one). Without this the
   // visual_info chip would keep describing whichever collection was
   // active at the last loadPredictions call, and — for a collection
-  // that hides some workspace embeddings — the filter-bar total would
-  // stay workspace-scoped instead of collection-scoped.
+  // that hides some library embeddings — the filter-bar total would
+  // stay library-scoped instead of collection-scoped.
   await loadPredictions();
 }

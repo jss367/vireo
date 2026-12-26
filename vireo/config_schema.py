@@ -40,7 +40,7 @@ EXCLUDED = (
 
 CATEGORIES = (
     "Detection",
-    "Pipeline",
+    "Processing",
     "Culling",
     "Metadata",
     "Display",
@@ -163,7 +163,7 @@ SCHEMA = {
     },
     "redundancy_threshold": {
         # scope=global: culling.analyze_for_culling reads cfg.load() (not
-        # db.get_effective_config), so a workspace override here would be
+        # db.get_effective_config), so a library override here would be
         # silently ignored.
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
         "category": "Detection", "scope": "global",
@@ -186,7 +186,7 @@ SCHEMA = {
     },
     "max_edit_history": {
         # scope=global: Database.prune_edit_history reads cfg.get(...) so a
-        # workspace override would not change actual pruning behavior.
+        # library override would not change actual pruning behavior.
         "type": "int", "min": 0, "max": 100000,
         "category": "Behavior", "scope": "global",
         "label": "Edit history limit",
@@ -194,7 +194,7 @@ SCHEMA = {
     },
     "keyword_case": {
         # scope=global: Database.add_keyword reads cfg.get("keyword_case"), so
-        # a workspace override would not change keyword capitalization.
+        # a library override would not change keyword capitalization.
         "type": "enum",
         "enum": ["auto", "title", "lower"],
         "enum_labels": {
@@ -242,7 +242,7 @@ SCHEMA = {
     # --- Culling ----------------------------------------------------------
     # NOTE: scope is "global" — the cull workflow (cull.html init via
     # /api/config, culling.analyze_for_culling default-fill via cfg.load())
-    # reads only the global config, so a workspace override here would be
+    # reads only the global config, so a library override here would be
     # silently ignored. Promote to "both" only after wiring those consumers
     # to db.get_effective_config(cfg.load()).
     "cull_time_window": {
@@ -349,7 +349,7 @@ SCHEMA = {
     },
 
     # --- Subject identification -------------------------------------------
-    # Workspace-overridable. Photos with at least one keyword of one of
+    # Can be overridden for this library. Photos with at least one keyword of one of
     # these types drop out of "Needs Identification" and are skipped by
     # the classifier. PUT /api/catalog/subject-types persists the
     # override into config_overrides.
@@ -467,10 +467,10 @@ SCHEMA = {
 
     # --- Pipeline (scoring weights & rejection thresholds) ---------------
     "pipeline.default_process_id": {
-        # Workspace-scoped pointer to a saved_processes row: the process the
+        # Library-scoped pointer to a saved_processes row: the process the
         # import→process chaining hook runs after import (read via
         # db.get_effective_config(cfg.load())). None = "import only" (the
-        # DEFAULTS value); `nullable` lets a workspace override back to null
+        # DEFAULTS value); `nullable` lets a library override back to null
         # and the settings UI renders that option.
         #
         # Stored/validated as an ``int`` so config_schema stays DB-agnostic:
@@ -481,7 +481,7 @@ SCHEMA = {
         "type": "int",
         "nullable": True,
         "null_label": "Import only (no processing)",
-        "category": "Pipeline", "scope": "workspace",
+        "category": "Processing", "scope": "workspace",
         "label": "Default process (after import)",
         "desc": (
             "Which saved process runs automatically after an import. "
@@ -491,49 +491,49 @@ SCHEMA = {
     },
     "pipeline.w_focus": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Score weight: focus",
         "desc": "Weight of focus quality in the photo score.",
     },
     "pipeline.w_exposure": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Score weight: exposure",
         "desc": "Weight of exposure quality in the photo score.",
     },
     "pipeline.w_composition": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Score weight: composition",
         "desc": "Weight of composition quality in the photo score.",
     },
     "pipeline.w_area": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Score weight: subject area",
         "desc": "Weight of subject size in frame.",
     },
     "pipeline.w_noise": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Score weight: noise",
         "desc": "Weight of noise penalty in the photo score.",
     },
     "pipeline.reject_crop_complete": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Reject: complete crop",
         "desc": "Reject threshold for complete-crop detection.",
     },
     "pipeline.reject_clip_high": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Reject: highlight clipping",
         "desc": "Reject threshold for blown highlights.",
     },
     "pipeline.reject_composite": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Reject: exposure, crop and subject size",
         "desc": "Suggest a reject when a photo's exposure, crop completeness and subject size together"
                 " score below this. Focus, noise and background rank a photo within its encounter"
@@ -548,9 +548,9 @@ SCHEMA = {
             "sam2-base-plus": "SAM2 Base+",
             "sam2-large": "SAM2 Large",
         },
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "SAM2 variant",
-        "desc": "SAM2 model variant used for pipeline mask extraction.",
+        "desc": "SAM2 model variant used for subject masks in Extract Features.",
     },
     "pipeline.dinov2_variant": {
         "type": "enum",
@@ -560,55 +560,55 @@ SCHEMA = {
             "vit-b14": "DINOv2 ViT-B/14",
             "vit-l14": "DINOv2 ViT-L/14",
         },
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "DINOv2 variant",
-        "desc": "DINOv2 model variant used for pipeline feature embeddings.",
+        "desc": "DINOv2 model variant used for similarity features in Extract Features.",
     },
     "pipeline.proxy_longest_edge": {
         "type": "int", "min": 1024, "max": 2048,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Proxy longest edge",
         "desc": "Maximum proxy image dimension used for masking and embeddings.",
     },
     "pipeline.miss_enabled": {
         "type": "bool",
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Miss-detection enabled",
         "desc": 'Enable detection of "missed" subject shots.',
     },
     "pipeline.miss_det_confidence": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Miss: detection confidence",
         "desc": "Confidence gate for miss detection.",
     },
     "pipeline.miss_det_confidence_burst": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Miss: burst confidence",
         "desc": "Looser confidence inside a burst.",
     },
     "pipeline.miss_bbox_area_min": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.001,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Miss: min bbox area",
         "desc": "Minimum bbox area as fraction of frame.",
     },
     "pipeline.miss_bbox_area_min_singleton": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.001,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Miss: min bbox area (singleton)",
         "desc": "Minimum bbox area for non-burst frames.",
     },
     "pipeline.miss_oof_ratio": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Focus review: subject/background gradient ratio",
         "desc": "Uncalibrated Tenengrad ratio for review candidates; does not establish absolute defocus.",
     },
     "pipeline.miss_classifier_override_conf": {
         "type": "float", "min": 0.0, "max": 1.01, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Miss: classifier-override confidence",
         "desc": (
             "If any stored classifier prediction on a photo's detections "
@@ -618,7 +618,7 @@ SCHEMA = {
     },
     "pipeline.check_faint_regions": {
         "type": "bool",
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Check faint animal regions with iNat21",
         "desc": (
             "When a photo has no subject, check the strongest animal box below the "
@@ -629,7 +629,7 @@ SCHEMA = {
     },
     "pipeline.weak_detection_rescue_enabled": {
         "type": "bool",
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Rescue weak detections in sequences",
         "desc": (
             "Classify and group weak animal detections only when strong "
@@ -640,7 +640,7 @@ SCHEMA = {
     },
     "pipeline.weak_detection_confidence": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Weak-detection confidence",
         "desc": (
             "Lower confidence floor for classifying weak boxes in sequences; "
@@ -651,91 +651,91 @@ SCHEMA = {
     },
     "pipeline.eye_detect_enabled": {
         "type": "bool",
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Eye-focus detection enabled",
         "desc": "Enable eye-focus detection.",
     },
     "pipeline.eye_classifier_conf_gate": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Eye: classifier confidence",
         "desc": "Classifier confidence gate for eye-focus.",
     },
     "pipeline.eye_detection_conf_gate": {
         "type": "float", "min": 0.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Eye: minimum keypoint score",
         "desc": "Minimum raw model score for eye-focus; not a probability. Scores and thresholds may exceed one.",
     },
     "pipeline.eye_window_k": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Eye: window k",
         "desc": "Window size factor for eye-focus measurement.",
     },
     "pipeline.burst_time_gap": {
         "type": "float", "min": 0.0, "max": 600.0, "step": 0.5,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Burst: time gap (s)",
         "desc": "Maximum time gap between frames in a burst.",
     },
     "pipeline.burst_embedding_threshold": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Burst: embedding threshold",
         "desc": "Embedding similarity threshold for burst grouping.",
     },
     "pipeline.burst_lambda": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Burst: lambda",
         "desc": "MMR-style diversity weight inside a burst.",
     },
     "pipeline.burst_max_keep": {
         "type": "int", "min": 1, "max": 100,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Burst: max keep",
         "desc": "Maximum frames to keep per burst.",
     },
     "pipeline.encounter_lambda": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: lambda",
         "desc": "MMR-style diversity weight across an encounter.",
     },
     "pipeline.encounter_max_keep": {
         "type": "int", "min": 1, "max": 100,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: max keep",
         "desc": "Maximum frames to keep per encounter.",
     },
     "pipeline.w_time": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Diversity weight: time",
         "desc": "Weight of time component in diversity score.",
     },
     "pipeline.w_subj": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Diversity weight: subject",
         "desc": "Weight of subject component in diversity score.",
     },
     "pipeline.w_global": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Diversity weight: global",
         "desc": "Weight of global-embedding component in diversity score.",
     },
     "pipeline.w_species": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Diversity weight: species",
         "desc": "Weight of species component in diversity score.",
     },
     "pipeline.w_meta": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Diversity weight: metadata",
         "desc": "Weight of metadata component in diversity score.",
     },
@@ -743,49 +743,49 @@ SCHEMA = {
         # Min is strictly positive: encounters.sim_time divides by tau, so
         # zero would crash scoring with ZeroDivisionError on any finite dt.
         "type": "float", "min": 1.0, "max": 86400.0, "step": 1.0,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: time constant tau (s)",
         "desc": "Time constant for the sim_time decay between adjacent photos — smaller values make the time signal fall off faster.",
     },
     "pipeline.hard_cut_time": {
         "type": "float", "min": 0.0, "max": 86400.0, "step": 1.0,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: hard-cut time (s)",
         "desc": "Time gap that always splits an encounter.",
     },
     "pipeline.hard_cut_score": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: hard-cut score",
         "desc": "Similarity score that always splits an encounter.",
     },
     "pipeline.soft_cut_score": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: soft-cut score",
         "desc": "Similarity below which encounters are likely to split.",
     },
     "pipeline.species_hard_cut_confidence": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: species split confidence",
         "desc": "Minimum mean classifier confidence required to split adjacent photos that strongly indicate different species.",
     },
     "pipeline.species_hard_cut_margin": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: species split margin",
         "desc": "Minimum confidence lead over the runner-up species required for an automatic species boundary.",
     },
     "pipeline.merge_score": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: merge score",
         "desc": "Similarity above which adjacent encounters merge.",
     },
     "pipeline.merge_max_gap": {
         "type": "float", "min": 0.0, "max": 86400.0, "step": 1.0,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: merge max gap (s)",
         "desc": "Maximum time gap that still allows a merge.",
     },
@@ -793,15 +793,15 @@ SCHEMA = {
         # Min is strictly positive: encounters merge math divides by merge_tau
         # (exp(-gap / merge_tau)), so zero would crash with ZeroDivisionError.
         "type": "float", "min": 1.0, "max": 86400.0, "step": 1.0,
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Encounter: merge time constant tau (s)",
         "desc": "Time constant for the merge gap decay — smaller values make the merge signal fall off faster as the gap between segments grows.",
     },
     "pipeline.extract_full_metadata": {
         "type": "bool",
-        "category": "Pipeline", "scope": "both",
+        "category": "Processing", "scope": "both",
         "label": "Extract full metadata",
-        "desc": "Read full EXIF/XMP during pipeline scan (slower but more complete).",
+        "desc": "Read full EXIF/XMP during Check metadata (slower but more complete).",
     },
 }
 
@@ -1040,11 +1040,11 @@ def repair_types(config, defaults):
     """Replace numeric and boolean leaves that cannot be read as their type.
 
     Older write paths stored settings without validating them, so a
-    ``config.json`` or a workspace's overrides can hold ``null``, ``"abc"``
+    ``config.json`` or the library's overrides can hold ``null``, ``"abc"``
     or an object where a number belongs, and every reader doing ``float()``
     or a comparison on it then fails. Each such leaf falls back to its
-    value in ``defaults``, or is dropped when ``defaults`` has none (for a
-    workspace, dropping it inherits the global value). A numeric string
+    value in ``defaults``, or is dropped when ``defaults`` has none. Dropping
+    a library override restores the global value. A numeric string
     such as ``"0.5"`` is converted rather than discarded.
 
     Only the type is repaired. A number outside the schema's range is left

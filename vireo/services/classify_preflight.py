@@ -3,7 +3,7 @@
 Before the streaming pipeline classifies a batch, it asks which photos would
 be served entirely from cached classifier runs and which the runtime skips
 without inference, so the ETA projects only real work. Each function reads
-the workspace-effective ``detector_confidence`` (through
+the effective library ``detector_confidence`` (through
 ``Database.get_effective_config``) and hands it to the ``db.model_runs``
 query that mirrors the runtime's gate.
 """
@@ -66,7 +66,7 @@ def get_classifier_run_cache_hits(
     Above-threshold animal detections must all have matching run keys.
     Photos with no usable animal target and no confident non-animal box
     count through their synthetic full-image anchor, including photos
-    whose only animal detections are below the workspace floor.
+    whose only animal detections are below the library floor.
 
     ``contextual_weak_photo_ids`` marks photos the classify loop will
     rescue with a lowered ``weak_confidence`` floor. For those photos

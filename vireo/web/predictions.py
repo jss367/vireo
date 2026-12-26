@@ -349,7 +349,7 @@ def create_predictions_blueprint(
             rules = inject_active_visual_model(rules)
             # Forward ``collection_id`` so ``visual_info`` (matched /
             # candidates / indexed) describes the collection-scoped Review
-            # queue the filter bar chip is showing — not a workspace-wide
+            # queue the filter bar chip is showing — not a library-wide
             # proxy that misrepresents the actual queue and also wastes
             # embedding work on photos outside it.
             rules, visual_info = visual_scope.apply_to_rules(
@@ -365,7 +365,7 @@ def create_predictions_blueprint(
             workspace = db.catalog_key
             if (after is None or after < 0 or after >= 2**63 or size is None or not 1 <= size <= 512
                     or collection_id or explicit_photo_ids is not None or rules or visual or status):
-                return json_error("Invalid workspace prediction page", 400)
+                return json_error("Invalid library prediction page", 400)
             if after and request.args.get("workspace_id", type=int) != workspace:
                 return json_error("The library changed. Reload Review.", 409)
             ids = db.predictions.review_photo_page(after, size + 1)
@@ -848,7 +848,7 @@ def create_predictions_blueprint(
         # these preconditions race against, and it can walk a 1,000-photo
         # selection. The lock is held for the decision, not for parsing. The
         # in-lock ``prediction_decisions.out_of_workspace_prediction_ids``
-        # filter re-checks the workspace half so a folder detach that lands in
+        # filter re-checks the library half so a folder detach that lands in
         # the window between parse and lock cannot tag a now-foreign photo.
         def _decide_batch_accept_predictions() -> ResponseReturnValue:
             selection_ids = all_photo_ids
@@ -929,7 +929,7 @@ def create_predictions_blueprint(
             # count folded into ``skipped_ambiguous`` would send them hunting
             # for a keyword conflict that does not exist.
             "skipped_superseded": len(skipped["superseded"]),
-            # Rows whose photo left the workspace between parse and lock. A
+            # Rows whose photo left the library between parse and lock. A
             # panel refresh drops the photo from view, so the user's next
             # step is neither Review nor a re-run — just the refresh — and
             # folding it into any of the other counts would misname it.
@@ -1004,7 +1004,7 @@ def create_predictions_blueprint(
         # A folder detach — itself a write — can happen between
         # ``_parse_prediction_ids`` and ``BEGIN IMMEDIATE``. Re-check
         # workspace ownership here so a batch cannot tag a photo that left
-        # the workspace in that window (and cannot write workspace-scoped
+        # the library in that window (and cannot write library-scoped
         # ``prediction_review`` state for a row it no longer owns). Skipped
         # rather than 403 for the same reason ``already_decided`` is: the
         # rest of the batch is still exactly what the user asked for, and
@@ -1230,7 +1230,7 @@ def create_predictions_blueprint(
         return db.predictions.decided_ids(pred_ids)
 
     def _prediction_status(db: Database, pred_id: int) -> str | None:
-        """Current review status of one prediction in the active workspace.
+        """Current review status of one prediction in the library.
 
         ``"pending"`` when no ``prediction_review`` row exists, ``None`` for an
         unknown id. Single-row decision routes check it against
@@ -1435,7 +1435,7 @@ def create_predictions_blueprint(
         """Validate a batch payload's ``prediction_ids``.
 
         Returns ``(prediction_ids, None)`` or ``([], error_response)``.
-        Every id must exist and belong to a photo in the active workspace, so
+        Every id must exist and belong to a photo in the library, so
         a batch can never reach across a workspace boundary.
 
         Size is bounded in the one unit the producer bounds: photos. These
@@ -1533,10 +1533,10 @@ def create_predictions_blueprint(
         superseded_ids = _superseded_prediction_ids(db, pred_ids)
         pred_ids = [pid for pid in pred_ids if pid not in superseded_ids]
 
-        # Same shape as batch-accept: the workspace half of
+        # Same shape as batch-accept: the library half of
         # ``_parse_prediction_ids`` runs outside the lock and a folder detach
         # can slip through in the parse→lock window. A reject writes no
-        # keyword, but a workspace-scoped ``prediction_review`` row for a
+        # keyword, but a library-scoped ``prediction_review`` row for a
         # now-foreign photo is the same class of leak the accept side
         # closes, and both endpoints filter identically for the same reason
         # they share ``_decided_prediction_ids``: a rule with two
@@ -1579,7 +1579,7 @@ def create_predictions_blueprint(
             # classification run replaced.
             "skipped_superseded": len(superseded_ids),
             # Same name and meaning as on the accept side: rows whose photo
-            # left the workspace between parse and lock. Reported so a
+            # left the library between parse and lock. Reported so a
             # panel-refresh caller can distinguish "detached mid-flight"
             # from "already rejected" or "superseded".
             "skipped_out_of_workspace": len(out_of_workspace_ids),
@@ -1769,7 +1769,7 @@ def create_predictions_blueprint(
                 return json_error("Prediction does not belong to the library", 404)
             # Review state lives in prediction_review now; predictions.model
             # is renamed to classifier_model. Sibling-alternative rejection
-            # goes through the workspace-scoped review table.
+            # goes through the library-scoped review table.
             pred = db.predictions.get_decision_row(pred_id)
             # prediction_review has an FK on prediction_id; writing review
             # state for a missing pred would raise an IntegrityError and

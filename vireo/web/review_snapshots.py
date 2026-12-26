@@ -1,4 +1,4 @@
-"""Local, workspace-bound catalog projections for automated photo review."""
+"""Local catalog data for automated photo review."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def valid_id(value: object) -> bool:
 
 def require_workspace(db: Database, expected: int, ids: list[int]) -> None:
     if not valid_id(expected):
-        raise ReviewConflict("Expected a positive workspace ID", "invalid_workspace", ids, 400)
+        raise ReviewConflict("expected_workspace_id must be a positive catalog key", "invalid_workspace", ids, 400)
     if expected != db.catalog_key or expected != db.catalog_key:
         raise ReviewConflict("The library changed", "workspace_changed", ids)
 
@@ -124,7 +124,7 @@ def create_review_snapshots_blueprint(get_db: GetDb, get_runner: GetRunner, json
     def review_photos() -> ResponseReturnValue:
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or body.keys() - {"expected_workspace_id", "photo_ids", "include"}:
-            return json_error("Expected workspace, photo_ids and optional include")
+            return json_error("Supply expected_workspace_id, photo_ids and optional include")
         ids = body.get("photo_ids")
         if (not isinstance(ids, list) or not 1 <= len(ids) <= 200
                 or not all(map(valid_id, ids)) or len(set(ids)) != len(ids)):
@@ -149,7 +149,7 @@ def create_review_snapshots_blueprint(get_db: GetDb, get_runner: GetRunner, json
         workspace = request.args.get("expected_workspace_id", type=int)
         collection = request.args.get("collection_id", type=int)
         if workspace is None or collection is None or not valid_id(collection):
-            return json_error("Expected positive workspace and collection IDs")
+            return json_error("Supply positive integers for expected_workspace_id and collection_id")
         db = get_db()
         with db.transaction():
             db.hold_read_snapshot()

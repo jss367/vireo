@@ -35,7 +35,7 @@ In the GPS jump audit, **Restore camera GPS** removes the reviewed correction fo
 **Reversible gaps that should be tracked**
 
 Remove orphans, audit drift repairs (including Resolve All), and duplicate
-keyword cleanup now appear in the active workspace's History. These are
+keyword cleanup now appear in History. These are
 audit-only entries marked “cannot undo”; they do not add Undo or Redo steps.
 Orphan-removal records retain the deleted photo IDs and paths after the catalog
 rows are gone. Drift repairs record the direction and metadata/queue changes;
@@ -52,10 +52,10 @@ snapshots described below.
 | Primary subject, reviewer regions, and active mask choice | Select/reset a primary subject, save/replace a reviewer-drawn region, and switch active mask variant. These actions currently have no Undo/Redo. Reviewer-box saves preserve existing edit history, but cannot restore a replaced box through Undo. Full reversal needs the previous region, selection, associated predictions, and invalidation of dependent analysis/preview state. |
 | GPS discrepancy review | Keep original GPS and queue assigned-place GPS corrections remain audit-only. Needs the previous review fingerprint and exact pending queue; a correction already written to disk requires a compensating metadata write. |
 | Pending metadata queue | Discard individual/all pending changes and queue location writes. `discard` is intentionally excluded today, but a queue snapshot could make it reversible. |
-| Workspace organization | Create/rename/delete workspaces, pin/reorder tabs, attach/detach/move folder memberships, subject-type selections, and new-image snapshots. Needs visibility and workspace-owned state; deleting a workspace also removes its history. |
+| Library organization | Pin or reorder tabs, add or remove folders, select subject types, and take snapshots of new images. |
 | Catalog maintenance | Remove missing originals from the catalog, remove a folder from the catalog, relocate a folder path, accept a new hash, and mark audit findings resolved. These need catalog snapshots even when originals remain on disk. |
 | Duplicate resolution before trash | Resolving duplicates changes loser flags and merges metadata onto the winner without complete undo. Requires the winner's original metadata and every affected association/visibility row. |
-| Settings and saved presets | Global/workspace settings, processing recipes, move rules, development/export presets, crop defaults, label descriptions, active models/labels, saved Misses thresholds, and recent destinations. No shared history today; global state also requires protection from edits in another workspace. Authentication credentials need their own explicit policy. |
+| Settings and saved presets | App and library settings, processing recipes, move rules, development/export presets, crop defaults, label descriptions, active models/labels, saved Misses thresholds, and recent destinations. These changes have no shared history. Authentication credentials need their own explicit policy. |
 
 Some currently supported setters still record an unchanged rating, flag, or label as an edit. Undo is safe but can appear to do nothing and those records can invalidate Redo. Also, generic keyword removal restores a tag as manually authored rather than preserving its previous provenance. These are consistency gaps; the new location snapshots preserve provenance explicitly.
 
@@ -70,11 +70,11 @@ Some currently supported setters still record an unchanged rating, flag, or labe
 | Confirm or remove a video sighting | Use Remove beside the sighting or confirm the species at that time again. These catalog changes are outside Undo. |
 | Find wildlife in a video | A completed run replaces the clip’s generated suggestions. Undo cannot recover earlier results. |
 | Scan/classify/analyze/download/recompute jobs | Job controls can pause/cancel applicable work; completed generated results have no general before/after snapshot. Capture-time repair and metadata repair deserve separate reversible snapshots if their results are expected to support Undo. |
-| Query, preview, validation, reveal/open, workspace navigation, job pause/resume/cancel | These are queries or have direct controls. Native text-field undo and unsaved editor history take precedence over catalog keyboard shortcuts. |
+| Query, preview, validation, reveal/open, library navigation, job pause/resume/cancel | These are queries or have direct controls. Native text-field undo and unsaved editor history take precedence over catalog keyboard shortcuts. |
 
-Undo history is workspace-scoped and bounded by `max_edit_history`. Catalog metadata and representatives can be shared between workspaces, so an older edit can encounter changes made elsewhere. Deleted vocabulary is deliberately not recreated by keyword/location replay, and prediction rows replaced by classification are skipped by checking a non-reusable instance token and current photo scope rather than trusting a reusable row ID or second-level timestamp. In-place enrichment of the same prediction preserves replay, including confidence, taxonomy, and full-fingerprint backfills. Schema version 16 adds lazily created prediction-history instance tokens that are removed automatically when their prediction is deleted. Earlier prediction-status snapshots without an instance token cannot prove identity and do not replay. These limitations need conflict-aware replay if stronger restoration guarantees are desired.
+The library keeps up to `max_edit_history` undo steps. Changes in any view can affect an older edit. Deleted vocabulary is deliberately not recreated by keyword/location replay, and prediction rows replaced by classification are skipped by checking a non-reusable instance token and current photo scope rather than trusting a reusable row ID or second-level timestamp. In-place enrichment of the same prediction preserves replay, including confidence, taxonomy, and full-fingerprint backfills. Schema version 16 adds lazily created prediction-history instance tokens that are removed automatically when their prediction is deleted. Earlier prediction-status snapshots without an instance token cannot prove identity and do not replay. These limitations need conflict-aware replay if stronger restoration guarantees are desired.
 
-A group Apply or prediction replacement is replayed as a unit. If a changed prediction was regenerated, an affected photo was deleted, or a newer decision conflicts with the saved state, Vireo retires the stale step and reports the conflict. It leaves the next edit for a separate Undo. The same protection applies to a highlight ranking changed in another workspace. When ID Conflicts submits several independent replacements, each replacement has its own Undo step.
+A group Apply or prediction replacement is replayed as a unit. If a changed prediction was regenerated, an affected photo was deleted, or a newer decision conflicts with the saved state, Vireo retires the stale step and reports the conflict. It leaves the next edit for a separate Undo. The same protection applies to a highlight ranking changed since the edit. When ID Conflicts submits several independent replacements, each replacement has its own Undo step.
 
 **Verification**
 

@@ -165,7 +165,7 @@ def _build_explorer_payload(db: Database, root_id: int | None = None) -> JsonDic
     ]
     # An unlinked label (or a taxon broader than class, such as the plant
     # phylum behind "Trees") cannot honestly be assigned to the selected
-    # class. Surface it separately as workspace-wide taxonomy cleanup instead
+    # class. Surface it separately as library-wide taxonomy cleanup instead
     # of making mammals/reptiles/plants look like missing Birds entries.
     workspace_uncounted = [
         entry for entry in uncounted if entry["class"] is None

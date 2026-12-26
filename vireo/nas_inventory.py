@@ -1,6 +1,6 @@
 """Read-only folder inventories for saved SSH targets, independent of SMB.
 
-A batch contains only the requested workspace folders. Paths are data on
+A batch contains only the requested library folders. Paths are data on
 stdin, never shell arguments. A failed or incomplete batch cannot establish
 that any original is missing.
 """

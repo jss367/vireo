@@ -261,7 +261,7 @@ def create_jobs_blueprint(
         """Bulk-cancel every queued pipeline in a workspace.
 
         Body (optional): ``{"workspace_id": <id>}``. Default scope is
-        the active workspace — matching what the user sees on the Jobs
+        the library — matching what the user sees on the Jobs
         page. Running pipelines and queued pipelines in OTHER
         workspaces are untouched.
 
@@ -945,7 +945,7 @@ def _run_regroup(
         {"phase": "Loading features from database", "current": 0, "total": 3},
     )
 
-    # Hold the workspace regroup lock across load/compute/save, like
+    # Hold the library regroup lock across load/compute/save, like
     # /api/pipeline/reflow and regroup-live. Without it this save can
     # land between a pipeline's regroup and miss stages (pairing its
     # miss flags with a grouping they never saw) or overwrite a
@@ -995,7 +995,7 @@ def _regroup_under_lock(
     ctx: JobLaunch, job: JobDict, thread_db: Database, pipeline_fns: SimpleNamespace, *, collection_id: int | None,
     effective_cfg: JsonDict, pipeline_cfg: JsonDict, db_path: str,
 ) -> tuple[JsonDict | None, JsonDict]:
-    """Load, group and save while holding the workspace regroup lock.
+    """Load, group and save while holding the library regroup lock.
 
     Returns ``(early_result, results)``: ``early_result`` is what the job
     returns when it stops early (cancelled, or no photos to group), with
@@ -1010,9 +1010,9 @@ def _regroup_under_lock(
         thread_db, collection_id=collection_id, config=effective_cfg,
     )
     if not photos:
-        msg = "No photos with pipeline features found. Run extract-masks first."
+        msg = "No photos have extracted features. Run Extract Features on the Process page first."
         ctx.runner.update_step(job["id"], "load", status="failed",
-                               error="No photos with pipeline features found")
+                               error="No photos have extracted features")
         for step_id in ("group", "save"):
             ctx.runner.update_step(job["id"], step_id, status="completed",
                                    summary="Skipped")
@@ -1064,9 +1064,9 @@ def _stamp_regroup_state(
     ctx: JobLaunch, thread_db: Database, pipeline_fns: SimpleNamespace, photos: list[JsonDict], *,
     collection_id: int | None, effective_cfg: JsonDict,
 ) -> None:
-    """Stamp or clear the workspace grouping fingerprint after a save.
+    """Stamp or clear the library grouping fingerprint after a save.
 
-    save_results replaced the whole workspace cache. Stamp the
+    save_results replaced the whole library cache. Stamp the
     grouping fingerprint only when this run covered the whole
     workspace; a collection-scoped run leaves a partial cache, so
     clear the stamp instead (as regroup_stage does) or the
@@ -1075,13 +1075,13 @@ def _stamp_regroup_state(
     Coverage is measured against the loaded photo snapshot, not
     the current collection membership: if a smart collection
     expanded (a rating just crossed the threshold, matching an
-    extra photo) or a new workspace photo was added between
+    extra photo) or a new library photo was added between
     ``load_photo_features`` and here, a re-resolve would falsely
     claim full-workspace coverage and stamp the fingerprint for
     a cache that in fact excluded the newly-eligible photo.
     """
     snapshot_photo_ids = {p["id"] for p in photos}
-    # The regroup route runs in the request's active workspace.
+    # The regroup route runs in the request's library.
     workspace_id = cast(int, ctx.workspace_id)
     if pipeline_fns.collection_covers_workspace(
         thread_db, ctx.workspace_id, collection_id,

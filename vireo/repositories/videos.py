@@ -1,4 +1,4 @@
-"""Workspace-scoped clip index. Clips never enter the photo processing queue."""
+"""Library-scoped clip index. Clips never enter the photo processing queue."""
 
 import json
 from collections import defaultdict

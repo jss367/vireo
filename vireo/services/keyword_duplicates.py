@@ -1,4 +1,4 @@
-"""Collapse duplicate keyword rows in the active workspace.
+"""Collapse duplicate keyword rows in the library.
 
 Duplicates are grouped by (normalized name, parent_id, type,
 species-bearing) — name alone is not identity: the location system
@@ -27,10 +27,10 @@ if TYPE_CHECKING:
 
 
 def merge_duplicate_keywords(db: Database) -> int:
-    """Find and merge normalized duplicate keywords in the active workspace.
+    """Find and merge normalized duplicate keywords in the library.
 
     A keyword is in scope when it — or any descendant — is tagged on a
-    photo in the active workspace. XMP import only tags the leaf of a
+    photo in the library. XMP import only tags the leaf of a
     hierarchical keyword ("Birds > Heron" tags Heron, not Birds), so
     duplicate ancestors usually have no photo_keywords rows of their
     own; walking up from the tagged leaves brings them in scope while

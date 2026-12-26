@@ -713,7 +713,7 @@ def create_app(db_path, thumb_cache_dir=None, api_token=None, *, trash=None):
     # Request hooks live in web.app_hooks; ``_get_db`` is the per-request
     # catalog connection every blueprint factory receives.
     _get_db = functools.partial(app_hooks.get_request_db, db_path)
-    # Endpoints that skip the workspace mutation reservation. Mutable: the
+    # Endpoints that skip the library mutation reservation. Mutable: the
     # /api/v1 alias loop at the end of create_app adds ``v1_<view>`` for
     # every aliased endpoint listed here, so headless clients get the same
     # exemptions.
@@ -1552,7 +1552,7 @@ def _register_v1_aliases(app, reservation_exempt_endpoints):
             view_func=view,
             methods=methods,
         )
-        # An alias is exempt from the workspace mutation reservation exactly
+        # An alias is exempt from the library mutation reservation exactly
         # when the view it aliases is, so the two surfaces can't drift.
         if endpoint_name in reservation_exempt_endpoints:
             reservation_exempt_endpoints.add(v1_endpoint)

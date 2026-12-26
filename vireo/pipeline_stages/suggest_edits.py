@@ -84,7 +84,7 @@ def suggest_edits_stage(
         db = run.database_factory(run.db_path)
         db.verify_catalog_key(run.workspace_id)
     except (sqlite3.Error, OSError, RuntimeError) as error:
-        log.exception("Pipeline suggested-edits stage could not open the catalog")
+        log.exception("Suggested edits stage could not open the catalog")
         run.errors.append(f"[{STAGE}] Fatal: {error}")
         _finish(run, "failed", "Failed", error=str(error))
         return
@@ -102,7 +102,7 @@ def suggest_edits_stage(
         try:
             _prepare_targets(run, db, media_dir, source_offline_reason)
         except _STAGE_ERRORS as error:
-            log.exception("Pipeline suggested-edits stage failed")
+            log.exception("Suggested edits stage failed")
             run.errors.append(f"[{STAGE}] Fatal: {error}")
             _finish(run, "failed", "Failed", error=str(error))
 

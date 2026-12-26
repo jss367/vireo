@@ -93,7 +93,7 @@ def thumbnail_stage(
         thumbs.finish()
     except Exception as e:  # broad: stage boundary; any failure is recorded as this stage's fatal error
         run.errors.append(f"[thumbnails] Fatal: {e}")
-        log.exception("Pipeline thumbnail stage failed")
+        log.exception("Thumbnail stage failed")
         run.stages["thumbnails"]["status"] = "failed"
         run.runner.update_step(run.job["id"], "thumbnails", status="failed", error=str(e))
         # This stage is the sole consumer of scan_to_thumb. Anything
@@ -772,7 +772,7 @@ def previews_stage(
         _record_previews_result(run, generated, skipped, failed, total)
     except Exception as e:  # broad: stage boundary; any failure is recorded as this stage's fatal error
         run.errors.append(f"[previews] Fatal: {e}")
-        log.exception("Pipeline previews stage failed")
+        log.exception("Previews stage failed")
         run.stages["previews"]["status"] = "failed"
         run.runner.update_step(run.job["id"], "previews", status="failed", error=str(e))
 
@@ -920,14 +920,14 @@ def _materialize_photo_preview(
         )
     except PreviewSourceUnavailable as exc:
         log.info(
-            "Skipping pipeline preview for photo %s: %s",
+            "Skipping preview for photo %s: %s",
             photo["id"], exc,
         )
         return "skipped"
     except ArtifactProducerFailed as exc:
         if isinstance(exc.__cause__, PreviewSourceUnavailable):
             log.info(
-                "Skipping pipeline preview for photo %s: %s",
+                "Skipping preview for photo %s: %s",
                 photo["id"], exc.__cause__,
             )
             return "skipped"
