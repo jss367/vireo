@@ -396,30 +396,51 @@
     return field === 'flag' ? 'enum' : field === 'rating' ? 'rating' : field.startsWith('has_') ? 'boolean' : '';
   }
 
-  // The clause a stored leaf means, whichever spelling saved it. Older views
-  // and collections say ``equals`` for ``is`` and true/false for 1/0, a list
-  // operator holding one value is the scalar operator, and ``is not yes`` is
-  // ``is no``. Every "is this clause that button?" question reads the clause
-  // through here, so a chip, a button's pressed state and the edit a click
-  // makes cannot disagree about a clause.
-  /** @returns {FilterLeaf | null} */
-  function plainForm(/** @type {FilterRule | null | undefined} */ node) {
-    if (!node || isGroup(node) || !isPlainLeaf(node)) return null;
-    let op = node.op === 'equals' ? 'is' : node.op;
-    let value = node.value;
-    if (Array.isArray(value) && value.length === 1 && (op === 'in' || op === 'not_in')) {
-      op = op === 'in' ? 'is' : 'is not';
-      value = /** @type {FilterScalar} */ (value[0]);
-    }
+  // The clause a stored leaf means, whichever spelling saved it. It rewrites
+  // only what the rule engine reads the same way: on a yes/no field,
+  // ``equals`` is ``is``, true/1/"1"/"true" is 1, false/0/"0"/"false" is 0 and
+  // ``is not yes`` is ``is no``; on a list-of-values field, ``equals`` is
+  // ``is`` and a list operator holding one value is the scalar operator; on a
+  // rating, ``equals`` is ``is`` and "3" is 3. Anything else comes back as
+  // stored. A label, a button's pressed state and the edit a click makes all
+  // read a clause through here, so they cannot disagree about it.
+  /** @returns {FilterLeaf} */
+  function normalForm(/** @type {FilterLeaf} */ node) {
     const type = fieldType(node.field);
-    if (type === 'boolean' && (op === 'is' || op === 'is not') && (YES.includes(value) || NO.includes(value))) {
+    let op = node.op;
+    let value = node.value;
+    if (['boolean', 'enum', 'rating'].includes(type) && op === 'equals') op = 'is';
+    if (type === 'boolean') {
+      const readable = (op === 'is' || op === 'is not') && (YES.includes(value) || NO.includes(value));
+      if (!readable) return { field: node.field, op: node.op, value };
       value = Number(YES.includes(value) === (op === 'is'));
       op = 'is';
-    } else if ((type === 'rating' || type === 'number') && typeof value === 'string' &&
-        value.trim() && !Number.isNaN(Number(value))) {
+    } else if (type === 'enum' && Array.isArray(value) && value.length === 1 && (op === 'in' || op === 'not_in')) {
+      op = op === 'in' ? 'is' : 'is not';
+      value = /** @type {FilterScalar} */ (value[0]);
+    } else if (type === 'rating' && typeof value === 'string' && value.trim() && !Number.isNaN(Number(value))) {
       value = Number(value);
     }
     return { field: node.field, op, value };
+  }
+
+  // What a chip and a rule row show: the operator and the value of one
+  // reading, never the stored operator beside a rewritten value. A yes/no
+  // rule the engine can read shows as "is" with Yes or No, and ``equals``
+  // shows as ``is`` where the engine reads it so. Every other rule shows its
+  // stored operator and stored value.
+  /** @returns {FilterLeaf} */
+  function shownForm(/** @type {FilterLeaf} */ node) {
+    const form = normalForm(node);
+    if (fieldType(node.field) === 'boolean' && form.op === 'is' && (form.value === 1 || form.value === 0)) return form;
+    return { ...node, op: node.op === 'equals' ? form.op : node.op };
+  }
+
+  // The same reading for a leaf that is only field, operator and value. A
+  // leaf with a qualifier (a pinned model, a case flag) is no button's clause.
+  /** @returns {FilterLeaf | null} */
+  function plainForm(/** @type {FilterRule | null | undefined} */ node) {
+    return node && !isGroup(node) && isPlainLeaf(node) ? normalForm(node) : null;
   }
 
   // Whether two rule nodes are the same clause, whatever spelling each has.
@@ -550,7 +571,8 @@
       const pair = Array.isArray(rule.value) ? rule.value : ['', ''];
       return `${pair[0]} and ${pair[1]}`;
     }
-    if (spec.type === 'boolean') return plainForm(rule)?.value === 0 ? 'No' : 'Yes';
+    // A value the engine cannot read as yes or no is shown as stored.
+    if (spec.type === 'boolean') return rule.value === 1 ? 'Yes' : rule.value === 0 ? 'No' : String(rule.value);
     if (spec.type === 'rating') {
       return `${rule.value} ${Number(rule.value) === 1 ? 'star' : 'stars'}`;
     }
@@ -590,8 +612,8 @@
       return 'Uncounted identification';
     }
     const spec = state.fields?.[rule.field] || { label: rule.field, type: 'text', ops: [] };
-    const opLabel = OP_LABELS[rule.op] || rule.op;
-    return `${spec.label} ${opLabel} ${valueLabel(spec, rule)}`;
+    const shown = shownForm(rule);
+    return `${spec.label} ${OP_LABELS[shown.op] || shown.op} ${valueLabel(spec, shown)}`;
   }
 
   // Sentence form of a whole node: a leaf reads as one clause, a group as
@@ -1699,8 +1721,12 @@
     const fieldOptions = state.fieldOrder.filter((key) =>
       (fieldAvailable(key) && !state.fields?.[key]?.picker_hidden) || key === node.field).map((key) =>
       `<option value="${key}" ${key === node.field ? 'selected' : ''}>${escapeHtml(state.fields?.[key]?.label || key)}</option>`).join('');
-    const opOptions = spec.ops.map((op) =>
-      `<option value="${escapeHtml(op)}" ${op === node.op ? 'selected' : ''}>${escapeHtml(OP_LABELS[op] || op)}</option>`).join('');
+    // The row shows the operator of the same reading its value control shows.
+    // An operator the field's list does not offer is listed as stored, so the
+    // row never shows a different operator in its place.
+    const shownOp = shownForm(node).op;
+    const opOptions = spec.ops.concat(spec.ops.includes(shownOp) ? [] : [shownOp]).map((op) =>
+      `<option value="${escapeHtml(op)}" ${op === shownOp ? 'selected' : ''}>${escapeHtml(OP_LABELS[op] || op)}</option>`).join('');
     return `<div class="vf-rule-row">
       <select data-action="field" data-path="${path}" aria-label="Filter field">${fieldOptions}</select>
       <select data-action="op" data-path="${path}" aria-label="Filter operator">${opOptions}</select>
@@ -2109,7 +2135,10 @@
       return `<div class="vf-value-pair"><input data-action="between-lo" data-path="${path}" type="${type}" value="${escapeHtml(pair[0])}" aria-label="Lower bound"><span>and</span><input data-action="between-hi" data-path="${path}" type="${type}" value="${escapeHtml(pair[1])}" aria-label="Upper bound"></div>`;
     }
     if (spec.type === 'boolean') {
-      return `<select data-action="value-bool" data-path="${path}" aria-label="Filter value"><option value="1" ${node.value ? 'selected' : ''}>Yes</option><option value="0" ${!node.value ? 'selected' : ''}>No</option></select>`;
+      const shown = shownForm(node).value;
+      // A value the engine cannot read as yes or no is shown as stored.
+      const stored = shown === 1 || shown === 0 ? '' : `<option value="" selected>${escapeHtml(String(shown))}</option>`;
+      return `<select data-action="value-bool" data-path="${path}" aria-label="Filter value">${stored}<option value="1" ${shown === 1 ? 'selected' : ''}>Yes</option><option value="0" ${shown === 0 ? 'selected' : ''}>No</option></select>`;
     }
     if (spec.type === 'enum' && spec.values) {
       const labels = spec.labels || {};
@@ -2272,6 +2301,9 @@
       } else if (action === 'value-select') {
         node.value = target.value;
       } else if (action === 'value-bool') {
+        // The row showed the rule as "is Yes" or "is No", so the choice is
+        // stored in that spelling.
+        node.op = 'is';
         node.value = target.value === '1' ? 1 : 0;
       } else if (action === 'between-lo' || action === 'between-hi') {
         const pair = Array.isArray(node.value) ? node.value.slice() : ['', ''];
