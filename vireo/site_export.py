@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 README = """# Photo site export
 
-This folder contains a snapshot of the active Vireo workspace. All catalogued
+This folder contains a snapshot of the Vireo library. All catalogued
 photos are included, regardless of publication, classification, flags, or album
 membership. Unavailable photos remain in the metadata with an error and no image.
 See site.json for completion status and errors. A run with errors is incomplete.

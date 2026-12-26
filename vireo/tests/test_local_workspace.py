@@ -120,7 +120,7 @@ def test_source_tree_size_converts_traversal_race_to_workspace_error(
 
     monkeypatch.setattr(local_workspace, "_walk_entries", raced_walk)
 
-    with pytest.raises(LocalWorkspaceError, match="Could not read workspace directory"):
+    with pytest.raises(LocalWorkspaceError, match="Could not read library folder"):
         local_workspace.source_tree_size(str(source))
 
 
@@ -214,7 +214,7 @@ def test_walk_entries_converts_queued_directory_stat_race(tmp_path, monkeypatch)
 
     monkeypatch.setattr(local_workspace.os, "lstat", disappearing_lstat)
 
-    with pytest.raises(LocalWorkspaceError, match="Could not read workspace directory"):
+    with pytest.raises(LocalWorkspaceError, match="Could not read library folder"):
         list(local_workspace._walk_entries(str(source)))
 
     # The walker no longer calls ``os.lstat`` inside the parent's scandir
@@ -351,7 +351,7 @@ def test_walk_entries_rejects_directory_after_transient_open_failure(
 
     monkeypatch.setattr(local_workspace.os, "open", transient_open)
 
-    with pytest.raises(LocalWorkspaceError, match="Workspace directory changed"):
+    with pytest.raises(LocalWorkspaceError, match="Folder changed during directory scan"):
         list(local_workspace._walk_entries(str(source)))
 
     assert failed
@@ -1517,7 +1517,7 @@ def test_stage_reports_overlap_when_roots_share_normalized_key(tmp_path, monkeyp
 
     monkeypatch.setattr(local_workspace, "_norm", lambda _path: "COLLIDES")
 
-    with pytest.raises(LocalWorkspaceError, match="Workspace roots overlap"):
+    with pytest.raises(LocalWorkspaceError, match="Library folders overlap"):
         stage_workspace(db, workspace_id, str(tmp_path / "local-data"))
     db.close()
 

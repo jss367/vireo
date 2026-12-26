@@ -98,7 +98,7 @@ def create_species_blueprint(get_db: GetDb, json_error: JsonError, db_path: str)
         def write() -> JsonDict | ErrorResponse:
             ws = body.get('observed_workspace_id')
             if type(ws) is not int or ws != db.catalog_key or ws != db.catalog_key:
-                return json_error('Workspace changed. Reload before reviewing.', 409)
+                return json_error('The library changed. Reload before reviewing.', 409)
             if not db.photos.get(photo_id, verify_workspace=True):
                 return json_error('Photo not found', 404)
             try:

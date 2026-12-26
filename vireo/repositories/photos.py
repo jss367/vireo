@@ -733,7 +733,7 @@ class PhotoRepository:
         if collection_id is not None:
             parts = self._build_collection_query(collection_id)
             if parts is None:
-                raise ValueError("collection not found in active workspace")
+                raise ValueError("collection not found in the library")
             coll_folder_join, coll_join_clause, coll_where, coll_params = parts
             coll_subquery = (
                 f"SELECT DISTINCT p.id FROM photos p "
@@ -812,7 +812,7 @@ class PhotoRepository:
         if collection_id is not None:
             parts = self._build_collection_query(collection_id)
             if parts is None:
-                raise ValueError("collection not found in active workspace")
+                raise ValueError("collection not found in the library")
             coll_folder_join, coll_join_clause, coll_where, coll_params = parts
             coll_subquery = (
                 "SELECT DISTINCT p.id FROM photos p "
@@ -904,7 +904,7 @@ class PhotoRepository:
         if collection_id is not None:
             parts = self._build_collection_query(collection_id)
             if parts is None:
-                raise ValueError("collection not found in active workspace")
+                raise ValueError("collection not found in the library")
             coll_folder_join, coll_join_clause, coll_where, coll_params = parts
             coll_subquery = (
                 "SELECT DISTINCT p.id FROM photos p "
@@ -977,7 +977,7 @@ class PhotoRepository:
         if collection_id is not None:
             parts = self._build_collection_query(collection_id)
             if parts is None:
-                raise ValueError("collection not found in active workspace")
+                raise ValueError("collection not found in the library")
             coll_folder_join, coll_join_clause, coll_where, coll_params = parts
             coll_subquery = (
                 "SELECT DISTINCT p.id FROM photos p "
@@ -1036,7 +1036,7 @@ class PhotoRepository:
         if collection_id is not None:
             parts = self._build_collection_query(collection_id)
             if parts is None:
-                raise ValueError("collection not found in active workspace")
+                raise ValueError("collection not found in the library")
             coll_folder_join, coll_join_clause, coll_where, coll_params = parts
             coll_subquery = (
                 "SELECT DISTINCT p.id FROM photos p "
@@ -1116,7 +1116,7 @@ class PhotoRepository:
         if collection_id is not None:
             parts = build_collection_query(collection_id)
             if parts is None:
-                raise ValueError("collection not found in active workspace")
+                raise ValueError("collection not found in the library")
             coll_folder_join, coll_join_clause, coll_where, coll_params = parts
             # Build a subquery that returns the photo IDs in this collection.
             # Use alias "p" to match the alias expected by _build_collection_query;

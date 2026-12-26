@@ -91,7 +91,7 @@ export class SubjectInspector {
       const result = await safeFetch(endpoint(data.photo_id), {}, {toast: false});
       if (!this.host.current(data)) return;
       if (result.workspace_id !== data.workspace_id || result.photo_id !== data.photo_id) {
-        throw new Error('The workspace changed. Reopen this photo.');
+        throw new Error('The library changed. Reopen this photo.');
       }
       this.rows = result.subjects;
       this.loaded = true;

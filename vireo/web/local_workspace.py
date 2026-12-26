@@ -42,7 +42,7 @@ def _stage_callbacks(runner: JobRunner, job: JobDict) -> tuple[Callable[..., Non
                 "current": current,
                 "total": total,
                 "current_file": path,
-                "phase": "Copying workspace locally",
+                "phase": "Copying the library locally",
                 "bytes_current": current_bytes,
                 "bytes_total": total_bytes,
             }
@@ -65,7 +65,7 @@ def _stage_callbacks(runner: JobRunner, job: JobDict) -> tuple[Callable[..., Non
             job["id"],
             "stage",
             status="completed",
-            summary="Workspace copied locally",
+            summary="Library copied locally",
         )
         runner.update_step(job["id"], "activate", status="running")
         return True
@@ -172,9 +172,9 @@ def create_local_workspace_blueprint(
         # manifest and ``local_folder_mappings`` from the catalog.
         if workspace_local_root_ids(db, workspace_id):
             return json_error(
-                "This workspace has folders working locally through the "
+                "This library has folders working locally through the "
                 "shared folder-scoped workflow. Sync or discard those folder "
-                "sessions before using the legacy workspace-level action.",
+                "sessions before using the whole-library action.",
                 409,
             )
         return None
@@ -231,7 +231,7 @@ def create_local_workspace_blueprint(
                 runner.set_steps(
                     job["id"],
                     [
-                        {"id": "stage", "label": "Copy workspace locally"},
+                        {"id": "stage", "label": "Copy the library locally"},
                         {"id": "activate", "label": "Switch catalog to local files"},
                     ],
                 )
@@ -255,7 +255,7 @@ def create_local_workspace_blueprint(
                     job["id"],
                     "activate",
                     status="completed",
-                    summary="Workspace is using local files",
+                    summary="The library is using local files",
                 )
                 _invalidate_caches(workspace_id)
                 return result
@@ -268,7 +268,7 @@ def create_local_workspace_blueprint(
             except LocalWorkspaceError as exc:
                 return json_error(str(exc), 409)
             if current["state"] != "remote":
-                return json_error("This workspace is already staged locally", 409)
+                return json_error("This library is already staged locally", 409)
             error = _folder_sessions_error(db, workspace_id)
             if error is not None:
                 return error
@@ -294,7 +294,7 @@ def create_local_workspace_blueprint(
         state = current["state"]
         is_sync_recovery = state == "recovery" and current.get("recovery_kind") == "sync"
         if state != "active" and not is_sync_recovery:
-            return json_error("This workspace is not working locally", 409)
+            return json_error("This library is not working locally", 409)
         error = _folder_sessions_error(db, workspace_id)
         if error is not None:
             return error
@@ -388,7 +388,7 @@ def create_local_workspace_blueprint(
                     job["id"],
                     "restore",
                     status="completed",
-                    summary="Workspace is using source storage",
+                    summary="The library is using source storage",
                 )
                 _invalidate_caches(workspace_id)
                 return result
@@ -439,7 +439,7 @@ def create_local_workspace_blueprint(
                     job["id"],
                     "discard",
                     status="completed",
-                    summary="Workspace is using source storage",
+                    summary="The library is using source storage",
                 )
                 _invalidate_caches(workspace_id)
                 return result
@@ -453,7 +453,7 @@ def create_local_workspace_blueprint(
                 return json_error(str(exc), 409)
             state = current["state"]
             if state == "remote":
-                return json_error("This workspace is not working locally", 409)
+                return json_error("This library is not working locally", 409)
             error = _folder_sessions_error(db, workspace_id)
             if error is not None:
                 return error
@@ -463,7 +463,7 @@ def create_local_workspace_blueprint(
             # workspace it never described to the user.
             if expected_state is not None and state != expected_state:
                 return json_error(
-                    "The local workspace changed since this page loaded; refresh to see its current state",
+                    "The local copy changed since this page loaded; refresh to see its current state",
                     409,
                 )
             if state == "recovery" and current.get("recovery_kind") == "sync" and not acknowledge_published:

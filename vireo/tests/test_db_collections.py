@@ -777,7 +777,7 @@ def test_missing_collection_short_circuits(db):
         "total": 0, "available": 0, "offline": 0,
     }
     assert db.collections.photo_ids(9999) == set()
-    with pytest.raises(ValueError, match="^collection not found in active workspace$"):
+    with pytest.raises(ValueError, match="^collection not found in the library$"):
         db.collections.count_photos_for_rules([], collection_id=9999)
 
 

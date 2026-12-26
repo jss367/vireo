@@ -1630,7 +1630,7 @@ function renderJobs() {
   if (otherWs.length > 0) {
     html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color);">';
     html += '<div style="font-size:11px;color:var(--text-invisible);margin-bottom:4px;">Earlier photo sets</div>';
-    html += '<div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;">Jobs can be long-running, so Vireo lets you change workspaces while your jobs run. You can still view them here.</div>';
+    html += '<div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;">These jobs were started for an earlier photo set and keep running. You can view them here.</div>';
     html += renderJobList(otherWs);
     html += '</div>';
   }

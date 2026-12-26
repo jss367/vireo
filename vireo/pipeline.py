@@ -1922,7 +1922,7 @@ def load_results(cache_dir, workspace_id, db=None, *, prune_missing=False, persi
     """
     if db is not None:
         if db.catalog_key != workspace_id:
-            raise ValueError("Saved review workspace does not match the library")
+            raise ValueError("Saved review does not match the library")
         from pipeline_locks import acquire_workspace_regroup
         from services.review_refresh import refresh_pending
         from services.saved_review import refresh_saved_suggestions

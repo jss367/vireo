@@ -179,7 +179,7 @@ def test_saved_recovery_rejects_a_retired_catalog_key(db, tmp_path):
     old = _old_review([pid])
     save_results_raw(old, str(tmp_path), current)
     save_results_raw(old, str(tmp_path), retired)
-    with pytest.raises(ValueError, match="catalog|workspace"):
+    with pytest.raises(ValueError, match="does not match the library"):
         load_results(str(tmp_path), retired, db=db)
     assert load_results_raw(str(tmp_path), current)["photos"][0]["label"] == "REJECT"
     assert load_results(str(tmp_path), current, db=db)["photos"][0]["label"] == "REVIEW"

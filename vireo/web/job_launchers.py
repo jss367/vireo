@@ -679,7 +679,7 @@ def create_job_launchers_blueprint(
                 if pending:
                     return json_error(
                         f'Wait for the "{job_type_name(pending["type"])}" job to finish before scanning; '
-                        "otherwise the scan would add folder rows the workspace's local "
+                        "otherwise the scan would add folder rows the local copy's "
                         "manifest doesn't cover.",
                         409,
                     )
@@ -737,8 +737,8 @@ def create_job_launchers_blueprint(
         skipped = [r for r in roots if r not in existing]
         if not existing:
             if roots:
-                return json_error("no workspace folders are currently on disk")
-            return json_error("this workspace has no folders to rescan")
+                return json_error("no library folders are currently on disk")
+            return json_error("the library has no folders to rescan")
         # A staged root is scanned at its local path, which is safe; a root
         # that contains another workspace's staged folder would walk that
         # folder's original source and duplicate its catalog rows. Also
@@ -1019,7 +1019,7 @@ def create_job_launchers_blueprint(
         )
         photo_ids = [pid for pid in photo_ids if pid in visible_set]
         if not photo_ids:
-            return json_error("no cacheable photos in current workspace")
+            return json_error("no cacheable photos in the library")
 
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
 

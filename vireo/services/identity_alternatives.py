@@ -66,7 +66,7 @@ class _IdentityBatch:
 
 def _check_replay_state(db: Database, photo_id: int, before: dict[str, Any], after: dict[str, Any], batch: _IdentityBatch) -> None:
     if photo_id not in db.photo_visibility.visible_photo_ids([photo_id]):
-        raise IdentityHistoryConflict('This photo is no longer visible in the reviewed workspace. Restore access before retrying history.')
+        raise IdentityHistoryConflict('This photo is no longer in the library. Restore it before retrying history.')
     current = db.identity_alternatives.for_photos([photo_id], include_resolved=True).get(photo_id)
     names = [name for data in (before, after) if data['identity']
              and data['identity']['status'] == 'unresolved' for name in data['identity']['candidates']]
@@ -115,7 +115,7 @@ def _queue_shared_keyword(
     """Every workspace sync must converge the shared sidecar to this decision."""
     workspaces = db.photo_visibility.workspace_ids_for_photo(photo_id)
     if not workspaces:
-        raise IdentityMergeConflict('Restore photo access in a workspace before merging its identification and keyword changes.')
+        raise IdentityMergeConflict('Restore the photo to the library before merging its identification and keyword changes.')
     queue = queue_keyword_add if present else queue_keyword_remove
     kind = 'keyword_add' if present else ('keyword_remove_flat' if flat_only else 'keyword_remove')
     for workspace_id in sorted(workspaces):

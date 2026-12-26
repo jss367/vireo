@@ -361,7 +361,7 @@ def _photo_ids_error(db: Database, photo_ids: object, json_error: _ErrorFor) -> 
     foreign = [pid for pid in photo_ids if pid not in visible_ids]
     if foreign:
         return json_error(
-            f"photo_ids not in the active workspace: {foreign}", 403
+            f"photo_ids not in the library: {foreign}", 403
         )
     return None
 

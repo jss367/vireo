@@ -367,7 +367,7 @@ def create_predictions_blueprint(
                     or collection_id or explicit_photo_ids is not None or rules or visual or status):
                 return json_error("Invalid workspace prediction page", 400)
             if after and request.args.get("workspace_id", type=int) != workspace:
-                return json_error("Workspace changed. Reload Review.", 409)
+                return json_error("The library changed. Reload Review.", 409)
             ids = db.predictions.review_photo_page(after, size + 1)
             page_ids = ids[:size]
             page_info = {"workspace_id": workspace, "next_photo": ids[size - 1] if len(ids) > size else None}
@@ -419,7 +419,7 @@ def create_predictions_blueprint(
                 body['observed_workspace_id'] != db.catalog_key
                 or body['observed_workspace_id'] != db.catalog_key
             ):
-                return json_error('Workspace changed; reload Review', 409)
+                return json_error('The library changed; reload Review', 409)
             current = db.predictions.evidence_review(detection_id)
             if current is None:
                 return json_error('Detection not found in the library', 404)
@@ -675,7 +675,7 @@ def create_predictions_blueprint(
             return json_error("Select one page of predictions to preview.")
         db = get_db()
         if prediction_decisions.out_of_workspace_prediction_ids(db, pred_ids):
-            return json_error("Prediction outside this workspace.", 404)
+            return json_error("Prediction outside this library.", 404)
         previews: dict[str, JsonDict] = {}
         covered: set[int] = set()
         for pred_id in pred_ids:
@@ -1479,8 +1479,7 @@ def create_predictions_blueprint(
         for photo_id in dict.fromkeys(photo_by_pred.values()):
             if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
                 return [], json_error(
-                    f"Photo {photo_id} does not belong to the "
-                    "active workspace", 403,
+                    f"Photo {photo_id} is not in the library", 403,
                 )
         return pred_ids, None
 
