@@ -365,7 +365,9 @@ def test_all_repeated_offset_changes_and_reset_without_a_zone_in_file_number_ord
     def row(number, prefix, clock, offset):
         return dict(id=number, filename=f"{prefix}{number:04d}.NEF", make="Test", model="Body", serial=None,
                     shutter_count=None, folder_path="/test", folder_id=1, timestamp=None, file_mtime=0,
-                    file_hash=None, clock_state="", date_time_original=f"2026:01:10 {clock}", gps_latitude=None,
+                    file_hash=None, clock_state="", clock_place=None, place_id=None, gps_review=None,
+                    exposure_time=None, f_number=None, iso=None, flash=None,
+                    date_time_original=f"2026:01:10 {clock}", gps_latitude=None,
                     gps_longitude=None, gps_date_time=None, subsec=None, subsec_fallback=None,
                     offset_original=offset, offset_time=None, offset_digitized=None)
 
