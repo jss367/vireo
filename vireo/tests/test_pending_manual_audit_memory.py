@@ -111,14 +111,13 @@ def test_manual_operations_resume_only_after_all_members_recover():
 
 
 def _drift(snapshot, *, stat_error=None):
-    rows = [{"id": 1, "folder_id": 7, "filename": "invented.jpg"}]
+    rows = [{"id": 1, "filename": "invented.jpg", "folder_path": "invented"}]
     keywords = [{"name": "User keyword"}]
     reader = Mock(return_value=snapshot)
     logger = SimpleNamespace(info=Mock(), warning=Mock())
     stat = Mock(side_effect=stat_error)
     paths = SimpleNamespace(splitext=posixpath.splitext, join=posixpath.join, exists=lambda path: True)
-    db = SimpleNamespace(photos=SimpleNamespace(list_page=lambda **kwargs: rows),
-                         folders=SimpleNamespace(tree=lambda: [{"id": 7, "path": "invented"}]),
+    db = SimpleNamespace(audit=SimpleNamespace(file_rows=lambda: rows),
                          photo_keywords=SimpleNamespace(get_for_photo=lambda pid: keywords))
     import audit
 
