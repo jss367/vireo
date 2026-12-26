@@ -91,7 +91,8 @@ if __name__ == "__main__":
         if accepted:
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                 print(f"status_id={accepted}", file=output)
-            print("Verified the Linux worker's passing result for this merge and workflow attempt.")
+            # Omni can recheck this exact ID through the job's Check Run API.
+            print(f"::notice::vireo-receipt-v1 {accepted}")
         else:
             print("No matching pass. Running on GitHub.")
     except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):

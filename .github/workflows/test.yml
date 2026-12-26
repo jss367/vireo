@@ -8,6 +8,7 @@ permissions:
   contents: read
   pull-requests: read
   statuses: read
+  checks: read
 
 concurrency:
   group: tests-${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -20,6 +21,7 @@ jobs:
     outputs:
       windows_times: ${{ steps.times.outputs.cache-matched-key }}
       local: ${{ steps.filter.outputs.local }}
+      verifier: ${{ steps.filter.outputs.verifier }}
       qa: ${{ steps.filter.outputs.qa }}
       python: ${{ steps.filter.outputs.python }}
       website: ${{ steps.filter.outputs.website }}
@@ -33,6 +35,8 @@ jobs:
     steps:
       - name: Classify changed files
         id: filter
+        env:
+          VERIFIER_APP_ID: ${{ vars.VIREO_VERIFIER_APP_ID }}
         uses: actions/github-script@v8
         with:
           script: |
@@ -120,6 +124,31 @@ jobs:
             core.setOutput("build", String(build));
             core.setOutput("native", String(native));
             core.setOutput("full", String(full));
+
+            // The verifier reads this job's annotation, never a PR checkout.
+            core.notice(["vireo-plan-v1", pr.number, context.payload.pull_request.head.sha,
+              context.sha, python, build, native].join(" "));
+
+            // Setting a variable alone must never turn off the hosted recheck.
+            // A previous pass on this head must not cover another run or rerun.
+            const app = Number(process.env.VERIFIER_APP_ID);
+            if (local && Number.isSafeInteger(app) && app > 0 && app !== 15368 && process.env.GITHUB_RUN_ATTEMPT === "1") {
+              try {
+                const { data: branch } = await github.rest.repos.getBranch({ ...context.repo, branch: "main" });
+                const required = branch.protection?.required_status_checks;
+                const pinned = (name, id) => required?.checks?.some(c => c.context === name && c.app_id === id);
+                if (branch.protected && ["non_admins", "everyone"].includes(required?.enforcement_level) &&
+                    pinned("test", 15368) && pinned("Vireo verification", app)) {
+                  const { data } = await github.rest.checks.listForRef({
+                    ...context.repo, ref: context.payload.pull_request.head.sha, app_id: app,
+                    check_name: "Vireo verification", filter: "all", per_page: 1,
+                  });
+                  if (data.total_count === 0) core.setOutput("verifier", true);
+                }
+              } catch {
+                core.info("Cannot confirm required verifier. Keeping hosted verification.");
+              }
+            }
 
             await core.summary
               .addHeading("Change classification")
@@ -364,13 +393,32 @@ jobs:
         if: needs.changes.outputs.mode == 'none'
         run: echo "No unit test executed the changed code on main; nothing to run. Browser smoke tests still run."
 
-  # Evaluate the file filters before allocating runners, including matrix jobs.
-  # Keep the required test check strict even when classification fails or a
-  # selected job is unexpectedly skipped.
+  # Only skip this required check on a proven pass. GitHub evaluates this
+  # condition after all dependencies settle, without allocating a runner.
+  # Keep the diagnostic step below for failures, cancellations and bad skips.
   test:
     needs: [changes, unit, lint, typecheck, frontend, e2e-smoke, rust, native-detail, performance]
-    if: always()
-    runs-on: ubuntu-latest
+    if: >-
+      always() && !(
+        needs.changes.result == 'success' && needs.frontend.result == 'success' &&
+        ((needs.changes.outputs.python == 'true' &&
+          needs.unit.result == 'success' && needs.lint.result == 'success' &&
+          needs.typecheck.result == 'success' && needs.e2e-smoke.result == 'success' &&
+          needs.performance.result == 'success') ||
+         (needs.changes.outputs.python == 'false' &&
+          needs.unit.result == 'skipped' && needs.lint.result == 'skipped' &&
+          needs.typecheck.result == 'skipped' && needs.e2e-smoke.result == 'skipped' &&
+          needs.performance.result == 'skipped')) &&
+        ((needs.changes.outputs.build == 'true' && needs.rust.result == 'success') ||
+         (needs.changes.outputs.build == 'false' && needs.rust.result == 'skipped')) &&
+        ((needs.changes.outputs.native == 'true' && needs.native-detail.result == 'success') ||
+         (needs.changes.outputs.native == 'false' && needs.native-detail.result == 'skipped')) &&
+        ((needs.changes.outputs.verifier == 'true' && github.run_attempt == '1') ||
+         (!needs.lint.outputs.worker && !needs.typecheck.outputs.worker &&
+          !needs.unit.outputs.worker_1 && !needs.unit.outputs.worker_2 &&
+          !needs.unit.outputs.worker_3 && !needs.unit.outputs.worker_4 &&
+          !needs.e2e-smoke.outputs.chromium && !needs.e2e-smoke.outputs.webkit)))
+    runs-on: ubuntu-slim
     timeout-minutes: 5
 
     steps:
