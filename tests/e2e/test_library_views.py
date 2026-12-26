@@ -1045,6 +1045,48 @@ def test_review_tab_on_a_filtered_view_starts_one_review_set_and_continues_it(li
     assert len(db.library.reviews(db.catalog_key)) == 1
 
 
+@pytest.mark.parametrize("moved_during", ["preview", "collections"])
+def test_review_start_belongs_to_the_view_it_was_clicked_on(live_server, page, moved_during):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    # Hold one request of the review start, as a slow library would.
+    held = []
+    step = "**/api/library/" + moved_during
+    page.route(step, lambda route: route.continue_() if held else held.append(route))
+    with page.expect_request(step):
+        page.get_by_role("button", name="Review this photo in Identify").click()
+
+    # Meanwhile the user moves on to another view and another tool. The
+    # Library sends one request at a time, so the new grid waits for the held one.
+    page.locator("#filterChips").get_by_role("button", name="Four stars and up ×").click()
+    _open_page(page, "By species")
+    with page.expect_response(step):
+        held[0].continue_()
+    later = page.get_by_role("button", name="Review these 5 photos in By species")
+    expect(later).to_be_visible()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    # Anything the first click still had to do is done once a later request returns.
+    page.evaluate("fetch('/api/library/views').then(r => r.json())")
+    expect(page).to_have_url(re.compile(r"/library\?"))
+    names = [row["name"] for row in db.library.reviews(db.catalog_key)]
+    if moved_during == "preview":
+        assert names == []
+    else:
+        # The set was already being saved. It keeps the name and photo of the view it came from.
+        assert len(names) == 1 and names[0].startswith("Four stars and up · ")
+        expect(page.locator("#toastContainer")).to_contain_text("Find it under Library tools → Reopen review")
+
+    later.click()
+    expect(page.locator("#cullCollection option:checked")).to_have_text(re.compile(r"^All photos · "))
+    newest = max(db.library.reviews(db.catalog_key), key=lambda row: row["collection"])
+    assert newest["count"] == 5 and newest["name"].startswith("All photos · ")
+
+
 def test_whole_library_identify_ignores_the_scope_identify_remembers(live_server, page):
     url, db = live_server["url"], live_server["db"]
     page.set_default_timeout(6000)

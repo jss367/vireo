@@ -27,5 +27,6 @@ declare function showDeleteDialog(ids:number[],companions:number,callback:(data:
 interface Window {VireoFilter?:MissFilterController;_vireoShortcuts?:{browse?:{flag?:string;reject?:string;unflag?:string}};Vireo:VireoPageHookRegistry&VireoInPageDialogs;buildSpeciesHighlightMenuItems?(ids:number[],options:{showFetchFallback:boolean}):MissMenuItem[];buildSpeciesRepresentativeMenuItems?(ids:number[],options:{showFetchFallback:boolean}):MissMenuItem[]}
 interface DocumentEventMap {'lifelist:changed':CustomEvent<{species?:string;photoId?:number}>;'lightbox:flagchanged':CustomEvent<{photoId?:number;flag?:string}>;'lightbox:photochanged':CustomEvent<{photoId?:number}>;'lightbox:closed':CustomEvent<void>}
 interface Window {
+  libraryHandoff(): string;
   requestRemoval(url: string, init: RequestInit): Promise<{failed_photo_ids?: number[]} | null>;
 }

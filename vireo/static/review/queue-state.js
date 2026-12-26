@@ -4,7 +4,7 @@
 import { getVisibleItems } from './grid.js';
 import { rqAnimalStates } from './queue-coverage.js';
 import { rqClearCrop } from './queue-focus.js';
-import { VireoFilter, safeFetch } from './shared.js';
+import { VireoFilter, libraryHandoff, safeFetch } from './shared.js';
 import { state } from './state.js';
 
 /** @type {ReviewQueueState} */
@@ -92,13 +92,6 @@ export function rqSave() {
   rqWrite('vireo:review-view:' + reviewQueue.workspace, rqViewSettings());
 }
 
-// The Library opens Identify on photos it names: the whole library, or one
-// fixed review set. The page then shows exactly those photos.
-export function rqOpenedByLibrary() {
-  var params = new URLSearchParams(window.location.search);
-  return params.get('from') === 'library' || params.has('library_review');
-}
-
 export async function initializeReviewQueue() {
   /** @type {{id:number}} */ var workspace = await safeFetch('/api/catalog?include_folders=0', {}, {toast: false});
   reviewQueue.workspace = workspace.id;
@@ -110,7 +103,7 @@ export async function initializeReviewQueue() {
   reviewQueue.source = ['auto', 'working', 'original'].includes(view.source || '') ? view.source || 'auto' : 'auto';
   // Everything below hides photos or predictions. A collection, photo, model,
   // status or score filter left from an earlier visit would do that unseen.
-  if (rqOpenedByLibrary()) return;
+  if (libraryHandoff()) return;
   if (Array.isArray(view.rules) || (view.rules && Array.isArray(view.rules.rules))) {
     reviewQueue.savedRules = view.rules;
     reviewQueue.savedVisual = view.visual || null;

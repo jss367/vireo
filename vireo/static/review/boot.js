@@ -34,11 +34,12 @@ import {
   bindReviewLifeListEvents, revealReviewPhoto, reviewErrorMessage, setReviewRating,
 } from './photo-actions.js';
 import {
-  initializeReviewQueue, reviewQueue, reviewQueueSelectCollection, rqOpenedByLibrary, rqRestoreFilters,
+  initializeReviewQueue, reviewQueue, reviewQueueSelectCollection, rqRestoreFilters,
 } from './queue-state.js';
 import { bindReviewQueue, flagReviewPhoto, queuePhotoMenuOptions } from './queue.js';
 import {
-  VireoFilter, VireoViewPreferences, formatShortcut, publishKeyboardShortcuts, registerPageHooks, reviewShortcutDefaults, safeFetch,
+  VireoFilter, VireoViewPreferences, formatShortcut, libraryHandoff, publishKeyboardShortcuts, registerPageHooks, reviewShortcutDefaults,
+  safeFetch,
   showToast,
 } from './shared.js';
 import { state } from './state.js';
@@ -152,7 +153,7 @@ async function initializeReviewPage() {
     root: /** @type {HTMLElement} */ (document.getElementById('vireoFilterBar')),
     scopeLabel: 'Identify · Predictions',
     onChange: loadPredictions,
-    startEmpty: rqOpenedByLibrary(),
+    startEmpty: !!libraryHandoff(),
     // Review keeps its collection scope outside the filter tree and passes
     // it separately as ``collection_id`` on /api/predictions. The Misses
     // handoff payload only serializes ``state.root``/``state.visual``, so

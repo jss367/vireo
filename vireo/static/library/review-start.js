@@ -1,7 +1,8 @@
 // What a review tab offers above the Library grid: the way into its tool on
-// the photos shown. The whole library opens the tool as it is. Any other view,
-// or a checked selection, is fixed as a named review set first, so the photos
-// under review stay the same while the view goes on changing.
+// the photos shown. The whole library opens the tool as it is, when the tool
+// can show the whole library. Any other view, or a checked selection, is fixed
+// as a named review set first, so the photos under review stay the same while
+// the view goes on changing.
 import {button,node} from './controls.js';
 
 /** @typedef {{collection:number, review:string, name:string, count:number, created:number|null}} ReviewSet */
@@ -36,16 +37,9 @@ function choices(buttons, text) {
   return [row, node('p', text)];
 }
 
-/** The photos a tool reads when it opens with no review set. By species shows
- * the analysis it last stored, and a Process run on one folder can have written that.
- * @param {string} id */
-export function plainScope(id) {
-  return id === 'cull' ? 'its most recent analysis, which can cover only part of your library' : 'your whole library';
-}
-
 /**
- * `whole` is what the tool reads when it opens with no review set, or false when it needs one.
- * @param {{tool:string, total:number, picked:number, whole:string|false, existing?:ReviewSet|null,
+ * `whole` is true when the tool can open with no review set and show exactly the photos of this view.
+ * @param {{tool:string, total:number, picked:number, whole:boolean, existing?:ReviewSet|null,
  *   open:() => unknown, start:() => unknown, resume:() => unknown}} options
  * @returns {HTMLElement[]}
  */
@@ -54,12 +48,11 @@ export function reviewChoices({tool, total, picked, whole, existing, open, start
     'Find it again under Library tools → Reopen review.';
   if (picked) {
     return choices([button('Review the ' + photos(picked).replace(' ', ' selected ') + ' in ' + tool, start, 'lv-primary')],
-      fixed + (whole ? ' Clear the selection to open ' + tool + ' on ' + whole + '.' :
-        ' Clear the selection to review every photo in this view.'));
+      fixed + ' Clear the selection to review ' + (whole ? 'your whole library.' : 'every photo in this view.'));
   }
   if (whole) {
     return choices([button('Open ' + tool, open, 'lv-primary')],
-      tool + ' opens on ' + whole + '. Check photos here first to review only those.');
+      tool + ' opens on your whole library. Check photos here first to review only those.');
   }
   if (!total) return [node('p', 'No photos in this view to review in ' + tool + '.')];
   const these = total === 1 ? 'this photo' : 'these ' + photos(total);

@@ -18,6 +18,7 @@ interface ReviewGroupView {alignEyes:boolean;linkedZoom:number;zoomLevel:number;
 interface Window {
   Vireo:VireoPageHookRegistry&{predictions:{decidedPredictionIds(value:unknown):number[];groupedDecisionTracker():{alreadyDecided(id:number):boolean;record(value:unknown):number[]}}};
   VireoFilter:ReviewFilterController;
+  libraryHandoff():string;
   VireoViewPreferences:{restoreAll(element:HTMLElement|null):void};
   VireoLoadingStatus:VireoLoadingStatusApi;
   escapeHtml(value:unknown):string;

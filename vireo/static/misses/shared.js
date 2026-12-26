@@ -17,6 +17,7 @@ export const photoThumbnailUrl = window.photoThumbnailUrl;
 
 /** The shared filter bar from vireo-filter.js, which _filterbar.html loads. */
 export const VireoFilter = /** @type {MissFilterController} */ (window.VireoFilter);
+export const libraryHandoff = window.libraryHandoff;
 
 /** @param {string} message @param {string=} kind */
 export function showToast(message, kind) {

@@ -15,12 +15,24 @@ function libraryToolForPath(path) {
   return libraryToolsByPath.get(path);
 }
 
+/**
+ * The photos the Library named when it opened this page: 'whole' for the whole
+ * library, 'set' for one fixed review set, '' when something else opened it.
+ * A page opened this way shows those photos. A collection, single photo or
+ * filter it saved on an earlier visit would hide some of them unseen, so the
+ * page leaves that saved scope out.
+ */
+function libraryHandoff() {
+  const params = new URLSearchParams(location.search);
+  if (params.has('library_review')) return 'set';
+  return params.get('from') === 'library' ? 'whole' : '';
+}
+
 (function() {
   const tool = libraryToolForPath(location.pathname);
-  // A tool the Library opened, on the whole library or on a fixed review set,
-  // keeps the Library's tabs. Library then returns to the view it came from.
-  const params = new URLSearchParams(location.search);
-  const opened = params.get('from') === 'library' || params.has('library_review');
+  // A tool the Library opened keeps the Library's tabs. Library then returns
+  // to the view it came from.
+  const opened = !!libraryHandoff();
   try {
     if (tool && !location.search && !location.hash &&
         (tool === 'inaturalist' || sessionStorage.getItem('vireo.library.active'))) {

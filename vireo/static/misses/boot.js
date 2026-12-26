@@ -4,7 +4,7 @@
 // ES module.
 
 import { state } from './state.js';
-import { VireoFilter, registerPageHooks } from './shared.js';
+import { VireoFilter, libraryHandoff, registerPageHooks } from './shared.js';
 import { getSinceParam } from './helpers.js';
 import { applyMissFilters, cloneMissFilterPayload, missFilterPayload } from './filters.js';
 import { applyLegacyMissScopes, noteLegacyScopeError } from './scope.js';
@@ -72,7 +72,7 @@ VireoFilter.init({
     : 'Review · Possible misses',
   excludedValues: { flag: ['rejected'] },
   // The Library opens this page on every possible miss in the library.
-  startEmpty: new URLSearchParams(location.search).get('from') === 'library',
+  startEmpty: libraryHandoff() === 'whole',
   onChange: applyMissFilters,
 }).then(function() {
   return applyLegacyMissScopes();

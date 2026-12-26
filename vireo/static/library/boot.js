@@ -16,7 +16,7 @@ import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,marks,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
 import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
-import {plainScope,reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
+import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
@@ -66,8 +66,9 @@ function reviewUrl(name, row) {
   const path = name === 'id-conflicts' ? '/id-conflicts/review' : toolPath(name);
   return path + '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
 }
-// The marker tells the tool to drop any photo scope it saved, and keeps the
-// Library's tabs on the tool page, so Library returns to this view.
+// `from=library` with no review set says "the whole library" (libraryHandoff in
+// vireo-library-links.js). The tool then leaves out any photo scope it saved,
+// and keeps the Library's tabs, so Library returns to this view.
 /** @param {string} name */
 function wholeLibraryUrl(name) {
   const named = name === 'locations' ? 'scope=all&' :
@@ -260,6 +261,9 @@ function hasFilters() {
 /** @param {string} name */
 function wholeLibrary(name) {
   if (!catalog.tools_read_library || scope.saved_id || scope.view.source.id || hasFilters()) return false;
+  // By species with no review set shows the analysis it last stored, and a
+  // Process run on one folder can have written that. It always gets a set.
+  if (name === 'cull') return false;
   // ID Conflicts reads one collection, so it needs the one that holds every photo.
   return name !== 'id-conflicts' || !!catalog.whole_collection;
 }
@@ -894,7 +898,7 @@ function actionLabel() {
 function reviewSummary() {
   const name = tools.get(tool) || '';
   el('toolSummary').replaceChildren(...reviewChoices({
-    tool:name, total:result.total, picked:selected.size, whole:wholeLibrary(tool) && plainScope(tool), existing:result.review,
+    tool:name, total:result.total, picked:selected.size, whole:wholeLibrary(tool), existing:result.review,
     open:() => location.assign(wholeLibraryUrl(tool)), start:startReview,
     resume:() => location.assign(reviewUrl(tool, result.review)),
   }));
@@ -908,18 +912,25 @@ async function startReview() {
   finally { startingReview = false; }
 }
 async function fixReviewSet() {
-  const ids = [...selected];
+  // The photos, the name and the tool all belong to the view on screen at the
+  // click. Every load of another view, filter or tool advances `generation`.
+  const gen = generation, target = tool, ids = [...selected];
   const expected = ids.length || result.total;
+  const name = reviewSetName((ids.length ? photoCount(ids.length) + ' from ' : '') + viewSummary(), result.review?.name);
   const data = await request('library/preview',{...scope,action:'collection',...(ids.length ? {selection:ids} : {})});
+  // The user moved on while the photos were being fixed, so nothing is made.
+  if (gen !== generation) return;
   if (data.blocked) throw new Error('Finish local work or pending archive changes before reviewing these photos.');
   if (!data.token || data.count !== expected) {
     void load();
     throw new Error('These photos changed. Check the grid, then start the review again.');
   }
-  const summary = (ids.length ? photoCount(ids.length) + ' from ' : '') + viewSummary();
-  const created = await request('library/collections',{action:'collection',token:data.token,
-    name:reviewSetName(summary, result.review?.name)});
-  location.assign(reviewUrl(tool, created));
+  const created = await request('library/collections',{action:'collection',token:data.token,name});
+  if (gen === generation) return location.assign(reviewUrl(target, created));
+  // The set was saved after the user moved on. They stay where they are, and
+  // a review tab reloads so it offers to continue this set.
+  window.showToast?.('Saved the review set ' + name + '. Find it under Library tools → Reopen review.', 'info');
+  if (reviewTools.has(tool) && scope && !opening) void load(Number(anchorCard()?.dataset.photo || 0));
 }
 /** @param {string[]} headings @param {(string|number|HTMLElement)[][]} rows */
 function table(headings,rows) {
