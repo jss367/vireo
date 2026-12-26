@@ -371,20 +371,39 @@ def test_map_action_is_off_when_no_chosen_photo_has_coordinates(live_server, pag
     expect(action).to_have_attribute("title", "None of these photos has coordinates")
 
 
-def test_map_action_stays_on_when_the_grid_does_not_load_coordinates(live_server, page):
-    """Without the location card field the rows cannot say, so the command stays
-    available and the map explains the missing coordinates."""
+def test_map_action_knows_coordinates_without_the_location_card_field(live_server, page):
+    """The command reads each card's coordinates whether or not a card field shows them."""
     config.save({**config.load(), "browse_card_fields": ["filename", "rating"]})
     cards = _home(live_server, page)
+    expect(cards.first).not_to_contain_text("No coordinates")
     cards.first.locator("input").check()
     cards.last.locator("input").check()
     cards.last.locator("img").click(button="right")
     item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(item).to_have_attribute("aria-disabled", "true")
+    expect(item).to_have_attribute("title", "None of these photos has coordinates")
+    page.keyboard.press("Escape")
+
+    ids = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
+    live_server["db"].conn.execute("UPDATE photos SET latitude = 1.5, longitude = 2.5 WHERE id = ?", (ids[1],))
+    live_server["db"].conn.commit()
+    page.route("https://unpkg.com/**", lambda route: route.abort())
+    page.reload()
+    expect(cards).to_have_count(5)
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    cards.last.locator("img").click(button="right")
     expect(item).to_have_attribute("aria-disabled", "false")
     with page.expect_request("**/api/library/resolve"):
         item.click()
-    expect(page.locator("#viewResults")).to_contain_text("no coordinates")
+    expect(page.locator("#toolSummary")).to_contain_text("1 with coordinates")
     expect(page.locator("#coverage")).to_contain_text("2 photos")
+
+
+def test_map_tool_explains_a_view_with_no_coordinates(live_server, page):
+    _home(live_server, page)
+    page.goto(live_server["url"] + "/library?tool=map")
+    expect(page.locator("#viewResults")).to_contain_text("These photos have no coordinates")
 
 
 def test_photo_menu_names_inspect_and_sets_delete_apart(live_server, page):

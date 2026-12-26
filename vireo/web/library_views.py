@@ -169,8 +169,9 @@ def create_library_blueprint(
                     fields = db.effective_config().get("browse_card_fields") or []
                     if "species" in fields:
                         attach_species(db, cards)
-                    if "location_status" in fields:
-                        attach_location_statuses(db, cards)
+                    # Every card says whether it has coordinates: Show on map reads it
+                    # whether or not the card field that displays it is on.
+                    attach_location_statuses(db, cards)
                     if "prediction_confidence" in fields:
                         attach_prediction_confidence(db, cards)
                 if cards:
