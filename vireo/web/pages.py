@@ -43,7 +43,6 @@ _TEMPLATES = {
     "/review": "review.html",
     "/edit": "photo_editor.html",
     "/lightroom": "lightroom.html",
-    "/audit": "audit.html",
     "/cull": "cull.html",
     "/pipeline": "pipeline.html",
     "/pipeline/review": "pipeline_review.html",
@@ -138,6 +137,15 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
     @blueprint.get("/compare")
     def legacy_compare() -> ResponseReturnValue:
         return redirect("/id-conflicts")
+
+    @blueprint.get("/audit")
+    def audit() -> ResponseReturnValue:
+        if "library_review" in request.args or "collection_id" in request.args:
+            db = get_db()
+            token = request.args.get("library_review")
+            if not token or db.library.review_target(token) != (db.catalog_key, request.args.get("collection_id", type=int)):
+                abort(409, "Audit review unavailable. Reopen the view in Library.")
+        return render_template("audit.html")
 
     @blueprint.get("/id-conflicts/review")
     def fixed_id_conflicts() -> ResponseReturnValue:

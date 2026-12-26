@@ -34,7 +34,7 @@ function stepRateLine(job, step) {
   if (job.status === 'paused' || job.status === 'pausing') return 'Paused';
   // The scan step spans metadata, indexing and working copies. Only
   // the worker knows which interval produced the current count.
-  if (job.type === 'import-in-place') return '';
+  if (job.type === 'import-in-place' || job.type === 'audit') return '';
   var scan = job.type === 'scan' || job.type === 'metadata-repair';
   var progress = step.progress || {};
   var current = progress.current || 0;

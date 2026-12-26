@@ -270,6 +270,7 @@
       "POST /api/inat/submit",
       "POST /api/inat/submit-batch",
       "POST /api/jobs/<job_id>/source-cleanup",
+      "POST /api/jobs/audit",
       "POST /api/jobs/batch-delete",
       "POST /api/jobs/capture-time",
       "POST /api/jobs/classify",

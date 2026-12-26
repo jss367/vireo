@@ -83,6 +83,7 @@ function renderCardHeader(job, options, isLive) {
     const status = job.status === 'cancelled' ? 'Canceled' : job.status.charAt(0).toUpperCase() + job.status.slice(1);
     html += '<span class="job-detail-status ' + escapeAttr(job.status) + '">' + escapeHtml(status) + '</span>';
   }
+  if (job.type === 'audit') html += auditLink(job);
   if (isLive) html += renderJobControls(job);
   html += '</div>';
   if (isLive && (job.control_unavailable_reason || (!job.pausable && job.pause_unavailable_reason))) {
@@ -151,8 +152,10 @@ function scanEstimate(job, progress) {
 
 /** @param {JobsRow} job */
 function renderProgressMeta(job) {
+  if (job.type === 'audit' && !isLiveStatus(job.status)) return '';
   var visibleProgress = activeProgress(job.progress);
   if (!visibleProgress) return '';
+  if (job.type === 'audit') visibleProgress.label = job.progress?.phase || 'Current check';
   var estimate = scanEstimate(job, visibleProgress);
   if (estimate) return estimate;
   var html = '';
@@ -380,4 +383,16 @@ function renderImportRecovery(job, isLive) {
     parts.push('No progress was recorded before the restart.');
   }
   return parts.join(' ');
+}
+
+/** @param {JobsRow} job */
+function auditLink(job) {
+  const cfg = jobConfig(job);
+  const params = new URLSearchParams({job:job.id});
+  if (cfg.review) {
+    params.set('library_review', cfg.review);
+    params.set('collection_id', String(cfg.collection_id));
+  }
+  const hash = cfg.check && cfg.check !== 'all' ? '#' + encodeURIComponent(cfg.check) : '';
+  return '<a href="/audit?' + escapeAttr(params.toString() + hash) + '">Open audit results</a>';
 }

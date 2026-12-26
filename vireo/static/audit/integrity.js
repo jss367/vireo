@@ -1,18 +1,25 @@
 // The Integrity tab: re-hashing every file against its import-time hash
-// (the verify-hashes job), the flagged files, and accepting a file's current
+// (the integrity check), the flagged files, and accepting a file's current
 // content as its new baseline.
 // ES module.
 
 import { HASH_STATUS_LABELS, state } from './state.js';
 import { byId, errorMessage, postAuditAction } from './helpers.js';
-import { escapeAttr, escapeHtml, estimateSuffix, safeFetch, timeAgo } from './shared.js';
+import { escapeAttr, escapeHtml, safeFetch, timeAgo } from './shared.js';
+import { guardRepairs } from './jobs.js';
 import { loadSummary } from './summary.js';
 
+let integrityRequest = 0;
 export async function loadIntegrity() {
+  const seq = ++integrityRequest;
   try {
-    state.integrityData = await safeFetch('/api/audit/integrity', {}, { toast: false });
+    const data = /** @type {AuditIntegrity} */ (await safeFetch('/api/audit/integrity', {}, { toast: false }));
+    if (seq !== integrityRequest) return;
+    state.integrityData = data;
     renderIntegrity();
+    guardRepairs();
   } catch(e) {
+    if (seq !== integrityRequest) return;
     var el = byId('integrityContent');
     el.innerHTML = '<div class="empty-msg"></div>';
     /** @type {ChildNode} */ (el.firstChild).textContent = 'Error loading integrity state: ' + errorMessage(e);
@@ -57,57 +64,14 @@ async function acceptHash(photoId) {
   loadSummary();
 }
 
-/** Poll the verify-hashes job once a second until it ends, showing its progress. @param {string} jobId @param {HTMLElement} status */
-async function waitForVerifyJob(jobId, status) {
-  while (true) {
-    await new Promise(function(r) { setTimeout(r, 1000); });
-    var job = /** @type {AuditVerifyJob} */ (await safeFetch('/api/jobs/' + jobId, {}, { toast: false }));
-    if (['completed', 'failed', 'cancelled', 'expired'].includes(job.status)) return job;
-    var p = job.progress || {};
-    if (p.total) {
-      status.textContent = 'Hashing ' + p.current + ' / ' + p.total +
-        (p.current_file ? ' — ' + p.current_file : '') + (job.status === 'running' ? estimateSuffix(p) : '');
-    }
-  }
-}
-
-/** @param {AuditVerifyJob} job @param {HTMLElement} status */
-function showVerifyResult(job, status) {
-  if (job.status === 'completed' && job.result) {
-    var r = job.result;
-    var problems = (r.modified || 0) + (r.corrupt || 0) + (r.unreadable || 0);
-    var parts = [r.checked + ' file(s) checked'];
-    if (r.baselined) parts.push(r.baselined + ' baselined (no prior hash)');
-    if (r.missing) parts.push(r.missing + ' missing (see Orphans)');
-    parts.push(problems > 0 ? problems + ' problem(s) found' : 'no problems');
-    status.textContent = parts.join(', ');
-    status.style.color = problems > 0 ? 'var(--danger)' : 'var(--accent)';
-  } else {
-    status.textContent = 'Verification ' + job.status;
-    status.style.color = 'var(--warning)';
-  }
-}
-
-export async function runHashVerify() {
-  var status = byId('integrityStatus');
-  var btn = /** @type {HTMLButtonElement} */ (byId('btnVerify'));
-  btn.disabled = true;
-  status.textContent = 'Starting hash verification...';
-  status.style.color = '';
-  try {
-    var resp = /** @type {{job_id: string}} */ (await safeFetch('/api/jobs/verify-hashes', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: '{}',
-    }, { toast: false }));
-    showVerifyResult(await waitForVerifyJob(resp.job_id, status), status);
-  } catch(e) {
-    status.textContent = 'Error: ' + errorMessage(e);
-    status.style.color = 'var(--danger)';
-  }
-  btn.disabled = false;
-  await loadIntegrity();
-  loadSummary();
+/** @param {NonNullable<AuditVerifyJob['result']>} r */
+export function showIntegrityReport(r) {
+  const problems = (r.modified || 0) + (r.corrupt || 0) + (r.unreadable || 0);
+  const parts = [r.checked + ' file(s) checked'];
+  if (r.baselined) parts.push(r.baselined + ' baselined (no prior hash)');
+  if (r.missing) parts.push(r.missing + ' missing (see Orphans)');
+  parts.push(problems + ' hash problem(s)');
+  byId('integrityStatus').textContent = parts.join(', ');
 }
 
 /** The flagged rows' Accept Current File buttons, delegated because the table is re-rendered. */

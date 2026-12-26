@@ -14,11 +14,6 @@ export function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Yield so the status line paints before a blocking scan request. */
-export function paintFirst() {
-  return new Promise(function(r) { setTimeout(r, 50); });
-}
-
 /** POST JSON to an audit action, ignoring failures (safeFetch already toasts them). @param {string} url @param {unknown} body */
 export async function postAuditAction(url, body) {
   try {
