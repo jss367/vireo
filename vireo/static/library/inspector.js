@@ -16,6 +16,26 @@ const toggle = el('toggleInspector');
 const wide = matchMedia('(min-width: 1050px)');
 const preference = 'vireo.library.inspectorOpen';
 
+/**
+ * How much of the view visual search can reach. A photo can be found by
+ * description once the Classify stage has stored its features for the active
+ * model. `line` goes in the count line and `stat` in the Inspector.
+ * @param {Data} result @returns {{line:string, stat?:[string, number]}}
+ */
+export function visualSearchStatus(result) {
+  if (result.coverage) {
+    const {indexed, candidates} = result.coverage;
+    return {line:'visual search compared ' + indexed.toLocaleString() + ' of ' + photos(candidates),
+      stat:['Compared by visual search', indexed]};
+  }
+  if (!result.model) return {line:'visual search unavailable: no active model'};
+  if (!result.visual_search) return {line:'visual search unavailable: the active model cannot search by description'};
+  return {line:result.indexed.toLocaleString() + ' of ' + result.total.toLocaleString() + ' ready for visual search',
+    stat:['Ready for visual search', result.indexed]};
+}
+/** @param {number} n */
+function photos(n) { return n.toLocaleString() + (n === 1 ? ' photo' : ' photos'); }
+
 /** @param {Data} result */
 function summary(result) {
   title.textContent = 'Current view';
@@ -26,7 +46,8 @@ function summary(result) {
   stat('Photos',result.total);
   stat('Available',result.available);
   stat('Offline',result.offline);
-  if (result.model) stat('Indexed',result.indexed);
+  const visual = visualSearchStatus(result).stat;
+  if (visual) stat(...visual);
   body.append(node('strong',el('navPhotoView').title || result.source),counts);
   if (result.total) body.append(node('p','Check photos to see their species, locations and other keywords.'),
     node('small','Shift-click to select a range. Press Space to toggle a photo.'));

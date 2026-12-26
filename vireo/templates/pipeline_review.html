@@ -101,14 +101,14 @@
   color: var(--text-muted);
 }
 .empty-state h2 { font-size: 20px; margin-bottom: 8px; color: var(--text-secondary); }
-.empty-state p { font-size: 14px; max-width: 400px; margin: 0 auto; line-height: 1.5; }
+.empty-state p { font-size: 14px; max-width: 460px; margin: 0 auto; line-height: 1.5; }
 .readiness-stages {
   display: grid;
   grid-template-columns: auto auto;
   gap: 4px 12px;
   margin: 16px auto;
   font-size: 13px;
-  max-width: 360px;
+  max-width: 420px;
   text-align: left;
 }
 .readiness-stages .stage-name { color: var(--text-dim); }
@@ -117,8 +117,8 @@
 .readiness-stages .stage-partial { color: var(--warning, #ff9800); }
 .readiness-stages .stage-missing { color: var(--text-dim); }
 .readiness-actions { margin-top: 16px; display: flex; justify-content: center; gap: 12px; }
-.readiness-actions button { padding: 8px 16px; }
-.readiness-actions .compute-btn { background: var(--accent); color: var(--accent-text); border: none; border-radius: 4px; cursor: pointer; }
+.readiness-actions button, .readiness-actions .compute-btn { padding: 8px 16px; }
+.readiness-actions .compute-btn { background: var(--accent); color: var(--accent-text); border: none; border-radius: 4px; cursor: pointer; font-size: 14px; text-decoration: none; display: inline-block; }
 .readiness-actions .compute-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .degraded-banner {
@@ -1816,7 +1816,7 @@ input[type="range"]::-moz-range-thumb {
     <section id="loadingPhotos" class="loading-photos" hidden></section>
     <div class="empty-state" id="emptyState" style="display:none;">
       <h2 id="emptyStateHeading">No results yet</h2>
-      <p>Use Process Review to organize encounters and review bursts.</p>
+      <p>Review groups your photos into encounters and bursts, and ranks the photos in each.</p>
       <p id="emptyStateBody"></p>
       <div class="readiness-stages" id="readinessStages"></div>
       <div class="readiness-actions" id="readinessActions"></div>
