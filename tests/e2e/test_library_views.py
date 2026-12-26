@@ -1021,24 +1021,24 @@ def test_possible_misses_opened_on_the_whole_library_drops_its_saved_filters(liv
     page.wait_for_function("window.VireoFilter?.isReady() && VireoFilter.hasFilters()")
 
 
-def test_review_tab_names_what_each_tool_reads_without_a_review_set(live_server, page):
+def test_review_tab_offers_a_review_set_when_the_tool_cannot_show_the_whole_library(live_server, page):
     url, db = live_server["url"], live_server["db"]
     page.set_default_timeout(6000)
     page.goto(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.locator(".lv-card input").first.check()
     summary = page.locator("#toolSummary")
-    _open_page(page, "Identify")
-    expect(summary).to_contain_text("Clear the selection to open Identify on your whole library.")
-    # By species shows the analysis it last stored, which one folder's Process run can have written.
+    # By species opened on its own shows the analysis it last stored, which one
+    # folder's Process run can have written. The tab fixes the photos on screen instead.
     _open_page(page, "By species")
-    expect(summary).to_contain_text(
-        "Clear the selection to open By species on its most recent analysis, "
-        "which can cover only part of your library."
-    )
+    expect(summary.get_by_role("button", name="Review these 5 photos in By species")).to_be_visible()
+    expect(summary.get_by_role("button", name="Open By species")).to_have_count(0)
+    expect(page).to_have_url(url + "/library?tool=cull")
+    page.locator(".lv-card input").first.check()
+    expect(summary).to_contain_text("Clear the selection to review every photo in this view.")
+    _open_page(page, "Identify")
+    expect(summary).to_contain_text("Clear the selection to review your whole library.")
 
-    # ID Conflicts reads one collection. With none that holds every photo, the
-    # tab fixes the photos on screen as a review set instead of opening the tool.
+    # ID Conflicts reads one collection. With none that holds every photo, its tab does the same.
     with db.transaction():
         db.conn.execute(
             "UPDATE collections SET rules=? WHERE id=?",
@@ -1048,7 +1048,7 @@ def test_review_tab_names_what_each_tool_reads_without_a_review_set(live_server,
     expect(page.locator(".lv-card")).to_have_count(5)
     _open_page(page, "ID Conflicts")
     expect(page.get_by_role("button", name="Review these 5 photos in ID Conflicts")).to_be_visible()
-    expect(page).to_have_url(re.compile(r"/library"))
+    expect(page).to_have_url(url + "/library?tool=id-conflicts")
 
 
 def test_review_tab_on_a_filtered_view_starts_one_review_set_and_continues_it(live_server, page):
