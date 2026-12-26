@@ -38,8 +38,12 @@ def review_source(view: JsonDict, saved_id: int | None) -> str:
     """Identify the view a fixed review set covers, so the same view can find its set again.
 
     A snapshot's members come from its saved id, so the id is part of the key.
+    Equivalent spellings of one view hash alike: the catalog is already checked
+    by ``ResolvedView``, and empty choices, rules or visual are the defaults a
+    stored definition omits.
     """
-    return digest(["review", view, saved_id])
+    key = {k: v for k, v in view.items() if k != "catalog" and not (k in ("choices", "rules", "visual") and not v)}
+    return digest(["review", key, saved_id])
 
 
 def _view_rules(node: Any, catalog_key: int) -> Any:

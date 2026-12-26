@@ -998,6 +998,24 @@ def test_review_tab_on_a_filtered_view_starts_one_review_set_and_continues_it(li
     assert len(db.library.reviews(db.catalog_key)) == 1
 
 
+def test_whole_library_identify_ignores_the_scope_identify_remembers(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    page.get_by_role("button", name="Review this photo in Identify").click()
+    expect(page.locator("#collectionFilter option:checked")).to_have_text(re.compile(r"^Four stars and up · "))
+    review, = db.library.reviews(db.catalog_key)
+    assert f"/review?collection_id={review['collection']}&" in page.url
+    # Identify now remembers that set; the Library's All photos tab must still open everything.
+    page.goto(url + "/review?from=library")
+    expect(page.locator("#collectionFilter option:checked")).to_have_text("All collections")
+    expect(page.locator("#photoFilterPill")).to_have_count(0)
+
+
 def test_process_preview_without_saved_processes_links_to_the_process_page(live_server, page):
     url, db = live_server["url"], live_server["db"]
     with db.transaction():

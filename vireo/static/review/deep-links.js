@@ -6,12 +6,23 @@ import { loadPredictions } from './loading.js';
 import { escapeHtml } from './shared.js';
 import { state } from './state.js';
 
+/** Opened from the Library on its whole, unfiltered library (no collection). */
+export function isWholeLibraryLink() {
+  var qs = new URLSearchParams(window.location.search);
+  return qs.get('from') === 'library' && !qs.get('collection_id');
+}
+
 export function applyReviewQueryParams() {
   var qs = new URLSearchParams(window.location.search);
   const collection = qs.get('collection_id');
   if (collection) {
     if (!/^[1-9][0-9]*$/.test(collection)) throw new Error('Invalid review collection');
     state.currentCollection = collection;
+    state.currentPhotoIdFilter = null;
+  } else if (isWholeLibraryLink()) {
+    // The Library's Identify tab promises the whole library, so a collection
+    // or photo remembered from an earlier visit must not narrow it.
+    state.currentCollection = 'all';
     state.currentPhotoIdFilter = null;
   }
   var qsModel = qs.get('model');

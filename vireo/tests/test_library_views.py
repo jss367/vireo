@@ -1273,6 +1273,26 @@ def test_a_view_finds_the_review_set_made_from_all_of_it(shared):
     assert post(client, view=dated, tool="review")["review"]["collection"] == again["collection"]
 
 
+def test_a_reopened_snapshot_finds_the_review_set_made_from_it(shared):
+    import json
+
+    client, db, _, _, _ = shared
+    catalog = client.get("/api/library/views").get_json()["catalog"]
+    live = client.post("/api/library/views", json={
+        "action": "create", "catalog": catalog, "name": "All", "view": view(),
+    }).get_json()
+    fixed = client.post("/api/library/views", json={
+        "action": "snapshot", "catalog": catalog, "name": "Fixed",
+        "saved_id": live["id"], "revision": 1,
+    }).get_json()
+    stored = json.loads(db.library.saved(fixed["id"])["definition"])
+    # Opening a saved view in the Library adds the catalog and empty choices.
+    made = _review_set(client, "Fixed · today", saved_id=fixed["id"],
+                       view={**stored, "catalog": catalog, "choices": {}})
+    found = post(client, saved_id=fixed["id"], tool="review")["review"]
+    assert found["collection"] == made["collection"]
+
+
 def test_a_deleted_review_set_is_no_longer_offered(shared):
     client, db, _, _, _ = shared
     made = _review_set(client, "Everything", view=view())

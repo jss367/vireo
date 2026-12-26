@@ -9,7 +9,7 @@ import { loadCollectionFilter, switchCollection } from './collections.js';
 import { bindBurstGroupContextMenu, bindReviewCardContextMenu } from './context-menu.js';
 import { changeSort, setMinConfidence, switchModel, updateThumbSize } from './controls.js';
 import { acceptAllPending, acceptPrediction, rejectPrediction, visiblePendingCards } from './decisions.js';
-import { applyReviewQueryParams } from './deep-links.js';
+import { applyReviewQueryParams, isWholeLibraryLink } from './deep-links.js';
 import {
   _syncReviewDetectionBoxesBtn, bindReviewDetectionBoxRenderSync, toggleReviewDetectionBoxes,
 } from './detection-boxes.js';
@@ -172,6 +172,11 @@ async function initializeReviewPage() {
   }).catch(function(error) {
     throw new Error('Could not restore Identify filters: ' + reviewErrorMessage(error, 'Reload to retry.'));
   });
+  if (isWholeLibraryLink() && (VireoFilter.hasFilters() || VireoFilter.getVisual())) {
+    // Filters persisted from an earlier visit would silently narrow the
+    // whole-library review the Library just opened.
+    VireoFilter.clearAll(true);
+  }
   rqRestoreFilters();
   await switchCollection(state.currentCollection);
   bindReviewQueue();
