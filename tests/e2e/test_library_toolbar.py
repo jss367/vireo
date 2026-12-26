@@ -63,8 +63,10 @@ def test_filters_panel_holds_every_preset_and_each_shows_as_a_removable_chip(liv
 
 
 @pytest.mark.parametrize(("rule", "label", "count"), [
-    ({"field": "rating", "op": ">=", "value": 4}, "Four stars and up", 1),
+    ({"field": "rating", "op": ">=", "value": 4}, "Rating is at least 4 stars", 1),
     ({"field": "has_species", "op": "is", "value": False}, "Missing species", 3),
+    ({"field": "rating", "op": "equals", "value": 0}, "Unrated", None),
+    ({"field": "has_gps", "op": "is", "value": True}, "With GPS", None),
 ])
 def test_view_saved_with_a_dropdown_preset_still_loads_with_its_chip(live_server, page, rule, label, count):
     url = live_server["url"]
@@ -74,7 +76,8 @@ def test_view_saved_with_a_dropdown_preset_still_loads_with_its_chip(live_server
         "view": {"version": 1, "source": {"kind": "library"}, "rules": [rule]},
     }).json()
     cards = _open(live_server, page, f"/library?view={saved['id']}&catalog={catalog}")
-    expect(cards).to_have_count(count)
+    if count is not None:
+        expect(cards).to_have_count(count)
     chip = page.locator("#filterChips button", has_text=label)
     expect(chip).to_be_visible()
     chip.click()
@@ -440,3 +443,109 @@ def test_back_and_forward_step_through_panel_actions_one_at_a_time(live_server, 
     _wait_for_rules(page, chosen)
     page.go_forward()
     _wait_for_rules(page, before)
+
+
+_OPPOSITES = {
+    "With GPS": "Missing GPS", "With a place tag": "Missing place tag", "Exported": "Not yet exported",
+    "Edited": "Not yet edited", "Rejected": "Exclude rejected",
+}
+_OPPOSITES |= {no: yes for yes, no in _OPPOSITES.items()}
+_YES, _NO = [True, 1, "1", "true"], [False, 0, "0", "false"]
+
+
+def _stored_forms(rule):
+    """Every spelling the rule engine reads as ``rule``, the canonical one first."""
+    field, op, value = rule["field"], rule["op"], rule["value"]
+    if field.startswith("has_"):
+        same, other = (_YES, _NO) if value else (_NO, _YES)
+        return [rule, *({"field": field, "op": o, "value": v} for o in ("is", "equals") for v in same),
+                *({"field": field, "op": "is not", "value": v} for v in other)]
+    if field == "rating":
+        return [rule, *({"field": field, "op": o, "value": v} for o in ("is", "equals") for v in (0, "0"))]
+    if op == "is not":
+        return [rule, {"field": field, "op": "not_in", "value": [value]}]
+    return [rule, {**rule, "op": "equals"}, {"field": field, "op": "in", "value": [value]}]
+
+
+# Runs in the page: one stored spelling of one preset, read and then edited each way.
+_READ_AND_EDIT = """({label, opposite, stored, prior}) => {
+    const bar = VireoFilter;
+    const button = name => name === 'Unrated' ? document.querySelector('.vf-unrated')
+        : document.querySelector(`.vf-preset-groups [data-preset="${name}"]`);
+    const rules = () => bar.getUserRules();
+    const pressed = name => button(name).getAttribute('aria-pressed') === 'true';
+    const chips = () => [...document.querySelectorAll('#libraryFilters .vf-chip > span:first-child')].map(e => e.textContent);
+    const undo = () => { document.querySelector('.vf-toast button').click(); return rules(); };
+    const load = () => { bar.loadExpression(prior); return rules(); };
+    const out = {loaded: load(), pressed: pressed(label), chips: chips()};
+    button(label).click();
+    out.off = rules(); out.offUndo = undo();
+    const chip = [...document.querySelectorAll('#libraryFilters .vf-chip')][out.chips.indexOf(stored)];
+    if (chip) { chip.querySelector('.vf-chip-x').click(); out.chipOff = rules(); out.chipUndo = undo(); }
+    if (opposite) {
+        button(opposite).click();
+        out.replaced = rules(); out.oppositeOn = pressed(opposite); out.stillOn = pressed(label);
+        out.replaceUndo = undo();
+        // The opposite comes off again by its own button, leaving neither.
+        button(opposite).click(); button(opposite).click();
+        out.neither = rules();
+    }
+    return out;
+}"""
+
+
+@pytest.mark.parametrize("others", [
+    [_NAME],
+    [_EITHER_FLAG],
+    [{"mode": "none", "rules": [{"field": "filename", "op": "contains", "value": "zzz"}]}],
+    [_NAME, _EITHER_FLAG],
+], ids=["all", "any", "none", "nested"])
+def test_every_stored_spelling_of_a_preset_reads_and_edits_as_that_preset(live_server, page, others):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    page.locator(".vf-filters-btn").click()
+    presets = page.evaluate("""() => [...document.querySelectorAll('.vf-preset-groups [data-preset]:not([hidden])')]
+        .map(b => b.dataset.preset)""")
+    assert set(_OPPOSITES) <= set(presets)
+    canonical = dict(page.evaluate("""names => {
+        const found = [];
+        for (const name of names) {
+            VireoFilter.loadExpression([]);
+            document.querySelector(`.vf-preset-groups [data-preset="${name}"]`).click();
+            const rule = VireoFilter.getUserRules().rules[0];
+            found.push([name, rule.rules ? rule.rules[0] : rule]);
+        }
+        return found;
+    }""", presets))
+    canonical["Unrated"] = {"field": "rating", "op": "is", "value": 0}
+    rest = {"mode": "all", "rules": others}
+    page.evaluate("rules => VireoFilter.loadExpression(rules)", rest)
+    rest = _rules(page)
+    others_chips = page.locator("#libraryFilters .vf-chip > span:first-child").all_text_contents()
+    for label, rule in canonical.items():
+        rule = {**rule, "value": rule["value"][0]} if rule["op"] == "in" else rule
+        rule = {**rule, "op": "is"} if rule["op"] == "in" else rule
+        chip = None
+        for form in _stored_forms(rule):
+            prior = {"mode": "all", "rules": [others[0], form, *others[1:]]}
+            got = page.evaluate(_READ_AND_EDIT, {
+                "label": label, "opposite": _OPPOSITES.get(label), "stored": chip, "prior": prior})
+            where = f"{label}: {form}"
+            assert got["loaded"] == prior, where
+            assert got["pressed"], where
+            if chip is None:
+                # The canonical spelling comes first; every other one wears the same chip.
+                (chip,) = [text for text in got["chips"] if text not in others_chips]
+                assert label in chip
+                continue
+            assert chip in got["chips"], where
+            assert got["off"] == rest, where
+            assert got["offUndo"] == prior, where
+            assert got["chipOff"] == rest, where
+            assert got["chipUndo"] == prior, where
+            if label in _OPPOSITES:
+                assert got["oppositeOn"] and not got["stillOn"], where
+                assert len(got["replaced"]["rules"]) == len(prior["rules"]), where
+                assert form not in got["replaced"]["rules"], where
+                assert got["replaceUndo"] == prior, where
+                assert got["neither"] == rest, where

@@ -385,48 +385,78 @@
     return fields.length ? fields : [shortcut.field];
   }
 
-  function shortcutLabelFor(/** @type {FilterRule} */ node) {
-    const match = state.shortcuts.find((s) => sameNode(s.rules, node));
-    if (match) return match.label;
-    // Clicking an enum shortcut stores ``field in [value]`` so a second value
-    // can merge into the same clause, which no longer matches the stored
-    // ``field is value``. One value is still exactly one button, so the chip
-    // keeps that button's words; two or more have to name every value and
-    // fall through to the generic "is one of" wording.
-    if (!isGroup(node) && node.op === 'in' && Array.isArray(node.value) &&
-        node.value.length === 1) {
-      const single = state.shortcuts.find((s) => s.kind === 'enum' &&
-        s.field === node.field && s.value === (Array.isArray(node.value) ? node.value[0] : undefined));
-      if (single) return single.label;
-    }
-    return null;
+  // The values the rule engine reads as yes and as no on a yes/no field.
+  const YES = /** @type {FilterValue[]} */ ([true, 1, '1', 'true']);
+  const NO = /** @type {FilterValue[]} */ ([false, 0, '0', 'false']);
+
+  // A field's type. The fields the panel's buttons use have one before the
+  // field list has loaded, so a page can word their chips from the start.
+  function fieldType(/** @type {string} */ field) {
+    if (state.fields) return state.fields[field]?.type || '';
+    return field === 'flag' ? 'enum' : field === 'rating' ? 'rating' : field.startsWith('has_') ? 'boolean' : '';
   }
 
-  // Booleans arrive as 0/1 from the bar and true/false from older links.
-  function presetValue(/** @type {FilterValue | undefined} */ value) {
-    return typeof value === 'boolean' ? Number(value) : value;
+  // The clause a stored leaf means, whichever spelling saved it. Older views
+  // and collections say ``equals`` for ``is`` and true/false for 1/0, a list
+  // operator holding one value is the scalar operator, and ``is not yes`` is
+  // ``is no``. Every "is this clause that button?" question reads the clause
+  // through here, so a chip, a button's pressed state and the edit a click
+  // makes cannot disagree about a clause.
+  /** @returns {FilterLeaf | null} */
+  function plainForm(/** @type {FilterRule | null | undefined} */ node) {
+    if (!node || isGroup(node) || !isPlainLeaf(node)) return null;
+    let op = node.op === 'equals' ? 'is' : node.op;
+    let value = node.value;
+    if (Array.isArray(value) && value.length === 1 && (op === 'in' || op === 'not_in')) {
+      op = op === 'in' ? 'is' : 'is not';
+      value = /** @type {FilterScalar} */ (value[0]);
+    }
+    const type = fieldType(node.field);
+    if (type === 'boolean' && (op === 'is' || op === 'is not') && (YES.includes(value) || NO.includes(value))) {
+      value = Number(YES.includes(value) === (op === 'is'));
+      op = 'is';
+    } else if ((type === 'rating' || type === 'number') && typeof value === 'string' &&
+        value.trim() && !Number.isNaN(Number(value))) {
+      value = Number(value);
+    }
+    return { field: node.field, op, value };
+  }
+
+  // Whether two rule nodes are the same clause, whatever spelling each has.
+  function sameClause(/** @type {FilterRule | null | undefined} */ a, /** @type {FilterRule | null | undefined} */ b) {
+    const left = plainForm(a);
+    const right = plainForm(b);
+    return left && right ? sameNode(left, right) : sameNode(a, b);
+  }
+
+  function shortcutLabelFor(/** @type {FilterRule} */ node) {
+    // An enum button stores ``field in [value]``, which is still that one
+    // button's clause. Two or more values match no single button and fall
+    // through to the generic "is one of" wording.
+    const match = state.shortcuts.find((s) => sameClause(s.rules, node));
+    return match ? match.label : null;
+  }
+
+  // Which of the panel's presets this rule is, or null.
+  function presetFor(/** @type {FilterRule | null | undefined} */ node) {
+    const form = plainForm(node);
+    return (form && PRESETS.find(([, rule]) => sameNode(rule, form))) || null;
   }
 
   function presetLabelFor(/** @type {FilterRule} */ node) {
-    if (!isPlainLeaf(node)) return null;
-    // One value in an ``in`` clause is what clicking an ``is`` button stores.
-    const single = node.op === 'in' && Array.isArray(node.value) && node.value.length === 1;
-    const op = single ? 'is' : node.op;
-    const value = presetValue(single && Array.isArray(node.value) ? node.value[0] : node.value);
-    const match = PRESETS.find(([, rule]) =>
-      rule.field === node.field && rule.op === op && rule.value === value);
-    return match ? match[0] : null;
+    const preset = presetFor(node);
+    return preset ? preset[0] : null;
   }
 
   // The Settings quick filter for the same rule when there is one, so a panel
   // button and its twin in the button row always switch the same clause.
   /** @returns {FilterShortcut} */
   function presetShortcut(/** @type {string} */ label, /** @type {FilterLeaf} */ rule) {
-    const configured = state.shortcuts.find((s) => sameNode(s.rules, rule));
+    const configured = state.shortcuts.find((s) => sameClause(s.rules, rule));
     if (configured) return configured;
-    const spec = state.fields?.[rule.field];
-    const kind = spec?.type === 'boolean' && !rule.value ? 'missing'
-      : spec?.type === 'enum' && rule.op === 'is' ? 'enum' : 'rules';
+    const type = fieldType(rule.field);
+    const kind = type === 'boolean' && !rule.value ? 'missing'
+      : type === 'enum' && rule.op === 'is' ? 'enum' : 'rules';
     return { id: '', label, rules: rule, kind, field: rule.field,
       value: kind === 'enum' ? String(rule.value) : undefined };
   }
@@ -520,7 +550,7 @@
       const pair = Array.isArray(rule.value) ? rule.value : ['', ''];
       return `${pair[0]} and ${pair[1]}`;
     }
-    if (spec.type === 'boolean') return rule.value ? 'Yes' : 'No';
+    if (spec.type === 'boolean') return plainForm(rule)?.value === 0 ? 'No' : 'Yes';
     if (spec.type === 'rating') {
       return `${rule.value} ${Number(rule.value) === 1 ? 'star' : 'stars'}`;
     }
@@ -687,13 +717,17 @@
     if (snapshots.length > 20) snapshots.shift();
   }
 
-  // One action in the panel is one Undo step, however many edits it makes:
-  // the snapshot is taken here and the edits inside ``fn`` take none.
-  let oneStep = false;
+  // One action in the panel is one Undo step and one reload of the page,
+  // however many edits it makes: the snapshot is taken here, and the page
+  // hears about the change once, after the last edit.
+  let step = /** @type {{ edits: number, reason: string | null } | null} */ (null);
   function asOneStep(/** @type {() => void} */ fn) {
     snapshot();
-    oneStep = true;
-    try { fn(); } finally { oneStep = false; }
+    const open = { edits: 0, reason: /** @type {string | null} */ (null) };
+    step = open;
+    try { fn(); } finally { step = null; }
+    if (!open.edits) snapshots.pop();
+    else if (state.onChange) state.onChange({ reason: open.reason });
   }
 
   // A quick filter narrows the expression. An OR/NOT root cannot take another
@@ -721,7 +755,7 @@
     // half-typed text). Nothing survives across a mutate.
     clearTimeout(editDebounce ?? undefined);
     editDebounce = null;
-    if (!options.noSnapshot && !oneStep) snapshot();
+    if (!options.noSnapshot && !step) snapshot();
     fn();
     unnestRoot();
     // lightRender: state committed from a live input — refresh chips and
@@ -743,7 +777,10 @@
     // pick per-cause reload behavior — e.g. Browse preserving the
     // current photo when filters are removed, while additions and edits
     // can start a fresh view.
-    if (state.onChange && !options.silent) state.onChange({ reason: options.reason || null });
+    if (step) {
+      step.edits += 1;
+      step.reason = options.reason || null;
+    } else if (state.onChange && !options.silent) state.onChange({ reason: options.reason || null });
     if (state.muted) refreshWouldMatch();
   }
 
@@ -1246,9 +1283,8 @@
   }
 
   function isMissingTagRule(/** @type {FilterRule} */ node) {
-    const spec = node && !isGroup(node) && state.fields ? state.fields?.[node.field] : null;
-    return !!spec && isPlainLeaf(node) && spec.type === 'boolean' &&
-      node.op === 'is' && [0, false, '0'].includes(/** @type {FilterScalar} */ (node.value));
+    const form = plainForm(node);
+    return !!form && !!state.fields && fieldType(form.field) === 'boolean' && form.op === 'is' && form.value === 0;
   }
 
   function isMissingTagGroup(/** @type {FilterRule} */ node) {
@@ -1318,8 +1354,9 @@
   function enumClauseIndexes(/** @type {string} */ field) {
     const out = /** @type {number[]} */ ([]);
     state.root.rules.forEach((node, i) => {
-      if (isPlainLeaf(node) && !isUnsetRule(node) && node.field === field &&
-          (node.op === 'is' || (node.op === 'in' && Array.isArray(node.value)))) out.push(i);
+      const form = plainForm(node);
+      if (form && !isUnsetRule(node) && form.field === field &&
+          (form.op === 'is' || (form.op === 'in' && Array.isArray(form.value)))) out.push(i);
     });
     return out;
   }
@@ -1400,7 +1437,7 @@
     const removing = shortcutActive(shortcut);
     mutate(() => {
       if (state.root.mode === 'all') {
-        const matches = state.root.rules.filter((node) => sameNode(node, shortcut.rules));
+        const matches = state.root.rules.filter((node) => sameClause(node, shortcut.rules));
         if (matches.length) {
           // Every copy, not just the first: an expression can already hold
           // the same clause twice (two identical rules added in the
@@ -1436,7 +1473,7 @@
       return quickEnumValues(shortcut.field).includes(shortcut.value || '');
     }
     return state.root.mode === 'all' &&
-      state.root.rules.some((node) => sameNode(node, shortcut.rules));
+      state.root.rules.some((node) => sameClause(node, shortcut.rules));
   }
 
   // Hide a button the page could never honor: a field this build no longer
@@ -1457,29 +1494,24 @@
     }) && sanitizeExcludedValues(shortcut.rules) !== null;
   }
 
-  // Take every root clause a boolean preset owns on ``field`` out of the
-  // expression: the plain ``is`` leaf and the field's place in a "missing"
-  // clause.
-  function dropBooleanClauses(/** @type {string} */ field) {
-    state.root.rules = state.root.rules.flatMap((node) => {
-      if (isPlainLeaf(node) && node.field === field && node.op === 'is') return [];
-      if (!isGroup(node) || !isMissingTagGroup(node)) return [node];
-      const rules = node.rules.filter((leaf) => leaf.field !== field);
-      return rules.length ? [{ ...node, rules }] : [];
-    });
+  // Two presets that together match no photo: yes and no on one field, or
+  // ``is`` and ``is not`` on one value.
+  function opposes(/** @type {FilterLeaf} */ a, /** @type {FilterLeaf} */ b) {
+    if (a === b || a.field !== b.field) return false;
+    return a.op === b.op ? fieldType(a.field) === 'boolean' && a.value !== b.value : a.value === b.value;
   }
 
-  function togglePreset(/** @type {string} */ label, /** @type {FilterLeaf} */ rule) {
-    const shortcut = presetShortcut(label, rule);
-    const twin = PRESETS.find(([, other]) => other.field === rule.field &&
-      state.fields?.[rule.field]?.type === 'boolean' && other.value !== rule.value);
-    // "With GPS" and "Missing GPS" together match nothing, so one replaces
-    // the other. The first edit is silent: the page reloads once, for the toggle.
+  function presetActive(/** @type {[string, FilterLeaf]} */ preset) {
+    return shortcutActive(presetShortcut(preset[0], preset[1]));
+  }
+
+  function togglePreset(/** @type {[string, FilterLeaf]} */ preset) {
+    const twin = PRESETS.find((other) => opposes(other[1], preset[1]));
     asOneStep(() => {
-      if (twin && !shortcutActive(shortcut) && shortcutActive(presetShortcut(twin[0], twin[1]))) {
-        mutate(() => dropBooleanClauses(rule.field), { silent: true });
-      }
-      toggleShortcut(shortcut);
+      // "With GPS" and "Missing GPS" together match nothing, so choosing one
+      // takes the other off first.
+      if (twin && !presetActive(preset) && presetActive(twin)) toggleShortcut(presetShortcut(twin[0], twin[1]));
+      toggleShortcut(presetShortcut(preset[0], preset[1]));
     });
   }
 
@@ -1496,7 +1528,7 @@
 
   function toggleQuickRating(/** @type {FilterLeaf} */ rule) {
     const current = quickRatingRule();
-    const clearing = !!current && current.op === rule.op && Number(current.value) === Number(rule.value);
+    const clearing = !!current && sameClause(current, rule);
     mutate(() => {
       if (state.root.mode !== 'all') nestRoot();
       const idx = quickRatingIndex();
@@ -1516,9 +1548,8 @@
     /** @type {HTMLElement[]} */ ($$('.vf-preset-groups [data-preset]')).forEach((btn) => {
       const preset = PRESETS.find(([label]) => label === btn.dataset.preset);
       if (!preset) return;
-      const shortcut = presetShortcut(preset[0], preset[1]);
-      btn.hidden = !shortcutAvailable(shortcut);
-      const active = shortcutActive(shortcut);
+      btn.hidden = !shortcutAvailable(presetShortcut(preset[0], preset[1]));
+      const active = presetActive(preset);
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -1526,7 +1557,7 @@
       group.hidden = !group.querySelector('[data-preset]:not([hidden])');
     });
     const unrated = /** @type {HTMLElement} */ ($('.vf-unrated'));
-    const active = sameNode(quickRatingRule(), UNRATED);
+    const active = presetFor(quickRatingRule())?.[1] === UNRATED;
     unrated.classList.toggle('active', active);
     unrated.setAttribute('aria-pressed', String(active));
   }
@@ -1564,7 +1595,7 @@
     renderShortcutHint();
     const media = /** @type {HTMLSelectElement | null} */ ($('#browseMediaType'));
     if (media) media.value = state.mediaType;
-    const rating = quickRatingRule();
+    const rating = plainForm(quickRatingRule()) || quickRatingRule();
     const opSel = /** @type {HTMLSelectElement} */ ($('.vf-quick-rating select'));
     // "Unrated" is its own button, so it leaves the stars' comparison alone.
     if (rating && ['>=', 'is', '<='].includes(rating.op || '') && Number(rating.value) > 0) opSel.value = rating.op || '';
@@ -2450,7 +2481,7 @@
     /** @type {HTMLElement} */ ($('.vf-preset-groups')).addEventListener('click', (e) => { const eventTarget = e.target; if (!(eventTarget instanceof HTMLElement)) return;
       const btn = /** @type {HTMLElement | null} */ (eventTarget.closest('[data-preset]'));
       const preset = btn ? PRESETS.find(([label]) => label === btn.dataset.preset) : null;
-      if (preset) togglePreset(preset[0], preset[1]);
+      if (preset) togglePreset(preset);
     });
     /** @type {HTMLElement} */ ($('.vf-unrated')).addEventListener('click', () => toggleQuickRating(UNRATED));
   }
@@ -3017,6 +3048,10 @@
       try { return describeNode(rule, true); }
       finally { state.fields = previous; }
     },
+    // The words the bar puts on a chip for this rule, for a page that draws
+    // chips for rules it keeps outside the bar. Before the field list has
+    // loaded only the panel's presets have words.
+    chipLabel(rule) { return state.fields ? describeNode(rule) : presetLabelFor(rule) || ''; },
     getVisual() {
       // Pause disables the visual clause with the rest of the user filters.
       return (state.muted || !state.visual) ? null : clone(state.visual);

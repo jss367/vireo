@@ -1,8 +1,9 @@
 """Library status text names things in the user's words, not the code's."""
 
 import pytest
-from library_filters import add_filter
 from playwright.sync_api import expect
+
+from e2e.library_filters import add_filter
 
 
 def test_chips_and_the_save_dialog_name_each_filter_in_plain_words(live_server, page):
@@ -28,7 +29,7 @@ def test_chips_and_the_save_dialog_name_each_filter_in_plain_words(live_server, 
     page.locator("#saveView").click()
     name = page.get_by_label("View name")
     expect(name).to_be_focused()
-    expect(page.locator("#dialogBody")).to_contain_text("Date: Mar 10, 2024 · Species: Red-tailed Hawk · Picked")
+    expect(page.locator("#dialogBody")).to_contain_text("Date: Mar 10, 2024 · Species: Red-tailed Hawk · ⚑ Picked")
     error = page.locator("#dialogError")
     name.press("Enter")
     expect(error).to_have_text("Enter a name for this view")

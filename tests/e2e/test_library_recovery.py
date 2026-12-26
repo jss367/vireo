@@ -351,6 +351,8 @@ def test_map_action_uses_right_clicked_selection(live_server, page):
 
 
 def test_map_action_is_off_when_no_chosen_photo_has_coordinates(live_server, page):
+    # Rows say whether a photo has coordinates only while this card field is on.
+    config.save({**config.load(), "browse_card_fields": ["filename", "location_status"]})
     cards = _home(live_server, page)
     cards.first.locator("img").click(button="right")
     item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
