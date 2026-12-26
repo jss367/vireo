@@ -1096,6 +1096,84 @@ def test_review_tab_on_a_filtered_view_starts_one_review_set_and_continues_it(li
     assert len(db.library.reviews(db.catalog_key)) == 1
 
 
+def test_review_tab_offers_the_review_set_beside_checked_photos_and_the_whole_library(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "By species")
+    page.get_by_role("button", name="Review these 5 photos in By species").click()
+    page.wait_for_url(re.compile(r"library_review="))
+    review, = db.library.reviews(db.catalog_key)
+    _return_to_library(page)
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(page.locator(".nav-tab.active")).to_have_count(1)
+    # A checked photo keeps the grid on the Identify tab.
+    page.locator(".lv-card input").first.check()
+    _open_page(page, "Identify")
+    summary = page.locator("#toolSummary")
+    resume = summary.get_by_role("button", name="Continue review of " + review["name"])
+    expect(summary.get_by_role("button", name="Review the 1 selected photo in Identify")).to_be_visible()
+    expect(resume).to_be_visible()
+    expect(summary).to_contain_text("The fixed set has 5 photos and was made on")
+    page.locator(".lv-card input").first.uncheck()
+    expect(summary.get_by_role("button", name="Open Identify")).to_be_visible()
+    expect(summary).to_contain_text("The fixed set has 5 photos and was made on")
+    resume.click()
+    expect(page).to_have_url(f"{url}/review?collection_id={review['collection']}&library_review={review['review']}")
+    assert len(db.library.reviews(db.catalog_key)) == 1
+
+
+def test_review_tab_still_offers_the_review_set_when_the_view_has_no_photos_left(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    page.get_by_role("button", name="Review this photo in Identify").click()
+    page.wait_for_url(re.compile(r"library_review="))
+    review, = db.library.reviews(db.catalog_key)
+    # The photo stops matching the view. The fixed set still holds it.
+    with db.transaction():
+        db.photo_review.set_rating(live_server["data"]["photos"][0], 1)
+    _return_to_library(page)
+    expect(page.locator("#filterChips")).to_contain_text("Four stars and up")
+    expect(page.locator(".lv-card")).to_have_count(0)
+    expect(page.locator(".nav-tab.active")).to_have_count(1)
+    _open_page(page, "Identify")
+    summary = page.locator("#toolSummary")
+    expect(summary).to_contain_text("The fixed set has 1 photo and was made on")
+    expect(summary).to_contain_text("This view has no photos now, so a new review cannot start from it.")
+    expect(summary.get_by_role("button")).to_have_count(1)
+    summary.get_by_role("button", name="Continue review of " + review["name"]).click()
+    expect(page.locator("#collectionFilter option:checked")).to_have_text(review["name"])
+    expect(page.locator(".card")).to_have_count(1)
+    assert len(db.library.reviews(db.catalog_key)) == 1
+
+
+def test_review_tab_drops_checked_photos_that_left_the_view(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#viewFilter").select_option(label="Four stars and up")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Identify")
+    page.locator(".lv-card input").first.check()
+    summary = page.locator("#toolSummary")
+    expect(summary.get_by_role("button", name="Review the 1 selected photo in Identify")).to_be_visible()
+    # Another window lowers the rating, so the checked photo leaves the view.
+    with db.transaction():
+        db.photo_review.set_rating(live_server["data"]["photos"][0], 1)
+    _open_page(page, "By species")
+    expect(page.locator(".lv-card")).to_have_count(0)
+    expect(summary).to_contain_text("This view has no photos now, so there is nothing to review in By species.")
+    expect(summary.get_by_role("button")).to_have_count(0)
+    assert not db.library.reviews(db.catalog_key)
+
+
 @pytest.mark.parametrize("moved_during", ["preview", "collections"])
 def test_review_start_belongs_to_the_view_it_was_clicked_on(live_server, page, moved_during):
     url, db = live_server["url"], live_server["db"]
