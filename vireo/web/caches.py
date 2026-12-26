@@ -197,15 +197,15 @@ def create_caches_blueprint(
 
         # The job owns the staged copy only when this request started it;
         # otherwise (including when starting it raised) close it here.
+        owned_by_job = False
         try:
             reply = make_response(operation_job(
                 lambda ctx: start_operation(ctx, "cache-import", digest.hexdigest(), work, exclusive=True)
             )())
-        except BaseException:
-            staged.close()
-            raise
-        if reply.status_code != 202 or reply.get_json()["joined"]:
-            staged.close()
+            owned_by_job = reply.status_code == 202 and not reply.get_json()["joined"]
+        finally:
+            if not owned_by_job:
+                staged.close()
         return reply
 
     def import_cache(db: Database, stream: IO[bytes], op: Operation | None = None) -> ResponseReturnValue:
