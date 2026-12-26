@@ -342,3 +342,101 @@ def test_rating_quick_filters_narrow_an_or_or_not_expression(live_server, page, 
     page.locator(".vf-done").click()
     page.locator(".vf-chip-x[data-chip-x='0']").click()
     expect(cards).to_have_count(shown)
+
+
+_ROOTS = pytest.mark.parametrize("before", [
+    {"mode": "all", "rules": [_NAME]},
+    _EITHER_FLAG,
+    {"mode": "none", "rules": [{"field": "flag", "op": "is", "value": "rejected"}]},
+    {"mode": "all", "rules": [_NAME, _EITHER_FLAG]},
+], ids=["all", "any", "none", "nested"])
+
+_STAR = '.vf-quick-rating .vf-star[data-rating="4"]'
+# The second choice of each pair replaces or contradicts the first.
+_PAIRS = [(_STAR, ".vf-unrated"), *(
+    tuple(f'.vf-preset-groups [data-preset="{name}"]' for name in pair) for pair in (
+        ("With GPS", "Missing GPS"), ("With a place tag", "Missing place tag"),
+        ("Exported", "Not yet exported"), ("Edited", "Not yet edited"), ("Rejected", "Exclude rejected")))]
+
+
+def _rules(page):
+    return page.evaluate("VireoFilter.getUserRules()")
+
+
+def _choose(page, control):
+    if not page.locator("#vireoFilterPopover").is_visible():
+        page.locator(".vf-filters-btn").click()
+    page.locator(control).click()
+    return _rules(page)
+
+
+def _undo_filter(page):
+    # The bar shows its Undo button after a removal. The button takes back one step whenever it runs.
+    page.evaluate("document.querySelector('.vf-toast button').click()")
+    return _rules(page)
+
+
+def _wait_for_rules(page, want):
+    page.wait_for_function("""want => {
+        const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
+            ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
+        return JSON.stringify(sorted(VireoFilter.getUserRules())) === JSON.stringify(sorted(want));
+    }""", arg=want)
+
+
+@_ROOTS
+def test_each_panel_action_is_one_undo_step(live_server, page, before):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    page.evaluate("rules => VireoFilter.loadExpression(rules)", before)
+    for control in _panel_controls(page):
+        assert _choose(page, control) != before, control
+        assert _undo_filter(page) == before, control
+    for first, second in _PAIRS:
+        one = _choose(page, first)
+        assert _choose(page, second) not in (one, before), second
+        assert _undo_filter(page) == one, second
+        assert _undo_filter(page) == before, first
+    # Removing a chip is one step too, and so is the choice it removed.
+    chosen = _choose(page, ".vf-unrated")
+    page.locator(".vf-done").click()
+    page.locator(".vf-chip-x[data-chip-x='0']").click()
+    assert _rules(page) == before
+    page.locator(".vf-toast button").click()
+    assert _rules(page) == chosen
+    # Taken back and removed again, the choice still leaves the expression as it was.
+    page.locator(".vf-chip-x[data-chip-x='0']").click()
+    assert _rules(page) == before
+
+
+@_ROOTS
+def test_back_and_forward_step_through_panel_actions_one_at_a_time(live_server, page, before):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    page.evaluate("rules => VireoFilter.loadExpression(rules)", before)
+    for control in _panel_controls(page):
+        after = _choose(page, control)
+        page.go_back()
+        _wait_for_rules(page, before)
+        page.go_forward()
+        _wait_for_rules(page, after)
+        page.go_back()
+        _wait_for_rules(page, before)
+    for first, second in _PAIRS:
+        one = _choose(page, first)
+        two = _choose(page, second)
+        page.go_back()
+        _wait_for_rules(page, one)
+        page.go_forward()
+        _wait_for_rules(page, two)
+        page.go_back()
+        page.go_back()
+        _wait_for_rules(page, before)
+    chosen = _choose(page, ".vf-unrated")
+    page.locator(".vf-done").click()
+    page.locator(".vf-chip-x[data-chip-x='0']").click()
+    assert _rules(page) == before
+    page.go_back()
+    _wait_for_rules(page, chosen)
+    page.go_forward()
+    _wait_for_rules(page, before)

@@ -682,8 +682,18 @@
   // ---- mutation + change plumbing --------------------------------------
 
   function snapshot() {
-    snapshots.push(clone({ mediaType: state.mediaType, root: state.root, muted: state.muted, visual: state.visual }));
+    const nested = state.root.rules.findIndex((node) => isGroup(node) && nestedRoots.has(node));
+    snapshots.push(clone({ mediaType: state.mediaType, root: state.root, muted: state.muted, visual: state.visual, nested }));
     if (snapshots.length > 20) snapshots.shift();
+  }
+
+  // One action in the panel is one Undo step, however many edits it makes:
+  // the snapshot is taken here and the edits inside ``fn`` take none.
+  let oneStep = false;
+  function asOneStep(/** @type {() => void} */ fn) {
+    snapshot();
+    oneStep = true;
+    try { fn(); } finally { oneStep = false; }
   }
 
   // A quick filter narrows the expression. An OR/NOT root cannot take another
@@ -711,7 +721,7 @@
     // half-typed text). Nothing survives across a mutate.
     clearTimeout(editDebounce ?? undefined);
     editDebounce = null;
-    if (!options.noSnapshot) snapshot();
+    if (!options.noSnapshot && !oneStep) snapshot();
     fn();
     unnestRoot();
     // lightRender: state committed from a live input — refresh chips and
@@ -751,6 +761,11 @@
     const mediaOnly = sameExpression && (prev.muted === state.muted || !hasPhotoFilters());
     state.mediaType = prev.mediaType || 'all';
     state.root = prev.root;
+    // The snapshot is a copy, so the group a quick filter moved under ``all``
+    // is a new object here. Remember it again, so removing that quick filter
+    // still leaves the expression as it was.
+    const moved = prev.root.rules[prev.nested ?? -1];
+    if (moved && isGroup(moved)) nestedRoots.add(moved);
     state.muted = prev.muted;
     state.visual = prev.visual || null;
     render();
@@ -1459,11 +1474,13 @@
     const twin = PRESETS.find(([, other]) => other.field === rule.field &&
       state.fields?.[rule.field]?.type === 'boolean' && other.value !== rule.value);
     // "With GPS" and "Missing GPS" together match nothing, so one replaces
-    // the other. The first step is silent: the page reloads once, for the toggle.
-    if (twin && !shortcutActive(shortcut) && shortcutActive(presetShortcut(twin[0], twin[1]))) {
-      mutate(() => dropBooleanClauses(rule.field), { silent: true });
-    }
-    toggleShortcut(shortcut);
+    // the other. The first edit is silent: the page reloads once, for the toggle.
+    asOneStep(() => {
+      if (twin && !shortcutActive(shortcut) && shortcutActive(presetShortcut(twin[0], twin[1]))) {
+        mutate(() => dropBooleanClauses(rule.field), { silent: true });
+      }
+      toggleShortcut(shortcut);
+    });
   }
 
   // The rating clause the stars and Unrated read and edit. A rating leaf in
