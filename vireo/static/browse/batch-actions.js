@@ -708,7 +708,7 @@ export function reviewLocationsForCollection(/** @type {number} */ collectionId,
   if (collectionMeta && collectionMeta.count_error) {
     showToast(
       (collectionMeta.name || 'This collection') +
-        " is unavailable — its rules could not be resolved. Right-click → Edit Rules to fix it.",
+        " is unavailable — its rules could not be resolved. Right-click → Edit rules to fix it.",
       'error'
     );
     return;

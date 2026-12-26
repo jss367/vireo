@@ -55,13 +55,13 @@ def _coverage_snapshot(db: Database, collection_id: int, missing_snapshot: JsonD
         "original_files": _original_file_counts(db, collection_id, missing_snapshot),
         "review": {
             "denominator": counts["total"],
-            "denominator_definition": "Current catalog records matching this collection in this workspace, including offline folders",
+            "denominator_definition": "Current catalog records matching this collection in the library, including offline folders",
             "inspected_count": None,
             "inspection_definition": "Inspection is not recorded by the catalog; loading a saved result does not prove inspection",
             "prediction_decision_count": db.collections.count_prediction_decision_photos(
                 collection_id, AUTO_MATCH_REVIEW_MARKER, db.DECIDED_PREDICTION_STATUSES,
             ),
-            "decision_definition": "Photos with at least one accepted, rejected or marked-reviewed prediction recorded in this workspace, excluding automatic taxonomy matches; other predictions may remain pending",
+            "decision_definition": "Photos with at least one accepted, rejected or marked-reviewed prediction recorded in the library, excluding automatic taxonomy matches; other predictions may remain pending",
             "with_species_count": identified,
             "without_species_count": counts["total"] - identified,
             "identification_definition": "Species-rank keywords currently attached to the photo; absence does not prove the photo was inspected or has wildlife",
@@ -110,5 +110,5 @@ def _original_file_counts(db: Database, collection_id: int, snapshot: JsonDict) 
         "checked_at": snapshot.get("checked_at"),
         "scan_status": snapshot.get("status", "not_ready"),
         "stale": bool(snapshot.get("stale")),
-        "definition": "Known missing originals from the last workspace Missing Originals scan, intersected with current membership. Online folder status does not verify individual files; offline originals are not checked",
+        "definition": "Known missing originals from the library's last Missing Originals scan, intersected with current membership. Online folder status does not verify individual files; offline originals are not checked",
     }

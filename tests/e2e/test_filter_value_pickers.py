@@ -264,8 +264,8 @@ def test_picker_retry_and_empty_results(live_server, page):
 
 
 @pytest.mark.parametrize('kind,label', [
-    ('burst', 'Filter to This Burst'),
-    ('duplicate', 'Filter to This Duplicate Group'),
+    ('burst', 'Filter to this burst'),
+    ('duplicate', 'Filter to this duplicate group'),
 ])
 def test_photo_group_actions_avoid_typing_identifiers(live_server, page, kind, label):
     from e2e.stack_seed import seed_browse_stack

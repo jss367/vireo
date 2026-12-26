@@ -53,6 +53,7 @@ from services import (
     review_decisions,
     species_choices,
 )
+from services.library_views import ResolvedView
 from services.pending_changes import queue_keyword_add, queue_keyword_remove
 from services.species_choices import PhotoScope
 from services.visual_scope import VisualScope, collection_rules_state
@@ -652,6 +653,11 @@ def _requested_row(
     return bucket
 
 
+# What a request may name its photos by when it does not send a Library photo
+# view. A view already decides each of them, so a request sends one or the other.
+_OWN_SCOPE_FIELDS = ("folder_id", "collection_id", "visual", "year")
+
+
 @dataclass(frozen=True)
 class _HighlightWrite:
     """What a highlight write covers and who made it."""
@@ -701,7 +707,7 @@ def create_highlights_blueprint(
         outside = [pid for pid in photo_ids if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key)]
         if outside:
             return (
-                f"Photo IDs do not belong to the active workspace: {outside}",
+                f"Photo IDs are not in the library: {outside}",
                 403,
             )
         return None
@@ -790,8 +796,34 @@ def create_highlights_blueprint(
             or _photo_can_be_highlights_preference(db, species, photo_id)
         )
 
+    def library_view_rules(db: Database, values: JsonDict) -> list[object] | ErrorResponse:
+        """The photos of a Library photo view (a saved view, a snapshot or the
+        tab's filtered view), as the rules the ranking already takes, followed
+        by the request's own ``rules``. A view that selects every photo adds
+        none, so it reads the stored ranking."""
+        raw, extra = values["library_view"], values.get("rules")
+        try:
+            body = json.loads(raw) if isinstance(raw, str) else raw
+            if not isinstance(body, dict):
+                raise ValueError("library_view must be a photo view")
+            if isinstance(extra, str):
+                extra = json.loads(extra) if extra.strip() else None
+            rules: list[object] = list(ResolvedView(db, body, visual_scope).browse_rules(None))
+        except ValueError as exc:
+            return json_error(str(exc), 400)
+        if extra:
+            rules.extend(extra if isinstance(extra, list) else [extra])
+        return rules
+
     def highlight_scope(db: Database, values: JsonDict) -> PhotoScope | ErrorResponse:
         """Intersect the capture year with the same folder or collection on reads and writes."""
+        if values.get("library_view") not in (None, ""):
+            if any(values.get(name) not in (None, "") for name in _OWN_SCOPE_FIELDS):
+                return json_error("Send a photo view or a folder, collection and year, not both", 400)
+            rules = library_view_rules(db, values)
+            if not isinstance(rules, list):
+                return rules
+            values = {"rules": rules or None}
         year = values.get("year")
         if year is not None and not re.fullmatch(r"[1-9][0-9]{3}", str(year)):
             return json_error("year must be a four-digit capture year", 400)
@@ -1012,7 +1044,7 @@ def create_highlights_blueprint(
         scope = highlight_scope(db, {
             "collection_id": request.args.get("collection_id"), "year": request.args.get("year"),
             "rules": request.args.get("rules"), "folder_id": request.args.get("folder_id"),
-            "visual": request.args.get("visual"),
+            "visual": request.args.get("visual"), "library_view": request.args.get("library_view"),
         })
         if not isinstance(scope, PhotoScope):
             return scope
@@ -1437,7 +1469,7 @@ def create_highlights_blueprint(
         foreign = [pid for pid in photo_ids if pid not in visible_ids]
         if foreign:
             return json_error(
-                f"photo_ids not in the active workspace: {foreign}", 403
+                f"photo_ids not in the library: {foreign}", 403
             )
         if not name:
             return json_error("name required")

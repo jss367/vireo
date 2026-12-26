@@ -49,7 +49,7 @@ def dashboard_scope_clause(
 
     if folder_id is not None:
         if not _scoped_stats(db).folder_linked(folder_id):
-            raise ValueError("folder not found in active workspace")
+            raise ValueError("folder not found in the library")
         subtree = db.folders.subtree_ids(folder_id)
         placeholders = ",".join("?" for _ in subtree)
         conditions.append(f"{table_alias}.folder_id IN ({placeholders})")
@@ -65,7 +65,7 @@ def dashboard_scope_clause(
             collection_id, include_offline_folders=True,
         )
         if parts is None:
-            raise ValueError("collection not found in active workspace")
+            raise ValueError("collection not found in the library")
         folder_join, join_clause, where, collection_params = parts
         collection_query = (
             "SELECT DISTINCT p.id FROM photos p "
@@ -136,7 +136,7 @@ def get_folder_coverage_stats(
     subtree = None
     if folder_id is not None:
         if not repo.folder_linked(folder_id):
-            raise ValueError("folder not found in active workspace")
+            raise ValueError("folder not found in the library")
         subtree = db.folders.subtree_ids(folder_id)
     return repo.get_folder_coverage(
         min_conf, scope_sql, scope_params, photo_scope_sql,

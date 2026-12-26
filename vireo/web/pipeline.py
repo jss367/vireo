@@ -2561,7 +2561,7 @@ class _PipelineLaunch:
             filesystem_scopes.append("source_snapshot_id")
         if filesystem_scopes:
             return json_error(
-                "Process only accepts photos already in the workspace; "
+                "Process only accepts photos already in the library; "
                 "use Import for " + ", ".join(filesystem_scopes)
             )
 

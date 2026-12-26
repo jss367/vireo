@@ -1,7 +1,8 @@
-// Score formatting and the request parameters: scope (workspace, folder or collection)
-// and the filter controls.
+// Score formatting and the request parameters: scope (the tab's Library view, or the
+// page's own folder, collection and year) and the filter controls.
 // ES module.
 
+import { libraryScope, readsLibraryView } from './library-view.js';
 import { speciesNavigation, VireoTextSearch, VireoViewPreferences } from './shared.js';
 import { WORKSPACE_SCOPE } from './state.js';
 
@@ -44,7 +45,15 @@ export function highlightSpeciesScope() {
   return {...picker, rules, visual, label, description};
 }
 
+/** The photos a request or a highlight write covers: the tab's Library view,
+ * or the folder, collection, year and species the page's own controls name.
+ * @returns {{folder_id?: number, collection_id?: number, year?: string, rules?: object[], visual?: object,
+ *   library_view?: Record<string, any>}} */
 export function selectedScope() {
+  if (readsLibraryView()) {
+    const library_view = libraryScope();
+    return library_view ? {library_view} : {};
+  }
   const picker = pickerScope();
   const {rules, visual} = speciesNavigation.selection()?.base || {};
   const choices = speciesNavigation.rules();
@@ -55,6 +64,7 @@ export function selectedScope() {
 
 // Describe the set of photos the user just ordered.
 export function selectedScopeName(scope = selectedScope()) {
+  if (readsLibraryView()) return scope.library_view ? 'this photo view' : '';
   var name = scope.collection_id ? 'collection' : scope.folder_id ? 'folder' : '';
   var place = name ? 'this ' + name : '';
   const period = scope.year ? (place ? place + ' in ' : '') + scope.year : place;
@@ -66,7 +76,8 @@ export function selectedScopeName(scope = selectedScope()) {
 export function bestPhotoLabel(make = false) {
   const scope = selectedScope();
   const place = scope.collection_id ? 'this collection' : scope.folder_id ? 'this folder' : '';
-  const target = [place, scope.rules || scope.visual ? 'this selection' : ''].filter(Boolean).join(' · ');
+  const target = scope.library_view ? 'this photo view'
+    : [place, scope.rules || scope.visual ? 'this selection' : ''].filter(Boolean).join(' · ');
   const period = scope.year || (target ? '' : 'all time');
   return (make ? 'Make best' : 'Best') + (period ? ' of ' + period : '') + (target ? ' in ' + target : '');
 }
@@ -89,6 +100,7 @@ export function addedHighlightToast(result, scopeName) {
 export function requestScopeParams() {
   var params = new URLSearchParams();
   var scope = selectedScope();
+  if (scope.library_view) params.set('library_view', JSON.stringify(scope.library_view));
   if (scope.rules) params.set('rules', JSON.stringify(scope.rules));
   if (scope.visual) params.set('visual', JSON.stringify(scope.visual));
   if (scope.year) params.set('year', scope.year);

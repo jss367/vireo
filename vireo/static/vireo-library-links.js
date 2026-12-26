@@ -2,8 +2,9 @@
 // take priority over the current saved view.
 // The navbar and the early redirect must agree about which destinations
 // can read a library view. Only bare paths qualify, never explicit deep links.
+// Highlights is not here: its own page reads the tab's view.
 const libraryToolsByPath = new Map([
-  ['/browse', 'browse'], ['/highlights', 'highlights'], ['/map', 'map'],
+  ['/browse', 'browse'], ['/map', 'map'],
   ['/dashboard', 'dashboard'], ['/keywords', 'keywords'], ['/life-list', 'life-list'],
   ['/inaturalist', 'inaturalist'], ['/id-conflicts', 'id-conflicts'], ['/id-conflicts/review', 'id-conflicts'],
   ['/locations/review', 'locations'], ['/misses', 'misses'],

@@ -58,7 +58,7 @@ Saving a new crop keeps an existing choice in place. Publish the website again t
 - Select two or more photos and press **C** to compare them in pairs. Use the arrow keys to move through the comparison and **Escape** to close it.
 - Right-click a thumbnail for photo actions. Right-clicking a checked photo acts on the checked group. Right-clicking another photo acts on that photo or its stack.
 
-To reuse adjustments, right-click the source frame and choose **Copy edit settings**. Select the targets, right-click one of them and choose **Paste edit settings**. Review the settings before applying. **Show on map** opens the map for just the chosen photos.
+To reuse adjustments, right-click the source frame and choose **Copy edit settings**. Select the targets, right-click one of them and choose **Paste edit settings**. Review the settings before applying. **Show on map** opens the map for just the chosen photos. It is unavailable when none of them has coordinates.
 
 Use **Actions** to open the batch editor, prepare full-resolution files or review a deletion. These commands open the detailed grid with the chosen photos. Confirm the targets and file options before deleting.
 
@@ -124,6 +124,8 @@ Choose a tab to switch tools. Open **Pages** to see every tool that works with t
 
 While you are in a review tool, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection.
 
+**Highlights** opens on its own page and ranks the photos of the current photo view. The picker still names the view there, and you can pick **All photos** or a saved view in it. To narrow by folder, date, species or place, choose **Open these photos in the Library**, use the sidebar, and open **Highlights** again.
+
 ## Upgrading from workspaces
 
 Vireo combines the photos you could see in any workspace into **All photos**. A photo shared across several workspaces appears once. A photo you added individually stays visible without adding its neighbors. Offline photos keep their place. The upgrade leaves your files where they are and takes a catalog backup before making changes.
@@ -138,7 +140,7 @@ If you have multiple whole-library local copies in progress, finish syncing them
 ## Try a trip view
 
 1. Choose **All photos**. In Places, choose Brazil. In Dates, choose 2026. If a parent is hidden because it has only one child, type its name in the section search.
-2. Open **Highlights** or **Map**. Both use this same set of photos. Click a species in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set.
+2. Open **Map**. It uses this same set of photos. Click a species in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set. Open **Highlights** to see the best photos of each species in this set.
 3. Choose **Save view**, enter **Brazil 2026** and choose **Save new live view**. Reopen it after importing more photos to see new matches. A missing drive leaves its photos in the count.
 4. To keep the trip exactly as it is today, save a snapshot instead. Open **Website** and check the selection and count before publishing.
 
@@ -168,7 +170,7 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 ## Tool limits and edits
 
-Highlights and Life List show your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. Highlights in All photos excludes rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
+Life List shows your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. The Highlights page ranks every species in the view, including species that only have AI predictions, and leaves out rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
 
 Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count. Ratings and flags change shared photo metadata. The original settings context still holds undo history. Starting a review from a saved or filtered view fixes its photos as a review set. Later changes to a live view leave the review set intact. Vireo names the set after the view or its filters and the date, for example *Brazil 2026 · Dec 25, 2026*, and the review tool shows that name in its photo picker. When you choose a review tab on a view that already has a review set, **Continue review of** that set is the first choice, with the set's photo count and date. **Start a new review** makes another set from the photos in the view now. **Library tools → Reopen review** lists every review set with its photo count and date. To name a set yourself, choose **Actions → Fixed collection**. A collection spanning several earlier photo sets only appears in pickers that can show all its photos. The separate **Review** tab opens encounter review with its own history.
 

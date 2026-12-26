@@ -116,7 +116,7 @@ def website_and_local(ui, root):
     ui.selected_path(field, root)
     ui.click("Cancel", within=modal)
     ui.menu("Library tools")
-    ui.click("Work Entire Workspace Locally")
+    ui.click("Work on all folders locally")
     ui.control("cancelStageLocalFolders")
     ui.pick(ui.named("Browse...", within=None), root, "Work Locally")
     ui.selected_path(ui.named("Create the local copy in", "AXTextField", None), root)
@@ -216,7 +216,7 @@ def offline_recovery(ui, archive, archived, home, root):
     recovery.mkdir()
     archive.rename(disconnected)
     try:
-        photo_menu(ui, "Delete")
+        photo_menu(ui, "Delete photo…")
         # Stay on Remove from Vireo. Never confirm removal or permanent deletion.
         ui.value(delete_option(ui, "Remove from Vireo"), 1)
         press(ui.control("deleteConfirmBtn"))

@@ -115,7 +115,7 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
     def scan_clips(ctx: JobLaunch) -> ResponseReturnValue:
         source = (request.get_json(silent=True) or {}).get("source")
         if not ctx.workspace_id or not isinstance(source, str) or not Path(source).is_absolute():
-            return json_error("Choose a workspace and enter an absolute folder path.")
+            return json_error("Enter an absolute folder path.")
 
         def work(job: JobDict) -> JsonDict:
             def progress(current: int, total: int, name: str) -> None:
@@ -213,7 +213,7 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
         with stage_boundary_lock():
             db = get_db()
             if ctx.workspace_id is None or has_local_workspace(db, ctx.workspace_id):
-                return json_error("Sync your local workspace before adding a frame.", 409)
+                return json_error("Sync your local copy before adding a frame.", 409)
             conflict = local_copy_scan_conflict(
                 db, [folder], active_workspace_id=ctx.workspace_id,
                 pending_stage_sources=stage_pending_source_paths(ctx.runner.list_jobs, db),

@@ -480,7 +480,7 @@ def create_misses_blueprint(
         try:
             miss_flags.clear_miss_flag(db, photo_id, category)
         except ValueError:
-            return jsonify({"error": "photo not in active workspace"}), 404
+            return jsonify({"error": "photo not in the library"}), 404
         return jsonify({"ok": True})
 
     return blueprint

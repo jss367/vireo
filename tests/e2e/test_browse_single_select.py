@@ -1254,7 +1254,7 @@ def test_export_capture_preference_keeps_time_only(live_server, page):
 def test_more_menu_scrolls_within_short_viewport(live_server, page):
     """The unified action menu is tall; at Tauri's 600px minimum window
     height it must scroll within the viewport instead of rendering lower
-    actions (Prepare full-resolution previews and originals, Export, Delete) off-screen where they
+    actions (Prepare full-resolution files, Export, Delete) off-screen where they
     cannot be clicked.
     """
     page.set_viewport_size({"width": 1100, "height": 600})
@@ -1329,7 +1329,7 @@ def test_prepare_full_resolution_uses_active_browse_selection(live_server, page)
     selected_id = int(first.get_attribute("data-id"))
     first.click()
 
-    click_more_menu_item(page, "Prepare full-resolution previews and originals")
+    click_more_menu_item(page, "Prepare full-resolution files")
 
     page.wait_for_function(
         "() => pageModules.export._prepareFullResolutionJobId === null"
@@ -1362,7 +1362,7 @@ def test_prepare_full_resolution_surfaces_fatal_job_failure(live_server, page):
     page.goto(f"{live_server['url']}/browse")
     page.locator(".grid-card").first.wait_for(state="visible")
     page.locator(".grid-card").first.click()
-    click_more_menu_item(page, "Prepare full-resolution previews and originals")
+    click_more_menu_item(page, "Prepare full-resolution files")
 
     page.wait_for_function(
         "() => pageModules.export._prepareFullResolutionJobId === null"
@@ -1410,7 +1410,7 @@ def test_prepare_full_resolution_summarizes_result(
     page.goto(f"{live_server['url']}/browse")
     page.locator(".grid-card").first.wait_for(state="visible")
     page.locator(".grid-card").first.click()
-    click_more_menu_item(page, "Prepare full-resolution previews and originals")
+    click_more_menu_item(page, "Prepare full-resolution files")
 
     page.wait_for_function(
         "() => pageModules.export._prepareFullResolutionJobId === null"
