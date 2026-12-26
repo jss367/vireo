@@ -166,10 +166,13 @@ def test_decision_is_below_title_and_metadata(live_server, page):
     expect(row.locator(".bucket-decision")).to_be_visible()
     for width in (1440, 768):
         page.set_viewport_size({"width": width, "height": 900})
-        decision = row.locator(".bucket-decision").bounding_box()
-        for selector in (".bucket-title", ".bucket-meta"):
-            preceding = row.locator(selector).bounding_box()
-            assert decision["y"] >= preceding["y"] + preceding["height"]
+        # Measure the same render even if suggestions redraw the row.
+        top, title_bottom, meta_bottom = row.evaluate("""row => [
+            row.querySelector('.bucket-decision').getBoundingClientRect().top,
+            row.querySelector('.bucket-title').getBoundingClientRect().bottom,
+            row.querySelector('.bucket-meta').getBoundingClientRect().bottom,
+        ]""")
+        assert top >= max(title_bottom, meta_bottom)
 
 
 def test_shared_unscoped_top_highlight_button_is_hidden(live_server, page):
