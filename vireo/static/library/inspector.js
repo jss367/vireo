@@ -49,8 +49,8 @@ function summary(result) {
   const visual = visualSearchStatus(result).stat;
   if (visual) stat(...visual);
   body.append(node('strong',el('navPhotoView').title || result.source),counts);
-  if (result.total) body.append(node('p','Check photos to see their species, locations and other keywords.'),
-    node('small','Shift-click to select a range. Press Space to toggle a photo.'));
+  if (result.total) body.append(node('p','Click a photo to see its details here. Double-click to open it.'),
+    node('small','Use the checkboxes to add or remove photos. Shift-click to select a range.'));
 }
 
 /** @param {Data} scope @param {AbortSignal} signal */

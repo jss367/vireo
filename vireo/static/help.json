@@ -204,6 +204,19 @@
     "answer": "Choose a saved view in the Library sidebar or in the picker beside the Vireo logo. To return to All photos, click the active view in the sidebar again or click the × beside its name above the photos."
   },
   {
+    "question": "How do I select or deselect photos without opening them?",
+    "category": "Library views",
+    "keywords": [
+      "select",
+      "deselect",
+      "clear selection",
+      "checkbox",
+      "click",
+      "grid"
+    ],
+    "answer": "In the Library grid, click a photo to select it. Double-click or press Enter to open it. Use the checkbox in the upper left to add or remove one photo, or Command-click it (Ctrl-click on Windows and Linux). Shift-click to select a range. To deselect everything, choose Clear selection beside Actions, click empty grid space or press Escape in the grid."
+  },
+  {
     "question": "Which tools work with the current view?",
     "category": "Library views",
     "keywords": [

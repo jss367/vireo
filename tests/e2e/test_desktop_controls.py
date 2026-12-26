@@ -24,7 +24,7 @@ def test_library_photo_menu_moves_grid_and_viewer(live_server, page):
     cards.first.locator("button").focus()
     page.evaluate("handleNativeMenuCommand('review_next')")
     expect(cards.nth(1).locator("button")).to_be_focused()
-    cards.nth(1).locator("button").click()
+    cards.nth(1).locator("button").dblclick()
     viewer = page.locator("#viewDialog")
     expect(viewer.locator(".lv-previous")).to_be_visible()
     page.evaluate("handleNativeMenuCommand('review_previous')")

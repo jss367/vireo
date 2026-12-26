@@ -9,6 +9,7 @@ const badge = el('selectedCount');
 // selection of any size leaves the toolbar's width and height alone.
 /** @param {number} count @param {boolean} [selecting] */
 export function showSelection(count, selecting = false) {
+  el('clearSelection').toggleAttribute('disabled', !selecting && !count);
   badge.hidden = !selecting && !count;
   badge.textContent = selecting ? 'Selecting…' : count.toLocaleString();
   const label = selecting ? 'Selecting photos…' : count === 1 ? '1 photo selected'

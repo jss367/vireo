@@ -39,7 +39,7 @@ def test_photo_sharpens_from_cached_preview_and_keeps_it_on_original_error(live_
     preview = f"**/api/library/media/*/{pid}/preview?size=1920"
     page.route(preview, lambda route: held.append(route), times=1)
     with page.expect_request(preview):
-        page.locator(f'.lv-card[data-photo="{pid}"] button').first.click()
+        page.locator(f'.lv-card[data-photo="{pid}"] button').first.dblclick()
     expect(photo).to_have_js_property("naturalWidth", 100)
     held[0].continue_()
     expect(photo).to_have_js_property("naturalWidth", 1920)
@@ -62,7 +62,7 @@ def test_library_picks_fitted_pixels_and_upgrades_on_resize_and_zoom(live_server
     page.route("**/api/library/media/*/*/original", lambda route: route.fulfill(path=image))
     page.goto(live_server["url"] + "/library")
     photo = page.locator("#dialogBody img.lv-large")
-    page.locator(".lv-card button").first.click()
+    page.locator(".lv-card button").first.dblclick()
     expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=1920$"))
     page.set_viewport_size({"width": 1400, "height": 1500})
     expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560$"))
@@ -87,7 +87,7 @@ def test_library_late_preview_cannot_replace_full_resolution(live_server, page, 
     page.goto(live_server["url"] + "/library")
     photo = page.locator("#dialogBody img.lv-large")
     with page.expect_request(preview):
-        page.locator(".lv-card button").first.click()
+        page.locator(".lv-card button").first.dblclick()
     page.locator("#dialogBody").get_by_role("button", name="1:1", exact=True).click()
     expect(photo).to_have_js_property("naturalWidth", 2400)
     with page.expect_response(preview):
@@ -111,7 +111,7 @@ def test_one_to_one_requests_the_original_and_says_so_while_it_loads(live_server
     viewer = page.locator("#dialogBody")
     photo = viewer.locator("img.lv-large")
     status = viewer.locator(".lv-controls [role=status]")
-    page.locator(".lv-card button").first.click()
+    page.locator(".lv-card button").first.dblclick()
     expect(photo).to_have_js_property("naturalWidth", 1920)
     expect(viewer.get_by_role("button", name="Edit photo")).to_be_visible()
     expect(viewer.get_by_role("button", name="Full resolution")).to_have_count(0)
@@ -142,10 +142,10 @@ def test_library_full_resolution_setting_and_cached_offline_photo(live_server, p
     page.route(f"**/api/library/media/*/{online}/original", lambda route: route.fulfill(path=cached))
     page.goto(live_server["url"] + "/library")
     photo = page.locator("#dialogBody img.lv-large")
-    page.locator(f'.lv-card[data-photo="{online}"] button').first.click()
+    page.locator(f'.lv-card[data-photo="{online}"] button').first.dblclick()
     expect(photo).to_have_attribute("src", re.compile(r"/original$"))
     page.keyboard.press("Escape")
-    page.locator(f'.lv-card[data-photo="{offline}"] button').first.click()
+    page.locator(f'.lv-card[data-photo="{offline}"] button').first.dblclick()
     expect(photo).to_have_attribute("src", re.compile(r"/preview\?size=2560$"))
     # 1:1 cannot reach an offline original, and says what it shows instead.
     status = page.locator("#dialogBody .lv-controls [role=status]")
@@ -191,7 +191,7 @@ def test_library_view_across_tools(live_server, page):
     expect(page.locator("#libraryViewName")).to_have_text("March trip")
     page.goto(link)
     expect(cards).to_have_count(3)
-    cards.first.locator("button").first.click()
+    cards.first.locator("button").first.dblclick()
     expect(page.locator("#dialogBody")).to_contain_text("Folder")
     page.keyboard.press("Escape")
     cards.first.locator("input").check()

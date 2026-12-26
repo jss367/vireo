@@ -22,7 +22,9 @@ If a view from a previous release has an **Exact text** chip, choose **Search as
 
 ## Open a photo
 
-Click a thumbnail to open the photo. Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. **1:1** requests the full-size image at once and shows **Loading full resolution…** until it arrives. If the drive is offline, Vireo uses a cached preview when available, and at 1:1 it names the preview you are looking at. A photo smaller than the window is already enlarged at Fit, and 1:1 says so.
+Click a thumbnail once to select the photo in the grid. Double-click it or press **Enter** to open it.
+
+Vireo shows the thumbnail while it loads a preview sized for your window and display. When you enlarge the window or zoom in, Vireo loads more detail as needed. **1:1** requests the full-size image at once and shows **Loading full resolution…** until it arrives. If the drive is offline, Vireo uses a cached preview when available, and at 1:1 it names the preview you are looking at. A photo smaller than the window is already enlarged at Fit, and 1:1 says so.
 
 Use **Left** and **Right** to move between photos, including across batches that are still loading. Press **F** for fullscreen and **G** to return to the grid. **Escape** leaves fullscreen first, then closes the viewer. The last photo you viewed stays in focus.
 
@@ -52,9 +54,17 @@ Saving a new crop keeps an existing choice in place. Publish the website again t
 
 ## Select and review photos
 
+Click a photo to select it. Clicking a photo that’s already checked keeps the whole group selected, so you can double-click any of them to open it without losing the others. Clicking a photo outside the group starts a new selection.
+
+- To add or remove one photo, click its checkbox or Command-click the thumbnail (Ctrl-click on Windows and Linux). **Space** toggles the focused photo.
+- To clear everything, choose **Clear selection** beside **Actions**, click empty space in the grid or press **Escape** in the grid.
+- Shift-click or hold **Shift** while using the arrows to extend a range. **Command+A** or **Ctrl+A** selects all matching photos, including those below the loaded grid.
+- Selecting a stack includes all matching frames. Expand the stack to select individual photos. A dash in the stack checkbox means only some frames are selected.
+
+### Review with the keyboard
+
 - Use the arrow keys to move through the grid. **Enter** or **E** opens the focused photo. **F** opens it in fullscreen. Adjust **Thumbnails** to change how many photos fit in a row.
-- Press **Space**, check a box or Command-click a thumbnail (Ctrl-click on Windows and Linux) to toggle its selection. Shift-click or hold **Shift** while using the arrows to extend a range. A checked stack includes all matching frames. Choose **Show frames** on the stack to check individual photos. A dash in the stack checkbox means only some frames are selected.
-- **Command+A** or **Ctrl+A** selects all matching photos, including those below the loaded grid. **Escape** clears the selection. Moving with an arrow key alone starts over with the newly focused card.
+- Moving with an arrow key alone clears the checkboxes and moves focus. A dashed outline shows keyboard focus. With no boxes checked, review shortcuts act on the focused photo.
 - Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. In the grid, **0** clears the rating. In the viewer, **0** fits the photo to the window, so click the current star to clear the rating. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.
 - Use **6–9** for red, yellow, green and blue labels. The **Color** row in **Actions** also offers purple and a way to clear the label, and so do the color buttons in the viewer.
 - Select two or more photos and press **C** to compare them in pairs. Use the arrow keys to move through the comparison and **Escape** to close it.
