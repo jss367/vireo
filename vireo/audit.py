@@ -528,6 +528,22 @@ def _commit_hash_checks(db, pending, stats, *, retrying=False):
     return retry
 
 
+def _flush_hash_checks(db, pending, stats, should_cancel, pause_requested, pause_callback):
+    retry = _commit_hash_checks(db, pending, stats)
+    pending.clear()
+    for row in retry:
+        if stats["cancelled"] or (should_cancel and should_cancel()):
+            stats["cancelled"] = True
+            return
+        if pause_requested and pause_requested() and pause_callback:
+            pause_callback()
+            if should_cancel and should_cancel():
+                stats["cancelled"] = True
+                return
+        # Retries are rare. Publish each verdict before the next checkpoint.
+        _commit_hash_checks(db, [_read_hash(row)], stats, retrying=True)
+
+
 def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None, pause_callback=None, *,
                   record=True, missing_cb=None):
     """Re-hash each available library photo and compare against the stored SHA-256.
@@ -574,19 +590,7 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
     }
 
     def flush():
-        retry = _commit_hash_checks(db, pending, stats)
-        pending.clear()
-        for row in retry:
-            if stats["cancelled"] or (should_cancel and should_cancel()):
-                stats["cancelled"] = True
-                return
-            if pause_requested and pause_requested() and pause_callback:
-                pause_callback()
-                if should_cancel and should_cancel():
-                    stats["cancelled"] = True
-                    return
-            # Retries are rare. Publish each verdict before the next checkpoint.
-            _commit_hash_checks(db, [_read_hash(row)], stats, retrying=True)
+        _flush_hash_checks(db, pending, stats, should_cancel, pause_requested, pause_callback)
 
     for i, photo in enumerate(photos):
         # Publish the completed prefix before parking.

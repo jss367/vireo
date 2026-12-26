@@ -477,6 +477,22 @@ def _finish_backups(summary, verified, keep, cancelled, cancel_check, recovery_f
     return summary
 
 
+def _selected_sources(db, photo_ids):
+    photos = db.photos.capture_time_sources(photo_ids)
+    if not photos or len(photos) != len(photo_ids) or len(set(photo_ids)) != len(photo_ids):
+        raise ValueError("Some selected photos are no longer available. Review the photos again.")
+    return photos
+
+
+def _resolve_photo_shift(photo, dependent_shifts, mode, target_minutes, manual_shift, target_offset_str):
+    dependent_shift = (dependent_shifts or {}).get(photo["id"])
+    if dependent_shift is None:
+        return _photo_shift_minutes(mode, target_minutes, manual_shift, photo), target_offset_str
+    if isinstance(dependent_shift, int):
+        return dependent_shift, None
+    return dependent_shift
+
+
 def adjust_capture_time(
     db,
     photo_ids,
@@ -501,9 +517,7 @@ def adjust_capture_time(
         mode, target_offset, shift_minutes
     )
 
-    photos = db.photos.capture_time_sources(photo_ids)
-    if not photos or len(photos) != len(photo_ids) or len(set(photo_ids)) != len(photo_ids):
-        raise ValueError("Some selected photos are no longer available. Review the photos again.")
+    photos = _selected_sources(db, photo_ids)
     verified = []
 
     log.info("Starting capture-time adjustment for %d photo(s)", len(photos))
@@ -530,14 +544,9 @@ def adjust_capture_time(
             continue
 
         try:
-            dependent_shift = (dependent_shifts or {}).get(photo["id"])
-            if dependent_shift is None:
-                output_offset = target_offset_str
-                photo_shift = _photo_shift_minutes(mode, target_minutes, manual_shift, photo)
-            elif isinstance(dependent_shift, int):
-                photo_shift, output_offset = dependent_shift, None
-            else:
-                photo_shift, output_offset = dependent_shift
+            photo_shift, output_offset = _resolve_photo_shift(
+                photo, dependent_shifts, mode, target_minutes, manual_shift, target_offset_str,
+            )
         except ValueError as exc:
             failed += 1
             failures.append(
