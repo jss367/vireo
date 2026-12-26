@@ -15,11 +15,17 @@ split across many encounters.
 
 ## What Vireo does
 
-When classification runs, each photo with no retained animal region has its
-strongest retained person or vehicle region shown to the classifier once. If
-the classifier clearly recognizes a listed species there, the region is kept
-as an animal subject and is classified, masked and scored like any other. If
-not, the photo stays out of species classification as before.
+For photos without a located animal, Vireo checks the retained person or
+vehicle region with the best autofocus match, breaking ties by detector
+confidence. If the classifier recognizes an animal there, its box joins the
+other candidates. Your choice of primary subject still takes priority.
+
+A MegaDetector animal box covering at least 95% of both frame dimensions
+can identify the species without locating the animal. Vireo keeps that box
+and looks for a smaller region in both checks. Another full-frame box
+cannot take the smaller region’s place. If neither check succeeds, the
+original box and its predictions remain available. Only photos with no
+retained animal count as missing a subject.
 
 "Clearly recognizes" means both of these, on the classifier's raw cosine
 scores:
@@ -79,7 +85,7 @@ label. Regions already kept by a classifier or a reviewer stay kept.
 
 A photo can have a detector box around an animal and still have no subject.
 When the strongest unrejected animal box scores at least 0.10 and under
-0.20, and no animal clears the library threshold, iNat21 checks that box.
+0.20, and no smaller animal region clears the library threshold, iNat21 checks that box.
 It keeps the box if the top prediction is a bird, mammal, reptile or
 amphibian with probability at least 0.50. The probability is computed over
 all model labels. A strong raw score alone cannot qualify a box.
@@ -106,7 +112,7 @@ quality and Highlights readers can use it at its original confidence.
 ## Choosing and scoring a recovered subject
 
 A person or vehicle region can also qualify for a check when it has stronger
-autofocus evidence than every retained animal. For example, a boat can
+autofocus evidence than every retained animal outside the whole-frame fallback. For example, a boat can
 contain the focus point while a bird sits on its canopy. The classifier can
 recognize the bird in the larger crop even though masking that box would
 outline the boat.

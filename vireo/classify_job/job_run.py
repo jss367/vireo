@@ -444,7 +444,7 @@ class _ClassifyJobRun:
             ):
                 # An existing whole-frame prediction does not answer a crop check.
                 return False
-        return _all_photos_cache_satisfied(
+        cached = _all_photos_cache_satisfied(
             self.db, [p["id"] for p in self.photos],
             classifier_model=peek.desired_classifier_model,
             labels_fingerprint=peek.desired_labels_fingerprint,
@@ -453,6 +453,26 @@ class _ClassifyJobRun:
             labels_fingerprint_full=peek.desired_labels_fingerprint_full,
             taxonomy_identity=cast("str", peek.taxonomy_identity),
         )
+        return cached and not self._pending_whole_frame_check(peek)
+
+    def _pending_whole_frame_check(self, peek: _CachePeek) -> bool:
+        """Animal predictions do not cover a person or vehicle awaiting a crop check."""
+        model = peek.peek_model
+        if not model or not model.get("downloaded"):
+            return False
+        floor = cast("float", peek.detector_confidence)
+        ids = self.db.candidate_subjects.whole_frame_photo_ids((p["id"] for p in self.photos), floor)
+        if not ids:
+            return False
+        name, fingerprint = peek.desired_classifier_model, peek.desired_labels_fingerprint
+        if model.get("model_type") == "timm":
+            borrowed, _ = candidate_checker.select_stand_in(
+                [model], self.db, labels_file=self.params.labels_file, labels_files=self.params.labels_files,
+            )
+            if borrowed is None:
+                return False
+            name, fingerprint = borrowed.name, borrowed.labels_fingerprint
+        return bool(name and fingerprint and self.db.candidate_subjects.pending(ids, floor, name, fingerprint))
 
     def finalize_cached_only(self, peek: _CachePeek) -> JsonDict:
         from classify_job.candidate_subjects import with_person_vehicle_only
@@ -1120,68 +1140,65 @@ class _ClassifyJobRun:
 
     def keep_recognized_candidates(self) -> dict[str, int] | None:
         """Check person/vehicle candidates first, then any remaining faint animal boxes."""
-        result = self._check_person_vehicle()
-        if result is not None or self.runner.is_cancelled(self.job["id"]):
-            return result
-        if self.model_type == "timm" and self.active_model.get("id") == INAT21_ID:
-            self._check_faint_regions()
-        return None
-
-    def _check_faint_regions(self) -> None:
         import config as cfg
-        from classify_job.candidate_subjects import examine_candidates, kept_regions
-        from classify_job.classify_pass import _prepare_image
 
         effective = self.db.get_effective_config(cfg.load())
-        if not effective.get("pipeline", {}).get("check_faint_regions", True):
-            return
-        photos = [p for p in self.photos if not self.detection_map.get(p["id"])]
+        floor = config_value(effective, "detector_confidence")
+        whole = self.db.candidate_subjects.whole_frame_photo_ids((p["id"] for p in self.photos), floor)
+        result = self._check_person_vehicle(whole, floor)
+        if result is not None or self.runner.is_cancelled(self.job["id"]):
+            return result
+        if (self.model_type == "timm" and self.active_model.get("id") == INAT21_ID
+                and effective.get("pipeline", {}).get("check_faint_regions", True)):
+            self._check_faint_regions(whole, floor)
+        return None
+
+    def _merge_kept_regions(self, ids: Iterable[int], floor: float) -> None:
+        """A keep adds a target even when a cached frame is already a target."""
+        from classify_job.candidate_subjects import kept_regions
+
+        for pid, regions in kept_regions(self.db, ids).items():
+            kept = {r["id"]: r for r in regions if clears_floor(r, floor)}
+            if kept:
+                targets = self.detection_map.setdefault(pid, [])
+                for i, target in enumerate(targets):
+                    if target.get("id") in kept:
+                        targets[i] = kept.pop(target["id"])
+                targets.extend(kept.values())
+                self.detect_handoff.non_animal_ids.discard(pid)
+
+    def _check_faint_regions(self, whole: set[int], floor: float) -> None:
+        from classify_job.candidate_subjects import examine_candidates
+        from classify_job.classify_pass import _prepare_image
+
+        photos = [p for p in self.photos if p["id"] in whole or not self.detection_map.get(p["id"])]
         outcome = examine_candidates(
             self.db, photos, ClassifierModel(self.clf, self.model_type, self.model_name, self.fp),
-            min_conf=config_value(effective, "detector_confidence"),
+            min_conf=floor,
             prepare_crop=lambda photo, region: _prepare_image(photo, self.folders, region, self.vireo_dir)[0],
             should_stop=lambda: self.runner.is_cancelled(self.job["id"]),
             recheck=bool(self.params.reclassify), faint=True,
         )
         if outcome.examined or outcome.unread:
             self.faint_notice = outcome.faint_summary()
-        for pid, regions in kept_regions(self.db, outcome.kept_photo_ids).items():
-            self.detection_map[pid] = regions
-            self.detect_handoff.non_animal_ids.discard(pid)
+        self._merge_kept_regions(outcome.kept_photo_ids, floor)
 
-    def _check_person_vehicle(self) -> dict[str, int] | None:
-        """Ask a classifier about person/vehicle regions the detect phase set aside.
-
-        ``detect_handoff.non_animal_ids`` holds the photos whose only
-        confident boxes are people or vehicles. MegaDetector gives some
-        animals those labels, so a classifier examines each photo's
-        strongest such region once (``classify_job.candidate_subjects``):
-        this run's own, or for a timm classifier, which cannot, an installed
-        embedding model borrowed for the check (``_check_with_stand_in``).
-        A photo whose region is kept in the catalog, by this run or an
-        earlier one, moves into ``detection_map`` with that region as its
-        classifier candidate; the rest stay skipped.
-
-        Returns the job result when a cancel ends the run here, else ``None``.
-        """
-        skipped = self.detect_handoff.non_animal_ids
+    def _check_person_vehicle(self, whole: set[int], min_conf: float) -> dict[str, int] | None:
+        """Ask the selected or borrowed examiner about skipped and whole-frame photos."""
+        scope = self.detect_handoff.non_animal_ids | whole
         cancelled = self.runner.is_cancelled(self.job["id"])
         borrows = self.model_type == "timm"
-        if not skipped or cancelled:
+        if not scope or cancelled:
             if borrows:
                 self._close_check_step(
                     "Skipped (cancelled)" if cancelled
                     else "No person or vehicle regions to check",
                 )
             return None
-        import config as cfg
-        from classify_job.candidate_subjects import examine_candidates, kept_regions
+        from classify_job.candidate_subjects import examine_candidates
         from classify_job.classify_pass import _prepare_image
 
-        min_conf = config_value(
-            self.db.get_effective_config(cfg.load()), "detector_confidence",
-        )
-        photos = [p for p in self.photos if p["id"] in skipped]
+        photos = [p for p in self.photos if p["id"] in scope]
         result = None
         if borrows:
             result = self._check_with_stand_in(photos, min_conf)
@@ -1199,14 +1216,10 @@ class _ClassifyJobRun:
                 should_stop=lambda: self.runner.is_cancelled(self.job["id"]),
                 recheck=bool(self.params.reclassify),
             )
-            # A region that could not be read or scored was not examined; the
-            # classify pass skips its photo, so count it here or nothing would.
+            # A failed read leaves the region pending even when another
+            # region from this photo can still be classified.
             self.unread_candidates = outcome.unread
-        for photo_id, regions in kept_regions(self.db, skipped).items():
-            confident = [r for r in regions if clears_floor(r, min_conf)]
-            if confident:
-                self.detection_map[photo_id] = confident
-                skipped.discard(photo_id)
+        self._merge_kept_regions(scope, min_conf)
         return result
 
     def _close_check_step(self, summary: str, **fields: object) -> None:

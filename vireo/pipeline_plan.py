@@ -515,6 +515,7 @@ class _ClassifyPlan:
             1 for m in self.models
             if not self.label_resolution[m["id"]].get("blocked")
         )
+        self.check_scope = db.photos.filter_out_wildlife_excluded(sorted(self.fallback_photo_ids))
         self._count_candidate_regions()
         self.classifiable_units = (
             self.total_dets + self.full_image_fallbacks + self.candidate_regions
@@ -524,7 +525,7 @@ class _ClassifyPlan:
     def _count_candidate_regions(self):
         """Count person/vehicle regions classification examines as possible animals.
 
-        On a photo with no animal region, each runnable embedding model
+        On a photo without a localized animal or with a stronger focus match, each runnable embedding model
         examines the strongest person/vehicle region once per label set
         before it picks targets (``classify_job.candidate_subjects``). A
         region one of them keeps becomes an ordinary animal target for every
@@ -548,18 +549,18 @@ class _ClassifyPlan:
         if not examining and self.stand_in is not None:
             model, fingerprint = self.stand_in
             self.stand_in_pending = stage_counts.candidate_subject_ids(
-                self.db, self.fallback_photo_ids, self.detector_confidence,
+                self.db, self.check_scope, self.detector_confidence,
                 classifier_model=model["name"], labels_fingerprint=fingerprint,
             )
             self.unsettled_candidates = set(self.stand_in_pending)
         if not examining and self.stand_in is None:
             return
         self.candidate_regions = len(stage_counts.candidate_subject_ids(
-            self.db, self.fallback_photo_ids, self.detector_confidence,
+            self.db, self.check_scope, self.detector_confidence,
         ))
         for m in examining:
             pending = stage_counts.candidate_subject_ids(
-                self.db, self.fallback_photo_ids, self.detector_confidence,
+                self.db, self.check_scope, self.detector_confidence,
                 classifier_model=m["name"],
                 labels_fingerprint=self.label_resolution[m["id"]]["fingerprint"],
             )
@@ -783,7 +784,7 @@ class _ClassifyPlan:
         examiner = None
         if model and not (self.params.reclassify or self.params.raw_subject_analysis):
             examiner = (model["name"], self.label_resolution[model["id"]]["fingerprint"])
-        scope = self.db.photos.filter_out_wildlife_excluded(sorted(self.fallback_photo_ids))
+        scope = self.check_scope
         count = len(self.db.candidate_subjects.faint_regions(
             scope, self.detector_confidence, examiner=examiner,
         ))
@@ -801,8 +802,9 @@ class _ClassifyPlan:
         detail["eligible"] = detail.get("eligible", 0) + count
         per_model = detail.setdefault("per_model", {})
         per_model[model["name"]] = per_model.get(model["name"], 0) + count
-        message = (f"{no_subject:,} photo{_plural(no_subject)} without a subject. "
-                   f"iNat21 will check the strongest faint region on {count:,} of them.")
+        message = f"iNat21 will check the strongest faint region on {count:,} photo{_plural(count)}."
+        if no_subject:
+            message += f" {no_subject:,} photo{_plural(no_subject)} without a subject."
         if result["state"] == "done-prior":
             result["state"] = "will-run"
             result["summary"] = message
@@ -821,11 +823,15 @@ class _ClassifyPlan:
         Nothing is said when the model has nothing to examine: the run does
         not load it then.
         """
-        if self.stand_in is None or "detail" not in result:
+        if "detail" not in result:
+            return result
+        recheck = self.params.reclassify or self.params.raw_subject_analysis
+        photos = self.candidate_regions if recheck else len(self.unsettled_candidates)
+        if self.stand_in is None:
+            if photos and result["state"] == "will-run":
+                result["summary"] += f". Will check person or vehicle regions on {photos:,} photo{_plural(photos)}"
             return result
         name = self.stand_in[0]["name"]
-        recheck = self.params.reclassify or self.params.raw_subject_analysis
-        photos = self.candidate_regions if recheck else len(self.stand_in_pending)
         detecting = bool(
             self.params.reclassify
             or self.new_count
@@ -839,13 +845,11 @@ class _ClassifyPlan:
             return result
         if photos:
             result["summary"] += (
-                f". Will load {name} first to check {photos} photo{_plural(photos)} "
-                "where the detector found only a person or vehicle"
+                f". Will load {name} first to check person or vehicle regions on {photos} photo{_plural(photos)}"
             )
         elif detecting:
             result["summary"] += (
-                f". Will load {name} if detection finds a photo with only a "
-                "person or vehicle"
+                f". Will load {name} if detection finds a person or vehicle region to check"
             )
         return result
 
@@ -1312,6 +1316,9 @@ def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
         db, sam2_variant, photo_ids, detector_confidence=min_conf, rescue_floors=rescue_floors,
     )
     summary = _extract_summary(work, detail_pending, new_count, eligible, set_aside, score_pending)
+    if stale:
+        summary += (f". {stale:,} stored mask{_plural(stale)} no longer "
+                    f"match{'es' if stale == 1 else ''} the selected subject.")
     detail = {
         "eligible": eligible + new_count,
         "pending": work + detail_pending + score_pending + new_count,
