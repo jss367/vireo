@@ -77,7 +77,7 @@ export function toggleCullSettings() {
 
 export async function runCulling() {
   var status = /** @type {HTMLElement} */ (document.getElementById('cullStatus'));
-  status.textContent = 'Analyzing pipeline...';
+  status.textContent = 'Analyzing photos…';
   status.style.color = 'var(--text-dim)';
   return recomputeCulling('/api/pipeline/regroup-live', 'Analysis complete!', !state.cullSourceResults);
 }

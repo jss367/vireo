@@ -104,7 +104,7 @@ def test_missing_collection_deep_link_fails_closed(live_server, page):
     page.evaluate("VireoFilter.addRule('rating', '>=', 4)")
     expect(page.locator("[data-testid^='miss-card-no_subject-']")).to_have_count(1)
     expect(page.locator("#scopeBanner")).to_contain_text(
-        "Showing only the current pipeline run"
+        "Showing only the current Process run"
     )
     expect(page.locator("#missRecomputeBtn")).to_be_enabled()
 

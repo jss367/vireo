@@ -218,7 +218,7 @@ var CARD_FIELD_OPTIONS = [
   { id: 'file_size', label: 'File size', desc: 'e.g. "4.2 MB"' },
   { id: 'capture_date', label: 'Capture date & time', desc: 'Date and time photo was taken (to the minute)' },
   { id: 'extension', label: 'Extension', desc: 'File type (JPG, RAW, etc.)' },
-  { id: 'quality_score', label: 'Quality score', desc: 'Pipeline quality score' },
+  { id: 'quality_score', label: 'Quality score', desc: 'Quality score from Group & Score' },
   { id: 'prediction_confidence', label: 'Relative species score', desc: 'Highest score among current, unrejected species predictions' },
 ];
 

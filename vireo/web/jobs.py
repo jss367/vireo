@@ -948,9 +948,9 @@ def _regroup_under_lock(
         thread_db, collection_id=collection_id, config=effective_cfg,
     )
     if not photos:
-        msg = "No photos with pipeline features found. Run extract-masks first."
+        msg = "No photos have extracted features. Run Extract Features on the Process page first."
         ctx.runner.update_step(job["id"], "load", status="failed",
-                               error="No photos with pipeline features found")
+                               error="No photos have extracted features")
         for step_id in ("group", "save"):
             ctx.runner.update_step(job["id"], step_id, status="completed",
                                    summary="Skipped")

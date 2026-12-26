@@ -63,13 +63,13 @@ def _quarantine_corrupt_cache(path, exc):
         replace_file(path, backup)
     except OSError:
         log.warning(
-            "Pipeline cache at %s is invalid JSON and could not be moved aside: %s",
+            "Review cache at %s is invalid JSON and could not be moved aside: %s",
             path,
             exc,
         )
         return None
     log.warning(
-        "Pipeline cache at %s is invalid JSON; moved corrupt file to %s: %s",
+        "Review cache at %s is invalid JSON; moved corrupt file to %s: %s",
         path,
         backup,
         exc,
@@ -315,7 +315,7 @@ def load_photo_features(db, collection_id=None, config=None,
     photos = load.requested(load.attach_non_subject_regions(load.apply_encounter_continuity(photos)))
     attach_flag_confirmations(photos, db.photo_review.culling_flag_states([p["id"] for p in photos]))
 
-    log.info("Loaded %d photos with pipeline features", len(photos))
+    log.info("Loaded %d photos with extracted features", len(photos))
     if load.variant_mismatches:
         log.warning(
             "Dropped %d stale subject embeddings that don't match configured "
@@ -1123,7 +1123,7 @@ def run_full_pipeline(photos, config=None, emit_trace=False):
 
     summary = _make_summary(encounters, all_photos)
     log.info(
-        "Pipeline complete: %d photos → %d KEEP, %d REVIEW, %d REJECT",
+        "Processing complete: %d photos → %d KEEP, %d REVIEW, %d REJECT",
         summary["total_photos"],
         summary["keep_count"],
         summary["review_count"],
@@ -1163,7 +1163,7 @@ def run_species_review_pipeline(photos, config=None, emit_trace=False):
 
     summary = _make_summary(encounters, all_photos)
     log.info(
-        "Species review pipeline complete: %d photos → %d REVIEW",
+        "Species review complete: %d photos → %d REVIEW",
         summary["total_photos"],
         summary["review_count"],
     )
@@ -1795,7 +1795,7 @@ def save_results(results, cache_dir, workspace_id, preserve_miss_marker=True):
     ):
         serialized["miss_computed_at"] = existing["miss_computed_at"]
     _atomic_json_dump(serialized, path)
-    log.info("Pipeline results saved to %s", path)
+    log.info("Processing results saved to %s", path)
     return path
 
 
@@ -1989,7 +1989,7 @@ def prune_missing_photos(cache_dir, workspace_id, db, *, data=None):
     if not missing:
         return False
     log.info(
-        "Pipeline cache for ws%s references %d deleted photo(s); pruning",
+        "Review cache for catalog %s references %d deleted photo(s); pruning",
         workspace_id, len(missing),
     )
     return prune_results(cache_dir, workspace_id, missing)
@@ -2058,7 +2058,7 @@ def prune_results(cache_dir, workspace_id, deleted_ids):
 
     _atomic_json_dump(data, path)
     log.info(
-        "Pipeline cache pruned at %s: removed %d photo(s)",
+        "Review cache pruned at %s: removed %d photo(s)",
         path,
         len(cached_ids & deleted),
     )
@@ -2177,7 +2177,7 @@ def refresh_cache_species_for_photos(
     refresh_serialized_summary(data)
     _atomic_json_dump(data, path)
     log.info(
-        "Pipeline cache species refreshed at %s: %d photo(s)",
+        "Review cache species refreshed at %s: %d photo(s)",
         path,
         len(touched_ids),
     )
@@ -2267,7 +2267,7 @@ def refresh_cache_predictions_for_photos(db, cache_dir, workspace_id, photo_ids)
                 )
     refresh_serialized_summary(data)
     _atomic_json_dump(data, path)
-    log.info("Pipeline cache evidence refreshed at %s: %d photo(s)", path, len(touched))
+    log.info("Review cache evidence refreshed at %s: %d photo(s)", path, len(touched))
     return True
 
 

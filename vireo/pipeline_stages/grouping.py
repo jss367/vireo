@@ -41,7 +41,7 @@ def regroup_stage(run: PipelineRun) -> None:
         _run_full_regroup(run)
     except Exception as e:  # broad: stage boundary; any failure is recorded as this stage's fatal error
         run.errors.append(f"[regroup] Fatal: {e}")
-        log.exception("Pipeline regroup stage failed")
+        log.exception("Regroup stage failed")
         run.stages["regroup"]["status"] = "failed"
         run.runner.update_step(
             run.job["id"], "regroup", status="failed", error=str(e),
@@ -83,7 +83,7 @@ def _skip_regroup_or_review_species(run: PipelineRun) -> None:
         _run_species_review(run)
     except Exception as e:  # broad: stage boundary; any failure is recorded as this stage's fatal error
         run.errors.append(f"[review] Fatal: {e}")
-        log.exception("Pipeline species-review stage failed")
+        log.exception("Species review stage failed")
         run.stages["regroup"]["status"] = "failed"
         run.runner.update_step(
             run.job["id"], "regroup", status="failed", error=str(e),
@@ -118,7 +118,7 @@ def _run_species_review(run: PipelineRun) -> None:
         ]
     if not photos:
         run.result["stages"]["review"] = {
-            "error": "No photos with pipeline features found.",
+            "error": "No photos have extracted features.",
         }
     else:
         results = run_species_review_pipeline(
@@ -199,7 +199,7 @@ def _run_full_regroup(run: PipelineRun) -> None:
     if run.params.exclude_photo_ids:
         photos = [p for p in photos if p["id"] not in run.params.exclude_photo_ids]
     if not photos:
-        run.result["stages"]["regroup"] = {"error": "No photos with pipeline features found."}
+        run.result["stages"]["regroup"] = {"error": "No photos have extracted features."}
         run.stages["regroup"]["status"] = "completed"
         run.runner.update_step(
             run.job["id"], "regroup",
@@ -327,7 +327,7 @@ def miss_stage(run: PipelineRun) -> None:
         run.runner.update_step(run.job["id"], "misses", status="failed",
                            error=str(e))
         run.errors.append(f"[misses] Fatal: {e}")
-        log.exception("Pipeline miss-detection setup failed")
+        log.exception("Miss detection setup failed")
         run.update_stages(run.runner, run.job["id"], run.stages)
         return
 
@@ -383,7 +383,7 @@ def miss_stage(run: PipelineRun) -> None:
                 save_results_raw(cached, cache_dir, run.workspace_id)
     except Exception as e:  # broad: stage boundary; any failure is recorded as this stage's fatal error
         run.errors.append(f"[misses] Fatal: {e}")
-        log.exception("Pipeline miss-detection stage failed")
+        log.exception("Miss detection stage failed")
         run.stages["misses"]["status"] = "failed"
         run.runner.update_step(run.job["id"], "misses", status="failed", error=str(e))
 

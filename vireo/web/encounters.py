@@ -227,7 +227,7 @@ class _CacheRestore:
         try:
             self.restore()
         except (OSError, TypeError, ValueError):
-            log.exception("Failed to restore pipeline cache after species confirmation failed")
+            log.exception("Failed to restore review cache after species confirmation failed")
 
 
 def _commit_species_edit(

@@ -65,7 +65,7 @@ class CacheRestore:
                 try:
                     self.restore()
                 except (OSError, TypeError, ValueError):
-                    log.exception("Failed to restore pipeline cache after undo/redo failed")
+                    log.exception("Failed to restore review cache after undo/redo failed")
         finally:
             while self._cleanup:
                 fn = self._cleanup.pop()

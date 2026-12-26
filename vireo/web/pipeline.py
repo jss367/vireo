@@ -630,7 +630,7 @@ def create_pipeline_blueprint(
         allowed_keys = {"sam2_variant", "dinov2_variant", "proxy_longest_edge"}
         pipeline_updates = {k: v for k, v in body.items() if k in allowed_keys}
         if not pipeline_updates:
-            return json_error("No valid pipeline config keys provided")
+            return json_error("No valid processing settings provided")
         # Refuse an unknown variant or a non-numeric edge: stored as-is, it
         # would fail every later pipeline job that resolves it.
         for key, value in pipeline_updates.items():
@@ -1001,7 +1001,7 @@ def create_pipeline_blueprint(
         # orphan cards that 404 on /thumbnails/<id>.jpg.
         results = load_results(cache_dir, db.catalog_key, db=db, prune_missing=True)
         if results is None:
-            return json_error("No pipeline results found. Run regroup first.", 404)
+            return json_error("No processing results found. Run Group & Score on the Process page first.", 404)
         attach_live_pipeline_decisions(db, results)
         attach_nested_edit_recipes(db, results)
         return jsonify(results)
@@ -1112,7 +1112,7 @@ def create_pipeline_blueprint(
                 effective_config={**effective_cfg, "pipeline": pipeline_cfg},
             )
             if not photos:
-                return json_error("No photos with pipeline features", 404)
+                return json_error("No photos have extracted features", 404)
 
             # emit_trace=True so the pipeline-review sidebar's algorithm-trace
             # panel can show per-cut-point details for each encounter on the
@@ -1204,7 +1204,7 @@ def create_pipeline_blueprint(
                 effective_config={**effective_cfg, "pipeline": pipeline_cfg},
             )
             if not photos:
-                return json_error("No photos with pipeline features", 404)
+                return json_error("No photos have extracted features", 404)
 
             # emit_trace=True so the pipeline-review sidebar's algorithm-trace
             # panel can show per-cut-point details for each encounter. Cost is
@@ -1248,7 +1248,7 @@ def create_pipeline_blueprint(
         cache_dir = os.path.dirname(db_path)
         results = load_results_raw(cache_dir, db.catalog_key)
         if results is None:
-            return json_error("No pipeline results found", 404)
+            return json_error("No processing results found", 404)
 
         before = copy.deepcopy(results)
         encounters = results["encounters"]
@@ -1339,7 +1339,7 @@ def create_pipeline_blueprint(
         cache_dir = os.path.dirname(db_path)
         results = load_results_raw(cache_dir, db.catalog_key)
         if results is None:
-            return json_error("No pipeline results found", 404)
+            return json_error("No processing results found", 404)
 
         before = copy.deepcopy(results)
         encounters = results["encounters"]
@@ -1398,7 +1398,7 @@ def create_pipeline_blueprint(
         cache_dir = os.path.dirname(db_path)
         current = load_results_raw(cache_dir, db.catalog_key)
         if current is None:
-            return json_error("No pipeline results found", 404)
+            return json_error("No processing results found", 404)
         restored = copy.deepcopy(current)
         clear = body.get("clear_override")
         if clear is not None:
@@ -1414,7 +1414,7 @@ def create_pipeline_blueprint(
             save_grouping_edit(db, current, restored, "Use encounter label for burst", label_edit=True)
         else:
             if not isinstance(body.get("encounters"), list) or not isinstance(body.get("photos"), list):
-                return json_error("Invalid pipeline results structure")
+                return json_error("Invalid processing results")
             if review_decision_signature(body["encounters"]) != review_decision_signature(current["encounters"]):
                 return json_error("The photo groups changed. Reload before saving.", 409)
             # All photo changes were already persisted by their narrow endpoints.
@@ -1746,7 +1746,7 @@ def create_pipeline_blueprint(
             1 for pid in candidates if old_flags.get(pid, "none") in ("flagged", "rejected")
         )
         desc = (
-            f"Pipeline burst group: flagged {len(picks)}, rejected {len(rejects)}, "
+            f"Burst review: flagged {len(picks)}, rejected {len(rejects)}, "
             f"cleared {cleared_count}"
         )
 
@@ -3056,12 +3056,12 @@ class _PipelineLaunch:
         work_units = None
         if collection_id:
             work_units = runtime_warning_work_units(
-                "pipeline collection",
+                "collection selected for processing",
                 lambda: db.collections.count_photos(collection_id),
             )
         elif source_snapshot_id is not None:
             work_units = runtime_warning_work_units(
-                "pipeline new-images snapshot",
+                "new photos selected for processing",
                 lambda: (db.catalog_settings.get_new_images_snapshot(source_snapshot_id) or {}).get(
                     "file_count"
                 ),

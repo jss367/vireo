@@ -56,7 +56,7 @@ export function initPipelinePage() {
       updateSamVariantWarning(data.sam_variant_warning || null);
     })
     .catch(function(e) {
-      console.error('Failed to load pipeline page data:', e);
+      console.error('Failed to load the Process page:', e);
     })
     .finally(function() {
       state.pageInitPending = false;

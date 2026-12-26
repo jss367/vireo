@@ -14165,6 +14165,7 @@ def test_system_info_megadetector_weights_missing(app_and_db, monkeypatch, tmp_p
     assert data["megadetector"] == "weights_missing"
     assert data["megadetector_weights"] == "not downloaded"
     assert "weights not downloaded" in data["megadetector_detail"].lower()
+    assert "Settings → Identification → Manage models" in data["megadetector_detail"]
 
 
 def test_system_info_megadetector_installed_when_weights_present(app_and_db, monkeypatch, tmp_path):

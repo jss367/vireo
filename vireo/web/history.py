@@ -159,7 +159,7 @@ def create_history_blueprint(
             )
         except Exception:  # broad: the undo already committed; a stale pipeline cache must not fail it
             log.exception(
-                "Failed to refresh pipeline cache species after undo/redo of %s",
+                "Failed to refresh review cache species after undo/redo of %s",
                 action,
             )
             return False

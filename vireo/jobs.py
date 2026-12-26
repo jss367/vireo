@@ -364,7 +364,7 @@ class JobRunner:
             with self._lock:
                 if self._queue.unclaim_locked(job_id, ctx):
                     self._queue.schedule_retry_locked()
-            log.exception("Failed to promote queued pipeline %s", job_id)
+            log.exception("Failed to start queued Process run %s", job_id)
             return
 
         retry_promotion = False

@@ -103,7 +103,7 @@ export function _onPipelineComplete(result) {
   if (result.status === 'cancelled') {
     var actionStatus = /** @type {HTMLElement} */ (document.getElementById('pipelineActionStatus'));
     if (actionStatus) {
-      actionStatus.textContent = 'Pipeline cancelled.';
+      actionStatus.textContent = 'Processing canceled.';
       actionStatus.className = 'status-msg';
     }
     ['Source', 'Scan', 'Previews', 'Classify', 'Extract', 'EyeKeypoints', 'Group'].forEach(function(cardSuffix) {
@@ -341,7 +341,7 @@ export function _waitForPipelineTerminal(jobId, resolve) {
         statusFailures = 0;
         if (!terminalStatuses[job.status]) {
           if (attempts === 120 && actionStatus) {
-            actionStatus.textContent = 'Still cancelling. Waiting for pipeline job to stop...';
+            actionStatus.textContent = 'Waiting for processing to stop…';
           }
           return;
         }

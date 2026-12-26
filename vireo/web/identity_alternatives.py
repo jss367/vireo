@@ -82,7 +82,7 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
         try:
             failed = identities.refresh_species_caches(db, os.path.dirname(db_path), ids)
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
-            log.exception('Failed to refresh Process Review after an identification edit')
+            log.exception('Failed to refresh Review after an identification edit')
             failed = [db.catalog_key]
         if failed:
             response.update(pipeline_cache_stale=True, warning='Species edit saved, but Review could not refresh. Recompute Process results before reviewing species.')

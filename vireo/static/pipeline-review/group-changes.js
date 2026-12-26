@@ -564,7 +564,7 @@ export async function grmApply() {
           body: JSON.stringify(grmGroupApplyBody(applySessionId)),
         });
       } catch (e) {
-        console.error('Pipeline group apply failed:', e);
+        console.error('Could not apply grouping changes:', e);
         return;
       }
       if (!sessionIsActive()) return false;

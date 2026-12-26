@@ -487,8 +487,8 @@ class _BundleLoad:
             )
             raise RuntimeError(
                 f"Model '{self.model_name}' failed to load "
-                f"(transient ONNXRuntime error). Retry the "
-                f"pipeline. If this keeps happening, restart Vireo."
+                "(transient ONNXRuntime error). Try processing again. "
+                "If this keeps happening, restart Vireo."
             ) from load_err
 
         # Files are bad or unverifiable — write the sentinel so
@@ -673,7 +673,7 @@ def model_loader_stage(
             # model-dependent stage still skips.
             model_loader_failed.set()
             run.errors.append(f"[model_loader] Fatal: {e}")
-            log.exception("Pipeline model loader stage failed")
+            log.exception("Model loading failed")
             run.stages["model_loader"]["status"] = "failed"
             run.runner.update_step(
                 run.job["id"], "model_loader", status="failed", error=str(e),

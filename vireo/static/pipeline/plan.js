@@ -247,7 +247,7 @@ function _renderPlanSummary() {
   if (!box) return;
   if (!state.pipelineRunning && !hasPipelineSource()
       && !Object.keys(state.runningStages).length && !Object.keys(state.stageOutcomes).length) {
-    box.innerHTML = '<div class="plan-loading">Select a source to see the pipeline plan.</div>';
+    box.innerHTML = '<div class="plan-loading">Select a source to see the processing plan.</div>';
     return;
   }
   // Per-stage rows: stage name, pill label, summary text. Mirrors the

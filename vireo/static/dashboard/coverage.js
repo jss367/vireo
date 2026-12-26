@@ -36,7 +36,7 @@ export var ATTRIBUTE_COVERAGE_FIELDS = [
 ];
 
 export var COVERAGE_GROUPS = [
-  {title: 'Pipeline Outputs', fields: PIPELINE_COVERAGE_FIELDS},
+  {title: 'Processing Results', fields: PIPELINE_COVERAGE_FIELDS},
   {title: 'Image Attributes', fields: ATTRIBUTE_COVERAGE_FIELDS},
 ];
 export async function loadCoverage() {

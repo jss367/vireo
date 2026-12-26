@@ -485,7 +485,7 @@ class PipelineChain:
             return None, None, blocker
 
         work_units = runtime_warning_work_units(
-            "pipeline collection",
+            "collection selected for processing",
             lambda: thread_db.collections.count_photos(collection_id),
         )
         runtime_warning = None

@@ -95,7 +95,7 @@ def test_eye_keypoint_threshold_uses_raw_score_units(live_server, page):
     url = live_server["url"]
     page.goto(url + "/settings?category=processing")
     _wait_for_settings_idle(page)
-    page.locator(".collapsible-header").filter(has_text="Pipeline Tuning").click()
+    page.locator(".collapsible-header").filter(has_text="Processing Settings").click()
     field = page.locator("#cfgEyeDetectionConfGate")
     expect(field).to_have_value("0.5")
     expect(page.locator("#cfgEyeDetectionConfGateVal")).to_have_text("0.5")
@@ -107,7 +107,7 @@ def test_eye_keypoint_threshold_uses_raw_score_units(live_server, page):
     assert page.request.get(url + "/api/config").json()["pipeline"]["eye_detection_conf_gate"] == 1.05
     page.reload()
     _wait_for_settings_idle(page)
-    page.locator(".collapsible-header").filter(has_text="Pipeline Tuning").click()
+    page.locator(".collapsible-header").filter(has_text="Processing Settings").click()
     expect(field).to_have_value("1.05")
     expect(page.locator("#cfgEyeDetectionConfGateVal")).to_have_text("1.05")
     with page.expect_response(lambda r: r.url.endswith("/api/config") and r.request.method == "POST") as reset:

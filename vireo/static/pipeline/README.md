@@ -78,8 +78,8 @@ checkbox.
 
 The Start button has one handler, `onStartButtonClick()` in `run.js`. While
 this tab's run is live (`state.pipelineRunning`, from `preparePipelineRun()`
-until `startPipeline()`'s `finally` block) the button reads "Stop Pipeline"
-and a click stops that run; otherwise a click starts one.
+until `startPipeline()`'s `finally` block) the button reads "Stop Process".
+A click stops that run. When idle, a click starts one.
 
 Markup the modules build as DOM nodes (folder, model and label checkboxes,
 preview thumbnails, place options, Set active buttons) binds its own listeners

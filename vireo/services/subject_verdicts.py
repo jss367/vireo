@@ -333,7 +333,7 @@ def refresh_pipeline_cache(db: Database, db_path: str, photo_ids: Sequence[int])
                 import logging
 
                 logging.getLogger(__name__).exception(
-                    "Could not refresh pipeline cache evidence after a subject "
+                    "Could not refresh review cache evidence after a subject "
                     "verdict on %s in library %s", ws_photos, ws_id,
                 )
                 ok = False

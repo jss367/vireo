@@ -2363,7 +2363,7 @@ class _ClassifyPass:
     def fail(self, e: Exception) -> None:
         run = self.run
         run.errors.append(f"[classify] Fatal: {e}")
-        log.exception("Pipeline classify stage failed")
+        log.exception("Classify stage failed")
         run.abort.set()
         run.stages["classify"]["status"] = "failed"
         # Only surface the fatal error on rows that haven't already

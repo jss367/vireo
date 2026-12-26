@@ -15,7 +15,7 @@ import { state } from './state.js';
 
 // The Start button's click. While this tab's run is live
 // (state.pipelineRunning, from preparePipelineRun() until startPipeline()'s
-// finally block) the button reads "Stop Pipeline" and a click stops that run.
+// finally block) the button reads "Stop Process" and a click stops that run.
 export function onStartButtonClick() {
   return state.pipelineRunning ? stopPipeline() : startPipeline();
 }
@@ -32,7 +32,7 @@ function preparePipelineRun() {
   if (_prevNoteBanner) _prevNoteBanner.style.display = 'none';
 
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStartPipeline'));
-  btn.textContent = 'Stop Pipeline';
+  btn.textContent = 'Stop Process';
   updateStartButton();
 
   // Reset live pill state so "Done" / "Failed" from a previous run don't bleed
@@ -75,7 +75,7 @@ export async function startPipeline() {
       var actionStatus = /** @type {HTMLElement} */ (document.getElementById('pipelineActionStatus'));
       if (actionStatus) {
         actionStatus.textContent =
-          'Still computing the pipeline plan — try again in a moment.';
+          'Still checking the processing plan. Try again in a moment.';
         actionStatus.className = 'status-msg';
       }
       return;
@@ -172,7 +172,7 @@ export async function startPipeline() {
     }, { toast: false });
 
     if (!data || !data.job_id) {
-      /** @type {HTMLElement} */ (document.getElementById('statusSource')).textContent = (data && data.error) || 'Failed to start pipeline';
+      /** @type {HTMLElement} */ (document.getElementById('statusSource')).textContent = (data && data.error) || 'Could not start processing';
       return;
     }
     _currentPipelineJobId = data.job_id;
@@ -251,7 +251,7 @@ async function stopPipeline() {
     actionStatus.className = 'status-msg';
   }
   if (!_currentPipelineJobId) {
-    if (actionStatus) actionStatus.textContent = 'Waiting for pipeline job id before cancelling...';
+    if (actionStatus) actionStatus.textContent = 'Waiting for the job ID to cancel this run…';
     return;
   }
   try {
@@ -261,7 +261,7 @@ async function stopPipeline() {
     if (!resp.ok) {
       /** @type {{error?: string}} */ var data = {};
       try { data = await resp.json(); } catch(e) {}
-      throw new Error((data && data.error) || 'Unable to cancel pipeline');
+      throw new Error((data && data.error) || 'Could not stop processing');
     }
     btn.textContent = 'Stopping...';
     if (actionStatus) {
@@ -271,9 +271,9 @@ async function stopPipeline() {
     state.pipelineAbort = false;
     state.pipelineCancelling = false;
     btn.disabled = false;
-    btn.textContent = 'Stop Pipeline';
+    btn.textContent = 'Stop Process';
     if (actionStatus) {
-      actionStatus.textContent = e instanceof Error ? e.message : 'Unable to cancel pipeline';
+      actionStatus.textContent = e instanceof Error ? e.message : 'Could not stop processing';
       actionStatus.className = 'status-msg error';
     }
   }

@@ -55,7 +55,7 @@ def prune_pipeline_cache_for_ids(db: Database, ids: Iterable[int] | None) -> Non
     except BaseException as exc:
         if isinstance(exc, (KeyboardInterrupt, GeneratorExit)):
             raise
-        log.exception("Failed to prune pipeline cache after delete")
+        log.exception("Failed to prune review cache after delete")
 
 
 def delete_photos(

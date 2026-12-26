@@ -967,14 +967,14 @@ class _DetectSubjectsRun:
         if "ONNX model not available" in msg or "not found" in msg:
             log.warning(
                 "MegaDetector weights not available — detection skipped; classifying full images. "
-                "Download the MegaDetector V6 ONNX model from the pipeline models page to enable "
+                "Download the MegaDetector V6 ONNX model from Settings → Identification → Manage models to enable "
                 "subject detection, cropped classification, and mask extraction."
             )
             job["errors"].append(
                 "MegaDetector weights not downloaded — detection skipped. Classification ran on full "
                 "images (less accurate) and no detections were stored, which also prevents the mask "
-                "extraction stage from producing subject masks. Download MegaDetector V6 from the "
-                "pipeline models page to fix."
+                "extraction stage from producing subject masks. Download MegaDetector V6 from "
+                "Settings → Identification → Manage models."
             )
             runner.push_event(
                 job["id"],

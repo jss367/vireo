@@ -238,7 +238,7 @@ def test_delete_modal_has_persistent_stage_progress(app_and_db):
     assert "? ['files', 'catalog', 'cache']" in html
     assert ": ['catalog', 'cache'];" in html
     assert (
-        "phase === 'Pruning pipeline cache' || "
+        "phase === 'Updating review cache' || "
         "phase === 'Cleaning cached files'"
     ) in html
     assert "'Updating review cache\\u2026'" in html

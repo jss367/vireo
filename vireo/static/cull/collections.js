@@ -69,7 +69,7 @@ export async function loadPipelineSliderDefaults() {
     state.scoringDefaults = defaults.scoring;
     state.groupingDefaults = defaults.grouping;
   } catch(e) {
-    console.warn('Could not load pipeline config:', e);
+    console.warn('Could not load processing settings:', e);
     var fallback = VireoPipelineConfig.buildSliderDefaults();
     state.scoringDefaults = fallback.scoring;
     state.groupingDefaults = fallback.grouping;

@@ -55,7 +55,7 @@ def rank_highlights_stage(run: PipelineRun) -> None:
             db.verify_catalog_key(run.workspace_id)
             outcome = highlight_rankings.refresh(db, retry_busy=True)
     except _STAGE_ERRORS as error:
-        log.exception("Pipeline highlight-ranking stage failed")
+        log.exception("Highlight ranking stage failed")
         run.errors.append(f"[{STAGE}] Fatal: {error}")
         _finish(run, "failed", "Failed", error=str(error))
         return

@@ -141,7 +141,7 @@ def _hf_download_megadetector_weights(progress_callback=None):
             raise RuntimeError(
                 f"Failed to download MegaDetector V6 weights: {e}. "
                 "Check your network connection and retry, or download manually "
-                "from the pipeline models page."
+                "from Settings → Identification → Manage models."
             ) from e
 
         if not os.path.isfile(MEGADETECTOR_ONNX_PATH):

@@ -56,7 +56,7 @@ export function renderMissScopeBanner() {
   if (!b) return;
   var since = getSinceParam();
   var message = state.legacyScopeError || (since
-    ? 'Showing only the current pipeline run.'
+    ? 'Showing only the current Process run.'
     : '');
   b.textContent = message ? message + ' ' : '';
   if (message) {

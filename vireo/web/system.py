@@ -210,8 +210,7 @@ def _issue_report_app_state(get_db: GetDb) -> tuple[Database | None, str, int, i
         ws_name = ws["name"] if ws else "unknown"
         folder_count = db.folders.count_all()
         photo_count = db.photos.count_all()
-        # Predictions are global now; workspace scoping happens through
-        # the detection -> photo -> workspace_folders join.
+        # Count predictions for photos in the library.
         pred_count = db.predictions.count_in_workspace()
     except Exception:
         # broad: issue reports are how users report a degraded catalog; collect
@@ -849,7 +848,10 @@ def create_system_blueprint(
                 info["megadetector_weights_size"] = f"{size_mb} MB"
             else:
                 info["megadetector"] = "weights_missing"
-                info["megadetector_detail"] = "Weights not downloaded — subject detection disabled until the MegaDetector V6 ONNX model is downloaded from the pipeline models page."
+                info["megadetector_detail"] = (
+                    "MegaDetector V6 ONNX weights not downloaded. To enable subject detection, "
+                    "download the model from Settings → Identification → Manage models."
+                )
                 info["megadetector_weights"] = "not downloaded"
                 info["megadetector_weights_path"] = None
                 info["megadetector_weights_size"] = None

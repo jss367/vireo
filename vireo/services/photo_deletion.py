@@ -360,13 +360,13 @@ class _BatchDeleteRun:
 
     def _clean_up_after_catalog_removal(self, result: CatalogRemoval) -> None:
         """Prune the pipeline cache and sweep cached files for removed rows."""
-        self.emit("Pruning pipeline cache", 0, 1)
+        self.emit("Updating review cache", 0, 1)
         try:
             catalog_deletion.prune_pipeline_cache_for_ids(self.db, result["ids"])
         except BaseException as exc:
             reraise_fatal_cleanup_error(exc)
-            log.exception("Failed to prune pipeline cache after delete")
-        self.emit("Pruning pipeline cache", 1, 1)
+            log.exception("Failed to prune review cache after delete")
+        self.emit("Updating review cache", 1, 1)
 
         def cache_progress(current: int, total_files: int, filename: str) -> None:
             self.emit("Cleaning cached files", current, total_files, filename)

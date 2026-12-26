@@ -245,9 +245,9 @@ class WorkspaceReservations:
         parts += [h["label"] for h in self.mutations.get(workspace_id, [])]
         queued = sum(1 for c in self._queue.queued.values() if c.get("workspace_id") == workspace_id)
         if queued:
-            parts.append("a queued pipeline" if queued == 1 else f"{queued} queued pipelines")
+            parts.append("a queued Process run" if queued == 1 else f"{queued} queued Process runs")
         if self._queue.admissions.get(workspace_id):
-            parts.append("a pipeline being added to the queue")
+            parts.append("a Process run being added to the queue")
         return _join_blockers(parts) or "other work in this library"
 
     def check_admission_locked(self, workspace_id, blocking=True, exclusive=False,
@@ -310,9 +310,9 @@ class WorkspaceReservations:
         if active or queued or admitting or holders:
             extra = []
             if queued:
-                extra.append("a queued pipeline" if queued == 1 else f"{queued} queued pipelines")
+                extra.append("a queued Process run" if queued == 1 else f"{queued} queued Process runs")
             if admitting:
-                extra.append("a pipeline being added to the queue")
+                extra.append("a Process run being added to the queue")
             self._raise_workspace_busy_locked(
                 workspace_id,
                 "This library is busy with {blockers}. Wait for {it} to finish, then try again.",
