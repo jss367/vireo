@@ -18,6 +18,10 @@ For a pull request, the `changes` job selects tests once and uploads `test-selec
 
 Each platform uses one shard for up to 250 estimated tests, two for 251 through 1,000, and four for larger selections and full runs. The estimate counts individual tests plus the last known number of tests in each whole file, allowing 100 for a new file. This changes only how pytest splits the work with `--shard K/N`. Every selected whole file still runs in full, including cases specific to Windows.
 
+Four-shard runs share one slot per platform and shard number across pull requests. A second large run can start each shard as soon as the corresponding slot frees up. This caps large PR unit jobs at four on Linux and four on Windows. Smaller runs and the final verification job stay outside those queues. Pushing a new commit still cancels the previous run for that PR.
+
+The hosted unit, browser, type checking, native filter and performance jobs use `uv pip install` with the Python selected by `actions/setup-python`. The full suite on pushes to `main` saves a dependency cache per platform, Python version and `pyproject.toml`. PRs restore that cache and fetch any missing dependencies. The initial test tools installed before the model download bypass the cache and project configuration.
+
 The map comes from Linux, so Windows-only branches can escape selection. Every push to `main` runs the full suite on Linux, macOS and Windows, enforces the coverage threshold and publishes a fresh map. Use the `ci-full-suite` label to force the hosted full suite on a pull request.
 
 The Windows legs of both workflows run with `--reruns 1`: a test that fails once and passes on retry keeps the job green and is listed as a "Passed only on rerun" warning annotation on the run, so a flake is visible without opening a `main-red` incident. A test that fails twice still fails the job. The rerun is a backstop, not a fix: a test that shows up in those annotations has a timing or path-identity assumption to remove (sync on an observable event or `synchronization_timeout`, never a fixed `time.sleep`; read a file that another process may replace inside a `FileNotFoundError` guard).

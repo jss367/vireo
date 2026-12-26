@@ -38,6 +38,11 @@ so other credentials for that account carry the same authority.
   and `scripts/browser_smoke.sh` for that engine. The worker publishes only
   after both commands exit successfully without timing out.
 
+After test selection, the `changes` job requests Linux checks for the exact
+merge commit. This lets the worker start while lint waits for a runner. The
+lint step can also request work if the worker missed the first signal or
+only failed jobs were rerun.
+
 The worker handles one pull request at a time. Its `routing` status tells
 each job whether to wait for a result or run on GitHub immediately. A unit
 assignment includes the selection digest. A lint pass alone never claims

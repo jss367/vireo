@@ -24,8 +24,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Set up Python
-      uses: actions/setup-python@v6
+    - uses: ./.github/actions/setup-ci-python
       with:
         python-version: ${{ inputs.python-version }}
 
@@ -33,10 +32,12 @@ runs:
       # ``run`` defaults to PowerShell on Windows, where ``$RUNNER_TEMP``
       # doesn't expand (it would need ``$env:RUNNER_TEMP``). Pin bash so the
       # same ``cd "$RUNNER_TEMP"`` works across all three OS legs.
+      # Ignore project configuration and cached packages for the interpreter
+      # that will receive the model download token.
       shell: bash
       run: |
         cd "$RUNNER_TEMP"
-        pip install pytest pytest-cov pytest-timeout pytest-xdist pytest-rerunfailures "hypothesis>=6.100" "huggingface_hub>=1.4.1" "psutil>=7.0"
+        uv pip install --no-config --no-cache pytest pytest-cov pytest-timeout pytest-xdist pytest-rerunfailures "hypothesis>=6.100" "huggingface_hub>=1.4.1" "psutil>=7.0"
 
     # Cache MegaDetector V6 weights across runs so the Windows/macOS legs
     # don't restart a cold ~300 MB download for every run. Without this,
@@ -107,4 +108,4 @@ runs:
     - name: Install package
       if: inputs.defer-package != 'true'
       shell: bash
-      run: pip install -e .
+      run: uv pip install --no-config -e .
