@@ -35,8 +35,8 @@ def capture_time_token(states):
 
 
 def place_clock_token(folder_id, ids, rows):
-    """Bind the reviewed set to its supporting GPS frames and manual place tags."""
-    evidence = capture_time_token(tuple(row) for row in rows if row["place_id"] is not None)
+    """Bind the reviewed set to its full folder of clock evidence."""
+    evidence = capture_time_token(tuple(row) for row in rows)
     return f"place:{folder_id}:{evidence}:{capture_time_token(ids)}"
 
 

@@ -308,7 +308,33 @@ def tagged_day(db, monkeypatch):
     return db, ids
 
 
-def test_shared_manual_place_across_long_gap(tagged_day):
+@pytest.mark.parametrize("fallback", [False, True])
+def test_untagged_clock_reset_invalidates_place_review(tagged_day, monkeypatch, fallback):
+    from capture_time import capture_time_plan, guard_capture_time
+    from services import photo_ingest
+    from services.camera_clocks import check_camera_clocks
+
+    if fallback:
+        monkeypatch.setattr("services.camera_clocks._clock_place", lambda _: None)
+    db, ids = tagged_day
+    finding, = check_camera_clocks(db)["findings"]
+    fix, = finding["fixes"]
+    chosen, _, expected = capture_time_plan(db, fix["refs"], fix)
+    folder = db.conn.execute("SELECT folder_id FROM photos WHERE id=?", (ids[0],)).fetchone()[0]
+    dt = datetime(2026, 12, 6, 15)
+    pid = photo_ingest.add_photo(db, folder, "DSC_0006.NEF", ".nef", 1, 0, timestamp=dt.isoformat())
+    data = _exif(dt, "-03:00", 6, None)
+    db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (json.dumps(data), pid))
+    db.commit()
+    with pytest.raises(RuntimeError, match="evidence"):
+        capture_time_plan(db, fix["refs"], fix)
+    with pytest.raises(ValueError, match="evidence"), guard_capture_time(db, chosen, expected):
+        pass
+
+
+def test_shared_manual_place_across_long_gap(tagged_day, monkeypatch):
+    # Exercise the fallback independently of the general tagged-location detector.
+    monkeypatch.setattr("services.camera_clocks._clock_place", lambda _: None)
     from capture_time import capture_time_plan, guard_capture_time
     from services.camera_clocks import check_camera_clocks
 

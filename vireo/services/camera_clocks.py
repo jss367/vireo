@@ -95,6 +95,13 @@ def frame_from_row(row: sqlite3.Row) -> ClockFrame | None:
         return None
     shutter = _number(row["shutter_count"])
     latitude, longitude = _number(row["gps_latitude"]), _number(row["gps_longitude"])
+    place = _clock_place(row["clock_place"])
+    # An unpinned tag borrows GPS from other frames. Require the same
+    # identified camera body and independent, uncorrected location evidence.
+    if place and (place.latitude is None or place.longitude is None) and (
+        not place.manual or row["serial"] in (None, "") or row["gps_review"] is not None
+    ):
+        place = None
     return ClockFrame(
         ref=row["id"],
         filename=row["filename"],
@@ -105,7 +112,7 @@ def frame_from_row(row: sqlite3.Row) -> ClockFrame | None:
         gps_utc=_parse_exif_time(row["gps_date_time"]),
         latitude=latitude,
         longitude=longitude,
-        place=_clock_place(row["clock_place"]),
+        place=place,
         bright=bright_exposure(_number(row["exposure_time"]), _number(row["f_number"]),
                                _number(row["iso"]), row["flash"]),
     )
@@ -217,11 +224,17 @@ def check_camera_clocks(
     states = {}
     tagged: dict[int, dict[Hashable, sqlite3.Row]] = defaultdict(dict)
     rows = db.audit.camera_clock_rows()
+    # Untagged frames can reveal a clock reset that rules out a place correction.
+    evidence_rows: dict[int, list[sqlite3.Row]] = {
+        row["folder_id"]: [] for row in rows if row["place_id"] is not None
+    }
     for i, row in enumerate(rows):
         if progress:
             progress(i, len(rows), row["filename"], "Reading camera times")
         states[row["id"]] = (row["id"], row["timestamp"], row["file_mtime"], row["file_hash"],
                              row["clock_state"], row["clock_place"])
+        if row["folder_id"] in evidence_rows:
+            evidence_rows[row["folder_id"]].append(row)
         if row["place_id"] is not None:
             tagged[row["folder_id"]][row["id"]] = row
         frame = frame_from_row(row)
@@ -261,8 +274,11 @@ def check_camera_clocks(
             continue
         payload = problem.to_json(include_refs=True)
         for fix in payload["fixes"]:
-            if inferred:
-                fix["expected_state"] = place_clock_token(folder_id, fix["refs"], tagged[folder_id].values())
+            # Ordinary analysis can also infer a zone from a shared place.
+            if inferred or (not fix.get("dependent_fixes") and any(
+                ref in tagged.get(folder_id, {}) for ref in fix["refs"]
+            )):
+                fix["expected_state"] = place_clock_token(folder_id, fix["refs"], evidence_rows[folder_id])
                 continue
             for step in [fix, *fix.get("dependent_fixes", [])]:
                 step["expected_state"] = capture_time_token(states[pid] for pid in step["refs"])

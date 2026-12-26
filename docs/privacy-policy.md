@@ -8,7 +8,7 @@ Vireo analyzes wildlife photos on your computer. This policy explains what the a
 
 Your photos stay in the folders you choose. Vireo keeps its catalog, settings, and cache separately. Their locations depend on your operating system. Older installations may use `~/.vireo/`.
 
-- When you sync ratings and keywords, Vireo writes them to XMP files beside your photos. If you use Adjust Capture Time, Vireo updates metadata in the original files and stores a history of corrections in your local catalog. By default, Vireo removes temporary backups after it verifies the entire batch. You can choose to keep them.
+- When you sync ratings and keywords, Vireo writes them to XMP files beside your photos. If you use Adjust Capture Time, Vireo updates metadata in the original files and stores a history of corrections in your local catalog. In the app, Vireo removes temporary backups after it verifies the entire batch unless you choose to keep them. The capture-time API keeps backups when you omit `keep_backups`.
 - The catalog is a SQLite database that stores photo metadata, keywords, predictions, edits, collections, and library settings.
 - Vireo also stores thumbnails, downloaded models, text embeddings, segmentation masks, and taxonomy data.
 - Vireo saves your settings and preferences in its data folder.

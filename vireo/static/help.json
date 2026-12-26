@@ -88,7 +88,7 @@
       "alter",
       "safe"
     ],
-    "answer": "Cropping or adjusting exposure leaves the original unchanged. Sync writes ratings and keywords to a separate .xmp file. If you use Adjust Capture Time, Vireo updates metadata in the original files and keeps backups by default."
+    "answer": "Cropping or adjusting exposure leaves the original unchanged. Sync writes ratings and keywords to a separate .xmp file. If you use Adjust Capture Time, Vireo updates metadata in the original files and removes temporary backups after verifying the entire batch. Select Keep backups after verification before starting if you want recovery copies."
   },
   {
     "question": "How do I delete or remove a photo?",
