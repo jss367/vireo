@@ -1,9 +1,9 @@
 """Shared primary-subject ordering and its deciding evidence."""
 
 from background_match import BACKGROUND_MARGIN, CONFIDENT_DETECTION
-from focus_point import FRAME_COVERING_EXTENT, FocusMatch
+from focus_point import FocusMatch
 from repositories.candidate_subjects import REVIEWER_CHECK
-from repositories.retained_regions import retained_region_sql
+from repositories.retained_regions import covers_whole_frame_sql, retained_region_sql
 from species_memberships import FRAME_SPANNING_EXTENT
 
 #: Added to a run's best label score so cosine runs sort above runs scored on
@@ -78,22 +78,20 @@ def primary_terms(alias="detections"):
     def focus_term(column):
         return f"COALESCE((SELECT {column} FROM subject_focus WHERE detection_id={alias}.id), 0)"
 
-    # A box covering the whole frame contains every AF point, so a stored
-    # match for it is no evidence (``focus_point.FocusArea.evidence``).
-    af = (f"CASE WHEN {alias}.box_w >= {FRAME_COVERING_EXTENT} AND {alias}.box_h >= {FRAME_COVERING_EXTENT} "
-          f"THEN 0 ELSE {focus_term('af')} END")
-
+    # A whole-frame match cannot locate the animal. Preserve the raw match
+    # for the later proximity tie-break against an unfocused edge strip.
+    localized_af = f"CASE WHEN {covers_whole_frame_sql(alias)} THEN 0 ELSE {focus_term('af')} END"
     return [
         ("Animal region", f"CASE WHEN {alias}.category = 'animal' AND {alias}.detector_model != 'full-image' "
          "THEN 1 ELSE 0 END", "DESC"),
         ("Your choice", chosen_subject_sql(alias), "DESC"),
         ("Tighter animal detection inside a broad autofocus region", _tight_animal_sql(alias, classifier_confidence), "DESC"),
-        ("Contains the camera AF point", f"({af} = {FocusMatch.CENTER})", "DESC"),
-        ("Overlaps the camera AF area", f"({af} = {FocusMatch.AREA})", "DESC"),
+        ("Contains the camera AF point", f"({localized_af} = {FocusMatch.CENTER})", "DESC"),
+        ("Overlaps the camera AF area", f"({localized_af} = {FocusMatch.AREA})", "DESC"),
         ("Region fits within the frame", f"MAX({alias}.box_w, {alias}.box_h) >= {FRAME_SPANNING_EXTENT}", "ASC"),
         ("Animal rather than background", f"COALESCE({alias}.detector_confidence < {CONFIDENT_DETECTION} "
          f"AND {background_like}, 0)", "ASC"),
-        ("Near the camera AF area", af, "DESC"),
+        ("Near the camera AF area", focus_term("af"), "DESC"),
         ("Clearly sharper region", focus_term("sharp"), "DESC"),
         ("Overlaps the previous burst subject", focus_term("continuity"), "DESC"),
         ("Species-label match", match_rank, "DESC"),

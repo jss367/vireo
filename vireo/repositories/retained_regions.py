@@ -1,5 +1,13 @@
 """SQL shared by catalog readers that apply a detector confidence floor."""
 
+from species_memberships import FRAME_SPANNING_EXTENT
+
+
+def covers_whole_frame_sql(alias: str) -> str:
+    """SQL counterpart of species_memberships.detector_covers_frame."""
+    return (f"({alias}.detector_model = 'megadetector-v6' "
+            f"AND {alias}.box_w >= {FRAME_SPANNING_EXTENT} AND {alias}.box_h >= {FRAME_SPANNING_EXTENT})")
+
 
 def retained_region_sql(
     alias: str = "", *, floor: str = "?", include_rejected: bool = False,

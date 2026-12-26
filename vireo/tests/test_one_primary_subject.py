@@ -226,34 +226,62 @@ def test_af_choice_and_miss_are_explained_in_both_views(app_and_db):
     assert payload(db, pid)["possible_missed_subject"]
 
 
-def test_a_box_covering_the_frame_gets_no_credit_for_the_af_point(db):
-    """Reproduces DSC_0986: a 0.28 box around the whole frame contains every AF
-    point, so it led a strong box on the bird and the bird was never measured."""
+def test_whole_frame_focus_yields_to_located_bird_and_respects_choice(db):
+    from subjects import select_primary
+
     fid = _folder(db)
     pid = db.conn.execute("INSERT INTO photos(folder_id,filename,exif_data) VALUES (?, 'f.NEF', ?)",
                           (fid, _af_metadata(430, 540))).lastrowid
-    covering, bird = _regions(db, pid, ((0.001, 0.001, 0.994, 0.999), 0.28), ((0.45, 0.02, 0.25, 0.45), 0.6))
+    covering, bird = _regions(db, pid, ((0., 0., .95, .95), .28), ((.45, .02, .25, .45), .6))
+    assert [d["id"] for d in detection_store.get_detections(db, pid)] == [bird, covering]
     sync_primary(db, pid, min_conf=.2)
     result = payload(db, pid)
     assert (result["primary_detection_id"], result["primary_reason"]) == (bird, "Region fits within the frame")
-    # No retained box shows that the camera focused on an animal.
     assert result["possible_missed_subject"]
-    assert not db.conn.execute("SELECT 1 FROM subject_focus WHERE detection_id=? AND af>0", (covering,)).fetchone()
+    assert "Only a region covering" in result["selection_explanation"]
+    select_primary(db, pid, covering)
+    assert payload(db, pid)["primary_detection_id"] == covering
+    assert payload(db, pid)["primary_reason"] == "Your choice"
 
-    # A focus match stored for the covering box still gives it no credit.
-    db.conn.execute("INSERT INTO subject_focus(detection_id,af,sharp,continuity) VALUES (?,4,0,0)", (covering,))
-    assert [d["id"] for d in detection_store.get_detections(db, pid)] == [bird, covering]
+
+@pytest.mark.parametrize(("x", "winner", "reason"), [
+    (430, 0, "Near the camera AF area"),
+    (170, 1, "Contains the camera AF point"),
+    (350, 1, "Overlaps the camera AF area"),
+    (None, 1, "Detector confidence"),
+])
+def test_hummingbird_between_trunk_and_fence(db, x, winner, reason):
+    """DSC_0986 has no retained animal region on the hummingbird itself."""
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename,exif_data) VALUES (?, 'DSC_0986.NEF', ?)",
+                          (_folder(db), _af_metadata(x, 300) if x else None)).lastrowid
+    ids = _regions(db, pid, ((.001, .001, .994, .999), .28), ((0., .01, .329, .989), .71),
+                   ((.601, .002, .399, .996), .67))
+    assert detection_store.get_detections(db, pid)[0]["id"] == ids[winner]
+    sync_primary(db, pid, min_conf=.2)
+    result = payload(db, pid)
+    assert (result["primary_detection_id"], result["primary_reason"]) == (ids[winner], reason)
+    assert result["possible_missed_subject"] == (x in (430, 350))
+    if x == 430:
+        _classify(db, ids[0], "Border Anole", .04, .10, background=.3)
+        assert db.subjects.primary_reason(ids[1], ids[0]) == "Animal rather than background"
+        assert payload(db, pid)["primary_detection_id"] == ids[1]
 
 
-def test_af_evidence_ignores_only_boxes_covering_both_dimensions():
-    from focus_point import FocusArea, FocusMatch
+@pytest.mark.parametrize(("model", "width", "height", "expected"), [
+    ("megadetector-v6", .95, .95, True),
+    ("megadetector-v6", .949, 1., False),
+    ("megadetector-v6", 1., .949, False),
+    ("reviewer-selected", 1., 1., False),
+    ("full-image", 1., 1., False),
+])
+def test_detector_frame_limit(db, model, width, height, expected):
+    from repositories.retained_regions import covers_whole_frame_sql
+    from species_memberships import detector_covers_frame
 
-    focus = FocusArea(.5, .5, .05, .05)
-    covering = {"x": 0., "y": 0., "w": .96, "h": .99}
-    strip = {"x": .4, "y": 0., "w": .3, "h": 1.}
-    assert focus.match(covering) == FocusMatch.CENTER
-    assert focus.evidence(covering) == FocusMatch.NONE
-    assert focus.evidence(strip) == FocusMatch.CENTER
+    assert detector_covers_frame(dict(detector_model=model, box_w=width, box_h=height)) is expected
+    result = db.conn.execute(f"SELECT {covers_whole_frame_sql('d')} FROM "
+                             "(SELECT ? detector_model, ? box_w, ? box_h) d", (model, width, height))
+    assert bool(result.fetchone()[0]) is expected
 
 
 def test_sharpness_requires_a_clear_lead_over_the_other_box(db):
