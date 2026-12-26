@@ -59,3 +59,30 @@ def test_audit_requires_the_projected_primarys_matching_measurement(db, change):
     db.commit()
     assert db.subjects.primary_state(pid)['detection_id'] == det
     assert db.audit.subject_findings(.2)[0]['stale_score'] == 1
+
+
+def test_process_selection_uses_only_mismatches_with_an_available_subject(app_and_db, monkeypatch):
+    app, db = app_and_db
+    pid, det = _legacy_photo(db)
+    hidden, orphan, unverified, unnamed = [
+        db.conn.execute("INSERT INTO photos(folder_id,filename,wildlife_excluded) VALUES (?,?,?)",
+                        (db.photos.get(pid)["folder_id"], name, int(name == "excluded"))).lastrowid
+        for name in ("excluded", "orphan", "unverified", "unnamed")
+    ]
+    db.commit()
+    finding = dict(id=pid, detection_id=det, stale_mask=1, stale_score=1, unverified_box=0, unnamed=0)
+    rows = [finding, dict(finding, id=hidden), dict(finding, id=orphan, detection_id=None),
+            dict(finding, id=unverified, unverified_box=1), dict(finding, id=unnamed, unnamed=1,
+                                                                 stale_mask=0, stale_score=0)]
+    monkeypatch.setattr("services.subject_audit.subject_findings", lambda db: rows)
+    response = app.test_client().get("/api/audit/subjects/counts?include=selection").get_json()
+    assert response["catalog"] == db.library.catalog()
+    assert response["selection"] == [pid]
+    assert response["stale_mask"] == response["stale_score"] == 4
+    view = {"version": 1, "source": {"kind": "library"}, "catalog": response["catalog"],
+            "rules": [{"field": "photo_ids", "value": response["selection"]}]}
+    client = app.test_client()
+    cards = client.post("/api/library/resolve", json={"view": view}).get_json()
+    assert [row["id"] for row in cards["photos"]] == [pid]
+    preview = client.post("/api/library/preview", json=dict(action="process", view=view)).get_json()
+    assert preview["count"] == 1 and preview["token"]
