@@ -171,6 +171,8 @@ export async function startAudit(check) {
       url.searchParams.delete('job');
       history.replaceState(null, '', url);
     }
+    if (check === 'integrity') void select('integrity');
+    if (check === 'photos' && selected === 'integrity') void select('drift');
     await follow(started.job_id);
   } catch (error) {
     showCheckError(byId('auditStatus'), errorMessage(error) + ' Check Jobs before retrying.');
@@ -187,7 +189,7 @@ export async function bindAudit(renderers) {
   bindTabs(select);
   if (review) {
     byId('scopeNote').hidden = false;
-    byId('btnRunAll').textContent = 'Run All Photo Checks';
+    byId('folderChecks').hidden = true;
     for (const name of ['untracked','sidecars']) {
       document.querySelector('.tab[data-tab="' + name + '"]')?.remove();
       delete render[name];

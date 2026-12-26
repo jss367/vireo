@@ -4,7 +4,7 @@
 
 import { CHECK_LABELS } from './state.js';
 import { byId, errorMessage } from './helpers.js';
-import { safeFetch, timeAgo } from './shared.js';
+import { estimatedDuration, formatBytes, safeFetch, timeAgo } from './shared.js';
 
 /** @param {string} name */
 export function switchTab(name) {
@@ -54,11 +54,31 @@ function summaryHeadline(s) {
   for (var k of Object.keys(s.checks)) {
     if (!s.checks[k]) notRun.push(CHECK_LABELS[k]);
   }
+  if (notRun.length === 1 && !s.checks.integrity) {
+    const findings = s.problem_count.toLocaleString() + (s.problem_count === 1 ? ' finding' : ' findings');
+    return (s.problem_count ? findings : 'Photo checks clean') + ' · File verification hasn’t run for this set';
+  }
   return 'Not yet verified — never run: ' + notRun.join(', ');
 }
 
 /** @param {AuditSummary} s */
+function renderActions(s) {
+  for (const key of /** @type {const} */ (['photos', 'integrity'])) {
+    const action = s.actions[key];
+    const fallback = key === 'photos' ? 'Typically minutes' : 'May take hours';
+    byId(key + 'Time').textContent = action.seconds ?
+      'About ' + estimatedDuration(action.seconds) + ' based on past runs' : fallback;
+    byId(key + 'Last').textContent = action.ran_at ?
+      'Last completed ' + new Date(action.ran_at).toLocaleString() : 'No completed run for these photos';
+  }
+  const {total, file_bytes} = s.integrity;
+  const count = total.toLocaleString() + (total === 1 ? ' original' : ' originals');
+  byId('originalSize').textContent = count + (file_bytes ? ' (' + formatBytes(file_bytes) + ')' : '');
+}
+
+/** @param {AuditSummary} s */
 function renderSummary(s) {
+  renderActions(s);
   byId('summaryLight').className = 'summary-light ' + s.status;
   byId('summaryTitle').textContent = summaryHeadline(s);
 

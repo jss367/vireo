@@ -20,12 +20,17 @@ conventions). The template loads one entry module after the shared navbar:
 | `untracked.js` | Files the catalog does not know: import, or send their folders to Process |
 | `sidecars.js` | Stray `.xmp` files, moved to the Trash |
 | `gps.js` | GPS excursions in shot order and reversible catalog coordinate corrections |
-| `clocks.js` | Camera Clocks: folders whose camera clock or time zone was wrong, with the evidence and per-group fixes run through the capture-time job (preview first, then an in-page confirmation) |
+| `clocks.js` | Camera Clocks shows shot order, GPS, place and daylight evidence, including review-only warnings. Suggested time zone changes show an example and use the capture-time job with preview and in-page confirmation. |
 | `subjects.js` | Subject evidence counts and paired frame and crop sheets for Highlights suggestions and reference photos |
 | `integrity.js` | Hash verification totals, current flagged files and Accept Current File |
 | `boot.js` | Binds actions, connects each report to its renderer, and loads the summary and Integrity tab |
 
-Each scan sends one `POST /api/jobs/audit` with the check name or `all`.
+Each scan sends one `POST /api/jobs/audit`. The `photos` plan runs the
+available checks except file verification. Only **Verify originals** sends
+`integrity`. Older clients can still request the combined `all` plan.
+The summary shows separate completion dates and estimates from active
+time per photo or per byte. A new fixed review may use a previous review’s
+rate. Completion dates always come from the current scope.
 The worker owns the plan. The page discovers the running job and completed
 reports through `GET /api/audit/reports` and reads details for one check
 at a time. A Jobs link specifies the job ID. Otherwise each tab shows its

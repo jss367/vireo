@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from repositories.photo_row_deletion import photo_row_deletion
-from repositories.photo_sql import CAMERA_SERIAL_SQL, CAPTURE_TIME_STATE_SQL
+from repositories.photo_sql import CAMERA_SERIAL_SQL, CAPTURE_TIME_STATE_SQL, CLOCK_PLACE_SQL
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 from repositories.subject_order import primary_order_sql
@@ -85,6 +85,24 @@ class AuditRepository:
         for row in rows:
             results.setdefault(row["check_name"], dict(row))
         return results
+
+    def action_history(self, review: str | None, last_photo_check: str) -> list[sqlite3.Row]:
+        """Completion dates and measured rates, without fetching any report payloads.
+
+        Older combined jobs finished the photo checks before verifying files.
+        A single-check rerun must not advance the date of the whole group.
+        """
+        return self.conn.execute("""
+            SELECT r.review IS ? AS same_scope, r.ran_at, r.check_name,
+                   CASE WHEN json_valid(j.result) THEN json_extract(j.result, '$.audit_timing.units') END AS units,
+                   CASE WHEN json_valid(j.result) THEN json_extract(j.result, '$.audit_timing.seconds') END AS seconds
+            FROM audit_reports r JOIN job_history j ON j.id=r.job_id
+            WHERE r.workspace_id=? AND (r.review IS NULL) = (? IS NULL)
+              AND (r.check_name='integrity' OR
+                   (r.check_name=? AND CASE WHEN json_valid(j.config)
+                       THEN json_extract(j.config, '$.check') END IN ('photos','all')))
+            ORDER BY same_scope DESC, r.ran_at DESC
+        """, (review, self.workspace_id_fn(), review, last_photo_check)).fetchall()
 
     def report(self, review: str | None, job_id: str, check: str) -> bytes | None:
         row = self.conn.execute("""
@@ -222,7 +240,7 @@ class AuditRepository:
         """
         workspace_id = self.workspace_id_fn()
         row = self.conn.execute(
-            """SELECT COUNT(*) AS total,
+            """SELECT COUNT(*) AS total, SUM(p.file_size) AS file_bytes,
                       SUM(CASE WHEN p.hash_checked_at IS NOT NULL
                           THEN 1 ELSE 0 END) AS checked,
                       SUM(CASE WHEN p.hash_status IN
@@ -239,6 +257,7 @@ class AuditRepository:
         checked = row["checked"] or 0
         return {
             "total": total,
+            "file_bytes": row["file_bytes"] or 0,
             "checked": checked,
             "unchecked": total - checked,
             "flagged": row["flagged"] or 0,
@@ -289,8 +308,8 @@ class AuditRepository:
         ``id``, ``filename``, ``folder_id``, ``folder_path`` and the EXIF
         values the Camera Clocks check reads (capture time and its subseconds,
         recorded offsets, camera make, model and serial number, shutter count,
-        GPS time and position). Values are as ExifTool stored them; the caller
-        parses them. The serial coalesces every body-identity tag
+        GPS time and position, exposure settings), and a single location tag.
+        The caller parses the values stored by ExifTool. The serial coalesces every body-identity tag
         ``services/same_shot_duplicates.py`` recognizes in either group, so
         two bodies of the same model do not merge when their serial lives in
         ``BodySerialNumber`` or ``CameraSerialNumber``.
@@ -304,6 +323,11 @@ class AuditRepository:
                       (SELECT evidence FROM reviewed_gps WHERE photo_id=p.id) AS gps_review,
                       p.timestamp, p.file_mtime, p.file_hash,
                       {CAPTURE_TIME_STATE_SQL} AS clock_state,
+                      {CLOCK_PLACE_SQL} AS clock_place,
+                      json_extract(p.exif_data, '$.EXIF.ExposureTime') AS exposure_time,
+                      json_extract(p.exif_data, '$.EXIF.FNumber') AS f_number,
+                      json_extract(p.exif_data, '$.EXIF.ISO') AS iso,
+                      json_extract(p.exif_data, '$.EXIF.Flash') AS flash,
                       json_extract(p.exif_data, '$.EXIF.DateTimeOriginal') AS date_time_original,
                       json_extract(p.exif_data, '$.EXIF.CreateDate') AS create_date,
                       json_extract(p.exif_data, '$.EXIF.SubSecTimeOriginal') AS subsec,

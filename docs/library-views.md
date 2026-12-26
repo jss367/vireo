@@ -155,7 +155,7 @@ Choose a tab to switch tools. Open **Pages** to see every tool that works with t
 
 **Identify**, **By species**, **ID Conflicts**, **Review Photo Locations**, **Possible misses** and **Audit** are review tools. In **All photos** with no filters, the **Identify**, **ID Conflicts**, **Review Photo Locations**, **Possible misses** and **Audit** tabs open their tool on your whole library. The tool then ignores the collection, single photo and filters it was left on. In a saved or filtered view, the tab keeps the grid and adds one button, such as **Review these 412 photos in Identify**. That button opens the tool on exactly the photos in the grid. To review only some photos, check them, then choose the tab. A tool that cannot show your whole library gets the same button in **All photos** instead of opening directly. **By species** always does: opened on its own, it shows the analysis it last stored, which can cover only part of your library. ID Conflicts does when no collection holds every photo, because it reads one collection at a time.
 
-Choose **Pages → Audit** to check a saved view, the filtered grid or just the photos you checked. Confirm the review set shown above the grid. For time zone and GPS problems, run **Check Camera Clocks** and **Check GPS jumps** individually. **Run All Photo Checks** also compares keywords with XMP sidecars, checks for missing originals, reviews subject evidence and verifies file hashes. Untracked files and stray sidecars have no matching catalog photo, so those two checks require the **whole library** link on Audit.
+Choose **Pages → Audit** to check a saved view, the filtered grid or just the photos you checked. Confirm the review set shown above the grid. For time zone and GPS problems, run **Check Camera Clocks** and **Check GPS jumps** individually. **Run photo checks** includes both of those checks and looks for XMP keyword differences, missing originals and subject issues. **Verify originals** checks file contents separately. Untracked files and stray sidecars have no matching catalog photo, so those two checks require the **whole library** link on Audit.
 
 You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see progress, pause, resume or cancel. **Open audit results** returns to that run. Each completed check keeps its findings even if you cancel a later check. Results from a fixed review stay separate from the whole library summary. Vireo must stay open for the job to continue.
 
@@ -169,9 +169,12 @@ Switching between Library tools keeps your view and the photos you checked. The 
 
 In **Process → Library subject evidence**, open the photos with mismatched measurements in the Library. This filter includes each photo once if its active mask or quality score no longer matches its subject. It omits photos marked as non-wildlife, photos without a retained subject and reviewer boxes that still need confirmation. Review the filtered photos, then choose **Process** to preview the run. Close and reopen **Library subject evidence** after processing to refresh the selection.
 
-Choose **Pages → Audit**. In a filtered view, confirm the photo count before opening Audit. Check individual photos first to limit the review to your selection. A fixed review checks keywords, missing originals, subjects, camera clocks, GPS jumps and file hashes. Run Audit on all photos to also look for untracked files and stray sidecars. A fixed review leaves the whole library’s audit summary unchanged.
+Choose **Pages → Audit**. In a filtered view, confirm the photo count before opening Audit. Check individual photos first to limit the review to your selection. A fixed review leaves the whole library’s audit summary unchanged.
 
-**Run All Checks** creates one job. Expand it in **Jobs** to see each check. You can also run a single check from its tab. Leave the page while it runs and choose **Open audit** in Jobs to see the findings. Canceling keeps the reports for finished checks. An older report shows what Vireo found at the time of the check.
+- **Run photo checks** usually takes minutes. It checks keywords, missing originals, subjects, camera clocks and GPS jumps. For the whole library it also scans folders for untracked files and stray sidecars. You can run individual checks from their tabs.
+- **Verify originals** reads each available original in full and compares it with its saved hash. This can take hours, especially over a network. Keep Vireo open and your drives connected.
+
+Each action shows its own last completion time. Once Vireo has timing data, it estimates the duration using the number of photos for photo checks and the size of the originals for verification. Actual times depend on drive and network speed. Open **Jobs** to follow progress, pause or resume. Canceling keeps the reports for finished checks.
 
 ## Check the library for time and location problems
 
@@ -181,7 +184,19 @@ stored metadata from available photos in the library, or in the fixed review
 when you open Audit from a filtered view or selection. Each check shows its
 findings before you apply a fix.
 
-When a photo has no GPS, Camera Clocks can suggest a time zone using other photos in the same folder from the same camera body and day. The photos must share a single manually assigned place, and at least three distinct GPS fixes must support the camera clock. Check that the photos were taken there before applying the suggestion. This changes the displayed local time and UTC offset together, preserves the instant of capture and adds no coordinates.
+Camera Clocks uses GPS on the photo first. For a photo without GPS, it can
+use the coordinates of a single location tag. When the tag has no coordinates,
+the check looks for at least three distinct GPS fixes on other photos with the
+same tag, camera, folder and date. Those positions must agree on the time zone.
+Only a manually assigned tag can support a correction based on the tag alone.
+
+Bright exposures without flash during local night can also prompt review.
+This check uses camera settings and the sun’s position. Artificial lighting
+can produce similar exposures, so daylight alone never results in a suggested
+time shift. When the clock error is uncertain, compare the options to keep
+the displayed clock time or preserve the moment of capture before applying a fix.
+
+When no other check finds a problem, Camera Clocks can also suggest a time zone for photos without GPS using other photos in the same folder from the same camera body and day. The photos must share a single manually assigned place, and at least three distinct GPS fixes must support the camera clock. Check that the photos were taken there before applying the suggestion. This changes the displayed local time and UTC offset together, preserves the instant of capture and adds no coordinates.
 
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.

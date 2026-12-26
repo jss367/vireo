@@ -18,6 +18,16 @@ CI does the same: PRs (`test.yml`) run the selected subset on both Linux and Win
 
 The Windows legs of both workflows run with `--reruns 1`: a test that fails once and passes on retry keeps the job green and is listed as a "Passed only on rerun" warning annotation on the run, so a flake is visible without opening a `main-red` incident. A test that fails twice still fails the job. The rerun is a backstop, not a fix: a test that shows up in those annotations has a timing or path-identity assumption to remove (sync on an observable event or `synchronization_timeout`, never a fixed `time.sleep`; read a file that another process may replace inside a `FileNotFoundError` guard).
 
+### Template changes
+
+For templates registered in `vireo/web/pages.py`, the selector looks up tests that ran the shared page renderer. Creating the app alone no longer selects a test. The selector also keeps tests that reference the template directly or scan the template directory. If the registry changed since the map, the route structure is unfamiliar, or the renderer has no coverage, the selector keeps the broader module coverage.
+
+### Windows test timing
+
+A passing Windows full run on `main` records setup, test and teardown time for each pytest node ID. Each PR chooses one snapshot before the matrix starts. The Windows shards verify its key and digest, then assign the longest selected tests first to the shard with the least estimated work. New test IDs get a stable shard. Timing data only assigns tests to jobs.
+
+Without a snapshot, all jobs use positional sharding. If a chosen snapshot becomes unavailable or corrupt, the affected job fails so two different splits cannot leave gaps. To reproduce the split, pass the same `--shard-times windows-test-times.json` to every `--shard K/N` invocation.
+
 ## Waits and timeouts
 
 Use `testing.waits.synchronization_timeout(seconds)` for bounded event waits,
@@ -30,9 +40,10 @@ apply this policy automatically.
 
 ## Browser tests
 
-The Windows pull request job runs the Chromium smoke tests with two pytest
-workers on one runner. To reproduce the parallel run locally, use
-`PYTEST_ADDOPTS='-n 2' bash scripts/browser_smoke.sh chromium`.
+The hosted Linux Chromium and WebKit jobs and the Windows Chromium job run
+browser journeys with two pytest workers per runner. Linux runs photo
+comparisons serially first. To reproduce a parallel run locally, use
+`PYTEST_ADDOPTS='-n 2' bash scripts/browser_smoke.sh chromium` or substitute `webkit`.
 
 `tests/e2e` is excluded from the default `addopts`, so the browser suite only runs
 when asked for by name. It is timing-sensitive: under machine load a page load can

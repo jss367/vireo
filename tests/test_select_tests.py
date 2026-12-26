@@ -717,6 +717,64 @@ def test_template_change_selects_tests_that_rendered_it(repo):
     assert sel.ids == {"vireo/tests/test_pages.py::test_browse"}
 
 
+PAGES = """\
+_TEMPLATES = {"/example": "example_registry_page.html"}
+
+def create_pages_blueprint():
+    blueprint = Blueprint("pages", __name__)
+    def _register_template_route(path, template):
+        endpoint = path
+        def render_page():
+            return render_template(template)
+        blueprint.add_url_rule(path, endpoint, render_page)
+    for path, template in _TEMPLATES.items():
+        _register_template_route(path, template)
+"""
+
+
+def _page_map(repo, source=PAGES, covered=True):
+    _write(repo, "vireo/web/pages.py", source)
+    _write(repo, "vireo/templates/example_registry_page.html", "{% include '_example_registry_row.html' %}")
+    _write(repo, "vireo/templates/_example_registry_row.html", "old")
+    _write(repo, "tests/test_html.py", 'def test_scan(): return root.rglob("*.html")\n')
+    _write(repo, "tests/test_markup.py", 'def test_markup(): return read("example_registry_page.html")\n')
+    base = _commit(repo, "register pages")
+    data = CoverageData(basename=str(repo / select_tests.MAP_DIR / select_tests.MAP_DB))
+    data.set_context("tests/test_routes.py::test_unrelated|setup")
+    data.add_lines({"vireo/web/pages.py": [4, 10, 11]})
+    if covered:
+        data.set_context("tests/test_routes.py::test_render|run")
+        data.add_lines({"vireo/web/pages.py": [8]})
+    data.write()
+    return base, select_tests.ImpactMap(repo / select_tests.MAP_DIR / select_tests.MAP_DB)
+
+
+@pytest.mark.parametrize("name", ["example_registry_page.html", "_example_registry_row.html"])
+def test_registry_uses_view_coverage_and_keeps_direct_and_scanning_tests(repo, name):
+    base, impact = _page_map(repo)
+    _write(repo, f"vireo/templates/{name}", "updated")
+    sel = select_tests.select(base, _commit(repo, "edit template"), impact, cwd=repo)
+    assert sel.ids == {"tests/test_routes.py::test_render"}
+    assert "tests/test_html.py" in sel.files
+    if name == "example_registry_page.html":
+        assert "tests/test_markup.py" in sel.files
+
+
+@pytest.mark.parametrize("case", ["other reference", "unknown view", "uncovered", "changed registry"])
+def test_registry_keeps_broad_coverage_when_view_mapping_is_uncertain(repo, case):
+    source = PAGES
+    if case == "other reference":
+        source += 'OTHER = "example_registry_page.html"\n'
+    if case == "unknown view":
+        source = source.replace("render_template(template)", "another_view(template)")
+    base, impact = _page_map(repo, source, covered=case != "uncovered")
+    if case == "changed registry":
+        _write(repo, "vireo/web/pages.py", source + "# main moved\n")
+    _write(repo, "vireo/templates/example_registry_page.html", "updated")
+    sel = select_tests.select(base, _commit(repo, "edit template"), impact, cwd=repo)
+    assert "tests/test_routes.py::test_unrelated" in sel.ids
+
+
 def test_included_partial_is_chased_through_including_templates(repo):
     _write(repo, "vireo/templates/_navbar.html", "<nav>changed</nav>\n")
     _commit(repo, "edit navbar")
@@ -1244,6 +1302,56 @@ def test_plugin_shards_apply_after_selection(tmp_path):
 
     assert [len(ids) for ids in shards] == [2, 2]
     assert set.union(*shards) == {f"tests/test_one.py::test_a{i}" for i in range(4)}
+
+
+def test_timed_shards_balance_selected_tests_and_keep_new_node_ids(tmp_path):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_one.py").write_text("".join(f"def test_{i}(): pass\n" for i in range(6)))
+    nodes = [f"tests/test_one.py::test_{i}" for i in range(6)]
+    times = tmp_path / "times.json"
+    # Both slow tests would land on the first positional shard. The large
+    # excluded test must not affect the plan, and test_4 is new.
+    times.write_text(json.dumps({nodes[0]: 10, nodes[1]: 2, nodes[2]: 9, nodes[3]: 1, nodes[5]: 1000}))
+    selection = tmp_path / "selection.txt"
+    selection.write_text("\n".join(nodes[:5]))
+    shards = []
+    for i in (1, 2):
+        result = _run_plugin(tmp_path, "--shard", f"{i}/2", "--shard-times", str(times),
+                             "--selected-tests", str(selection), str(tests))
+        assert result.returncode == 0, result.stdout + result.stderr
+        shards.append(_passed_ids(result.stdout))
+    assert shards[0] - {nodes[4]} == {nodes[0], nodes[3]}
+    assert shards[1] - {nodes[4]} == {nodes[1], nodes[2]}
+    assert shards[0].isdisjoint(shards[1])
+    assert set.union(*shards) == set(nodes[:5])
+
+
+def test_timing_snapshot_includes_both_workers_and_is_only_written_on_success(tmp_path):
+    tests = tmp_path / "test_times.py"
+    tests.write_text("".join(f"def test_{i}(): pass\n" for i in range(8)))
+    times = tmp_path / "times.json"
+    result = _run_plugin(tmp_path, "-n", "2", "--record-test-times", str(times), str(tests))
+    assert result.returncode == 0, result.stdout + result.stderr
+    recorded = json.loads(times.read_text())
+    assert set(recorded) == {f"test_times.py::test_{i}" for i in range(8)}
+    assert all(isinstance(ms, int) and ms > 0 for ms in recorded.values())
+    times.unlink()
+    tests.write_text("def test_failure(): assert False\n")
+    result = _run_plugin(tmp_path, "--record-test-times", str(times), str(tests))
+    assert result.returncode == 1
+    assert not times.exists()
+
+
+@pytest.mark.parametrize("payload", [None, "{}", "bad json", '{"test": -1}', '{"test": true}'])
+def test_explicit_bad_timing_file_cannot_silently_switch_one_shard_to_positional(tmp_path, payload):
+    times = tmp_path / "times.json"
+    if payload is not None:
+        times.write_text(payload)
+    (tmp_path / "test_one.py").write_text("def test_one(): pass\n")
+    result = _run_plugin(tmp_path, "--shard", "1/2", "--shard-times", str(times))
+    assert result.returncode == 4
+    assert "Cannot read --shard-times" in result.stderr
 
 
 def test_plugin_empty_shard_exits_zero(tmp_path):

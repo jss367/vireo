@@ -137,13 +137,16 @@ def test_only_matching_linux_checks_can_replace_hosted_work():
             assert "steps.worker.outputs.status_id == ''" in step["if"]
 
 
-def test_windows_runs_browser_journeys_in_parallel_on_one_runner():
+def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     smoke = jobs["e2e-smoke"]
     windows = [row for row in smoke["strategy"]["matrix"]["include"] if row["os"] == "windows-latest"]
     assert [row["browser"] for row in windows] == ["chromium"]
     journeys = next(step for step in smoke["steps"] if step.get("id") == "journeys")
-    assert journeys["env"]["PYTEST_ADDOPTS"] == "${{ runner.os == 'Windows' && '-n 2' || '' }}"
+    photos = next(step for step in smoke["steps"] if step.get("id") == "photos")
+    assert smoke["steps"].index(photos) < smoke["steps"].index(journeys)
+    assert "PYTEST_ADDOPTS" not in photos.get("env", {})
+    assert journeys["env"]["PYTEST_ADDOPTS"] == "-n 2"
     assert journeys["run"] == "bash scripts/browser_smoke.sh ${{ matrix.browser }}"
     assert not journeys.get("continue-on-error")
 

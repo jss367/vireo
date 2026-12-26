@@ -15,8 +15,12 @@ def test_audit_page_explains_scope_before_running_checks(app_and_db):
     response = app.test_client().get("/audit")
     assert response.status_code == 200
     page = response.get_data(as_text=True)
-    intro, button, _ = page.partition('id="btnRunAll"')
+    intro, button, _ = page.partition('id="btnPhotos"')
     assert button
+    assert 'data-check="photos"' in page and "Typically minutes" in intro
+    assert 'data-check="all"' not in page
+    assert page.count('data-check="integrity"') == 1
+    assert page.index("May take hours") < page.index('id="btnVerify"') < page.index('class="tabs"')
     assert "Checks run across your library" in intro
     assert "view, filters, and selection" in intro
 

@@ -417,7 +417,7 @@ def create_jobs_blueprint(
     @blueprint.post("/api/jobs/audit")
     @background_job
     def api_job_audit(ctx: JobLaunch) -> ResponseReturnValue:
-        """Launch one check or the complete plan for a fixed review or the catalog."""
+        """Launch a single check or a group of checks for a fixed review or the catalog."""
         from services.audit_jobs import AuditJob, plan
 
         body = request.get_json(silent=True)
