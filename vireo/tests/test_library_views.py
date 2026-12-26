@@ -787,6 +787,7 @@ def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared
     assert {row["id"] for row in data["photos"]} == {1, remote}
     assert data["coverage"]["indexed"] == 2
     assert data["coverage"]["candidates"] == 4
+    assert data["visual_search"] is True
 
     # The older photo scores higher. A date sort would put it last.
     with db.transaction():
@@ -1379,3 +1380,35 @@ def test_catalog_names_the_collection_that_holds_every_photo(shared):
             ('[{"field": "rating", "op": ">=", "value": 3}]', everything),
         )
     assert client.get("/api/library/views").json["whole_collection"] is None
+
+
+@pytest.mark.parametrize(
+    "model,expected",
+    [
+        (None, False),
+        ({"name": "demo", "model_str": "demo"}, True),
+        ({"name": "classifier", "model_type": "timm"}, False),
+    ],
+)
+def test_summary_says_whether_the_active_model_can_search_by_description(shared, monkeypatch, model, expected):
+    import models
+
+    client, *_ = shared
+    monkeypatch.setattr(models, "get_active_model", lambda: model)
+    data = post(client, view=view())
+    assert data["visual_search"] is expected
+    assert data["model"] == (model["name"] if model else None)
+
+
+@pytest.mark.parametrize(
+    "name,message",
+    [("", "Enter a name"), ("   ", "Enter a name"), ("x" * 121, "Enter a name up to 120 characters")],
+)
+def test_saving_a_view_says_whether_the_name_is_empty_or_too_long(shared, name, message):
+    client, db, *_ = shared
+    result = client.post(
+        "/api/library/views",
+        json={"action": "create", "catalog": db.library.catalog(), "name": name, "view": view()},
+    )
+    assert result.status_code == 400
+    assert result.get_json()["error"] == message

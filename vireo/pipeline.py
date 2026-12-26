@@ -2401,6 +2401,8 @@ def compute_review_readiness(db, mask_threshold=0.25, dinov2_variant=None):
             "with_embeddings": int,
             "with_eye_keypoints": int,
             "with_predictions": int,
+            "eye_detect_enabled": bool,      # whether the optional eye stage is on
+            "masks_required": int,           # fewest masked photos Review can rank (absent when empty)
             "missing_required": list[str],   # stages that block computation
             "enhancing_missing": list[str],  # stages that would improve quality
         }
@@ -2434,6 +2436,9 @@ def compute_review_readiness(db, mask_threshold=0.25, dinov2_variant=None):
         "with_eye_keypoints": cov["eye"],
         "with_eye_keypoint_attempts": eye_attempts,
         "eye_keypoint_target_photos": eye_target,
+        # The eye stage is optional. The page says "Off" instead of a count
+        # of photos nobody asked it to measure.
+        "eye_detect_enabled": eye_detect_enabled,
         "with_predictions": cov["classified"],
         "prediction_target_photos": feature_target,
         "missing_required": [],
@@ -2467,6 +2472,7 @@ def _classify_review_readiness(
     # 1 mask out of 5 (20%) must classify as insufficient against a 25%
     # threshold, not slip through because int() floored 1.25 down to 1.
     required_masks = max(1, math.ceil(feature_target * mask_threshold))
+    out["masks_required"] = required_masks
     if cov["mask"] < required_masks:
         out["state"] = "insufficient"
         out["missing_required"].append("masks")

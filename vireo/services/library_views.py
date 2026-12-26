@@ -208,6 +208,8 @@ class ResolvedView:
             "latest_import": self.db.library.latest_import(),
             "coverage": self.coverage,
             "model": self.model["name"] if self.model else None,
+            # Only a model with a text encoder can rank photos by a description.
+            "visual_search": bool(self.model and self.model.get("model_type") != "timm"),
             "view": self.view.data,
             "default_sort": self.view.default_sort(),
             "fingerprint": digest(self.view.data),
@@ -378,7 +380,9 @@ class ResolvedView:
 
 
 def _name(value: Any) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > 120:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Enter a name")
+    if len(value) > 120:
         raise ValueError("Enter a name up to 120 characters")
     return value.strip()
 

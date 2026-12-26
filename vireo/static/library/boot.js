@@ -1,4 +1,4 @@
-import {bindInspector} from './inspector.js';
+import {bindInspector,visualSearchStatus} from './inspector.js';
 import {disclosure} from './stacks.js';
 import {bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
@@ -7,7 +7,7 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoFacts,photoFlagNote,photoHeading} from './photo-actions.js';
-import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
+import {initFilters,describe,chipLabel,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
@@ -298,8 +298,7 @@ function chips() {
   const bar = el('filterChips');
   bar.replaceChildren();
   for (const [axis, choice] of Object.entries(scope.view.choices)) {
-    const title = labels.get(axis) || String(choice.id);
-    bar.append(button(axis + ' · ' + title + ' ×', () => choose(axis, null)));
+    bar.append(button(chipLabel(axis, choice, labels.get(axis)) + ' ×', () => choose(axis, null)));
   }
   const rules = scope.view.rules;
   if (rules) {
@@ -328,7 +327,7 @@ function chips() {
     });
   }
   if (!window.VireoFilter.isReady() && scope.view.visual) {
-    bar.append(node('span', 'Visual · ' + scope.view.visual.prompt));
+    bar.append(node('span', 'Visually similar to “' + scope.view.visual.prompt + '”'));
   }
   if (scope.saved_id && savedCopy !== JSON.stringify(scope.view)) {
     const id = scope.saved_id;
@@ -481,13 +480,34 @@ function field(label,input,action) {
 /** @param {number} n */
 function photoCount(n) { return n.toLocaleString() + (n === 1 ? ' photo' : ' photos'); }
 
+// The server refuses the same names. Checking here saves a failed request and
+// says which of the two is wrong.
+/** @param {string} name */
+function nameProblem(name) {
+  if (!name.trim()) return 'Enter a name for this view';
+  if (name.length > 120) return 'This name is ' + name.length + ' characters long. Use 120 or fewer.';
+  return '';
+}
 function saveView() {
   if (!ready) return;
   panel('Save view');
   const text = entry('View name', result.saved?.name || '');
   const actions = node('div','','lv-tools');
-  if (!result.saved?.snapshot) actions.append(button('Save new live view', () => edit('create',null,text.value),'lv-primary'));
-  actions.append(button('Save snapshot', () => edit('snapshot',null,text.value)));
+  /** @param {string} action */
+  const save = action => {
+    const problem = nameProblem(text.value);
+    if (!problem) return edit(action,null,text.value);
+    text.focus();
+    throw new Error(problem);
+  };
+  if (!result.saved?.snapshot) actions.append(button('Save new live view', () => save('create'),'lv-primary'));
+  actions.append(button('Save snapshot', () => save('snapshot')));
+  text.addEventListener('input', () => el('dialogError').replaceChildren());
+  text.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    actions.querySelector('button')?.click();
+  });
   if (result.saved && !result.saved.snapshot) actions.append(button('Update ' + result.saved.name, () => edit('update',null)));
   const constraints = Array.from(el('filterChips').querySelectorAll('button'))
     .map(b=>b.textContent || '').filter(s=>s.endsWith(' ×')).map(s=>s.slice(0,-2));
@@ -753,7 +773,7 @@ function narrowPhoto(narrow,data,id) {
     tool = 'browse'; change();
   }));
   for (const tag of data.tags) narrow.append(button('Narrow to ' + tag.name,()=>{
-    refine({field:'keyword_identity',op:'equals',value:tag.identity});
+    refine({field:'keyword_identity',op:'equals',value:tag.identity,label:tag.name});
     tool = 'browse'; change();
   }));
   narrow.after(exportHistory(id, data.status === 'missing' ? undefined :
@@ -815,8 +835,8 @@ function card(row) {
     }));
   } else if (row.identity) {
     div.append(button('View photos', () => {
-      if (tool === 'keywords') refine({field:'keyword_identity', op:'equals', value:row.identity});
-      else refine({field:'species_branch',op:'exact',value:row.identity,workspace_id:null});
+      if (tool === 'keywords') refine({field:'keyword_identity', op:'equals', value:row.identity, label:row.label});
+      else refine({field:'species_branch',op:'exact',value:row.identity,workspace_id:null,label:row.label});
       tool='browse';
       change();
     }));
@@ -1075,10 +1095,8 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     el('libraryFilters').inert = false;
     window.VireoFilter.setResultTotal(data.total);
     window.VireoFilter.setVisualInfo(data.coverage);
-    const index = data.coverage ? data.coverage.indexed + ' of ' + data.coverage.candidates + ' indexed'
-      : data.model ? data.indexed.toLocaleString() + ' indexed' : 'Visual index unavailable';
     el('coverage').textContent = photoCount(data.total) + ' · ' + data.available.toLocaleString() + ' available · ' +
-      data.offline.toLocaleString() + ' offline · ' + index;
+      data.offline.toLocaleString() + ' offline · ' + visualSearchStatus(data).line;
     ready = true;
     el('reopenReview').removeAttribute('disabled');
     render(position);
