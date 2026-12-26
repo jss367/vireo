@@ -66,3 +66,27 @@ test('missing evidence keeps offsets explicit and older reports still open', () 
   assert.match(locked, /Review manually/);
   assert.doesNotMatch(locked, /data-action="apply"/);
 });
+
+test('Camera Clocks explains tag-based changes and keeps daylight-only findings read-only', () => {
+  const context = harness();
+  const finding = {
+    folder_path:'/day', camera:'Camera', photo_count:5, summary:'Review the time',
+    evidence:['Bright exposures at night'], fixes:[],
+  };
+  const warning = context.findingHtml(finding, 0);
+  assert.match(warning, /Review only/);
+  assert.doesNotMatch(warning, /data-action="apply"/);
+  const fix = {
+    first:'DSC_0001.NEF', last:'DSC_0003.NEF', count:3, label:'Keep moment of capture',
+    recorded_offset:'-08:00', target_offset:'-03:00', group:'a', recommended:true,
+    explanation:'GPS at <Park>', example:'02:30 -08:00 → 07:30 -03:00',
+  };
+  const html = context.findingHtml({...finding, fixes:[fix]}, 0);
+  assert.match(html, /GPS at &lt;Park>/);
+  assert.match(html, /02:30 -08:00 → 07:30 -03:00/);
+  assert.match(html, /Suggested/);
+  assert.match(html, /data-action="preview"/);
+  assert.match(html, /data-action="apply"/);
+  const saved = context.findingHtml({...finding, fixes:[{...fix, example:undefined}]}, 0);
+  assert.doesNotMatch(saved, /undefined|clock-example/);
+});
