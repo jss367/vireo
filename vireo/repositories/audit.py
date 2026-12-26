@@ -198,19 +198,25 @@ class AuditRepository:
 
     # -- hash integrity ------------------------------------------------------
 
-    def get_integrity_photos(self) -> list[dict[str, Any]]:
-        """Return library photos with the fields hash verification needs."""
+    def get_integrity_photos(self, ids: Sequence[int] | None = None) -> list[dict[str, Any]]:
+        """Return the library snapshot or refresh one verification batch before committing."""
         workspace_id = self.workspace_id_fn()
+        condition = ""
+        if ids is not None:
+            if not ids:
+                return []
+            condition = " WHERE p.id IN (" + ",".join("?" for _ in ids) + ")"
         rows = self.conn.execute(
-            """SELECT p.id, p.filename, p.file_hash, p.file_mtime,
+            f"""SELECT p.id, p.filename, p.file_hash, p.file_mtime,
                       p.hash_status, p.hash_checked_at, f.path AS folder_path
                FROM photos p
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                     AND wf.workspace_id = ?
                JOIN folders f ON f.id = p.folder_id
                     AND f.status IN ('ok', 'partial')
+               {condition}
                ORDER BY p.id""",
-            (workspace_id,),
+            (workspace_id, *(ids or ())),
         ).fetchall()
         return [dict(r) for r in rows]
 

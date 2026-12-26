@@ -600,6 +600,48 @@ def test_verify_hashes_ok_and_baseline(tmp_path):
     assert runs['integrity']['problem_count'] == 0
 
 
+def test_hash_walk_releases_writer_and_follows_capture_corrections(db, tmp_path, monkeypatch):
+    """One correction lands after hashing and another before hashing in the same batch."""
+    from contextlib import closing
+    from pathlib import Path
+
+    import scanner
+    from audit import verify_hashes
+    from db import Database
+
+    fid = workspace_folders.add_folder(db, str(tmp_path), name="Trip")
+    paths = [tmp_path / f"{i}.jpg" for i in range(2)]
+    ids = []
+    compute = scanner.compute_file_hash
+    for path in paths:
+        path.write_bytes(b"original " + path.name.encode())
+        ids.append(photo_ingest.add_photo(db, fid, path.name, ".jpg", path.stat().st_size, path.stat().st_mtime,
+                                          file_hash=compute(str(path))))
+    reads = []
+
+    def read(path):
+        assert not db.in_transaction
+        reads.append(Path(path))
+        if len(reads) == 2:
+            with closing(Database(db._db_path, initialize_schema=False)) as writer:
+                writer.conn.execute("PRAGMA busy_timeout=0")
+                with writer.transaction(immediate=True):
+                    for pid, edited in zip(ids, paths, strict=True):
+                        edited.write_bytes(b"corrected " + edited.name.encode())
+                        writer.conn.execute("UPDATE photos SET file_hash=?,hash_status=NULL WHERE id=?",
+                                            (compute(str(edited)), pid))
+        return compute(path)
+
+    monkeypatch.setattr(scanner, "compute_file_hash", read)
+    stats = verify_hashes(db)
+    assert reads == [*paths, paths[0]]
+    assert stats["ok"] == stats["checked"] == 2
+    assert stats["modified"] == stats["corrupt"] == 0
+    for row, path in zip(db.audit.get_integrity_photos(), paths, strict=True):
+        assert row["file_hash"] == compute(str(path))
+        assert row["hash_status"] == "ok"
+
+
 def test_verify_hashes_does_not_baseline_empty_files_back_to_empty_hash(tmp_path):
     """Zero-byte placeholders that scanner cleared to file_hash=NULL must
     stay NULL after a Verify Hashes run — otherwise the audit would
