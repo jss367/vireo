@@ -781,6 +781,33 @@ def test_inaturalist_follows_sidebar_and_discards_previous_comparison(live_serve
     assert sources[-1] == sources[1]
 
 
+def test_inaturalist_fills_in_the_username_saved_in_config(live_server, page):
+    """A new origin starts with empty localStorage, so config.json supplies the name."""
+    page.set_default_timeout(5000)
+
+    def config(route):
+        if route.request.method != "GET":
+            route.continue_()
+            return
+        route.fulfill(json={**route.fetch().json(), "inat_login": "birder"})
+
+    page.route("**/api/config", config)
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": [{
+        "species": "Red-tailed Hawk", "taxon_rank": "species", "taxon_id": 1, "inat_id": 10,
+        "photo_count": 1, "best": {"id": 1, "filename": "hawk1.jpg"},
+    }]}))
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    with page.expect_request("**/api/inat/account-species?*") as lookup:
+        _open_page(page, "iNaturalist")
+    assert "login=birder" in lookup.value.url
+    expect(page.get_by_label("iNaturalist username")).to_have_value("birder")
+    expect(page.locator("#queue article")).to_contain_text("hawk1.jpg")
+
+
 def _open_inat_comparison(live_server, page, *, unmatched=False):
     page.set_default_timeout(5000)
     page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
@@ -1250,3 +1277,45 @@ def test_process_preview_without_saved_processes_can_create_one_in_library(live_
     body.get_by_role("button", name="Review plan").click()
     expect(body.get_by_role("button", name="Start process")).to_be_enabled()
     expect(page).to_have_url(url + "/library?tool=process")
+
+
+def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library?source=library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    bar = page.locator("#vireoFilterBar .vf-shortcuts")
+    missing = bar.get_by_role("button", name="Missing species", exact=True)
+    place = bar.get_by_role("button", name="Missing location tag", exact=True)
+    presets = page.locator("#vireoFilterBar .vf-preset-groups")
+    missing_preset = presets.locator('[data-preset="Missing species"]')
+    place_preset = presets.locator('[data-preset="Missing place tag"]')
+    summary = page.locator("#toolSummary")
+    expect(missing).to_be_enabled()
+    expect(place).to_be_visible()
+    expect(missing_preset).not_to_have_attribute("hidden", "")
+    expect(place_preset).not_to_have_attribute("hidden", "")
+
+    _open_page(page, "Life List")
+    expect(summary).to_contain_text("confirmed species")
+    expect(missing).to_be_hidden()
+    expect(place).to_be_hidden()
+    expect(missing_preset).to_have_attribute("hidden", "")
+    expect(place_preset).to_have_attribute("hidden", "")
+    expect(bar.get_by_role("button", name="⚑ Picked")).to_be_visible()
+    expect(presets.locator('[data-preset="With GPS"]')).not_to_have_attribute("hidden", "")
+
+    page.get_by_test_id("nav-browse").click()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    expect(missing_preset).not_to_have_attribute("hidden", "")
+    missing.click()
+    expect(missing).to_have_attribute("aria-pressed", "true")
+
+    # A filter already on keeps its button and says what it does here.
+    _open_page(page, "Life List")
+    expect(summary).to_contain_text("“Missing species” is on")
+    expect(missing).to_have_attribute("aria-pressed", "true")
+    missing.click()
+    expect(missing).to_be_hidden()
+    expect(missing_preset).to_have_attribute("hidden", "")
+    expect(summary).to_contain_text("confirmed species")
+    expect(summary).not_to_contain_text("Missing species")

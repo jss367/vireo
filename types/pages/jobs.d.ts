@@ -21,6 +21,7 @@ interface JobsStep {
   paused_seconds_at_start?: number;
 }
 interface JobsConfig {
+  review?:string; check?:string;
   source_snapshot_id?: string; sources?: string[]; restarted_from?: string;
   parent_import_job_id?: string; root_import_job_id?: string; chain_already_ran?: boolean;
   chain_process_job_ids?: string[]; chain_process_job_groups?: string[][];

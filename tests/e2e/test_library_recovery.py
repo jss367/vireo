@@ -27,6 +27,26 @@ def _pictures(page):
     page.route("**/photos/*/full*", lambda route: route.fulfill(body=image.getvalue(), content_type="image/png"))
 
 
+def test_library_keeps_filtering_when_browser_history_is_rate_limited(live_server, page):
+    cards = _home(live_server, page)
+    search = page.locator("#findPhotos")
+    page.evaluate("""() => {
+        const limited = () => { throw new DOMException('Too many history writes', 'SecurityError'); };
+        history.pushState = history.replaceState = limited;
+    }""")
+    search.fill("hawk1")
+    expect(cards).to_have_count(1)
+    expect(cards).to_contain_text("hawk1.jpg")
+    page.evaluate("() => { delete history.pushState; delete history.replaceState; }")
+    search.fill("robin")
+    expect(cards).to_have_count(2)
+    search.fill("hawk")
+    expect(cards).to_have_count(3)
+    page.go_back()
+    expect(cards).to_have_count(2)
+    expect(search).to_have_value("robin")
+
+
 def test_inspect_in_view_order_and_return_to_last_photo(live_server, page):
     _pictures(page)
     cards = _home(live_server, page)

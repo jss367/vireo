@@ -9,6 +9,7 @@
     "../vireo/static/audit/gps.js",
     "../vireo/static/audit/helpers.js",
     "../vireo/static/audit/integrity.js",
+    "../vireo/static/audit/jobs.js",
     "../vireo/static/audit/orphans.js",
     "../vireo/static/audit/shared.js",
     "../vireo/static/audit/sidecars.js",

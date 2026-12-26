@@ -18,6 +18,19 @@ def page(browser, page):
     return install_page_module_exposure(page, "storage", "storageState")
 
 
+def test_storage_drive_actions_match_the_processing_files_on_each_drive(live_server, page):
+    page.goto(f"{live_server['url']}/storage")
+    expect(page.locator("#storageGrid")).to_contain_text("Thumbnails")
+    page.evaluate("""pageModules.drives.renderDrives([
+        {name:'Cache', items:[{name:'Label Embeddings', path:'/cache/labels', size:123}]},
+        {name:'Lists', items:[{name:'Species lists', path:'/data/lists', size:123}]}
+    ])""")
+    groups = page.locator("#driveUsage details")
+    expect(groups.nth(0).locator("a")).to_have_attribute("href", "#matrixContent")
+    expect(groups.nth(1).locator("a")).to_have_attribute("href", "/settings?category=identification#labelsContent")
+    expect(page.locator("#driveUsage a[href='#masksCard']")).to_have_count(0)
+
+
 def test_storage_shows_named_categories_and_escaped_file_paths(live_server, page):
     db_path = live_server["db"]._db_path
     # Literal angle brackets are invalid in Windows filenames. Encoded markup

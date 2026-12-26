@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {ESLint} from 'eslint';
 import browserGlobals from 'globals';
 import vm from 'node:vm';
-import {parse, tokenizer} from 'acorn';
+import {tokenizer} from 'acorn';
 import {moduleAsScript} from './module-source.mjs';
 
 const eslint = new ESLint();
@@ -188,65 +188,103 @@ for (const page of Object.keys(modulePages)) {
   }
 }
 
-// Subject audit checks use controlled responses to exercise their concurrent callers.
+// Controlled responses exercise ordering across long-running checks.
 function requestQueue() {
   const requests = [];
   return {requests, fetch: () => new Promise((resolve, reject) => requests.push({resolve, reject}))};
 }
 
-function subjectHarness() {
+function auditHarness(query = '') {
   const queue = requestQueue();
-  const elements = {btnSubjects: {disabled: false}, subjectStatus: {style: {}},
-    subjectContent: {replaceChildren() {}, append() {}}, btnRunAll: {}, summaryNote: {}};
-  const phases = [];
+  const elements = {};
+  const byId = id => elements[id] ??= {style:{}};
+  const requests = [];
   const context = vm.createContext({
-    byId: id => elements[id], safeFetch: queue.fetch,
-    loadSummary: async () => phases.push('summary'),
-    showCheckError: (status, error) => { status.textContent = String(error); status.style.color = 'var(--danger)'; },
-    document: {createElement: () => ({addEventListener() {}, append() {}})},
+    byId, URLSearchParams, location:{search:query, hash:''}, CHECK_LABELS:{},
+    document: {querySelectorAll: () => [], querySelector: () => null},
+    bindTabs() {}, switchTab() {}, loadSummary() {}, estimateSuffix: () => '',
+    safeFetch(url, init) { requests.push({url, init}); return queue.fetch(); },
+    showCheckError: (line, error) => { line.textContent = String(error); line.style.color = 'red'; },
+    errorMessage: e => e.message, setTimeout: callback => setImmediate(callback),
   });
-  vm.runInContext(moduleAsScript(readFileSync('vireo/static/audit/subjects.js', 'utf8')), context);
-  const summary = readFileSync('vireo/static/audit/summary.js', 'utf8');
-  const tree = parse(summary, {ecmaVersion: 'latest', sourceType: 'module'});
-  const runAll = tree.body.find(n => n.declaration?.id?.name === 'runAllChecks').declaration;
-  for (const name of ['runDriftCheck', 'runOrphanCheck', 'runUntrackedCheck', 'runSidecarCheck',
-    'runClockCheck', 'runGpsCheck', 'runHashVerify']) context[name] = async () => phases.push(name);
-  vm.runInContext(summary.slice(runAll.start, runAll.end), context);
-  return {context, elements, phases, requests: queue.requests};
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/audit/jobs.js', 'utf8')), context);
+  const reports = [];
+  const render = data => reports.push(data);
+  return {context, elements, requests, responses:queue.requests, reports, render};
 }
 
-const emptyReport = {findings: [], review: [], references: []};
+const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('Run All awaits an already running subject check and a later click starts a fresh check', async () => {
-  const h = subjectHarness();
-  const manual = h.context.runSubjectCheck();
-  let complete = false;
-  const all = h.context.runAllChecks().then(() => { complete = true; });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(h.requests.length, 1);
-  assert.equal(complete, false);
-  assert.equal(h.phases.includes('runClockCheck'), false);
-  h.requests[0].resolve(emptyReport);
-  await Promise.all([manual, all]);
-  assert.equal(complete, true);
-  assert.equal(h.elements.btnSubjects.disabled, false);
-  const next = h.context.runSubjectCheck();
+test('one job owns Run All, stays busy through the last check and loads the selected report', async () => {
+  const h = auditHarness('?library_review=birds');
+  const init = h.context.bindAudit({drift:h.render, subjects:h.render});
+  h.responses[0].resolve({review:'birds', reports:{}, name:'Birds'});
+  await init;
+  const run = h.context.startAudit('all');
+  await h.context.startAudit('subjects');
   assert.equal(h.requests.length, 2);
-  h.requests[1].resolve(emptyReport);
-  await next;
+  assert.equal(h.requests[1].url, '/api/jobs/audit');
+  assert.deepEqual(JSON.parse(h.requests[1].init.body), {check:'all', review:'birds'});
+  h.responses[1].resolve({job_id:'audit-1'});
+  await tick();
+  assert.equal(h.requests[2].url, '/api/jobs/audit-1');
+  h.responses[2].resolve({type:'audit', config:{review:'birds'}, status:'completed', result:{summary:'done'}});
+  await tick();
+  h.responses[3].resolve({review:'birds', reports:{
+    drift:{job_id:'audit-1',problem_count:0}, subjects:{job_id:'audit-1',problem_count:1},
+  }});
+  await tick();
+  assert.equal(h.requests[4].url, '/api/audit/reports/audit-1/drift');
+  h.responses[4].resolve({rows:[]});
+  await run;
+  assert.equal(h.elements.auditStatus.textContent, 'done');
+  assert.equal(h.elements.auditJob.href, '/jobs?job=audit-1');
+  assert.deepEqual(h.reports, [{rows:[]}]);
+  const show = h.context.select('subjects');
+  assert.equal(h.requests[5].url, '/api/audit/reports/audit-1/subjects');
+  h.responses[5].resolve({findings:[1]});
+  await show;
+  assert.deepEqual(h.reports[1], {findings:[1]});
 });
 
-test('retry clears the earlier error color both during loading and after success', async () => {
-  const h = subjectHarness();
-  const first = h.context.runSubjectCheck();
-  h.requests[0].reject(new Error('synthetic failure'));
-  await first;
-  assert.equal(h.elements.subjectStatus.style.color, 'var(--danger)');
-  const retry = h.context.runSubjectCheck();
-  assert.equal(h.elements.subjectStatus.style.color, '');
-  h.requests[1].resolve(emptyReport);
+test('a reopened page joins a live audit, shows its progress and can retry after failure', async () => {
+  const h = auditHarness();
+  const init = h.context.bindAudit({drift:h.render});
+  h.responses[0].resolve({review:null, active:'live', reports:{}});
+  await tick();
+  assert.equal(h.requests[1].url, '/api/jobs/live');
+  h.responses[1].resolve({type:'audit', config:{}, status:'running', steps:[],
+    progress:{current:3, total:10, phase:'Comparing keywords', current_file:'bird.jpg'}});
+  await tick();
+  assert.match(h.elements.auditStatus.textContent, /3 of 10.*bird.jpg/);
+  await tick();
+  h.responses[2].resolve({type:'audit', config:{}, status:'failed', errors:['failed to read']});
+  await tick();
+  h.responses[3].resolve({review:null, reports:{}});
+  await init;
+  assert.equal(h.elements.auditStatus.style.color, 'red');
+  assert.match(h.elements.auditStatus.textContent, /failed to read/);
+  const retry = h.context.startAudit('subjects');
+  assert.equal(h.elements.auditStatus.style.color, '');
+  assert.equal(h.requests[4].url, '/api/jobs/audit');
+  h.responses[4].reject(new Error('unavailable'));
   await retry;
-  assert.equal(h.elements.subjectStatus.style.color, '');
+  assert.match(h.elements.auditStatus.textContent, /unavailable/);
+});
+
+test('switching tabs cannot render a late result over a newer selection', async () => {
+  const h = auditHarness();
+  const init = h.context.bindAudit({drift:h.render, gps:h.render});
+  h.responses[0].resolve({review:null, reports:{
+    drift:{job_id:'old', problem_count:1}, gps:{job_id:'new', problem_count:2},
+  }});
+  await tick();
+  const show = h.context.select('gps');
+  h.responses[2].resolve('new');
+  await show;
+  h.responses[1].resolve('old');
+  await init;
+  assert.deepEqual(h.reports, ['new']);
 });
 
 function countsHarness() {
@@ -286,4 +324,19 @@ test('subject counts show boxes to confirm when reported', async () => {
   h.requests[0].resolve({unverified_box: 3, unnamed: 7, stale_mask: 8, stale_score: 9});
   await request;
   assert.match(h.result.textContent, /^3 reviewer boxes to confirm · 7 unclassified/);
+});
+
+test('Audit opens through the Library picker and preserves direct links to specific jobs', () => {
+  const source = readFileSync('vireo/static/vireo-library-links.js', 'utf8');
+  for (const search of ['', '?job=specific', '?collection_id=5&library_review=set', '?library_scope=all']) {
+    const destinations = [];
+    const context = vm.createContext({
+      URLSearchParams, document:{documentElement:{dataset:{}}},
+      location:{pathname:'/audit', search, hash:'', replace: url => destinations.push(url)},
+      sessionStorage:{getItem: () => '1'},
+    });
+    vm.runInContext(source, context);
+    assert.equal(context.libraryToolForPath('/audit'), 'audit');
+    assert.deepEqual(destinations, search ? [] : ['/library?tool=audit']);
+  }
 });

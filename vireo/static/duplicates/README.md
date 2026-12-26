@@ -11,6 +11,11 @@ entry module after the navbar and the filter bar:
 
 and the browser loads every other file through `boot.js`'s imports.
 
+The scan covers the whole catalog. Membership links, search, and filter
+choices use the same photos as All photos, including individual imports.
+A match shows the complete group so the other copies can be compared.
+A failed filter or invalid shared link keeps bulk actions out of reach.
+
 | File | Responsibility |
 | --- | --- |
 | `state.js` | Page state: the `state` object (the proposals, the scan job and its in-progress flag, the last scan result, the filter match set, epoch and readiness promise, the load epoch, the category and apply state, pending reveals, and the Trash and Keep bookkeeping), `TRASH_BATCH_SIZE`, and `duplicatesEl` |

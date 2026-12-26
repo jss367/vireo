@@ -40,13 +40,25 @@ export function firstVisibleCard() {
   return /** @type {HTMLElement|null} */ (cards.item(lo));
 }
 
+// WebKit can temporarily reject both history methods during rapid filter
+// changes. Losing a Back step must not leave the grid on the previous query.
+/** @param {Row} state @param {URL} [url] @param {boolean} [push] */
+export function saveViewHistory(state, url, push = false) {
+  try {
+    if (push) history.pushState(state, '', url);
+    else history.replaceState(state, '', url);
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'SecurityError')) throw error;
+  }
+}
+
 // A history entry can start halfway through a batch. Save a visible card
 // before leaving the view so Back can go straight to its batch.
 export function savePosition() {
   const item = firstVisibleCard();
   if (!item || !history.state?.scope) return;
   const position = {photo:item.dataset.photo, group:item.dataset.group, top:item.getBoundingClientRect().top};
-  history.replaceState({...history.state, page:Number(item.dataset.page), position}, '');
+  saveViewHistory({...history.state, page:Number(item.dataset.page), position});
 }
 
 /** @param {Element} item @param {number} top */

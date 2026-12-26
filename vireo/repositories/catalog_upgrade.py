@@ -32,7 +32,8 @@ _REKEYED = ("local_workspaces", "local_workspace_folders", "collections", "pendi
             "edit_history", "new_image_snapshots", "import_reviews")
 _CHILDREN = ("library_reviews", "edit_history_items", "edit_history_payloads", "flag_attribution_history",
              "new_image_snapshot_files", "archive_items", "import_review_members", "import_review_reports",
-             "import_review_journal", "library_review_members", "import_review_events", "import_review_checks")
+             "import_review_journal", "library_review_members", "import_review_events", "import_review_checks",
+             "audit_reports")
 _CACHES = ("highlight_rankings", "highlight_ranking_sections", "highlight_ranking_photos",
            "highlight_ranking_dirty_photos", "highlight_ranking_dirty_species", "highlight_ranking_dirty_comparisons")
 ARCHIVED = {

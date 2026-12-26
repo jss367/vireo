@@ -923,6 +923,36 @@ def test_last_scan_reflects_current_library_membership(app_and_db):
         assert entry["workspaces"] == []
 
 
+def test_duplicate_membership_tracks_independent_library_grants(app_and_db):
+    """Unlinking the folder keeps only the separately imported copy in All photos."""
+    app, db = app_and_db
+    folder = workspace_folders.add_folder(db, "/archive/independent")
+    first, second = _seed_pair(db, "KEPT", folder)
+    with db.transaction():
+        db.library.retain_photos([first])
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, folder)
+    assert not db.library.tools_read_library(db.catalog_key)
+    assert db.library.contains(first) and not db.library.contains(second)
+    client = app.test_client()
+    job_id = client.post("/api/duplicates/scan").json["job_id"]
+    scan = wait_for_job_via_client(client, job_id, wait_for_history=True)
+
+    def memberships(result):
+        group, = result["proposals"]
+        return {row["id"]: row["workspaces"] for row in [group["winner"], *group["losers"]]}
+
+    assert memberships(scan["result"]) == {first: ["Library"], second: []}
+    with db.transaction():
+        db.conn.execute("INSERT INTO library_folders(folder_id, independent) VALUES (?, 1)", (folder,))
+    assert memberships(client.get("/api/duplicates/last-scan").json["result"]) == {
+        first: ["Library"], second: ["Library"],
+    }
+    with db.transaction():
+        db.conn.execute("DELETE FROM library_folders WHERE folder_id=?", (folder,))
+        db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (second,))
+    assert memberships(client.get("/api/duplicates/cleanup").json) == {first: ["Library"], second: []}
+
+
 def test_last_scan_picks_most_recent_completed(app_and_db):
     """Two scans -> last-scan reflects the newer one."""
     app, db = app_and_db
