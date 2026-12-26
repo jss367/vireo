@@ -124,7 +124,9 @@ Choose a tab to switch tools. Open **Pages** to see every tool that works with t
 
 **Highlights** opens on its own page and ranks the photos of the current photo view. The picker still names the view there, and you can pick **All photos** or a saved view in it. To narrow by folder, date, species or place, choose **Open these photos in the Library**, use the sidebar, and open **Highlights** again.
 
-While you are in a review tool or on the Highlights page, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection.
+While you are in a review tool or on the Highlights page, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection, and **Library** still returns to your view.
+
+The **Library** button and the Library's tabs stay in a browser tab until you ask for classic navigation there. Changing an option inside a tool, following a link, reloading and going back all keep them. To leave, open **Library tools** in the Library sidebar and choose the **Classic** entry, such as **Classic Browse**. An address with `classic=1` in its query does the same. Closing the browser tab also ends it.
 
 ## Upgrading from workspaces
 

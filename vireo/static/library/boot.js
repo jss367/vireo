@@ -51,6 +51,7 @@ const selected = new Set(/** @type {number[]} */ ([]));
 /** @type {Scope} */ let scope;
 /** @type {Map<string, string>} */ const labels = new Map();
 /** @type {() => void} */ let reloadAxes;
+// The user's way out of Library mode: classic navigation on the tool's own page.
 function openFullTool() {
   sessionStorage.removeItem('vireo.library.active');
   location.assign(classicPath());
