@@ -1,6 +1,7 @@
 // The detail pane: one job, step toggling, and the Active/History overviews.
 
 import { jobsElement, state, stepView } from './state.js';
+import { isLiveStatus } from './format.js';
 import { renderJobCard } from './job-card.js';
 import { groupOperations } from './lineage.js';
 import { filteredActiveJobs, filteredHistory } from './list.js';
@@ -22,6 +23,12 @@ function renderOperationCards(rows, optionsFor) {
 }
 
 /** @param {JobsRow} job */ export function renderDetail(job) {
+  // /api/jobs retains finished jobs for an hour but omits their result.
+  // Once history arrives use the full row for review and recovery controls.
+  if (!isLiveStatus(job.status)) {
+    const full = state.historyJobs.find(row => row.id === job.id);
+    if (full) return renderHistoryDetail(full);
+  }
   var pane = jobsElement('jobDetailPane', HTMLElement);
   pane.innerHTML = '<div style="padding:16px 24px 0;">' + renderJobCard(job) + '</div>';
   var activeStep = pane.querySelector('.tree-status-icon.running');

@@ -56,6 +56,12 @@ import { fetchHistory, fetchJobs } from './polling.js';
     var job = state.activeJobs.find(function(j) { return j.id === jobId; });
     if (job) {
       job.status = data.status || job.status;
+      if (data.finished_at !== undefined) job.finished_at = data.finished_at;
+      if (data.error !== undefined) job.error = data.error;
+      if (data.summary !== undefined) job.summary = data.summary;
+      if (data.result_details !== undefined) job.result_details = data.result_details;
+      if (data.coverage_incomplete !== undefined) job.coverage_incomplete = data.coverage_incomplete;
+      if (data.steps !== undefined) job.steps = data.steps;
       if (data.result !== undefined) job.result = data.result;
       if (data.duration !== undefined) job.duration = data.duration;
       if (data.errors !== undefined) job.errors = data.errors;

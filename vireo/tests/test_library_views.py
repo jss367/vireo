@@ -39,6 +39,23 @@ def post(client, **opts):
     return result.get_json()
 
 
+def test_card_place_tags_are_independent_of_coordinates(shared):
+    client, db, _, _, _ = shared
+    with db.transaction():
+        db.set_photo_location(1, db.get_or_create_text_location("Meadow Trail"))
+        db.conn.execute("UPDATE photos SET latitude = 12, longitude = 34 WHERE id = 2")
+
+    cards = {p["id"]: p for p in post(client, view=view())["photos"]}
+    assert cards[1]["location_name"] == "Meadow Trail"
+    assert cards[1]["location_status"] == "none"
+    assert cards[2]["location_name"] is None
+    assert cards[2]["location_status"] == "exif"
+
+    assert client.post("/api/config", json={"browse_card_fields": ["location_status"]}).status_code == 200
+    cards = post(client, view=view())["photos"]
+    assert all("location_name" not in card for card in cards)
+
+
 def test_preparation_confirmation_requires_the_entire_visible_selection(shared):
     client, db, owner, photo, _ = shared
     ids = [1, photo]

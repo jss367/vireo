@@ -57,6 +57,14 @@ def _strip_heavy_for_list(job: JobDict) -> JsonDict:
     return trimmed
 
 
+def _completion_fields(job: JobDict | None) -> JsonDict:
+    """Give the stream the same outcome as polling, even before history is saved."""
+    if not job:
+        return {}
+    fields = ("summary", "result_details", "coverage_incomplete", "error", "steps", "finished_at")
+    return {key: job[key] for key in fields if key in job}
+
+
 def _rate(job: JobDict, current: int) -> float:
     return round(current / max(time.time() - job["_start_time"], 0.01), 1)
 
@@ -301,7 +309,10 @@ def create_jobs_blueprint(
                 while True:
                     try:
                         event = q.get(timeout=1)
-                        yield f"event: {event['type']}\ndata: {json.dumps(event['data'])}\n\n"
+                        data = event["data"]
+                        if event["type"] == "complete":
+                            data = {**data, **_completion_fields(runner.get(job_id))}
+                        yield f"event: {event['type']}\ndata: {json.dumps(data)}\n\n"
                         if event["type"] == "complete":
                             break
                     except queue.Empty:
@@ -319,7 +330,11 @@ def create_jobs_blueprint(
                             yield f"event: complete\ndata: {json.dumps({'status': 'expired', 'result': None, 'errors': ['job expired from server memory before stream could read final status']})}\n\n"
                             break
                         if j["status"] in ("completed", "failed", "cancelled"):
-                            yield f"event: complete\ndata: {json.dumps({'status': j['status'], 'result': j['result'], 'errors': j['errors']})}\n\n"
+                            data = {
+                                "status": j["status"], "result": j["result"], "errors": j["errors"],
+                                **_completion_fields(j),
+                            }
+                            yield f"event: complete\ndata: {json.dumps(data)}\n\n"
                             break
             finally:
                 runner.unsubscribe(job_id, q)

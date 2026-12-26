@@ -661,7 +661,9 @@ class JobHistory:
                     # iterates). Describer bugs already fall back inside
                     # ``describe_result``; keep this handler for the stored
                     # row itself so one bad row cannot poison the whole
-                    # response. The row still ships with its raw fields.
+                    # response. Never fall back to a legacy field dump.
+                    d["summary"] = ""
+                    d["result_details"] = []
                     log.warning(
                         "Could not render job history row %r", d.get("id"),
                         exc_info=True,

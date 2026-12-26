@@ -15,7 +15,11 @@ function functionSource(file, name) {
 }
 
 function harness() {
-  const context = vm.createContext({formatJobType: type => type});
+  const context = vm.createContext({
+    formatJobType: type => type, formatDateTime: () => 'Jan 1', formatTime: () => '10 AM',
+    renderMoveRoute: () => '', renderSourceCleanup: () => '', importFailedBeforeStart: () => false,
+    renderRichStep: step => step.label, thumbnail: photo => '/thumb/' + photo.id,
+  });
   for (const name of ['escapeHtml', 'escapeAttr']) {
     vm.runInContext(functionSource('vireo/static/vireo-utils.js', name), context);
   }
@@ -24,7 +28,7 @@ function harness() {
   context.window = context;
   vm.runInContext(readFileSync('vireo/static/vireo-eta.js', 'utf8'), context);
   Object.assign(context, context.VireoEta);
-  for (const name of ['state', 'format', 'lineage', 'job-card', 'list']) {
+  for (const name of ['state', 'format', 'lineage', 'import-retry', 'outcome', 'job-card', 'list']) {
     vm.runInContext(moduleAsScript(readFileSync(`vireo/static/jobs/${name}.js`, 'utf8')), context);
   }
   for (const name of ['bpActiveProgress', 'bpProgressPct', 'bpPhaseStep', 'bpPhaseCounts', 'bpCountText', 'bpIssueCounts', 'bpIssueText', 'bpIssueParts', 'isWaitingJob', 'renderJobList']) {
@@ -35,20 +39,19 @@ function harness() {
 
 const row = extra => ({id: 'job', type: 'send-to-nas', status: 'completed', ...extra});
 
-for (const [name, extra, label, title] of [
-  ['user root', {origin: 'user'}, 'User', 'Started by you'],
-  ['user root with null parent', {origin: 'user', parent_job_id: null}, 'User', 'Started by you'],
-  ['user follow-up', {origin: 'user', parent_job_id: 'import'}, 'User', 'Part of a user-started operation'],
-  ['system', {origin: 'system', reason: 'Check "new" photos & folders'}, 'Vireo', 'Check &quot;new&quot; photos &amp; folders'],
-]) {
-  test(`${name}: list and status panel show the origin and accurate tooltip`, () => {
-    const {context} = harness();
-    for (const html of [context.renderListItem(row(extra), 'history'), context.renderJobList([row(extra)])]) {
-      assert.match(html, new RegExp('>' + label + '</span>'));
-      assert.ok(html.includes('title="' + title + '"'));
-    }
-  });
-}
+test('only automatic work needs an origin chip in the list and status panel', () => {
+  const {context} = harness();
+  for (const job of [row({origin: 'user'}), row({origin: 'user', parent_job_id: 'import'})]) {
+    assert.doesNotMatch(context.renderListItem(job, 'history'), /job-origin-chip/);
+    assert.doesNotMatch(context.renderJobList([job]), />User</);
+  }
+  const job = row({origin: 'system', reason: 'Check "new" photos & folders'});
+  for (const html of [context.renderListItem(job, 'history'), context.renderJobList([job])]) {
+    assert.match(html, />Vireo<\/span>/);
+    assert.ok(html.includes('title="Check &quot;new&quot; photos &amp; folders"'));
+  }
+  assert.match(context.renderProvenance(job), /Started by Vireo.*Check &quot;new&quot; photos &amp; folders/);
+});
 
 test('unknown origins remain unlabeled in the list, card and status panel', () => {
   const {context} = harness();
@@ -58,12 +61,12 @@ test('unknown origins remain unlabeled in the list, card and status panel', () =
   assert.equal(context.renderProvenance(job), '');
 });
 
-test('cards label user roots and preserve follow-up context and parent links', () => {
+test('cards preserve follow-up context and parent links without redundant user badges', () => {
   const {context, state} = harness();
   const parent = row({id: 'import', type: 'Import', origin: 'user'});
   const child = row({origin: 'user', parent_job_id: parent.id});
   state.historyJobs = [parent, child];
-  assert.match(context.renderProvenance(parent), /Started by User/);
+  assert.equal(context.renderProvenance(parent), '');
   assert.match(context.renderProvenance(child), /Following your Import/);
   assert.match(context.renderProvenance(child), /data-show-job="import"/);
   assert.doesNotMatch(context.renderListItem(child, 'history', {followUp: true}), /job-origin-chip/);
@@ -115,11 +118,75 @@ test('completed jobs with gaps keep a visible coverage summary above the steps',
     tree: [{id: 'classify', status: 'completed'}],
   });
   assert.match(context.renderListItem(job, 'history'), /job-list-item-dot partial/);
-  const header = context.renderCardHeader(job, {}, false);
-  assert.match(header, /Completed with gaps/);
-  assert.match(header, /1 of 5 &lt;photos&gt;/);
-  assert.doesNotMatch(context.renderCardHeader({...job, tree: []}, {}, false), /job-result-summary/);
+  for (const tree of [job.tree, []]) {
+    const card = context.renderJobCard({...job, tree});
+    assert.match(card, /Completed with gaps/);
+    assert.equal(card.match(/1 of 5 &lt;photos&gt;/g).length, 1);
+  }
   assert.doesNotMatch(context.renderCardHeader(row({}), {}, false), /partial|with gaps/);
+});
+
+test('finished jobs lead with the outcome and keep timing below the steps', () => {
+  const {context} = harness();
+  const job = row({origin: 'user', summary: '12 photos exported', duration: 3, started_at: '2026-01-01',
+    result_details: ['Saved to &folder'], tree: [{label: 'Write files'}], progress: {current: 12, total: 12}});
+  const card = context.renderJobCard(job);
+  assert.match(card, /12 photos exported.*Saved to &amp;folder.*Write files.*Duration 3s.*Started Jan 1/);
+  assert.doesNotMatch(card, /Overall|100%|Started by User|Elapsed/);
+  const live = context.renderJobCard({...job, status: 'running'});
+  assert.match(live, /Overall: 100%/);
+  assert.doesNotMatch(live, /12 photos exported/);
+  const failed = context.renderJobCard({...job, status: 'failed', summary: 'Drive offline', error: 'Drive offline'});
+  assert.equal(failed.match(/Drive offline/g).length, 1);
+  assert.match(failed, /View recent logs/);
+  const canceled = context.renderJobCard({...job, type: 'pipeline', status: 'cancelled'});
+  assert.match(canceled, /Canceled/);
+  assert.doesNotMatch(canceled, /Open processing review/);
+});
+
+test('a single recent observation opens review without putting tokens in markup', () => {
+  const {context, state} = harness();
+  const result = {ok: true, photo_id: 42, publication_token: 'private',
+    comparison: {name: 'Ardea herodias', login: 'birder', id: 15},
+    recommendation: {state: 'ready', primary: 42, inat: 42}};
+  const job = row({type: 'prepare-inat', summary: 'Observation ready for review', result});
+  state.activeJobs = [row({type: 'prepare-inat'})];
+  state.historyJobs = [job];
+  const calls = [];
+  context.reviewObservation = (...args) => calls.push(args);
+  const card = context.renderJobCard(job);
+  assert.match(card, /src="\/thumb\/42"/);
+  assert.match(card, /href="\/browse\?photo_id=42"/);
+  assert.match(card, /Review observation/);
+  assert.doesNotMatch(card, /private|publication_token|birder/);
+  assert.equal(calls.length, 0);
+  context.reopenObservation(job.id);
+  assert.deepEqual(calls, [[42, result.comparison, 'private']]);
+  for (const update of [{comparison: undefined}, {recommendation: {state: 'review'}},
+    {recommendation: {state: 'ready', primary: 1, inat: 42}}, {photo_id: '42" invalid'}]) {
+    const html = context.renderJobCard({...job, result: {...result, ...update}});
+    assert.doesNotMatch(html, /Review observation|private|invalid/);
+    assert.match(html, /Open iNaturalist comparison/);
+  }
+  state.activeJobs = [];
+  assert.doesNotMatch(context.renderJobCard(job), /Review observation/);
+  let notice;
+  context.showToast = message => { notice = message; };
+  context.reopenObservation(job.id);
+  assert.match(notice, /prepare this observation again/);
+  assert.equal(calls.length, 1);
+});
+
+test('Library tools never reconstructs a result from private fields', async () => {
+  const {context} = harness();
+  const pane = {};
+  context.byId = () => pane;
+  context.safeFetch = async () => [row({result: {publication_token: 'private'}}),
+    row({summary: '1 photo processed', result: '{"error":"private"}', origin: 'user'})];
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/workspace/history.js', 'utf8')), context);
+  await context.loadHistory();
+  assert.match(pane.innerHTML, /1 photo processed/);
+  assert.doesNotMatch(pane.innerHTML, /private|publication_token|User/);
 });
 
 test('scan estimates separate live phase time from rough and learned totals', () => {

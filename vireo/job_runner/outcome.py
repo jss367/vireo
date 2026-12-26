@@ -146,30 +146,30 @@ def build_summary(job, result=None):
     """
     if result is None:
         result = job.get("result")
-    steps = job.get("steps") or []
+    described = describe_result(job["type"], result, job.get("config"))
+    return _row_summary(job, result, job.get("steps") or [], described)
+
+
+def _row_summary(job, result, steps, described):
+    """Use the same source for fresh results, checkpoints and older history."""
+    if isinstance(result, dict) and result.get("interrupted") and job.get("summary"):
+        return job["summary"]  # The startup sweep records how far the job got.
     if job.get("type") == "audit" and isinstance(result, dict) and result.get("summary"):
         return result["summary"]
-    if job.get("type") == "pipeline" and job.get("status") == "completed":
-        described = describe_result("pipeline", result, job.get("config"))
-        if described.get("coverage_incomplete"):
-            return described["summary"]
+    if job.get("status") == "completed" and described.get("coverage_incomplete"):
+        return described["summary"]
     if summary := _pipeline_row_summary(job, result, steps):
         return summary
-    if steps:
-        parts = []
-        for s in steps:
-            if s.get("summary"):
-                parts.append(s["summary"])
-        if parts:
-            return ", ".join(parts)
-
-    if result and isinstance(result, dict):
-        described = describe_result(job["type"], result, job.get("config"))
-        if described["summary"]:
-            return described["summary"]
-
-    # Final fallback: the job's on-screen name and how it ended
-    # ("Find duplicate photos: completed").
+    if isinstance(result, dict) and result.get("never_started"):
+        return "Canceled before starting" if job["status"] == "cancelled" else described["summary"]
+    if described["error"] or (isinstance(result, dict) and isinstance(result.get("summary"), str)):
+        return described["summary"]
+    parts = [s["summary"] for s in steps if isinstance(s, dict)
+             and isinstance(s.get("summary"), str) and s["summary"].strip()]
+    if parts:
+        return ", ".join(parts)
+    if described["summary"]:
+        return described["summary"]
     return f"{job_type_name(job['type'])}: {job['status']}"
 
 
@@ -180,10 +180,8 @@ def attach_result_text(job):
     finished job reads as "28 photos removed from Vireo, 28 files
     moved to Trash" rather than ``{"deleted": 28, "trashed": 28, ...}``.
 
-    A stored ``summary`` is kept only when it came from step summaries
-    or from the job itself (``result["summary"]``). Anything else was
-    generated from the result dict and may be in the raw ``ok: True,
-    deleted: 28`` form, so it is recomputed from the result here.
+    Rebuild even an empty outcome. A stored summary might have been
+    assembled from arbitrary fields by an older version of Vireo.
     """
     result = job.get("result")
     if isinstance(result, str):
@@ -214,28 +212,15 @@ def attach_result_text(job):
             steps = json.loads(steps)
         except (json.JSONDecodeError, TypeError):
             steps = []
-    from_steps = any(
-        isinstance(s, dict) and s.get("summary") for s in steps
-    )
-    # Interrupted rows get a summary from the startup sweep that says
-    # how far the job got; that beats the plain error text the
-    # describer would produce, so treat it as authored too.
-    authored = isinstance(result, dict) and bool(
-        result.get("summary") or result.get("interrupted")
-    )
+    job["summary"] = _row_summary(job, result, steps, described)
     if job.get("status") == "completed" and described.get("coverage_incomplete"):
         job["coverage_incomplete"] = True
-        job["summary"] = described["summary"]
         if job.get("type") == "analyze-subjects" and isinstance(result, dict):
             # History can predate the runner copying comparison errors.
             errors = result.get("errors") or []
             job["error_count"] = max(job.get("error_count") or 0, len(errors))
             if "errors" in job and not job["errors"]:
                 job["errors"] = [error_text(err) for err in errors]
-    elif summary := _pipeline_row_summary(job, result, steps):
-        job["summary"] = summary
-    elif described["summary"] and not (from_steps or authored) or not job.get("summary"):
-        job["summary"] = described["summary"]
     job["result_details"] = described["details"]
     if described["error"] and not job.get("error"):
         job["error"] = described["error"]

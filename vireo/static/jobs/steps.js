@@ -141,7 +141,7 @@ function hasImportSubphase(job) {
   html += statusIcon(step.status, warningCount);
   html += '<span class="tree-step-label' + (step.status === 'pending' ? ' pending' : '') + '">' + escapeHtml(step.label) + '</span>';
 
-  html += stepProgressHtml(step);
+  if (step.status !== 'completed' || !step.summary) html += stepProgressHtml(step);
 
   // 7: Summary for terminal steps. The backend writes explanatory
   // summaries on completed, cancelled ("Cancelled (animal found in N
