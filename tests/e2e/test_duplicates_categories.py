@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import answer_dialogs, dialogs
 from e2e.module_pages import install_page_module_exposure
+from e2e.operation_jobs import finish_cleanup
 
 
 @pytest.fixture
@@ -128,18 +129,17 @@ def test_category_limits_bulk_folder_decisions(live_server, page):
 
     def resolve(route):
         captured.append(route.request.post_data_json)
-        route.fulfill(content_type="application/json", body=json.dumps({
-            "resolved": [{"file_hash": "same1", "loser_ids": [4]},
-                         {"file_hash": "same2", "loser_ids": [6]}],
-            "skipped": [],
-        }))
+        finish_cleanup(route, resolved=[
+            {"file_hash": "same1", "loser_ids": [4]},
+            {"file_hash": "same2", "loser_ids": [6]},
+        ])
 
-    page.route("**/api/duplicates/bulk-resolve", resolve)
+    page.route("**/api/jobs/duplicate-cleanup", resolve)
     answer_dialogs(page)
     _category(page, "same-name-across-folders").click()
     page.locator(".bucket-card .keep-btn:not(.reveal-btn)").first.click()
     expect(page.locator(".bucket-card")).to_have_count(0)
-    assert captured == [{"file_hashes": ["same1", "same2"], "keep_folder": "/a"}]
+    assert captured == [{"file_hashes": ["same1", "same2"], "keep_folder": "/a", "trash": False}]
     # The category disappears after the last two groups are resolved. Reset
     # to all, retaining the hidden numbered group and the other categories.
     expect(_category(page, "all")).to_have_attribute("aria-pressed", "true")
@@ -153,15 +153,15 @@ def test_category_limits_reject_and_trash_actions(live_server, page):
         requests.append(route.request.post_data_json),
         route.fulfill(content_type="application/json", body='{"rejected_count": 1}'),
     ))
-    page.route("**/api/duplicates/delete-loser-files", lambda route: (
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: (
         requests.append(route.request.post_data_json),
-        route.fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}'),
+        finish_cleanup(route, trashed=1),
     ))
     answer_dialogs(page)
     _category(page, "numbered-same-folder").click()
     page.locator("#trashAllBtn").click()
     expect(page.locator("#trashAllProgress")).to_contain_text("Cleanup complete")
-    assert requests == [{"photo_ids": [2]}]
+    assert requests == [{"photo_ids": [2], "trash": True}]
     expect(_category(page, "numbered-same-folder")).to_contain_text("0 groups · 0 extra copies")
     expect(page.locator(".summary-bar")).not_to_contain_text("Cleanup pending")
     _category(page, "all").click()
@@ -173,7 +173,7 @@ def test_category_limits_reject_and_trash_actions(live_server, page):
     expect(_category(page, "all")).to_contain_text("5 groups · 5 extra copies")
     expect(page.locator(".dup-group[data-hash='same1']")).to_be_visible()
     expect(page.locator("#applyStatus")).to_have_text("")
-    assert requests == [{"photo_ids": [2]}, {"hashes": ["numberedAcross"]}]
+    assert requests == [{"photo_ids": [2], "trash": True}, {"hashes": ["numberedAcross"]}]
 
 
 def test_category_counts_respect_library_filters_and_protected_groups(live_server, page):
@@ -294,17 +294,16 @@ def test_inflight_batch_cleanup_keeps_progress_and_retry_after_category_switch(l
       pageModules.results.renderResults(duplicatesState.lastScanResult);
     }""")
     pending = []
-    page.route("**/api/duplicates/delete-loser-files", lambda route: pending.append(route))
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: pending.append(route))
     answer_dialogs(page)
     _category(page, "numbered-across-folders").click()
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator("#trashAllBtn").click()
+    finish_cleanup(pending[0], trashed=1, failed=[{"id": 4, "error": "temporarily unavailable"}],
+                   progress={"current": 0, "total": 2})
     expect(page.locator("#trashAllProgress")).to_contain_text("Moving files")
     _category(page, "same-name-across-folders").click()
     expect(page.locator("#trashAllProgress")).to_be_visible()
-    pending[0].fulfill(content_type="application/json", body=json.dumps({
-        "trashed": 1, "skipped": [], "failed": [{"id": 4, "error": "temporarily unavailable"}],
-    }))
     expect(page.locator(".dup-group[data-hash='same1']")).to_be_visible()
     expect(page.locator(".dup-card[data-photo-id='4'] [data-trash-status]")).to_contain_text("temporarily unavailable")
     expect(page.locator("#trashAllProgress")).to_contain_text("Cleanup finished with problems")
@@ -312,10 +311,10 @@ def test_inflight_batch_cleanup_keeps_progress_and_retry_after_category_switch(l
     expect(page.locator("#trashAllProgress")).to_contain_text("1 failed")
     expect(page.locator("#trashAllBtn")).to_have_text("Move 1 extra copy to Trash")
     expect(page.locator("#trashAllBtn")).to_be_enabled()
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator("#trashAllBtn").click()
-    assert [route.request.post_data_json for route in pending] == [{"photo_ids": [4, 20]}, {"photo_ids": [4]}]
-    pending[1].fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}')
+    assert [route.request.post_data_json for route in pending] == [{"photo_ids": [4, 20], "trash": True}, {"photo_ids": [4], "trash": True}]
+    finish_cleanup(pending[1], trashed=1)
     expect(page.locator("#trashAllProgress")).to_contain_text("Cleanup complete")
     expect(page.locator("#trashAllBtn")).to_have_count(0)
 
@@ -347,9 +346,10 @@ def test_pending_cleanup_reconciles_newly_matching_cards_and_bulk_retry(live_ser
             response = {"trashed": 1, "skipped": [], "failed": []}
             if len(requests) == 2:
                 response["failed"] = [{"id": 2, "error": "Synthetic locked file"}]
-            route.fulfill(content_type="application/json", body=json.dumps(response))
+            finish_cleanup(route, trashed=1, failed=response["failed"])
 
     page.route("**/api/duplicates/delete-loser-files", trash)
+    page.route("**/api/jobs/duplicate-cleanup", trash)
     answer_dialogs(page)
     _category(page, "numbered-across-folders").click()
     page.locator(".dup-card[data-photo-id='3'] .trash-btn").click()
@@ -373,7 +373,7 @@ def test_pending_cleanup_reconciles_newly_matching_cards_and_bulk_retry(live_ser
     expect(page.locator("#trashAllBtn")).to_contain_text("Move 1 extra copy")
     page.locator("#trashAllBtn").click()
     expect(page.locator("#trashAllBtn")).to_have_count(0)
-    assert requests == [{"photo_ids": [3]}, {"photo_ids": [2, 12]}, {"photo_ids": [2]}]
+    assert requests == [{"photo_ids": [3]}, {"photo_ids": [2, 12], "trash": True}, {"photo_ids": [2], "trash": True}]
     confirmations = dialogs(page)
     assert confirmations[0].startswith("Move 2 files to Trash")
     assert confirmations[1].startswith("Move 1 file to Trash")
@@ -385,26 +385,17 @@ def test_pending_cleanup_reconciles_newly_matching_cards_and_bulk_retry(live_ser
 
 def test_category_switch_preserves_bulk_folder_trash_retry(live_server, page):
     _show_patterns(live_server, page)
-    resolve_requests, pending = [], []
-
-    def resolve(route):
-        resolve_requests.append(route.request.post_data_json)
-        route.fulfill(content_type="application/json", body=json.dumps({
-            "resolved": [{"file_hash": "same1", "loser_ids": [4]},
-                         {"file_hash": "same2", "loser_ids": [6]}], "skipped": [],
-        }))
-
-    page.route("**/api/duplicates/bulk-resolve", resolve)
-    page.route("**/api/duplicates/delete-loser-files", lambda route: pending.append(route))
+    pending = []
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: pending.append(route))
     answer_dialogs(page)
     _category(page, "same-name-across-folders").click()
     page.locator(".bucket-card input[data-delete-toggle]").check()
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator(".bucket-card .keep-btn:not(.reveal-btn)").first.click()
     _category(page, "numbered-across-folders").click()
-    pending[0].fulfill(content_type="application/json", body=json.dumps({
-        "trashed": 1, "skipped": [], "failed": [{"id": 6, "error": "temporarily unavailable"}],
-    }))
+    finish_cleanup(pending[0], resolved=[
+        {"file_hash": "same1", "loser_ids": [4]}, {"file_hash": "same2", "loser_ids": [6]},
+    ], trashed=1, failed=[{"id": 6, "error": "temporarily unavailable"}])
     retry = page.locator(".bucket-card [data-retry-trash]")
     expect(retry).to_be_visible()
     expect(retry).to_have_text("Retry 1 file to Trash")
@@ -412,11 +403,13 @@ def test_category_switch_preserves_bulk_folder_trash_retry(live_server, page):
     expect(retry).to_be_visible()
     expect(page.locator(".dup-group[data-hash='same1']")).to_have_count(0)
     expect(page.locator(".dup-group[data-hash='same2']")).to_have_count(0)
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         retry.click()
-    assert [route.request.post_data_json for route in pending] == [{"photo_ids": [4, 6]}, {"photo_ids": [6]}]
-    assert resolve_requests == [{"file_hashes": ["same1", "same2"], "keep_folder": "/a"}]
-    pending[1].fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}')
+    assert pending[0].request.post_data_json == {
+        "file_hashes": ["same1", "same2"], "keep_folder": "/a", "trash": True,
+    }
+    assert pending[1].request.post_data_json == {"photo_ids": [6], "trash": True}
+    finish_cleanup(pending[1], trashed=1)
     expect(page.locator(".bucket-card")).to_have_count(0)
     expect(page.locator(".dup-group[data-hash='numberedAcross']")).to_be_visible()
 
@@ -464,10 +457,10 @@ def test_single_file_trash_state_survives_category_renders(live_server, page, ou
 def test_bulk_trash_owns_per_file_controls_across_category_renders(live_server, page):
     _show_patterns(live_server, page)
     pending = []
-    page.route("**/api/duplicates/delete-loser-files", lambda route: pending.append(route))
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: pending.append(route))
     answer_dialogs(page)
     _category(page, "numbered-same-folder").click()
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator("#trashAllBtn").click()
     button = page.locator(".dup-card[data-photo-id='2'] .trash-btn")
     expect(button).to_be_disabled()
@@ -476,9 +469,7 @@ def test_bulk_trash_owns_per_file_controls_across_category_renders(live_server, 
     expect(button).to_be_disabled()
     page.evaluate("pageModules.cleanup.trashOneLoserFile(2)")
     assert len(pending) == 1
-    pending[0].fulfill(content_type="application/json", body=json.dumps({
-        "trashed": 0, "skipped": [], "failed": [{"id": 2, "error": "batch file is locked"}],
-    }))
+    finish_cleanup(pending[0], trashed=0, failed=[{"id": 2, "error": "batch file is locked"}])
     expect(button).to_be_enabled()
     expect(page.locator("#trashAllBtn")).to_have_text("Move 1 extra copy to Trash")
     _category(page, "all").click()
@@ -500,16 +491,17 @@ def test_bulk_outcome_replaces_previous_single_file_failure(live_server, page, o
     }))
     status = page.locator(".dup-card[data-photo-id='2'] [data-trash-status]")
     expect(status).to_have_text("Failed: old single-file error")
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: pending.append(route))
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator("#trashAllBtn").click()
     if outcome == "network":
         pending[1].abort("connectionfailed")
-        message = "Failed"
+        message = "Cleanup paused. Retry this file."
     else:
         payload = {"trashed": 0, "skipped": [], "failed": []}
         payload[outcome] = [{"id": 2, "reason": "new offline reason"} if outcome == "skipped"
                             else {"id": 2, "error": "new batch error"}]
-        pending[1].fulfill(content_type="application/json", body=json.dumps(payload))
+        finish_cleanup(pending[1], trashed=0, failed=payload["failed"], missing=payload["skipped"])
         message = "Skipped: new offline reason" if outcome == "skipped" else "Failed: new batch error"
     expect(status).not_to_contain_text("old single-file error")
     expect(page.locator("#trashAllBtn")).to_be_enabled()
@@ -536,25 +528,30 @@ def test_finishing_batch_does_not_release_a_newer_single_file_retry(live_server,
     }""")
     pending = []
     page.route("**/api/duplicates/delete-loser-files", lambda route: pending.append(route))
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: pending.append(route))
     answer_dialogs(page)
     _category(page, "numbered-same-folder").click()
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator("#trashAllBtn").click()
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
-        pending[0].fulfill(content_type="application/json", body=json.dumps({
-            "trashed": 24, "skipped": [], "failed": [{"id": 101, "error": "retry first file"}],
-        }))
+    assert pending[0].request.post_data_json == {"photo_ids": list(range(101, 153, 2)), "trash": True}
+    page.evaluate("window.previousOwner = duplicatesState.duplicateFileTrashState.get(101).owner")
+    finish_cleanup(pending[0], trashed=25, failed=[{"id": 101, "error": "retry first file"}])
+    expect(page.locator("#trashAllProgress")).to_contain_text("Cleanup finished with problems")
+    _category(page, "all").click()
+    _category(page, "numbered-same-folder").click()
     button = page.locator(".dup-card[data-photo-id='101'] .trash-btn")
     expect(button).to_be_enabled()
     with page.expect_request("**/api/duplicates/delete-loser-files"):
         button.click()
-    pending[1].fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}')
+    # A stale finalizer must never release a subsequent single-file retry.
+    page.evaluate("pageModules.cleanup.releasePausedDuplicateTrashBatch([101], window.previousOwner)")
+
     expect(page.locator("#trashAllProgress")).to_contain_text("Cleanup finished with problems")
     expect(button).to_be_disabled()
     expect(page.locator(".dup-card[data-photo-id='101'] [data-trash-status]")).to_contain_text("Moving to Trash")
     page.evaluate("pageModules.cleanup.trashOneLoserFile(101)")
-    assert len(pending) == 3
-    pending[2].fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}')
+    assert len(pending) == 2
+    pending[1].fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}')
     expect(page.locator(".dup-card[data-photo-id='101']")).to_have_class("dup-card loser trashed")
 
 
@@ -562,10 +559,10 @@ def test_finishing_batch_does_not_release_a_newer_single_file_retry(live_server,
 def test_bulk_owned_files_block_single_requests_across_category_renders(live_server, page, outcome):
     _show_patterns(live_server, page)
     pending = []
-    page.route("**/api/duplicates/delete-loser-files", lambda route: pending.append(route))
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: pending.append(route))
     answer_dialogs(page)
     _category(page, "numbered-same-folder").click()
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator("#trashAllBtn").click()
     button = page.locator(".dup-card[data-photo-id='2'] .trash-btn")
     expect(button).to_be_disabled()
@@ -574,23 +571,23 @@ def test_bulk_owned_files_block_single_requests_across_category_renders(live_ser
     _category(page, "numbered-same-folder").click()
     expect(button).to_be_disabled()
     page.evaluate("pageModules.cleanup.trashOneLoserFile(2)")
-    assert [r.request.post_data_json for r in pending] == [{"photo_ids": [2]}]
+    assert [r.request.post_data_json for r in pending] == [{"photo_ids": [2], "trash": True}]
     if outcome == "network":
         pending[0].abort("connectionfailed")
     else:
         data = {"trashed": 0, "skipped": [], "failed": []}
         data[outcome] = [{"id": 2, "reason": "Synthetic offline volume"} if outcome == "skipped"
                          else {"id": 2, "error": "Synthetic batch lock"}]
-        pending[0].fulfill(content_type="application/json", body=json.dumps(data))
+        finish_cleanup(pending[0], failed=data["failed"], missing=data["skipped"])
     expect(button).to_be_enabled()
     status = page.locator(".dup-card[data-photo-id='2'] [data-trash-status]")
-    expect(status).to_contain_text("Skipped:" if outcome == "skipped" else "Failed:")
+    expect(status).to_contain_text({"skipped": "Skipped:", "failed": "Failed:", "network": "Cleanup paused."}[outcome])
     expect(status).not_to_contain_text("Moving to Trash")
     expect(page.locator("#trashAllBtn")).to_have_text("Move 1 extra copy to Trash")
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator("#trashAllBtn").click()
-    assert [r.request.post_data_json for r in pending] == [{"photo_ids": [2]}, {"photo_ids": [2]}]
-    pending[1].fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}')
+    assert [r.request.post_data_json for r in pending] == [{"photo_ids": [2], "trash": True}, {"photo_ids": [2], "trash": True}]
+    finish_cleanup(pending[1], trashed=1)
     expect(page.locator("#trashAllBtn")).to_have_count(0)
 
 
@@ -609,17 +606,18 @@ def test_latest_bulk_outcome_survives_category_render(live_server, page, outcome
         "trashed": 0, "skipped": [], "failed": [{"id": 2, "error": "Old single lock"}],
     }))
     expect(status).to_have_text("Failed: Old single lock")
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: pending.append(route))
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator("#trashAllBtn").click()
     if outcome == "network":
         pending[1].abort("connectionfailed")
-        expect(status).to_contain_text("Failed:")
+        expect(status).to_have_text("Cleanup paused. Retry this file.")
         expect(status).not_to_contain_text("Old single lock")
     else:
         data = {"trashed": 0, "skipped": [], "failed": []}
         data[outcome] = [{"id": 2, "reason": "New bulk offline volume"} if outcome == "skipped"
                          else {"id": 2, "error": "New bulk permission error"}]
-        pending[1].fulfill(content_type="application/json", body=json.dumps(data))
+        finish_cleanup(pending[1], failed=data["failed"], missing=data["skipped"])
         expect(status).to_have_text("Skipped: New bulk offline volume" if outcome == "skipped"
                                    else "Failed: New bulk permission error")
     expect(button).to_be_enabled()
@@ -631,23 +629,19 @@ def test_latest_bulk_outcome_survives_category_render(live_server, page, outcome
     with page.expect_request("**/api/duplicates/delete-loser-files"):
         button.click()
     expect(button).to_be_disabled()
-    assert [r.request.post_data_json for r in pending] == [{"photo_ids": [2]}] * 3, [r.request.post_data_json for r in pending]
+    assert [r.request.post_data_json for r in pending] == [
+        {"photo_ids": [2]}, {"photo_ids": [2], "trash": True}, {"photo_ids": [2]},
+    ]
     pending[2].fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}')
     expect(button).to_be_disabled()
 
 
 def test_pinned_folder_reveal_uses_original_paths_after_new_scan(live_server, page):
     _show_patterns(live_server, page)
-    page.route("**/api/duplicates/bulk-resolve", lambda route: route.fulfill(
-        content_type="application/json", body=json.dumps({
-            "resolved": [{"file_hash": "same1", "loser_ids": [4]},
-                         {"file_hash": "same2", "loser_ids": [6]}], "skipped": [],
-        }),
-    ))
-    page.route("**/api/duplicates/delete-loser-files", lambda route: route.fulfill(
-        content_type="application/json", body=json.dumps({
-            "trashed": 1, "skipped": [], "failed": [{"id": 6, "error": "Synthetic lock"}],
-        }),
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: finish_cleanup(
+        route, resolved=[{"file_hash": "same1", "loser_ids": [4]},
+                         {"file_hash": "same2", "loser_ids": [6]}], trashed=1,
+        failed=[{"id": 6, "error": "Synthetic lock"}], missing=[],
     ))
     reveals = []
 
@@ -686,18 +680,15 @@ def test_bulk_finalizer_preserves_newer_single_retry_claim(live_server, page):
     }""")
     pending = []
     page.route("**/api/duplicates/delete-loser-files", lambda route: pending.append(route))
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: pending.append(route))
     answer_dialogs(page)
     _category(page, "numbered-same-folder").click()
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
+    with page.expect_request("**/api/jobs/duplicate-cleanup"):
         page.locator("#trashAllBtn").click()
-    with page.expect_request("**/api/duplicates/delete-loser-files"):
-        pending[0].fulfill(content_type="application/json", body=json.dumps({
-            "trashed": 24, "skipped": [], "failed": [{"id": 2, "error": "Synthetic first-batch lock"}],
-        }))
-    page.wait_for_function("document.getElementById('trashAllProgress').textContent.includes('Moving files 26')")
-    assert [r.request.post_data_json for r in pending] == [
-        {"photo_ids": list(range(2, 27))}, {"photo_ids": list(range(27, 32))},
-    ], [r.request.post_data_json for r in pending]
+    assert pending[0].request.post_data_json == {"photo_ids": list(range(2, 32)), "trash": True}
+    page.evaluate("window.previousOwner = duplicatesState.duplicateFileTrashState.get(2).owner")
+    finish_cleanup(pending[0], trashed=29, failed=[{"id": 2, "error": "retry first file"}])
+    expect(page.locator("#trashAllProgress")).to_contain_text("Cleanup finished with problems")
     _category(page, "all").click()
     _category(page, "numbered-same-folder").click()
     button = page.locator(".dup-card[data-photo-id='2'] .trash-btn")
@@ -705,23 +696,25 @@ def test_bulk_finalizer_preserves_newer_single_retry_claim(live_server, page):
     with page.expect_request("**/api/duplicates/delete-loser-files"):
         button.click()
     expect(button).to_be_disabled()
-    pending[1].fulfill(content_type="application/json", body='{"trashed": 5, "skipped": [], "failed": []}')
+    # A stale finalizer must never release a subsequent single-file retry.
+    page.evaluate("pageModules.cleanup.releasePausedDuplicateTrashBatch([2], window.previousOwner)")
+
     page.wait_for_function("!duplicatesState.duplicateTrashActive")
     expect(button).to_be_disabled()
     assert page.evaluate("pageModules.cleanup.duplicateFileTrashIsPending(2)")
     page.evaluate("pageModules.cleanup.trashOneLoserFile(2)")
-    assert len(pending) == 3
-    assert pending[2].request.post_data_json == {"photo_ids": [2]}
-    pending[2].fulfill(content_type="application/json", body=json.dumps({
+    assert len(pending) == 2
+    assert pending[1].request.post_data_json == {"photo_ids": [2]}
+    pending[1].fulfill(content_type="application/json", body=json.dumps({
         "trashed": 0, "skipped": [], "failed": [{"id": 2, "error": "Synthetic retry lock"}],
     }))
     expect(button).to_be_enabled()
     expect(page.locator("#trashAllBtn")).to_have_text("Move 1 extra copy to Trash")
     with page.expect_request("**/api/duplicates/delete-loser-files"):
         button.click()
-    pending[3].fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}')
+    pending[2].fulfill(content_type="application/json", body='{"trashed": 1, "skipped": [], "failed": []}')
     assert [r.request.post_data_json for r in pending] == [
-        {"photo_ids": list(range(2, 27))}, {"photo_ids": list(range(27, 32))},
+        {"photo_ids": list(range(2, 32)), "trash": True},
         {"photo_ids": [2]}, {"photo_ids": [2]},
     ]
     expect(button).to_be_disabled()
@@ -754,18 +747,11 @@ def test_reveal_and_pinned_cleanup_use_only_rendered_bucket_folders(live_server,
         }))
 
     page.route("**/api/folders/reveal", reveal)
-    page.route("**/api/duplicates/bulk-resolve", lambda route: route.fulfill(
-        content_type="application/json", body=json.dumps({
-            "resolved": [{"file_hash": "visible0", "loser_ids": [202, 203]},
-                         {"file_hash": "visible1", "loser_ids": [205, 206]}], "skipped": [],
-        }),
-    ))
-    page.route("**/api/duplicates/delete-loser-files", lambda route: route.fulfill(
-        content_type="application/json", body=json.dumps({
-            "trashed": 1, "failed": [{"id": 202, "error": "Synthetic lock"}],
-            "skipped": [{"id": 203, "reason": "file already missing"},
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: finish_cleanup(
+        route, resolved=[{"file_hash": "visible0", "loser_ids": [202, 203]},
+                         {"file_hash": "visible1", "loser_ids": [205, 206]}], trashed=1,
+        failed=[{"id": 202, "error": "Synthetic lock"}], missing=[{"id": 203, "reason": "file already missing"},
                         {"id": 206, "reason": "file already missing"}],
-        }),
     ))
     answer_dialogs(page)
     _category(page, "same-name-across-folders").click()

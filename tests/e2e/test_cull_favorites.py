@@ -445,7 +445,7 @@ def test_cull_header_leaves_the_first_screen_to_the_photos(live_server, page, pi
     first = page.locator('.cull-card img').first.bounding_box()
     assert first['y'] <= 405, first
     assert page.locator('.summary-bar').bounding_box()['height'] <= 44
-    expect(page.locator('#cullScope')).to_contain_text('15 photos with pipeline results')
+    expect(page.locator('#cullScope')).to_contain_text('15 photos with processing results')
 
     heron = _section(page, 'Great blue heron')
     favorites = heron.locator('.cull-favorites')

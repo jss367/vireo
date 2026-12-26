@@ -12,6 +12,7 @@ from e2e.in_page_dialogs import (
     answer_dialogs,
     dismiss_dialog,
 )
+from e2e.operation_jobs import finish_cleanup
 
 
 def _seed_resolved_scan(db, loser_count):
@@ -73,26 +74,25 @@ def _seed_resolved_scan(db, loser_count):
     return loser_ids
 
 
-def test_trash_all_reports_progress_and_uses_small_batches(live_server, page):
-    """A large cleanup exposes progress and never sends one giant request."""
+def test_trash_all_reports_progress_and_uses_small_batches(live_server, page, monkeypatch):
+    """The worker processes one selection in bounded Trash batches."""
     loser_ids = _seed_resolved_scan(live_server["db"], loser_count=55)
+    from repositories.duplicates import DuplicatesRepository
+    from services.trash import TrashService
+
+    # Exercise the real job and its batch boundaries with synthetic files.
     requested_batches = []
+    lookup = DuplicatesRepository.loser_candidate_rows
 
-    def handle_trash(route):
-        ids = route.request.post_data_json["photo_ids"]
-        requested_batches.append(ids)
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "ok": True,
-                "trashed": len(ids),
-                "skipped": [],
-                "failed": [],
-            }),
-        )
+    def candidates(repo, ids):
+        requested_batches.append(list(ids))
+        return {pid: dict(row, flag="rejected") for pid, row in lookup(repo, ids).items()}
 
-    page.route("**/api/duplicates/delete-loser-files", handle_trash)
+    monkeypatch.setattr(DuplicatesRepository, "loser_candidate_rows", candidates)
+    monkeypatch.setattr("audit.confirmed_orphan_ids", lambda db, ids: [])
+    monkeypatch.setattr("file_identity.verified_duplicate_file", lambda *args, **kwargs: True)
+    monkeypatch.setattr(TrashService, "trash_paths",
+                        lambda self, paths, **kwargs: (len(paths), set(paths), []))
     answer_dialogs(page)
     page.goto(f"{live_server['url']}/duplicates")
 
@@ -128,20 +128,9 @@ def test_trash_progress_excludes_file_already_missing_from_skipped_count(
 
     def handle_trash(route):
         ids = route.request.post_data_json["photo_ids"]
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "ok": True,
-                "trashed": 0,
-                "skipped": [
-                    {"id": ids[0], "reason": "file already missing"},
-                ],
-                "failed": [],
-            }),
-        )
+        finish_cleanup(route, missing=[{"id": ids[0], "reason": "file already missing"}])
 
-    page.route("**/api/duplicates/delete-loser-files", handle_trash)
+    page.route("**/api/jobs/duplicate-cleanup", handle_trash)
     answer_dialogs(page)
     page.goto(f"{live_server['url']}/duplicates")
 
@@ -165,11 +154,9 @@ def test_trash_all_asks_before_moving_files_in_the_desktop_app(live_server, page
     def handle_trash(route):
         ids = route.request.post_data_json["photo_ids"]
         requested.append(ids)
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(
-            {"ok": True, "trashed": len(ids), "skipped": [], "failed": []},
-        ))
+        finish_cleanup(route, trashed=len(ids))
 
-    page.route("**/api/duplicates/delete-loser-files", handle_trash)
+    page.route("**/api/jobs/duplicate-cleanup", handle_trash)
     page.add_init_script(DESKTOP_NATIVE_DIALOGS)
     page.goto(f"{live_server['url']}/duplicates")
 

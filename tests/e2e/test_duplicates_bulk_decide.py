@@ -10,6 +10,7 @@ from services import photo_ingest, workspace_folders
 
 from e2e.in_page_dialogs import answer_dialogs
 from e2e.module_pages import install_page_module_exposure
+from e2e.operation_jobs import finish_cleanup
 
 
 @pytest.fixture
@@ -253,36 +254,23 @@ def test_bulk_decide_delete_files_offers_retry_after_batch_failure(
     still on disk without a full rescan.
     """
     folder_a, folder_b = "/tmp/dupbulkretryA", "/tmp/dupbulkretryB"
-    _file_hashes, _winner_ids, loser_ids = _seed_scan_with_buckets(
+    file_hashes, _winner_ids, loser_ids = _seed_scan_with_buckets(
         live_server["db"], folder_a, folder_b, n_groups=30
     )
 
-    trash_calls = []
+    requests = []
 
-    def handle_trash(route):
-        ids = route.request.post_data_json["photo_ids"]
-        trash_calls.append(list(ids))
-        # First batch succeeds; second batch fails so the loop throws.
-        # After the retry Keep button is clicked, the third call succeeds.
-        if len(trash_calls) == 2:
-            route.fulfill(
-                status=500,
-                content_type="application/json",
-                body='{"ok": false, "error": "boom"}',
-            )
-            return
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "ok": True,
-                "trashed": len(ids),
-                "skipped": [],
-                "failed": [],
-            }),
-        )
+    def cleanup(route):
+        body = route.request.post_data_json
+        requests.append(body)
+        if "file_hashes" in body:
+            finish_cleanup(route, resolved=[
+                {"file_hash": file_hashes[i], "loser_ids": [loser_ids[i]]} for i in range(len(file_hashes))
+            ], trashed=25, error="Second batch failed")
+        else:
+            finish_cleanup(route, trashed=len(body["photo_ids"]))
 
-    page.route("**/api/duplicates/delete-loser-files", handle_trash)
+    page.route("**/api/jobs/duplicate-cleanup", cleanup)
     answer_dialogs(page)
     page.goto(f"{live_server['url']}/duplicates")
     expect(page.locator(".bucket-card")).to_have_count(1)
@@ -298,20 +286,15 @@ def test_bulk_decide_delete_files_offers_retry_after_batch_failure(
     # finish cleanup without rescanning.
     expect(page.locator(".bucket-card")).to_have_count(1)
 
-    # First attempt: batch 1 (25) succeeded, batch 2 (5) 500'd.
-    assert [len(b) for b in trash_calls] == [25, 5]
+    # First attempt: batch 1 (25) succeeded, batch 2 (5) failed.
+    assert requests == [{"file_hashes": file_hashes, "keep_folder": folder_a, "trash": True}]
 
     retry_btn.click()
 
     # Retry sends exactly the 5 remaining IDs (the tail from the second
     # batch), not the 25 already trashed.
     expect(page.locator(".bucket-card")).to_have_count(0)
-    assert [len(b) for b in trash_calls] == [25, 5, 5]
-    assert trash_calls[2] == trash_calls[1]
-    # And every loser ID we seeded ends up in some trash call.
-    trashed_in_first = set(trash_calls[0])
-    trashed_in_retry = set(trash_calls[2])
-    assert trashed_in_first | trashed_in_retry == set(loser_ids)
+    assert requests[1:] == [{"photo_ids": loser_ids[25:], "trash": True}]
 
 
 def test_bulk_decide_scopes_action_to_visible_groups_under_filter(
@@ -400,15 +383,9 @@ def test_bulk_decide_scopes_action_to_visible_groups_under_filter(
              ]}
             for h in captured["hashes"]
         ]
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "ok": True, "resolved": resolved_payload, "skipped": [],
-            }),
-        )
+        finish_cleanup(route, resolved=resolved_payload)
 
-    page.route("**/api/duplicates/bulk-resolve", handle_resolve)
+    page.route("**/api/jobs/duplicate-cleanup", handle_resolve)
     answer_dialogs(page)
     page.goto(f"{live_server['url']}/duplicates")
     page.wait_for_selector(".bucket-card", timeout=15000)
@@ -455,51 +432,21 @@ def test_bulk_decide_retry_preserves_hashes_that_bulk_resolve_skipped(
     resolved_indices = list(range(27))
     skipped_hashes = file_hashes[27:]
 
-    def handle_resolve(route):
-        resolved_payload = [
-            {"file_hash": file_hashes[i], "loser_ids": [loser_ids[i]]}
-            for i in resolved_indices
-        ]
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "ok": True,
-                "resolved": resolved_payload,
-                "skipped": [
-                    {"file_hash": h, "reason": "keep-folder copy missing"}
-                    for h in skipped_hashes
-                ],
-            }),
-        )
+    requests = []
 
-    trash_calls = []
+    def cleanup(route):
+        body = route.request.post_data_json
+        requests.append(body)
+        if "file_hashes" in body:
+            finish_cleanup(route, resolved=[
+                {"file_hash": file_hashes[i], "loser_ids": [loser_ids[i]]} for i in resolved_indices
+            ], trashed=25, error="Second batch failed", skipped=[
+                {"file_hash": h, "reason": "keep-folder copy missing"} for h in skipped_hashes
+            ])
+        else:
+            finish_cleanup(route, trashed=len(body["photo_ids"]))
 
-    def handle_trash(route):
-        ids = route.request.post_data_json["photo_ids"]
-        trash_calls.append(list(ids))
-        # Batch 1 (25) succeeds; batch 2 (2) 500s so the loop throws.
-        # Retry sends the 2 remaining IDs and succeeds.
-        if len(trash_calls) == 2:
-            route.fulfill(
-                status=500,
-                content_type="application/json",
-                body='{"ok": false, "error": "boom"}',
-            )
-            return
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "ok": True,
-                "trashed": len(ids),
-                "skipped": [],
-                "failed": [],
-            }),
-        )
-
-    page.route("**/api/duplicates/bulk-resolve", handle_resolve)
-    page.route("**/api/duplicates/delete-loser-files", handle_trash)
+    page.route("**/api/jobs/duplicate-cleanup", cleanup)
     answer_dialogs(page)
     page.goto(f"{live_server['url']}/duplicates")
     expect(page.locator(".bucket-card")).to_have_count(1)
@@ -510,9 +457,9 @@ def test_bulk_decide_retry_preserves_hashes_that_bulk_resolve_skipped(
     retry_btn = page.locator(".bucket-card button[data-retry-trash]")
     expect(retry_btn).to_be_visible()
     # 27 losers to trash, batches of 25 → batch 1 (25) success, batch 2
-    # (2) 500. The retry button offers exactly those 2 tail IDs.
+    # (2) fails. The retry button offers exactly those 2 tail IDs.
     expect(retry_btn).to_contain_text("Retry 2 files to Trash")
-    assert [len(b) for b in trash_calls] == [25, 2]
+    assert requests == [{"file_hashes": file_hashes, "keep_folder": folder_a, "trash": True}]
 
     retry_btn.click()
 
@@ -524,14 +471,7 @@ def test_bulk_decide_retry_preserves_hashes_that_bulk_resolve_skipped(
     expect(bucket).to_have_count(1)
     expect(bucket).to_contain_text("3 duplicate groups")
     # Sanity: retry sent only the 2 previously-failed IDs.
-    assert [len(b) for b in trash_calls] == [25, 2, 2]
-    assert trash_calls[2] == trash_calls[1]
-    # And the union of trashed IDs matches exactly the 27 resolved losers
-    # — no skipped-hash loser was accidentally trashed either.
-    trashed_in_first = set(trash_calls[0])
-    trashed_in_retry = set(trash_calls[2])
-    resolved_loser_ids = {loser_ids[i] for i in resolved_indices}
-    assert trashed_in_first | trashed_in_retry == resolved_loser_ids
+    assert requests[1:] == [{"photo_ids": loser_ids[25:27], "trash": True}]
 
 
 @pytest.mark.parametrize("failure", [False, True])
@@ -612,8 +552,7 @@ def test_reveal_completion_preserves_applying_action_locks(
     _seed_scan_with_buckets(live_server["db"], *folders, n_groups=2)
     reveals, actions = [], []
     page.route("**/api/folders/reveal", lambda route: reveals.append(route))
-    page.route("**/api/duplicates/bulk-resolve", lambda route: actions.append(route))
-    page.route("**/api/duplicates/delete-loser-files", lambda route: actions.append(route))
+    page.route("**/api/jobs/duplicate-cleanup", lambda route: actions.append(route))
     answer_dialogs(page)
     page.goto(f"{live_server['url']}/duplicates")
     expect(page.locator(".bucket-card")).to_have_count(1)
@@ -649,9 +588,5 @@ def test_reveal_completion_preserves_applying_action_locks(
     expect(button).to_have_text(label)
     expect(card.locator('.reveal-btn')).to_be_disabled()
     assert len(reveals) == 1
-    if action == "bulk":
-        response = {"ok": True, "resolved": [], "skipped": []}
-    else:
-        response = {"ok": True, "trashed": 0, "failed": [{"id": 999999, "error": "mock failure"}]}
-    actions[0].fulfill(status=200, content_type="application/json", body=json.dumps(response))
+    finish_cleanup(actions[0], failed=[] if action == "bulk" else [{"id": 999999, "error": "mock failure"}])
     expect(card.locator('.reveal-btn')).to_be_enabled()

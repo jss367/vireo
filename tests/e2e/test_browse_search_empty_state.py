@@ -7,6 +7,20 @@ from playwright.sync_api import expect
 from services import keyword_tagging
 
 
+def _check_folder_health(page, *, reload=False):
+    # The launch only acknowledges the job. Its report contains the folder snapshot.
+    with (
+        page.expect_response("**/api/jobs/*/reports/response") as report,
+        page.expect_response("**/api/jobs/folder-health") as launch,
+    ):
+        page.evaluate("loadMissingFolders()" if reload else "openMissingFoldersModal()")
+    assert launch.value.status == 202
+    job_id = launch.value.json()["job_id"]
+    assert report.value.url.endswith(f"/api/jobs/{job_id}/reports/response")
+    assert report.value.ok
+    return report.value.json()
+
+
 def test_browse_init_reads_folder_health_from_single_snapshot(
     live_server, monkeypatch
 ):
@@ -114,11 +128,8 @@ def test_folder_health_refresh_preserves_active_collection(live_server, page, tm
     )
     assert result == collection_id
 
-    with page.expect_response(
-        lambda response: response.url.endswith("/api/folders/check-health")
-    ) as health_response:
-        page.evaluate("openMissingFoldersModal()")
-    assert health_response.value.json()["changed"] == 1
+    health_report = _check_folder_health(page)
+    assert health_report["changed"] == 1
 
     # The collection scope must survive the refresh: the collection's
     # rules stay in the filter bar and the grid now includes yard's
@@ -145,12 +156,9 @@ def test_reconnected_folders_refresh_empty_browse(live_server, page, tmp_path):
     expect(page.locator("#welcomeState")).to_be_visible()
     expect(page.locator(".grid-card")).to_have_count(0)
 
-    with page.expect_response(
-        lambda response: response.url.endswith("/api/folders/check-health")
-    ) as health_response:
-        page.evaluate("openMissingFoldersModal()")
+    health_report = _check_folder_health(page)
 
-    assert health_response.value.json()["changed"] == 2
+    assert health_report["changed"] == 2
     expect(page.locator(".grid-card")).to_have_count(5)
     expect(page.locator("#welcomeState")).to_be_hidden()
     expect(page.locator("#filterSummary")).to_contain_text("of 5")
@@ -161,7 +169,7 @@ def test_background_health_recovery_refreshes_browse(live_server, page, tmp_path
     server-side background reconnect flips a folder missing→ok.
 
     Regression: the folder-health event only fired from the modal's
-    /api/folders/check-health POST. The server's own _folder_health_loop
+    /api/jobs/folder-health POST. The server's own _folder_health_loop
     runs independently every 10 minutes and can restore a folder with no
     client involvement; without a diff in the periodic
     ``checkMissingFolders()`` poll a long-lived Browse view kept its
@@ -193,7 +201,7 @@ def test_background_health_recovery_refreshes_browse(live_server, page, tmp_path
     )
 
     # Simulate the server-side _folder_health_loop restoring both folders.
-    # This mutates DB state without ever touching /api/folders/check-health.
+    # This mutates DB state without ever touching /api/jobs/folder-health.
     db.conn.execute(
         "UPDATE folders SET status = 'ok' WHERE id IN (?, ?)",
         (folder_ids[0], folder_ids[1]),
@@ -214,7 +222,7 @@ def test_relocation_refreshes_browse_when_check_health_reports_no_change(
     live_server, page, tmp_path
 ):
     """Relocating a missing folder via the modal must refresh Browse even
-    though ``/api/folders/check-health`` reports ``changed=0``.
+    though ``/api/jobs/folder-health`` reports ``changed=0``.
 
     ``/api/folders/<id>/relocate`` flips the folder's status to ``ok``
     before ``loadMissingFolders()`` runs its check-health POST, so the
@@ -267,15 +275,12 @@ def test_relocation_refreshes_browse_when_check_health_reports_no_change(
     )
     db.conn.commit()
 
-    with page.expect_response(
-        lambda response: response.url.endswith("/api/folders/check-health")
-    ) as health_response:
-        page.evaluate("loadMissingFolders()")
+    health_report = _check_folder_health(page, reload=True)
 
     # check-health sees no transition — park is already ``ok`` from the
     # (simulated) relocate. Without the workspace-scoped ID-diff dispatch
     # this would leave Browse showing only yard's 2 photos.
-    assert health_response.value.json()["changed"] == 0
+    assert health_report["changed"] == 0
     expect(page.locator(".grid-card")).to_have_count(5)
     expect(page.locator("#filterSummary")).to_contain_text("of 5")
 
@@ -322,12 +327,9 @@ def test_check_health_dispatch_ignores_unlinked_folder_flips(
         "  function() { window._folderHealthEvents++; });"
     )
 
-    with page.expect_response(
-        lambda response: response.url.endswith("/api/folders/check-health")
-    ) as health_response:
-        page.evaluate("openMissingFoldersModal()")
+    health_report = _check_folder_health(page)
 
-    assert health_response.value.json()["changed"] == 1
+    assert health_report["changed"] == 1
     assert page.evaluate("window._folderHealthEvents") == 0
     # And the grid stays exactly as it was — no reset, no scope loss.
     expect(page.locator(".grid-card")).to_have_count(5)
@@ -526,6 +528,8 @@ def test_bootstrap_seeds_missing_snapshot_from_init_response(
     # After bootstrap settles, the snapshot must equal init's
     # workspace-scoped missing set — [park] — regardless of whether the
     # navbar's own initial poll landed first or the init response did.
+    # Wait for Browse init as well as the navbar poll before changing folder state.
+    page.wait_for_function("pageModules.pagination.pagination.ready && !pageModules.pagination.pagination.loading")
     page.wait_for_function(
         f"typeof _missingFoldersLastIds !== 'undefined' && "
         f"_missingFoldersLastIds !== null && "
@@ -542,7 +546,7 @@ def test_bootstrap_seeds_missing_snapshot_from_init_response(
     )
 
     # Server-side background loop restores park (no client involvement,
-    # no /api/folders/check-health POST). The next poll must diff the
+    # no /api/jobs/folder-health POST). The next poll must diff the
     # seeded [park] against the newly-observed [] and dispatch, so
     # Browse repopulates with park's photos.
     db.conn.execute(
@@ -964,16 +968,12 @@ def test_check_health_null_baseline_ignores_unlinked_folder_flip(
         "  function() { window._folderHealthEvents++; });"
     )
 
-    with page.expect_response(
-        lambda response: response.url.endswith("/api/folders/check-health")
-    ) as health_response:
-        page.evaluate("openMissingFoldersModal()")
+    health_report = _check_folder_health(page)
 
     # The server reports a global change (an unlinked folder changed)
     # but the library diff is empty.
-    body = health_response.value.json()
-    assert body["changed"] == 1
-    assert body["workspace_changed"] is False
+    assert health_report["changed"] == 1
+    assert health_report["workspace_changed"] is False
     # The null-baseline fallback saw workspace_changed=false and did not
     # dispatch. The grid stays as-is; no reset, no scope loss.
     assert page.evaluate("window._folderHealthEvents") == 0
@@ -1016,6 +1016,8 @@ def test_poll_defers_snapshot_update_to_in_flight_check_health_post(
     page.goto(f"{live_server['url']}/browse")
     # Wait for the initial /api/folders/missing poll to seed the snapshot
     # with park's id.
+    # Wait for Browse init as well as the navbar poll before changing folder state.
+    page.wait_for_function("pageModules.pagination.pagination.ready && !pageModules.pagination.pagination.loading")
     page.wait_for_function(
         f"typeof _missingFoldersLastIds !== 'undefined' && "
         f"_missingFoldersLastIds !== null && "
@@ -1038,9 +1040,9 @@ def test_poll_defers_snapshot_update_to_in_flight_check_health_post(
         else:
             route.continue_()
 
-    page.route("**/api/folders/check-health", _hold_post)
+    page.route("**/api/jobs/folder-health", _hold_post)
 
-    # Kick off the POST (loadMissingFolders → POST /api/folders/check-health).
+    # Kick off the POST (loadMissingFolders → POST /api/jobs/folder-health).
     # Fire-and-forget: page.evaluate awaits any returned promise, and the
     # held POST would never resolve — so wrap the call so evaluate returns
     # undefined synchronously and lets us drive the release manually below.
@@ -1576,10 +1578,7 @@ def test_health_refresh_uses_its_folder_response_when_render_is_superseded(
     page.route("**/api/folders?*", _hold_folder_loads)
     park.rmdir()
 
-    with page.expect_response(
-        lambda response: response.url.endswith("/api/folders/check-health")
-    ):
-        page.evaluate("openMissingFoldersModal()")
+    _check_folder_health(page)
 
     # The health event owns the first folder load. Start a second caller so
     # the shared generation suppresses the first load's DOM render.
@@ -1641,10 +1640,7 @@ def test_unrelated_folder_health_change_preserves_leaf_selection(
     # identical, so the health refresh should update sidebars/counts without
     # rebuilding the grid or discarding the focused photo and detail panel.
     yard.rmdir()
-    with page.expect_response(
-        lambda response: response.url.endswith("/api/folders/check-health")
-    ):
-        page.evaluate("openMissingFoldersModal()")
+    _check_folder_health(page)
     page.evaluate("() => browseState._activeFolderHealthRefresh")
 
     assert page.evaluate("pageModules.windowRequests.browseWindowSequence()") == load_epoch
@@ -1699,10 +1695,7 @@ def test_folder_health_refresh_drops_selection_when_photo_goes_offline(
     # selected yard photo then remains rendered, but only as a placeholder.
     page.evaluate("browseState.showOfflineCollectionPhotos = true")
     yard.rmdir()
-    with page.expect_response(
-        lambda response: response.url.endswith("/api/folders/check-health")
-    ):
-        page.evaluate("openMissingFoldersModal()")
+    _check_folder_health(page)
     page.evaluate("() => browseState._activeFolderHealthRefresh")
 
     expect(target).to_have_class("grid-card offline")

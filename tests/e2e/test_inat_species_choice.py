@@ -3,6 +3,8 @@
 import pytest
 from playwright.sync_api import expect
 
+from e2e.operation_jobs import complete_job
+
 OPTIONS = [
     {"species": "House Finch", "scientific_name": "Haemorhous mexicanus",
      "source": "confirmed", "confidence": None, "primary": False},
@@ -599,11 +601,14 @@ def test_add_observation_preserves_each_photos_tags_and_coordinates(live_server,
                             "tag_options": ["Backyard", "In flight", "For <review>"]})
 
     def submit(route):
-        posted.append(route.request.post_data_json)
-        route.fulfill(json={"observation_url": "https://www.inaturalist.org/observations/1"})
+        posted.extend(route.request.post_data_json["submissions"])
+        complete_job(route, {"results": [
+            {"observation_url": f"https://www.inaturalist.org/observations/{item['photo_id']}"}
+            for item in posted
+        ]})
 
     page.route("**/api/inat/prepare/*", prepare)
-    page.route("**/api/inat/submit", submit)
+    page.route("**/api/jobs/inat-submit", submit)
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("submitToInat(1)")
     dialog = page.locator("#inatModal")
@@ -639,7 +644,7 @@ def test_add_observation_preserves_each_photos_tags_and_coordinates(live_server,
     expect(first.get_by_label("Include coordinates")).not_to_be_checked()
     expect(tag).to_have_attribute("aria-pressed", "false")
     dialog.get_by_role("button", name="Send 2 observations").click()
-    expect(dialog.locator("#inatProgressText")).to_contain_text("2 succeeded")
+    expect(dialog.locator("#inatProgressText")).to_contain_text("2 / 2 submitted")
     assert [item["photo_id"] for item in posted] == [1, 2]
     assert posted[0]["tags"] == ["In flight", "Adult"]
     assert posted[0]["latitude"] is posted[0]["longitude"] is None
@@ -721,7 +726,7 @@ def test_invalid_tags_stop_the_whole_batch_before_upload(live_server, page):
     prepared = {**_prepared("direct", []), "tag_options": ["X" * 257]}
     page.route("**/api/inat/prepare/*", lambda route: route.fulfill(json=prepared))
     posted = []
-    page.route("**/api/inat/submit", lambda route: posted.append(route.request.post_data_json))
+    page.route("**/api/jobs/inat-submit", lambda route: posted.append(route.request.post_data_json))
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("submitToInatBatch([1, 2])")
     page.locator("#inatTab1").click()
@@ -1017,15 +1022,15 @@ def test_token_retry_sends_the_later_observation_after_an_earlier_success(live_s
     submissions = []
 
     def submit(route):
-        submissions.append(route.request.post_data_json)
+        items = route.request.post_data_json["submissions"]
+        submissions.extend(items)
+        results = [{"observation_url": f"https://www.inaturalist.org/observations/{item['photo_id']}"}
+                   for item in items]
         if len(submissions) == 2:
-            route.fulfill(status=403, json={
-                "error": "Paste a new iNaturalist token.", "code": "inat_token_needed",
-            })
-        else:
-            route.fulfill(json={"observation_url": f"https://www.inaturalist.org/observations/{len(submissions)}"})
+            results[1] = {"error": "Paste a new iNaturalist token.", "code": "inat_token_needed"}
+        complete_job(route, {"results": results})
 
-    page.route("**/api/inat/submit", submit)
+    page.route("**/api/jobs/inat-submit", submit)
     page.route("**/api/inat/token", lambda route: route.fulfill(json={"login": "birder"}))
     page.goto(f"{live_server['url']}/browse")
     page.evaluate("submitToInatBatch([1, 2])")
