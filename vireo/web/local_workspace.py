@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from db import Database
 from flask import Blueprint, jsonify, request
+from job_type_names import job_type_name
 from services.local_folder import workspace_local_root_ids
 from services.local_workspace import (
     LOCAL_WORKSPACE_JOB_TYPES,
@@ -159,7 +160,7 @@ def create_local_workspace_blueprint(
         return None
 
     def _busy_error(busy: JsonDict, action: str) -> ErrorResponse:
-        return json_error(f"Wait for the {busy['type']} job to finish before {action}", 409)
+        return json_error(f'Wait for the "{job_type_name(busy["type"])}" job to finish before {action}', 409)
 
     def _folder_sessions_error(db: Database, workspace_id: int) -> ErrorResponse | None:
         # The legacy workspace-scoped stage/sync/discard uses ``status()``,

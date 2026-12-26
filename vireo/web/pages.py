@@ -25,6 +25,7 @@ from flask import (
     request,
     send_from_directory,
 )
+from job_type_names import JOB_TYPE_NAMES
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
@@ -190,6 +191,8 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
             + json.dumps(cfg.config_recovery_notice())
             + ";\nwindow.VIREO_WELCOME_STARTER = "
             + json.dumps(welcome_starter, separators=(",", ":"))
+            + ";\nwindow.VIREO_JOB_TYPE_NAMES = "
+            + json.dumps(JOB_TYPE_NAMES, separators=(",", ":"))
             + ";\n",
             mimetype="application/javascript",
             headers={"Cache-Control": "no-store"},

@@ -4,6 +4,7 @@ import os
 import time
 
 import pytest
+from job_type_names import job_type_name
 from services import photo_ingest, workspace_folders
 
 
@@ -939,7 +940,7 @@ def test_stage_admission_refuses_when_scan_registered_first(
         json={"root_folder_ids": [stage_fid]},
     )
     assert resp.status_code == 409
-    assert job_type in resp.get_json()["error"].lower()
+    assert f'the "{job_type_name(job_type)}" job' in resp.get_json()["error"]
 
 
 def test_stage_admission_refuses_when_pipeline_registered_first(
@@ -978,7 +979,7 @@ def test_stage_admission_refuses_when_pipeline_registered_first(
         json={"root_folder_ids": [stage_fid]},
     )
     assert resp.status_code == 409
-    assert "pipeline" in resp.get_json()["error"].lower()
+    assert f'the "{job_type_name("pipeline")}" job' in resp.get_json()["error"]
 
 
 def test_stage_admission_refuses_when_video_frame_registered_first(
@@ -1013,7 +1014,7 @@ def test_stage_admission_refuses_when_video_frame_registered_first(
         json={"root_folder_ids": [stage_fid]},
     )
     assert resp.status_code == 409
-    assert "video-frame" in resp.get_json()["error"].lower()
+    assert f'the "{job_type_name("video-frame")}" job' in resp.get_json()["error"]
 
 
 def test_stage_admission_refuses_when_scan_overlaps_destination(
@@ -1065,7 +1066,7 @@ def test_stage_admission_refuses_when_scan_overlaps_destination(
         },
     )
     assert resp.status_code == 409
-    assert "scan" in resp.get_json()["error"].lower()
+    assert f'the "{job_type_name("scan")}" job' in resp.get_json()["error"]
     # Sanity: nothing should have been queued or written to the destination.
     assert not (
         tmp_path / "custom-destination" / os.path.basename(final_destination)

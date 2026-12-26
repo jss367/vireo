@@ -101,6 +101,7 @@ def test_github_draft_goes_to_the_browser_but_stays_out_of_logs(live_server, pag
     page.goto(f"{live_server['url']}/browse")
     _mock_tauri(page)
     page.evaluate("window.logInfo = message => window.lastOpenLog = message")
+    page.locator("#helpToggle").click()
     page.locator("#reportToggle").click()
     page.get_by_label("Issue description").fill("private-draft")
     page.get_by_role("button", name="Review issue").click()
