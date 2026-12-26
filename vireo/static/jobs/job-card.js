@@ -8,6 +8,7 @@ import {
   importTakeoverNote, inPlaceRestartJobId, isResumableImport,
 } from './import-retry.js';
 import { findJob, followUpText, isSystemJob, repeatText } from './lineage.js';
+import { renderOutcome } from './outcome.js';
 import { renderMoveRoute } from './move-route.js';
 import { renderSourceCleanup } from './source-cleanup.js';
 import { renderRichStep } from './steps.js';
@@ -79,14 +80,11 @@ function renderCardHeader(job, options, isLive) {
   if (job.coverage_incomplete) {
     html += '<span class="job-detail-status partial">Completed with gaps</span>';
   } else {
-    html += '<span class="job-detail-status ' + job.status + '">' + job.status + '</span>';
+    const status = job.status === 'cancelled' ? 'Canceled' : job.status.charAt(0).toUpperCase() + job.status.slice(1);
+    html += '<span class="job-detail-status ' + escapeAttr(job.status) + '">' + escapeHtml(status) + '</span>';
   }
   if (isLive) html += renderJobControls(job);
   html += '</div>';
-  if (job.coverage_incomplete && job.summary && (job.steps?.length || job.tree?.length)) {
-    html += '<div class="job-result-summary">' + escapeHtml(job.summary) + '</div>';
-  }
-
   if (isLive && (job.control_unavailable_reason || (!job.pausable && job.pause_unavailable_reason))) {
     html += '<div class="job-pause-banner">' + escapeHtml(job.control_unavailable_reason || job.pause_unavailable_reason) + '</div>';
   }
@@ -94,7 +92,7 @@ function renderCardHeader(job, options, isLive) {
 }
 
 /**
- * Who started the job: User, Vireo (with why), or the job it follows.
+ * Explain automatic jobs and follow-ups.
  * @param {JobsRow} job
  */
 function renderProvenance(job) {
@@ -109,8 +107,6 @@ function renderProvenance(job) {
   } else if (isSystemJob(job)) {
     parts.push('<span class="job-origin-chip">Started by Vireo</span>' +
       (job.reason ? ' ' + escapeHtml(job.reason) : ''));
-  } else if (job.origin === 'user') {
-    parts.push('<span class="job-origin-chip">Started by User</span>');
   }
   var repeats = repeatText(job);
   if (repeats) parts.push(escapeHtml(repeats));
@@ -202,20 +198,69 @@ function jobElapsed(job, isLive) {
   html += renderCardHeader(job, options, isLive);
   html += renderProvenance(job);
 
-  // Meta: started, elapsed, overall %
-  html += '<div class="job-detail-meta">';
-  html += '<span>Started: ' + formatTime(new Date(job.started_at)) + '</span>';
-  html += '<span>Elapsed: ' + elapsed + '</span>';
-  var collectionText = jobCollectionText(job);
-  if (collectionText) {
-    html += '<span>' + escapeHtml(collectionText) + '</span>';
+  if (isLive) {
+    html += '<div class="job-detail-meta">';
+    if (job.started_at) html += '<span>Started: ' + formatTime(new Date(job.started_at)) + '</span>';
+    if (elapsed) html += '<span>Elapsed: ' + elapsed + '</span>';
+    html += renderProgressMeta(job) + '</div>';
+  } else {
+    if (job.result?.interrupted) {
+      html += '<div class="job-pause-banner">' + escapeHtml(interruptedText(job)) + '</div>';
+    }
+    html += renderOutcome(job);
   }
-  html += renderProgressMeta(job);
-  html += '</div>';
+  var collectionText = jobCollectionText(job);
+  if (collectionText) html += '<div class="job-provenance">' + escapeHtml(collectionText) + '</div>';
 
   html += renderMoveRoute(job);
   html += renderSourceCleanup(job);
 
+  html += renderImportRecovery(job, isLive);
+
+  // Pause reason banner: when classify (or any pipeline stage) parks the
+  // job on an outage it can't recover from on its own — a dropped share,
+  // missing volume — it publishes ``pause_reason`` on job.progress. Without
+  // this banner the user only sees a generic "paused" pill and can't tell
+  // what to fix before pressing Resume.
+  var pauseReason = job.progress && job.progress.pause_reason;
+  if (pauseReason && (job.status === 'pausing' || job.status === 'paused')) {
+    html += '<div class="job-pause-banner">' + escapeHtml(pauseReason) + '</div>';
+  }
+
+  // Steps
+  var steps = job.steps || job.tree || [];
+  if (steps.length > 0) {
+    html += '<div class="job-tree">';
+    steps.forEach(function(step) {
+      html += renderRichStep(step, job);
+    });
+    html += '</div>';
+  } else if (isLive && job.progress) {
+    // Fallback for running jobs without steps
+    html += '<div class="job-tree"><div style="padding:8px;font-size:13px;color:var(--text-muted);">';
+    if (job.progress.phase) html += '<div style="color:var(--accent);font-weight:500;margin-bottom:8px;">' + escapeHtml(job.progress.phase) + '</div>';
+    var fallbackProgress = activeProgress(job.progress);
+    if (fallbackProgress) {
+      var pct = progressPct(fallbackProgress);
+      html += '<div class="tree-step-bar" style="width:200px;margin-bottom:4px;"><div class="tree-step-bar-fill" style="width:' + pct + '%"></div></div>';
+      html += '<div>' + escapeHtml(fallbackProgress.label) + ': ' + progressCountsText(job, fallbackProgress) + '</div>';
+    }
+    if (job.progress.current_file) html += '<div style="margin-top:4px;">' + escapeHtml(job.progress.current_file) + '</div>';
+    html += '</div></div>';
+  }
+  if (!isLive) {
+    const timing = [];
+    if (elapsed) timing.push('Duration ' + elapsed);
+    if (job.started_at) timing.push('Started ' + formatDateTime(new Date(job.started_at)));
+    if (timing.length) html += '<div class="job-timing">' + escapeHtml(timing.join(' · ')) + '</div>';
+  }
+  html += '</div>';
+  return html;
+}
+
+/** @param {JobsRow} job @param {boolean} isLive */
+function renderImportRecovery(job, isLive) {
+  var html = '';
   if (canRestartInPlace(job)) {
     var restartedJobId = inPlaceRestartJobId(job);
     var restarting = state.inPlaceRestarts[job.id]?.pending;
@@ -303,86 +348,6 @@ function jobElapsed(job, isLive) {
     html += '</div>';
   }
 
-  // Pause reason banner: when classify (or any pipeline stage) parks the
-  // job on an outage it can't recover from on its own — a dropped share,
-  // missing volume — it publishes ``pause_reason`` on job.progress. Without
-  // this banner the user only sees a generic "paused" pill and can't tell
-  // what to fix before pressing Resume.
-  var pauseReason = job.progress && job.progress.pause_reason;
-  if (pauseReason && (job.status === 'pausing' || job.status === 'paused')) {
-    html += '<div class="job-pause-banner">' + escapeHtml(pauseReason) + '</div>';
-  }
-
-  // Interrupted-by-restart banner. The startup sweep keeps whatever
-  // the checkpoint thread last recorded (step tree, progress) and
-  // stamps result.interrupted; say plainly what was recorded and when,
-  // instead of leaving the user with a bare error string.
-  if (!isLive && job.result && job.result.interrupted) {
-    html += '<div class="job-pause-banner">' + escapeHtml(interruptedText(job)) + '</div>';
-  }
-
-  // Steps
-  var steps = job.steps || job.tree || [];
-  if (steps.length > 0) {
-    html += '<div class="job-tree">';
-    steps.forEach(function(step) {
-      html += renderRichStep(step, job);
-    });
-    html += '</div>';
-  } else if (isLive && job.progress) {
-    // Fallback for running jobs without steps
-    html += '<div class="job-tree"><div style="padding:8px;font-size:13px;color:var(--text-muted);">';
-    if (job.progress.phase) html += '<div style="color:var(--accent);font-weight:500;margin-bottom:8px;">' + escapeHtml(job.progress.phase) + '</div>';
-    var fallbackProgress = activeProgress(job.progress);
-    if (fallbackProgress) {
-      var pct = progressPct(fallbackProgress);
-      html += '<div class="tree-step-bar" style="width:200px;margin-bottom:4px;"><div class="tree-step-bar-fill" style="width:' + pct + '%"></div></div>';
-      html += '<div>' + escapeHtml(fallbackProgress.label) + ': ' + progressCountsText(job, fallbackProgress) + '</div>';
-    }
-    if (job.progress.current_file) html += '<div style="margin-top:4px;">' + escapeHtml(job.progress.current_file) + '</div>';
-    html += '</div></div>';
-  } else if (!isLive) {
-    // Fallback for completed/failed jobs without steps. The server
-    // turns the raw result dict into prose (``summary`` plus
-    // ``result_details`` lines, see job_summaries.py) so the user never
-    // sees ``{"deleted": 28, "trashed": 28, ...}``.
-    html += '<div class="job-tree"><div style="padding:8px;font-size:13px;color:var(--text-muted);">';
-    // History rows carry the failure in result.error (the persisted
-    // payload), not job.error. When the startup sweep stamped
-    // result.interrupted, the banner above already says it.
-    var resultError = job.error || (job.result && typeof job.result === 'object' && job.result.error) || '';
-    var wasInterrupted = !!(job.result && job.result.interrupted);
-    if (wasInterrupted && resultError === job.result?.error) {
-      resultError = '';
-    }
-    if (resultError) {
-      html += '<div style="color:var(--danger);font-weight:500;">Error: ' + escapeHtml(resultError) + '</div>';
-    }
-    var resultSummary = job.summary || '';
-    // Job-authored summaries often wrap the error ("Move failed — <error>");
-    // don't print the same message twice. Interrupted rows' summaries
-    // restate the banner, so skip them too.
-    if (resultSummary && !(resultError && resultSummary.indexOf(resultError) !== -1) && !wasInterrupted) {
-      html += '<div class="job-result-summary">' + escapeHtml(resultSummary) + '</div>';
-    }
-    var resultDetails = Array.isArray(job.result_details) ? job.result_details : [];
-    if (resultDetails.length > 0) {
-      html += '<div class="job-result-details">';
-      resultDetails.forEach(function(line) {
-        html += '<div class="job-result-detail-line">' + escapeHtml(line) + '</div>';
-      });
-      html += '</div>';
-    }
-    if (!resultError && !resultSummary && resultDetails.length === 0 && !wasInterrupted) {
-      html += '<div>No details available</div>';
-    }
-    html += '</div></div>';
-  }
-
-  if (job.status === 'failed') {
-    html += '<a href="/logs">View recent logs</a>';
-  }
-  html += '</div>';
   return html;
 }
 

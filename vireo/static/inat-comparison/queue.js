@@ -283,7 +283,7 @@ function prepareBest(entry, login, scope) {
       /** @type {{job_id:string}} */
       const job = await safeFetch('/api/jobs/prepare-inat?' + scope, {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({species: entry.species, taxon_id: entry.taxon_id, photo_id: entry.best.id, library_source: source}),
+        body: JSON.stringify({species: entry.species, taxon_id: entry.taxon_id, photo_id: entry.best.id, login, library_source: source}),
       });
       window.safeEventSource('/api/jobs/' + encodeURIComponent(job.job_id) + '/stream', {
         onProgress: p => { prepare.textContent = 'Comparing photos · ' + p.current + ' of ' + p.total + estimateSuffix(p); },

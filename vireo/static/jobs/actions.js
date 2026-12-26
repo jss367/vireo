@@ -1,5 +1,6 @@
 // Detail pane buttons: cleanup, show job, retry/resume import, pause, cancel.
 
+import { reopenObservation } from './outcome.js';
 import { state } from './state.js';
 import { renderHistoryDetail, toggleStep } from './detail.js';
 import {
@@ -22,13 +23,10 @@ export function bindDetailPaneActions() {
       let cleanupId = cleanId || cleanupButton.getAttribute('data-review-source'); if (cleanupId) requestSourceCleanup(cleanupId, !!cleanId);
       return;
     }
-    let showJobBtn = e.target.closest('[data-show-job]');
-    if (showJobBtn) {
-      let showJobId = showJobBtn.getAttribute('data-show-job'); if (!showJobId) return;
-      let inActive = state.activeJobs.some(function(job) { return job.id === showJobId; });
-      selectJob(showJobId, inActive ? 'active' : 'history');
-      return;
-    }
+    const observation = e.target.closest('[data-review-observation]')?.getAttribute('data-review-observation');
+    if (observation) return reopenObservation(observation);
+    const showId = e.target.closest('[data-show-job]')?.getAttribute('data-show-job');
+    if (showId) return selectJob(showId, state.activeJobs.some(job => job.id === showId) ? 'active' : 'history');
     let restartInPlaceBtn = /** @type {HTMLButtonElement | null} */ (e.target.closest('[data-restart-in-place]'));
     if (restartInPlaceBtn) {
       let restartId = restartInPlaceBtn.getAttribute('data-restart-in-place'); if (!restartId) return;

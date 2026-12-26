@@ -6,9 +6,9 @@ handy for callers and tests but unreadable when dumped on the Jobs page.
 detail lines so both the history list and the detail panel show prose
 instead of raw JSON or ``key: value`` pairs.
 
-Per-type describers handle the shapes jobs are known to return today; the
-generic fallback humanizes any other dict by spelling out its scalar fields
-and counting its list fields, so a new job type never regresses to JSON.
+Only user-facing messages and fields chosen by a job's describer may appear
+here. Worker results also carry private preview tokens, recipes and other
+data that callers need but that have no place in job history.
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ log = logging.getLogger(__name__)
 
 MAX_DETAIL_ITEMS = 10
 
-# Bookkeeping fields that never help a user understand what a job did.
-_SKIPPED_KEYS = {
+# These fields alone do not indicate any progress before a fatal error.
+_BOOKKEEPING = {
     "ok", "summary", "photo_ids", "failed_photo_ids", "stages", "duration",
     "collection_id", "workspace_id", "mode", "cancelled", "root_folder_id",
     "interrupted", "last_progress_at", "checkpoint_at", "partial_failure",
@@ -75,57 +75,28 @@ def _humanize_key(key: str, *, sentence_case: bool = True) -> str:
     return re.sub(r"\bnas\b", "NAS", text, flags=re.IGNORECASE)
 
 
-def _format_scalar(value: Any) -> str:
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    if isinstance(value, int):
-        return f"{value:,}"
-    if isinstance(value, float):
-        return f"{value:,.1f}"
-    return str(value)
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 def _item_text(item: Any) -> str:
-    """Render one list entry (string or small dict) as a detail line."""
-    if isinstance(item, str):
-        return item
-    if isinstance(item, dict):
-        label = (
-            item.get("filename") or item.get("path") or item.get("name")
-            or item.get("model_id") or item.get("label")
-        )
-        if not label and item.get("photo_id") is not None:
-            # Sync and iNaturalist-export failures identify the photo only
-            # by id; keep it so separate failures stay distinguishable.
-            label = f"Photo {item['photo_id']}"
-        reason = item.get("reason") or item.get("error") or item.get("message")
-        if label and reason:
-            return f"{label}: {reason}"
-        if label:
-            return str(label)
-        if reason:
-            return str(reason)
-        # Structured records with no obvious label (per-folder stats and
-        # the like) don't read well as a line; the count in the summary
-        # is enough.
-        return ""
-    return _format_scalar(item)
+    """Only named display fields can become part of a detail line."""
+    if not isinstance(item, dict):
+        return _text(item)
+    label = (_text(item.get("filename")) or _text(item.get("path")) or _text(item.get("name"))
+             or _text(item.get("model_id")) or _text(item.get("label")))
+    if not label and isinstance(item.get("photo_id"), int):
+        label = f"Photo {item['photo_id']}"
+    reason = _text(item.get("reason")) or _text(item.get("error")) or _text(item.get("message"))
+    return f"{label}: {reason}" if label and reason else label or reason
 
 
 def error_text(err: Any) -> str:
-    """One result error as the line the job's error list shows.
-
-    Jobs whose result carries structured errors (``{"photo_id": 12,
-    "error": "render failed"}``) keep that shape for their own UI; the
-    runner folds each into ``job["errors"]`` as this readable line rather
-    than the dict's repr.
-    """
-    if isinstance(err, dict):
-        text = _item_text(err) or str(err)
-        if err.get("photo_id") is not None:
-            text += f" (photo {err['photo_id']})"
-        return text
-    return str(err)
+    """Identify failed photos without serializing the worker's error record."""
+    text = _item_text(err)
+    if isinstance(err, dict) and isinstance(err.get("photo_id"), int) and not text.startswith("Photo "):
+        text += f" (photo {err['photo_id']})"
+    return text or "No error message was recorded"
 
 
 def _list_details(items: Any, heading: str, formatter=_item_text) -> list[str]:
@@ -149,11 +120,37 @@ def _list_details(items: Any, heading: str, formatter=_item_text) -> list[str]:
     return [heading] + lines
 
 
-def _error_details(result: dict, key: str = "errors") -> list[str]:
+def _message_count(result: dict, key: str = "errors") -> int:
     items = result.get(key)
-    if isinstance(items, list) and items:
-        return _list_details(items, _n(len(items), "error") + ":", error_text)
-    return []
+    return max(_int(result, key + "_total"), len(items) if isinstance(items, list) else 0)
+
+
+def _message_details(result: dict, key: str, noun: str) -> list[str]:
+    items = result.get(key)
+    if not isinstance(items, list) or not items:
+        return []
+    count = _message_count(result, key)
+    heading = _n(count, noun)
+    if count > len(items):
+        # A worker already capped this sample. Do not add an "and N more"
+        # based on the sample length when we know the real total.
+        items = items[:MAX_DETAIL_ITEMS]
+        heading += f" (showing {len(items):,})"
+    return _list_details(items, heading + ":", error_text if key == "errors" else _item_text)
+
+
+def _error_details(result: dict) -> list[str]:
+    return _message_details(result, "errors", "error")
+
+
+def _messages(result: dict, config: dict) -> tuple[str, list[str]]:
+    """The safe fallback, including for jobs with their own summary sentence."""
+    parts, details = [], []
+    for key, noun in (("errors", "error"), ("warnings", "warning"), ("notes", "note")):
+        if count := _message_count(result, key):
+            parts.append(_n(count, noun))
+            details += _message_details(result, key, noun)
+    return ", ".join(parts), details
 
 
 # --- Per-type describers -------------------------------------------------
@@ -290,28 +287,28 @@ def _classify(result: dict, config: dict) -> tuple[str, list[str]]:
         summary += f", {failed:,} failed"
     # A run that went without the taxonomy (or on its older copy) finished
     # validly but not the way the user set it up; say so first.
-    notice = result.get("taxonomy_notice")
-    notice_lines = [str(notice)] if notice else []
+    notice = _text(result.get("taxonomy_notice"))
+    notice_lines = [notice] if notice else []
     # Photos left without a subject because the detector found only a person
     # or vehicle, and whether a classifier checked them for an animal.
-    if result.get("faint_notice"):
-        notice_lines.append(str(result["faint_notice"]))
-    unsettled = result.get("person_vehicle_only_notice")
+    if faint := _text(result.get("faint_notice")):
+        notice_lines.append(faint)
+    unsettled = _text(result.get("person_vehicle_only_notice"))
     if unsettled:
-        notice_lines.append(str(unsettled))
+        notice_lines.append(unsettled)
     # The model a timm run borrowed to check those regions, and what it found.
     check = result.get("candidate_check") or {}
-    if (check.get("examined") or check.get("unread")) and check.get("summary"):
-        notice_lines.append(str(check["summary"]))
+    if (check.get("examined") or check.get("unread")) and _text(check.get("summary")):
+        notice_lines.append(check["summary"])
     return summary, notice_lines + _error_details(result)
 
 
 def _composite(result: dict, config: dict, name: str) -> tuple[str, list[str]]:
-    if not result.get("path"):
+    if not _text(result.get("path")):
         return f"No {name.lower()} saved", _error_details(result)
     return (
         f"{name} created from {_n(_int(result, 'photo_count'), 'photo')}",
-        [str(result["path"]), f"{_int(result, 'width'):,} × {_int(result, 'height'):,} pixels"],
+        [result["path"], f"{_int(result, 'width'):,} × {_int(result, 'height'):,} pixels"],
     )
 
 
@@ -334,23 +331,22 @@ def _hdr(result: dict, config: dict) -> tuple[str, list[str]]:
 
 def _focus_stack(result: dict, config: dict) -> tuple[str, list[str]]:
     summary, details = _composite(result, config, "Focus stack")
-    if result.get("path") and result.get("first_photo") and result.get("last_photo"):
+    if result.get("path") and _text(result.get("first_photo")) and _text(result.get("last_photo")):
         details.append(f"Frames {result['first_photo']} to {result['last_photo']}, in the order they were shot")
     return summary, details
 
 
 def _export(result: dict, config: dict) -> tuple[str, list[str]]:
     exported = _int(result, "exported")
-    errors = result.get("errors") or []
     summary = _n(exported, "photo") + " exported"
-    destination = result.get("destination")
-    subfolder = result.get("subfolder")
+    destination = _text(result.get("destination"))
+    subfolder = _text(result.get("subfolder"))
     if destination:
         summary += f" to {destination}"
         if subfolder:
             summary += f"/{subfolder}"
-    if isinstance(errors, list) and errors:
-        summary += f", {_n(len(errors), 'error')}"
+    if errors := _message_count(result):
+        summary += f", {_n(errors, 'error')}"
     details = _error_details(result)
     renamed = _int(result, "renamed")
     if renamed:
@@ -505,7 +501,7 @@ def _fetch_labels(result: dict, config: dict) -> tuple[str, list[str]]:
             "two species left out — the classifier cannot tell a cross from "
             "its parents"
         )
-    if result.get("labels_file"):
+    if _text(result.get("labels_file")):
         details.append(f"Saved to {result['labels_file']}")
     return _n(count, "species label") + " fetched", details
 
@@ -586,6 +582,172 @@ def _ingest(result: dict, config: dict) -> tuple[str, list[str]]:
     return summary, _error_details(result)
 
 
+def _import_photos(result: dict, config: dict) -> tuple[str, list[str]]:
+    details = []
+    if notice := _text(result.get("working_copy_notice")):
+        details.append(notice)
+    failures = result.get("working_copy_failures")
+    if isinstance(failures, list):
+        details += _list_details(failures, _n(len(failures), "working copy failure") + ":")
+    if notice := _text(result.get("timing_notice")):
+        details.append(notice)
+    if result.get("safe_to_format") is False:
+        details.append("Keep the source files until you’ve verified the import.")
+    # The importer's errors include card-safety notices on successful runs.
+    if result.get("ok") is True:
+        details += _list_details(result.get("errors"), "Import notes:")
+    else:
+        details += _error_details(result)
+    videos = result.get("videos")
+    if isinstance(videos, dict):
+        details += _list_details(videos.get("errors"), "Video errors:")
+    for key, label in (("missing_paths", "Missing"), ("unreadable_paths", "Unreadable"),
+                       ("unindexed_paths", "Not indexed"), ("nas_staging_folders", "Remaining staging folders")):
+        details += _list_details(result.get(key), label + ":")
+    if "indexed" in result:
+        return _n(result["indexed"], "photo") + " indexed in place", details
+    if "copied" in result:
+        return _ingest(result, config)[0], details
+    if "imported" in result:
+        summary = _n(result["imported"], "photo") + " imported from Lightroom"
+        if skipped := _int(result, "skipped"):
+            summary += f", {skipped:,} skipped"
+        if failed := _int(result, "failed"):
+            summary += f", {failed:,} failed"
+        return summary, details
+    return "", details
+
+
+def _local_stage(result: dict, config: dict) -> tuple[str, list[str]]:
+    folders = result.get("folders")
+    rows = folders if isinstance(folders, list) else [result]
+    copied = sum(_int(row, "files") for row in rows if row.get("ok") and "files" in row)
+    return _n(copied, "file") + " copied for local work", _error_details(result)
+
+
+def _local_discard(result: dict, config: dict) -> tuple[str, list[str]]:
+    if result.get("discarded"):
+        return "Local copy removed. The library is using source storage.", []
+    removed = sum(1 for row in result.get("folders", []) if row.get("discarded"))
+    return _n(removed, "local folder copy", "local folder copies") + " removed", _error_details(result)
+
+
+def _offline_cache(result: dict, config: dict) -> tuple[str, list[str]]:
+    summary = _n(result.get("cached"), "original") + " copied for offline use"
+    if size := _int(result, "bytes"):
+        summary += f" ({_human_bytes(size)})"
+    if skipped := _int(result, "skipped"):
+        summary += f", {skipped:,} skipped"
+    if failed := _int(result, "failed"):
+        summary += f", {failed:,} failed"
+    return summary, _error_details(result)
+
+
+def _working_copies(result: dict, config: dict) -> tuple[str, list[str]]:
+    summary = _n(result.get("with_working_copy"), "photo") + " with working copies in the library"
+    if remaining := _int(result, "remaining"):
+        summary += f", {remaining:,} still pending"
+    return summary, _error_details(result)
+
+
+def _exif_search(result: dict, config: dict) -> tuple[str, list[str]]:
+    return _n(result.get("indexed"), "photo") + " indexed for camera metadata search", _error_details(result)
+
+
+def _subject_search(result: dict, config: dict) -> tuple[str, list[str]]:
+    details = _list_details(result.get("skipped"), "Unavailable photos:")
+    if warning := _text(result.get("warning")):
+        details.append(warning)
+    return "", details + _error_details(result)
+
+
+def _edit_suggestions(result: dict, config: dict) -> tuple[str, list[str]]:
+    parts = [_n(result.get("ready"), "suggested edit") + " ready to review"]
+    for key, label in (("none", "without a suggestion"), ("skipped", "skipped"), ("failed", "failed")):
+        if count := _int(result, key):
+            parts.append(f"{count:,} {label}")
+    return ", ".join(parts), _error_details(result)
+
+
+def _preparation(result: dict, *, inat: bool) -> tuple[str, list[str]]:
+    """A recommendation can require a choice even after a successful comparison."""
+    details = ["This job didn’t post anything to iNaturalist."] if inat else []
+    if inat and "ready" in result:
+        # The batch supplies its own counts, including partial failures.
+        return "", details + _error_details(result)
+    prep = result.get("preparation") or {}
+    rec = result.get("recommendation") or {}
+    pid = rec.get("inat" if inat else "primary") or result.get("photo_id")
+    species = _text(result.get("species"))
+    if not pid or result.get("ok") is False:
+        summary = "No photo prepared"
+    elif rec.get("state") == "review":
+        summary = "Photo comparison needs review"
+        details.insert(0, "Some candidates could not be checked. Review the photos before choosing one.")
+    elif inat and rec.get("primary") and rec["primary"] != pid:
+        summary = "Choose a photo for the observation"
+    else:
+        summary = "Observation ready for review" if inat else "Highlight ready for review"
+    if species:
+        summary += " · " + species
+    selection = next((_text(p.get("filename")) for p in rec.get("photos", []) if p.get("id") == pid), "")
+    if selection and rec.get("state") != "review":
+        label = "Suggested for iNaturalist" if inat else "Suggested for Highlights"
+        details.insert(0, f"{label} · {selection}")
+    if "compared" in prep:
+        counts = _n(prep["compared"], "candidate photo") + " checked"
+        if reused := _int(prep, "measurements_reused"):
+            counts += " · Reused measurements for " + _n(reused, "photo")
+        details.insert(0, counts)
+    if reason := _text(rec.get("reason")):
+        details.append(reason)
+    if notice := _text(prep.get("measurement_note")):
+        details.append(notice)
+    return summary, details + _error_details(result)
+
+
+def _prepare_inat(result: dict, config: dict) -> tuple[str, list[str]]:
+    return _preparation(result, inat=True)
+
+
+def _prepare_highlights(result: dict, config: dict) -> tuple[str, list[str]]:
+    return _preparation(result, inat=False)
+
+
+def _inat_export(result: dict, config: dict) -> tuple[str, list[str]]:
+    summary = _n(len(result.get("exported") or []), "photo") + " exported for iNaturalist"
+    if errors := _message_count(result):
+        summary += ", " + _n(errors, "error")
+    details = ["This job didn’t post anything to iNaturalist."]
+    if destination := _text(result.get("destination")):
+        details.insert(0, f"Export folder: {destination}")
+    return summary, details + _error_details(result)
+
+
+def _archive_analysis(result: dict, config: dict) -> tuple[str, list[str]]:
+    return ("Move plan ready for review. No files moved." if result.get("plan_id") else ""), _error_details(result)
+
+
+def _video_scan(result: dict, config: dict) -> tuple[str, list[str]]:
+    issues, details = _messages(result, config)
+    summary = _n(result.get("indexed"), "video") + " indexed"
+    return (f"{summary} · {issues}" if issues else summary), details
+
+
+def _video_analysis(result: dict, config: dict) -> tuple[str, list[str]]:
+    moments = _n(result.get("moments"), "possible sighting")
+    return f"{moments} in {_n(result.get('samples'), 'frame')} checked", _error_details(result)
+
+
+def _video_frame(result: dict, config: dict) -> tuple[str, list[str]]:
+    path = _text(result.get("path"))
+    return ("Video frame saved as a photo" if path else ""), ([path] if path else _error_details(result))
+
+
+def _video_proxy(result: dict, config: dict) -> tuple[str, list[str]]:
+    return ("Playback copy ready" if result.get("ready") else ""), _error_details(result)
+
+
 def _capture_time(result: dict, config: dict) -> tuple[str, list[str]]:
     updated = _int(result, "updated")
     failed = _int(result, "failed")
@@ -613,36 +775,24 @@ def _capture_time(result: dict, config: dict) -> tuple[str, list[str]]:
 
 
 def _download(result: dict, config: dict) -> tuple[str, list[str]]:
-    """``download-<model_id>`` jobs and anything else named ``download-*``.
-
-    Model downloads return ``{"status": "downloaded", "model_id": ...}``.
-    Other downloads carry their own useful fields (size, path, version),
-    so when there is no ``model_id`` the remaining scalar fields become
-    detail lines instead of being flattened to "Download complete".
-    """
-    model_id = result.get("model_id") or (config or {}).get("model_id")
-    status = result.get("status")
-    if status and status != "downloaded":
-        return (_humanize_key(status) + (f" ({model_id})" if model_id else "")), []
-    if model_id:
-        return f"Model {model_id} downloaded", []
-    rest = {k: v for k, v in result.items() if k != "status"}
-    _, details = _generic(rest, config)
-    for key, value in rest.items():
-        if isinstance(value, (dict, list)) or value is None or value == "":
-            continue
-        if key in _SKIPPED_KEYS:
-            continue
-        details.append(f"{_humanize_key(key)}: {_format_scalar(value)}")
-    return "Download complete", details
+    """Model downloads and older downloads with an explicit size and path."""
+    model = _text(result.get("name")) or _text(result.get("model_id")) or _text(config.get("model_id"))
+    if model and (result.get("model_id") or result.get("status") == "downloaded"):
+        return f"Model {model} downloaded", []
+    details = []
+    if size := _text(result.get("size")):
+        details.append(f"Size: {size}")
+    if path := _text(result.get("path")):
+        details.append(f"Path: {path}")
+    return ("Download complete" if result.get("status") == "downloaded" else ""), details
 
 
 def _download_megadetector(result: dict, config: dict) -> tuple[str, list[str]]:
     summary = "MegaDetector downloaded"
-    if result.get("size"):
+    if _text(result.get("size")):
         summary += f" ({result['size']})"
     details = []
-    if result.get("path"):
+    if _text(result.get("path")):
         details.append(f"Saved to {result['path']}")
     return summary, details
 
@@ -661,7 +811,7 @@ def _load_taxonomy(result: dict, config: dict) -> tuple[str, list[str]]:
 def _precompute_embeddings(result: dict, config: dict) -> tuple[str, list[str]]:
     labels = _int(result, "labels")
     summary = _n(labels, "label embedding") + " precomputed"
-    if result.get("model"):
+    if _text(result.get("model")):
         summary += f" with {result['model']}"
     return summary, []
 
@@ -747,7 +897,7 @@ def _missing_originals_scan(result: dict, config: dict) -> tuple[str, list[str],
         summary = f"{_n(missing, 'photo')} with a missing original"
     else:
         summary = "No missing originals in checked folders" if skipped else "No missing originals"
-    scope = result.get("scope")
+    scope = _text(result.get("scope"))
     if scope and scope != "workspace":
         summary += f" in {scope}"
     if not _nothing_checked(result):
@@ -764,7 +914,7 @@ def _subject_analysis(result: dict, config: dict) -> tuple[str, list[str], bool]
     photos = result.get("photos")
     requested = result.get("requested_photo_ids") or config.get("photo_ids") or []
     if not isinstance(photos, list) or not (photos or requested):
-        summary, details = _generic(result, config)
+        summary, details = _messages(result, config)
         return summary, details, False
     counts = Counter(p["status"] for p in photos)
     ready = counts["analyzed"] + counts["cached"] + counts["complete"]
@@ -789,7 +939,7 @@ def _subject_analysis(result: dict, config: dict) -> tuple[str, list[str], bool]
 
 def _analysis_reason(photo: dict) -> str:
     reasons = (photo.get("analysis") or {}).get("reasons") or [photo.get("reason")]
-    text = ", ".join(_humanize_key(reason, sentence_case=False) for reason in reasons if reason)
+    text = ", ".join(_humanize_key(reason, sentence_case=False) for reason in reasons if _text(reason))
     return _item_text({"photo_id": photo.get("photo_id"), "reason": text})
 
 
@@ -863,7 +1013,7 @@ def _card_cleanup_scan(result: dict, config: dict) -> tuple[str, list[str]]:
         parts.append(f"{ignored:,} ignored")
     summary = ", ".join(parts)
     details = []
-    if result.get("source_root"):
+    if _text(result.get("source_root")):
         details.append(f"Card: {result['source_root']}")
     walk_errors = _int(result, "walk_errors")
     if walk_errors:
@@ -933,9 +1083,9 @@ def _card_cleanup_delete(result: dict, config: dict) -> tuple[str, list[str]]:
 def _staging_details(result: dict) -> list[str]:
     """Where the staging folder is, and the entries that were not verified."""
     details = []
-    if result.get("source_root"):
+    if _text(result.get("source_root")):
         details.append(f"Staging folder: {result['source_root']}")
-    if result.get("inferred_destination"):
+    if _text(result.get("inferred_destination")):
         details.append(f"Archive destination: {result['inferred_destination']}")
     size = _human_bytes(result.get("bytes")) if _int(result, "bytes") else ""
     if size:
@@ -1016,24 +1166,23 @@ def _sync(result: dict, config: dict) -> tuple[str, list[str]]:
 def _publish_site(result: dict, config: dict) -> tuple[str, list[str]]:
     images = _int(result, "exported_images")
     total = _int(result, "photo_count")
-    errors = result.get("errors") or []
     if not result.get("data_files"):
         # The folder's files are replaced only at the very end, so without
         # data files nothing in it changed, whatever was exported to staging.
         summary = f"0 of {_n(total, 'photo')} published" if total else "Nothing published"
-        if isinstance(errors, list) and errors:
-            summary += f", {_n(len(errors), 'error')}"
+        if errors := _message_count(result):
+            summary += f", {_n(errors, 'error')}"
         return summary, _error_details(result)
     pages = [p for p in result.get("pages") or [] if str(p).endswith(".html")]
     summary = f"{images:,} of {_n(total, 'photo')}" if total > images else _n(images, "image")
     if pages:
         summary += f" and {_n(len(pages), 'page')}"
     summary += " published"
-    target = result.get("index_file") or result.get("destination")
+    target = _text(result.get("index_file")) or _text(result.get("destination"))
     if target:
         summary += f" to {target}"
-    if isinstance(errors, list) and errors:
-        summary += f", {_n(len(errors), 'error')}"
+    if errors := _message_count(result):
+        summary += f", {_n(errors, 'error')}"
     return summary, _error_details(result)
 
 
@@ -1042,16 +1191,16 @@ def _export_site(result: dict, config: dict) -> tuple[str, list[str]]:
         f"{_int(result, 'exported_images'):,} of {_int(result, 'photo_count'):,} photos "
         f"exported with {_n(_int(result, 'album_count'), 'album')} and life list"
     )
-    if result.get("errors"):
-        summary += f" — incomplete: {_n(len(result['errors']), 'error')}"
-    details = [f"Export folder: {result['destination']}"] if result.get("destination") else []
+    if errors := _message_count(result):
+        summary += f" — incomplete: {_n(errors, 'error')}"
+    details = [f"Export folder: {result['destination']}"] if _text(result.get("destination")) else []
     return summary, details + _error_details(result)
 
 
 def _duplicate_scan(result: dict, config: dict) -> tuple[str, list[str]]:
     proposals = result.get("proposals")
     if not isinstance(proposals, list):
-        return _generic(result, config)
+        return _messages(result, config)
     same_shot = result.get("same_shot_groups")
     same_shot = [g for g in same_shot if isinstance(g, dict)] if isinstance(same_shot, list) else []
     differing = sum(1 for g in same_shot if g.get("images_and_times_differ"))
@@ -1079,7 +1228,6 @@ def _duplicate_scan(result: dict, config: dict) -> tuple[str, list[str]]:
 def _move(result: dict, config: dict) -> tuple[str, list[str]]:
     moved = _int(result, "moved")
     in_place = _int(result, "already_in_place")
-    errors = result.get("errors") or []
     if in_place and not moved:
         # Nothing needed moving; "0 photos moved" would read as a failure.
         summary = _n(in_place, "photo") + " already in the destination"
@@ -1087,8 +1235,8 @@ def _move(result: dict, config: dict) -> tuple[str, list[str]]:
         summary = _n(moved, "photo") + " moved"
         if in_place:
             summary += f", {in_place:,} already in the destination"
-    if isinstance(errors, list) and errors:
-        summary += f", {_n(len(errors), 'error')}"
+    if errors := _message_count(result):
+        summary += f", {_n(errors, 'error')}"
     return summary, _error_details(result)
 
 
@@ -1100,11 +1248,13 @@ def _pipeline(result: dict, config: dict) -> tuple[str, list[str], bool]:
     errors = result.get("errors")
     if isinstance(notes, list) and notes and isinstance(errors, list):
         result = {**result, "errors": [e for e in errors if e not in notes]}
-    summary, details = _generic(result, config)
+    summary, details = _messages(result, config)
+    if notice := _text(result.get("person_vehicle_only_notice")):
+        details.append(notice)
     masks = _mask_coverage(result)
     faint = ((result.get("stages") or {}).get("classify") or {}).get("faint_notice")
-    if faint:
-        details = [str(faint), *details]
+    if _text(faint):
+        details = [faint, *details]
     outcomes = ((result.get("stages") or {}).get("extract_masks") or {}).get("outcomes") or {}
     samples = outcomes.get("samples") or {}
     counts = outcomes.get("counts") or {}
@@ -1148,6 +1298,27 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "label-list-species-ids": _label_list_species_ids,
     "extract-masks": _extract_masks,
     "ingest": _ingest,
+    "import": _import_photos,
+    "import-in-place": _import_photos,
+    "metadata-repair": _scan,
+    "exif_search_backfill": _exif_search,
+    "subject-search": _subject_search,
+    "edit-suggestions": _edit_suggestions,
+    "prepare-inat": _prepare_inat,
+    "prepare-highlights": _prepare_highlights,
+    "inat-export": _inat_export,
+    "offline-cache": _offline_cache,
+    "working_copy_backfill": _working_copies,
+    "archive-analysis": _archive_analysis,
+    "work-locally-stage": _local_stage,
+    "work-locally-folder-stage": _local_stage,
+    "work-locally-discard": _local_discard,
+    "work-locally-folder-discard": _local_discard,
+    "video-scan": _video_scan,
+    "video-analysis": _video_analysis,
+    "video-proxy": _video_proxy,
+    "video-frame": _video_frame,
+    "download-model": _download,
     "capture-time": _capture_time,
     "publish-site": _publish_site,
     "export-site": _export_site,
@@ -1171,64 +1342,6 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
 }
 
 
-def _generic(result: dict, config: dict) -> tuple[str, list[str]]:
-    """Spell out scalar fields; count list fields and list their entries."""
-    parts = []
-    zero_parts = []
-    details: list[str] = []
-    for key, value in result.items():
-        if key == "error":
-            continue
-        if key == "ok" and not isinstance(value, bool):
-            pass  # a numeric "ok" is a count worth showing
-        elif key in _SKIPPED_KEYS:
-            continue
-        if key.endswith("_id") or key.endswith("_ids"):
-            continue
-        if isinstance(value, dict):
-            continue
-        if key.endswith("_notice") and isinstance(value, str):
-            # A sentence the job wrote for the user (the import's
-            # ``working_copy_notice``): a detail line, never a "Key: value" part.
-            if value.strip():
-                details.append(value.strip())
-            continue
-        if key.endswith("_total") and isinstance(result.get(key[:-6]), list):
-            continue  # folded into the list it counts, below
-        if isinstance(value, list):
-            # Producers that sample a long list keep the exact count in
-            # ``<key>_total``; report that, and say the entries are a sample.
-            total = result.get(f"{key}_total")
-            count = int(total) if isinstance(total, (int, float)) and not isinstance(total, bool) else len(value)
-            if not value and not count:
-                continue
-            noun = _humanize_key(key, sentence_case=False)
-            if count == 1 and noun.endswith("s"):
-                noun = noun[:-1]
-            parts.append(f"{count:,} {noun}")
-            heading = f"{count:,} {noun}:"
-            if count > len(value):
-                heading = f"{count:,} {noun} (showing {len(value):,}):"
-            details += _list_details(
-                value, heading,
-                error_text if key == "errors" or key.endswith("_errors") else _item_text,
-            )
-            continue
-        if value is None or value == "":
-            continue
-        text = f"{_humanize_key(key)}: {_format_scalar(value)}"
-        # Zero counts go last so the cap below never hides a nonzero
-        # problem count behind a run of "Modified: 0, Corrupt: 0".
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0:
-            zero_parts.append(text)
-        else:
-            parts.append(text)
-    parts += zero_parts
-    if not parts and result.get("ok") is True:
-        return "Completed", details
-    return ", ".join(parts[:4]), details
-
-
 def describe_result(job_type: str, result: Any, config: dict | None = None) -> dict:
     """Return ``{"summary": str, "details": [str], "error": str | None}``.
 
@@ -1240,17 +1353,16 @@ def describe_result(job_type: str, result: Any, config: dict | None = None) -> d
     """
     config = config or {}
     if not isinstance(result, dict):
-        text = str(result).strip() if isinstance(result, str) else ""
-        return {"summary": text, "details": [], "error": None}
+        return {"summary": "", "details": [], "error": None}
 
     incomplete = False
     error = result.get("error")
-    error_text = str(error).strip() if error else None
+    failure = error_text(error) if error else None
 
     explicit = result.get("summary")
     payload = {k: v for k, v in result.items() if k != "error"}
     authored = isinstance(explicit, str) and bool(explicit.strip())
-    if error_text and not any(k not in _SKIPPED_KEYS for k in payload):
+    if failure and payload.keys() <= _BOOKKEEPING and not authored:
         # ``{"error": ...}`` alone (or only bookkeeping such as the
         # startup sweep's ``interrupted`` stamp): nothing happened worth
         # describing, and running a describer over it would invent "0
@@ -1261,7 +1373,7 @@ def describe_result(job_type: str, result: Any, config: dict | None = None) -> d
         if describer is None and job_type.startswith("download-"):
             describer = _download
         if describer is None:
-            describer = _generic
+            describer = _messages
         try:
             if coverage := _COVERAGE_DESCRIBERS.get(job_type):
                 summary, details, incomplete = coverage(payload, config)
@@ -1269,16 +1381,17 @@ def describe_result(job_type: str, result: Any, config: dict | None = None) -> d
                 summary, details = describer(payload, config)
         except Exception:  # broad: a describer bug must not hide the job's result; the generic summary is used
             log.warning("Job summary describer for %s failed; using the generic summary", job_type, exc_info=True)
-            summary, details = _generic(payload, config)
+            summary, details = _messages(payload, config)
         if authored:
             # The job wrote its own sentence; keep it, but still surface the
             # describer's detail lines (error lists and the like) from the
             # rest of the payload.
             summary = explicit.strip()
 
-    details = list(details)
+    summary = _text(summary)
+    details = [line for line in details if isinstance(line, str) and line.strip()]
     partial = result.get("partial_failure")
-    if error_text and not authored and summary and partial:
+    if failure and not authored and summary and partial:
         # The run finished its work but some items failed: the counts are
         # the answer ("412 photos imported"), with how many failed beside
         # them and the first error leading the details.
@@ -1290,17 +1403,20 @@ def describe_result(job_type: str, result: Any, config: dict | None = None) -> d
         # say it themselves; don't repeat it.
         if failed_count > 0 and not _MENTIONS_FAILURE.search(summary):
             summary = f"{summary} · {_n(failed_count, 'error')}"
-        if error_text not in details:
-            details.insert(0, error_text)
-    elif error_text and not authored:
+        if failure not in details:
+            details.insert(0, failure)
+    elif failure and not authored:
         # A failed job leads with why it failed. Whatever partial progress
         # the result records ("344 of 548 photos classified") stays
         # visible as the first detail line rather than competing with the
         # error for the one-line summary.
-        if summary and summary != error_text:
+        if summary and summary != failure and summary + ":" not in details:
             details.insert(0, summary)
-        summary = error_text
+        summary = failure
+    # A single failure often supplies both the headline and the error sample.
+    if failure and failure in summary and details[:2] == ["1 error:", failure]:
+        details = details[2:]
     return {
-        "summary": summary or "", "details": details, "error": error_text,
+        "summary": summary or "", "details": details, "error": failure,
         "coverage_incomplete": incomplete,
     }

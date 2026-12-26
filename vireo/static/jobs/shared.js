@@ -11,6 +11,14 @@
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const timeAgo = window.timeAgo;
+export const thumbnail = window.photoThumbnailUrl;
+
+/** Open the existing review dialog. Posting still requires confirmation there.
+ * @param {number} id @param {JobsComparison} comparison @param {string} preparation
+ */
+export function reviewObservation(id, comparison, preparation) {
+  return window.submitToInat(id, {...comparison, preparation});
+}
 
 /**
  * @template T
