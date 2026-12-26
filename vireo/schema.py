@@ -31,6 +31,7 @@ from canonical_schema import (
     create_archive_plans,
     create_assignment_reviews,
     create_audit_reports,
+    create_capture_time_history,
     create_current_flag_attribution,
     create_detection_evidence_reviews,
     create_edit_suggestions,
@@ -1257,6 +1258,7 @@ MIGRATIONS = (
     Migration(84, "library_review_sources", create_library_review_sources),
     Migration(85, "location_accuracy", _add_location_accuracy),
     Migration(86, "audit_reports", create_audit_reports),
+    Migration(87, "capture_time_history", create_capture_time_history),
 )
 
 

@@ -477,6 +477,37 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
         # Replacing a file on the card is the user's action, not Vireo's.
         self.snapshot = self._disk_snapshot()
 
+    @rule(data=st.data(), change=st.sampled_from(("none", "backup", "corrected")))
+    def clean_up_capture_time_backups(self, data, change):
+        """Cleanup may remove only the verified backup, while both identities still match."""
+        from pathlib import Path
+        from unittest.mock import patch
+
+        import capture_time_verification as verify
+
+        photos = list(self._disk_snapshot())
+        if not photos:
+            return
+        source = Path(data.draw(st.sampled_from(sorted(photos))))
+        with tempfile.TemporaryDirectory(dir=self.root) as directory:
+            photo = Path(directory) / source.name
+            shutil.copyfile(source, photo)
+            fields = {"File:ImageDataHash": _sha256(photo), "ExifIFD:DateTimeOriginal": "2026:01:01 00:00:00"}
+            shifted = {**fields, "ExifIFD:DateTimeOriginal": "2026:01:01 01:00:00"}
+            with patch.object(verify, "_read_evidence", side_effect=[fields, shifted]):
+                original = verify.preflight("exiftool", str(photo))
+                backup = Path(original.backup)
+                photo.rename(backup)
+                shutil.copyfile(backup, photo)
+                checked = verify.verify("exiftool", original, 60, None)
+            if change != "none":
+                (backup if change == "backup" else photo).write_bytes(b"unrelated replacement file")
+            before = _sha256(photo)
+            removed, error = verify.remove_verified_backups([checked])
+            assert removed == int(change == "none")
+            assert bool(error) == backup.exists() == (change != "none")
+            assert _sha256(photo) == before
+
     @rule(card=st.sampled_from(CARDS), content=st.binary(min_size=1, max_size=64))
     def copy_video_alongside_photos(self, card, content):
         """A same-name collision preserves both originals and all photo bytes."""

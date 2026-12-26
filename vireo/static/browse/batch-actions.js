@@ -912,7 +912,10 @@ export async function startCaptureTimeJob() {
         }
         var result = done.result || {};
         var skippedText = result.skipped ? ', ' + result.skipped + ' skipped' : '';
-        showToast('Capture time updated: ' + (result.updated || 0) + ' updated' + skippedText + ', ' + (result.failed || 0) + ' failed', result.failed ? 'error' : 'success');
+        const warning = result.cleanup_error ? ' Backup cleanup stopped. ' + result.cleanup_error :
+          result.failed ? ' No backups removed. See Jobs for details.' : '';
+        showToast((result.updated || 0) + ' updated' + skippedText + ', ' + (result.failed || 0) + ' failed.' + warning,
+          warning ? 'error' : 'success');
         resetAndLoad();
         loadSummary();
       },

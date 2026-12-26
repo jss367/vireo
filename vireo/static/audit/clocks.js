@@ -153,7 +153,7 @@ function confirmFix(row) {
   row.dataset.keepBackups = String(keep);
   var count = (fix.dependent_fixes || []).reduce((n, step) => n + step.count, fix.count);
   actions.innerHTML = '<span class="clock-confirm-text">Rewrite the capture time in ' + count +
-    ' original file(s)' + (keep ? ', keeping an ExifTool backup of each' : ' without backups') + '?</span>' +
+    ' original file(s)' + (keep ? ', keeping the backups after verification' : ', removing temporary backups only after the entire batch passes verification') + '?</span>' +
     '<button type="button" class="btn btn-primary" data-action="confirm">Rewrite</button>' +
     '<button type="button" class="btn btn-secondary" data-action="cancel">Cancel</button>' +
     '<span class="clock-fix-status"></span>';
@@ -196,13 +196,18 @@ async function applyFix(row) {
     }, { toast: false }));
     var job = await waitForCaptureTimeJob(started.job_id, status);
     var r = job.result;
+    if (r?.cleanup_error) {
+      status.textContent = r.updated + ' updated. Backup cleanup stopped. ' + r.cleanup_error;
+      status.style.color = 'var(--danger)';
+      return;
+    }
     if (job.status === 'completed' && r && !r.failed) {
       status.textContent = r.updated + ' rewritten, ' + r.skipped + ' already right. Checking again…';
       await startAudit('clocks');
       return;
     }
     status.textContent = r
-      ? r.updated + ' rewritten, ' + r.failed + ' failed (see Jobs for which and why)'
+      ? r.updated + ' rewritten, ' + r.failed + ' failed. No backups removed. See Jobs for details.'
       : 'Capture-time job ' + job.status + (job.error ? ': ' + job.error : '');
     status.style.color = 'var(--danger)';
   } catch(e) {

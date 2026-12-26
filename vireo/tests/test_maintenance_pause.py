@@ -568,7 +568,7 @@ def test_final_file_write_pauses_after_completion(
             if (
                 isinstance(cmd, (list, tuple))
                 and cmd
-                and cmd[0] == fake_exiftool
+                and fake_exiftool in cmd[:2]
                 and "--" in cmd
                 and str(cmd[-1]).endswith("test.jpg")
             ):
@@ -576,12 +576,19 @@ def test_final_file_write_pauses_after_completion(
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
             return real_run(cmd, *args, **kwargs)
 
-        def refresh(database, ident, path, **kwargs):
-            database.conn.execute("UPDATE photos SET rating=2 WHERE id=?", (ident,))
+        def refresh(database, photo, verified, primary):
+            database.conn.execute("UPDATE photos SET rating=2 WHERE id=?", (photo["id"],))
 
         monkeypatch.setattr(capture_time.shutil, "which", which)
         monkeypatch.setattr(capture_time.subprocess, "run", run)
         monkeypatch.setattr(capture_time, "_refresh_photo_metadata", refresh)
+        monkeypatch.setattr(capture_time.verification, "preflight", lambda exe, path, *args: SimpleNamespace(
+            path=path, digest="test",
+        ))
+        monkeypatch.setattr(capture_time.verification, "verify", lambda exe, source, *args: SimpleNamespace(
+            original=source, before_time="2026-01-01T12:00:00", before_offset=None,
+            after_time="2026-01-01T13:00:00", after_offset=None, corrected_hash=source.digest,
+        ))
         url = "/api/jobs/capture-time"
         body = {"photo_ids": [photo_id], "mode": "manual", "shift_minutes": 60}
     else:

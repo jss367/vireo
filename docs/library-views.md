@@ -84,7 +84,13 @@ For checked photos, **Actions** also lets you add keywords, add to a fixed colle
 
 Right-click a photo and choose **Local storage** to cache originals for offline use, prepare full-resolution files or review how much space you can reclaim by releasing cached files.
 
-Choose **Actions → Adjust capture time** to change the time zone, shift the clock by a number of minutes or do both. Choose **Preview changes** to compare sample times before and after. This writes to the originals. **Keep backup copies of the originals** starts checked. Changing any setting requires a new preview.
+Choose **Actions → Adjust capture time** to change the time zone, shift the clock by a number of minutes or do both. Choose **Preview changes** to compare sample times before and after. Changing any setting requires a new preview.
+
+Vireo updates the original files. It first checks each source and saves a backup beside it with the suffix `_original`. It verifies the image data, embedded previews and capture times, then saves the corrected metadata and history in the catalog. Open **Metadata and XMP** in the Inspector to see the previous time and UTC offset for each file.
+
+By default, Vireo removes its temporary backups after the entire job passes verification. Select **Keep backups after verification** to keep the original bytes. If a correction fails or you cancel before cleanup, Vireo keeps all backups it created. An interrupted cleanup leaves the remaining backups in place.
+
+Check **Jobs** before retrying. Some files may already have changed. Vireo refuses to overwrite a previous backup. To restore a file, move the corrected file to a safe location, remove the `_original` suffix from the backup and rescan the folder. Applying the opposite time shift can restore the time but may leave a different file layout.
 
 ### Inspect and tag photos in the grid
 
@@ -174,6 +180,8 @@ Open **Pages → Audit**. **Camera Clocks** checks capture times and time zones.
 stored metadata from available photos in the library, or in the fixed review
 when you open Audit from a filtered view or selection. Each check shows its
 findings before you apply a fix.
+
+When a photo has no GPS, Camera Clocks can suggest a time zone using other photos in the same folder from the same camera body and day. The photos must share a single manually assigned place, and at least three distinct GPS fixes must support the camera clock. Check that the photos were taken there before applying the suggestion. This changes the displayed local time and UTC offset together, preserves the instant of capture and adds no coordinates.
 
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.

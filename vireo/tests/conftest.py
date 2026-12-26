@@ -425,3 +425,31 @@ def client_with_photo(tmp_path, monkeypatch):
     db.close()
     if not jobs_stopped:
         pytest.fail("app background jobs did not stop during fixture teardown")
+
+
+@pytest.fixture
+def simulated_capture_verifier(monkeypatch):
+    """For argv tests whose fake ExifTool does not actually write files.
+
+    The verification tests use real backup pairs and the real verifier.
+    """
+    from types import SimpleNamespace
+
+    import capture_time
+    import capture_time_verification as verification
+
+    def simulate(exiftool, source, minutes, target):
+        if source.path.endswith(".xmp"):
+            tags = {"DateTimeOriginal": "2026:05:22 17:07:23", "OffsetTimeOriginal": target}
+        else:
+            tags = capture_time.extract_metadata([source.path])[source.path]["EXIF"]
+        return SimpleNamespace(
+            original=source, corrected_hash=source.digest, check_paths=lambda: None,
+            before_time="2026-05-22T20:00:00", before_offset=None,
+            after_time=capture_time._timestamp_from_exif_group(tags), after_offset=tags.get("OffsetTimeOriginal"),
+        )
+
+    monkeypatch.setattr(verification, "preflight", lambda exe, path, *args:
+                        verification.Original(path, verification._digest(path), {}))
+    monkeypatch.setattr(verification, "verify", simulate)
+    monkeypatch.setattr(verification, "remove_verified_backups", lambda files, cancel: (len(files), None))

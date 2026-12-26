@@ -160,7 +160,7 @@ interface BrowsePhoto {species_representatives?: {species: string; is_current_ph
 interface BrowseCollection {import_recorded_at?: string | null; capture_dates?: {first_day: string | null; last_day: string | null; undated: number}; can_add_photos?: boolean; rules?: string | BrowseRule | BrowseRule[]}
 interface BrowseCaptureTimeSample {filename?: string; before_time?: string; before_offset?: string; after_time?: string; after_offset?: string; shift_minutes?: number}
 interface BrowseCaptureTimePreview {samples?: BrowseCaptureTimeSample[]; shifts_vary?: boolean; shift_minutes?: number; affected?: number; missing_time?: number; total?: number;}
-interface BrowseCaptureTimeCompletion {status?: string; errors?: string[]; result?: {skipped?: number; updated?: number; failed?: number}}
+interface BrowseCaptureTimeCompletion {status?: string; errors?: string[]; result?: {skipped?: number; updated?: number; failed?: number; cleanup_error?: string}}
 declare function safeEventSource<P, R>(url: string, options: {onProgress?: (data: P) => void; onComplete?: (data: R) => void; onError?: () => void}): EventSource;
 
 interface BrowseAvailability extends BrowseTotals {inventory_total?: number; available_total?: number; offline_total?: number}

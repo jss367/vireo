@@ -92,7 +92,7 @@ def test_capture_time_reviews_the_exact_changes_and_rejects_stale_preview(live_s
     with page.expect_response("**/api/jobs/capture-time") as job:
         apply.click()
     assert job.value.request.post_data_json == {
-        "mode": "set_offset", "shift_minutes": 60, "target_offset": "-03:00", "keep_backups": True,
+        "mode": "set_offset", "shift_minutes": 60, "target_offset": "-03:00", "keep_backups": False,
         "photo_ids": ids, "expected_state": preview.value.json()["expected_state"],
     }
     assert job.value.status == 409

@@ -297,6 +297,51 @@ class PhotoRepository:
             result.update({r["id"]: r for r in rows})
         return result
 
+    def capture_time_sources(self, photo_ids):
+        """Fetch the visible sources in chunks, in the selected order."""
+        by_id = {}
+        for chunk in self._chunks(photo_ids):
+            placeholders = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                f"""SELECT p.id, p.folder_id, p.filename, p.companion_path, p.timestamp,
+                           p.file_hash, CASE WHEN json_valid(p.exif_data)
+                           THEN json_object('EXIF', json_extract(p.exif_data, '$.EXIF')) END AS exif_data
+                    FROM photos p JOIN photo_workspace_visibility wf ON wf.photo_id=p.id
+                    WHERE wf.workspace_id=? AND p.id IN ({placeholders})""",
+                [self.workspace_id, *chunk],
+            )
+            by_id.update((row["id"], row) for row in rows)
+        return [by_id[pid] for pid in photo_ids if pid in by_id]
+
+    def update_capture_time(self, source, assignments, params):
+        """Do not publish a correction against a moved, replaced or rescanned row."""
+        updated = self.conn.execute(
+            f"""UPDATE photos SET {', '.join(assignments)}
+                WHERE id=? AND folder_id=? AND filename=? AND companion_path IS ?
+                  AND file_hash IS ? AND timestamp IS ?""",
+            [*params, source["id"], source["folder_id"], source["filename"], source["companion_path"],
+             source["file_hash"], source["timestamp"]],
+        )
+        if updated.rowcount != 1:
+            raise ValueError("The catalog changed during correction. Review the backup and rescan.")
+
+    def record_capture_time(self, photo_id, changed_at, filename, before_time, before_offset,
+                            after_time, after_offset, before_hash, after_hash):
+        self.conn.execute(
+            """INSERT INTO capture_time_history
+               (photo_id, changed_at, filename, before_time, before_offset, after_time,
+                after_offset, before_hash, after_hash) VALUES (?,?,?,?,?,?,?,?,?)""",
+            (photo_id, changed_at, filename, before_time, before_offset, after_time,
+             after_offset, before_hash, after_hash),
+        )
+
+    def capture_time_history(self, photo_id):
+        return [dict(row) for row in self.conn.execute(
+            """SELECT changed_at, filename, before_time, before_offset, after_time, after_offset,
+                      before_hash, after_hash FROM capture_time_history
+               WHERE photo_id=? ORDER BY id DESC""", (photo_id,),
+        )]
+
     def capture_time_states(self, photo_ids):
         states = []
         for chunk in self._chunks(photo_ids):

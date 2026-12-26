@@ -106,13 +106,15 @@ def create_library_blueprint(
             pid = positive(body["metadata_id"])
             detail = db.library.details(resolved.rel, pid)
             photo = db.photos.get(pid)
+            corrections = db.photos.capture_time_history(pid)
             if photo is None:
                 raise ValueError("Photo is no longer in this view.")
         try:
             groups = json.loads(photo["exif_data"] or "{}")
         except (TypeError, ValueError):
             groups = {}
-        data = {"groups": groups if isinstance(groups, dict) else {}, "tags": detail["tags"]}
+        data = {"groups": groups if isinstance(groups, dict) else {}, "tags": detail["tags"],
+                "capture_time_history": corrections}
         if detail["status"] in ("ok", "partial"):
             # Never hold the catalog snapshot across a network drive read.
             from web.photos import _attach_photo_file_fields

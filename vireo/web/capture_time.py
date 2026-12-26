@@ -54,12 +54,17 @@ def create_capture_time_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
             seen.add(raw)
             photo_ids.append(raw)
 
-        expected = current_capture_time_token(db, photo_ids)
-        photos = []
-        for pid in photo_ids[:20]:
-            photo = db.photos.get(pid, verify_workspace=True)
-            if photo:
-                photos.append(photo)
+        reviewed = body.get("expected_state")
+        # Manual edits can always refresh their preview. A place suggestion also
+        # depends on GPS frames outside the selection, so it needs a fresh audit.
+        place_review = isinstance(reviewed, str) and reviewed.startswith("place:")
+        try:
+            expected = current_capture_time_token(db, photo_ids, reviewed if place_review else None)
+        except ValueError as exc:
+            return json_error(str(exc), 400)
+        if place_review and expected != reviewed:
+            return json_error("The place or clock evidence changed. Run Camera Clocks again.", 409)
+        photos = db.photos.capture_time_sources(photo_ids[:20])
         if not photos:
             return json_error("no photos found", 404)
 

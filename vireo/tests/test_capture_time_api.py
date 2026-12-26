@@ -96,6 +96,7 @@ def test_capture_time_routes_reject_non_object_json(app_and_db):
     assert job.status_code == 400
 
 
+@pytest.mark.usefixtures("simulated_capture_verifier")
 def test_capture_time_job_writes_exiftool_and_refreshes_cache(client_with_photo, monkeypatch):
     import capture_time
 
@@ -165,7 +166,7 @@ def test_capture_time_job_writes_exiftool_and_refreshes_cache(client_with_photo,
 
     assert commands
     cmd = _exiftool_command(commands)
-    assert "-overwrite_original" in cmd
+    assert "-overwrite_original" not in cmd
     assert "-AllDates-=0:0:0 3:0:0" in cmd
     assert "-OffsetTimeOriginal=-10:00" in cmd
     assert path in cmd
@@ -226,6 +227,7 @@ def test_capture_time_job_skips_already_correct_offset(client_with_photo, monkey
     assert job["result"]["failed"] == 0
 
 
+@pytest.mark.usefixtures("simulated_capture_verifier")
 def test_capture_time_job_writes_missing_offset_tags(client_with_photo, monkeypatch):
     """A matching OffsetTimeOriginal alone is not enough to skip the file."""
     import capture_time
@@ -302,6 +304,7 @@ def test_capture_time_job_writes_missing_offset_tags(client_with_photo, monkeypa
     assert not any(arg.startswith("-AllDates") for arg in cmd)
 
 
+@pytest.mark.usefixtures("simulated_capture_verifier")
 def test_capture_time_job_does_not_skip_companion_pair_from_primary_cache(
     client_with_photo, monkeypatch
 ):
@@ -449,6 +452,7 @@ def test_capture_time_preview_preserves_instant_uses_per_photo_shifts(app_and_db
     assert data["shift_minutes"] is None
 
 
+@pytest.mark.usefixtures("simulated_capture_verifier")
 def test_capture_time_manual_mode_ignores_target_offset(client_with_photo, monkeypatch):
     """Manual shifts must not rewrite OffsetTime* tags, even if target_offset is sent."""
     import capture_time
@@ -482,7 +486,7 @@ def test_capture_time_manual_mode_ignores_target_offset(client_with_photo, monke
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     def fake_extract(paths):
-        return {paths[0]: {"EXIF": {"OffsetTimeOriginal": "-07:00"}}}
+        return {paths[0]: {"EXIF": {"DateTimeOriginal": "2026:05:22 20:30:00", "OffsetTimeOriginal": "-07:00"}}}
 
     monkeypatch.setattr(capture_time.shutil, "which", lambda name: "/usr/bin/exiftool")
     monkeypatch.setattr(capture_time.subprocess, "run", fake_run)
@@ -600,6 +604,7 @@ def test_capture_time_job_accepts_large_select_all_payload(client_with_photo, mo
     assert job["result"]["failed"] == 0
 
 
+@pytest.mark.usefixtures("simulated_capture_verifier")
 def test_capture_time_job_applies_per_photo_shifts(client_with_photo, monkeypatch):
     """Each ExifTool invocation must use that photo's own derived shift."""
     import capture_time
@@ -661,7 +666,8 @@ def test_capture_time_job_applies_per_photo_shifts(client_with_photo, monkeypatc
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     def fake_extract(paths):
-        return {paths[0]: {"EXIF": {"OffsetTimeOriginal": "-10:00"}}}
+        stamp = "17:00:00" if paths[0].endswith("test.jpg") else "18:00:00"
+        return {paths[0]: {"EXIF": {"DateTimeOriginal": f"2026:05:22 {stamp}", "OffsetTimeOriginal": "-10:00"}}}
 
     monkeypatch.setattr(capture_time.shutil, "which", lambda name: "/usr/bin/exiftool")
     monkeypatch.setattr(capture_time.subprocess, "run", fake_run)
@@ -693,6 +699,7 @@ def test_capture_time_job_applies_per_photo_shifts(client_with_photo, monkeypatc
     assert by_file["second.jpg"] == "-AllDates-=0:0:0 2:0:0"
 
 
+@pytest.mark.usefixtures("simulated_capture_verifier")
 def test_capture_time_job_counts_exiftool_write_error_as_failed(client_with_photo, monkeypatch):
     """ExifTool exits 1 when a write fails — the photo must be counted as
     failed, not updated, and its metadata must not be refreshed."""
@@ -753,6 +760,7 @@ def test_capture_time_job_counts_exiftool_write_error_as_failed(client_with_phot
     assert refreshed["timestamp"] == "2026-05-22T20:07:23.560000"
 
 
+@pytest.mark.usefixtures("simulated_capture_verifier")
 def test_capture_time_companion_only_preserves_primary_identity(client_with_photo, monkeypatch):
     import capture_time
     import metadata
@@ -788,6 +796,7 @@ def test_capture_time_companion_only_preserves_primary_identity(client_with_phot
     assert row["timestamp"] == "2026-05-22T18:00:00"
 
 
+@pytest.mark.usefixtures("simulated_capture_verifier")
 def test_capture_time_primary_only_preserves_companion_identity(client_with_photo, monkeypatch, tmp_path):
     import capture_time
     import metadata
@@ -891,7 +900,7 @@ def test_dependent_reset_write_matches_reviewed_shift_and_offset(client_with_pho
     commands = {}
     monkeypatch.setattr(metadata, "find_exiftool", lambda: "exiftool")
     monkeypatch.setattr(capture_time, "_write_capture_time",
-                        lambda db, cmd, photo, paths, catalog_paths: commands.update({photo["id"]: cmd}))
+                        lambda db, cmd, photo, *args: commands.update({photo["id"]: cmd}) or [])
     result = client.post("/api/jobs/capture-time", json=body)
     job = wait_for_job_via_client(client, result.get_json()["job_id"])
     assert job["result"]["updated"] == 2

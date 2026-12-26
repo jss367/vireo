@@ -224,12 +224,12 @@
     <div class="section">
       <div class="action-bar">
         <button class="btn btn-primary" id="btnClocks" data-check="clocks" disabled type="button">Check Camera Clocks</button>
-        <label class="clock-backups" title="ExifTool leaves a full copy of each rewritten file next to it, named *_original">
-          <input type="checkbox" id="clockKeepBackups" checked> Keep ExifTool backup files
+        <label class="clock-backups" title="Vireo creates a backup beside each original and verifies all files before cleanup.">
+          <input type="checkbox" id="clockKeepBackups"> Keep backups after verification
         </label>
         <span class="status-msg" id="clockStatus"></span>
       </div>
-      <div id="clockContent"><div class="empty-msg">Click "Check Camera Clocks" to find photos whose camera clock or time zone was wrong: capture times that run backwards in shot order, time-zone settings changed mid-shoot, and clocks that disagree with GPS time or with local time at the GPS position.</div></div>
+      <div id="clockContent"><div class="empty-msg">Check Camera Clocks compares capture times with shot order, GPS time and the local time zone. A shared manual place tag can also reveal a possible time zone error on photos without GPS.</div></div>
     </div>
   </div>
 

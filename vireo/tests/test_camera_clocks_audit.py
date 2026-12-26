@@ -184,6 +184,7 @@ def test_route_records_the_run_for_the_summary(app_and_db, monkeypatch):
     assert summary["checks"]["clocks"]["problem_count"] == 1
 
 
+@pytest.mark.usefixtures("simulated_capture_verifier")
 def test_set_offset_mode_keeps_clock_time_and_writes_offset(client_with_photo, monkeypatch):
     import capture_time
 
@@ -203,7 +204,8 @@ def test_set_offset_mode_keeps_clock_time_and_writes_offset(client_with_photo, m
     monkeypatch.setattr(capture_time.shutil, "which", lambda name: "/usr/bin/exiftool")
     monkeypatch.setattr(capture_time.subprocess, "run", fake_run)
     monkeypatch.setattr(capture_time, "extract_metadata",
-                        lambda paths: {paths[0]: {"EXIF": {"OffsetTimeOriginal": "-08:00"}}})
+                        lambda paths: {paths[0]: {"EXIF": {"DateTimeOriginal": "2026:01:25 11:21:57",
+                                                           "OffsetTimeOriginal": "-08:00"}}})
 
     client = app.test_client()
     preview = client.post("/api/capture-time/preview", json={
@@ -281,3 +283,88 @@ def test_clock_audit_uses_capture_time_tag_precedence(clocks_db, primary, offset
     assert frame.captured == (datetime(2026, 1, 25, 12, 20, 10, 150000) if primary
                               else datetime(2026, 1, 25, 13, 20, 10, 42000))
     assert frame.offset_minutes == minutes
+
+
+@pytest.fixture
+def tagged_day(db, monkeypatch):
+    """One camera, an eight-hour gap and a manual place with no coordinates."""
+    import time_zones
+    from services import photo_ingest, workspace_folders
+
+    monkeypatch.setattr(time_zones, "available", lambda: True)
+    monkeypatch.setattr(time_zones, "local_zone", lambda *_: ("America/Sao_Paulo", -180))
+    folder = workspace_folders.add_folder(db, "/trip", name="Trip")
+    place = db.conn.execute("INSERT INTO keywords(name,type) VALUES ('Beach','location')").lastrowid
+    ids = []
+    for i in range(5):
+        morning = i < 2
+        dt = datetime(2026, 12, 6, 2 if morning else 16, i + 30)
+        pid = photo_ingest.add_photo(db, folder, f"DSC_{i+1:04}.NEF", ".nef", 1, 0, timestamp=dt.isoformat())
+        ids.append(pid)
+        data = _exif(dt, "-08:00" if morning else "-03:00", i + 1, None if morning else 0)
+        db.conn.execute("UPDATE photos SET exif_data=?,flag='rejected' WHERE id=?", (json.dumps(data), pid))
+        db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id,source) VALUES (?,?,'manual')", (pid, place))
+    db.commit()
+    return db, ids
+
+
+def test_shared_manual_place_across_long_gap(tagged_day):
+    from capture_time import capture_time_plan, guard_capture_time
+    from services.camera_clocks import check_camera_clocks
+
+    db, ids = tagged_day
+    finding, = check_camera_clocks(db)["findings"]
+    fix, = finding["fixes"]
+    assert "Beach" in fix["explanation"] and "no GPS" in fix["explanation"]
+    assert "3 GPS fixes" in finding["evidence"][0]
+    assert fix["refs"] == ids[:2]
+    assert (fix["shift_minutes"], fix["target_offset"]) == (300, "-03:00")
+    chosen, _, expected = capture_time_plan(db, fix["refs"], fix)
+    with guard_capture_time(db, chosen, expected):
+        pass
+    # An anchor is not a correction target, but losing its place invalidates the review.
+    db.conn.execute("DELETE FROM photo_keywords WHERE photo_id=?", (ids[-1],))
+    with pytest.raises(RuntimeError, match="evidence"):
+        capture_time_plan(db, fix["refs"], fix)
+    with pytest.raises(ValueError, match="evidence"), guard_capture_time(db, chosen, expected):
+        pass
+    assert not check_camera_clocks(db)["findings"]
+
+
+@pytest.mark.parametrize("case", ["implicit", "different day", "different body", "no serial",
+                                  "conflicting zones", "stale GPS", "different place", "no lookup",
+                                  "ambiguous place", "reviewed GPS", "offset changed during day"])
+def test_place_requires_agreeing_evidence(tagged_day, case, monkeypatch):
+    import time_zones
+    from services.camera_clocks import check_camera_clocks
+
+    db, ids = tagged_day
+    if case == "implicit":
+        db.conn.execute("UPDATE photo_keywords SET source='xmp'")
+    elif case == "different place":
+        db.conn.execute("DELETE FROM photo_keywords WHERE photo_id in (?,?)", ids[:2])
+    elif case == "ambiguous place":
+        other = db.conn.execute("INSERT INTO keywords(name,type) VALUES ('Airport','location')").lastrowid
+        db.conn.executemany("INSERT INTO photo_keywords(photo_id,keyword_id,source) VALUES (?,?,'manual')",
+                            [(pid, other) for pid in ids[:2]])
+    elif case == "reviewed GPS":
+        db.conn.execute("INSERT INTO reviewed_gps VALUES (?,32.85,-117,'reviewed')", (ids[-1],))
+    elif case == "offset changed during day":
+        monkeypatch.setattr(time_zones, "local_zone", lambda lat, lon, utc: ("A", -480 if utc.hour < 12 else -180))
+    elif case == "no serial":
+        db.conn.execute("UPDATE photos SET exif_data=json_remove(exif_data, '$.MakerNotes.SerialNumber')")
+    elif case == "different day":
+        db.conn.execute("UPDATE photos SET exif_data=replace(exif_data,'2026:12:06','2026:12:05') "
+                        "WHERE id IN (?,?)", ids[:2])
+    elif case == "different body":
+        db.conn.execute("UPDATE photos SET exif_data=json_set(exif_data,'$.MakerNotes.SerialNumber',23) "
+                        "WHERE id IN (?,?)", ids[:2])
+    elif case == "conflicting zones":
+        monkeypatch.setattr(time_zones, "local_zone",
+                            lambda lat, lon, utc: ("A" if utc.minute == 32 else "B", -180))
+    elif case == "stale GPS":
+        db.conn.execute("UPDATE photos SET exif_data=json_set(exif_data,'$.Composite.GPSDateTime',"
+                        "'2026:12:06 19:32:00.00Z') WHERE id>=?", (ids[2],))
+    else:
+        monkeypatch.setattr(time_zones, "available", lambda: False)
+    assert not check_camera_clocks(db)["findings"]
