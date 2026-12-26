@@ -35,8 +35,8 @@ from keyword_normalization import keyword_match_key
 #: same line above which the background gate trusts the detector.
 SECONDARY_SUBJECT_FLOOR = CONFIDENT_DETECTION
 
-#: A box this tall or wide (as a fraction of the frame) ranks after every
-#: other box when the primary subject is chosen and never suggests a second
+#: A box this tall or wide loses the frame-fit comparison after autofocus
+#: breaks ties in primary selection. It never suggests a second
 #: species. The detector boxes tree trunks and out-of-focus foreground as
 #: full-height strips beside the bird, often above
 #: ``SECONDARY_SUBJECT_FLOOR``; an animal that fills the frame is still the
@@ -101,6 +101,12 @@ def subject_is_background_like(subject):
         detector_confidence=_field(subject, "detector_confidence"),
         whole_frame=subject_is_whole_frame(subject),
     )
+
+
+def detector_covers_frame(subject):
+    """A two-dimensional MegaDetector fallback, distinct from a strip or manual box."""
+    return (_field(subject, "detector_model") == "megadetector-v6"
+            and min(_field(subject, "box_w") or 0., _field(subject, "box_h") or 0.) >= FRAME_SPANNING_EXTENT)
 
 
 def subject_spans_frame(subject):

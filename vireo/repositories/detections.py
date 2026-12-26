@@ -203,7 +203,7 @@ class DetectionsRepository:
             if focus:
                 self.conn.execute("""INSERT INTO subject_focus(detection_id, af, sharp, continuity)
                     VALUES (?, ?, 0, 0) ON CONFLICT(detection_id) DO UPDATE SET af=excluded.af""",
-                    (det_id, focus.evidence(box)))
+                    (det_id, focus.match(box)))
             ids.append(det_id)
 
         self._retire_unproduced_rows(photo_id, detector_model, runtime_fingerprint, ids)

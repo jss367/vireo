@@ -17,6 +17,7 @@ import numpy as np
 from focus_point import FocusMatch
 from repositories.location_picks import picks_in_force
 from services import detection_store
+from species_memberships import detector_covers_frame
 
 ANALYSIS_VERSION = 4
 REVIEWER_MODEL = "reviewer-selected"
@@ -237,7 +238,7 @@ def _refresh_focus(db, photo_id):
             sharp_id = measured[-1][1]
     rows = []
     for d in candidates:
-        af = point.evidence(_box(d)) if point else 0
+        af = point.match(_box(d)) if point else 0
         continuity = bool(previous and _burst_overlap(previous, d) >= BURST_SUBJECT_MIN_IOU)
         if af or sharp_id == d["id"] or continuity:
             rows.append((d["id"], af, sharp_id == d["id"], continuity))
@@ -246,7 +247,8 @@ def _refresh_focus(db, photo_id):
 
 def selection_evidence(db, photo_id, detections):
     point = db.subjects.focus_point(photo_id)
-    missed = bool(point and not any(point.evidence(_box(d)) == FocusMatch.CENTER for d in detections))
+    focused = [d for d in detections if point and point.match(_box(d)) == FocusMatch.CENTER]
+    missed = bool(point and all(detector_covers_frame(d) for d in focused))
     previous = db.subjects.previous_burst_subject(photo_id, workspace_id=db.catalog_key)
     switched = bool(previous and detections and _burst_overlap(previous, detections[0]) < BURST_SUBJECT_MIN_IOU)
     reason = ""
@@ -260,7 +262,9 @@ def selection_evidence(db, photo_id, detections):
         else:
             reason = db.subjects.primary_reason(first, detections[1]["id"])
     explanation = ("Primary subject: " + reason + ".") if reason else ""
-    if missed:
+    if missed and focused:
+        explanation += " Only a region covering nearly the whole photo contains the camera focus point."
+    elif missed:
         explanation += " Possible missed subject: no retained animal contains the camera AF point."
     if switched:
         explanation += " Possible subject switch since the previous burst frame."

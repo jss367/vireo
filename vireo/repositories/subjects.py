@@ -82,6 +82,28 @@ class SubjectsRepository:
         return self.conn.execute("""SELECT d.* FROM photo_subject_state st
             JOIN detections d ON d.id=st.detection_id WHERE st.photo_id=?""", (previous,)).fetchone()
 
+    def restore_frame_focus(self) -> int:
+        """Recover suppressed focus matches from EXIF without touching other evidence."""
+        from focus_point import focus_point
+        from repositories.retained_regions import covers_whole_frame_sql
+
+        missing = self.conn.execute(f"""
+            SELECT d.id, d.box_x AS x, d.box_y AS y, d.box_w AS w, d.box_h AS h, p.exif_data
+            FROM detections d JOIN photos p ON p.id=d.photo_id
+            LEFT JOIN subject_focus f ON f.detection_id=d.id
+            WHERE {covers_whole_frame_sql('d')} AND COALESCE(f.af, 0)=0 AND p.exif_data IS NOT NULL
+        """)
+        matches = []
+        for row in missing:
+            point = focus_point(row["exif_data"])
+            if point and (match := point.match(row)):
+                matches.append((row["id"], match))
+        self.conn.executemany("""
+            INSERT INTO subject_focus(detection_id, af, sharp, continuity) VALUES (?, ?, 0, 0)
+            ON CONFLICT(detection_id) DO UPDATE SET af=excluded.af
+        """, matches)
+        return len(matches)
+
     def focus_candidates(self, photo_id):
         return self.conn.execute("""SELECT d.id, d.box_x, d.box_y, d.box_w, d.box_h, d.category,
                 json_extract(s.features, '$.subject_sharpness') AS sharpness

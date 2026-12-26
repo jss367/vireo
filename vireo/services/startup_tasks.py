@@ -185,6 +185,9 @@ class StartupTasks:
         # move parentage here too, before Browse can serve the stale hierarchy.
         with init_db.transaction(immediate=True):
             init_db.repair_stale_folder_parents()
+            if not init_db.meta.get("frame_focus_restored"):
+                init_db.subjects.restore_frame_focus()
+                init_db.meta.set("frame_focus_restored", "1")
         with init_db.transaction():
             repaired_location_ancestors = init_db.repair_misclassified_location_ancestors()
         if repaired_location_ancestors:
