@@ -709,6 +709,23 @@ def test_library_day_sets_refuse_too_many_separate_runs(shared):
     assert (status(1000), status(1001)) == (200, 400)
 
 
+def test_library_day_sets_stay_within_sqlite_expression_depth():
+    import sqlite3
+
+    from repositories.navigation import _MAX_DAY_RUNS, date_condition
+
+    conn = sqlite3.connect(":memory:")
+    conn.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 1000)
+    conn.execute("CREATE TABLE photos (id INTEGER PRIMARY KEY, timestamp TEXT)")
+    conn.executemany("INSERT INTO photos (timestamp) VALUES (?)",
+                     [("2000-01-01T09:00:00",), ("2000-01-02T09:00:00",),
+                      (f"{1999 + _MAX_DAY_RUNS}-01-01T09:00:00",)])
+    chosen = ",".join(f"{2000 + year}-01-01" for year in range(_MAX_DAY_RUNS))
+    sql, params = date_condition("days", chosen)
+    rows = conn.execute(f"SELECT id FROM photos p WHERE {sql} ORDER BY id", params).fetchall()
+    assert rows == [(1,), (3,)]
+
+
 def test_library_day_sets_read_in_shooting_order():
     from library_view import LibraryView
 

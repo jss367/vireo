@@ -86,6 +86,20 @@ def date_condition(op, value):
 _MAX_DAY_RUNS = 1000
 
 
+def _any_of(terms):
+    """Join ``terms`` with OR as a balanced tree.
+
+    A flat ``a OR b OR c ...`` chain nests one level per term and would exceed
+    SQLite's default expression depth (1,000) for large day sets. Balanced
+    grouping keeps the depth logarithmic while SQLite still splits every OR
+    term for index use, since parentheses add no node to its expression tree.
+    """
+    if len(terms) == 1:
+        return terms[0]
+    middle = len(terms) // 2
+    return f"({_any_of(terms[:middle])} OR {_any_of(terms[middle:])})"
+
+
 def _days_condition(value):
     """Match photos taken on any of the comma-separated camera days in ``value``."""
     days = set()
@@ -113,7 +127,7 @@ def _days_condition(value):
         else:
             spans.append("(p.timestamp >= ? AND p.timestamp < ?)")
             params.append((last + date.resolution).isoformat())
-    return f"(({' OR '.join(spans)}) AND ({_DAY}) IS NOT NULL)", params
+    return f"(({_any_of(spans)}) AND ({_DAY}) IS NOT NULL)", params
 
 
 def folder_condition(op, value):
