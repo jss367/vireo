@@ -30,6 +30,10 @@ apply this policy automatically.
 
 ## Browser tests
 
+The Windows pull request job runs the Chromium smoke tests with two pytest
+workers on one runner. To reproduce the parallel run locally, use
+`PYTEST_ADDOPTS='-n 2' bash scripts/browser_smoke.sh chromium`.
+
 `tests/e2e` is excluded from the default `addopts`, so the browser suite only runs
 when asked for by name. It is timing-sensitive: under machine load a page load can
 stall past a locator's 30s timeout and fail a test that has nothing wrong with it.

@@ -73,27 +73,47 @@ def test_new_selection_replaces_old_unit_pass_even_when_lint_passed():
     assert linux_result.result([new, status("lint"), old], PREFIX, MERGE, "unit", SELECTION) == "waiting"
 
 
-def test_selection_must_match_the_hosted_shard(tmp_path, monkeypatch):
+@pytest.fixture
+def unit_selection(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     selection = tmp_path / ".test-impact" / "selected.txt"
     selection.parent.mkdir()
-    selection.write_bytes(b"abc")
     for name, value in {
         "HEAD_SHA": "a" * 40, "GITHUB_SHA": MERGE, "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "2", "GH_TOKEN": "test"
     }.items():
         monkeypatch.setenv(name, value)
+    return selection
+
+
+@pytest.mark.parametrize("size", [3, 256 * 1024])
+def test_selection_must_match_the_hosted_shard(unit_selection, monkeypatch, size):
+    contents = b"a" * size
+    unit_selection.write_bytes(contents)
+    digest = hashlib.sha256(contents).hexdigest()
 
     def read(request, timeout):
         assert "/commits/" + "a" * 40 + "/statuses" in request.full_url
         assert timeout == 5
-        return io.BytesIO(json.dumps([status("unit", MERGE + " " + SELECTION)]).encode())
+        return io.BytesIO(json.dumps([status("unit", MERGE + " " + digest)]).encode())
 
     monkeypatch.setattr(linux_result.urllib.request, "urlopen", read)
     assert linux_result.wait_for_pass("unit") == 12345
-    selection.write_bytes(b"abcd")
+    unit_selection.write_bytes(b"b" * size)
     clock = iter([0, 1, 31])
     monkeypatch.setattr(linux_result.time, "monotonic", lambda: next(clock))
     assert linux_result.wait_for_pass("unit") is None
+
+
+def test_oversized_selection_runs_hosted_without_polling(unit_selection, monkeypatch, capsys):
+    unit_selection.write_bytes(b"a" * (256 * 1024 + 1))
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("A selection too large for the worker should never poll or sleep")
+
+    monkeypatch.setattr(linux_result.urllib.request, "urlopen", unexpected)
+    monkeypatch.setattr(linux_result.time, "sleep", unexpected)
+    assert linux_result.wait_for_pass("unit") is None
+    assert "256 KiB" in capsys.readouterr().out
 
 
 def test_only_matching_linux_checks_can_replace_hosted_work():
@@ -115,6 +135,17 @@ def test_only_matching_linux_checks_can_replace_hosted_work():
             if step.get("name") == "Save photo regression evidence":
                 continue
             assert "steps.worker.outputs.status_id == ''" in step["if"]
+
+
+def test_windows_runs_browser_journeys_in_parallel_on_one_runner():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    smoke = jobs["e2e-smoke"]
+    windows = [row for row in smoke["strategy"]["matrix"]["include"] if row["os"] == "windows-latest"]
+    assert [row["browser"] for row in windows] == ["chromium"]
+    journeys = next(step for step in smoke["steps"] if step.get("id") == "journeys")
+    assert journeys["env"]["PYTEST_ADDOPTS"] == "${{ runner.os == 'Windows' && '-n 2' || '' }}"
+    assert journeys["run"] == "bash scripts/browser_smoke.sh ${{ matrix.browser }}"
+    assert not journeys.get("continue-on-error")
 
 
 def test_webkit_runs_on_linux_for_prs_and_macos_before_publication():
