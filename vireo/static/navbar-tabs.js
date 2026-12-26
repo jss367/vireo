@@ -363,8 +363,9 @@ function renderPageResults() {
   const grouped = !query && document.documentElement.dataset.libraryMode;
   // Website uses the sidebar in its own document so saved publishing
   // destinations can restore a source without changing the tab's view.
+  // Highlights reads the tab's view on its own page.
   /** @param {NavPage} page */
-  const usesView = page => page.href === '/website' || !!window.libraryToolForPath(page.href);
+  const usesView = page => ['/website', '/highlights'].includes(page.href) || !!window.libraryToolForPath(page.href);
   if (grouped) pages.sort((a, b) => Number(usesView(b)) - Number(usesView(a)));
   let section = '';
   pages.forEach(page => {

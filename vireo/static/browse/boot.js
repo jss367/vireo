@@ -419,7 +419,7 @@ function startBrowseFilterBar() {
   state.browseFilterInitPromise = VireoFilter.init({
     page: 'browse', skipRestore: !!fromLibrary,
     root: document.getElementById('vireoFilterBar'),
-    scopeLabel: 'Workspace \u00b7 All available media',
+    scopeLabel: 'Library \u00b7 All available media',
     onChange: onBrowseFilterChange,
     getScope: browseFilterScope,
     getContextRules: speciesContext,
@@ -896,7 +896,7 @@ function startDeepLinkFilterBar() {
     VireoFilter.init({
       page: 'browse',
       root: document.getElementById('vireoFilterBar'),
-      scopeLabel: 'Workspace · All available media',
+      scopeLabel: 'Library · All available media',
       onChange: onBrowseFilterChange,
       getScope: browseFilterScope,
       getContextRules: speciesContext,

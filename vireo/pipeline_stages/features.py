@@ -876,8 +876,8 @@ class _MaskPass:
             f"{self.photos_subthreshold_only} photo(s) have detections but every "
             f"detection is below the current detector_confidence threshold "
             f"({self.detector_confidence}). The pipeline will reject these photos "
-            "with `no_subject_mask`. Lower `detector_confidence` in workspace "
-            "settings to extract masks for them."
+            "with `no_subject_mask`. Lower `detector_confidence` in Settings "
+            "to extract masks for them."
         )
         summary = (
             f"Skipped — {self.photos_subthreshold_only} photo(s) below "

@@ -614,7 +614,7 @@ def _resolve_snapshot_paths(
         if root is None:
             return None, None, None, ImportFailure(
                 "new-images snapshot contains a path outside the "
-                f"active workspace's registered folders: {path}"
+                f"library's registered folders: {path}"
             )
         snapshot_paths_by_root.setdefault(root, []).append(path)
     # A snapshot can have been captured before a descendant of one of

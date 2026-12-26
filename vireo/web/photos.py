@@ -1572,7 +1572,7 @@ def create_photos_blueprint(
             return json_error(str(exc), 400)
         expected = body.get("expected_workspace_id")
         if expected is not None and (type(expected) is not int or expected != db.catalog_key):
-            return json_error("Active workspace changed; preview the selection again", 409)
+            return json_error("The library changed; preview the selection again", 409)
         expected_primary = body.get("expected_primary_detection_id")
         if expected_primary is not None and (type(expected_primary) is not int or expected_primary <= 0):
             return json_error("expected_primary_detection_id must be a positive integer", 400)

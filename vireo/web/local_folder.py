@@ -346,7 +346,7 @@ def create_local_folder_blueprint(
         except (TypeError, ValueError):
             return db, 0, json_error("workspace_id must be an integer", 400)
         if db.catalog_settings.get(workspace_id) is None:
-            return db, 0, json_error("Workspace not found", 404)
+            return db, 0, json_error("Library not found", 404)
         return db, workspace_id, None
 
     def _active_root_ids(db: Database, workspace_id: int) -> list[int]:
@@ -402,7 +402,7 @@ def create_local_folder_blueprint(
                 result.append(folder_id)
                 continue
             return [], json_error(
-                f"Folder {folder_id} is not a root of the active workspace", 404
+                f"Folder {folder_id} is not a library folder", 404
             )
         return sorted(set(result)), None
 
@@ -573,7 +573,7 @@ def create_local_folder_blueprint(
     def _legacy_error(db: Database, workspace_id: int) -> ErrorResponse | None:
         if legacy_local_state(db, workspace_id):
             return json_error(
-                "This workspace has a local session created by an earlier Vireo version. "
+                "This library has a local session created by an earlier Vireo version. "
                 "Finish or discard that session before starting folder-level local work.",
                 409,
             )

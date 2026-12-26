@@ -505,7 +505,7 @@ export function render() {
   var hasUnidentified = otherSections(data).some(function(section) { return !!section.photo_count; });
   var scopeSelect = /** @type {HTMLSelectElement} */ (document.getElementById('folderSelect'));
   if (scopeSelect.options.length <= 1 && !hasBuckets && !hasUnidentified && !data.meta.total_in_scope
-      && !highlightsScopeParams().has('year')) {
+      && !highlightsScopeParams().has('year') && !highlightsScopeParams().has('library_view')) {
     content.innerHTML = '';
     empty.style.display = 'block';
     meta.textContent = '';

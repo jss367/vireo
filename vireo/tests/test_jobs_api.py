@@ -10799,7 +10799,7 @@ def test_import_photos_parent_job_wrong_workspace_rejected(
             "carry_photo_ids": parent_photo_ids,
         })
     assert resp.status_code == 400
-    assert "different workspace" in resp.get_json()["error"]
+    assert "earlier photo set" in resp.get_json()["error"]
 
 
 @pytest.mark.parametrize("status", [

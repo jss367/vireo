@@ -341,7 +341,7 @@ class FolderMoves:
                 raise
             runner.push_event(job["id"], "progress", {
                 "current": 0, "total": 0, "current_file": "",
-                "phase": "Waiting for workspace jobs to finish before sending to NAS",
+                "phase": "Waiting for other jobs to finish before sending to NAS",
             })
 
             def report_blockers(blockers: str) -> None:

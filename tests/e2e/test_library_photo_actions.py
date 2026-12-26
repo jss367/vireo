@@ -73,7 +73,7 @@ def test_edit_crop_and_return_to_exact_library_photo(live_server, page, tmp_path
     assert db.get_photo_edit_recipe(live_server["data"]["photos"][0]) is None
 
 
-def test_change_highlight_order_and_refresh_group(live_server, page, tmp_path):
+def test_change_highlight_order_and_remove_a_highlight(live_server, page, tmp_path):
     pid = _add_frame(live_server, tmp_path)
     db = live_server["db"]
     old = live_server["data"]["photos"][0]
@@ -105,14 +105,12 @@ def test_change_highlight_order_and_refresh_group(live_server, page, tmp_path):
     expect(strip.last).to_have_attribute("aria-current", "true")
     expect(strip.first).to_be_visible()
     page.locator("#closeViewDialog").click()
-    page.goto(live_server["url"] + "/library?tool=highlights")
-    group = page.locator(".lv-card").filter(has_text="Red-tailed Hawk")
-    expect(group).to_have_attribute("data-photo", str(pid))
-    group.locator("button").first.click()
+    assert species_choices.ranked_in_scope(db, "Red-tailed Hawk") == [pid, old]
+    page.locator(f'.lv-card[data-photo="{pid}"] button').first.click()
     controls.get_by_role("button", name="Remove from Highlights").click()
     expect(controls).to_contain_text("Removed from Highlights")
     page.locator("#closeViewDialog").click()
-    expect(group).to_have_attribute("data-photo", str(old))
+    assert species_choices.ranked_in_scope(db, "Red-tailed Hawk") == [old]
 
 
 def test_choose_an_editable_copy_but_keep_snapshots_read_only(live_server, page, tmp_path):
@@ -171,6 +169,3 @@ def test_choose_the_species_and_comparison_scope(live_server, page, tmp_path):
     expect(compare).to_have_value("library")
     page.keyboard.press("ControlOrMeta+Shift+z")
     expect(controls).to_contain_text("Highlight 1 of 2 · Best")
-    page.goto(live_server["url"] + "/library?tool=highlights")
-    page.locator(".lv-card").filter(has_text="Red-tailed Hawk").locator("button").first.click()
-    expect(controls.get_by_role("combobox", name="Species")).to_have_value("Red-tailed Hawk")

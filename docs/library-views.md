@@ -126,6 +126,8 @@ The photo view picker beside the Vireo logo shows **All photos**, a saved view, 
 
 Choose a tab to switch tools. Open **Pages** to see every tool that works with the current photo view, including Map, Dashboard, Keywords and Life List. Selecting an unpinned tool opens a temporary tab. Use its pin to keep it in the strip. Drag pinned tabs to reorder them. Numbered shortcuts and the command palette use the same view.
 
+**Highlights** opens on its own page and ranks the photos of the current photo view. The picker still names the view there, and you can pick **All photos** or a saved view in it. To narrow by folder, date, species or place, choose **Open these photos in the Library**, use the sidebar, and open **Highlights** again.
+
 Pages such as Import and Jobs have their own scope. Choose **Library** to return to Browse with your photo view intact. Links to a specific photo or collection open their own selection.
 
 ## Upgrading from workspaces
@@ -142,7 +144,7 @@ If you have multiple whole-library local copies in progress, finish syncing them
 ## Try a trip view
 
 1. Choose **All photos**. In Places, choose Brazil. In Dates, choose 2026. If a parent is hidden because it has only one child, type its name in the section search.
-2. Open **Highlights** or **Map**. Both use this same set of photos. Click a species in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set.
+2. Open **Map**. It uses this same set of photos. Click a species in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set. Open **Highlights** to see the best photos of each species in this set.
 3. Choose **Save view**, enter **Brazil 2026** and choose **Save new live view**. Reopen it after importing more photos to see new matches. A missing drive leaves its photos in the count.
 4. To keep the trip exactly as it is today, save a snapshot instead. Open **Website** and check the selection and count before publishing.
 
@@ -172,7 +174,7 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 ## Tool limits and edits
 
-Highlights and Life List show your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. Highlights in All photos excludes rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
+Life List shows your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. The Highlights page ranks every species in the view, including species that only have AI predictions, and leaves out rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
 
 Use **Actions** on a selection, or on the whole matching set when nothing is selected. The menu’s first line says which. A checked stack includes its matching frames. A rating, flag or color label applies at once to a selection of up to 100 photos. For a larger selection or the whole view, review the count and confirm. Ratings, flags and color labels change shared photo metadata. The original settings context still holds undo history. For **By species**, **Identify**, **ID Conflicts**, **Review Photo Locations**, or **Possible misses**, choose **Prepare collection** to open a fixed selection in the full tool. Give the collection a name, choose **Create collection**, then open it in the review tool. Later changes to a live view leave the review set intact. Return to the same selection through **Library tools → Reopen review**. A collection spanning several earlier photo sets only appears in pickers that can show all its photos. The separate **Review** tab opens encounter review with its own history.
 

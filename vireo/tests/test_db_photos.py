@@ -611,7 +611,7 @@ def _listing(db, method):
     ("get_calendar_data", (2024,)),
 ])
 def test_listing_missing_collection_raises(db, lib, method, args):
-    with pytest.raises(ValueError, match="collection not found in active workspace"):
+    with pytest.raises(ValueError, match="collection not found in the library"):
         _listing(db, method)(*args, collection_id=987654)
 
 

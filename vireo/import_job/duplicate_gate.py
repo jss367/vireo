@@ -136,7 +136,7 @@ def _grant_twin_visibility(
     except Exception as exc:  # broad: per-file boundary; the failure is rolled back and recorded for this file
         log.exception("Duplicate photo workspace visibility failed")
         db.rollback()
-        _fail(state, rel, source_file, f"duplicate photo workspace visibility failed: {exc}")
+        _fail(state, rel, source_file, f"could not add the duplicate photo to the library: {exc}")
         return False
     batch_st.dup_granted_photo_ids.extend(new_grants)
     batch_st.dup_promoted_folder_ids.extend(promoted)
