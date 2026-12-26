@@ -9,6 +9,11 @@
 <link rel="stylesheet" href="/static/vireo-species-navigation.css">
 <title>Vireo - Highlights</title>
 <style>
+  /* A tab that came from the Library shows its photo view: the navbar picker
+     chooses the photos, so the page's own folder, year and species controls go. */
+  html[data-library-mode] #speciesView, html[data-library-mode] .highlights-controls .browse-axes,
+  html[data-library-mode] .own-scope { display:none; }
+  #libraryViewLine a { color:var(--accent); }
   /* Leave the last row's expand button above the fixed status bar. */
   body { padding-bottom: 36px; }
   .highlights-controls { display:flex; align-items:center; gap:20px; padding:12px 24px; background:var(--bg-secondary); border-bottom:1px solid var(--border-primary); flex-wrap:wrap; }
@@ -172,13 +177,17 @@
 {% include '_navbar.html' %}
 
 {% include '_species_view.html' %}
+<div class="highlights-meta" id="libraryViewLine" hidden>
+  Showing highlights from <strong id="libraryViewName"></strong>.
+  <a href="/library">Open these photos in the Library</a> to choose a folder, date, species or place.
+</div>
 <div class="highlights-controls" id="controlsBar">
   {% include '_species_navigation.html' %}
-  <div class="control-group">
+  <div class="control-group own-scope">
     <label for="folderSelect">Show highlights from</label>
     <select id="folderSelect"></select>
   </div>
-  <div class="control-group">
+  <div class="control-group own-scope">
     <label for="yearSelect">Capture year</label>
     <select id="yearSelect"><option value="">All Time</option></select>
   </div>
