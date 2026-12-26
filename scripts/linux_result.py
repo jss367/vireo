@@ -16,6 +16,8 @@ from pathlib import Path
 # Stable GitHub account ID for jss367. Workflows using GITHUB_TOKEN act as a bot.
 OWNER_ID = 3067731
 WAIT_SECONDS = {"lint": 45, "typecheck": 120, "chromium": 300, "webkit": 300, "unit": 120}
+# Omni's services/github/evidence.ts skips individual uncompressed files above this limit.
+MAX_SELECTION_BYTES = 256 * 1024
 
 
 def result(statuses, prefix, merge, task, selection):
@@ -45,7 +47,14 @@ def result(statuses, prefix, merge, task, selection):
 def wait_for_pass(task):
     env = os.environ
     prefix = f"vireo-linux/{env['GITHUB_RUN_ID']}/{env['GITHUB_RUN_ATTEMPT']}/"
-    selection = hashlib.sha256(Path(".test-impact/selected.txt").read_bytes()).hexdigest() if task == "unit" else None
+    selection = None
+    if task == "unit":
+        with Path(".test-impact/selected.txt").open("rb") as file:
+            contents = file.read(MAX_SELECTION_BYTES + 1)
+        if len(contents) > MAX_SELECTION_BYTES:
+            print(f"Unit selection exceeds the Linux worker's {MAX_SELECTION_BYTES // 1024} KiB limit.")
+            return None
+        selection = hashlib.sha256(contents).hexdigest()
     request = urllib.request.Request(
         f"https://api.github.com/repos/jss367/vireo/commits/{env['HEAD_SHA']}/statuses?per_page=100",
         headers={"Authorization": f"Bearer {env['GH_TOKEN']}"},

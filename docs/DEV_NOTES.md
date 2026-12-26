@@ -33,7 +33,9 @@ so other credentials for that account carry the same authority.
 
 - A unit pass covers **all** tests selected in `tests/` and `vireo/tests/`,
   without `--shard`. Each hosted Linux shard checks the SHA-256 digest of
-  its selection file independently. Full suites always run on GitHub.
+  its selection file independently. Omni skips artifact files larger than
+  256 KiB uncompressed, so shards with larger selections start hosted tests
+  without waiting for the worker. Full suites always run on GitHub.
 - A Chromium or WebKit pass requires both `tests/e2e/test_photo_quality.py`
   and `scripts/browser_smoke.sh` for that engine. The worker publishes only
   after both commands exit successfully without timing out.

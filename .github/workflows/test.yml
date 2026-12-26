@@ -553,6 +553,9 @@ jobs:
         id: journeys
         if: steps.worker.outputs.status_id == ''
         shell: bash
+        # Share the existing Windows runner and its browser installation.
+        env:
+          PYTEST_ADDOPTS: ${{ runner.os == 'Windows' && '-n 2' || '' }}
         run: bash scripts/browser_smoke.sh ${{ matrix.browser }}
 
       - name: Save browser failure evidence
