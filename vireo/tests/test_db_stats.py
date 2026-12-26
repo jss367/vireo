@@ -274,11 +274,11 @@ def test_coverage_stats_scopes(db, lib):
 
 
 def test_scope_rejects_unlinked_folder_and_unknown_collection(db, lib):
-    with pytest.raises(ValueError, match="folder not found in active workspace"):
+    with pytest.raises(ValueError, match="folder not found in the library"):
         dashboard_stats.get_coverage_stats(db, folder_id=lib["f_other"])
-    with pytest.raises(ValueError, match="collection not found in active workspace"):
+    with pytest.raises(ValueError, match="collection not found in the library"):
         dashboard_stats.get_coverage_stats(db, collection_id=9999)
-    with pytest.raises(ValueError, match="folder not found in active workspace"):
+    with pytest.raises(ValueError, match="folder not found in the library"):
         dashboard_stats.get_dashboard_stats(db, folder_id=lib["f_other"])
 
 
@@ -341,7 +341,7 @@ def test_folder_coverage_stats_scopes(db, lib):
     assert [(r["path"], r["total"], r["classified"]) for r in rows] == [
         ("/lib", 1, 1), ("/lib/a", 0, 0), ("/lib/empty", 0, 0),
     ]
-    with pytest.raises(ValueError, match="folder not found in active workspace"):
+    with pytest.raises(ValueError, match="folder not found in the library"):
         dashboard_stats.get_folder_coverage_stats(db, folder_id=lib["f_other"])
 
 

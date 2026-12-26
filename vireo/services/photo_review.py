@@ -117,7 +117,7 @@ class PhotoReviewService:
             old_values = {pid: photos[pid]["rating"] for pid in photo_ids if pid in photos}
             if not old_values:
                 if not is_batch:
-                    raise ValueError("Photo not in active workspace")
+                    raise ValueError("Photo not in the library")
                 return 0
             valid_ids = list(old_values)
             self.db.photo_review.set_ratings(valid_ids, rating)
@@ -174,9 +174,9 @@ class PhotoReviewService:
         with self.db.transaction(immediate=True, join=True):
             photos = self.db.photos.get_by_ids(ids + keeper_ids)
             if any(pid not in photos for pid in ids):
-                raise ValueError("Photo not in active workspace")
+                raise ValueError("Photo not in the library")
             if any(pid not in photos for pid in keeper_ids):
-                raise ValueError("Keeper photo not in active workspace")
+                raise ValueError("Keeper photo not in the library")
             for pid in keeper_ids:
                 if pid not in keepers and photos[pid]["flag"] == "rejected":
                     raise ValueError(f"Keeper photo {pid} is itself rejected")
@@ -259,7 +259,7 @@ class PhotoReviewService:
             old_values = {pid: photos[pid]["flag"] for pid in photo_ids if pid in photos}
             if not old_values:
                 if not is_batch:
-                    raise ValueError("Photo not in active workspace")
+                    raise ValueError("Photo not in the library")
                 return 0
             if observed_flags is not None and any(
                 (old_values.get(pid) or "none") != observed for pid, observed in observed_flags.items()

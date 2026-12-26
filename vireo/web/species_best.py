@@ -81,7 +81,7 @@ def scope_from(
     if visual_scope is not None and collection_id is not None:
         row = db.collections.get(collection_id)
         if row is None:
-            return json_error("Collection not found in active workspace", 404)
+            return json_error("Collection not found in the library", 404)
         if row["visual_json"] is not None:
             try:
                 visual = validate_visual_arg(json.loads(row["visual_json"]))

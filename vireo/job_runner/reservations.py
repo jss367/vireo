@@ -140,7 +140,7 @@ class WorkspaceReservations:
         a new transfer and a workspace deletion out while the request runs.
         """
         holder = {
-            "label": label or "a change in this workspace",
+            "label": label or "a change in this library",
             "started": time.monotonic(),
             "thread": threading.get_ident(),
         }
@@ -274,8 +274,8 @@ class WorkspaceReservations:
         if exclusive_holder is not None:
             self._raise_workspace_busy_locked(
                 workspace_id,
-                (f"Cannot complete {edit} while {{blockers}} holds this workspace. Try again when it finishes."
-                 if edit else "Wait for {blockers} to finish before starting another job or change in this workspace."),
+                (f"Cannot complete {edit} while {{blockers}} holds this library. Try again when it finishes."
+                 if edit else "Wait for {blockers} to finish before starting another job or change in this library."),
                 [], [exclusive_holder],
             )
         active = [j for j in self._jobs.values()
@@ -287,12 +287,12 @@ class WorkspaceReservations:
         if conflict is not None:
             transfer, tree = conflict
             if edit:
-                template = (f"Cannot complete {edit} while the NAS transfer ({{blockers}}) holds this workspace. "
+                template = (f"Cannot complete {edit} while the NAS transfer ({{blockers}}) holds this library. "
                             "Wait for it to finish so metadata synchronization and the file transfer stay consistent, "
                             "then try the edit again. No changes were saved.")
             elif tree is None:
                 template = ("Wait for the NAS transfer ({blockers}) to finish before starting "
-                            "another job in this workspace.")
+                            "another job in this library.")
             else:
                 # The folder is the user's to compare with what they chose;
                 # braces in it must survive the template formatting.
@@ -313,7 +313,7 @@ class WorkspaceReservations:
                 extra.append("a pipeline being added to the queue")
             self._raise_workspace_busy_locked(
                 workspace_id,
-                "This workspace is busy with {blockers}. Wait for {it} to finish, then try again.",
+                "This library is busy with {blockers}. Wait for {it} to finish, then try again.",
                 active, holders, extra,
             )
         return False

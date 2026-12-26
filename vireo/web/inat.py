@@ -618,7 +618,7 @@ def create_inat_blueprint(
                 places = get_db().locations.located_keywords_in_workspace()
                 place = next((row for row in places if row["id"] == location_id), None)
                 if place is None:
-                    return json_error("Select a workspace location with coordinates.")
+                    return json_error("Select a location with coordinates.")
                 return jsonify(inat.account_species(login, {
                     "lat": place["latitude"], "lng": place["longitude"], "radius": 10,
                 }))

@@ -414,7 +414,7 @@ def create_audit_blueprint(
                 rejected.append(path)
         if rejected:
             return json_error(
-                f"paths outside the active workspace's folders: {rejected}"
+                f"paths outside the library's folders: {rejected}"
             )
         # A workspace root may contain a descendant that another workspace has
         # staged as a local copy. Staging rebased the descendant's catalog

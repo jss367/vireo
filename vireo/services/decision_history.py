@@ -211,7 +211,7 @@ def replay(db: Database, entry: dict[str, Any], items: Sequence[Any], *, undo: b
             raise Superseded
     else:
         if len(db.photo_visibility.visible_photo_ids(old)) != len(old):
-            raise Conflict("Restore workspace access to the affected photos before retrying this decision.")
+            raise Conflict("Restore the affected photos to the library before retrying this decision.")
         flags = [pid for pid in old if "flag" in old[pid]]
         if flags:
             notes = db.edit_history.decisions.flag_notes(entry["id"], undo=undo)

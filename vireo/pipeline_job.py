@@ -2440,7 +2440,7 @@ def _reject_retired_import_mode(params):
         raise RuntimeError(
             "Pipeline import/archive mode has been removed. Use the Import "
             "page or /api/jobs/import-photos to copy photos into the archive, "
-            "then run Process on the imported workspace photos."
+            "then run Process on the imported photos."
         )
 
 
