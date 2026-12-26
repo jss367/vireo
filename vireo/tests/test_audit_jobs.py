@@ -27,6 +27,81 @@ def _start(client, check, review=None):
     return response.json["job_id"]
 
 
+@pytest.mark.parametrize("fixed", [False, True])
+def test_photo_checks_and_verification_are_separate_actions(app_and_db, tmp_path, fixed):
+    app, db = app_and_db
+    client = app.test_client()
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET path=? WHERE id=1", (str(tmp_path),))
+        db.conn.execute("UPDATE folders SET path=? WHERE id=2", (str(tmp_path / "January"),))
+        db.conn.execute("UPDATE photos SET file_size=5")
+    (tmp_path / "January").mkdir()
+    for name in ["bird1.jpg", "January/bird2.jpg", "bird3.jpg"]:
+        (tmp_path / name).write_bytes(b"photo")
+    review = _review(client, [1])[0] if fixed else None
+    headers = {"X-Vireo-Review": review} if fixed else {}
+
+    def summary():
+        return client.get("/api/audit/summary", headers=headers).json
+
+    def run(action):
+        job_id = _start(client, action, review)
+        job = wait_for_job_via_client(client, job_id, wait_for_history=True)
+        assert job["status"] == "completed", job["errors"]
+        return job
+
+    total = 1 if fixed else 3
+    assert summary()["actions"] == {"photos": {}, "integrity": {}}
+    photos = run("photos")
+    expected = set(audit.AUDIT_CHECKS) - {"integrity"}
+    if fixed:
+        expected -= {"untracked", "sidecars"}
+    assert set(photos["result"]["counts"]) == expected
+    assert photos["result"]["audit_timing"]["units"] == total
+    first = summary()
+    assert first["integrity"]["checked"] == 0
+    assert first["integrity"]["file_bytes"] == total * 5
+    assert first["actions"]["photos"]["ran_at"]
+    assert first["actions"]["integrity"] == {}
+    assert first["checks"]["integrity"] is None
+
+    verified = run("integrity")
+    assert [step["id"] for step in verified["steps"]] == ["integrity"]
+    assert verified["result"]["audit_timing"]["units"] == total * 5
+    second = summary()
+    assert second["actions"]["photos"] == first["actions"]["photos"]
+    assert second["actions"]["integrity"]["ran_at"]
+    assert second["integrity"]["checked"] == total
+    run("gps")
+    assert summary()["actions"] == second["actions"]
+    run("photos")
+    assert summary()["actions"]["integrity"] == second["actions"]["integrity"]
+    assert db.audit.reports(review)["integrity"]["job_id"] == verified["id"]
+    if fixed:
+        assert client.get("/api/audit/summary").json["actions"] == {"photos": {}, "integrity": {}}
+
+
+def test_action_estimates_scale_with_photos_and_bytes_without_copying_review_dates(app_and_db):
+    from services.audit_jobs import action_summary
+
+    app, db = app_and_db
+    client = app.test_client()
+    review = _review(client, [1])[0]
+    with db.transaction():
+        for action, check, units in [("photos", "gps", 100), ("integrity", "integrity", 1000)]:
+            db.conn.execute("""
+                INSERT INTO job_history(id, type, workspace_id, status, config, result)
+                VALUES (?, 'audit', ?, 'completed', json_object('check', ?),
+                        json_object('audit_timing', json_object('units', ?, 'seconds', 10)))
+            """, (action, db.catalog_key, action, units))
+            db.audit.save_report(action, review, check, 0, b"")
+    stats = {"total": 200, "file_bytes": 5000}
+    assert action_summary(db, "another-review", stats) == {
+        "photos": {"seconds": 20}, "integrity": {"seconds": 50},
+    }
+    assert action_summary(db, None, stats) == {"photos": {}, "integrity": {}}
+
+
 def test_all_checks_run_without_page_and_reopen_from_history(app_and_db):
     app, db = app_and_db
     client = app.test_client()
@@ -42,6 +117,9 @@ def test_all_checks_run_without_page_and_reopen_from_history(app_and_db):
     reports = client.get("/api/audit/reports").json
     assert not reports["active"]
     assert set(reports["reports"]) == set(audit.AUDIT_CHECKS)
+    actions = client.get("/api/audit/summary").json["actions"]
+    assert actions["photos"] == {"ran_at": reports["reports"]["gps"]["ran_at"]}
+    assert actions["integrity"] == {"ran_at": reports["reports"]["integrity"]["ran_at"]}
     second = _start(client, "drift")
     assert wait_for_job_via_client(client, second)["status"] == "completed"
     assert client.get("/api/audit/reports").json["reports"]["drift"]["job_id"] == second
@@ -108,6 +186,7 @@ def test_hash_recheck_refreshes_missing_originals_in_review(app_and_db, tmp_path
     job = wait_for_job_via_client(client, second)
     assert job["result"]["counts"] == {"integrity": 0, "orphans": 1}
     assert "1 finding" in job["result"]["summary"]
+    assert "audit_timing" not in job["result"]
     assert client.get("/api/audit/summary", headers=headers).json["checks"]["orphans"]["problem_count"] == 1
     assert client.get(f"/api/audit/reports/{first}/orphans", headers=headers).json == []
     rows = client.get(f"/api/audit/reports/{second}/orphans", headers=headers).json

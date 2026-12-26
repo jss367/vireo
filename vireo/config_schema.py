@@ -621,7 +621,8 @@ SCHEMA = {
         "category": "Processing", "scope": "both",
         "label": "Check faint animal regions with iNat21",
         "desc": (
-            "When a photo has no subject, check the strongest animal box below the "
+            "When a photo has no animal region or only whole-frame detector regions, "
+            "check the strongest remaining animal box below the "
             "detector threshold if its confidence is at least 10% and under 20%. Keep it when "
             "iNat21 identifies a bird, mammal, reptile or amphibian at 50% or higher. "
             "Turning this off stops new checks. Previously kept regions remain in the catalog."

@@ -497,7 +497,8 @@ def prepare_photo(db: Database, photo_id: int, media_dir: str) -> str:
     revision = uuid.uuid4().hex[:16]
     staged = None
     try:
-        proposal = _proposal(db, photo, gathered, edit, img)
+        evidence = rules.suggestion_evidence(gathered.evidence)
+        proposal = _proposal(db, photo, _Gathered(evidence, gathered.mask_usable), edit, img)
         recipe, framing, _notes = proposal
         if recipe or framing:
             edit.recipe = edit.display_recipe = recipe or {}

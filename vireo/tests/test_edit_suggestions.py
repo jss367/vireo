@@ -728,3 +728,18 @@ def test_publication_reuses_open_tone_but_respects_dismissal_and_saved_edit(pick
     db.set_photo_edit_recipe(pid, {"rotation": 90})
     version = Publication(db, directory, db.effective_config()).explicit(pid)
     assert version.recipe["rotation"] == 90 and not version.automatic
+
+
+def test_scene_box_stops_vetoing_the_crop_unless_explicitly_kept(pick):
+    app, db, pid = pick
+    scene = dict(BIRD, box=dict(x=0., y=0., w=1., h=1.))
+    (region,) = db.detections.save(pid, [scene], detector_model="megadetector-v6")
+    db.commit()
+    directory = _media_dir(app)
+    assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
+    assert _status(app.test_client(), pid)["photos"][str(pid)]["crop"]
+    db.conn.execute("UPDATE detections SET kept_subject=1 WHERE id=?", (region,))
+    db.commit()
+    assert _status(app.test_client(), pid)["missing"] == [pid]
+    assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
+    assert not _status(app.test_client(), pid)["photos"][str(pid)]["crop"]

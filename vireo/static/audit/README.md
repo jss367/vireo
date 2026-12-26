@@ -26,7 +26,12 @@ conventions). The template loads one entry module after the shared navbar:
 | `integrity.js` | Hash verification totals, current flagged files and Accept Current File |
 | `boot.js` | Binds actions, connects each report to its renderer, and loads the summary and Integrity tab |
 
-Each scan sends one `POST /api/jobs/audit` with the check name or `all`.
+Each scan sends one `POST /api/jobs/audit`. The `photos` plan runs the
+available checks except file verification. Only **Verify originals** sends
+`integrity`. Older clients can still request the combined `all` plan.
+The summary shows separate completion dates and estimates from active
+time per photo or per byte. A new fixed review may use a previous review’s
+rate. Completion dates always come from the current scope.
 The worker owns the plan. The page discovers the running job and completed
 reports through `GET /api/audit/reports` and reads details for one check
 at a time. A Jobs link specifies the job ID. Otherwise each tab shows its
