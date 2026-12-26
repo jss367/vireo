@@ -181,3 +181,26 @@ def test_recovery_requires_exact_bytes_and_an_empty_destination(tmp_path):
     original.unlink()
     disposable.recover(trashed, original, b"photo")
     assert original.read_bytes() == b"photo" and not trashed.exists()
+
+
+def test_review_marks_follow_the_pressed_buttons_and_card_badges(monkeypatch):
+    accessibility = SimpleNamespace(attr=dict.get, descendants=iter, matches_path=None, press=None)
+    monkeypatch.setitem(sys.modules, "macos_accessibility", accessibility)
+    workflows = runpy.run_path(str(SCRIPTS / "macos_workflows.py"))
+    marks = workflows["card_marks"]
+    assert marks("macos-smoke.jpg Picked 4 stars") == (True, 4)
+    assert marks("macos-smoke.jpg Picked ★ 2") == (True, 2)
+    assert marks("macos-smoke.jpg Rejected 4 stars") == (False, 4)
+    assert marks("macos-smoke.jpg") == (False, 0)
+    buttons = [
+        {"Role": "AXButton", "Title": "Pick", "Value": 1},
+        {"Role": "AXButton", "Description": "4 stars", "Value": 0},
+    ]
+    ui = SimpleNamespace(find_id=lambda name: buttons)
+    rated = workflows["viewer_rated"]
+    assert not rated(ui, 4)
+    buttons[1]["Value"] = 1
+    assert rated(ui, 4)
+    assert not rated(ui, 2)
+    buttons[0]["Value"] = 0
+    assert not rated(ui, 4)

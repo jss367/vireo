@@ -174,29 +174,31 @@ def import_and_flag(ui, source):
 
 def photo_card(ui, picked=False):
     from macos_accessibility import attr, descendants
+    from macos_workflows import card_marks
 
     for item in descendants(ui.find_id("viewResults")):
         if attr(item, "Role") == "AXButton":
             title = attr(item, "Title") or ""
-            if PHOTO in title and (not picked or "· Pick" in title):
+            if PHOTO in title and (not picked or card_marks(title)[0]):
                 return item
     return None
 
 
 def export_photo(ui, destination):
     from macos_accessibility import attr, press
+    from macos_workflows import card_marks, viewer_rated
 
     print("Check saved pick, rate by keyboard, undo and redo")
     press(ui.wait("saved pick in library", lambda: photo_card(ui, picked=True), timeout=45))
     ui.named("Edit photo")
     ui.shortcut(21)  # 4
-    ui.text("★ 4 · Pick", "viewDialog")
+    ui.wait("Pick and four stars in the viewer", lambda: viewer_rated(ui, 4))
     press(ui.control("closeViewDialog"))
 
     def check_rating(expected):
         def matches():
             card = photo_card(ui, picked=True)
-            return card and ("★ 4" in attr(card, "Title")) == expected
+            return card and (card_marks(attr(card, "Title"))[1] == 4) == expected
 
         ui.wait(f"four-star rating present = {expected}", matches)
 
