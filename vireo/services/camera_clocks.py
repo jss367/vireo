@@ -2,7 +2,8 @@
 
 Reads stored clock evidence for available library photos (``db.audit.camera_clock_rows``),
 groups it by folder and camera, and runs ``camera_clock.analyze_camera`` on
-each group with the local time zone at each GPS position (``time_zones``).
+each group with GPS positions, assigned places and exposure evidence.
+All time zone and daylight checks run locally.
 
 A folder with too few GPS fixes to measure its camera's clock borrows the
 clock error measured for the same camera in the nearest folder by date, within
@@ -12,17 +13,21 @@ finding still shows every reading and says where the hint came from.
 
 from __future__ import annotations
 
+import json
 import os
 from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import camera_clock
 import time_zones
 from camera_clock import CLOCK_ERROR_MIN_MINUTES, ClockFrame
 from capture_time import capture_time_token
+from clock_context import ClockPlace, bright_exposure
+from repositories.keyword_source import KEYWORD_SOURCE_MANUAL
 from services.clock_review import add_clock_reviews
 
 if TYPE_CHECKING:
@@ -66,6 +71,14 @@ def _number(value: object) -> float | None:
     return float(value)
 
 
+@lru_cache(maxsize=256)
+def _clock_place(value: str | None) -> ClockPlace | None:
+    if value is None:
+        return None
+    key, name, lat, lon, source = json.loads(value)
+    return ClockPlace(key, name, _number(lat), _number(lon), source == KEYWORD_SOURCE_MANUAL)
+
+
 def camera_name(row: sqlite3.Row) -> str | None:
     """Label a camera clock by model or make, plus the body serial when known."""
     model = str(row["model"]).strip() if row["model"] else ""
@@ -93,6 +106,9 @@ def frame_from_row(row: sqlite3.Row) -> ClockFrame | None:
         gps_utc=_parse_exif_time(row["gps_date_time"]),
         latitude=latitude,
         longitude=longitude,
+        place=_clock_place(row["clock_place"]),
+        bright=bright_exposure(_number(row["exposure_time"]), _number(row["f_number"]),
+                               _number(row["iso"]), row["flash"]),
     )
 
 
@@ -128,7 +144,8 @@ def check_camera_clocks(
     for i, row in enumerate(rows):
         if progress:
             progress(i, len(rows), row["filename"], "Reading camera times")
-        states[row["id"]] = (row["id"], row["timestamp"], row["file_mtime"], row["file_hash"], row["clock_state"])
+        states[row["id"]] = (row["id"], row["timestamp"], row["file_mtime"], row["file_hash"],
+                             row["clock_state"], row["clock_place"])
         frame = frame_from_row(row)
         if frame is None:
             continue

@@ -134,8 +134,19 @@ jobs:
         shell: bash
         run: >-
           python -m pytest tests/ vireo/tests/ -n 2 -v --tb=short --timeout=120 --timeout-method=thread
-          ${{ runner.os == 'Windows' && '--reruns 1 --reruns-delay 2' || '' }}
+          ${{ runner.os == 'Windows' && '--reruns 1 --reruns-delay 2 --record-test-times windows-test-times.json' || '' }}
           2>&1 | tee pytest-output.txt
+
+      # Timings only influence scheduling. Publish a new immutable snapshot
+      # after a successful Windows run, never from a PR or a release tag.
+      - name: Save Windows test times
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && !inputs.skip_impact_map
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: windows-test-times.json
+          key: windows-unit-times-v1-${{ github.sha }}-${{ hashFiles('windows-test-times.json') }}
+          enableCrossOsArchive: true
 
       # A test that only passed on its rerun keeps the job green but must not
       # disappear: list each one as a warning annotation so the run summary

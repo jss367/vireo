@@ -251,7 +251,7 @@ def _grep_files(
 
 
 def _grep_lines(
-    needle: str, rev: str, pathspecs: list[str], cwd: Path, word: bool = False,
+    needle: str, rev: str, pathspecs: list[str], cwd: Path, word: bool = False, regex: bool = False,
 ) -> dict[str, set[int]]:
     """``{path: {lineno, ...}}`` for lines under ``pathspecs`` at ``rev`` containing ``needle``.
 
@@ -259,7 +259,7 @@ def _grep_lines(
     when grepping for a Python identifier so ``alpha`` doesn't pull in
     ``test_alpha``.
     """
-    cmd = ["git", "grep", "-n", "-F"]
+    cmd = ["git", "grep", "-n", "-E" if regex else "-F"]
     if word:
         cmd.append("-w")
     cmd += ["-e", needle, rev, "--", *pathspecs]
@@ -655,6 +655,52 @@ def _reference_strings(path: str, base: str, cwd: Path) -> set[str]:
     return names
 
 
+def _registered_template_lines(source: str, name: str, hits: set[int]) -> set[int] | None:
+    """Map a literal page registry entry to the shared view that renders it.
+
+    Registering the blueprint runs in every app fixture. Only narrow when
+    every reference is a registry value and the registry still feeds the
+    known view. Other references keep the usual whole-module fallback.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    entries = {
+        value.lineno
+        for stmt in tree.body
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Dict)
+        and len(stmt.targets) == 1 and ast.unparse(stmt.targets[0]) == "_TEMPLATES"
+        for value in stmt.value.values
+        if isinstance(value, ast.Constant) and value.value == name
+    }
+    if not entries or entries != hits:
+        return None
+    uses = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == "_TEMPLATES"]
+    if len(uses) != 2:
+        return None
+
+    def function(parent, name):
+        matches = [f for f in parent.body if isinstance(f, ast.FunctionDef) and f.name == name]
+        return matches[0] if len(matches) == 1 else None
+
+    blueprint = function(tree, "create_pages_blueprint")
+    if not blueprint or not any(
+        isinstance(loop, ast.For) and ast.unparse(loop.target) == "(path, template)"
+        and ast.unparse(loop.iter) == "_TEMPLATES.items()"
+        and len(loop.body) == 1 and ast.unparse(loop.body[0]) == "_register_template_route(path, template)"
+        for loop in blueprint.body
+    ):
+        return None
+    register = function(blueprint, "_register_template_route")
+    if not register or ast.unparse(register.body[-1]) != "blueprint.add_url_rule(path, endpoint, render_page)":
+        return None
+    view = function(register, "render_page")
+    if not view or len(view.body) != 1 or ast.unparse(view.body[0]) != "return render_template(template)":
+        return None
+    return {view.body[0].lineno}
+
+
 # Tests that iterate the production source tree (contract scans of the
 # form ``vireo_dir.glob("*.py")`` or ``package_root.rglob("*.py")``) read
 # a module's source without executing any of its lines, so a production
@@ -749,6 +795,7 @@ def _add_mention_selections(
     sel: Selection,
     needle: str | None = None,
     word: bool = False,
+    regex: bool = False,
 ) -> bool:
     """Select tests that mention ``needle`` (defaults to ``path``'s basename) in their source.
 
@@ -766,7 +813,7 @@ def _add_mention_selections(
     if needle is None:
         needle = os.path.basename(path)
     mentioned = False
-    for test_file, linenos in _grep_lines(needle, base, test_specs, cwd, word=word).items():
+    for test_file, linenos in _grep_lines(needle, base, test_specs, cwd, word=word, regex=regex).items():
         if not is_unit_test_file(test_file):
             continue
         mentioned = True
@@ -781,7 +828,7 @@ def _add_mention_selections(
         else:
             sel.files.add(test_file)
             sel.note(f"{path}: {test_file} mentions '{needle}' (whole file)")
-    for test_file in _grep_files(needle, head, test_specs, cwd, word=word):
+    for test_file in _grep_files(needle, head, test_specs, cwd, word=word, regex=regex):
         if is_unit_test_file(test_file) and test_file not in sel.files and not _show(base, test_file, cwd):
             mentioned = True
             sel.files.add(test_file)
@@ -847,6 +894,7 @@ def _select_for_diff(
         return sel
 
     hunks_by_path = old_side_hunks(base, head, cwd)
+    checked_template_readers = False
     test_specs = _unit_test_pathspecs()
     source_specs = ["vireo/*.py", "scripts/*.py"]
     for d in UNIT_TEST_DIRS:
@@ -889,7 +937,7 @@ def _select_for_diff(
                 _add_mention_selections(path, base, head, cwd, impact, test_specs, sel)
                 continue
 
-            hunks = hunks_by_path.get(path)
+            hunks = hunks_by_path.get(path, [])
             source = _show(base, path, cwd) or ""
             widened = None if (status == "D" or not hunks) else impacted_lines(hunks, source)
 
@@ -951,12 +999,26 @@ def _select_for_diff(
         # a template that includes it) stand in for the file itself.
         if kind == "asset":
             names = _reference_strings(path, base, cwd)
+            if not checked_template_readers and any(name.endswith(".html") for name in names):
+                # Template contracts can enumerate or read files without ever
+                # rendering a page or naming the specific file in the test.
+                _add_mention_selections(
+                    path, base, head, cwd, impact, test_specs, sel,
+                    needle=r"""['"](vireo/)?templates['"/]|r?glob\(.*\.html|(list_templates|get_template)\(""",
+                    regex=True,
+                )
+                checked_template_readers = True
             total = 0
             for name in names:
                 for src, linenos in _grep_lines(name, base, source_specs, cwd).items():
                     if not impact.has_file(src):
                         continue
-                    widened = expand_to_functions(linenos, function_spans(_show(base, src, cwd) or ""))
+                    source = _show(base, src, cwd) or ""
+                    widened = expand_to_functions(linenos, function_spans(source))
+                    if src == "vireo/web/pages.py" and src not in hunks_by_path and name.endswith(".html"):
+                        renderer = _registered_template_lines(source, name, linenos)
+                        if renderer and impact.tests_for_lines(src, renderer):
+                            widened = renderer
                     picked = impact.tests_for_lines(src, widened)
                     total += len(picked)
                     sel.ids |= picked

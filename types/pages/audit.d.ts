@@ -21,7 +21,7 @@ interface AuditClockBreak {
 }
 interface AuditClockFix {
   recorded_zone?: string | null; target_zone?: string | null; keeps_instant?: boolean;
-  dependent_fixes?: AuditClockFix[];
+  dependent_fixes?: AuditClockFix[]; example?: string;
   expected_state: string; group: string; count: number; first: string; last: string; refs: number[];
   recorded_offset: string | null; target_offset: string | null; shift_minutes: number;
   label: string; explanation: string; recommended: boolean;

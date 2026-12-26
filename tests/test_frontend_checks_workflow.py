@@ -48,6 +48,35 @@ def test_unneeded_jobs_are_skipped_before_runner_allocation(pr_jobs):
     assert pr_jobs["test"]["if"] == "always()"
 
 
+def test_windows_shards_share_one_verified_timing_snapshot(pr_jobs):
+    main = yaml.safe_load((ROOT / ".github/workflows/test-main.yml").read_text())["jobs"]["full-suite"]
+    record = next(step for step in main["steps"] if "--record-test-times" in step.get("run", ""))
+    save = next(step for step in main["steps"] if step.get("name") == "Save Windows test times")
+    assert main["steps"].index(record) < main["steps"].index(save)
+    assert "runner.os == 'Windows'" in record["run"] and "runner.os == 'Windows'" in save["if"]
+    assert "github.ref == 'refs/heads/main'" in save["if"]
+
+    changes = pr_jobs["changes"]
+    lookup = next(step for step in changes["steps"] if step.get("id") == "times")
+    assert lookup["with"]["lookup-only"] is True
+    assert save["with"]["key"].startswith(lookup["with"]["restore-keys"])
+    assert changes["outputs"]["windows_times"] == "${{ steps.times.outputs.cache-matched-key }}"
+    steps = pr_jobs["unit"]["steps"]
+    restore = next(step for step in steps if step.get("id") == "timings")
+    verify = next(step for step in steps if step.get("name") == "Verify Windows test times")
+    run = next(step for step in steps if step.get("name") == "Run tests")
+    assert steps.index(restore) < steps.index(verify) < steps.index(run)
+    assert restore["with"]["key"] == "${{ needs.changes.outputs.windows_times }}"
+    assert restore["with"]["fail-on-cache-miss"] is True and "restore-keys" not in restore["with"]
+    assert "steps.timings.outputs.cache-hit != 'true'" in verify["if"]
+    assert restore["if"] in run["run"] and restore["if"] in verify["if"]
+    path = save["with"]["path"]
+    for step in (save, lookup, restore):
+        assert step["with"]["path"] == path and step["with"]["enableCrossOsArchive"] is True
+    assert f"hashFiles('{path}')" in save["with"]["key"] and f"hashFiles('{path}')" in verify["if"]
+    assert f"--record-test-times {path}" in record["run"] and f"--shard-times {path}" in run["run"]
+
+
 @pytest.fixture
 def run_gate(pr_jobs):
     if sys.platform == "win32":
@@ -75,7 +104,7 @@ def run_gate(pr_jobs):
     return run
 
 
-@pytest.mark.parametrize("flags", itertools.product(["true", "false"], repeat=3))
+@pytest.mark.parametrize("flags", list(itertools.product(["true", "false"], repeat=3)))
 def test_gate_accepts_only_the_selected_jobs_running(run_gate, flags):
     result = run_gate(dict(zip(("python", "build", "native"), flags, strict=True)))
     assert result.returncode == 0, result.stdout + result.stderr
