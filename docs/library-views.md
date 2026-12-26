@@ -175,6 +175,14 @@ stored metadata from available photos in the library, or in the fixed review
 when you open Audit from a filtered view or selection. Each check shows its
 findings before you apply a fix.
 
+In **GPS Jumps**, choose **Review on map** to compare the recorded position
+with the photos taken just before and after it. Select a thumbnail to inspect
+a photo. Expand **Coordinates** for the exact values. If the camera returned
+near its starting point, Vireo may suggest a location from a neighboring
+photo. Choose **Use suggested location** to update the affected photos in the
+catalog, or **Restore camera GPS** to undo the correction. A jump without a
+return shows both positions for comparison only.
+
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.
 

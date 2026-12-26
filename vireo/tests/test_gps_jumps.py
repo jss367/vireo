@@ -46,7 +46,9 @@ def test_review_gps_excursion(app_and_db):
     url = "/api/audit/gps-jumps"
     finding, jump = client.get(url).get_json()
     assert jump["kind"] == "jump" and jump["before"] == "DSC_1003.NEF"
+    assert jump["ids"] == ids[3:5]
     assert finding["ids"] == ids[1:3]
+    assert finding["filenames"] == ["DSC_1001.NEF", "DSC_1002.NEF"]
     assert finding["return_seconds"] == 5
     assert client.post(url, json={"folder_id": folder, "key": "stale", "action": "apply"}).status_code == 409
     for _ in range(2):
@@ -85,6 +87,8 @@ def test_short_excursion_too_fast_to_travel_is_flagged(app_and_db):
     assert findings[0]["ids"] == ids[1:4]
     assert 800 < findings[0]["distance"] < 860
     assert findings[0]["suggested"]["latitude"] == HOME[0]
+    assert findings[0]["before_point"] == findings[0]["suggested"]
+    assert findings[0]["after_point"] == {"latitude": HOME[0] + 0.0006, "longitude": HOME[1]}
 
 
 def test_out_and_back_the_camera_could_travel_is_not_flagged(app_and_db):

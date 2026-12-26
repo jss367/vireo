@@ -5,6 +5,7 @@ carry ``data-if-broken`` instead of an inline ``onerror``. These tests click,
 hover and fail image loads the way a user's browser would.
 """
 
+import json
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -24,11 +25,7 @@ L.markerClusterGroup = function() {
 '''
 
 
-def _open_map(live_server, page, *, thumbnail_status):
-    db = live_server['db']
-    db.conn.execute('UPDATE photos SET latitude=37+id*2, longitude=-122+id*2')
-    db.conn.commit()
-
+def _use_leaflet(page):
     def dependency(route):
         url = route.request.url
         if url.endswith('/leaflet.js'):
@@ -42,6 +39,14 @@ def _open_map(live_server, page, *, thumbnail_status):
 
     page.route('https://unpkg.com/**', dependency)
     page.route('**/*.png', lambda route: route.abort())
+
+
+def _open_map(live_server, page, *, thumbnail_status):
+    db = live_server['db']
+    db.conn.execute('UPDATE photos SET latitude=37+id*2, longitude=-122+id*2')
+    db.conn.commit()
+
+    _use_leaflet(page)
     if thumbnail_status != 200:
         page.route('**/thumbnails/**', lambda route: route.fulfill(status=thumbnail_status, body=''))
     page.goto(f"{live_server['url']}/map")
@@ -149,3 +154,74 @@ def test_map_registers_no_page_hooks_and_loads_without_errors(live_server, page)
     )
     assert registered == []
     assert errors == []
+
+
+def _seed_jump(live_server, latitudes):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"][:len(latitudes)]
+    for i, (pid, latitude) in enumerate(zip(ids, latitudes, strict=True)):
+        exif = {
+            "EXIF": {"DateTimeOriginal": f"2026:01:01 10:00:0{i}", "Model": "Camera"},
+            "MakerNotes": {"ShutterCount": 100 + i},
+            "Composite": {"GPSLatitude": latitude, "GPSLongitude": -117},
+        }
+        db.conn.execute("UPDATE photos SET exif_data=?, latitude=?, longitude=-117 WHERE id=?",
+                        (json.dumps(exif), latitude, pid))
+    db.commit()
+    return ids
+
+
+def test_gps_review_compares_and_restores_in_a_fixed_review(live_server, page):
+    _use_leaflet(page)
+    ids = _seed_jump(live_server, [32, 32.008, 32.0006])
+    url = live_server["url"]
+    page.goto(url + "/audit")
+    made = page.evaluate("""async ids => {
+      const send = (path, body) => fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body)}).then(r => r.json());
+      const view = {version: 1, source: {kind: 'library'}};
+      const preview = await send('/api/library/preview', {action: 'collection', view, selection: ids});
+      return send('/api/library/collections', {action: 'collection', token: preview.token, name: 'GPS frames'});
+    }""", ids)
+    audit = f"{url}/audit?collection_id={made['collection']}&library_review={made['review']}#gps"
+    page.goto(audit)
+    page.locator("#btnGps").click()
+    page.get_by_role("link", name="Review on map").click()
+    expect(page.locator(".map-filterbar")).to_be_hidden()
+    expect(page.locator(".gps-pin")).to_have_count(3)
+    expect(page.locator(".gps-pin.gps-suggested")).to_have_text("Suggested · After")
+    expect(page.locator(".gps-pin.gps-recorded")).to_be_in_viewport()
+    expect(page.locator(".gps-pin.gps-before")).to_be_in_viewport()
+    expect(page.locator(".leaflet-overlay-pane path[stroke-dasharray]")).to_have_count(1)
+    expect(page.locator(".sidebar-card")).to_have_count(1)
+    expect(page.locator(".gps-legs")).to_contain_text("890 m in 1 s")
+    page.locator(".sidebar-card").click()
+    expect(page.locator(".popup-title")).to_have_text("hawk2.jpg")
+    first = page.url
+    page.get_by_role("button", name="Use suggested location").click()
+    restore = page.get_by_role("button", name="Restore camera GPS")
+    expect(restore).to_be_visible(timeout=15000)
+    db = live_server["db"]
+    assert db.locations.get_effective(ids)[ids[1]]["latitude"] == 32.0006
+    restore.click()
+    expect(page.get_by_role("button", name="Use suggested location")).to_be_visible(timeout=15000)
+    assert db.locations.get_effective(ids)[ids[1]]["latitude"] == 32.008
+    assert db.audit.get_runs() == {}
+    page.locator("#gpsBack").click()
+    expect(page).to_have_url(audit)
+    expect(page.locator("#gpsBadge")).to_have_text("1")
+    page.goto(first)
+    expect(page.locator("#gpsMessage")).to_contain_text("latest GPS Jumps report")
+    expect(page.locator("#gpsAction")).to_be_hidden()
+
+
+def test_one_way_gps_jump_has_no_correction(live_server, page):
+    _use_leaflet(page)
+    _seed_jump(live_server, [32, 33])
+    page.goto(live_server["url"] + "/audit#gps")
+    page.locator("#btnGps").click()
+    page.get_by_role("link", name="Review on map").click()
+    expect(page.locator(".gps-pin")).to_have_count(2)
+    expect(page.locator(".sidebar-card")).to_have_count(2)
+    expect(page.locator("#gpsEvidence")).to_contain_text("no suggested correction")
+    expect(page.locator("#gpsAction")).to_be_hidden()

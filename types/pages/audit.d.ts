@@ -1,3 +1,4 @@
+/// <reference path="../gps-jumps.d.ts" />
 /// <reference path="../eta.d.ts" />
 // The Audit page (vireo/static/audit/): the /api/audit/* payloads it renders
 // and the shared globals its shared.js reads.
@@ -31,10 +32,6 @@ interface AuditCaptureTimeJob {
   result?: {updated: number; skipped: number; failed: number} | null;
 }
 interface AuditCheckRun {problem_count: number; ran_at: string}
-interface AuditReportIndex {
-  active: string | null; review: string | null; name: string;
-  reports: Record<string, {job_id:string; ran_at:string; problem_count:number; superseded?:boolean}>;
-}
 interface AuditRun {
   type: string; status: string; config: {review?:string}; steps: {status:string}[];
   errors?: string[]; result?: {summary:string};

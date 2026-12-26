@@ -73,6 +73,9 @@ def _finding(before: ClockFrame, run: list[ClockFrame], after: ClockFrame, folde
         kind="excursion",
         key=key,
         ids=ids,
+        filenames=[frame.filename for frame in run],
+        before_point=anchor,
+        after_point=end,
         folder=folder,
         first=first.filename,
         last=last.filename,
@@ -110,6 +113,7 @@ def _sequence_findings(sequence: list[ClockFrame], folder: str,
         if meters >= JUMP_MIN_METERS and meters / max(1, seconds) >= JUMP_MIN_SPEED:
             yield dict(
                 kind="jump",
+                ids=[before.ref, after.ref],
                 folder=folder,
                 camera=before.camera,
                 before=before.filename,

@@ -9,6 +9,7 @@
 // photoThumbnailUrl come from vireo-utils.js, which _navbar.html loads first
 // and nobody replaces, so they are bound once.
 
+export const {followOperation, failure} = window.vireoOperations;
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const photoThumbnailUrl = window.photoThumbnailUrl;
