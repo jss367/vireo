@@ -200,7 +200,7 @@ export function renderCardInfo(/** @type {BrowsePhoto} */ p) {
     infoHtml += renderCardField(field, p);
   });
   if (p.virtual_copy_count) {
-    infoHtml += '<div class="grid-card-meta" title="Right-click and choose View Versions">' +
+    infoHtml += '<div class="grid-card-meta" title="Right-click and choose View versions">' +
       p.virtual_copy_count + (p.virtual_copy_count === 1 ? ' virtual copy' : ' virtual copies') + '</div>';
   }
   return infoHtml;

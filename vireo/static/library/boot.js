@@ -12,7 +12,7 @@ import {editLabel,openActions,showSelection} from './actions-menu.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
-import {burst,compare,photoMenu,rank} from './selection.js';
+import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,marks,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
@@ -792,7 +792,7 @@ function card(row) {
       const group = members(row);
       const ids = group.every(id => selected.has(id)) ? [...selected] : group;
       photoMenu(event, ids, row, {
-        open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
+        open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), mapHint:mapHint(ids,result.photos || []), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
       });
@@ -1186,18 +1186,21 @@ function menuEdit(edit) {
 el('actionMenu').addEventListener('click', () => {
   if (!ready) return;
   const ids = [...selected];
-  /** @type {[string, (() => unknown)?][]} */
+  const hint = mapHint(ids,result.photos || []);
+  /** @type {[string, (() => unknown)?, {disabled?:boolean, disabledHint?:string, danger?:boolean}?][]} */
   const commands = [['Export…',()=>previewAction('export')],['Process…',()=>previewAction('process')],
     ['Fixed collection…',()=>previewAction('collection')]];
   if (ids.length) commands.push(['']);
   if (ids.length > 1) commands.push(['Compare in pairs',()=>compare(ids)],['Review as a burst',()=>burst(ids)]);
-  if (ids.length) commands.push([ids.length > 1 ? 'Rank these photos' : 'Rank related frames',()=>rank(ids)],
+  if (ids.length) commands.push([ids.length > 1 ? 'Rank these photos' : 'Rank this burst',()=>rank(ids)],
     ['Add keyword…',()=>openDetails(ids,'keyword')],['Add to collection…',()=>openDetails(ids,'collection')],
     ['Adjust capture time…',()=>openDetails(ids,'time')],['Export settings…',()=>openDetails(ids,'export')],
-    ['Details and metadata…',()=>openDetails(ids)],['Show on map',()=>showOnMap(ids)],
+    ['Details and metadata…',()=>openDetails(ids)],
+    // The same command as the photo menu, off for the same reason.
+    ['Show on map',()=>showOnMap(ids),{disabled:!!hint,disabledHint:hint}],
     ['Edit selected photos…',()=>openDetails(ids,'edit')],
-    ['Prepare full-resolution previews and originals',()=>openDetails(ids,'prepare')],
-    ['Delete…',()=>openDetails(ids,'delete')],[''],
+    ['Prepare full-resolution files',()=>openDetails(ids,'prepare')],
+    [deleteLabel(ids),()=>openDetails(ids,'delete'),{danger:true}],[''],
     ['Clear selection',()=>{
       if (gridActions) gridActions.clear();
       else selected.clear();

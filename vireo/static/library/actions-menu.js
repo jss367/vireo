@@ -69,14 +69,16 @@ function moveFocus(menu, event) {
  * Open the Actions menu under its button. `heading` says which photos the
  * items act on.
  * @param {string} heading @param {(edit:Edit)=>unknown} review
- * @param {[string, (() => unknown)?][]} commands An entry with no handler is a separator.
+ * @param {[string, (() => unknown)?, {disabled?:boolean, disabledHint?:string, danger?:boolean}?][]} commands
+ *   An entry with no handler is a separator. The optional third element can
+ *   turn the item off with a reason or mark it as destructive.
  */
 export function openActions(heading, review, commands) {
   const box = menuButton.getBoundingClientRect();
   /** @type {LibraryMenuItem[]} */
   const items = [{heading}, ...reviewRows(review), {separator:true}];
-  for (const [label, run] of commands) {
-    items.push(run ? {label, onClick:() => Promise.resolve().then(run).catch(failure)} : {separator:true});
+  for (const [label, run, extra] of commands) {
+    items.push(run ? {label, ...extra, onClick:() => Promise.resolve().then(run).catch(failure)} : {separator:true});
   }
   const menu = window.openContextMenu({clientX:box.left, clientY:box.bottom + 4, target:menuButton}, items, {
     returnFocus:menuButton,

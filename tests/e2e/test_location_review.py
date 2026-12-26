@@ -2452,7 +2452,7 @@ def test_location_review_omits_unusable_collections(live_server, page):
         expect(row.locator(".collection-resolve-btn")).to_have_count(0)
         row.click(button="right")
         menu = page.locator(".vireo-ctx-menu")
-        expect(menu.get_by_text("Edit Rules", exact=True)).to_be_visible()
+        expect(menu.get_by_text("Edit rules", exact=True)).to_be_visible()
         expect(menu.get_by_text("Name locations from GPS", exact=True)).to_have_count(0)
         expect(menu.get_by_text("Group missing GPS by time")).to_have_count(0)
         page.keyboard.press("Escape")

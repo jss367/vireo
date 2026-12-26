@@ -329,17 +329,81 @@ def test_copy_saved_edits_from_clicked_photo_and_paste_only_to_checked_photos(li
         assert page.request.get(f"{url}/api/photos/{target}/edit-recipe").json()["recipe"]["adjustments"]["exposure"] == 1.5
 
 
-def test_map_action_uses_right_clicked_selection_and_explains_missing_gps(live_server, page):
+def test_map_action_uses_right_clicked_selection(live_server, page):
+    db = live_server["db"]
+    cards = _home(live_server, page)
+    ids = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
+    db.conn.execute("UPDATE photos SET latitude = 1.5, longitude = 2.5 WHERE id = ?", (ids[1],))
+    db.conn.commit()
+    page.route("https://unpkg.com/**", lambda route: route.abort())
+    page.reload()
+    expect(cards).to_have_count(5)
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    cards.last.locator("img").click(button="right")
+    item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(item).to_have_attribute("aria-disabled", "false")
+    with page.expect_request("**/api/library/resolve") as request:
+        item.click()
+    assert request.value.post_data_json["view"]["rules"] == [{"field": "photo_ids", "value": ids}]
+    expect(page.locator("#toolSummary")).to_contain_text("1 with coordinates")
+    expect(page.locator("#coverage")).to_contain_text("2 photos")
+
+
+def test_map_action_is_off_when_no_chosen_photo_has_coordinates(live_server, page):
+    cards = _home(live_server, page)
+    cards.first.locator("img").click(button="right")
+    item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(item).to_have_attribute("aria-disabled", "true")
+    expect(item).to_have_attribute("title", "This photo has no coordinates")
+    item.click(force=True)
+    expect(page.locator(".vireo-ctx-menu")).to_be_visible()
+    page.keyboard.press("Escape")
+
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    cards.last.locator("img").click(button="right")
+    expect(item).to_have_attribute("title", "None of these photos has coordinates")
+    page.keyboard.press("Escape")
+    page.locator("#actionMenu").click()
+    action = page.locator("#actionItems").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(action).to_have_attribute("aria-disabled", "true")
+    expect(action).to_have_attribute("title", "None of these photos has coordinates")
+
+
+def test_map_action_stays_on_when_the_grid_does_not_load_coordinates(live_server, page):
+    """Without the location card field the rows cannot say, so the command stays
+    available and the map explains the missing coordinates."""
+    config.save({**config.load(), "browse_card_fields": ["filename", "rating"]})
     cards = _home(live_server, page)
     cards.first.locator("input").check()
     cards.last.locator("input").check()
-    ids = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
     cards.last.locator("img").click(button="right")
-    with page.expect_request("**/api/library/resolve") as request:
-        page.locator(".vireo-ctx-menu").get_by_text("Show on map", exact=True).click()
-    assert request.value.post_data_json["view"]["rules"] == [{"field": "photo_ids", "value": ids}]
+    item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(item).to_have_attribute("aria-disabled", "false")
+    with page.expect_request("**/api/library/resolve"):
+        item.click()
     expect(page.locator("#viewResults")).to_contain_text("no coordinates")
     expect(page.locator("#coverage")).to_contain_text("2 photos")
+
+
+def test_photo_menu_names_inspect_and_sets_delete_apart(live_server, page):
+    _pictures(page)
+    cards = _home(live_server, page)
+    cards.first.locator("img").click(button="right")
+    menu = page.locator(".vireo-ctx-menu")
+    labels = menu.locator(".vireo-ctx-item").all_text_contents()
+    # Sentence case: only the first word, page names and proper nouns are capitalized.
+    allowed = {"Browse", "Finder", "File", "Explorer", "JPEG", "iNaturalist", "Highlights", "RAW"}
+    for label in labels:
+        words = label.replace("…", "").split()
+        assert all(word[0].islower() or word in allowed or not word[0].isalpha() for word in words[1:]), label
+    delete = menu.get_by_role("menuitem", name="Delete photo…", exact=True)
+    expect(delete).to_have_class("vireo-ctx-item vireo-ctx-danger")
+    plain = menu.get_by_role("menuitem", name="Export…", exact=True)
+    assert delete.evaluate("el => getComputedStyle(el).color") != plain.evaluate("el => getComputedStyle(el).color")
+    menu.get_by_role("menuitem", name="Inspect", exact=True).click()
+    expect(page.locator("#lightboxOverlay")).to_be_visible()
 
 
 def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server, page):
@@ -347,7 +411,9 @@ def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server
     cards.first.locator("input").check()
     cards.last.locator("input").check()
     page.locator("#actionMenu").click()
-    page.get_by_role("menuitem", name="Delete…", exact=True).click()
+    delete = page.get_by_role("menuitem", name="Delete 2 photos…", exact=True)
+    expect(delete).to_have_class("vireo-ctx-item vireo-ctx-danger")
+    delete.click()
     modal = page.locator("#deleteModal")
     expect(modal).to_be_visible()
     expect(modal.locator("#deleteModalTitle")).to_contain_text("2 photos")
@@ -371,7 +437,7 @@ def test_prepare_full_resolution_handoff_receives_only_checked_frames(live_serve
 
     page.route("**/api/jobs/prepare-full-resolution", prepare)
     page.locator("#actionMenu").click()
-    page.get_by_role("menuitem", name="Prepare full-resolution previews and originals").click()
+    page.get_by_role("menuitem", name="Prepare full-resolution files").click()
     question = page.locator(DIALOG)
     expect(question).to_be_visible()
     expect(question).to_contain_text("2 photos")
@@ -394,7 +460,7 @@ def test_prepare_refuses_a_recycled_photo_id_while_confirming(live_server, page)
     cards.last.locator("input").check()
     photo_id = int(cards.first.get_attribute("data-photo"))
     page.locator("#actionMenu").click()
-    page.get_by_role("menuitem", name="Prepare full-resolution previews and originals").click()
+    page.get_by_role("menuitem", name="Prepare full-resolution files").click()
     expect(page.locator(DIALOG)).to_contain_text("2 photos")
 
     db = live_server["db"]

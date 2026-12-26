@@ -491,7 +491,7 @@ function _setPrepareFullResolutionButton(/** @type {boolean} */ running, /** @ty
   } else if (running) {
     btn.textContent = 'Preparing…';
   } else {
-    btn.textContent = 'Prepare full-resolution previews and originals';
+    btn.textContent = 'Prepare full-resolution files';
   }
 }
 

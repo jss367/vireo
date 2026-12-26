@@ -38,7 +38,7 @@ import { coerceSelectionOnContext, openContextMenu, promptInPage } from './share
     ...(kwIds.length > 1 ? [{label: 'Merge selected…', onClick: () => openMergeDialog(kwIds)}] : []),
     { chips: TYPES.map(typeChip) },
     { separator: true },
-    { label: 'Show Photos with this Keyword',
+    { label: 'Show photos with this keyword',
       disabled: !one, disabledHint: hint,
       onClick: function() {
         if (!singleKw) return;

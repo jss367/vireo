@@ -60,7 +60,7 @@ Saving a new crop keeps an existing choice in place. Publish the website again t
 - Select two or more photos and press **C** to compare them in pairs. Use the arrow keys to move through the comparison and **Escape** to close it.
 - Right-click a thumbnail for photo actions. Right-clicking a checked photo acts on the checked group. Right-clicking another photo acts on that photo or its stack.
 
-To reuse adjustments, right-click the source frame and choose **Copy edit settings**. Select the targets, right-click one of them and choose **Paste edit settings**. Review the settings before applying. **Show on map** opens the map for just the chosen photos.
+To reuse adjustments, right-click the source frame and choose **Copy edit settings**. Select the targets, right-click one of them and choose **Paste edit settings**. Review the settings before applying. **Show on map** opens the map for just the chosen photos. It is unavailable when none of them has coordinates.
 
 **Actions** opens a menu under its button. A badge on the button counts the checked photos. The menu’s first line names the photos it acts on, such as **3 selected photos** or **All 36 photos in view**. Use the arrow keys to move through the menu and **Escape** to close it.
 
