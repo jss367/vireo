@@ -71,8 +71,9 @@ VireoFilter.init({
     ? 'Possible misses · Current pipeline run'
     : 'Review · Possible misses',
   excludedValues: { flag: ['rejected'] },
-  // The Library opens this page on every possible miss in the library.
-  startEmpty: libraryHandoff() === 'whole',
+  // The Library names the photos: every possible miss in the library, or
+  // those of one review set, which the collection in the address adds below.
+  startEmpty: !!libraryHandoff(),
   onChange: applyMissFilters,
 }).then(function() {
   return applyLegacyMissScopes();
