@@ -1,7 +1,8 @@
 import {node,button,failure} from './controls.js';
+import {hasDay} from './dates.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id:string|number|number[],exclude?:number[],op:string}} Choice */
-/** @typedef {'open'|'toggle'|'exclude'} Action */
+/** @typedef {'open'|'toggle'|'extend'|'exclude'} Action */
 /** @typedef {{axis:string, rows:Data[], opened:Set<string>, keyName:string, find:HTMLInputElement,
  *   mode:HTMLSelectElement, list:HTMLElement, direct:HTMLInputElement, selected:Choice|undefined, empty:string,
  *   choose:(axis:string,choice:Choice,label:string,action:Action)=>void}} Tree */
@@ -96,16 +97,20 @@ export function drawRows(tree,limit=250) {
     const label = r.op === 'only' ? r.context + ' · ' + r.label : r.label;
     const pick = node('button', r.label, 'lv-grow');
     pick.type = 'button';
-    // Command-click (Ctrl-click on Windows and Linux) adds a folder to the combined set or removes it.
+    // Command-click (Ctrl-click on Windows and Linux) adds a folder or a day to the combined set or
+    // removes it. Shift-click chooses a run of days.
+    const sets = !!state || axis === 'dates' && r.op === 'under';
     pick.addEventListener('click', event => Promise.resolve().then(() =>
-      choose(axis,choice,label,state && (event.metaKey || event.ctrlKey) ? 'toggle' : 'open')).catch(failure));
+      choose(axis,choice,label,!sets ? 'open' : event.shiftKey && !state ? 'extend' :
+        event.metaKey || event.ctrlKey ? 'toggle' : 'open')).catch(failure));
     pick.dataset.row = key;
     const count = state && direct.checked ? r.direct : r.count;
     row.append(pick);
     if (state) folderRow(tree,r,pick,row,state,choice);
     else {
       if (r.context || r.scientific) pick.append(node('small', r.context || r.scientific));
-      pick.setAttribute('aria-pressed', String(selected?.id === value && selected?.op === r.op));
+      pick.setAttribute('aria-pressed', String(selected?.id === value && selected?.op === r.op ||
+        axis === 'dates' && hasDay(selected, String(value))));
     }
     const spoken = state ? [mode.value === 'full' && r.context, state.excluded.has(r.id) && 'Excluded'] : [r.context];
     pick.setAttribute('aria-label',[r.label,...spoken,count + ' photos'].filter(Boolean).join(' · '));
@@ -143,10 +148,11 @@ export function moveFocus(event) {
   if (!(target instanceof HTMLButtonElement) || !(list instanceof HTMLElement)) return;
   const row = target.parentElement;
   if (!row) return;
-  // The keyboard form of Command-click. A browser may leave the modifier off the click it makes for Enter.
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && target.classList.contains('lv-grow')) {
+  // The keyboard form of Command-click and Shift-click. A browser may leave the modifier off the click
+  // it makes for Enter.
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || event.shiftKey) && target.classList.contains('lv-grow')) {
     event.preventDefault();
-    target.dispatchEvent(new MouseEvent('click',{metaKey:event.metaKey,ctrlKey:event.ctrlKey}));
+    target.dispatchEvent(new MouseEvent('click',{metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey}));
     return;
   }
   const toggle = row.querySelector('button[aria-expanded]');

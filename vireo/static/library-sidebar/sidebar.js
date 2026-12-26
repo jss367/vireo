@@ -1,4 +1,4 @@
-import {dateRange,dateLabel,tripLabel} from './dates.js';
+import {dateRange,dateLabel,tripLabel,changeDays} from './dates.js';
 import {drawRows,holdFocus,moveFocus,folders} from './tree.js';
 import {el,input,node,button,select,entry} from './controls.js';
 import {bindOrder,groups} from './order.js';
@@ -9,7 +9,7 @@ export {dateLabel};
 
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
-/** @typedef {'open'|'toggle'|'exclude'} Action */
+/** @typedef {'open'|'toggle'|'extend'|'exclude'} Action */
 /** @typedef {{read:()=>{scope:Data,signal:AbortSignal}|null, labels:Map<string,string>, chips:()=>void,
  *   sessionKey:()=>string, choose:(axis:string,choice:Choice|null,label?:string)=>void}} Sidebar */
 
@@ -121,6 +121,29 @@ function folderControls(tools,details,direct,context) {
   };
 }
 
+/** Picks dates the way pickFolder picks folders. The anchor is the row a Shift-click extends from.
+ * @param {Sidebar} context @param {()=>Data[]} rows */
+function dateChooser({read,choose},rows) {
+  let anchor = '';
+  /** @param {Choice} next @param {string} label @param {Action} action */
+  return (next,label,action) => {
+    const prior = read()?.scope.view.choices.dates;
+    const row = String(next.id);
+    // With nothing chosen, Shift-click opens the row. Otherwise it extends from the last row
+    // clicked, or from the chosen year, month or day.
+    if (!prior) anchor = '';
+    else if (action === 'extend' && !anchor && prior.op === 'under') anchor = String(prior.id);
+    if (action === 'open' || action === 'extend' && !anchor) {
+      anchor = row;
+      return choose('dates',next,label);
+    }
+    if (action === 'toggle') anchor = row;
+    const shown = rows().map(r => String(r.id)).filter(id => id.length === 10);
+    const choice = changeDays(prior,row,action === 'extend' ? 'extend' : 'toggle',anchor,shown);
+    choose('dates',choice,choice ? dateLabel(choice) : undefined);
+  };
+}
+
 /** @param {Data[]} rows */
 function indexRows(rows) {
   const byId = new Map(rows.map(r => [r.id, r]));
@@ -133,6 +156,7 @@ function indexRows(rows) {
 
 /** @param {Choice|undefined} choice @param {Map<any,Data>} byId @param {Set<string>} opened */
 function nameCurrentBranch(choice,byId,opened) {
+  if (choice?.op === 'days') return nameDaySet(choice,byId,opened);
   const current = choice && byId.get(choice.op === 'only' ? choice.id + ':only' : choice.id);
   if (current) {
     const path = [current.label];
@@ -161,6 +185,35 @@ function nameFolderSet(choice,rows,byId,opened) {
   return folderNames(choice,rows);
 }
 
+/** Names a set of days and opens the months that hold them, so a set restored from a saved view or
+ * a link shows its state on the rows.
+ * @param {Choice} choice @param {Map<any,Data>} byId @param {Set<string>} opened */
+function nameDaySet(choice,byId,opened) {
+  for (const day of String(choice.id).split(',')) nameCurrentBranch({id:day,op:'under'},byId,opened);
+  return dateLabel(choice);
+}
+
+/** The Dates section's own controls: the custom range, the hint, and sets of days.
+ * @param {HTMLDetailsElement} details @param {Sidebar} context @param {()=>Data[]} rows */
+function dateControls(details,context,rows) {
+  const range = dateRange(details,context.choose);
+  details.append(node('small','Shift-click chooses a run of days. ' + combineKey + '-click adds or removes one.',
+    'lv-hint'));
+  return {
+    pick: dateChooser(context,rows),
+    /** Shows the choice in the range form, and names a range or set of days, which have no row of
+     * their own. Returns true for those, since a closed list then has nothing to load.
+     * @param {Choice|undefined} choice */
+    show(choice) {
+      range(choice);
+      if (choice?.op !== 'range' && choice?.op !== 'days') return false;
+      context.labels.set('dates',dateLabel(choice));
+      context.chips();
+      return true;
+    },
+  };
+}
+
 /** @param {string} axis @param {Sidebar} context @param {HTMLDetailsElement} details @param {string} title */
 function section(axis,context,details,title) {
   const {read,labels,sessionKey,choose,chips} = context;
@@ -174,9 +227,9 @@ function section(axis,context,details,title) {
   tools.append(find, mode);
   details.append(tools);
   const showFolders = axis === 'folders' ? folderControls(tools,details,direct,context) : null;
-  const range = axis === 'dates' ? dateRange(details,choose) : null;
-  details.append(list);
   /** @type {Data[]} */ let rows = [];
+  const dates = axis === 'dates' ? dateControls(details,context,() => rows) : null;
+  details.append(list);
   let seq = 0;
   let last = '';
   let opened = new Set(/** @type {string[]} */ ([]));
@@ -196,6 +249,7 @@ function section(axis,context,details,title) {
         // focus free for the photo grid's keys.
         refocus = action === 'open' ? () => {} : holdFocus(list);
         if (showFolders) pickFolder(context,next,label,action,rows);
+        else if (dates) dates.pick(next,label,action);
         else choose(key,next,label);
       }});
   };
@@ -214,9 +268,8 @@ function section(axis,context,details,title) {
     if (!current) return;
     const {scope,signal} = current;
     const choice = scope.view.choices[axis];
-    range?.(choice);
-    if (range && choice?.op === 'range') { labels.set(axis,dateLabel(choice)); chips(); }
-    if (!details.open && (!choice || choice.op === 'range')) return;
+    const named = dates?.show(choice);
+    if (!details.open && (!choice || named)) return;
     const mine = ++seq;
     list.inert = true;
     list.setAttribute('aria-busy','true');

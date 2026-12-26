@@ -288,6 +288,62 @@ def _library_section(page, title):
     return section
 
 
+def test_library_dates_shift_click_a_run_and_command_click_single_days(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"]
+    days = ["2024-03-10", "2024-03-11", "2024-03-12", "2024-03-14", "2024-06-15"]
+    db.conn.executemany("UPDATE photos SET timestamp=? WHERE id=?",
+                        [(day + "T09:00:00", pid) for day, pid in zip(days, ids, strict=True)])
+    db.commit()
+    page.goto(live_server["url"] + "/library?source=library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    dates = page.locator("#viewAxes details:not(.lv-range)", has=page.locator("summary", has_text="Dates"))
+    expect(dates.locator(".lv-hint")).to_contain_text("Shift-click chooses a run of days.")
+    dates.get_by_label("Dates display").select_option("list")
+    chips = page.locator("#filterChips")
+
+    def row(day):
+        return dates.locator(f'.lv-grow[data-row="{day}"]')
+
+    row("2024-03-10").click()
+    expect(cards).to_have_count(1)
+    row("2024-03-14").click(modifiers=["Shift"])
+    expect(cards).to_have_count(4)
+    expect(chips).to_contain_text("Dates: 4 days in Mar 10 – 14, 2024")
+    for day in days[:4]:
+        expect(row(day)).to_have_attribute("aria-pressed", "true")
+    expect(row("2024-06-15")).to_have_attribute("aria-pressed", "false")
+
+    row("2024-03-11").click(modifiers=["ControlOrMeta"])
+    expect(cards).to_have_count(3)
+    expect(row("2024-03-11")).to_have_attribute("aria-pressed", "false")
+    expect(row("2024-03-11")).to_be_focused()
+    expect(chips).to_contain_text("Dates: Mar 10, 2024, Mar 12, 2024, and Mar 14, 2024")
+    # Shift-click extends from the last day Command-clicked.
+    row("2024-06-15").click(modifiers=["Shift"])
+    expect(cards).to_have_count(4)
+    expect(row("2024-03-10")).to_have_attribute("aria-pressed", "false")
+
+    page.reload()
+    expect(cards).to_have_count(4)
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    expect(row("2024-06-15")).to_have_attribute("aria-pressed", "true")
+    expect(row("2024-03-10")).to_have_attribute("aria-pressed", "false")
+
+    # A month stands for its days, so Command-click can drop one day from it.
+    dates.get_by_label("Dates display").select_option("tree")
+    # The restored set opened the months that hold its days.
+    dates.locator('.lv-grow[data-row="2024-03"]').click()
+    expect(cards).to_have_count(4)
+    row("2024-03-12").click(modifiers=["ControlOrMeta"])
+    expect(cards).to_have_count(3)
+    expect(chips).to_contain_text("Dates: Mar 10, 2024, Mar 11, 2024, and Mar 14, 2024")
+    chips.get_by_role("button", name=re.compile("^Dates:")).click()
+    expect(cards).to_have_count(5)
+
+
 def test_library_folders_combine_and_exclude_without_a_mode(live_server, page):
     db = live_server["db"]
     park, yard = live_server["data"]["folders"]

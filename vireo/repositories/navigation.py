@@ -71,12 +71,49 @@ def date_condition(op, value):
             predicates.append("p.timestamp < ?")
             params.append((date.fromisoformat(end) + date.resolution).isoformat())
         return "(" + " AND ".join(predicates) + ")", params
+    if op == "days" and isinstance(value, str):
+        return _days_condition(value)
     if op != "under" or not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}(?:-[0-9]{2}){0,2}", value):
         raise ValueError("Invalid capture date")
     start = date.fromisoformat(value + {4: "-01-01", 7: "-01", 10: ""}[len(value)])
     # The validated ISO prefix is a literal. GLOB can seek directly to its
     # timestamp range while the calendar check still rejects invalid dates.
     return f"(p.timestamp GLOB ? AND ({_DAY}) IS NOT NULL)", [start.isoformat()[:len(value)] + "*"]
+
+
+# A day set joins one timestamp span per run of consecutive days, so the
+# number of bound parameters stays within SQLite's limit.
+_MAX_DAY_RUNS = 1000
+
+
+def _days_condition(value):
+    """Match photos taken on any of the comma-separated camera days in ``value``."""
+    days = set()
+    for text in value.split(","):
+        try:
+            day = date.fromisoformat(text)
+        except ValueError:
+            raise ValueError("Invalid capture date") from None
+        if day.isoformat() != text:
+            raise ValueError("Invalid capture date")
+        days.add(day)
+    runs: list[list[date]] = []
+    for day in sorted(days):
+        if runs and runs[-1][1] + date.resolution == day:
+            runs[-1][1] = day
+        else:
+            runs.append([day, day])
+    if len(runs) > _MAX_DAY_RUNS:
+        raise ValueError(f"Choose at most {_MAX_DAY_RUNS:,} separate runs of days")
+    spans, params = [], []
+    for first, last in runs:
+        params.append(first.isoformat())
+        if last == date.max:
+            spans.append("p.timestamp >= ?")
+        else:
+            spans.append("(p.timestamp >= ? AND p.timestamp < ?)")
+            params.append((last + date.resolution).isoformat())
+    return f"(({' OR '.join(spans)}) AND ({_DAY}) IS NOT NULL)", params
 
 
 def folder_condition(op, value):

@@ -13,6 +13,7 @@ AXES = {"species": "species_branch", "places": "place_branch", "dates": "capture
 EXTRA_AXES = {"cameras", "lenses", "imports", "trips"}
 _DATE_OR_FOLDER_RULES = {
     ("capture_period", "under"),
+    ("capture_period", "days"),
     ("timestamp", "between"),
     ("direct_folder", "exact"),
     ("direct_folder", "under"),
@@ -173,7 +174,7 @@ class LibraryView:
         """
         data = self.data
         choices = data.get("choices", {})
-        if "folders" in choices or "trips" in choices or choices.get("dates", {}).get("op") == "under":
+        if "folders" in choices or "trips" in choices or choices.get("dates", {}).get("op") in ("under", "days"):
             return "date"
         rules = data.get("rules", [])
         node = {"rules": rules} if isinstance(rules, list) else rules
