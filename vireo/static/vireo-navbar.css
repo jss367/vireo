@@ -2215,6 +2215,10 @@ html[data-library-mode] #navLibrary { display:inline-flex; }
 .vireo-ctx-chips {
   display: flex; gap: 4px; padding: 6px 12px;
 }
+.vireo-ctx-chips-label {
+  flex: 0 0 auto; min-width: 46px; align-self: center;
+  color: var(--text-muted); font-size: 12px;
+}
 .vireo-ctx-chip {
   flex: 0 0 auto; padding: 2px 6px; border-radius: 4px;
   cursor: pointer; line-height: 1;

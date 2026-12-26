@@ -3,6 +3,8 @@
 import pytest
 from playwright.sync_api import expect
 
+from e2e.library_filters import add_filter
+
 
 def test_chips_and_the_save_dialog_name_each_filter_in_plain_words(live_server, page):
     page.set_default_timeout(4000)
@@ -16,8 +18,8 @@ def test_chips_and_the_save_dialog_name_each_filter_in_plain_words(live_server, 
     page.locator("#viewAxes button.lv-grow", has_text="Red-tailed Hawk").click()
     species = chips.locator("button", has_text="Red-tailed Hawk")
     expect(species).to_have_text("Species: Red-tailed Hawk ×")
-    page.select_option("#viewFilter", label="Picked")
-    expect(chips.get_by_role("button", name="Picked ×")).to_be_visible()
+    add_filter(page, "Picked")
+    expect(page.locator("#libraryFilters .vf-chip", has_text="Picked")).to_be_visible()
     expect(chips).not_to_contain_text("species ·")
     expect(chips).not_to_contain_text("dates ·")
 
@@ -27,7 +29,7 @@ def test_chips_and_the_save_dialog_name_each_filter_in_plain_words(live_server, 
     page.locator("#saveView").click()
     name = page.get_by_label("View name")
     expect(name).to_be_focused()
-    expect(page.locator("#dialogBody")).to_contain_text("Date: Mar 10, 2024 · Species: Red-tailed Hawk · Picked")
+    expect(page.locator("#dialogBody")).to_contain_text("Date: Mar 10, 2024 · Species: Red-tailed Hawk · ⚑ Picked")
     error = page.locator("#dialogError")
     name.press("Enter")
     expect(error).to_have_text("Enter a name for this view")

@@ -6,6 +6,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.library_filters import add_rating_filter
 from e2e.stack_seed import seed_browse_stack
 
 
@@ -39,7 +40,7 @@ def test_grid_keys_and_range_selection(live_server, page):
     expect(page.locator(".lv-card input:checked")).to_have_count(3)
     cards.first.locator("img").click(modifiers=["Meta"])
     cards.nth(1).locator("img").click(modifiers=["ControlOrMeta"])
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
+    expect(page.locator("#selectedCount")).to_have_text("3")
     expect(page.locator("#viewDialog")).not_to_be_visible()
     keys.press("Enter")
     expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
@@ -257,7 +258,7 @@ def test_grid_shortcuts_require_a_target_and_respect_fields_and_custom_bindings(
     assert len(plans[0]["selection"]) == 2
     page.locator("#actionMenu").click()
     keys.press("3")
-    page.get_by_role("button", name="Clear selection").click()
+    page.get_by_role("menuitem", name="Clear selection").click()
     expect(page.locator(".lv-card input:checked")).to_have_count(0)
     cards.first.locator("button").focus()
     keys.press("3")
@@ -311,7 +312,7 @@ def test_stack_selection_and_individual_member_review(live_server, page):
     cards = _open(live_server, page, count=3)
     stack = cards.last
     stack.locator("input").check()
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
+    expect(page.locator("#selectedCount")).to_have_text("3")
     stack.locator("img").click()
     page.get_by_role("button", name=f"#{ids[1]}", exact=True).click()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk2.jpg")
@@ -328,9 +329,9 @@ def test_cancel_select_all_ignores_late_response(live_server, page):
     page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
     with page.expect_request("**/api/library/resolve"):
         page.keyboard.press("ControlOrMeta+a")
-    expect(page.locator("#actionMenu")).to_have_text("Selecting photos…")
+    expect(page.locator("#selectedCount")).to_have_text("Selecting…")
     page.keyboard.press("Escape")
-    expect(page.locator("#actionMenu")).to_have_text("Actions…")
+    expect(page.locator("#selectedCount")).to_be_hidden()
     cards.first.locator("input").check()
     with page.expect_response("**/api/library/resolve"):
         held.pop().continue_()
@@ -342,12 +343,12 @@ def test_cancel_select_all_ignores_late_response(live_server, page):
 
 def test_review_reconciles_filtered_selection_and_undo_restores_last_photo(live_server, page):
     cards = _open(live_server, page)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     cards.first.locator("input").check()
     page.keyboard.press("0")
     expect(page.locator("#viewResults")).to_contain_text("No matching photos")
-    expect(page.locator("#actionMenu")).to_have_text("Actions…")
+    expect(page.locator("#selectedCount")).to_be_hidden()
     page.keyboard.press("ControlOrMeta+z")
     expect(cards).to_have_count(1)
     expect(cards.first.locator("small")).to_contain_text("★ 4")

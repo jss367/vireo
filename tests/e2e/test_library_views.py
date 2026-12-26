@@ -6,6 +6,8 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.library_filters import add_filter, add_rating_filter
+
 
 def _open_page(page, label):
     page.locator("#navOverflowBtn").click()
@@ -194,7 +196,7 @@ def test_library_view_across_tools(live_server, page):
     page.keyboard.press("Escape")
     cards.first.locator("input").check()
     page.locator("#actionMenu").click()
-    page.locator("#dialogBody").get_by_text("Fixed collection").click()
+    page.get_by_role("menuitem", name="Fixed collection…").click()
     expect(page.locator("#dialogBody")).to_contain_text("1 photo ·")
     page.get_by_label("Collection name").fill("My frames")
     page.locator("#dialogBody").get_by_text("Create collection").click()
@@ -292,15 +294,15 @@ def test_trip_tree_refinements(live_server, page):
     page.locator('#viewAxes [data-row="place:br"]').press("Enter")
     expect(cards).to_have_count(2)
     expect(page.locator("#coverage")).to_contain_text("2 photos")
-    page.locator("#viewFilter").select_option(label="Five stars")
+    add_rating_filter(page, 5)
     expect(cards).to_have_count(1)
-    expect(page.locator("#refinements")).to_contain_text("Five stars")
+    expect(page.locator(".vf-chips")).to_contain_text("Rating is at least 5 stars")
     page.get_by_test_id("nav-highlights").click()
     expect(page.locator("#libraryViewName")).to_contain_text("Brazil")
     expect(page.locator(".highlights-card")).to_have_count(1)
     page.get_by_test_id("nav-browse").click()
     expect(cards.first).to_contain_text("hawk1.jpg")
-    page.get_by_text("Five stars ×").click()
+    page.get_by_role("button", name="Remove Rating is at least 5 stars", exact=True).click()
     expect(cards).to_have_count(2)
     page.locator("#viewAxes summary", has_text="Dates").click()
     page.select_option('select[aria-label="Dates display"]', "list")
@@ -425,7 +427,7 @@ def test_leave_saved_view_from_sidebar_and_chip(live_server, page):
 
     saved.click()
     expect(cards).to_have_count(1)
-    page.locator("#viewFilter").select_option(label="Five stars")
+    add_rating_filter(page, 5)
     expect(picker).to_have_text("USA 2026 · Modified")
     expect(cards).to_have_count(0)
     chip.press("Enter")
@@ -487,7 +489,7 @@ def test_picker_tabs_pages_and_shortcuts_share_one_view(live_server, page):
     expect(cards).to_have_count(1)
     expect(current).to_have_text("Filtered photos")
     _save_live_view(page, "My hawk")
-    page.locator("#viewFilter").select_option(label="Five stars")
+    add_rating_filter(page, 5)
     expect(current).to_have_text("My hawk · Modified")
     expect(page.locator("#coverage")).to_contain_text("0 photos ·")
     requests = []
@@ -647,13 +649,12 @@ def test_library_undo(live_server, page):
     page.goto(live_server["url"] + "/library")
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(5)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     page.locator("#actionMenu").click()
-    modal = page.locator("#dialogBody")
-    modal.get_by_text("Set rating").click()
-    modal.get_by_label("rating").select_option("1")
-    modal.get_by_text("Apply rating").click()
+    expect(page.locator("#actionItems")).to_contain_text("All 1 photo in view")
+    page.get_by_role("menuitem", name="Set rating to 1 ★", exact=True).click()
+    page.locator("#dialogBody").get_by_role("button", name="Set rating to 1 ★ on 1 photo").click()
     expect(page.locator("#coverage")).to_contain_text("0 photos")
     assert live_server["db"].photos.get(1)["rating"] == 1
     page.keyboard.press("Escape")
@@ -692,7 +693,7 @@ def test_library_last_page(live_server, page):
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(80)
     with page.expect_response("**/api/library/resolve"):
-        page.locator("#viewFilter").select_option(label="Exclude rejected")
+        add_filter(page, "Exclude rejected")
     expect(page.locator('#viewResults[aria-busy="false"]')).to_have_count(1)
     expect(cards).to_have_count(80)
     page.locator("#library main").evaluate("el => el.scrollTop = el.scrollHeight - el.clientHeight")
@@ -704,14 +705,15 @@ def test_library_last_page(live_server, page):
     for i in range(45):
         second.nth(i).locator("input").check()
     page.locator("#actionMenu").click()
-    modal = page.locator("#dialogBody")
-    modal.get_by_text("Set flag").click()
-    modal.get_by_label("flag", exact=True).select_option("rejected")
-    modal.get_by_text("Apply flag").click()
+    expect(page.locator("#actionItems")).to_contain_text("45 selected photos")
+    page.get_by_role("menuitem", name="Set flag to Rejected", exact=True).click()
     expect(page.locator("#coverage")).to_contain_text("80 photos")
-    page.keyboard.press("Escape")
     expect(cards).to_have_count(80)
-    assert page.evaluate("history.state.page") == 1
+    # This tab's history still names the second batch. Reloading falls back to
+    # the last batch that has photos.
+    page.reload()
+    expect(cards).to_have_count(80)
+    page.wait_for_function("history.state.page === 1")
 
 
 def test_reopen_library_folder_import_in_both_queues(live_server, page):
@@ -765,7 +767,7 @@ def test_inaturalist_follows_sidebar_and_discards_previous_comparison(live_serve
     page.get_by_label("iNaturalist username").fill("birder")
     with page.expect_request("**/api/life-list?*"):
         page.get_by_role("button", name="Refresh observations").click()
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(page.locator("#queue article")).to_contain_text("hawk1.jpg")
     pending[0].fulfill(json={"species": []})
     assert not sources[0]["view"].get("rules") and sources[1]["view"]["rules"]
@@ -813,7 +815,7 @@ def test_inat_prepare_all_uses_visible_species_and_ignores_late_updates(live_ser
     _open_inat_comparison(live_server, page)
     page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "batch"}))
     page.evaluate("window.safeEventSource = (url, callbacks) => {window.batchCallbacks = callbacks;}")
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(page.locator("#queue article")).to_contain_text("filtered.jpg")
     prepare = page.get_by_role("button", name="Prepare all")
     with page.expect_request("**/api/jobs/prepare-inat?*") as job:
@@ -856,7 +858,7 @@ def test_old_inat_row_errors_stay_out_of_new_view(live_server, page, unmatched):
     else:
         page.get_by_text("Select views of the same individual").click()
     page.wait_for_function("() => !!window.failRow")
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(page.locator("#queue article")).to_contain_text("filtered.jpg")
     page.evaluate("window.failRow()")
     expect(page.locator("#inatComparison #status")).to_be_empty()
@@ -891,7 +893,7 @@ def test_review_tools_open_only_the_prepared_collection(live_server, page, name,
     page.set_default_timeout(6000)
     page.goto(live_server["url"] + "/library")
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(page.locator(".lv-card")).to_have_count(1)
     _open_page(page, name)
     expect(page.locator("#viewAxes")).to_be_visible()

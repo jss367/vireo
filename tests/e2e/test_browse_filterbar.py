@@ -529,12 +529,15 @@ def test_missing_tag_shortcuts_combine_and_distinguish_gps(live_server, page):
     _wait_total(page, 4)
     expect(page.locator(".vf-missing-hint")).to_be_visible()
     expect(page.locator(".vf-chips")).to_contain_text(
-        "Missing species OR Missing location tag"
+        "Missing species OR Missing place tag"
     )
 
     # Existing search and flag filters still narrow the missing-either set.
     page.locator(".vf-search input").fill("hawk")
     _wait_total(page, 2)
+    # The open suggestion list covers the start of the quick filter row.
+    page.locator(".vf-search input").press("Escape")
+    expect(page.locator(".vf-search-suggest")).to_be_hidden()
     page.locator('.vf-shortcuts [data-value="flagged"]').click()
     _wait_total(page, 0)
     page.locator('.vf-shortcuts [data-value="flagged"]').click()
@@ -580,7 +583,7 @@ def test_shortcuts_narrow_collection_with_any_rules(live_server, page, shortcut)
     # Toggling off restores the collection's original set and OR expression.
     button.click()
     _wait_total(page, 2)
-    assert original in page.evaluate("VireoFilter.getUserRules().rules")
+    assert page.evaluate("VireoFilter.getUserRules()") == original
 
 
 @pytest.mark.parametrize("grouped", [False, True])
@@ -615,7 +618,7 @@ def test_missing_shortcuts_preserve_multiple_existing_clauses(live_server, page,
     species.click()
     expect(location).to_have_attribute("aria-pressed", "false")
     expect(species).to_have_attribute("aria-pressed", "false")
-    assert page.evaluate("VireoFilter.getUserRules().rules") == [original]
+    assert page.evaluate("VireoFilter.getUserRules()") == original
     _wait_total(page, 2)
 
 
@@ -651,7 +654,7 @@ def test_enum_shortcuts_preserve_advanced_root(live_server, page, mode, field, v
     button.click()
     _wait_total(page, 2 if mode == "any" else 3)
     expect(button).not_to_have_class("active")
-    assert page.evaluate("VireoFilter.getUserRules().rules") == [original]
+    assert page.evaluate("VireoFilter.getUserRules()") == original
 
 
 def test_missing_tag_shortcuts_restore_pause_and_clear(live_server, page):
