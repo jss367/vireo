@@ -262,10 +262,15 @@ function appendReview(panel, rec, send) {
   state.className = 'details problem';
   state.textContent = 'Needs review · ' + (rec.problem || 'Choose a photo manually or retry');
   panel.append(state);
-  const held = rec.primary && rec.photos?.find(p => p.id === rec.primary);
+  const photos = rec.photos || [];
+  let held = photos.find(p => p.id === rec.inat) || photos.find(p => p.id === rec.primary);
   if (held) {
-    appendChoices(panel, rec, held.id, () => {});
-    panel.append(button('Send ' + held.filename + ' anyway', () => send([held.id])));
+    const sendHeld = button('Send ' + held.filename + ' anyway', () => send([held.id]));
+    appendChoices(panel, rec, held.id, id => {
+      held = photos.find(p => p.id === id) || held;
+      sendHeld.textContent = 'Send ' + held.filename + ' anyway';
+    });
+    panel.append(sendHeld);
   }
 }
 

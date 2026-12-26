@@ -360,6 +360,32 @@ def test_review_row_explains_the_problem_and_offers_the_held_pick(live_server, p
         {"species": "Unreadable species", "taxon_id": 40, "photo_id": 40}]
 
 
+def test_review_row_with_two_picks_sends_the_selected_photo(live_server, page):
+    website, inat = {"id": 40, "filename": "40.jpg"}, {"id": 41, "filename": "41.jpg"}
+    species = [{"species": "Split species", "scientific_name": "Split species", "inat_id": 40, "taxon_id": 40,
+                "taxon_rank": "species", "photo_count": 3, "best": website,
+                "preparation": {"state": "review", "retry": True, "primary": 40, "inat": 41,
+                                "problem": "Vireo could not open or measure 1 of these photos.",
+                                "photos": [website, inat]}}]
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": species}))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "refreshed_at": "2026-11-01", "taxon_ids": [],
+    }))
+    page.route("**/api/inat/prepare/*", lambda r: r.fulfill(json=_prepared("direct", OPTIONS)))
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh observations").click()
+    row = page.locator("article").filter(has_text="Split species")
+    # The iNaturalist pick is the default for this view.
+    expect(row.get_by_role("button", name="Send 41.jpg anyway")).to_be_visible()
+    row.locator(".choice").filter(has_text="Website ·").click()
+    expect(row.get_by_role("button", name="Send 40.jpg anyway")).to_be_visible()
+    row.locator(".choice").filter(has_text="iNaturalist ·").click()
+    with page.expect_request("**/api/inat/prepare/*") as sent:
+        row.get_by_role("button", name="Send 41.jpg anyway").click()
+    assert sent.value.url.endswith("/api/inat/prepare/41")
+
+
 def test_prepare_all_is_disabled_when_every_review_waits_for_a_choice(live_server, page):
     species = [{"species": "Held species", "scientific_name": "Held species", "inat_id": 30, "taxon_id": 30,
                 "taxon_rank": "species", "photo_count": 2, "best": {"id": 30, "filename": "30.jpg"},
