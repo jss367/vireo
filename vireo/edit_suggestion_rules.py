@@ -14,15 +14,17 @@ Boxes and crops are fractions of the upright, unedited frame, as in
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
+from retained_regions import is_kept
+from species_memberships import detector_covers_frame, subject_spans_frame
 from species_presence import CO_SUBJECT_AREA_RATIO, FRAME_EDGE_MARGIN
 from subject_framing import frame_subject
 
 #: Bump when a rule here changes what is proposed for the same catalog
 #: values, so stored proposals are computed again.
-RULES_VERSION = 1
+RULES_VERSION = 2
 
 #: Padding around the framed region, as a fraction of its size on each side.
 MARGIN = 0.35
@@ -116,6 +118,20 @@ def union(boxes: list[Box]) -> Box:
 
 def _same_class(first: str | None, second: str | None) -> bool:
     return bool(first and second) and str(first).casefold() == str(second).casefold()
+
+
+def suggestion_evidence(evidence: Evidence) -> Evidence:
+    """Keep secondary scene detections out of the proposed framing.
+
+    The primary still has to pass the usual trust checks. Only a proposal
+    the photographer reviews can ignore a scene box. Protect explicit keeps,
+    reviewer regions and any box that spans just one dimension.
+    """
+    regions = evidence.regions
+    if len(regions) < 2 or subject_spans_frame(regions[0]):
+        return evidence
+    others = (r for r in regions[1:] if not detector_covers_frame(r) or is_kept(r))
+    return replace(evidence, regions=(regions[0], *others))
 
 
 def _co_subjects(evidence: Evidence) -> list[Box]:

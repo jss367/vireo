@@ -195,7 +195,7 @@ class EditSuggestionRepository:
                    (SELECT detection_id FROM photo_subject_choices c WHERE c.photo_id = p.id) AS choice,
                    (SELECT json_group_array(json_array(
                                d.id, d.category, d.detector_model, d.detector_confidence,
-                               d.subject_verdict, d.box_x, d.box_y, d.box_w, d.box_h))
+                               d.subject_verdict, d.kept_subject, d.box_x, d.box_y, d.box_w, d.box_h))
                     FROM (SELECT * FROM detections WHERE photo_id = p.id ORDER BY id) d) AS regions,
                    (SELECT json_group_array(json_array(pk.keyword_id, pk.taxon_id))
                     FROM (SELECT pk.keyword_id, k.taxon_id FROM photo_keywords pk
