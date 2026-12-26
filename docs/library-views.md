@@ -63,6 +63,8 @@ Click a photo to select it. Clicking a photo that’s already checked keeps the 
 
 ### Review with the keyboard
 
+With the **Flag** card field on, look for a green flag labeled **Picked** or a red X labeled **Rejected** below the thumbnail. Unflagged photos have no badge. The viewer uses the same colors for the active **Pick** and **Reject** buttons.
+
 - Use the arrow keys to move through the grid. **Enter** or **E** opens the focused photo. **F** opens it in fullscreen. Adjust **Thumbnails** to change how many photos fit in a row.
 - Moving with an arrow key alone clears the checkboxes and moves focus. A dashed outline shows keyboard focus. With no boxes checked, review shortcuts act on the focused photo.
 - Use **1–5** for stars, **P** to pick, **X** to reject and **U** to clear a flag. In the grid, **0** clears the rating. In the viewer, **0** fits the photo to the window, so click the current star to clear the rating. These are the default photo shortcuts. Undo with **Command+Z** or **Ctrl+Z** and add **Shift** to redo.

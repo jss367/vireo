@@ -28,13 +28,6 @@ export function reviewKey(event) {
   }
 }
 
-/** @param {Data} photo */
-export function marks(photo) {
-  return [Number(photo.rating) ? '★ ' + photo.rating : '',
-    photo.flag === 'flagged' ? 'Pick' : photo.flag === 'rejected' ? 'Rejected' : '',
-    photo.color_label ? photo.color_label + ' label' : ''].filter(Boolean).join(' · ');
-}
-
 // Snapshot both the IDs and the source at keydown. The empty selection used
 // by the Actions menu means the entire view and must never reach this path.
 let pending = Promise.resolve();

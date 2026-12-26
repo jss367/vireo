@@ -14,7 +14,7 @@ import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
 import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
-import {canChangeHistory,marks,saveReview} from './keyboard.js';
+import {canChangeHistory,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
 import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
 import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
@@ -583,8 +583,6 @@ const locations = {reviewed_gps:'Reviewed GPS', exif:'EXIF GPS', assigned:'Assig
 function cardField(row, field) {
   switch (field) {
     case 'location_status': return locations[row.location_status];
-    case 'rating': return marks({rating:row.rating});
-    case 'flag': return marks({flag:row.flag});
     case 'sharpness': return row.sharpness != null && 'Sharpness ' + Math.round(row.sharpness);
     case 'species': return row.species?.join(', ');
     case 'dimensions': return row.width && row.height && row.width + ' × ' + row.height;
@@ -600,28 +598,50 @@ function cardField(row, field) {
   }
 }
 
+/** @param {Data} row @param {string[] | null} fields */
+function cardDetails(row, fields) {
+  const offline = row.folder_status === 'missing' && 'Offline';
+  const color = row.color_label && row.color_label + ' label';
+  if (fields) return [offline, row.inspection_read_only && 'Local work pending', color,
+    ...fields.map(field => cardField(row,field))];
+  const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
+  return [choice, offline, row.total && photoCount(row.total), row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), color];
+}
+
 /** @param {Data} row */
 function cardInfo(row) {
   const info = node('small');
-  if (row.filename && Array.isArray(catalog.card_fields)) {
-    const details = [row.folder_status === 'missing' && 'Offline', row.inspection_read_only && 'Local work pending',
-      row.color_label && row.color_label + ' label', ...catalog.card_fields.map((/** @type {string} */ field) => cardField(row,field))]
-      .filter(Boolean).join(' · ');
-    const capture = row.timestamp && catalog.card_fields.includes('capture_date') && window.VireoTime.captureDateTime(row.timestamp);
-    if (details) info.append(node('span',details));
-    if (capture) {
-      const [day,...clock] = capture.split(' ');
-      const time = node('time',day);
-      time.dateTime = row.timestamp;
-      if (clock.length) time.append(' ',node('span',clock.join(' ')));
-      info.append(time);
-    }
-    info.title = [details,capture].filter(Boolean).join(' · ');
-  } else {
-    const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
-    info.title = info.textContent = [choice, row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
-      row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), marks(row)].filter(Boolean).join(' · ');
+  const fields = row.filename && Array.isArray(catalog.card_fields) ? catalog.card_fields : null;
+  // Keep the flag and rating visible even when a long species name gets cut off.
+  const flag = (!fields || fields.includes('flag')) && row.flag;
+  const picked = flag === 'flagged';
+  const label = picked ? 'Picked' : flag === 'rejected' ? 'Rejected' : '';
+  if (label) {
+    const badge = node('span',label,'lv-card-flag ' + (picked ? 'lv-pick' : 'lv-reject'));
+    const icon = node('span',picked ? '⚑' : '✕');
+    icon.setAttribute('aria-hidden','true');
+    badge.prepend(icon);
+    info.append(badge);
   }
+  const rating = (!fields || fields.includes('rating')) && Number(row.rating);
+  if (rating) {
+    const stars = node('span','','lv-card-rating');
+    stars.setAttribute('role','img');
+    stars.setAttribute('aria-label',rating === 1 ? '1 star' : rating + ' stars');
+    stars.append(node('span','★'),' ' + rating);
+    info.append(stars);
+  }
+  const details = cardDetails(row,fields).filter(Boolean).join(' · ');
+  if (details) info.append(node('span',details,'lv-card-details'));
+  const capture = row.timestamp && fields?.includes('capture_date') && window.VireoTime.captureDateTime(row.timestamp);
+  if (capture) {
+    const [day,...clock] = capture.split(' ');
+    const time = node('time',day);
+    time.dateTime = row.timestamp;
+    if (clock.length) time.append(' ',node('span',clock.join(' ')));
+    info.append(time);
+  }
+  info.title = [label,rating && '★ ' + rating,details,capture].filter(Boolean).join(' · ');
   return info;
 }
 

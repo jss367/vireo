@@ -1,5 +1,7 @@
 """Exercise the Browse controls on the Library landing page with real catalog queries."""
 
+import re
+
 from playwright.sync_api import expect
 from services import keyword_tagging
 
@@ -229,6 +231,7 @@ def test_details_grid_carries_active_filters_without_creating_a_collection(live_
 
 def test_library_honors_browse_card_and_thumbnail_settings(live_server, page):
     db = live_server["db"]
+    db.photo_review.set_flag(live_server["data"]["photos"][0], "flagged")
     db.catalog_settings.update(db.catalog_key, config_overrides={
         "browse_thumb_default": 270,
         "browse_card_fields": ["species", "rating", "extension", "capture_date", "file_size"],
@@ -242,7 +245,35 @@ def test_library_honors_browse_card_and_thumbnail_settings(live_server, page):
     expect(cards).to_contain_text("Red-tailed Hawk")
     expect(cards).to_contain_text("JPG")
     expect(cards).to_contain_text("★ 4")
+    expect(cards.locator("small")).not_to_contain_text("Pick")
     expect(cards.locator("button")).to_have_accessible_name("hawk1.jpg")
+
+
+def test_grid_flags_show_saved_and_live_decisions_beside_the_rating(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        db.photo_review.set_flag(live_server["data"]["photos"][0], "flagged")
+    cards, _ = _open(live_server, page)
+    card = cards.filter(has_text="hawk1.jpg")
+    badge = card.locator(".lv-card-flag")
+    page.get_by_role("slider", name="Thumbnail size").press("Home")
+    page.evaluate("window.setTheme('vireo-gold')")
+    expect(badge).to_contain_text("Picked")
+    expect(badge).to_have_css("background-color", "rgb(46, 125, 50)")
+    expect(badge).to_have_css("color", "rgb(255, 255, 255)")
+    card.locator("button").press("x")
+    expect(badge).to_contain_text("Rejected")
+    expect(badge).to_have_css("background-color", "rgb(192, 57, 43)")
+    expect(card.locator(".lv-card-rating")).to_have_text("★ 4")
+    expect(card.locator("button")).to_have_accessible_name(re.compile("Rejected.*4 stars"))
+    expect(card.locator("small")).to_contain_text("Red-tailed Hawk")
+    page.evaluate("window.setTheme('vireo-dark')")
+    expect(badge).to_have_css("background-color", "rgb(231, 76, 60)")
+    expect(badge).to_have_css("color", "rgb(0, 0, 0)")
+    card.locator("button").press("u")
+    expect(badge).to_have_count(0)
+    expect(card.locator("small")).not_to_contain_text("Rejected")
+    expect(card.locator(".lv-card-rating")).to_have_text("★ 4")
 
 
 def test_capture_time_fits_narrow_cards_with_long_species_and_stacks(live_server, page):
@@ -260,21 +291,24 @@ def test_capture_time_fits_narrow_cards_with_long_species_and_stacks(live_server
 
     def check_time(card):
         info = card.locator("small")
+        expect(info.locator(".lv-card-flag")).to_contain_text("Picked")
+        expect(info.locator(".lv-card-rating")).to_have_count(0)
         expect(info).to_contain_text("Swallow-tailed hummingbird")
         expect(info.locator("time")).to_have_text("2024-03-10 08:00 AM")
         # Ellipsized text is still in the DOM. Check the rendered bounds too.
         assert info.evaluate("""info => {
-            const range = document.createRange();
-            range.selectNodeContents(info.querySelector('time'));
-            const text = range.getBoundingClientRect();
             const box = info.getBoundingClientRect();
-            return text.width > 0 && text.left >= box.left && text.right <= box.right &&
-                text.top >= box.top && text.bottom <= box.bottom;
+            return ['.lv-card-flag', 'time'].every(selector => {
+                const range = document.createRange();
+                range.selectNodeContents(info.querySelector(selector));
+                const text = range.getBoundingClientRect();
+                return text.width > 0 && text.left >= box.left && text.right <= box.right &&
+                    text.top >= box.top && text.bottom <= box.bottom;
+            });
         }""")
 
     photo = cards.filter(has_text="hawk1.jpg")
     photo.locator("button").press("p")
-    expect(photo.locator("small")).to_contain_text("Pick")
     check_time(photo)
     page.locator("#viewStacks").check()
     stack = cards.filter(has=page.locator(".lv-stack"))
