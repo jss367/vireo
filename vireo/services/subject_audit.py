@@ -1,4 +1,4 @@
-"""Subject evidence for manual review in the active workspace."""
+"""Subject evidence for manual review across the library."""
 
 from __future__ import annotations
 

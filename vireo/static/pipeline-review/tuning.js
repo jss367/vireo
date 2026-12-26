@@ -222,7 +222,7 @@ export function loadPipelineReviewTuningDefaults() {
         SCORING_DEFAULTS = defaults.scoring;
         GROUPING_DEFAULTS = defaults.grouping;
       } catch(e) {
-        console.warn('Could not load pipeline config:', e);
+        console.warn('Could not load processing settings:', e);
         defaults = VireoPipelineConfig.buildSliderDefaults();
         SCORING_DEFAULTS = defaults.scoring;
         GROUPING_DEFAULTS = defaults.grouping;

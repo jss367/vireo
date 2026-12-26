@@ -9,7 +9,7 @@ subtrees (``repositories.folder_subtrees``) and the rules engine (a
 ``CollectionRepository``) are read on this connection.
 
 Photos and keywords are catalog-wide, so most methods take no workspace.
-The ones that are scoped resolve the active workspace through
+The ones that are scoped resolve the library through
 ``workspace_id_fn`` where they need it; building the repository never
 resolves it.
 
@@ -85,7 +85,10 @@ class LocationRepository:
         ).fetchone()
 
     def pin_review_rows(self, photo_ids, *, library=False):
-        """The Library includes independent photo grants beyond the original Browse scope."""
+        """Read the camera and catalog coordinates of reachable library photos.
+
+        The Library includes independent photo grants beyond the original Browse scope.
+        """
         scope, params = keyword_photo_scope(self.workspace_id_fn(), library=library)
         result = {}
         for chunk in self._chunks(photo_ids):
@@ -108,7 +111,7 @@ class LocationRepository:
         )
 
     def get_geolocated_photos(self, folder_id=None, rules=None):
-        """Return all geolocated photos, scoped to active workspace.
+        """Return all geolocated photos, scoped to library.
 
         ``rules`` (a universal-filter rule tree) restricts the plottable set
         exactly like Browse's grid; it is the Map page's only metadata filter.
@@ -209,7 +212,7 @@ class LocationRepository:
     def get_assigned(self, photo_id):
         """Return linked location-keyword coordinates for one photo, or None.
 
-        The caller has already applied the workspace membership check.
+        The caller has already applied the library membership check.
         """
         row = self.conn.execute(
             """
@@ -366,7 +369,7 @@ class LocationRepository:
         ).fetchone() is not None
 
     def count_photos_with_location(self):
-        """Count photos in the active workspace carrying a location keyword."""
+        """Count photos in the library carrying a location keyword."""
         return self.conn.execute(
             """SELECT COUNT(DISTINCT p.id)
                FROM photos p
@@ -378,7 +381,7 @@ class LocationRepository:
         ).fetchone()[0]
 
     def queue_changes_for_tagged_photos(self, *, queue_change):
-        """Queue a ``location`` change for every located photo in the workspace.
+        """Queue a ``location`` change for every located photo in the library.
 
         ``queue_change`` is the façade's ``Database.queue_change``. Does not
         commit: the caller's unit of work covers the batch. Returns
@@ -559,7 +562,7 @@ class LocationRepository:
         return result
 
     def count_photos_without_coordinates(self):
-        """Count photos in the active workspace that the map can't plot.
+        """Count photos in the library that the map can't plot.
 
         A photo IS plottable when it has reviewed GPS, a complete EXIF pair,
         OR it carries a ``type='location'`` keyword whose lat/lng are both
@@ -767,7 +770,7 @@ class LocationRepository:
         ).fetchone()
 
     def located_keywords_in_workspace(self, *, include_unlocated=False):
-        """Location keywords with coordinates tagged on active-workspace photos.
+        """Location keywords with coordinates tagged on library photos.
 
         Rows (``id``, ``name``, ``place_id``, ``latitude``, ``longitude``,
         ``parent_id``, ``photo_count``), one per keyword; ``photo_count``

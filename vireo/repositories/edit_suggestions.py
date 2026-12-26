@@ -9,7 +9,7 @@ decision can only land on the proposal the user was shown.
 
 Catalog-wide, like ``photo_edit_recipes``: an edit belongs to the photo, so
 the decision about a suggested one does too. ``signatures`` reads, in one
-query, the catalog values a proposal depends on; it takes the workspace
+query, the catalog values a proposal depends on; it takes the library
 because a prediction's review status is per workspace.
 
 What stays elsewhere: deciding what to propose (``edit_suggestion_rules``),
@@ -132,7 +132,7 @@ class EditSuggestionRepository:
         }
 
     def photo_states(self, photo_ids: Iterable[int], workspace_id: int) -> dict[int, dict[str, Any]]:
-        """``{photo_id: {"flag": ...}}`` for the photos the workspace shows."""
+        """``{photo_id: {"flag": ...}}`` for the photos the library shows."""
         rows = self.conn.execute(
             """SELECT p.id, p.flag FROM photos p
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id AND wf.workspace_id = ?

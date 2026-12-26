@@ -15,15 +15,15 @@ photo carry":
   which ``repositories/keyword_provenance.py`` binds by name);
 - the species-confirmation reads ``/api/encounters/species`` runs
   (``previous_species_candidates``, ``attached_species_rows``);
-- ``get_accepted_species``: the species on the active workspace's
+- ``get_accepted_species``: the species on the library's
   geolocated photos, for the map's species filter.
 
-Nothing here writes. The repository takes its connection and the workspace
+Nothing here writes. The repository takes its connection and the library
 resolver (``Database._ws_id``), resolved lazily where a read is scoped;
 id lists are chunked with ``repositories.chunks``.
 
 Callers reach it through the ``db.photo_species`` accessor, which builds a
-fresh repository per access; do not hold one across a workspace switch.
+fresh repository per access.
 """
 
 import sqlite3
@@ -144,7 +144,7 @@ class PhotoSpeciesRepository:
 
     @property
     def workspace_id(self) -> int:
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The catalog key for this read."""
         return self._resolve_workspace_id()
 
     def get_species_for_photos(
@@ -561,7 +561,7 @@ class PhotoSpeciesRepository:
 
 
     def get_accepted_species(self) -> list[str]:
-        """Return distinct marker species from geolocated photos in the active workspace.
+        """Return distinct marker species from geolocated photos in the library.
 
         Uses the same "geolocated" definition as locations.get_geolocated_photos: a
         photo is included if it has EXIF coords OR a ``type='location'``

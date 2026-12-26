@@ -1,11 +1,9 @@
 """Persistence for core photo rows: insert, lookups, listing and deletion.
 
 Callers reach it through the ``db.photos`` accessor, which builds a fresh
-repository per access. Photo rows are global; the workspace only decides
-which folders are visible. The repository gets ``Database._ws_id`` uncalled:
-methods that read through ``workspace_folders`` resolve the active workspace
-(``workspace_id``) before any SQL and raise when none is active, while the
-catalog-wide ones never read it.
+repository per access. Library queries check visibility by folder or
+individual photo using the catalog key. Catalog queries can also reach
+unlinked rows.
 
 The listing reads compose the rules engine and sort clauses of a
 ``CollectionRepository`` built on the same connection when they are needed,
@@ -78,8 +76,8 @@ class PhotoRepository:
         keyword_token_clause,
     ):
         self.conn = conn
-        # ``Database._ws_id``, uncalled: the workspace-scoped reads resolve
-        # the active workspace before any SQL, and the catalog-wide ones
+        # ``Database._ws_id``, uncalled: the library-scoped reads resolve
+        # the library before any SQL, and the catalog-wide ones
         # never do, so one repository serves both.
         self._resolve_workspace_id = resolve_workspace_id
         self.chunk_size = chunk_size
@@ -98,11 +96,11 @@ class PhotoRepository:
 
     @property
     def workspace_id(self):
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self._resolve_workspace_id()
 
     def get_folder_subtree_ids(self, folder_id):
-        """``folder_id`` plus its descendants visible in the active workspace."""
+        """``folder_id`` plus its descendants visible in the library."""
         return folder_subtree_ids(self.conn, self.workspace_id, folder_id)
 
     def _collections(self):
@@ -204,7 +202,7 @@ class PhotoRepository:
         Args:
             photo_id: the photo's primary key.
             verify_workspace: if True, only return the photo when it belongs
-                to a folder visible in the active workspace.  Callers in
+                to a folder visible in the library.  Callers in
                 route handlers should pass True; background jobs that already
                 scope their photo lists can leave it False.
         """
@@ -283,7 +281,7 @@ class PhotoRepository:
             )
 
     def gpx_camera_rows(self, photo_ids):
-        """Read body identity only for workspace photos matched to the track."""
+        """Read body identity only for library photos matched to the track."""
         result = {}
         for chunk in self._chunks(photo_ids):
             placeholders = ",".join("?" for _ in chunk)
@@ -422,7 +420,7 @@ class PhotoRepository:
         ).fetchone()
 
     def best_batch_rows_by_ids(self, photo_ids):
-        """Best Batch rows for the named photos the workspace can see in online folders.
+        """Best Batch rows for the named photos the library can see in online folders.
 
         Rows carry ``id``, ``folder_id``, ``filename``, ``extension``,
         ``timestamp``, ``flag``, ``rating``, ``quality_score`` and
@@ -479,7 +477,7 @@ class PhotoRepository:
         return self.conn.execute(sql, (self.workspace_id, folder_id)).fetchall()
 
     def count_folder_photos(self, folder_id):
-        """How many photos of one folder the workspace sees in an online folder."""
+        """How many photos of one folder the library sees in an online folder."""
         return self.conn.execute(
             """SELECT COUNT(*) FROM photos p
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
@@ -497,7 +495,7 @@ class PhotoRepository:
         measurements describe nothing), ``crop_complete``, ``subject_size`` and
         ``detection_count``: the photo's animal boxes from a real detector
         (not the ``full-image`` fallback) at or above ``min_conf``. Not
-        workspace-scoped; callers pass ids they have already resolved.
+        library-scoped; callers pass ids they have already resolved.
         """
         result = {}
         for chunk in self._chunks(photo_ids):
@@ -543,7 +541,7 @@ class PhotoRepository:
         return result
 
     def in_workspace_folders(self, folder_ids, workspace_id):
-        """Rows (``id``, ``folder_id``, ``filename``) of the workspace's photos in ``folder_ids``.
+        """Rows (``id``, ``folder_id``, ``filename``) of the library's photos in ``folder_ids``.
 
         Visibility is ``photo_workspace_visibility`` (folder links plus
         photo-only grants). Rows come one ``IN`` chunk at a time, in the
@@ -579,7 +577,7 @@ class PhotoRepository:
         return rows
 
     def count(self):
-        """Return photo count for the active workspace.
+        """Return photo count for the library.
 
         Filters out photos whose folder is flagged ``'missing'`` so callers
         like browse/cull/move see only photos they can actually act on. For
@@ -595,11 +593,11 @@ class PhotoRepository:
         ).fetchone()[0]
 
     def count_in_workspace(self):
-        """Return total photo count for the active workspace, including
+        """Return total photo count for the library, including
         photos in folders flagged ``'missing'``.
 
         The dashboard wants this number — when a drive unmounts, the photos
-        are still part of the workspace's inventory, just temporarily
+        are still part of the library's inventory, just temporarily
         inaccessible. Falling back to ``count`` (which filters out
         missing folders) makes the dashboard say "0 photos" for an
         established workspace, hiding the fact that the data is fine and
@@ -619,7 +617,7 @@ class PhotoRepository:
     def by_paths(self, paths):
         """Return {abs_path: photo_id} for any of ``paths`` already in DB.
 
-        Photos are global (not workspace-scoped), so the import-mode plan
+        Photos are global (not library-scoped), so the import-mode plan
         can ask "do these files already exist in Vireo?" without caring
         which workspace owns the folder. Paths missing from the result are
         genuinely new and the next pipeline run will create photo rows for
@@ -693,7 +691,7 @@ class PhotoRepository:
             ))
         return ids
 
-    # -- workspace-scoped listing -------------------------------------------
+    # -- library-scoped listing -------------------------------------------
 
     def get_calendar_data(
         self,
@@ -702,7 +700,7 @@ class PhotoRepository:
         collection_id=None,
         rules=None,
     ):
-        """Return daily photo counts for a given year, scoped to active workspace.
+        """Return daily photo counts for a given year, scoped to library.
 
         Metadata filtering arrives exclusively as a universal-filter ``rules``
         tree (the legacy per-field params were removed in Phase 5 once the
@@ -764,7 +762,7 @@ class PhotoRepository:
 
         days = {r["day"]: r["count"] for r in rows}
 
-        # Year bounds from all workspace photos (unfiltered)
+        # Year bounds from all library photos (unfiltered)
         bounds = self.conn.execute(
             """SELECT MIN(substr(p.timestamp, 1, 4)) as min_y,
                       MAX(substr(p.timestamp, 1, 4)) as max_y
@@ -799,7 +797,7 @@ class PhotoRepository:
         flag=None,
         location_status=None,
     ):
-        """Return one page of the workspace's filtered photo list."""
+        """Return one page of the library's filtered photo list."""
         conditions = ["wf.workspace_id = ?"]
         where_params = [self.workspace_id]
         join_params = []
@@ -891,7 +889,7 @@ class PhotoRepository:
         flag=None,
         location_status=None,
     ):
-        """Return every filtered photo id in the workspace, in sort order."""
+        """Return every filtered photo id in the library, in sort order."""
         conditions = ["wf.workspace_id = ?"]
         where_params = [self.workspace_id]
         join_params = []
@@ -1023,7 +1021,7 @@ class PhotoRepository:
         flag=None,
         location_status=None,
     ):
-        """Return how many workspace photos match the filters."""
+        """Return how many library photos match the filters."""
         conditions = ["wf.workspace_id = ?"]
         where_params = [self.workspace_id]
         join_params = []
@@ -1152,7 +1150,7 @@ class PhotoRepository:
         """Return the browse panel's totals, classified count, top species
         and folder breakdown.
 
-        ``detector_confidence()`` returns the workspace's detector floor; it
+        ``detector_confidence()`` returns the library's detector floor; it
         is called when the filtered photo set is ready.
         """
         ws = self.workspace_id
@@ -1213,7 +1211,7 @@ class PhotoRepository:
             (min_conf,),
         ).fetchone()[0]
 
-        # Top species (within filter).  Review status is workspace-scoped via
+        # Top species (within filter).  Review status is library-scoped via
         # prediction_review; absent rows are treated as 'pending' (which is
         # included — we only want to exclude 'rejected' reviews).
         # Pin to the most recent labels_fingerprint per
@@ -1289,8 +1287,8 @@ class PhotoRepository:
     # -- companions and deletion ---------------------------------------------
 
     def count_with_companions(self, photo_ids):
-        """How many of ``photo_ids`` carry a companion file in the active
-        workspace.
+        """How many of ``photo_ids`` carry a companion file in the
+        library.
 
         The delete dialog offers "Also delete N companion files" off this
         number, and the browser cannot compute it: a Browse selection can
@@ -1301,7 +1299,7 @@ class PhotoRepository:
         known. Chunked for the same reason as ``resolve_for_delete``:
         callers pass whole selections.
 
-        Ids whose folder is not visible in the active workspace do not count:
+        Ids whose folder is not visible in the library do not count:
         this endpoint sits next to ``/api/photos/by-ids``, which explicitly
         scopes its ids to the caller's workspace, and metadata about other
         workspaces' photos must not leak here either.
@@ -1452,8 +1450,7 @@ class PhotoRepository:
 
         Does not commit: the caller's unit of work owns the transaction, so
         a failure part-way rolls every chunk back. ``workspace_id_fn``
-        resolves the active workspace mid-transaction, where the façade used
-        to call ``_ws_id()``, so a missing workspace still rolls back.
+        supplies the catalog key inside that transaction.
         """
         # Chunk the all_ids IN-clauses. ``include_companions=True`` can double
         # the id count from the caller's input chunk (companions get merged in
@@ -1474,7 +1471,7 @@ class PhotoRepository:
             # Deleting detections cascades to predictions via ON DELETE CASCADE
             self.conn.execute(f"DELETE FROM detections WHERE photo_id IN ({ph})", chunk)
 
-        # The active workspace is still resolved here so a delete
+        # The library is still resolved here so a delete
         # without one rolls back.
         workspace_id_fn()
 

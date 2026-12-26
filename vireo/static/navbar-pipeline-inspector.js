@@ -14,7 +14,7 @@ export function openPipeline(photoId) {
   var content = /** @type {HTMLElement} */ (document.getElementById('pipelineContent'));
   overlay.classList.add('active');
   if (!alreadyOpen) Keymap.lockBodyScroll();
-  content.innerHTML = '<p style="color:var(--text-dim);">Loading pipeline data...</p>';
+  content.innerHTML = '<p style="color:var(--text-dim);">Loading analysis results…</p>';
 
   /** @type {Promise<NavPipelinePhotoData>} */ (safeFetch('/api/photos/' + photoId + '/pipeline', {}, { toast: false }))
     .then(function(/** @type {NavPipelinePhotoData} */ data) { renderPipeline(data, photoId); })

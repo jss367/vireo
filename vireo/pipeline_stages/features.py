@@ -150,7 +150,7 @@ def extract_masks_stage(
         masks.finish_cancelled()
     except Exception as e:  # broad: stage boundary; any failure is recorded as this stage's fatal error
         run.errors.append(f"[extract_masks] Fatal: {e}")
-        log.exception("Pipeline extract-masks stage failed")
+        log.exception("Extract masks stage failed")
         run.stages["extract_masks"]["status"] = "failed"
         run.runner.update_step(run.job["id"], "extract_masks", status="failed", error=str(e))
         masks.outcomes.stage_error = f"{type(e).__name__}: {e}"[:1000]
@@ -831,7 +831,7 @@ class _MaskPass:
             elif weights_present:
                 reason = (
                     f"No detections produced for {len(self.photos)} photo(s). MegaDetector ran but "
-                    "found no animals meeting the confidence threshold. The pipeline will "
+                    "found no animals meeting the confidence threshold. Vireo will "
                     "reject every photo with `no_subject_mask`. Lower `detector_confidence` "
                     "in settings or rerun classify with a different threshold if detections "
                     "were expected."
@@ -842,9 +842,9 @@ class _MaskPass:
                     f"No detections available for {len(self.photos)} photo(s). MegaDetector "
                     "weights are not downloaded, so the classify stage ran on full images "
                     "and stored no detections. Without detections the mask extraction stage "
-                    "has nothing to process, and the pipeline will reject every photo with "
-                    "`no_subject_mask`. Download MegaDetector V6 from the pipeline models "
-                    "page and rerun the pipeline."
+                    "has nothing to process, and Vireo will reject every photo with "
+                    "`no_subject_mask`. Download MegaDetector V6 from Settings → Identification "
+                    "→ Manage models and restart processing."
                 )
                 summary = "Skipped — MegaDetector weights not downloaded"
 
@@ -875,7 +875,7 @@ class _MaskPass:
         reason = (
             f"{self.photos_subthreshold_only} photo(s) have detections but every "
             f"detection is below the current detector_confidence threshold "
-            f"({self.detector_confidence}). The pipeline will reject these photos "
+            f"({self.detector_confidence}). Vireo will reject these photos "
             "with `no_subject_mask`. Lower `detector_confidence` in Settings "
             "to extract masks for them."
         )
@@ -887,7 +887,7 @@ class _MaskPass:
 
     def _exit_early(self, em_reason: str, reason: str, summary: str) -> None:
         run = self.run
-        log.warning("Pipeline extract-masks: %s", reason)
+        log.warning("Mask extraction: %s", reason)
         exit_status, exit_step_status, exit_step_extra, exit_payload = (
             self.extract_masks_early_exit(
                 em_reason, self.photos_subthreshold_only,
@@ -1985,7 +1985,7 @@ def eye_keypoints_stage(
         eyes.finish_cancelled()
     except Exception as e:  # broad: stage boundary; any failure is recorded as this stage's fatal error
         run.errors.append(f"[eye_keypoints] Fatal: {e}")
-        log.exception("Pipeline eye-keypoints stage failed")
+        log.exception("Eye keypoints stage failed")
         run.stages["eye_keypoints"]["status"] = "failed"
         run.runner.update_step(
             run.job["id"], "eye_keypoints", status="failed", error=str(e),

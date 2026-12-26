@@ -492,7 +492,7 @@ def _tracked_destination_ancestor(db, folder_id, dest_path):
     If the user picks an archive destination inside an already-tracked root
     (catalog manages ``/Photos`` and they pick ``/Photos/NewShoot``), the
     archive move succeeds on disk but leaves the catalog with two unrelated
-    workspace roots whose path strings overlap — a permanently confusing
+    library roots whose path strings overlap — a permanently confusing
     folder tree that breaks future scans of the ancestor root. Reject
     upfront so the user picks a different archive folder before the pipeline
     spends time staging and processing.

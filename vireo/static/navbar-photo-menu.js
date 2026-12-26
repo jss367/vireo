@@ -270,7 +270,7 @@ export function buildPhotoMenu(photoIds, options = {}) {
   }
   add('Find similar', single, overlay(options.similar || action(findSimilar)));
   // A library-wide duplicate can be revealed through its scoped endpoint
-  // even when the workspace cannot open or modify it.
+  // even when the library cannot open or modify it.
   const revealLabel = window.VIREO_REVEAL_LABEL || 'Reveal in folder';
   if (options.reveal && unavailable) items.push({label: revealLabel, onClick: options.reveal});
   else if (!single && !unavailable) items.push({label:revealLabel, onClick:options.reveal || action(reveal),

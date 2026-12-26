@@ -33,7 +33,7 @@ _UNREVIEWED = {"status": "unreviewed", "keyword_id": None, "revision": None, "de
 
 
 class PhotoUnavailable(LookupError):
-    """The reviewed photo is absent or outside the current workspace."""
+    """The reviewed photo is absent or outside the library."""
 
 
 def _region(row: JsonDict) -> JsonDict:

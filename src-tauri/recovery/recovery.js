@@ -46,7 +46,7 @@ function showBackups(data) {
     const facts = document.createElement('p');
     facts.className = 'hint';
     facts.textContent = [Number.isInteger(backup.photos) && backup.photos + ' photos',
-      Number.isInteger(backup.workspaces) && backup.workspaces + ' workspaces',
+      Number.isInteger(backup.workspaces) && backup.workspaces > 1 && backup.workspaces + ' earlier workspaces',
       backup.not_restorable_reason].filter(Boolean).join(' · ');
     info.append(title, facts);
     item.append(info);

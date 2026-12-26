@@ -3,7 +3,7 @@
 Triggers on ``photos`` (``metadata_search.exif_search_text_triggers``) keep a
 row current for every EXIF write; this repository only fills in photos
 written before the table existed or before its definition last changed.
-Catalog-wide, so it takes no workspace id. Callers reach it as
+Catalog-wide, so it takes no catalog key. Callers reach it as
 ``db.exif_search`` (a fresh repository per access, see
 ``Database.exif_search``); there are no forwarding wrappers on ``Database``.
 """

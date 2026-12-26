@@ -1,7 +1,7 @@
-"""Managed local copies for workspaces backed by slower storage.
+"""Managed local copies of the library for use with slower storage.
 
 The catalog continues to be the path source of truth.  Once staging has
-finished successfully, folder paths belonging exclusively to the workspace are
+finished successfully, folder paths belonging exclusively to the library are
 rebased to a managed local tree.  Sync-back publishes only local changes, then
 restores the original catalog paths and removes the managed copy.
 
@@ -63,7 +63,7 @@ if TYPE_CHECKING:
 
 MANIFEST_VERSION = 2
 
-# Job types of the workspace-scoped stage/sync/discard transitions. The status
+# Job types of the library-scoped stage/sync/discard transitions. The status
 # endpoint whitelists them, and folder moves refuse to race one.
 LOCAL_WORKSPACE_JOB_TYPES = frozenset(
     {"work-locally-stage", "work-locally-sync", "work-locally-discard"}
@@ -376,7 +376,7 @@ def workspace_dir(vireo_dir: str, workspace_id: int) -> Path:
 
 
 def _remove_workspace_dir(vireo_dir: str, workspace_id: int) -> None:
-    """Remove a workspace's managed-copy directory safely.
+    """Remove the library's managed-copy directory safely.
 
     ``shutil.rmtree(..., ignore_errors=True)`` on a symlinked directory
     silently leaves the symlink in place; a stale or user-created symlink at
@@ -502,7 +502,7 @@ def _load_sync_recovery(vireo_dir: str, workspace_id: int) -> set[ManifestKey] |
 
 
 def local_state(db: Database, workspace_id: int) -> JsonDict | None:
-    """Return the workspace's local-workspace state row, or None."""
+    """Return the library's local copy status row, or None."""
     row = db.local_workspaces.get_state(workspace_id)
     return dict(row) if row else None
 
@@ -512,7 +512,7 @@ def has_local_workspace(db: Database, workspace_id: int) -> bool:
 
 
 def folder_has_local_workspace(db: Database, folder_id: int) -> tuple[bool, int | None]:
-    """True if this folder is covered by any workspace's local_workspace_folders row.
+    """True if this folder is covered by a local_workspace_folders row.
 
     Folder-level mutations (relocate/delete on ``/api/folders/<id>``) rebase or
     remove the ``folders`` row that ``local_workspace_folders`` and the manifest
@@ -876,7 +876,7 @@ def _open_source_regular_within_root(source_root: str, source: str) -> int:
     ``O_NOFOLLOW`` only protects the final path component; if a NAS-side
     process replaces an intermediate ancestor with a symlink after
     ``_collect_source_entries()`` walked it, a bare ``os.open(source)`` would
-    follow that symlink and read a file from outside the workspace (staging
+    follow that symlink and read a file from outside the library (staging
     would then record the smuggled bytes as part of the managed copy).
 
     On platforms that expose ``O_NOFOLLOW``/``O_DIRECTORY`` we descend the
@@ -934,12 +934,12 @@ def _copy_regular_with_hash(
     os.makedirs(os.path.dirname(destination), exist_ok=True)
     # A source entry that was a regular file during _walk_entries can be
     # swapped to a symlink or FIFO before we open it: a bare open() would then
-    # follow the link (reading from outside the workspace) or block on the
+    # follow the link (reading from outside the library) or block on the
     # FIFO. Re-lstat immediately before open and fstat the opened descriptor
     # so a type flip in either window aborts staging instead of quietly
     # copying the wrong bytes. _open_source_regular_within_root descends the
     # ancestor chain with O_NOFOLLOW so an intermediate-directory swap to a
-    # symlink cannot escape the workspace either.
+    # symlink cannot escape the library either.
     for attempt in range(2):
         before = os.stat(source, follow_symlinks=False)
         if not stat.S_ISREG(before.st_mode):
@@ -1080,8 +1080,8 @@ def _root_records(
     shared = db.local_workspaces.shared_folder_path(workspace_id)
     if shared:
         raise LocalWorkspaceError(
-            f"Folder is also used by another workspace: {shared['path']}. "
-            "Remove the shared folder there before working locally."
+            f"Another catalog entry references this folder: {shared['path']}. "
+            "Resolve the duplicate folder reference before working locally."
         )
 
     # A recursive root in another workspace may cover one of these folders
@@ -1098,8 +1098,8 @@ def _root_records(
         for other_root_path in other_root_paths:
             if _is_within(folder["path"], other_root_path) or _is_within(other_root_path, folder["path"]):
                 raise LocalWorkspaceError(
-                    f"Folder overlaps a root used by another workspace: {other_root_path}. "
-                    "Remove the overlapping folder there before working locally."
+                    f"Folder overlaps another catalog root: {other_root_path}. "
+                    "Resolve the overlap before working locally."
                 )
 
     root_records: list[RootRecord] = []
@@ -1185,7 +1185,7 @@ def stage_workspace(
     cancel_check: CancelCheck | None = None,
     begin_commit: BeginCommit | None = None,
 ) -> JsonDict:
-    """Copy a workspace locally and atomically rebase its catalog paths."""
+    """Copy the library locally and atomically rebase its catalog paths."""
     with _workspace_lock(workspace_id):
         base = workspace_dir(vireo_dir, workspace_id)
         with _STAGE_GUARD:
@@ -1202,7 +1202,7 @@ def stage_workspace(
             roots, folders = _root_records(db, workspace_id, base / "files")
 
             # Record the claim (state + folder mapping) before any copying so
-            # concurrent stages and the delete-workspace guard see it, and a
+            # concurrent stages and the delete-library guard see it, and a
             # crash during the copy resolves to a cleanable 'staging' row.
             db.begin_immediate()
             try:
@@ -1217,7 +1217,7 @@ def stage_workspace(
 
         try:
             # The (slow) source enumeration happens outside the global stage
-            # guard so a large workspace doesn't block other stages; a
+            # guard so a large library doesn't block other stages; a
             # failure here resolves through the 'staging' cleanup below.
             entries_per_root, total_files, total_bytes = _collect_source_entries(roots, base)
             manifest: JsonDict = {
@@ -1383,7 +1383,7 @@ def _local_changes(
 
 
 def status(db: Database, workspace_id: int, vireo_dir: str) -> JsonDict:
-    """Return lightweight local-workspace state and local change counts."""
+    """Return lightweight local copy state and local change counts."""
     state_row = local_state(db, workspace_id)
     if not state_row:
         return {"state": "remote", "workspace_id": workspace_id}
@@ -1424,7 +1424,7 @@ def status(db: Database, workspace_id: int, vireo_dir: str) -> JsonDict:
         return result
 
     # Symlinked managed roots are treated the same as missing here so the
-    # Workspace page reaches the recovery UI (Discard restores the catalog
+    # recovery UI stays reachable (Discard restores the catalog
     # without walking the tampered local tree).
     missing_local_roots = [
         root["local_path"] for root in roots if _managed_root_state(root["local_path"]) != "ok"
@@ -1442,7 +1442,7 @@ def status(db: Database, workspace_id: int, vireo_dir: str) -> JsonDict:
 def _change_summary(manifest: JsonDict | None, manifest_error: str | None) -> JsonDict:
     """Compute change counts, degrading to an explanation instead of failing.
 
-    The Workspace page must keep rendering (and keep Discard reachable) even
+    Library tools must keep rendering (and keep Discard reachable) even
     when the local tree contains something sync would refuse — an escaping
     symlink, a special file, or a missing/corrupt manifest.
     """
@@ -1588,7 +1588,7 @@ def _ancestor_conflicts(
     Both publishing ``a/b/c`` and deleting ``a/b/c`` need every ancestor of
     ``c`` to be a real directory on the source; a file or a symlink sitting
     at ``a/b`` would make the publish fail mid-sync, or (for a symlink to a
-    directory) silently redirect the write or unlink outside the workspace.
+    directory) silently redirect the write or unlink outside the library.
     Ancestors that the deletion pass is about to remove (a local
     file→directory replacement) are not conflicts.
     """
@@ -1621,11 +1621,11 @@ def _restore_catalog(db: Database, workspace_id: int) -> None:
     """Atomically restore catalog paths from the recorded mapping.
 
     Runs as one transaction: merge any rows that re-tracked a source path
-    while the workspace was staged (self-healing instead of refusing), rename
+    while the library was staged (self-healing instead of refusing), rename
     the mapped rows back through unique temp paths (swaps/nesting can never
     trip the folders.path UNIQUE constraint midway), rebase any stray rows
     created under the managed local tree during the session, then drop the
-    local-workspace state in the same commit.
+    local copy state in the same commit.
     """
     mappings = _db_mappings(db, workspace_id)
     mapped_ids = {m["folder_id"] for m in mappings}
@@ -1642,7 +1642,7 @@ def _restore_catalog(db: Database, workspace_id: int) -> None:
                 # The merge never commits, so the whole restore stays in the
                 # BEGIN IMMEDIATE opened above; a failure below still rolls back
                 # every merge/rebase together instead of leaving a
-                # partially-restored catalog with local-workspace state.
+                # partially-restored catalog with local copy state.
                 folder_merges.merge_into_existing(
                     db, conflict["id"], mapping["folder_id"], mapping["source_path"]
                 )
@@ -1693,7 +1693,7 @@ def _verify_sync_roots(manifest: JsonDict) -> None:
         # os.path.isdir follows symlinks; a root replaced with a symlink
         # to another directory after staging would let sync publish and
         # delete through the link into a tree outside the recorded
-        # workspace. Reject any non-directory or symlinked root here.
+        # source folder. Reject any non-directory or symlinked root here.
         if stat.S_ISLNK(source_st.st_mode):
             raise LocalWorkspaceError(
                 f"Source storage changed shape after staging (now a symlink): {root['source_path']}"

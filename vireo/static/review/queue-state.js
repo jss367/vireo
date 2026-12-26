@@ -125,7 +125,7 @@ export function reviewQueueSelectCollection() {
   select.value = state.currentCollection;
   var option = select.selectedOptions[0];
   if (!option || option.disabled) {
-    // Keep the missing scope closed; never silently broaden it to the workspace.
+    // Keep the missing scope closed; never silently broaden it to the library.
     select.add(new Option('Saved collection unavailable (' + state.currentCollection + ')', state.currentCollection, true, true));
   }
 }
@@ -169,7 +169,7 @@ export function rqBeginReload() {
 }
 
 // Snapshot the effective expression alongside the photo anchor. A delayed
-// workspace UI-state write must not send a resumed queue to a different scope.
+// library UI-state write must not send a resumed queue to a different scope.
 export function rqRestoreFilters() {
   var params = new URLSearchParams(window.location.search);
   var explicitFilters = Array.from(params.keys()).some(function(key) {

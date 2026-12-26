@@ -1,4 +1,4 @@
-"""Workspace-scoped mask serving, variant listing and immutable mask readers."""
+"""Library-scoped mask serving, variant listing and immutable mask readers."""
 
 from __future__ import annotations
 
@@ -95,12 +95,12 @@ class MaskRoutes:
         if not id_match:
             # Every mask writer names files ``<photo_id>[.<variant>].png``.
             # A file without that prefix can't be tied to a photo, so it
-            # can't be scoped to the active workspace -- refuse it.
+            # can't be scoped to the library -- refuse it.
             return "", 404
 
         pid = int(id_match.group(1))
         # Same boundary as /api/masks/<pid>/<variant>.png: a mask is only
-        # served for a photo the active workspace can see.
+        # served for a photo the library can see.
         if self._get_db().photos.get(pid, verify_workspace=True) is None:
             return "", 404
         if os.path.exists(mask_path) and _mask_file_is_db_backed(

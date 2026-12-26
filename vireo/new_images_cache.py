@@ -1,6 +1,6 @@
 """The process-wide cache of new-images results, per catalog and workspace.
 
-``new_images`` computes the results (walking the workspace's folders);
+``new_images`` computes the results (walking the library's folders);
 this module only holds them, so the ``Database`` façade can invalidate
 entries when folders or workspaces change without importing the walker.
 """

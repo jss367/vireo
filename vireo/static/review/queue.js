@@ -186,7 +186,7 @@ export function flagReviewPhoto(id, flag) {
   return setReviewFlag(id, flag);
 }
 
-// Preserve the queue's observed workspace and flag on right-click as well.
+// Preserve the queue's observed library and flag on right-click as well.
 /** @param {number} id @param {Element} target @returns {PhotoMenuOptions | undefined} */
 export function queuePhotoMenuOptions(id, target) {
   if (!target.matches('#rqFull, #rqCrop')) return;

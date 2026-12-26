@@ -2,10 +2,8 @@
 
 Owns the two bulk reads ``export.py`` makes for an export selection (also
 used by site export, site publishing and panoramas): each photo's raw
-``exif_data`` JSON and its promoted camera and exposure columns. Photo rows
-are global and callers pass ids they have already resolved, so nothing here
-is workspace-scoped and building the repository never needs an active
-workspace (unlike ``db.photos``). The reads keep export's own chunks of 999
+``exif_data`` JSON and its promoted camera and exposure columns. Callers
+supply the selected photo IDs directly. The reads keep export's own chunks of 999
 ids, so the statements are the ones export always ran. EXIF writes and the
 search-text index live elsewhere (``scanning``, ``exif_search``).
 

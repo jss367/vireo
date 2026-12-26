@@ -1,7 +1,7 @@
 """Label selection and loading for a classify run.
 
-Resolves which label files a run classifies against (explicit files, then the
-workspace's active sets, a matching region, then nonregional global sets), loads and merges them, reuses
+Uses explicit files, then the library selection, then the app defaults.
+Loads and merges the selected files, reuses
 saved label embeddings, and records the label set's fingerprint row.
 """
 
@@ -32,7 +32,7 @@ def _any_present(label_sets: Iterable[Mapping[str, Any]]) -> bool:
 
     A selection that names only deleted files is not a selection to
     refuse — it is one to fall back from. Deleting a set in Settings now
-    clears it from every workspace, but a selection stored before that
+    clears it from library settings, but a selection stored before that
     fix (or removed outside the app) must not lock classification out
     with no checkbox left to untick.
     """
@@ -51,7 +51,7 @@ def _saved_label_metas(paths: Iterable[str]) -> list[LabelSetMeta]:
 def _select_labels(
     labels_file: str | None, labels_files: list[str] | None, db: Database | None,
 ) -> tuple[list[str] | None, list[LabelSetMeta], bool]:
-    """Load the label set the caller, the workspace or the globals chose.
+    """Load the label set the caller, the library or the app chose.
 
     Returns ``(labels, label_metas, selected)``; ``selected`` says whether a
     list was actually chosen, which ``_load_labels`` uses to tell a chosen
@@ -59,7 +59,7 @@ def _select_labels(
     """
     labels = None
     label_metas: list[dict] = []
-    # Did the caller (or the workspace) actually choose a list? Not the
+    # Did the caller (or the library) actually choose a list? Not the
     # same question as "did anything come back": a chosen list that
     # classifies nothing must be refused, while choosing nothing is what
     # the Tree-of-Life fallback is for.
@@ -103,7 +103,7 @@ def _select_labels(
         else:
             log.info("Using %d labels from file: %s", len(labels), labels_file)
     else:
-        # Try workspace-scoped active labels first
+        # Try the library’s selected labels first
         ws_labels = workspace_config.classification_labels(db) if db else None
         if ws_labels is not None:
             requested = _saved_label_metas(ws_labels)
@@ -111,7 +111,7 @@ def _select_labels(
             selected = _any_present(requested)
             names = [s.get("name", "?") for s in label_metas]
             log.info(
-                "Using %d merged labels from workspace active sets: %s",
+                "Using %d merged labels from the library’s selected lists: %s",
                 len(labels),
                 ", ".join(names),
             )

@@ -11,8 +11,8 @@ from; the backfill then stores the hash it computed. Embeddings come from
 ``FolderRepository.all_rows``.
 
 Photo rows and predictions are catalog-wide; the prediction ranking reads
-the active workspace's effective detector floor
-(``repositories.effective_config``) through the workspace resolver.
+the library's effective detector floor
+(``repositories.effective_config``) through the catalog key resolver.
 ``set_phash`` does not commit: the backfill commits once per
 photo through ``Database.commit`` so the writer lock is released between
 photos.
@@ -37,12 +37,11 @@ class CullingRepository:
     ) -> None:
         self.conn = conn
         # ``Database._ws_id``, uncalled: only the effective-config read
-        # resolves it, and with no workspace active it reads the global
-        # settings alone.
+        # resolves the catalog key.
         self._resolve_workspace_id = resolve_workspace_id
 
     def effective_config(self) -> dict[str, Any]:
-        """The global settings with the active workspace's overrides applied."""
+        """The global settings with the library's overrides applied."""
         return active_effective_config(self.conn, self._resolve_workspace_id)
 
     def top_prediction(

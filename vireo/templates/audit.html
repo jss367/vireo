@@ -122,13 +122,14 @@
 {% include '_navbar.html' %}
 
 <div class="content">
-  <h2 style="margin-bottom: 20px; font-size: 20px;">Audit</h2>
+  <h2 style="margin-bottom: 6px; font-size: 20px;">Audit</h2>
+  <p style="margin: 0 0 20px; color: var(--text-secondary);">Checks run across your library, or across one Library view when you open Audit from it. Changing that view, filters, and selection afterward doesn’t change what a run checks.</p>
 
   <div class="audit-scope">
     <strong id="auditScope">Loading photos…</strong>
     <a id="latestAudit" hidden>Open latest results</a>
     <div id="scopeNote" hidden>Untracked files and stray sidecars can only be checked across the
-      <a href="/audit?library_scope=all">whole workspace</a>.</div>
+      <a href="/audit?library_scope=all">whole library</a>.</div>
   </div>
   <!-- Archive integrity summary -->
   <div class="summary-banner">

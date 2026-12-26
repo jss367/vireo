@@ -469,20 +469,9 @@ class _ImportPhotosRequest:
     def resolve_after_import(self) -> ImportFailure | None:
         """Resolve the after-import strategy.
 
-        After-import strategy: validated at enqueue, not hours later when
-        the chain would fail. Key present -> null
-        means import-only, a string must name a real strategy. Key
-        omitted -> default from the workspace's pipeline.default_process_id
-        (nullable, same vocabulary). Stored in the job config for the
-        after-import chaining hook; the import job itself never reads it.
-        Resolve and validate BEFORE creating any new workspace so a bad
-        value doesn't leave an orphan Archive Import behind. When the
-        request omits the key and asks to create a new workspace, we can't
-        read the workspace-scoped default (the workspace doesn't exist yet,
-        and reading get_effective_config off the previously-active
-        workspace would leak its override into the new-workspace import).
-        A brand-new workspace has no config_overrides, so the effective
-        default is just the global config value — read that directly.
+        An explicit null selects import only. When omitted, use the library's
+        effective ``pipeline.default_process_id``. Save the choice with the
+        job so a later settings change cannot redirect the chain.
         """
         import config as cfg
 
@@ -517,7 +506,7 @@ class _ImportPhotosRequest:
         ``_record_import_collection``'s scope and, with an
         ``after_process_move`` chain, into the folder lookup that
         decides which folders the NAS transfer sweeps up, potentially
-        moving folders outside the active workspace. Refuse the
+        moving folders outside the library. Refuse the
         request rather than silently permit it.
 
         Resolved BEFORE ``_validate_after_import`` so a retry whose saved
@@ -826,8 +815,7 @@ class _ImportPhotosRequest:
         completes. Requires after_import (the move fires from the process
         job's completion hook) and a destination inside the target's
         local archive root; snapshotted now so a mid-chain Settings edit
-        can't redirect the move. Runs before workspace creation so a bad
-        target/root/destination doesn't leave an orphan workspace behind.
+        can't redirect the move.
         """
         parent_config = self.parent_config
         local_processing = self.local_processing
@@ -1186,7 +1174,7 @@ class _RetryChecks:
     the parent's record of its sources. Confirming them reads files:
     each carried photo is hashed where it sits now, often on a NAS share,
     and each source is walked again. A request that did this held the
-    workspace reservation for as long as the share took (over half an
+    library reservation for as long as the share took (over half an
     hour on a stalled share), so the job runs these checks in its first
     step, where Pause and Cancel reach them. Nothing is copied, tagged,
     processed or moved until they pass. A failure ends the job with
@@ -1419,7 +1407,7 @@ class _ImportPhotosJob:
         self.parent_resume = request.parent_resume
         self.source_snapshots = request.parent_source_snapshots
         self.retry_checks = _RetryChecks(request) if request.parent_config is not None else None
-        # Admission refused the request unless a workspace resolved.
+        # Admission verified the catalog key.
         self.active_ws = cast("int", request.active_ws)
 
     def work(self, job: JobDict) -> JsonDict:

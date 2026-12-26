@@ -73,7 +73,7 @@ function importChosenFile(el, importFile) {
  * @type {Record<string, (event: Event, element: HTMLElement) => unknown>}
  */
 var SETTINGS_HANDLERS = {
-  // The curated forms autosave: the global one, and the workspace overrides.
+  // The curated forms autosave: the global one, and the library overrides.
   saveConfig: function() { saveConfig(); },
   saveWsConfig: function() { saveWsConfig(); },
   // A slider's readout: data-settings-arg is the id of the label beside it.
@@ -123,7 +123,7 @@ var SETTINGS_HANDLERS = {
   importComputationCache: function(_event, el) { importChosenFile(el, importComputationCache); },
   importSettingsFile: function(_event, el) { importChosenFile(el, importSettingsFile); },
   cleanKeywords: function() { return cleanKeywords(); },
-  // data-settings-arg is 'global' or 'workspace'.
+  // The two scope values are 'global' for app settings and 'workspace' for library overrides.
   setSettingsScope: function(_event, el) { setSettingsScope(arg(el)); },
   closeNasWizard: function() { closeNasWizard(); },
   nwBack: function() { nwBack(); },

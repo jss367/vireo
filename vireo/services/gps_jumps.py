@@ -1,4 +1,4 @@
-"""Review short, geographically implausible excursions in one camera's shot order."""
+"""Check for implausible GPS jumps across the library, in shot order by folder and camera."""
 
 from __future__ import annotations
 

@@ -314,6 +314,6 @@ def refresh_species_caches(db: Database, cache_dir: str, photo_ids: Sequence[int
             species = {pid: [entry['name'] for entry in identities.get(pid, [])] for pid in photo_ids}
             refresh_cache_species_for_photos(cache_dir, key, species, identities_by_photo=identities)
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
-        log.exception('Failed to refresh species in Process Review for catalog %s', key)
+        log.exception('Failed to refresh species in Review for catalog %s', key)
         return [key]
     return []

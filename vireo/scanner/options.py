@@ -61,7 +61,7 @@ class ScanOptions:
 
     register_restrict_dirs_as_roots: bool = True
     """Restricted scans traditionally treat each explicit directory as a
-    newly adopted workspace root. Set False when the restricted files
+    newly adopted library root. Set False when the restricted files
     already live below registered roots (for example a new-images snapshot
     or metadata repair): discovered descendants are linked to the
     workspace but are not promoted to additional roots."""

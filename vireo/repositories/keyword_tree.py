@@ -3,7 +3,7 @@
 This module owns the SQL behind the shape of the keyword hierarchy and the
 edits that change it:
 
-- tree and listing reads: the active workspace's tagged keywords with their
+- tree and listing reads: the library's tagged keywords with their
   ancestors (``get_tree``, ``list_all`` with photo counts), and every
   keyword's parent link (``parent_rows``) for building keyword paths;
 - placement: the top-level species twins of a keyword filed in the tree
@@ -31,14 +31,14 @@ that module. The duplicate-merge loop (``services.keyword_duplicates``) and
 their statements. This module never references one of those writers, and a
 structural test fails if it does.
 
-The repository takes its connection and the workspace resolver
+The repository takes its connection and the catalog key resolver
 (``Database._ws_id``), resolved lazily at each scoped read. A rename carries
 into the species-curation tables through a ``SpeciesCurationRepository`` on
 the same connection. Nothing here commits: the caller's unit of work owns
 the transaction.
 
 Callers reach it through the ``db.keyword_tree`` accessor, which builds a
-fresh repository per access; do not hold one across a workspace switch.
+fresh repository per access.
 """
 
 import sqlite3
@@ -64,13 +64,17 @@ class KeywordTreeRepository:
 
     @property
     def workspace_id(self) -> int:
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The catalog key for this read."""
         return self._resolve_workspace_id()
 
     # -- tree and listing reads ----------------------------------------------
 
     def get_tree(self, *, library: bool = False) -> list[sqlite3.Row]:
-        """Return keywords used by photos in the active workspace, plus ancestors."""
+        """Return keywords used by photos in the library, plus ancestors.
+
+        By default only photos in the active workspace count; with
+        ``library=True`` every photo visible in the Library manager counts.
+        """
         scope, params = keyword_photo_scope(self.workspace_id, library=library)
         return self.conn.execute(
             f"""WITH RECURSIVE
@@ -97,7 +101,10 @@ class KeywordTreeRepository:
 
 
     def list_all(self, *, library: bool = False) -> list[sqlite3.Row]:
-        """Return keywords used in the active workspace (plus ancestors) with photo counts, type, and taxon info.
+        """Return keywords used in the library (plus ancestors) with photo counts, type, and taxon info.
+
+        By default only photos in the active workspace count; with
+        ``library=True`` every photo visible in the Library manager counts.
 
         Both counts are grouped aggregates over one materialized pass of the
         workspace's keyword links. ``photo_count`` walks each tagged keyword

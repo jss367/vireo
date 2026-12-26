@@ -102,6 +102,12 @@ async function prepareReport(action) {
       c.body.focus();
       if (!prefilled) c.body.select();
     } else {
+      // Keep the API field compatible and use the Library label in the downloaded file.
+      const appState = data.diagnostics.app_state;
+      if (appState && 'workspace' in appState) {
+        appState.library = appState.workspace;
+        delete appState.workspace;
+      }
       const blob = new Blob([JSON.stringify(data.diagnostics, null, 2)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -300,7 +306,7 @@ function _renderItem(item){
       }
       row.appendChild(b);
     });
-    // Fold any already-loaded workspace descriptions into these freshly
+    // Fold any already-loaded library descriptions into these freshly
     // built chips so their titles and aria-labels stay in sync with the
     // rest of the color-label controls even when the menu opens after
     // descriptions load (no later refreshControls() pass revisits them).

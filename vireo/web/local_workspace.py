@@ -58,7 +58,7 @@ def _stage_callbacks(runner: JobRunner, job: JobDict) -> tuple[Callable[..., Non
     def begin_commit() -> bool:
         # The catalog rebase is about to run; a cancel landing
         # after this point must not mark the job cancelled while
-        # the workspace actually activated.
+        # the library actually activated.
         if not runner.begin_uncancellable(job["id"]):
             return False
         runner.update_step(
@@ -114,7 +114,7 @@ def create_local_workspace_blueprint(
     *,
     trash: TrashService,
 ) -> Blueprint:
-    """Build the workspace-scoped Work Locally blueprint.
+    """Build the library-scoped Work Locally blueprint.
 
     ``trash`` is the app's one ``TrashService``: a sync moves the source files
     the local copy no longer has to the Trash through it.
@@ -130,7 +130,7 @@ def create_local_workspace_blueprint(
             invalidate_missing_originals(workspace_id)
 
     def _active_context() -> tuple[Database, int, ErrorResponse | None]:
-        """``(db, workspace_id, None)``, or ``(db, 0, error)`` without an active workspace."""
+        """``(db, workspace_id, None)``, or ``(db, 0, error)`` if the catalog is unavailable."""
         db = get_db()
         workspace_id = db.catalog_key
         if workspace_id is None:
@@ -138,7 +138,7 @@ def create_local_workspace_blueprint(
         return db, workspace_id, None
 
     def _busy_job(workspace_id: int) -> JobDict | None:
-        # ``pausing``/``paused`` jobs still own the workspace: their worker
+        # ``pausing``/``paused`` jobs still own the library: their worker
         # threads keep their original workspace and root assumptions in
         # memory and will resume writing catalog rows against the pre-
         # transition layout. Letting a stage/sync/discard proceed while a
@@ -163,9 +163,9 @@ def create_local_workspace_blueprint(
         return json_error(f'Wait for the "{job_type_name(busy["type"])}" job to finish before {action}', 409)
 
     def _folder_sessions_error(db: Database, workspace_id: int) -> ErrorResponse | None:
-        # The legacy workspace-scoped stage/sync/discard uses ``status()``,
+        # The legacy library-scoped stage/sync/discard uses ``status()``,
         # which only sees ``local_workspace_folders``. A folder-scoped session
-        # (``local_folder_mappings``) affecting one of this workspace's folders
+        # (``local_folder_mappings``) affecting one of the library's folders
         # leaves ``status()`` reporting ``remote``, so a stale client or direct
         # API caller could otherwise start a legacy stage that copies the
         # already-rebased ``local-folders/`` path again — orphaning the folder

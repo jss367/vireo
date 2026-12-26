@@ -45,21 +45,13 @@ def _resolve_xmp_paths(db, photo_ids, folder_paths=None):
     Resolving one photo at a time ran the recursive folder-tree CTE and a
     full photo-detail SELECT per photo; ``sync_from_xmp`` already hoists the
     folder map. Photos whose row no longer exists are absent from the result,
-    which is how the caller detects them. A photo whose folder is not in the
-    active workspace keeps the historical behaviour of resolving against an
-    empty folder path, so it fails the accessibility check rather than
-    silently writing somewhere else.
+    which is how the caller detects them. Photos outside the library folder
+    map fail the accessibility check unless a more specific path applies.
 
-    ``folder_paths`` overrides the workspace-scoped folder map. The
-    pre-transfer sync for a pending NAS archive passes one built from every
-    catalog folder because the staging tree may have been unlinked from its
-    owning workspace -- the transfer is defined by a path on disk, not by
-    workspace membership -- and the ordinary map would resolve it to an empty
-    directory and then fail "folder not accessible".
-
-    Sync-only grants added by tracked-merge collision handling let a
-    sibling workspace's remapped edit resolve its survivor's sidecar
-    without gaining library membership on every other photo in the folder.
+    A pending NAS transfer passes ``folder_paths`` for the catalog, since
+    the staging tree may already have been removed from the library.
+    Sync-only permissions let a remapped edit reach the surviving photo's
+    sidecar without adding other photos in the folder to the library.
     Kept photo-scoped end-to-end: ``get_sync_only_photo_paths`` returns
     ``{photo_id: folder_path}``, and only the granted photo's row picks up
     that path -- an unrelated photo sitting in the same folder with its
@@ -86,7 +78,7 @@ def _resolve_xmp_paths(db, photo_ids, folder_paths=None):
 
 
 def _xmp_sync_setting_enabled(db, key):
-    """Return whether the active workspace enables one XMP-write setting.
+    """Return whether the library enables one XMP-write setting.
 
     A config file that cannot be read must not abort a sync: every one of
     these settings is off by default, and defaulting to "don't write" leaves
@@ -131,17 +123,17 @@ def _xmp_sync_setting_state(db, key):
 
 
 def _sync_flags_to_xmp_enabled(db):
-    """Return whether the active workspace should write flags to XMP."""
+    """Return whether the library should write flags to XMP."""
     return _xmp_sync_setting_enabled(db, "sync_flags_to_xmp")
 
 
 def _write_assigned_location_to_xmp_enabled(db):
-    """Return whether the active workspace should write assigned GPS to XMP."""
+    """Return whether the library should write assigned GPS to XMP."""
     return _xmp_sync_setting_enabled(db, "write_assigned_location_to_xmp")
 
 
 def _write_location_keywords_to_xmp_enabled(db):
-    """Return whether the active workspace should write location keywords."""
+    """Return whether the library should write location keywords."""
     return _xmp_sync_setting_enabled(db, "write_location_keywords_to_xmp")
 
 
@@ -652,15 +644,15 @@ def sync_to_xmp(db, progress_callback=None, change_ids=None, create_missing_side
             transfer, where "later" does not exist: the transfer deletes the
             local originals, and a cleared-but-unwritten rating is gone.
         folder_paths: optional ``{folder_id: path}`` map that resolves
-            sidecar paths in place of the active workspace's folder tree.
+            sidecar paths in place of the library's folder tree.
             The pre-transfer sync for a pending NAS archive passes one
             covering every catalog folder because the staging tree may have
             been unlinked from its owning workspace -- membership is not
-            what defines the transfer, the path is -- and the workspace-
+            what defines the transfer, the path is -- and the library-
             scoped map would otherwise fail every photo as "folder not
             accessible".
         require_workspace_membership: gate the assigned-location lookup on
-            the photo being visible in the active workspace. Off for the
+            the photo being visible in the library. Off for the
             pre-transfer sync of a pending NAS archive: the same
             unlinked-staging shape that ``folder_paths`` covers for path
             resolution also breaks ``get_assigned_photo_location``, whose
@@ -817,7 +809,7 @@ class _XmpSyncRun:
         # Names, unlike coordinates, come out of one batched query: a shoot
         # shares a place, and a 38,000-photo backfill cannot afford a chain walk
         # per photo. No workspace check here -- ``pending_changes.list_all`` is already
-        # workspace-scoped, and the sidecar path these names are written to was
+        # library-scoped, and the sidecar path these names are written to was
         # resolved under the same membership and sync-only rules above.
         if self.sync_location_keywords:
             keyword_photo_ids = [
@@ -845,7 +837,7 @@ class _XmpSyncRun:
             except Exception as e:  # broad: per-photo boundary; the lookup fails only its own photo
                 log.warning("Could not read location for XMP sync of photo %s", photo_id, exc_info=True)
                 # Historically this lookup ran inside the per-photo try, so a
-                # photo the workspace can no longer see failed alone rather
+                # photo the library can no longer see failed alone rather
                 # than aborting the run.
                 del self.plans[photo_id]
                 self.prepare_failures[photo_id] = _exception_failure(photo_id, e)

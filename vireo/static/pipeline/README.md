@@ -34,7 +34,7 @@ general; this file covers what is specific to Process.
 | `steps.js` | Standalone Classify and Extract step runs; no control on the page starts them |
 | `extract-config.js` | Extract model config, SAM2 variant warnings, readiness, and mask coverage |
 | `plan.js` | Card toggles, the run plan, status pills, and card states |
-| `subject-counts.js` | The "Workspace subject evidence" disclosure and its counts request |
+| `subject-counts.js` | The "Library subject evidence" disclosure and its counts request |
 | `events.js` | The delegated click listener for the readiness panel's rendered Install button |
 | `boot.js` | The entry module: the page hook, the `data-process-on` handler table, the load handlers, and starting the slot poller |
 
@@ -78,8 +78,8 @@ checkbox.
 
 The Start button has one handler, `onStartButtonClick()` in `run.js`. While
 this tab's run is live (`state.pipelineRunning`, from `preparePipelineRun()`
-until `startPipeline()`'s `finally` block) the button reads "Stop Pipeline"
-and a click stops that run; otherwise a click starts one.
+until `startPipeline()`'s `finally` block) the button reads "Stop Process".
+A click stops that run. When idle, a click starts one.
 
 Markup the modules build as DOM nodes (folder, model and label checkboxes,
 preview thumbnails, place options, Set active buttons) binds its own listeners

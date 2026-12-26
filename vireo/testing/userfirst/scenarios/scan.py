@@ -1,7 +1,7 @@
-"""Scenario: visit the pipeline (process) page.
+"""Scenario: visit the Process page.
 
 Verifies that /pipeline renders, the stage cards are present (Source,
-Check metadata, etc.), and the "Start Pipeline" button exists. We do not
+Check metadata, etc.), and the "Start Process" button exists. We do not
 trigger an actual scan because that requires real photo files and ML models.
 """
 
@@ -34,9 +34,9 @@ def run(session):
         f"expected 'Check metadata' in stage names, got {stage_names!r}",
     )
 
-    # The "Start Pipeline" button should exist
+    # The "Start Process" button should exist
     has_start_btn = session.eval("!!document.getElementById('btnStartPipeline')")
-    session.assert_that(has_start_btn, "expected Start Pipeline button")
+    session.assert_that(has_start_btn, "expected Start Process button")
 
     # The Source card offers the Folders scope (importing moved to /import
     # in the import/process split).

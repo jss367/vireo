@@ -98,7 +98,7 @@ export async function filterByKeyword(/** @type {string} */ name) {
   // could resume after fields load and clobber the user's later click.
   var myScopeGen = ++state.browseScopeGen;
   // The sidebar tree is rendered from the /photos init payload, so a
-  // slow /api/filters/fields (or workspace) round-trip leaves clickable
+  // slow /api/filters/fields (or library) round-trip leaves clickable
   // keywords in the DOM before VireoFilter.init resolves. Without this
   // guard, addRule -> makeRule dereferences state.fields (still null)
   // and throws. Dropping the click outright would leave the bootstrap

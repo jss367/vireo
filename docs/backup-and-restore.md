@@ -5,7 +5,7 @@ keep a separate copy of both your photo folders and Vireo’s data folder.
 
 - **Your photos** stay in the folders where you put them. Vireo reads them
   there and writes small `.xmp` sidecar files next to them when you sync.
-- **The catalog** is what Vireo knows about those photos: workspaces, keywords,
+- **The catalog** is what Vireo knows about those photos: saved views, keywords,
   ratings, flags, species identifications, collections, edits, and history. It
   lives in Vireo's data folder, apart from the photos.
 
@@ -42,7 +42,7 @@ The data folder holds more than `vireo.db`:
 | `vireo.db-wal`, `vireo.db-shm` | Recent catalog changes that have not been folded into `vireo.db` yet. They appear while Vireo is running. A copy of `vireo.db` without them can be missing your latest work. |
 | `config.json` | Your settings, including API tokens you entered. Treat a backup that contains it as private. |
 | `masks` | The subject outlines made by Process. Making them again takes hours on a large library. |
-| `pipeline_results_ws*.json`, `culling_results_ws*.json` | The encounter, burst, and culling results for each workspace. |
+| `pipeline_results_ws*.json`, `culling_results_ws*.json` | The encounter, burst, and culling results for the library. |
 | `labels`, `labels_active.json`, `taxonomy`, `taxonomy.json`, `models.json` | Species lists, species reference data, and the list of models you registered. |
 | `staging`, `offline`, `local-folders`, `local-workspaces` | Copies of original photos: imports that have not reached the archive, and photos kept on this computer by **Work Locally**. Some can be the only copy of a photo. |
 | `external-edits`, `external-dng`, `edit-masks` | Files sent to and returned from an external editor, and the masks your edits use. |
@@ -69,7 +69,7 @@ Vireo cannot re-download those, so if you keep custom weights there, copy
 them with your other files.
 
 Back up the whole data folder. Backing up `vireo.db` alone leaves out your
-settings, the masks, and the workspace results.
+settings, the masks, and the library results.
 
 ## Daily and on-demand catalog backups
 
@@ -81,7 +81,7 @@ number of daily and manual copies to keep (default 3, maximum 30). Set it to
 0 to turn off daily backups. **Back up now** still keeps the newest copy.
 
 Each dated folder under `backups` beside the active catalog contains a checked
-copy of the database, matching workspace results, and available edit-mask
+copy of the database, matching library results, and available edit-mask
 snapshots referenced by the catalog. Photos, global settings, and Process
 subject masks still need a separate backup. A disk failure can take both the
 catalog and these local copies.
@@ -138,13 +138,13 @@ Two other leftover files have a similar purpose:
 
 - `config.json.corrupt` is a copy of a settings file Vireo could not read. Vireo
   saved it before going back to default settings.
-- `pipeline_results_ws<N>.json.corrupt-<number>` is a workspace results file
+- `pipeline_results_ws<N>.json.corrupt-<number>` is a library results file
   Vireo could not read and moved aside.
 
 ## Back up Vireo
 
 1. **Sync to XMP** to write pending keywords, ratings, flags, locations, and
-   edits to the sidecars. Workspaces, collections, species review decisions,
+   edits to the sidecars. Saved views, collections, species review decisions,
    highlights, and history exist only in the catalog.
 2. **Back up your photo folders**, including their `.xmp` sidecars, to another
    drive or storage server.
@@ -171,7 +171,7 @@ Substitute your active catalog path and backup drive.
 
 **Settings → All settings → Export…** downloads your global settings as
 `vireo-config-<date>.json`, and **Import…** loads such a file. The export
-leaves out API tokens and per-workspace settings. It is useful for copying
+leaves out API tokens and library settings. It is useful for copying
 settings to another installation, and it does not replace a backup of
 `config.json`.
 
@@ -209,7 +209,7 @@ the catalog where it is.
 
 **Start with temporary settings** uses default app preferences for one
 session. It leaves saved app preferences alone and pauses scheduled backups
-and background maintenance. Workspace settings, edits, and file operations
+and background maintenance. Library settings, edits, and file operations
 still take effect. Quit Vireo completely and reopen it to return to your
 saved preferences.
 
@@ -251,7 +251,7 @@ have no better backup.
    They belong to the catalog you just renamed and must not be combined with
    another one.
 4. Move `pipeline_results_ws*.json` and `culling_results_ws*.json` out of the
-   folder if they are there. These workspace result files refer to photos by
+   folder if they are there. These library result files refer to photos by
    catalog id, and the snapshot can hold a different photo under the same id,
    so leaving them in place would show the old result for the wrong image.
    Vireo makes them again the next time Process or Cull runs.
@@ -271,7 +271,7 @@ Before you do this, know what it costs:
   [report the problem](https://github.com/jss367/vireo/issues), and wait for a
   fix, or open the snapshot with the earlier version of Vireo.
 - Masks and settings are not in the snapshot. They stay as they are now.
-  Workspace results are not in the snapshot either; step 4 moves them aside
+  Library results are not in the snapshot either; step 4 moves them aside
   because they refer to photos by catalog id, and Vireo rebuilds them on the
   next Process or Cull run.
 

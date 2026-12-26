@@ -1,7 +1,7 @@
 """Persistence for saved processes (user-editable process presets).
 
 Saved processes are global: the table is shared across workspaces, so the
-repository takes no workspace id. ``delete`` also clears any workspace's
+repository takes no catalog key. ``delete`` also clears any workspace's
 ``pipeline.default_process_id`` override that pointed at the deleted row.
 
 Callers reach it as ``db.processes`` (a fresh repository per access, see
@@ -153,14 +153,14 @@ class ProcessesRepository:
         return True
 
     def delete(self, process_id: int) -> bool:
-        """Delete a saved process, null every workspace default pointing at
+        """Delete a saved process, null every library default pointing at
         it (no commit), and return True. The caller checks that it exists.
         """
         self.conn.execute(
             "DELETE FROM saved_processes WHERE id = ?", (process_id,)
         )
-        # Null the per-workspace default pointer wherever it referenced this id.
-        # Write an explicit ``None`` (not ``pop``) so the workspace's effective
+        # Null the per-library default pointer wherever it referenced this id.
+        # Write an explicit ``None`` (not ``pop``) so the library's effective
         # config resolves to "import only" instead of silently inheriting a
         # different global ``pipeline.default_process_id`` via _deep_merge.
         ws_rows = self.conn.execute(

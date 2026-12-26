@@ -574,7 +574,7 @@ def create_locations_blueprint(
 
     @blueprint.route("/api/location-review/saved-suggestions")
     def api_location_review_saved_suggestions() -> ResponseReturnValue:
-        """Return nearby location keywords already used in this workspace."""
+        """Return nearby location keywords already used in the library."""
         try:
             lat = float(request.args.get("lat", ""))
             lng = float(request.args.get("lng", ""))

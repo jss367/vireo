@@ -106,9 +106,9 @@ registers them, and `frontend-module-pages.json` lists the same names.
   replaces `state.currentData`. An older request's failure cannot invalidate a
   newer successful replacement.
 
-## Where the workspace ranking comes from
+## Where the library ranking comes from
 
-The whole-workspace view (`scope=workspace&view=cards` with no search) reads a
+The whole-library view (`scope=workspace&view=cards` with no search) reads a
 ranking stored in the catalog (`services/highlight_rankings.py`). The server
 brings it up to date before answering: after a pick, a reject or a highlight
 write it ranks only the species that write touched, so the bucket refetch that
@@ -165,7 +165,7 @@ from a background job. It is not the photo's edit until the user accepts it.
 
 - Opening the page starts no work. `render()` ends with `refreshSuggestions()`,
   which posts the loaded photo ids and the first subject photos of each
-  species row (`state.suggestionTopPerSpecies`, the workspace's setting, which
+  species row (`state.suggestionTopPerSpecies`, the library's setting, which
   the answer returns) to `/api/edit-suggestions/status`. That request reads the catalog
   only. It runs once per set of loaded photos, picks and highlights
   (`state.suggestionStatusKey`), and `state.suggestionStatusSeq` drops an
@@ -234,7 +234,7 @@ A species has one list of highlights, numbered in the row from the server's
 for the displayed species only. The same two photos can have opposite orders
 in different species rows. The server ranks the highlights it can show. Add, Up, Down and Make Top
 Highlight send the selected capture year and folder or collection (`selectedScope`), so with
-one shown they order its highlights only; with the whole workspace shown they
+one shown they order its highlights only; with the whole library shown they
 cover all of them. A write is skipped while the loaded rows are for another
 scope or filter than the controls show. Up and Down also send the neighbor
 the row showed (`highlightNeighborId`), so the row changes by the step the

@@ -721,8 +721,8 @@ function _reportSkippedAccepts(/** @type {BrowsePredictionMutation | null} */ da
     parts.push(data.skipped_superseded +
       ' replaced by a newer classification run');
   }
-  // Photo left the workspace between the parse-time ownership check and the
-  // batch's lock (folder moved to another workspace, etc.). Its own name
+  // Photo left the library between the parse-time ownership check and the
+  // batch's lock (folder removed from the library, etc.). Its own name
   // because the user's next step is neither Review nor a re-run — a panel
   // refresh drops the photo from view.
   if (data.skipped_out_of_workspace) {
@@ -779,8 +779,7 @@ function _reportSkippedRejects(/** @type {BrowsePredictionMutation | null} */ da
     parts.push(data.skipped_superseded +
       ' replaced by a newer classification run');
   }
-  // Same workspace-detach race as the accept side: the photo left the active
-  // workspace between the parse-time ownership check and the batch's lock, so
+  // As on acceptance, the photo left the library between the parse-time ownership check and the batch's lock, so
   // the response is `rejected: 0, skipped_out_of_workspace: 1`. Named
   // separately for the same reason — silence here is a click that visibly
   // did nothing, and the user hunting for a broken button.
@@ -1074,7 +1073,7 @@ export async function showSelectionPredictionPhotos(/** @type {number} */ idx, /
     showToast('Could not open those photos — they are no longer in this library.', 'warning');
     return;
   }
-  // by-ids drops photos that left the workspace between the panel's render
+  // by-ids drops photos that left the library between the panel's render
   // and this click. Say so rather than opening a lightbox whose counter
   // quietly reads "1 / 1" under a button that promised 2.
   if (fetched.length < ids.length) {

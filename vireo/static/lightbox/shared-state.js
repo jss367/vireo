@@ -37,7 +37,7 @@ export const lbState = {
   // preview_max_size is configured low).
   /** @type {number | null} */
   fullLongEdge: null,
-  // Bootstrapped before any photo opens; metadata refreshes the workspace cap
+  // Bootstrapped before any photo opens; metadata refreshes the library cap
   // later. 0 means original.
   previewMaxSize: window.VIREO_FULL_PREVIEW_MAX_SIZE ?? null,
   // True after /original fails: fall back to the decoded source's dimensions.

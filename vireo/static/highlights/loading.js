@@ -42,7 +42,7 @@ function populateScopePicker(folderSelect, folderRows, collectionRows, keepScope
   }
 }
 
-// Every species in the workspace is ranked for this request, which takes
+// Every species in the library is ranked for this request, which takes
 // seconds on a large catalog; one folder or collection is a fraction of it.
 var WORKSPACE_LOAD_HINT = 'Vireo is ranking the photos of every species in this library. ';
 
@@ -78,7 +78,7 @@ function showLoadFailure(error, refreshCollections) {
   });
 }
 
-/** Restore the shared card field names once the compact workspace page arrives.
+/** Restore the shared card field names once the compact library page arrives.
  * @param {HighlightsData} data */
 function unpackWorkspaceCards(data) {
   const fields = data.card_fields;

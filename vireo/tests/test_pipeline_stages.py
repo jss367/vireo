@@ -88,6 +88,7 @@ def test_concurrent_runs_keep_their_created_collections(tmp_path, monkeypatch):
         assert results[0]["collection_id"] != results[1]["collection_id"]
         for index, result in enumerate(results):
             assert observed[f"pipeline-{index}"] == result["collection_id"]
+            assert db.collections.get(result["collection_id"])["name"].startswith("Process ")
             assert result["errors"] == []
             ids = db.collections.get_photo_ids(result["collection_id"])
             assert [db.photos.get(photo_id)["filename"] for photo_id in ids] == [

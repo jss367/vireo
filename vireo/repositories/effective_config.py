@@ -1,15 +1,15 @@
-"""A workspace's effective settings: the global settings with its overrides.
+"""Effective settings for the library.
 
 The data layer reads global settings through the ``settings_source`` port
 (``config`` installs itself there on import) and never imports ``config``.
-A workspace stores its overrides as JSON in ``workspaces.config_overrides``;
-the effective config deep-merges them over the global settings, so a nested
+The catalog stores overrides as JSON in ``catalog_settings.config_overrides``.
+The effective config deep-merges them over the global settings, so a nested
 override (``{"pipeline": {"w_focus": 0.5}}``) replaces only the named leaf.
 
 ``Database.get_effective_config`` / ``Database.effective_config`` call
-``workspace_effective_config`` for the active workspace. Repositories that
+``workspace_effective_config`` for the library. Repositories that
 need a setting (the detector floor, the subject types) call
-``active_effective_config`` with their own connection and workspace
+``active_effective_config`` with their own connection and catalog key
 resolver instead of calling back into ``Database``.
 """
 
@@ -25,7 +25,7 @@ import settings_source
 from repositories.keywords import KEYWORD_TYPES
 
 # Default set of types that count as "identifying" a photo for queue
-# membership / classifier skip purposes. Workspaces can override.
+# membership / classifier skip purposes. The library can override this default.
 SUBJECT_TYPES_DEFAULT = frozenset({"taxonomy", "individual", "genre"})
 
 
@@ -36,9 +36,9 @@ def workspace_effective_config(
 ) -> dict[str, Any]:
     """``global_config`` with ``workspace_id``'s overrides deep-merged on top.
 
-    No workspace (``None``), an unknown id, no overrides, or overrides that
+    A missing key (``None``), an unknown id, no overrides, or overrides that
     are not a JSON object all return ``global_config`` itself. An override
-    stored before the workspace routes validated values (``null``,
+    stored before the settings routes validated values (``null``,
     ``"abc"``) falls back to the global value it shadows.
     """
     ws = conn.execute(
@@ -60,12 +60,10 @@ def active_effective_config(
     conn: sqlite3.Connection,
     resolve_workspace_id: Callable[[], int],
 ) -> dict[str, Any]:
-    """The global settings with the active workspace's overrides applied.
+    """The global settings with the library's overrides applied.
 
-    ``resolve_workspace_id`` is the repository's workspace resolver
-    (``Database._ws_id``); with no workspace active it raises
-    ``RuntimeError``, and the result is the global settings alone, exactly
-    as ``Database.effective_config()`` reads it.
+    The database supplies its catalog key. A resolver that raises
+    ``RuntimeError`` falls back to the app settings.
     """
     try:
         workspace_id: int | None = resolve_workspace_id()

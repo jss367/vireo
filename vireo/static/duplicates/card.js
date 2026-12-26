@@ -1,5 +1,5 @@
 // Duplicates page: one copy's card in a duplicate group, and the cards'
-// workspace-aware right-click menu. The card's Keep and Trash
+// library-aware right-click menu. The card's Keep and Trash
 // buttons carry data-dup-action attributes that events.js handles.
 
 import { state } from './state.js';
@@ -27,8 +27,8 @@ export function renderCard(photo, isWinner, reason, isResolvedLoser, winnerMissi
   var missing = photo.exists === false && !photo.volume_offline;
   if (missing) cls += ' missing';
   var badge = isWinner ? 'KEEP' : (isResolvedLoser ? 'REJECTED' : 'WILL REJECT');
-  // A catalog-wide scan can find copies outside the Library.
-  // /thumbnails/duplicate/ serves any group member.
+  // A catalog-wide scan can find copies outside the Library, where
+  // /thumbnails/ 404s. /thumbnails/duplicate/ serves any group member.
   var thumbUrl = photo.id != null
     ? thumbnailUrl(photo)
         .replace(/^\/thumbnails\//, '/thumbnails/duplicate/')
@@ -148,8 +148,9 @@ async function onDuplicateCardContextMenu(e) {
   var photoId = Number(card.dataset.photoId);
   if (!Number.isInteger(photoId) || photoId <= 0) return;
   e.preventDefault();
-  // Probe access for the shared editing commands on demand. Reveal
-  // remains available even for copies outside the Library.
+  // Duplicate scans span the catalog. Probe access for the shared editing
+  // commands on demand. Reveal remains available even for copies outside
+  // the Library.
   const reveal = () => revealDuplicatePhoto(photoId);
   let dismissed = false;
   openContextMenu(e, buildPhotoMenu([photoId], {reveal, closePreview, unavailableHint: 'Checking library access…'}),

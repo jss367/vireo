@@ -285,7 +285,7 @@ def load_manifest(manifest_dir, scan_job_id,
 
 KEEP_NOT_IN_CATALOG = "not in catalog — not imported yet"
 # The card-cleanup page keys its scoped verification callout off this exact
-# reason.  It intentionally does not send users through the workspace-wide
+# reason.  It intentionally does not send users through the library-wide
 # integrity audit.
 KEEP_NOT_VERIFIED = "archive copy has not been checksum-verified"
 # Distinguished from KEEP_NOT_VERIFIED so the callout does NOT
@@ -708,7 +708,7 @@ class _ScopedArchiveVerify:
             # permanent — after a transiently-down mount comes
             # back, a re-scan would classify the row as a prior
             # integrity failure and route users to the
-            # workspace-wide Audit page instead of a targeted
+            # library-wide Audit page instead of a targeted
             # verify retry.
             self.stats["unreadable"] += 1
             outcome.reason = KEEP_ARCHIVE_UNREACHABLE
@@ -992,7 +992,7 @@ def verify_manifest_archives(db, manifest, manifest_dir, progress_cb=None,
 
     One viable archive row is read per distinct pending content hash.  A
     successful row is enough to authorize every matching card entry; unrelated
-    workspace photos and redundant archive copies are not read.  The manifest
+    library photos and redundant archive copies are not read.  The manifest
     is then atomically refreshed so the existing preview can be used without a
     second card scan.  Destructive-time card and archive gates remain in
     ``delete_verified``.

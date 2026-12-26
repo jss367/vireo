@@ -212,7 +212,7 @@ def create_card_cleanup_blueprint(
     def api_card_cleanup_verify(ctx: JobLaunch) -> ResponseReturnValue:
         """Verify only archive copies needed by a cleanup preview.
 
-        Unlike the workspace-wide integrity audit, this reads at most one
+        Unlike the library-wide integrity audit, this reads at most one
         viable archive copy per distinct pending card hash and refreshes the
         existing manifest when it finishes.
         """

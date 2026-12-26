@@ -16,10 +16,8 @@ do not commit: ``add``, ``add_import``, ``update``, ``delete``, ``rename``,
 ``prune_collection_ids_of_missing_photos`` only stage their changes, and
 each caller owns a ``db.transaction()`` around the call.
 
-The repository takes its connection and the workspace resolver
-(``Database._ws_id``), resolved lazily at each read so a malformed rule tree
-still raises ``ValueError`` before a missing workspace raises
-``RuntimeError``. It reads the effective config, the subject types and
+The repository receives a connection and the catalog key resolver
+(``Database._ws_id``). It reads the effective config, the subject types and
 folder subtrees on its own connection (``effective_config``,
 ``get_subject_types``, ``get_folder_subtree_ids``). Other repositories that
 filter by rules (``PhotoRepository``, ``LocationRepository``,
@@ -430,7 +428,7 @@ class CollectionRepository:
 
     @property
     def workspace_id(self):
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self._resolve_workspace_id()
 
     def _owns_navigation_rule(self, owner):
@@ -439,15 +437,15 @@ class CollectionRepository:
         return type(owner) is type(ws) and owner == ws
 
     def effective_config(self):
-        """The global settings with the active workspace's overrides applied."""
+        """The global settings with the library's overrides applied."""
         return active_effective_config(self.conn, self._resolve_workspace_id)
 
     def get_subject_types(self):
-        """The keyword types that count as 'identified' in the active workspace."""
+        """The keyword types that count as 'identified' in the library."""
         return subject_types(self.effective_config())
 
     def get_folder_subtree_ids(self, folder_id):
-        """``folder_id`` plus its descendants visible in the active workspace."""
+        """``folder_id`` plus its descendants visible in the library."""
         return folder_subtree_ids(self.conn, self.workspace_id, folder_id)
 
     def add(self, name, rules_json, visual_json=None):
@@ -481,7 +479,7 @@ class CollectionRepository:
         return cur.lastrowid
 
     def list_all(self, *, include_import_time=False):
-        """Return all collections for the active workspace."""
+        """Return all collections for the library."""
         import_time = ", import_recorded_at" if include_import_time else ""
         return self.conn.execute(
             f"SELECT id, name, rules, visual_json{import_time} FROM collections "
@@ -528,11 +526,11 @@ class CollectionRepository:
 
     def update(self, collection_id, *, name=UNSET, rules_json=UNSET,
                visual_json=UNSET):
-        """Set the given columns of a workspace collection (no commit).
+        """Set the given columns of a library collection (no commit).
 
         Only the arguments passed are written, in the order ``name``,
         ``rules``, ``visual_json``; with none passed nothing runs. An id
-        outside the active workspace matches no row. Returns whether a row
+        outside the library matches no row. Returns whether a row
         was updated, so callers can detect a concurrent deletion.
         """
         updates = []
@@ -564,7 +562,7 @@ class CollectionRepository:
         )
 
     def rename(self, collection_id, new_name):
-        """Rename a collection within the active workspace.
+        """Rename a collection within the library.
 
         Raises ``ValueError`` if the collection isn't in the library.
         """
@@ -577,7 +575,7 @@ class CollectionRepository:
             raise ValueError("collection not found")
 
     def duplicate(self, collection_id):
-        """Copy a collection (name + rules + visual clause) within the active workspace.
+        """Copy a collection (name + rules + visual clause) within the library.
 
         The new collection's name is ``"{original} (copy)"``; if that name is
         already taken, append an incrementing counter like ``"(copy 2)"``.
@@ -586,7 +584,7 @@ class CollectionRepository:
         collections keep their visual clause.
 
         Returns the new collection id. Raises ``ValueError`` if the source
-        collection isn't in the active workspace.
+        collection isn't in the library.
         """
         ws = self.workspace_id
         row = self.conn.execute(
@@ -668,10 +666,10 @@ class CollectionRepository:
         """
         root, folder_join, condition, params = self._compile_rules(rules, include_offline_folders, row_scoped)
         # Scope through photo-level visibility, not just workspace_folders, so
-        # a photo preserved for this workspace via ``workspace_photos`` after a
+        # a photo preserved for the library via ``workspace_photos`` after a
         # move still participates in /api/photos/query, saved collections,
         # select-all, and site export even though its new folder is not linked
-        # to the workspace.
+        # to the library.
         return self._scope_rules(root, folder_join, condition, params)
 
     def _compile_rules(self, rules, include_offline_folders, row_scoped=False):
@@ -699,7 +697,7 @@ class CollectionRepository:
     def _scope_rules(self, root, folder_join, condition, params):
         if _names_photos_by_id(root):
             # A static collection is a list of photo ids. Joining the
-            # visibility view would build every photo the workspace can see
+            # visibility view would build every photo the library can see
             # to check the few the list names, on each query against the
             # collection; test the named photos one by one instead. The
             # condition leads the WHERE clause, which every caller places
@@ -726,7 +724,7 @@ class CollectionRepository:
     def top_prediction_confidence_params(self):
         """Bind values for ``_TOP_PREDICTION_CONFIDENCE_EXPR``, in SQL order.
 
-        The detector floor is the workspace-effective ``detector_confidence``
+        The detector floor is the effective library ``detector_confidence``
         — the same read ``build_query_from_rules`` makes for its prediction
         predicates. Reading it here rather than baking a constant in keeps
         the sort, the badge, and the universal filter agreeing about which
@@ -933,7 +931,7 @@ class CollectionRepository:
         return counts
 
     def count_prediction_decision_photos(self, collection_id, auto_match_marker, statuses):
-        """Photos with an explicit decided prediction in this workspace.
+        """Photos with an explicit decided prediction in the library.
 
         This measures recorded decisions, not inspection or completed identity
         review. Other predictions on the same photo may still be pending.
@@ -994,7 +992,7 @@ class CollectionRepository:
         folder_id=None,
         include_offline_folders=False,
     ):
-        """Return the number of photos in the active workspace that match
+        """Return the number of photos in the library that match
         an unsaved rules list. Used by the smart-collection modal preview
         and /api/photos/query totals.
 
@@ -1046,7 +1044,7 @@ class CollectionRepository:
         Lets /api/photos/query serve Browse's dashboard-scoped collection
         view (collection as a restriction on the filtered grid) without the
         rule tree needing to reference collections. Raises ValueError for a
-        collection missing from the active workspace. Wraps the existing
+        collection missing from the library. Wraps the existing
         WHERE body in parentheses before ANDing for the same OR-precedence
         reason as ``_append_folder_restriction``.
         """
@@ -1842,7 +1840,7 @@ class CollectionRepository:
     def _navigation_visibility(self, scope, root):
         # Both arms of photo_workspace_visibility as membership tests. Neither
         # arm multiplies rows, so facets can aggregate without DISTINCT or
-        # materializing the workspace's full union first.
+        # materializing the library's full union first.
         ws = self.workspace_id
         membership = _WORKSPACE_MEMBERSHIP
         # For small workspaces the OR can seek directly to the granted rows.
@@ -1898,7 +1896,7 @@ class CollectionRepository:
         # The folder picker renders a navigable tree and wants EVERY scoped
         # folder (not just the top 50 by count) so a scoped Browse view's
         # tree isn't silently truncated. Folder counts are naturally bounded
-        # by the workspace's folder table, so a looser cap is safe here;
+        # by the library's folder table, so a looser cap is safe here;
         # free-text facets (keyword/species/camera-*) keep the tight 50-cap
         # that backs typeahead's "Showing up to 50 choices…" message.
         if field == "folder":
@@ -2034,7 +2032,7 @@ class CollectionRepository:
         suggested folder would return — a parent with no direct photos but
         matching descendants would be omitted entirely, and any folder with
         both direct and nested photos would undercount. Aggregate over each
-        workspace folder's subtree so the facet answers "how many photos
+        library folder's subtree so the facet answers "how many photos
         would ``folder under=<path>`` return" (design requirement: counts
         never lie about the rule they preview).
         """
@@ -2096,7 +2094,7 @@ class CollectionRepository:
         return [{"value": row["value"], "count": row["count"]} for row in rows]
 
     def photo_ids(self, collection_id):
-        """Return the set of photo IDs in the collection, workspace-scoped.
+        """Return the set of photo IDs in the collection, library-scoped.
 
         Returns an empty set for a missing collection. Used by stages
         that need to restrict writes to the current pipeline-run scope
@@ -2118,10 +2116,7 @@ class CollectionRepository:
     def create_defaults(self, workspace_id=None):
         """Create default smart collections, skipping any that already exist by name.
 
-        Workspace defaults to the active one. Pass ``workspace_id`` to seed a
-        specific workspace without needing it to be active — used by
-        ``api_create_workspace`` so brand-new workspaces get the defaults at
-        creation time instead of relying on a future startup pass.
+        Default to the repository's catalog key unless the caller supplies it.
         """
         ws_id = workspace_id if workspace_id is not None else self.workspace_id
         existing_names = {
@@ -2820,7 +2815,7 @@ class _RuleQueryBuilder:
         return result
 
     def _min_detector_conf(self):
-        """Lazily read the workspace-effective detector_confidence floor —
+        """Lazily read the effective library detector_confidence floor —
         the effective config reads the settings file, so only pay for it when a prediction
         rule actually references it. Cached across every _prediction_exists
         call in the same query so a rule tree with multiple prediction
@@ -2903,7 +2898,7 @@ class _RuleQueryBuilder:
         not_alternative = (
             f" AND {prediction_review_status('prv')} != 'alternative'"
         )
-        # Gate by the workspace-effective detector_confidence floor.
+        # Gate by the effective library detector_confidence floor.
         # /api/photos/query's response goes through
         # get_detections_for_photos() (which applies this threshold),
         # and the dashboard prediction counters + query_move_rule_matches
@@ -2991,7 +2986,7 @@ class _RuleQueryBuilder:
 
     def _all_rule(self, field, op, value, rule):
         """Sentinel for defaults like "All Photos" — adds no condition,
-        so the workspace-folder join alone determines matches.
+        so the library-folder join alone determines matches.
         """
         return None, []
 

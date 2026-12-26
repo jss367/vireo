@@ -312,13 +312,8 @@ def test_report_issue_config_keeps_only_identifier_strings(app_and_db):
     )
 
 
-def test_report_issue_app_state_reports_the_active_workspace_and_counts(app_and_db):
-    """The report names the active workspace and the catalog counts.
-
-    Report Issue used to call a ``Database.get_active_workspace`` that never
-    existed; the AttributeError landed in the broad ``except`` and every
-    report said workspace "unknown" with zero folders, photos and predictions.
-    """
+def test_report_issue_preserves_library_name_and_counts_for_api_clients(app_and_db):
+    """The JSON endpoint retains its original field name for existing clients."""
     app, db = app_and_db
 
     resp = app.test_client().post(

@@ -760,7 +760,7 @@ def create_inat_blueprint(
 
         # Use the current-fingerprint helper so a photo with cached
         # predictions from multiple label sets doesn't prefill iNat with
-        # a species from a stale label set. Apply the workspace-effective
+        # a species from a stale label set. Apply the effective library
         # detector_confidence floor so we never prefill a taxon from a
         # detection the UI threshold hides.
         min_conf = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
@@ -1300,8 +1300,8 @@ def create_inat_blueprint(
 
         # Use overrides from request, or fall back to DB data. The helper
         # picks the highest-confidence prediction from the CURRENT
-        # fingerprint, scoped to the active workspace, and respecting the
-        # workspace-effective detector_confidence floor — submitting a
+        # fingerprint, scoped to the library, and respecting the
+        # effective library detector_confidence floor — submitting a
         # stale or below-threshold taxon to iNaturalist is permanent and
         # not easily reversible. A location pick is left out: its species
         # goes to iNaturalist only when the request names it, which the
@@ -1422,7 +1422,7 @@ def create_inat_blueprint(
             if upload_error:
                 return {"photo_id": photo_id, "error": upload_error}
 
-        # Current-fingerprint + workspace-scoped top prediction,
+        # Current-fingerprint + library-scoped top prediction,
         # respecting the active detector_confidence floor — avoids
         # submitting a stale-label-set or now-hidden taxon to iNaturalist.
         # A location pick is left out, as in the single submission.
@@ -1485,7 +1485,7 @@ def create_inat_blueprint(
         token = upload_token(user_cfg, submissions)
 
         db = get_db()
-        # Resolve the workspace-effective detector_confidence floor once for
+        # Resolve the effective library detector_confidence floor once for
         # the whole batch — read-time thresholding means below-threshold
         # detections should never seed an iNat submission.
         min_conf = config_value(db.get_effective_config(user_cfg), "detector_confidence")

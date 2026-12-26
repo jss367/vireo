@@ -27,7 +27,7 @@ Measured zero subject gradients retain a relative score of zero. Ties receive
 their midpoint rank; a singleton receives a 50% percentile.
 
 The scorer ranks each photo on one of three bases, in this order of preference
-(`scoring.FOCUS_BASES`): the eye window when the workspace has eye detection
+(`scoring.FOCUS_BASES`): the eye window when the library has eye detection
 on and an eye was located (`eye`); the fixed-scale subject detail when it has
 been measured (`detail`, `photos.subject_detail`, the subject resampled to 512
 px as described in `docs/comparable-quality.md`); otherwise the proxy-scale

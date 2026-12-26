@@ -81,7 +81,7 @@ export async function loadPipelineModels() {
       summary.append(row);
     });
   } catch(e) {
-    settingsElement('pipelineModelStatus').textContent = 'Pipeline model status unavailable';
+    settingsElement('pipelineModelStatus').textContent = 'Processing model status unavailable';
     container.textContent = String('Error loading models: ' + e);
   }
 }

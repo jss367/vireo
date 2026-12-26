@@ -40,7 +40,7 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
             return json_error('request body must be a JSON object')
         observed_workspace = body.get('observed_workspace_id')
         if type(observed_workspace) is not int:
-            return json_error('observed_workspace_id is required from the reviewed workspace')
+            return json_error('Supply observed_workspace_id from the review response')
         if observed_workspace != db.catalog_key or (
             observed_workspace != db.catalog_key
         ):
@@ -82,7 +82,7 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
         try:
             failed = identities.refresh_species_caches(db, os.path.dirname(db_path), ids)
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
-            log.exception('Failed to refresh Process Review after an identification edit')
+            log.exception('Failed to refresh Review after an identification edit')
             failed = [db.catalog_key]
         if failed:
             response.update(pipeline_cache_stale=True, warning='Species edit saved, but Review could not refresh. Recompute Process results before reviewing species.')

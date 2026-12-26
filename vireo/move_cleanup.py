@@ -43,7 +43,7 @@ def review_source(db, source, expected_device=None, expected_inode=None):
 
     for row in source_rows or [{"id": None, "path": source}]:
         if _folder_owned_elsewhere(db, row):
-            raise ValueError("The original folder is still used by another workspace")
+            raise ValueError("The catalog still references the original folder")
 
     files, directories, identities = [], [], []
 
@@ -134,7 +134,7 @@ def _remove_empty_source(db, source, expected_device, expected_inode):
     db.begin_immediate()
     try:
         # Recheck after obtaining the writer lock: a scanner may have added
-        # photos or workspace links since the initial filesystem inventory.
+        # photos or library links since the initial filesystem inventory.
         review = review_source(db, source, expected_device, expected_inode)
         if review["state"] not in ("empty", "removed"):
             raise ValueError("The folder changed. Review remaining files again before cleaning up")
@@ -145,7 +145,7 @@ def _remove_empty_source(db, source, expected_device, expected_inode):
             if db.source_cleanup.folder_has_photos(row["id"]):
                 raise ValueError("The original folder still contains cataloged photos")
             if _folder_owned_elsewhere(db, row):
-                raise ValueError("The original folder is still used by another workspace")
+                raise ValueError("The catalog still references the original folder")
             db.source_cleanup.retire_folder(row["id"], row["path"])
         # A failed rmdir rolls back the catalog changes. It never removes new
         # files, parent folders, or a directory retained by another workspace.

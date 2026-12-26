@@ -108,7 +108,7 @@ export async function loadFolderScopeList() {
       cb.style.accentColor = 'var(--accent)';
       cb.checked = prefillRootIds.has(f.id);
       cb.addEventListener('change', function() {
-        // Checking a workspace-folder box is a switch to workspace-folder
+        // Checking a library-folder box is a switch to library-folder
         // scope: if we're still in collection or new-images mode,
         // updateStartButton() and startPipeline() would keep gating on the
         // previous scope and POST it instead of the folder_ids the user
@@ -129,10 +129,10 @@ export async function loadFolderScopeList() {
     if (state.prefillFolderPaths.length) {
       updateSourceSummary();
       updateStartButton();
-      // A deep link maps to at least one workspace root only when the
+      // A deep link maps to at least one library root only when the
       // prefill actually sat under a tracked root; when it did, refresh
       // the plan so readiness pills describe the preselected subtree
-      // instead of the blank whole-workspace fallback.
+      // instead of the blank whole-library fallback.
       if (prefillRootIds.size) schedulePlanRefresh();
     }
   } catch (e) {
@@ -165,7 +165,7 @@ export function selectSourceMode(mode) {
   fetchFolderPreview();
   // Source mode controls whether the plan body sends a collection_id, so
   // pills/summaries can change when the user switches modes (e.g. an
-  // "Already done" Classify under whole-workspace becomes "Will run on N
+  // "Already done" Classify under whole-library becomes "Will run on N
   // photos" once a partially-classified collection is selected).
   schedulePlanRefresh();
 }

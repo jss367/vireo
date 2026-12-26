@@ -438,7 +438,7 @@ def _admit_in_place_job(
 
 
 def _default_after_import(service: ImportService, db: Database) -> tuple[int | None, ImportFailure | None]:
-    """The active workspace's default after-import process, validated."""
+    """The library's default after-import process, validated."""
     import config as cfg
 
     effective_cfg = db.get_effective_config(cfg.load())
@@ -494,15 +494,14 @@ def _copy_only_option_error(body: JsonDict) -> ImportFailure | None:
 
 
 def _snapshot_request_error(body: JsonDict, sources: object, source_snapshot_id: object) -> ImportFailure | None:
-    """Reject a snapshot request that also names sources or a new workspace."""
+    """Reject a snapshot request that also provides sources or the retired new_workspace_name field."""
     if sources:
         return ImportFailure(
             "source_snapshot_id cannot be combined with sources"
         )
     if "new_workspace_name" in body:
         return ImportFailure(
-            "a new-images snapshot belongs to the active workspace "
-            "and cannot be imported into a new workspace"
+            "Omit new_workspace_name when importing a snapshot into the library."
         )
     if (
         isinstance(source_snapshot_id, bool)
@@ -590,10 +589,10 @@ def _resolve_snapshot_paths(
             "files": len(snap["file_paths"]) - len(snapshot_paths),
         }
 
-    # Resolve each frozen path to one of the workspace's registered
+    # Resolve each frozen path to one of the library's registered
     # roots. The snapshot was created from these roots, but validate
     # again at enqueue time so a stale/crafted snapshot can never use
-    # Import as a path-admission escape hatch after workspace roots
+    # Import as a path-admission escape hatch after library roots
     # change.
     from new_images import mapped_roots as _mapped_new_image_roots
 
@@ -980,7 +979,7 @@ class _InPlaceImportRun:
                 continue
             self.snapshot_eligible.add(path)
 
-        # Record active-workspace membership before the scan so a
+        # Record library membership before the scan so a
         # concurrent/repeated import is reported as idempotent rather
         # than as a newly admitted photo.
         self.snapshot_known_before = {
@@ -1408,7 +1407,7 @@ class _InPlaceImportRun:
             source, self.thread_db,
             options=ScanOptions(
                 # Photos are cataloged globally. Reuse unchanged
-                # records when linking them into another workspace
+                # records when adding photos to the library
                 # instead of rereading metadata and hashes over NAS.
                 incremental=True,
                 repair_missing_metadata=True,

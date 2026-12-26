@@ -1314,7 +1314,7 @@ class _ClassifyPass:
             )
         if is_contextual_weak and not photo_dets:
             # detect_state intentionally caches only rows passing the
-            # ordinary workspace threshold on reuse runs. Recover the raw
+            # ordinary library threshold on reuse runs. Recover the raw
             # weak row from the database for this explicitly selected
             # bridge.
             photo_dets = _stored_animal_boxes(
@@ -2363,7 +2363,7 @@ class _ClassifyPass:
     def fail(self, e: Exception) -> None:
         run = self.run
         run.errors.append(f"[classify] Fatal: {e}")
-        log.exception("Pipeline classify stage failed")
+        log.exception("Classify stage failed")
         run.abort.set()
         run.stages["classify"]["status"] = "failed"
         # Only surface the fatal error on rows that haven't already

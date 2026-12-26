@@ -19,8 +19,8 @@ the two fragments here, so they all name the same one:
         ...
         ORDER BY {location_pick_order('pr')}'''
 
-``location_pick_join`` binds ``(in force, workspace id)`` at its two ``?``
-(one, the first, when the workspace is a column of a correlated query);
+``location_pick_join`` binds ``(in force, catalog key)`` at its two ``?``
+(one, the first, when the catalog key is a column of a correlated query);
 ``picks_in_force(effective config)`` gives the first, so a workspace with
 either setting off reads confidence order at once, with no run.
 ``DISPLACED_COLUMNS`` adds what a caller needs to say what happened: the
@@ -68,9 +68,9 @@ def _identifier(value: str, *, parts: int = 1) -> str:
 def location_pick_join(
     detection: str, alias: str = "lp", *, workspace: str = "?", displaced: bool = True,
 ) -> str:
-    """LEFT JOIN the workspace's pick for a detection column, with the displaced prediction.
+    """LEFT JOIN the library's pick for a detection column, with the displaced prediction.
 
-    Binds ``(in force, workspace id)``; ``workspace`` may instead name a
+    Binds ``(in force, catalog key)``; ``workspace`` may instead name a
     qualified column of a correlated query, which leaves the one ``?``. The
     displaced prediction joins as ``<alias>_displaced`` unless ``displaced``
     is False (a reader that only orders by the pick).
@@ -197,7 +197,7 @@ class LocationPickRepository:
         return [dict(row) for row in rows]
 
     def replace(self, workspace_id: int, photo_ids: Iterable[int], picks: Iterable[Mapping[str, Any]]) -> None:
-        """Make ``picks`` the workspace's picks for the photos, removing their others.
+        """Make ``picks`` the library's picks for the photos, removing their others.
 
         Each pick names ``detection_id``, ``photo_id``, ``prediction_id``,
         ``displaced_prediction_id``, ``cell``, ``taxon_group``, ``min_score``
@@ -252,7 +252,7 @@ class LocationPickRepository:
         return [dict(row) for row in rows]
 
     def delete(self, picks: Iterable[tuple[int, int]]) -> None:
-        """Remove the picks named by ``(workspace id, detection id)``."""
+        """Remove the picks named by ``(catalog key, detection id)``."""
         self.conn.executemany(
             "DELETE FROM location_picks WHERE workspace_id = ? AND detection_id = ?", list(picks),
         )
@@ -266,7 +266,7 @@ class LocationPickRepository:
         return [dict(row) for row in rows]
 
     def for_detections(self, workspace_id: int, detection_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
-        """``{detection_id: pick}`` for the workspace, each with both guesses.
+        """``{detection_id: pick}`` for the library, each with both guesses.
 
         The pick's two prediction ids, and each one's ``species``, score and
         ``model`` (``displaced_species``, ``displaced_confidence``,
@@ -281,7 +281,7 @@ class LocationPickRepository:
         return {row["detection_id"]: dict(row) for row in rows}
 
     def count(self, workspace_id: int) -> int:
-        """How many regions of the workspace have a stored pick."""
+        """How many regions of the library have a stored pick."""
         return int(self.conn.execute(
             "SELECT COUNT(*) FROM location_picks WHERE workspace_id = ?", (workspace_id,),
         ).fetchone()[0])

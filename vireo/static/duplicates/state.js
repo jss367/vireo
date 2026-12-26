@@ -27,7 +27,7 @@
  *   Photo ids matching the filter bar's expression (null = no filters).
  *   Groups come from the library-wide scan and are never re-derived from the
  *   filtered set — the filter only decides which MEMBERS match; a matching
- *   member reveals its complete group so cross-workspace duplicate sets stay
+ *   member reveals its complete group so catalog-wide duplicate sets stay
  *   resolvable.
  * @property {number} filterEpoch
  *   Bumped by every refreshFilterMatches() invocation. Slow queries (a visual

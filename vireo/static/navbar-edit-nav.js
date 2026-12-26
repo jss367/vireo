@@ -127,11 +127,8 @@ export var vireoEditNav = (function() {
       });
     },
     getCopiedRecipe: function() { return read(COPY_KEY); },
-    // Cursors hold photo ids whose visibility is workspace-scoped (api_photo_detail
-    // uses verify_workspace=True); a cursor saved in workspace A becomes "Photo
-    // unavailable" / dead Prev-Next ids in workspace B. Drop the cursors on every
-    // workspace activation. The copied recipe is just slider/crop values with no
-    // photo ids, so it stays.
+    // Clear photo IDs that can go stale. Copied slider and crop settings
+    // have no photo IDs and can stay.
     clearWorkspaceScopedCursors: function() {
       try { sessionStorage.removeItem(reviewKey); } catch { /* Storage disabled. */ }
       write(LAST_KEY, null);

@@ -95,7 +95,7 @@ def test_eye_keypoint_threshold_uses_raw_score_units(live_server, page):
     url = live_server["url"]
     page.goto(url + "/settings?category=processing")
     _wait_for_settings_idle(page)
-    page.locator(".collapsible-header").filter(has_text="Pipeline Tuning").click()
+    page.locator(".collapsible-header").filter(has_text="Processing Settings").click()
     field = page.locator("#cfgEyeDetectionConfGate")
     expect(field).to_have_value("0.5")
     expect(page.locator("#cfgEyeDetectionConfGateVal")).to_have_text("0.5")
@@ -107,7 +107,7 @@ def test_eye_keypoint_threshold_uses_raw_score_units(live_server, page):
     assert page.request.get(url + "/api/config").json()["pipeline"]["eye_detection_conf_gate"] == 1.05
     page.reload()
     _wait_for_settings_idle(page)
-    page.locator(".collapsible-header").filter(has_text="Pipeline Tuning").click()
+    page.locator(".collapsible-header").filter(has_text="Processing Settings").click()
     expect(field).to_have_value("1.05")
     expect(page.locator("#cfgEyeDetectionConfGateVal")).to_have_text("1.05")
     with page.expect_response(lambda r: r.url.endswith("/api/config") and r.request.method == "POST") as reset:
@@ -1079,7 +1079,10 @@ def test_category_search_navigation_and_library_link(live_server, page):
     page.locator("#settingsResults button").first.click()
     expect(page.locator("#cfgTopK")).to_be_focused()
     row = page.locator(".setting-row").filter(has=page.locator("#cfgTopK"))
-    row.get_by_role("link", name=re.compile("Override for this library")).click()
+    override = row.get_by_role("link", name=re.compile("Override for this library"))
+    expect(override).to_have_attribute("href", re.compile(r"scope=library#setting-top_k_predictions$"))
+    override.click()
+    expect(page).to_have_url(re.compile(r"scope=library#setting-top_k_predictions$"))
     expect(page.locator('.scope-tab[data-scope="workspace"]')).to_have_class(re.compile("active"))
     expect(page.locator("#setting-top_k_predictions")).to_be_in_viewport()
     page.go_back()
@@ -1087,6 +1090,12 @@ def test_category_search_navigation_and_library_link(live_server, page):
     page.set_viewport_size({"width": 640, "height": 800})
     page.get_by_label("Category", exact=True).select_option("browsing")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_old_settings_link_still_opens_library_overrides(live_server, page):
+    page.goto(live_server["url"] + "/settings?category=advanced&scope=workspace#setting-top_k_predictions")
+    expect(page.locator(".scope-tab.active")).to_have_text("Library")
+    expect(page.locator("#setting-top_k_predictions")).to_be_in_viewport()
 
 
 def test_only_a_setting_the_library_can_override_carries_a_scope_note(live_server, page):

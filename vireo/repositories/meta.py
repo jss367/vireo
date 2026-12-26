@@ -1,7 +1,7 @@
 """Persistence for the ``db_meta`` key/value table.
 
 ``db_meta`` holds catalog-wide markers (one-shot migration flags, version
-stamps), so the repository takes no workspace id. Callers reach it as
+stamps), so the repository takes no catalog key. Callers reach it as
 ``db.meta`` (a fresh repository per access, see ``Database.meta``).
 """
 

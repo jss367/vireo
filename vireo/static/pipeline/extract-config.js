@@ -160,7 +160,7 @@ function renderModelReadiness(label, info, known) {
 // -- SAM2 mask coverage (per-variant counts + active-variant selector) --
 //
 // Powered by /api/pipeline/page-init's mask_variant_coverage payload (a
-// list of {variant, count, active_count} for the active workspace).
+// list of {variant, count, active_count} for the library).
 // 'unknown' is a migration sentinel: render with [legacy] tag, no button.
 /** @param {PipelineCoverage[]} coverage */
 export function renderSam2Coverage(coverage) {
@@ -197,7 +197,7 @@ export function renderSam2Coverage(coverage) {
       legacyTag.textContent = 'legacy';
       line.appendChild(legacyTag);
     } else if ((row.active_count || 0) >= (row.count || 0) && (row.count || 0) > 0) {
-      // Universally active for this variant in this workspace.
+      // Universally active for this variant in the library.
       var activeTag = document.createElement('span');
       activeTag.style.cssText = 'font-size:10px;color:var(--accent);background:color-mix(in srgb, var(--accent) 18%, transparent);border-radius:3px;padding:1px 6px;';
       activeTag.textContent = 'active';

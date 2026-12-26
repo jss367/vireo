@@ -1,9 +1,9 @@
 // The Folders section: the library's folders with their Work Locally
-// state and actions, removing a folder from the workspace, and the live
+// state and actions, removing a folder from the library, and the live
 // progress of a running local-folder job.
 // ES module.
 
-import { byId, fetchActiveWorkspace, state } from './state.js';
+import { byId, fetchCatalog, state } from './state.js';
 import { confirmInPage, escapeAttr, escapeHtml, localFolders, safeFetch } from './shared.js';
 
 const SMALL_BUTTON = 'padding:4px 9px;font-size:11px;';
@@ -52,7 +52,7 @@ function fileCountText(progress) {
  * The second line of a folder that has a local copy: its Local badge, then
  * the running job's progress or the Sync Back / Discard buttons.
  *
- * @param {WorkspaceFolder} f @param {WorkLocalFolder} local
+ * @param {LibraryFolder} f @param {WorkLocalFolder} local
  * @param {WorkLocalJob | null} localJob @param {string} blockedMessage
  */
 function localActionsHtml(f, local, localJob, blockedMessage) {
@@ -67,7 +67,7 @@ function localActionsHtml(f, local, localJob, blockedMessage) {
   return html + '</div>';
 }
 
-/** The Work Locally control on a folder's first line, by local state. @param {WorkspaceFolder} f @param {WorkLocalFolder | null} local @param {string} blockedMessage */
+/** The Work Locally control on a folder's first line, by local state. @param {LibraryFolder} f @param {WorkLocalFolder | null} local @param {string} blockedMessage */
 function localStateHtml(f, local, blockedMessage) {
   if (!local) return '';
   if (local.state === 'remote') return localActionButton('stage', f.id, 'Work Locally', blockedMessage);
@@ -79,7 +79,7 @@ function localStateHtml(f, local, blockedMessage) {
   return '';
 }
 
-/** @param {WorkspaceFolder} f */
+/** @param {LibraryFolder} f */
 function folderRowHtml(f) {
   var controller = localFolders();
   var local = controller ? controller.statusFor(f.id) : null;
@@ -109,7 +109,7 @@ export async function loadWsFolders() {
   const seq = ++folderRequest;
   const container = byId('wsFoldersContent');
   try {
-    const ws = await fetchActiveWorkspace();
+    const ws = await fetchCatalog();
     if (seq !== folderRequest) return;
     state.foldersById = {};
     if (!Array.isArray(ws?.folders)) throw new Error('Missing folder list');

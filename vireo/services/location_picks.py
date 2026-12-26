@@ -2,14 +2,14 @@
 
 When the classifier models of one region name different species, the
 highest-scored guess is not on iNaturalist's list for the photo's grid cell
-and exactly one of the species they name is, the workspace shows the species
+and exactly one of the species they name is, the library shows the species
 on the list. The rule is ``nearby_species.decide_pick``; this module applies
 it to stored rows and keeps the answers in ``location_picks``
 (``db.location_picks``), which the readers that show one species for a region
 order by (``repositories.location_picks``). It makes no request: it reads the
 lists ``services.species_locations`` stored.
 
-- ``decide`` decides the picks of a set of photos in the active workspace,
+- ``decide`` decides the picks of a set of photos in the library,
   replacing the ones they had. The Process stage ``location_checks`` calls it
   after the lists are fetched, and the standalone classify job at its end.
 - ``revalidate`` re-reads the picks of every workspace that were decided from
@@ -78,7 +78,7 @@ def _regions(
 ) -> dict[int, _Region]:
     """``{detection_id: region}`` for the located photos' regions whose models disagree.
 
-    ``detector_floor`` leaves out the regions the workspace's readers hide.
+    ``detector_floor`` leaves out the regions the library's readers hide.
     ``nearby`` and ``resolver`` are a page's own, already holding the photos'
     positions and lists; without them they are read here.
     """
@@ -106,10 +106,10 @@ def _regions(
 
 
 def decide(db: Database, photo_ids: Iterable[int]) -> int:
-    """Decide the active workspace's picks for the photos; returns how many they now have.
+    """Decide the library's picks for the photos; returns how many they now have.
 
     A region the rule no longer decides loses its pick, and one it decides
-    the same way keeps the pick it has. Regions under the workspace's
+    the same way keeps the pick it has. Regions under the library's
     detector floor, and ones the reviewer rejected, are not decided. With
     the settings off nothing is read or written.
     """
@@ -210,7 +210,7 @@ def assess(
 ) -> dict[int, JsonDict]:
     """``{detection_id: withheld}`` for the regions whose pick the score floor withholds.
 
-    What the rule gives now for the active workspace, read and not stored:
+    What the rule gives now for the library, read and not stored:
     only the regions where everything but the score holds, each with the two
     guesses as ``nearby_species.PickGuess`` (``chosen``, ``displaced``) and
     the floor (``min_score``). Empty with the settings off. ``nearby`` and

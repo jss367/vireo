@@ -654,7 +654,7 @@ def test_run_pipeline_job_rejects_retired_import_archive_params(tmp_path):
     ]
 
     for params in cases:
-        with pytest.raises(RuntimeError, match="Pipeline import/archive mode"):
+        with pytest.raises(RuntimeError, match="Process no longer imports photos"):
             run_pipeline_job(
                 _make_job(), FakeRunner(), str(tmp_path / "test.db"), 1, params
             )
@@ -684,7 +684,7 @@ def test_archive_stage_rejects_retired_import_archive_params_late(
 
     monkeypatch.setattr(pipeline_job, "acquire_workspace_regroup", mutate_after_regroup)
 
-    with pytest.raises(RuntimeError, match="Pipeline import/archive mode"):
+    with pytest.raises(RuntimeError, match="Process no longer imports photos"):
         run_pipeline_job(_make_job(), FakeRunner(), db_path, ws_id, params)
 
 
@@ -8924,7 +8924,7 @@ def test_update_stages_names_the_stage_of_its_phase():
     stages["model_loader"]["status"] = "completed"
     _update_stages(runner, "job-x", stages)
     _, _, data = runner.events[-1]
-    assert data["phase"] == "Pipeline"
+    assert data["phase"] == "Process"
     assert data["stage_id"] is None
 
 

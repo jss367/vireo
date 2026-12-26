@@ -207,7 +207,7 @@ export async function submitSpeciesModal() {
 // A highlight write claims what the page shows: with one folder or collection
 // selected it covers the highlights there only, so it does not reorder
 // another trip's highlights the user never saw beside this one. With the
-// whole workspace shown it covers all of them.
+// whole library shown it covers all of them.
 /** @template {{species: string, photo_id: number}} T @param {T} body */
 function withSelectedScope(body) {
   return Object.assign(body, selectedScope());

@@ -88,8 +88,7 @@ export function cardCleanupRenderHashFailedCallout(manifest) {
     'check (modified, corrupt, or unreadable). Re-running verification ' +
     'would only reproduce that verdict — open the Audit page to accept ' +
     'the current bytes, restore from backup, or investigate.';
-  // Scope honesty: the card scan matches photos across
-  // ALL workspaces, but the Audit page only lists flagged rows for the
+  // Card matching spans the catalog. Audit lists flagged library photos.
   /** @type {HTMLElement} */ (document.getElementById('card-cleanup-hash-failed-scope')).textContent =
     'Open Audit to see flagged photos in the library.';
   callout.style.display = '';

@@ -16,7 +16,7 @@ working-copy pass in ``repositories/working_copies.py``.
 Callers reach this module as ``db.scanning`` (a fresh repository per access,
 see ``Database.scanning``); there are no forwarding wrappers on
 ``Database``. A scan catalogs photos globally, so the repository takes no
-workspace id. Nothing here commits: the scan owns its commits (through
+catalog key. Nothing here commits: the scan owns its commits (through
 ``Database.commit_with_retry``).
 """
 

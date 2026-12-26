@@ -247,7 +247,7 @@ function _renderPlanSummary() {
   if (!box) return;
   if (!state.pipelineRunning && !hasPipelineSource()
       && !Object.keys(state.runningStages).length && !Object.keys(state.stageOutcomes).length) {
-    box.innerHTML = '<div class="plan-loading">Select a source to see the pipeline plan.</div>';
+    box.innerHTML = '<div class="plan-loading">Select a source to see the processing plan.</div>';
     return;
   }
   // Per-stage rows: stage name, pill label, summary text. Mirrors the
@@ -283,7 +283,7 @@ function _renderPlanSummary() {
 }
 
 // Stages that don't have a per-photo work unit don't get a progress bar.
-// Group is workspace-level; Scan/Previews don't have stage cards.
+// Group is library-level; Scan/Previews don't have stage cards.
 /** @type {Record<string,number>} */ var _STAGES_WITH_BAR = { 'Classify': 1, 'Extract': 1, 'EyeKeypoints': 1 };
 
 /** @param {PipelineStage} stage @param {PipelinePlanEntry | null | undefined} planEntry */
@@ -329,7 +329,7 @@ export function refreshPipelineUI() {
 function _buildPlanBody() {
   /** @type {PipelineRequest} */ var body = {};
   // Source mode determines how the backend scopes the plan:
-  //   - 'folders': scope = selected workspace folder subtrees.
+  //   - 'folders': scope = selected library folder subtrees.
   //   - 'collection': scope = collection's photo ids (real per-photo status).
   if (state.sourceMode === 'folders') {
     var folderIds = selectedFolderIds();
@@ -349,11 +349,13 @@ function _buildPlanBody() {
 
   // The planner and launch must see the same process settings.
   Object.assign(body, processEditor.runSettings());
+  // The library can override the app’s preview size. Omit preview_max_size so
+  // the backend planner and job both use the same effective library value.
   return body;
 }
 
 // Invalidate in-flight responses immediately, including during the debounce
-// window. An empty source must never request the API's whole-workspace plan.
+// window. An empty source must never request the API's whole-library plan.
 function clearPipelinePlan() {
   if (state.planDebounceTimer) clearTimeout(state.planDebounceTimer);
   state.planDebounceTimer = null;

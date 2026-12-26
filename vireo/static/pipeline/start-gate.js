@@ -27,7 +27,7 @@ export function updateStartButton() {
   updateMissingFolderNote();
   var actionStatus = /** @type {HTMLElement} */ (document.getElementById('pipelineActionStatus'));
   // While *this tab* owns a live pipeline run, the same button has
-  // been repurposed as "Stop Pipeline" (see startPipeline). Don't
+  // been repurposed as "Stop Process" (see startPipeline). Don't
   // clobber its label/handler; just gate the disabled state on the
   // cancel-in-flight flag.
   //
@@ -40,7 +40,7 @@ export function updateStartButton() {
   if (state.pipelineRunning) {
     if (actionStatus) {
       actionStatus.textContent = state.pipelineCancelling
-        ? 'Cancelling the running pipeline.'
+        ? 'Stopping this run…'
         : '';
       actionStatus.className = 'status-msg';
     }
@@ -96,7 +96,7 @@ export function updateStartButton() {
     } else if (classifyOn && (state.pipelinePlan === null || state.planRefreshPending)) {
       btn.disabled = true;
       if (actionStatus) {
-        actionStatus.textContent = 'Checking pipeline plan…';
+        actionStatus.textContent = 'Checking the processing plan…';
         actionStatus.className = 'status-msg';
       }
     } else if (_classifyBlocked()) {

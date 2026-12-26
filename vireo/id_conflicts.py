@@ -324,7 +324,7 @@ class _ComparisonBuild:
         if subject is None:
             if d.get("detector_model") != "full-image":
                 # Predictions backed by a detection below the current
-                # workspace threshold are intentionally dormant until the
+                # library threshold are intentionally dormant until the
                 # user lowers that threshold. Do not let them create
                 # invisible Compare conflicts.
                 return None

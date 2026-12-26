@@ -116,8 +116,8 @@ def subject_rank_sql(alias="detections"):
 def measured_subject_sql(alias="detections", *, rescue=True):
     """The regions that may be the subject a photo's mask and eye were measured on.
 
-    Binds one parameter, the workspace's detector floor. A region at the
-    floor qualifies. With ``rescue`` (the workspace has weak-detection rescue
+    Binds one parameter, the library's detector floor. A region at the
+    floor qualifies. With ``rescue`` (the library has weak-detection rescue
     on), so does a MegaDetector or reviewer animal region at the lower floor
     the photo's stored subject policy records: the mask stage writes that
     policy (``photo_subject_state`` with ``detector_model`` set) only for a

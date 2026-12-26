@@ -13,6 +13,8 @@ const status = byId('subjectTypesStatus');
 const retry = byId('retrySubjectTypes');
 
 export async function loadSubjectTypes() {
+  // Read the effective subject_types (global defaults merged with library
+  // overrides) so checkboxes match the actual current behavior.
   // An empty list disables the identified filter. Never offer the initial
   // unchecked boxes as a choice before the effective settings arrive.
   controls.disabled = true;

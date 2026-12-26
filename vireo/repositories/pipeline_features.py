@@ -6,10 +6,10 @@ subject analysis, and the species predictions of the latest or pinned label
 set); ``pipeline.compute_review_readiness`` counts how many of those photos
 each stage could fill; the eye-keypoint stage resolves a photo's effective
 primary box and routes a species name to a taxon; and the results cache is
-reconciled against the photos still in the workspace. Nothing here writes a
+reconciled against the photos still in the library. Nothing here writes a
 catalog table.
 
-Every workspace-scoped read takes the workspace id from its caller, which has
+Every library-scoped read takes the catalog key from its caller, which has
 already resolved it (``db.catalog_key``) before reading config, so
 the repository holds no workspace callable. The feature load stages its photo
 scope, its contextual weak-detection candidates and its continuity evidence
@@ -32,7 +32,7 @@ from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.retained_regions import retained_region_sql
 
-# Photo columns the pipeline stages read for each workspace photo.
+# Photo columns the pipeline stages read for each library photo.
 PIPELINE_PHOTO_COLS = """
     p.id, p.folder_id, p.filename, p.timestamp,
     p.width, p.height, p.latitude, p.longitude,
@@ -116,7 +116,7 @@ class PipelineFeaturesRepository:
     # -- feature load -----------------------------------------------------------
 
     def feature_rows(self, workspace_id: int, *, scoped: bool) -> list[sqlite3.Row]:
-        """``PIPELINE_PHOTO_COLS`` for the workspace's photos, in capture order.
+        """``PIPELINE_PHOTO_COLS`` for the library's photos, in capture order.
 
         ``scoped`` limits them to the staged ``stage_scope_photo_ids`` set.
         """
@@ -154,7 +154,7 @@ class PipelineFeaturesRepository:
 
         With ``weak_confidence`` the staged weak-candidate photos' MegaDetector
         animal boxes pass at that lower floor; everything else keeps
-        ``min_conf``, which stays index-friendly for the rest of the workspace.
+        ``min_conf``, which stays index-friendly for the rest of the library.
         """
         if weak_confidence is None:
             return f"AND {retained_region_sql('d')}", (min_conf,)
@@ -162,7 +162,7 @@ class PipelineFeaturesRepository:
 
     @staticmethod
     def _photo_scope(workspace_id: int, scoped: bool) -> tuple[str, str, tuple[int, ...]]:
-        """Probe membership for staged photos instead of rebuilding the workspace for each burst."""
+        """Probe membership for staged photos instead of rebuilding the library for each burst."""
         if scoped:
             return "", photo_visible_in_workspace_sql("p.id") + _SCOPE_SQL, (workspace_id, workspace_id)
         return "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id", "wf.workspace_id = ?", (workspace_id,)
@@ -277,7 +277,7 @@ class PipelineFeaturesRepository:
         ).fetchall()
 
     def analysis_provenance_rows(self, workspace_id: int, *, scoped: bool) -> list[sqlite3.Row]:
-        """Detector completion and active-mask provenance for current workspace inputs.
+        """Detector completion and active-mask provenance for library inputs.
 
         Kept separate from quality columns so an empty detections cache never
         masquerades as a completed detector verdict. A detector run can be
@@ -309,7 +309,7 @@ class PipelineFeaturesRepository:
             visible_params,
         ).fetchall()
 
-    # -- workspace membership -----------------------------------------------------
+    # -- library membership -----------------------------------------------------
 
     def workspace_photo_ids(self, workspace_id: int) -> set[int]:
         """Every photo id visible in ``workspace_id``."""
@@ -428,7 +428,7 @@ class PipelineFeaturesRepository:
     def count_eye_keypoint_attempts(
         self, workspace_id: int, min_conf: float, fingerprint: str, *, rescue: bool = True,
     ) -> int:
-        """Masked, detected, classified workspace photos already evaluated by eye keypoints.
+        """Masked, detected, classified library photos already evaluated by eye keypoints.
 
         A photo counts when it carries ``fingerprint`` or a legacy ``eye_x``.
         ``rescue`` is ``measured_subject_sql``'s.

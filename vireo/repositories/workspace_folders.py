@@ -1,32 +1,13 @@
-"""Persistence for workspace↔folder membership.
+"""Persistence for library folder membership.
 
-The tables here are ``workspace_folders`` (which folders a workspace sees,
-and which of them are user-facing roots) and ``workspace_folder_removals``
-(read through the ``workspace_removed_folders`` view), plus the
-workspace-scoped rows that follow a folder when it moves to another
-workspace, and the photo-visibility read ``photo_in_workspace``. It also
-reads a local session's folder ids from ``local_folder_mappings`` and unlinks or transfers exactly those rows
-(no subtree walk, the caller commits) for the folder routes that sweep a
-staged descendant session the ``folders.path`` walk can't see. Every method
-takes the workspace id explicitly, so the repository is not bound to the
-active workspace.
+``workspace_folders`` records linked folders and their root flags.
+``workspace_folder_removals`` tracks exclusions, read through the
+``workspace_removed_folders`` view. Pass the catalog key explicitly to
+``db.workspace_folders``. Use ``services.workspace_folders`` for changes
+that require subtree discovery and cache invalidation.
 
-Callers reach the single-statement reads and writes as
-``db.workspace_folders`` (a fresh repository per access, see
-``Database.workspace_folders``). ``Database`` keeps the composition: subtree
-discovery (``folders.subtree_ids_by_path``, ``folders.local_source_descendant_ids``),
-the removal-set lookup that decides which descendants to link, workspace
-existence checks, and the new-images cache invalidation all run in the façade
-methods, so monkeypatches of those ``Database`` methods still apply. The
-reads that need the active workspace (``photo_in_workspace``,
-``visible_ids``) take it from the caller, and the merge binds
-``root_ancestor_exists`` / ``root_descendant_exists`` from ``db.workspace_folders``.
-
-The new-images walk (``new_images.mapped_roots`` and the post-scan cache
-invalidation) reads the linked folders with their root flags, every folder's
-parent, and the folders under a scanned root here; the last two read
-``folders`` alone, since they decide which workspaces' links a walk or an
-invalidation reaches.
+Local copies can move descendants outside the original path tree. Use
+``local_folder_mappings`` to identify the folders in a staged session.
 """
 
 import sqlite3
@@ -118,7 +99,7 @@ class WorkspaceFolderRepository:
     # -- removals ------------------------------------------------------------
 
     def removed_ids(self, workspace_id: int) -> set[int]:
-        """Ids of the folders explicitly removed from the workspace."""
+        """Ids of the folders explicitly removed from the library."""
         return {
             row["folder_id"] for row in self.conn.execute(
                 "SELECT folder_id FROM workspace_removed_folders WHERE workspace_id = ?",
@@ -243,7 +224,7 @@ class WorkspaceFolderRepository:
         return {r["id"] for r in rows}
 
     def linked_paths(self, workspace_id: int) -> list[str]:
-        """``folders.path`` of every folder linked to the workspace."""
+        """``folders.path`` of every folder linked to the library."""
         root_rows = self.conn.execute(
             """SELECT f.path FROM workspace_folders wf
                JOIN folders f ON f.id = wf.folder_id
@@ -279,7 +260,7 @@ class WorkspaceFolderRepository:
     # -- reads -------------------------------------------------------------------
 
     def list_folders(self, workspace_id: int) -> list[sqlite3.Row]:
-        """Return the folder rows linked to the workspace, ordered by path."""
+        """Return the folder rows linked to the library, ordered by path."""
         return self.conn.execute(
             """SELECT f.* FROM folders f
                JOIN workspace_folders wf ON wf.folder_id = f.id
@@ -289,7 +270,7 @@ class WorkspaceFolderRepository:
         ).fetchall()
 
     def list_workspaces_for_folder(self, folder_id: int) -> list[sqlite3.Row]:
-        """Return every workspace in which ``folder_id`` is visible.
+        """Look up library membership for ``folder_id``.
 
         Include direct links plus read-only inheritance from recursive roots.
         Do not materialize the inferred descendant row: some import and repair
@@ -351,11 +332,10 @@ class WorkspaceFolderRepository:
         folder, or a recursive-root row for an ancestor whose path (or
         rebased ``local_folder_mappings.source_path``) contains the target.
         ``workspace_photos`` grants, which make
-        :meth:`list_workspaces_for_folder` report the workspace as
+        :meth:`list_workspaces_for_folder` report the library as
         associated, are deliberately excluded. Folder-wide mutations like
-        relocate must gate on this stricter view so a workspace holding only
-        a photo-specific grant cannot rewrite paths for the hidden sibling
-        photos owned by other workspaces.
+        relocate must use this stricter check to avoid rewriting the paths
+        of unrelated photos when only a single photo is visible.
         """
         row = self.conn.execute(
             """SELECT 1
@@ -398,7 +378,7 @@ class WorkspaceFolderRepository:
         """True iff ``workspace_folders`` has a row for exactly this folder.
 
         No inheritance from a recursive root and no photo-only grants: only
-        the folder's own membership row counts. A ``None`` workspace matches
+        the folder's own membership row counts. A ``None`` catalog key matches
         nothing.
         """
         row = self.conn.execute(
@@ -408,7 +388,7 @@ class WorkspaceFolderRepository:
         return row is not None
 
     def visible_ids(self, workspace_id: int | None, folder_ids: Iterable[int]) -> set[int]:
-        """The subset of ``folder_ids`` the workspace sees, as a set.
+        """The subset of ``folder_ids`` the library sees, as a set.
 
         Reads the ``workspace_visible_folders`` view (real links plus
         photo-only grants), one ``IN`` statement per chunk.
@@ -425,7 +405,7 @@ class WorkspaceFolderRepository:
         return visible
 
     def visible_folder_paths(self, workspace_id: int) -> dict[int, str]:
-        """``{folder_id: path}`` of every folder the workspace sees.
+        """``{folder_id: path}`` of every folder the library sees.
 
         Reads the ``workspace_visible_folders`` view, so offline folders and
         photo-only grants are included.
@@ -463,14 +443,14 @@ class WorkspaceFolderRepository:
 
     def folder_ids_at_or_like(self, path: str, like_pattern: str) -> list[sqlite3.Row]:
         """Rows (``id``) of folders stored at ``path`` or matching
-        ``like_pattern`` (wildcards unescaped), whatever workspace links them."""
+        ``like_pattern`` (wildcards unescaped), whatever library links them."""
         return self.conn.execute(
             "SELECT id FROM folders WHERE path = ? OR path LIKE ?",
             (path, like_pattern),
         ).fetchall()
 
     def root_ids(self, workspace_id: int) -> list[int]:
-        """Return the ids of the workspace's user-facing roots, by path."""
+        """Return the ids of the library's user-facing roots, by path."""
         rows = self.conn.execute(
             """SELECT f.id
                FROM folders f
@@ -485,7 +465,7 @@ class WorkspaceFolderRepository:
         """Return real scan/storage roots with their visible photo count.
 
         Photo-only grants make a folder browsable, but never authorize
-        whole-directory scanning or local workspace copying.
+        whole-directory scanning or copying the library locally.
         """
         return self.conn.execute(
             """WITH visible_folder AS MATERIALIZED (
@@ -521,18 +501,12 @@ class WorkspaceFolderRepository:
         ).fetchall()
 
     def audit_root_paths(self, workspace_id: int) -> list[str]:
-        """Return paths of the workspace's audit scan roots.
+        """Return paths of the library's audit scan roots.
 
-        An audit root is a ``workspace_folders`` row whose nearest linked
-        ancestor does not exist in the active workspace, so the audit treats
-        its path as a storage root to walk the filesystem under. Folders a
-        workspace reaches only through ``workspace_photos`` grants are
-        deliberately excluded even when they would otherwise appear
-        parentless in ``folders.tree``, since the workspace does not own
-        them as scan roots: including a grant-only folder here would let
-        ``/api/audit/untracked`` enumerate hidden sibling files and
-        ``/api/audit/import-untracked`` create a real ``workspace_folders``
-        link that expands visibility to every photo in the directory.
+        An audit root is a linked folder with no linked ancestor. Exclude
+        individual ``workspace_photos`` grants, since a scan would expose
+        unlinked sibling files to ``/api/audit/untracked`` and allow
+        ``/api/audit/import-untracked`` to link the entire folder.
         """
         rows = self.conn.execute(
             """WITH RECURSIVE
@@ -562,7 +536,7 @@ class WorkspaceFolderRepository:
         return [row["path"] for row in rows]
 
     def extensions(self, workspace_id: int) -> list[str]:
-        """Distinct lowercased extensions of the workspace's visible photos.
+        """Distinct lowercased extensions of the library's visible photos.
 
         A RAW+JPEG pair contributes its companion's extension too, since the
         extension rule matches a photo by either file.
@@ -584,7 +558,7 @@ class WorkspaceFolderRepository:
         return [r["ext"] for r in rows]
 
     def unlinked_folder_count(self, workspace_id: int, unique: Sequence[str]) -> int:
-        """Count paths in ``unique`` not linked to the workspace."""
+        """Count paths in ``unique`` not linked to the library."""
         BATCH = 800
         linked = set()
         for i in range(0, len(unique), BATCH):
@@ -602,13 +576,13 @@ class WorkspaceFolderRepository:
                 linked.add(r["path"])
         return len(unique) - len(linked)
 
-    # -- moving folders between workspaces ---------------------------------------
+    # -- root checks for folder merges ---------------------------------------
 
     def root_ancestor_exists(self, workspace_id: int, path: str) -> bool:
-        """True if the workspace has a root equal to or above ``path``.
+        """True if the library has a root equal to or above ``path``.
 
         Used by the merge to decide whether the archive base should itself
-        become a workspace root. Comparison is platform-neutral (``\\`` folded
+        become a library root. Comparison is platform-neutral (``\\`` folded
         to ``/``, trailing slashes stripped) so a Windows-style stored root
         still matches a forward-slash archive path.
         """
@@ -626,7 +600,7 @@ class WorkspaceFolderRepository:
         return False
 
     def root_descendant_exists(self, workspace_id: int, path: str) -> bool:
-        """True if the workspace has a strict root descendant of ``path``."""
+        """True if the library has a strict root descendant of ``path``."""
         target = self.path_for_subtree_match(path)
         rows = self.conn.execute(
             """SELECT f.path FROM workspace_folders wf

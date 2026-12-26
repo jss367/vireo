@@ -182,7 +182,7 @@ class ContactSheetRoutes:
         """One JPEG holding a cell per photo of ``photo_ids``, in that order.
 
         Query: ``photo_ids`` (comma-separated, at most ``MAX_SHEET_PHOTOS``,
-        each visible in the active workspace), ``view`` (``subject``, the
+        each visible in the library), ``view`` (``subject``, the
         default: the primary animal with a whole-frame inset; or ``frame``),
         ``columns`` and ``labels`` (on by default). A photo whose image is
         unavailable keeps its cell, which says so, and the

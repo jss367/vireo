@@ -35,7 +35,7 @@
       "pipeline",
       "AI"
     ],
-    "answer": "When adding photos, choose a processing option under After import before clicking Start import. For photos already in the library, open Process, select the library folders, choose a strategy, and click Start Pipeline. Jobs shows progress; it is not where processing starts."
+    "answer": "When adding photos, choose a processing option under After import before clicking Start import. For photos already in the library, open Process, select your folders, choose a saved process, and click Start Process. Track progress in Jobs."
   },
   {
     "question": "How do I review processing results?",
@@ -48,7 +48,7 @@
       "reject",
       "triage"
     ],
-    "answer": "Open Process Review to inspect classifications and any available quality recommendations. When culling analysis is available, open Cull to rapidly mark photos keep, review, or reject using keyboard shortcuts."
+    "answer": "Open Review to compare photos by encounter and inspect classifications and quality recommendations. Choose By species to compare photos of the same species across encounters."
   },
   {
     "question": "How do I save my decisions to my photo files?",

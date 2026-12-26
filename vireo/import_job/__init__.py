@@ -47,7 +47,7 @@ How the job relies on the rest of Vireo:
    ``IMPORT_BATCH_SIZE`` files per scan call. Restricted scans only
    enumerate the files the batch actually landed, so per-batch scan cost
    tracks the batch, not the archive tree. Duplicate-matched folders are
-   linked to the active workspace directly from their existing catalog
+   linked to the library directly from their existing catalog
    rows. They are deliberately NOT scanned as part of the import: even an
    incremental scan must enumerate/stat every entry, which can block a
    zero-copy import for hours on SMB. Uncataloged strays and ``partial``

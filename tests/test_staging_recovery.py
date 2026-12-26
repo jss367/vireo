@@ -438,7 +438,7 @@ def test_only_pipeline_folders_directly_under_staging_are_accepted(db, tmp_path)
     nested = vireo_dir / "staging" / "import-kept-locally" / "pipeline-inside"
     kept = _write(nested / "a.nef")
 
-    with pytest.raises(ValueError, match="not a pipeline staging directory"):
+    with pytest.raises(ValueError, match="not a staging directory for a Process run"):
         delete_verified_staging(db, str(vireo_dir), str(nested))
     assert kept.exists()
 

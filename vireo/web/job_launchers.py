@@ -655,19 +655,10 @@ def create_job_launchers_blueprint(
 
         _remember_scan_roots(roots_list)
 
-        # A workspace with active local state has its folder paths rebased
-        # into the managed copy; scanner.scan() calls
-        # db.add_folder(link_to_workspace=True) for every folder it discovers,
-        # so any new root scanned here would add folder/workspace_folders rows
-        # that the manifest and local_workspace_folders don't cover — sync and
-        # discard could not rebase or remove them, and the workspace would mix
-        # unmanaged source paths with the managed local copy. Refuse until
-        # the local copy is synced or discarded, mirroring the folder-add,
-        # folder-remove, and move-folders guards. Also refuse when a
-        # stage/sync/discard job is queued or running but hasn't yet touched
-        # local_workspaces — otherwise the scan enqueued in that window
-        # could add unmanaged rows before the transition worker claims the
-        # workspace.
+        # A scan links newly discovered folders. During a whole-library
+        # local session, the manifest cannot restore those new paths on
+        # sync or discard. Block scans during queued transitions too,
+        # before the worker records the local session.
         if ctx.workspace_id is not None:
             with stage_boundary_lock():
                 if has_local_workspace(get_db(), ctx.workspace_id):
@@ -683,15 +674,10 @@ def create_job_launchers_blueprint(
                         "manifest doesn't cover.",
                         409,
                     )
-        # A folder-level local copy (shared across workspaces) rebases its
-        # catalog rows onto the managed copy, so walking its original source
-        # tree would catalog every one of those photos a second time. Include
-        # queued folder-stage jobs so a stage another workspace has waiting
-        # for its worker cannot slip a scan registration through the window
-        # before its mapping row exists, and hold ``stage_boundary_lock``
-        # across the check and ``ctx.start`` so a stage registering after us
-        # sees this scan in ``_busy_job`` -- otherwise the reverse race
-        # remains open between our conflict check and job registration.
+        # Staging rebases catalog paths onto the managed copy. A walk of
+        # the source tree would catalog those photos twice. Include queued
+        # stages before their mappings exist. Hold ``stage_boundary_lock``
+        # through ``ctx.start`` so subsequent stages also see this scan.
         db_for_conflict = get_db()
         work = build_scan_work(roots_list, incremental, ctx.workspace_id)
         job_config = {"roots": roots_list, "incremental": incremental}
@@ -719,12 +705,10 @@ def create_job_launchers_blueprint(
     @blueprint.route("/api/jobs/scan-library", methods=["POST"])
     @background_job
     def api_job_scan_workspace(ctx: JobLaunch) -> ResponseReturnValue:
-        """Queue an incremental scan across every root folder of the active
-        workspace.
+        """Queue an incremental scan of all library roots.
 
-        Powers the "Rescan entire workspace" option. Roots that no longer
-        resolve on disk are skipped (they're surfaced separately by the
-        missing-folders flow) and reported back in ``skipped`` so the UI can
+        Skip roots that no longer resolve on disk (shown separately by the
+        missing-folders flow) and report them in ``skipped`` so the UI can
         be honest about what actually ran. Returns 400 with a message when no
         root is currently reachable, so the caller never shows "rescan
         started" for a no-op.
@@ -740,7 +724,7 @@ def create_job_launchers_blueprint(
                 return json_error("no library folders are currently on disk")
             return json_error("the library has no folders to rescan")
         # A staged root is scanned at its local path, which is safe; a root
-        # that contains another workspace's staged folder would walk that
+        # that contains a separately staged folder would walk that
         # folder's original source and duplicate its catalog rows. Also
         # include queued folder-stage jobs so a stage waiting for its
         # worker cannot slip through the mapping-row window. Hold
@@ -792,7 +776,7 @@ def create_job_launchers_blueprint(
         ]
         if not existing:
             return json_error("no metadata-repair folders are currently on disk")
-        # A reachable root can contain another workspace's staged descendant.
+        # A reachable root can contain a separately staged descendant.
         # Its originals still sit at the source path with ``exif_data IS NULL``,
         # but staging rebased the catalog rows to the local copy: walking the
         # root here would let the scanner recreate the original-path rows the
@@ -816,7 +800,7 @@ def create_job_launchers_blueprint(
         # ``photo_count`` matches what the job will process. An unscoped
         # count could report photos under an offline sibling root that
         # this job will never touch.
-        # A scan runs in the request's active workspace.
+        # A scan runs in the request's library.
         repair_count = metadata_repair_count(db, cast(int, ctx.workspace_id), existing)
         if not repair_count:
             return json_error("no photos need metadata repair", 409)
@@ -903,10 +887,8 @@ def create_job_launchers_blueprint(
         destination = body.get("destination", "")
         rule_id = body.get("rule_id")
 
-        # Photos are global but visibility is per workspace: a move rewrites
-        # the photo's folder and links the destination only to the active
-        # workspace, so an id from another workspace must be refused here,
-        # not silently moved out from under that workspace.
+        # A move changes the photo's folder and links the destination to
+        # the library. Verify that every selected photo belongs to it.
         photo_ids, err = parse_selection_photo_ids(
             get_db(), body, json_error=json_error, limit=None,
         )
@@ -1012,9 +994,7 @@ def create_job_launchers_blueprint(
             except (ValueError, TypeError):
                 return json_error("photo_ids must be integers")
 
-        # Scoped to the request database's active workspace (``ctx.workspace_id``).
-        # With none active nothing is visible, as the inline query binding a
-        # NULL workspace id behaved, so the route answers its 400, not a 500.
+        # Without a catalog key the selection is empty and returns 400.
         visible_set = (
             set(db.photo_visibility.visible_photo_ids(photo_ids))
             if ctx.workspace_id is not None else set()
@@ -1059,7 +1039,7 @@ def create_job_launchers_blueprint(
         if all_cached:
             if body["all_cached"] is not True:
                 return [], json_error("all_cached must be true")
-            # Storage reports catalog-wide usage, across every workspace.
+            # Storage reports catalog-wide usage.
             photo_ids = db.caches.offline_original_ids()
         elif scopes[0] == "folder_id":
             folder_id = body["folder_id"]
@@ -1443,7 +1423,7 @@ def create_job_launchers_blueprint(
         )
 
         def work(job: JobDict) -> JsonDict:
-            # Classification runs in the request's active workspace.
+            # Classification runs in the request's library.
             return run_classify_job(
                 job, ctx.runner, db_path, cast(int, ctx.workspace_id), params,
                 vireo_dir=vireo_dir,
@@ -1484,14 +1464,14 @@ def create_job_launchers_blueprint(
         sam2_variant = pipeline_cfg.get("sam2_variant")
         dinov2_variant = pipeline_cfg.get("dinov2_variant")
         proxy_longest_edge = pipeline_cfg.get("proxy_longest_edge")
-        # Workspace-effective detector_confidence floor. Both the
-        # collection branch (via get_detections) and the workspace SQL
+        # Effective library detector_confidence floor. Both the
+        # collection branch (via get_detections) and the library SQL
         # below filter on this so we don't run SAM/DINO on noisy
         # below-threshold boxes — matching get_photos_missing_masks.
         min_detector_conf = config_value(effective_cfg, "detector_confidence")
 
         work_units = runtime_warning_work_units(
-            "extract-masks collection" if collection_id else "extract-masks workspace",
+            "extract-masks collection" if collection_id else "extract-masks library",
             lambda: db.collections.count_photos(collection_id)
             if collection_id
             else db.photos.count(),

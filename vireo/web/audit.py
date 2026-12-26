@@ -2,11 +2,11 @@
 
 The ``/api/audit/*`` routes back the Audit page: metadata drift between the
 database and XMP sidecars, orphaned catalog rows, untracked files, stray
-sidecars, hash integrity, camera clocks that were wrong when photos were
-taken, and the actions that resolve each (a camera-clock fix runs through the
-capture-time job). Background jobs persist detailed reports scoped to
-a fixed review or the whole workspace. Only a workspace scan can certify
-the archive or walk folders for files outside the catalog.
+sidecars, hash integrity, subject evidence, GPS jumps, and camera clocks.
+Clock corrections use the capture-time job.
+Background jobs save detailed reports for either one Library view's fixed
+review or the whole library. Only a whole-library scan can mark the library
+as checked or walk folders for files outside the catalog.
 """
 
 from __future__ import annotations
@@ -85,11 +85,11 @@ def create_audit_blueprint(
         """True if ``path`` is strictly below ``root`` (separator-aware).
 
         Compares by the lexical ``normpath`` spelling AND the parent's
-        ``realpath`` so a directory symlink inside the workspace root
+        ``realpath`` so a directory symlink inside the library root
         that points outside
         cannot smuggle an out-of-tree path past the containment check: the
         scanner later canonicalizes the parent through the link and would
-        otherwise catalog files under a directory the workspace does not
+        otherwise catalog files under a directory the library does not
         actually cover. Resolve only the parent, matching the scanner's
         folder identity: a file symlink stays cataloged under its local
         filename and is also reported by ``check_untracked``.
@@ -123,7 +123,7 @@ def create_audit_blueprint(
         }:
             return json_error("Use a background audit for a Library review.", 409)
         if request.endpoint in {"audit.api_audit_import_untracked", "audit.api_audit_delete_sidecars"}:
-            return json_error("Folder checks require the whole workspace.", 409)
+            return json_error("Folder checks require the whole library.", 409)
         return None
 
     @blueprint.get("/api/audit/reports")
@@ -197,14 +197,10 @@ def create_audit_blueprint(
             db.audit.record_run("orphans", len(orphans))
         return jsonify(orphans)
 
-    def _audit_workspace_roots(db: Database) -> list[str]:
-        """Root folder paths of the active workspace, derived server-side.
+    def _audit_library_roots(db: Database) -> list[str]:
+        """Read the library's folder roots, ignoring client-supplied paths.
 
-        An audit run is recorded as a clean workspace-wide check, so ``root``
-        query params are ignored: a subset request must not certify the
-        whole workspace. Folders seen only through a ``workspace_photos``
-        grant are excluded, so whole-folder audits cannot enumerate or
-        import sibling files the workspace has no claim to.
+        Including an individual photo does not grant access to its siblings.
         """
         return workspace_folders.get_audit_root_paths(db)
 
@@ -213,7 +209,7 @@ def create_audit_blueprint(
         db = get_db()
         from audit import check_untracked
 
-        untracked = check_untracked(db, _audit_workspace_roots(db))
+        untracked = check_untracked(db, _audit_library_roots(db))
         with db.transaction():
             db.audit.record_run("untracked", len(untracked))
         return jsonify(untracked)
@@ -223,7 +219,7 @@ def create_audit_blueprint(
         db = get_db()
         from audit import check_stray_sidecars
 
-        strays = check_stray_sidecars(_audit_workspace_roots(db))
+        strays = check_stray_sidecars(_audit_library_roots(db))
         with db.transaction():
             db.audit.record_run("sidecars", len(strays))
         return jsonify(strays)
@@ -236,12 +232,12 @@ def create_audit_blueprint(
         from audit import delete_stray_sidecars
 
         # Client-supplied paths are untrusted; anything outside the
-        # workspace roots (the same roots the sidecars check scans)
+        # library roots (the same roots the sidecars check scans)
         # is refused.
         if not isinstance(paths, list):
             return json_error("paths must be a list")
         deleted = delete_stray_sidecars(
-            paths, _audit_workspace_roots(db), trash_paths=trash.trash_paths,
+            paths, _audit_library_roots(db), trash_paths=trash.trash_paths,
         )
         return jsonify({"ok": True, "deleted": deleted})
 
@@ -338,8 +334,8 @@ def create_audit_blueprint(
         if isinstance(photo_id, bool) or not isinstance(photo_id, int):
             return json_error("photo_id must be an integer")
         # Photos are global; resolving queues sidecar writes (or rewrites
-        # keywords from the XMP) under the active workspace, so it may only
-        # touch a photo that workspace can see -- the same set drift lists.
+        # keywords from the XMP) for a library photo. Check the same
+        # membership that the drift scan uses.
         if photo_id not in db.photo_visibility.visible_photo_ids([photo_id]):
             return json_error("photo not found", 404)
         from audit import drift_for_photo
@@ -441,13 +437,12 @@ def create_audit_blueprint(
         ):
             return json_error("paths must be a list of file paths")
         # The scan behind this creates a folder row for each file's parent
-        # and links it into the active workspace, so a path outside the
-        # workspace's roots would graft an arbitrary directory onto it.
-        # Accept only what /api/audit/untracked can report: files under a
-        # workspace root, outside app-managed libraries.
+        # and adds it to the library. Only accept files that
+        # /api/audit/untracked can report under library roots, excluding
+        # app-managed libraries.
         from image_loader import is_excluded_scan_path
 
-        roots = [os.path.normpath(r) for r in _audit_workspace_roots(db)]
+        roots = [os.path.normpath(r) for r in _audit_library_roots(db)]
         rejected = []
         for path in paths:
             if not os.path.isabs(path) or is_excluded_scan_path(path):
@@ -460,10 +455,9 @@ def create_audit_blueprint(
             return json_error(
                 f"paths outside the library's folders: {rejected}"
             )
-        # A workspace root may contain a descendant that another workspace has
-        # staged as a local copy. Staging rebased the descendant's catalog
-        # rows to the local path, so its originals now read as "untracked"
-        # under this workspace's root and pass the containment check above.
+        # A library folder can contain a subfolder staged for local work.
+        # Its catalog rows now point to the local copy, so the originals
+        # appear untracked and pass the containment check above.
         # Refuse them, or the scan behind ``import_untracked`` recreates the
         # original-path rows the local copy was meant to replace. Include
         # queued folder-stage jobs so a stage waiting for its worker can

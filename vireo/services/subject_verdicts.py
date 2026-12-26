@@ -202,11 +202,11 @@ def _locked_region(db: Database, detection_id: int) -> tuple[sqlite3.Row, str | 
     """The region's row and current verdict, read under the writer lock.
 
     Called inside ``set_subject_verdict``'s immediate transaction, so the
-    row, its workspace visibility and the prior verdict are the state the
+    row, its library visibility and the prior verdict are the state the
     write is serialized after: two overlapping requests cannot both read the
     same prior verdict, and a detach committed after this check cannot slip
     in before the write. Raises ``SubjectVerdictError`` (404) when the
-    detection is not in the active workspace and (400) for a full-image
+    detection is not in the library and (400) for a full-image
     classification, which has no region to reject.
     """
     row = db.detections.row(detection_id)
@@ -226,7 +226,7 @@ def set_subject_verdict(
     """Record ``verdict`` on one region as one Undo step; return the new state.
 
     Raises ``SubjectVerdictError`` (404) when the detection is not in the
-    active workspace, (400) for a full-image classification, which has no
+    library, (400) for a full-image classification, which has no
     region to reject, (400) for ``animal`` on a region that is already an
     animal, is not the detector's, or sits below the detector confidence
     floor, and (409) while subject analysis holds the photo.
@@ -235,7 +235,7 @@ def set_subject_verdict(
     keep took with it, and ``notice`` is the sentence that says so.
     """
     # One unit of work, taken before anything is read: the detection row,
-    # its workspace visibility and the prior verdict are read under the
+    # its library visibility and the prior verdict are read under the
     # writer lock (``_locked_region``), so the history row's old value is
     # the verdict this write actually replaces, and the verdict, the primary
     # re-projection and the history row commit together (the history prune
@@ -321,9 +321,7 @@ def refresh_pipeline_cache(db: Database, db_path: str, photo_ids: Sequence[int])
         for ws_id in sorted(photos_by_workspace):
             ws_photos = photos_by_workspace[ws_id]
             try:
-                # ``load_photo_features`` reads ``db.require_workspace_id``
-                # and the active workspace's effective config, so switch to
-                # each affected workspace before loading its features.
+                # Verify the key before loading features with this library's settings.
                 db.verify_catalog_key(ws_id)
                 queue_refresh(cache_dir, ws_id, ws_photos)
                 with acquire_workspace_regroup(ws_id):
@@ -335,8 +333,8 @@ def refresh_pipeline_cache(db: Database, db_path: str, photo_ids: Sequence[int])
                 import logging
 
                 logging.getLogger(__name__).exception(
-                    "Could not refresh pipeline cache evidence after a subject "
-                    "verdict on %s in workspace %s", ws_photos, ws_id,
+                    "Could not refresh review cache evidence after a subject "
+                    "verdict on %s in library %s", ws_photos, ws_id,
                 )
                 ok = False
     finally:

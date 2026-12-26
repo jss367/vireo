@@ -146,7 +146,7 @@ def _staged_exclusions_for_root(root_path, staged_sources, source_resolutions=No
 
 
 def mapped_roots(db, workspace_id, *, include_missing=False, inventory=None):
-    """Return the workspace's user-facing roots — folders linked to the
+    """Return the library's user-facing roots — folders linked to the
     workspace with ``is_root = 1`` and no ``is_root = 1`` ancestor also linked
     here. A missing mount can still have a saved SSH inventory route.
     Otherwise, include missing folders only on request. Folders flagged
@@ -538,7 +538,7 @@ def count_new_images_for_workspace(db, workspace_id, sample_limit: int | None = 
     'folders_unchanged': int}.
 
     Walks each mapped root recursively, collects image files, and diffs against
-    the set of photo paths already ingested into the workspace.
+    the set of photo paths already ingested into the library.
 
     A root whose volume is offline is *reported*, never raised: it appears in
     ``per_root`` with ``unreachable: True`` and in ``unreachable_roots``, and

@@ -228,7 +228,7 @@ open Group Review session are exempt, because Group Review deliberately edits
 the whole burst. `vireo/tests/pipeline_review_scope_guard.cjs` drives every
 entry point with a hidden photo's ID.
 
-Whole workspace scope and the Regroup button replace `state.pipelineResults`
+Whole library scope and the Regroup button replace `state.pipelineResults`
 with a regroup-live result; `isScopedReviewView()` makes those views
 read-only. Scope changes in `scope.js` protect writes across the page; Group
 Review's session checks protect asynchronous seeding and apply. Flag writes in
@@ -266,7 +266,7 @@ native dialog. Add is the default, preserving confirmed species on other
 subjects. Replace names only the species the reviewer intends to remove.
 The per-photo matrix uses current catalog keywords and preserves subject IDs;
 latest stored label sets are visible and superseded sets stay in a separate
-collapsed history disclosure. Evidence below the workspace detector threshold
+collapsed history disclosure. Evidence below the library detector threshold
 is marked explicitly. A frame range or individual checkboxes narrows the write;
 only the explicit transition checkbox separates frames into another encounter.
 The server previews additions/removals without writes, then revalidates its
@@ -278,7 +278,7 @@ membership changes share one durable undo entry.
 
 When both Group Review checkboxes are selected, the preview carries the complete
 staged pick/reject/removal plan. Apply sends one species request that validates
-the plan and preview together, writes both halves under the same workspace and
+the plan and preview together, writes both halves under the same regroup and
 database locks, saves the cache once, and records one Undo entry. Cancellation
 saves nothing; failure at any write, history, cache save or commit stage rolls
 back both species and cull decisions. The flags-only endpoint remains available

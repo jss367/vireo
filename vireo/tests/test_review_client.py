@@ -181,7 +181,7 @@ def test_cli_and_python_share_one_review_against_running_app(app_and_db, tmp_pat
     selection.write_text(json.dumps(selected), encoding="utf-8")
     runtime = tmp_path / "runtime.json"
 
-    def cli(action):
+    def cli(action, key_option="--catalog-key"):
         result = subprocess.run(
             [
                 sys.executable,
@@ -192,7 +192,7 @@ def test_cli_and_python_share_one_review_against_running_app(app_and_db, tmp_pat
                 str(tmp_path),
                 "--runtime",
                 str(runtime),
-                "--workspace",
+                key_option,
                 str(workspace),
                 "--collection",
                 str(collection),
@@ -228,7 +228,7 @@ def test_cli_and_python_share_one_review_against_running_app(app_and_db, tmp_pat
             before, _, _ = api.photos(selected, include=["subject"])
             decision = {"flag": "flagged", "source": "reviewer", "reason": "sharp eye"}
             run.save("flag", before, decision, "focus crops")
-            report = cli("reconcile")
+            report = cli("reconcile", "--workspace")
             assert report["reviewed"] == len(selected)
             assert report["conflicts"] == {}
             assert all(db.photos.get(pid)["flag"] == "flagged" for pid in selected)

@@ -18,16 +18,16 @@ def photo_visible_in_workspace_sql(photo_id: str) -> str:
     """``photo_workspace_visibility`` membership as a per-photo test.
 
     ``photo_id`` is the qualified photo-id column of the enclosing query
-    (``"p.id"``, ``"d.photo_id"``). The fragment binds the workspace id
+    (``"p.id"``, ``"d.photo_id"``). The fragment binds the catalog key
     twice, so the caller passes it two times at this position.
 
     For a query that already holds its rows by id (``pr.id IN (...)``). The
     view is a ``UNION``, so SQLite materializes it instead of merging it
     into the query: a lookup by id list that joins it first builds every
-    photo the workspace can see, and a chunked id list pays that once per
+    photo the library can see, and a chunked id list pays that once per
     chunk. This tests the same two memberships, a linked folder or a
     per-photo grant, as two index probes per row, so the cost follows the
-    rows asked for and not the size of the workspace.
+    rows asked for and not the size of the library.
     """
     if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*\.[A-Za-z_][A-Za-z_0-9]*", photo_id) is None:
         raise ValueError(f"Expected a qualified photo id column: {photo_id!r}")
@@ -57,7 +57,7 @@ class PhotoVisibilityRepository:
         remap_photo_visibility(self.conn, mapping)
 
     def visible_photo_ids(self, photo_ids: Iterable[int]) -> list[int]:
-        """Existing, active-workspace-visible ids in caller order, deduplicated."""
+        """Existing, library-visible ids in caller order, deduplicated."""
         workspace_id = self.workspace_id_fn()
         requested = list(dict.fromkeys(photo_ids))
         visible = set()
@@ -81,7 +81,7 @@ class PhotoVisibilityRepository:
             )
 
     def revoke_for_folders(self, workspace_id: int, folder_ids: Iterable[int]) -> None:
-        """Revoke only this workspace's grants in the caller's transaction."""
+        """Revoke only the library's grants in the caller's transaction."""
         ids = list(dict.fromkeys(folder_ids))
         for start in range(0, len(ids), 800):
             chunk = ids[start:start + 800]
@@ -178,7 +178,7 @@ class PhotoVisibilityRepository:
             )
 
     def workspace_ids_for_photo(self, photo_id: int) -> set[int]:
-        """Catalog-wide visible scopes, without consulting the active workspace."""
+        """Catalog-wide visible scopes, without consulting the library."""
         return {row['workspace_id'] for row in self.conn.execute(
             'SELECT workspace_id FROM photo_workspace_visibility WHERE photo_id=?', (photo_id,),
         )}
@@ -286,14 +286,10 @@ class PhotoVisibilityRepository:
 
 
 def keep_photo_visible_across_folder_change(conn, photo_id, target_folder_id):
-    """Grant ``photo_id`` to each workspace that sees it now but has no link
-    to ``target_folder_id``, before the caller moves the row there.
+    """Preserve visibility when moving a photo into an unlinked folder.
 
-    For a photo row joining a folder that already holds other photos: a
-    photo grant keeps the photo visible without exposing those photos to
-    the workspace, which linking ``target_folder_id`` would. Workspaces that
-    already link the target need no grant, including the one running the move.
-    Caller's transaction; no commit.
+    An individual grant keeps the photo visible without adding its new
+    neighbors to the library. The caller owns the transaction.
     """
     conn.execute("""
         INSERT INTO library_photos(photo_id,independent)

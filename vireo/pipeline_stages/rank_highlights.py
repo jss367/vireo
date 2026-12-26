@@ -37,7 +37,7 @@ def _finish(run: PipelineRun, status: str, summary: str, **step: object) -> None
 
 
 def rank_highlights_stage(run: PipelineRun) -> None:
-    """Rank the workspace's Highlights for the filters it was last shown with.
+    """Rank the library's Highlights for the filters it was last shown with.
 
     Always invoked so the step reaches a terminal status; an aborted run
     marks it skipped and leaves the ranking to the next time Highlights is
@@ -55,7 +55,7 @@ def rank_highlights_stage(run: PipelineRun) -> None:
             db.verify_catalog_key(run.workspace_id)
             outcome = highlight_rankings.refresh(db, retry_busy=True)
     except _STAGE_ERRORS as error:
-        log.exception("Pipeline highlight-ranking stage failed")
+        log.exception("Highlight ranking stage failed")
         run.errors.append(f"[{STAGE}] Fatal: {error}")
         _finish(run, "failed", "Failed", error=str(error))
         return

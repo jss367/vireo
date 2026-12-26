@@ -53,7 +53,7 @@ python scripts/monitor_vireo_workload.py \
 
 Use `--output PATH` to select another report location and `--interval SECONDS`
 to change the default two-second sampling interval. The report excludes job
-configuration, results, workspace names, filenames, cache keys, label names,
+configuration, results, library names, filenames, cache keys, label names,
 and full executable paths so it can be reviewed without exposing library
 contents.
 

@@ -437,7 +437,7 @@ function timeAgo(iso) {
 /*
  * The line a page shows while its main request is running.
  *
- * A request for a whole workspace can take from seconds to minutes, so the
+ * A request for a whole library can take from seconds to minutes, so the
  * line counts the seconds once the wait is long (a static "Loading…" reads as
  * a hung page), adds the page's hint about what is being loaded, and turns
  * into the error with a retry button when the request fails.
@@ -871,7 +871,7 @@ var VireoPipelineConfig = (function() {
   function defaultPipeline() {
     var defaults = window.VIREO_CONFIG_DEFAULTS;
     if (!defaults || typeof defaults.pipeline !== 'object' || defaults.pipeline === null) {
-      throw new Error('Missing rendered pipeline defaults');
+      throw new Error('Missing processing defaults');
     }
     return defaults.pipeline;
   }
@@ -886,7 +886,7 @@ var VireoPipelineConfig = (function() {
   function asNumber(value, key) {
     var n = Number(value);
     if (!Number.isFinite(n)) {
-      throw new Error('Missing numeric pipeline config: ' + key);
+      throw new Error('Missing numeric processing setting: ' + key);
     }
     return n;
   }
@@ -1059,7 +1059,7 @@ window.VireoReviewReadiness = {
       } else {
         message = 'Your photos are ready for grouping.';
         link.href = '/pipeline/review';
-        link.textContent = 'Open Process Review';
+        link.textContent = 'Open Review';
       }
       host.replaceChildren(message + ' ', link);
       return;

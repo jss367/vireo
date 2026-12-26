@@ -8,7 +8,7 @@ routes do through the request's ``Database``: the newest completed result of
 a job type (the Duplicates page restoring its last scan), the lookup of one
 record by id, and the result rewrite that records a follow-up action on a
 finished job. Job ids are globally unique and the duplicate scan covers the
-whole catalog. Workspace-specific lookups take the workspace id explicitly.
+whole catalog. Workspace-specific lookups take the catalog key explicitly.
 
 Callers reach it as ``db.job_history`` (a fresh repository per access, see
 ``Database.job_history``); there are no forwarding wrappers on ``Database``.
@@ -133,7 +133,7 @@ class JobHistoryRepository:
         ).fetchone()
 
     def scan_timings(self, workspace_id: int | None) -> list[sqlite3.Row]:
-        """Recent per-file timings for completed scans in this workspace."""
+        """Recent per-file timings for completed scans in the library."""
         return self.conn.execute(
             "SELECT json_extract(result, '$.scan_timing') FROM job_history "
             "WHERE workspace_id IS ? AND type='scan' AND status='completed' "

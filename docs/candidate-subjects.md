@@ -3,7 +3,7 @@
 MegaDetector sorts every region into animal, person or vehicle. It gets some
 animals wrong with high confidence: a Wood Duck drake, a Mandarin Duck, a
 resting Canada Goose and a swimming grebe have all been labeled "person" or
-"vehicle" at 0.4 to 0.9, with no animal region above the workspace's detector
+"vehicle" at 0.4 to 0.9, with no animal region above the library's detector
 confidence. Running the detector again on a tight crop of the region repeats
 the label, so the detector cannot correct itself.
 
@@ -79,13 +79,13 @@ label. Regions already kept by a classifier or a reviewer stay kept.
 
 A photo can have a detector box around an animal and still have no subject.
 When the strongest unrejected animal box scores at least 0.10 and under
-0.20, and no animal clears the workspace threshold, iNat21 checks that box.
+0.20, and no animal clears the library threshold, iNat21 checks that box.
 It keeps the box if the top prediction is a bird, mammal, reptile or
 amphibian with probability at least 0.50. The probability is computed over
 all model labels. A strong raw score alone cannot qualify a box.
 
 **Check faint animal regions with iNat21** is on by default in Pipeline
-settings and can be changed for a single workspace. Turning it off stops
+settings and can be overridden for the library. Turning it off stops
 new checks. It leaves earlier decisions and the separate burst rescue
 setting alone. Process leaves photos already rescued by their burst to
 that path. BioCLIP can still check person and vehicle boxes. A BioCLIP-only
@@ -212,7 +212,7 @@ animal subject:
   them back; the next Process run identifies it again.
 - A re-detect that finds the same region does not undo it.
 
-Only a region at or above the workspace's detector confidence is listed
+Only a region at or above the library's detector confidence is listed
 there. Draw a box around an animal the detector scored lower.
 
 Over HTTP this is the subject verdict route with `"verdict": "animal"`
@@ -274,9 +274,8 @@ rejecting a region takes its photo out of the filter.
 
 A kept region can be rejected like any other with **Not an animal**.
 
-A kept region stays a subject when the workspace's detector confidence is
-raised above the detector's score for it, and in another workspace with a
-higher setting. The classifier or you said it holds an animal, and that does
+A kept region stays a subject when the library's detector confidence is
+raised above the detector's score for it. The classifier or you said it holds an animal, and that does
 not depend on how sure the detector was. Its detector percentage is still
 shown as the detector reported it.
 

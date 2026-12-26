@@ -9,7 +9,7 @@ reads and writes (``workspace_paths``: an import's sources and the folder it
 copies into, a chained Process run's photo folders) is admitted beside a
 transfer when none of them overlaps the transfer's trees; anything that does
 not declare them is refused, because it could reach any folder. A new
-transfer still waits for every other job in the workspace. This module
+transfer still waits for every other job in the library. This module
 decides admission on both sides and names whatever holds a workspace when it
 refuses.
 """
@@ -30,10 +30,10 @@ log = logging.getLogger("jobs")
 
 
 class WorkspaceBusyError(RuntimeError):
-    """A transfer and another job cannot share the workspace's originals."""
+    """A transfer and another job cannot share the library's originals."""
 
 
-# A synchronous request that has held its workspace reservation this long is
+# A synchronous request that has held its library reservation this long is
 # hung, not slow: a busy rejection says so and logs the holder's stack.
 STALE_WORKSPACE_MUTATION_SECS = 60
 
@@ -136,7 +136,7 @@ class WorkspaceReservations:
         ``label`` names the holder in the message a blocked job gets back.
         ``defer_transfer_check`` admits a request that only edits the catalog
         or checks its paths later at job registration. Yield whether a
-        transfer already holds the workspace, so a history request can
+        transfer already holds the library, so a history request can
         restrict replay under its database lock. The reservation still keeps
         a new transfer and a workspace deletion out while the request runs.
         """
@@ -166,7 +166,7 @@ class WorkspaceReservations:
                     del self.exclusive[workspace_id]
             held = time.monotonic() - holder["started"]
             if held >= STALE_WORKSPACE_MUTATION_SECS:
-                log.warning("Workspace %s reservation for %s was held for %s",
+                log.warning("Library %s reservation for %s was held for %s",
                             workspace_id, holder["label"], format_duration(held))
 
     def wait_for_workspace_transfer(self, job_id, on_blocked=None):
@@ -220,7 +220,7 @@ class WorkspaceReservations:
                         return True
                     if first_batch != batch:
                         # An earlier transfer batch goes first, even before
-                        # it holds the workspace.
+                        # it holds the library.
                         blocking += [j for j in live if j.get("workspace_transfer_batch") == first_batch
                                      and j not in blocking]
                     phrase = self._transfer_blockers_locked(workspace_id, blocking)
@@ -245,9 +245,9 @@ class WorkspaceReservations:
         parts += [h["label"] for h in self.mutations.get(workspace_id, [])]
         queued = sum(1 for c in self._queue.queued.values() if c.get("workspace_id") == workspace_id)
         if queued:
-            parts.append("a queued pipeline" if queued == 1 else f"{queued} queued pipelines")
+            parts.append("a queued Process run" if queued == 1 else f"{queued} queued Process runs")
         if self._queue.admissions.get(workspace_id):
-            parts.append("a pipeline being added to the queue")
+            parts.append("a Process run being added to the queue")
         return _join_blockers(parts) or "other work in this library"
 
     def check_admission_locked(self, workspace_id, blocking=True, exclusive=False,
@@ -260,11 +260,11 @@ class WorkspaceReservations:
         that cannot touch originals here: an automatic transfer that waits
         before moving anything, a request whose job is checked when it
         registers, or a catalog-only review edit. Return whether a transfer
-        holds the workspace at admission.
+        holds the library at admission.
         ``mutation_label`` names a synchronous edit rather than a job launch;
         it changes only the rejection text, never admission.
 
-        A rejection names what holds the workspace: the user cannot see a
+        A rejection names what holds the library: the user cannot see a
         synchronous reservation anywhere else, so "wait for running jobs"
         with no job running leaves them nothing to wait for.
         """
@@ -310,9 +310,9 @@ class WorkspaceReservations:
         if active or queued or admitting or holders:
             extra = []
             if queued:
-                extra.append("a queued pipeline" if queued == 1 else f"{queued} queued pipelines")
+                extra.append("a queued Process run" if queued == 1 else f"{queued} queued Process runs")
             if admitting:
-                extra.append("a pipeline being added to the queue")
+                extra.append("a Process run being added to the queue")
             self._raise_workspace_busy_locked(
                 workspace_id,
                 "This library is busy with {blockers}. Wait for {it} to finish, then try again.",
@@ -336,7 +336,7 @@ class WorkspaceReservations:
         message = template.format(blockers=_join_blockers(parts), it="it" if len(parts) == 1 else "them")
         if stale:
             message += " A request is taking longer than usual; it may still be working."
-        (log.warning if stale else log.info)("Workspace %s busy: %s", workspace_id, message)
+        (log.warning if stale else log.info)("Library %s busy: %s", workspace_id, message)
         frames = sys._current_frames() if stale else {}
         for holder in stale:
             frame = frames.get(holder["thread"])

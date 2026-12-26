@@ -128,8 +128,8 @@ def request_missing_originals_folder_id(db: Database) -> int | None:
     """Read the Missing Originals ``folder_id`` scope from the query or body.
 
     A JSON body's ``folder_id`` wins over the query param. Returns ``None``
-    for the workspace-wide scope; raises ``ValueError`` for a non-integer and
-    ``LookupError`` when the folder is not in the active workspace.
+    for the library-wide scope; raises ``ValueError`` for a non-integer and
+    ``LookupError`` when the folder is not in the library.
     """
     folder_id = request.args.get("folder_id")
     if request.is_json:

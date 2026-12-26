@@ -59,9 +59,8 @@ def create_caches_blueprint(
     def api_detections(photo_id: int) -> ResponseReturnValue:
         """Get all detections for a photo."""
         db = get_db()
-        # Detections are global, but exposing them for photos outside the
-        # active workspace leaks data the workspace deliberately hides
-        # (mirrors serve_thumbnail's workspace gate).
+        # Check library membership before exposing detections, just as
+        # the thumbnail route does.
         if db.photos.get(photo_id, verify_workspace=True) is None:
             return json_error("not found", 404)
         dets = detection_store.get_detections(db, photo_id)
@@ -203,7 +202,7 @@ def create_caches_blueprint(
         ``preview_cache`` rows when available, otherwise falls back to
         500 KB (a typical 1920px JPEG at quality 90). Photos are global
         across workspaces so this is a library-wide count, not
-        workspace-scoped.
+        library-scoped.
 
         Returns 0 when the photos table is empty (avoids a "recommended
         0 MB" surprise on a fresh install).
@@ -311,14 +310,14 @@ def create_caches_blueprint(
         """Return global detector-cache stats for the settings page.
 
         `detector_runs` is shared across workspaces, so the numbers do
-        not depend on the active workspace.
+        not depend on the library.
         """
         db = get_db()
         return jsonify(db.model_runs.get_global_detection_stats())
 
     @blueprint.route("/api/culling/results")
     def api_culling_results() -> ResponseReturnValue:
-        """Return the most recent culling analysis results for the active workspace."""
+        """Return the most recent culling analysis results for the library."""
         db = get_db()
         cache_path = os.path.join(os.path.dirname(db_path), f"culling_results_ws{db.catalog_key}.json")
         if not os.path.exists(cache_path):

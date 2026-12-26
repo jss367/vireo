@@ -1,5 +1,5 @@
-// The Workspace page's boundary with shared code: the navbar (safeFetch,
-// showToast, formatDuration, formatJobType, the workspace switcher and edit-navigation
+// The Library tools page's boundary with shared code: the navbar (safeFetch,
+// showToast, formatDuration, formatJobType and edit-navigation
 // cursors), vireo-utils.js, and vireo-work-locally.js (the Work Locally panel
 // and the per-folder local-copy state, `window.vireoLocalFolders`). Page
 // modules import these names from here instead of reaching for globals, so

@@ -6,7 +6,7 @@ winner/loser merge, and re-tags the winner through the provenance writer
 repository owns the SQL those steps read and write, plus the reads the
 ``/api/duplicates/*`` routes make (live twins of a hash, loser-file
 candidates, the disk-cleanup summary). Every method is catalog-wide
-(photos are global), so it takes no workspace id.
+(photos are global), so it takes no catalog key.
 
 Callers reach it as ``db.duplicates`` (a fresh repository per access, see
 ``Database.duplicates``); the reads and ``reopen`` have no forwarding
@@ -162,7 +162,9 @@ class DuplicatesRepository:
         return row is not None
 
     def workspace_names(self, photo_ids: Iterable[int]) -> dict[int, list[str]]:
-        """Keep the scan's names array, using the same membership as All photos.
+        """Return ``{photo_id: [library name, ...]}`` for the ids given.
+
+        Keeps the scan's names array, using the same membership as All photos.
 
         A catalog-wide scan can find siblings of individually imported photos.
         Only a folder grant or the photo's own grant puts a copy in the Library.

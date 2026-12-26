@@ -118,7 +118,6 @@ const classicSharedGlobals = {
   VireoTextSearch: 'readonly',
   Keymap: 'readonly',
   VireoColorLabels: 'readonly',
-  VireoWorkspaceSwitcher: 'readonly',
   openHelpModal: 'readonly',
   // tauri-bridge.js
   isVireoDesktop: 'readonly',

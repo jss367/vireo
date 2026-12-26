@@ -91,7 +91,7 @@ export async function togglePendingDetail() {
   panel.innerHTML = '<span style="color:var(--text-ghost);font-size:13px;">Loading...</span>';
   state.pendingOpen = true;
   try {
-    // Keep the Dashboard summary quick even when a workspace has thousands
+    // Keep the Dashboard summary quick even when a library has thousands
     // of sidecars on network storage. The full review modal loads every page
     // progressively and exposes exact progress.
     var data = /** @type {DashboardPendingPreview} */ (await safeFetch('/api/sync/preview?limit=50&offset=0', {}, { toast: false }));

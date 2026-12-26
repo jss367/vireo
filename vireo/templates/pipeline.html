@@ -839,11 +839,9 @@ body { padding-bottom: 36px; }
     </div>
     <div class="stage-body">
       <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">
-        Per-photo eye localization via SuperAnimal keypoint models. The pipeline
-        refines the focus score using the windowed sharpness around the eye
-        instead of the whole subject. Fish, reptiles, and invertebrates are
-        skipped automatically. SuperAnimal weights are downloaded automatically
-        on first run.
+        Vireo measures sharpness around the eye to refine the focus score.
+        It downloads the SuperAnimal model on the first run and skips fish,
+        reptiles, and invertebrates.
       </p>
       <span class="status-msg" id="statusEyeKeypoints"></span>
       <div class="progress-wrap" id="progressEyeKeypoints" style="display:none;">

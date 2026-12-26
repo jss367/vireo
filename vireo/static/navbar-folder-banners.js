@@ -86,9 +86,9 @@ function _missingFolderIdsDiffer(prev, curr) {
 }
 
 // Fire vireo:folder-health-changed based on the transition of the
-// workspace-scoped missing-folder ID set — not on the modal POST's
+// library-scoped missing-folder ID set — not on the modal POST's
 // ``changed`` count, which reflects a global scan and would trigger a
-// spurious Browse reset when a folder in another workspace flipped.
+// spurious Browse reset when an unlinked folder changed.
 // Returns whether an event was dispatched.
 /** @param {number[] | null} prevIds @param {number[]} currentIds @param {string} source */
 function _dispatchFolderHealthChangeFromIds(prevIds, currentIds, source) {
@@ -438,23 +438,9 @@ checkMissingPhotos();
 );
 
 /* ---------- New Images Banner ---------- */
-// Per-workspace dismissal: one sessionStorage key per workspace id so that
-// switching workspaces doesn't clobber other photo sets' dismissal state.
-// Storage value is just the dismissed count (string).
-//
-// Manual trace scenarios (keep in sync with the re-arm semantics below):
-//   - Dismiss in A at count=20 -> key `newImagesDismissed_ws_1 = "20"`.
-//     Switch to B -> B's dismissal read from its own key (absent/different).
-//     Switch back to A with count=20 -> still dismissed. Correct.
-//   - Dismiss in A at 20, dismiss in B at 5 -> two independent keys. Correct.
-//   - Dismiss in A at 20, count stays at 20 -> banner hidden (dismissal still
-//     active). Correct.
-//   - Dismiss in A at 20, A's count rises to 25 -> 25 !== 20 -> banner shows
-//     (count mismatch). Correct.
-//   - Dismiss in A at 20, scan clears it to 0, then 20 new imports arrive ->
-//     banner shows. Correct: the 0 observation clears the dismissal (see
-//     checkNewImages), so the subsequent 20 is treated as fresh news rather
-//     than being suppressed by the old "20 === 20" exact match.
+// Keep the dismissed count under its catalog key. The same count stays
+// dismissed across views. A count change reopens the banner. Seeing zero
+// clears the dismissal so a later batch of the same size is shown.
 const NEW_IMAGES_DISMISS_PREFIX = 'newImagesDismissed_ws_';
 
 /** @param {string | number | null | undefined} wsId */
@@ -845,9 +831,7 @@ export function dismissNewImagesBanner() {
   const count = Number(banner.dataset.count || 0);
   banner.style.display = 'none';
   if (wsId === '') return;
-  // Store the dismissed count (and the offline set it was shown with) under
-  // keys scoped to this workspace id so dismissing in workspace B doesn't
-  // overwrite A's entry.
+  // Remember the count and the offline folders shown with it.
   sessionStorage.setItem(_newImagesDismissKey(wsId), String(count));
   sessionStorage.setItem(_newImagesOfflineDismissKey(wsId), banner.dataset.offline || '');
 }
@@ -882,7 +866,7 @@ export async function reviewNewImagesImport(btn) {
 // Run on page load and every 60s while the window is visible. Once the
 // server's answer expires (30 minutes), a check re-walks every library
 // folder, so a hidden window must not keep asking. Banner dismissal is
-// per-workspace via sessionStorage and re-arms automatically on any count
+// per-library via sessionStorage and re-arms automatically on any count
 // delta (scan reducing it, or new imports increasing it).
 checkNewImages();
 /** @type {VisiblePoll} */ (/** @type {VireoNamespace} */ (Vireo).pollWhileVisible)(checkNewImages, 60000);
@@ -891,7 +875,7 @@ checkNewImages();
 // Surfaces auto-resolved duplicate losers whose files may still be on disk.
 // The duplicates page hides them in a collapsed section by default — without
 // this banner the user has no way to discover that cleanup is available.
-// Library-wide (not workspace-scoped) because photos & file_hash are global.
+// Library-wide (not library-scoped) because photos & file_hash are global.
 
 function _dupCleanupDismissKey() {
   return 'dup_cleanup_dismissed';
@@ -977,17 +961,17 @@ function _adoptFolderHealthCheck(data, myMutationGen) {
   // the current page so a long-lived Browse view does not keep showing the
   // pre-check empty grid after a drive or network share reconnects.
   //
-  // Dispatch on the workspace-scoped missing-ID transition rather than
+  // Dispatch on the library-scoped missing-ID transition rather than
   // ``data.changed``, for two reasons:
   //   * ``check_folder_health()`` scans every folder in the database and
-  //     returns a global change count, so a flip in another workspace's
+  //     returns a global change count, so a change to an unlinked
   //     folder would trigger a needless Browse reset here — clearing the
   //     user's active selection and detail view even though the active
   //     dataset did not change.
   //   * When the modal is used to relocate a missing folder, the
   //     ``/api/folders/<id>/relocate`` endpoint has already flipped the
   //     folder to ``ok`` by the time this POST runs, so ``data.changed``
-  //     is zero — but the workspace's missing set did change and Browse
+  //     is zero — but the library's missing set did change and Browse
   //     still needs to repopulate.
   // A newer POST superseded this one (rare — modal reopened before this
   // POST finished). Skip *everything* below — snapshot, dispatch,
@@ -1029,16 +1013,8 @@ function _adoptFolderHealthCheck(data, myMutationGen) {
   missingFolders.snapshotVersion++;
   const dispatched = _dispatchFolderHealthChangeFromIds(
     prevIds, currentIds, 'check-health');
-  // Narrow initial-load race: the user opened this modal before the
-  // page-load ``checkMissingFolders()`` finished AND before /api/browse/init
-  // seeded the snapshot, so no ID baseline exists yet. A status flip in the
-  // active workspace still needs to reach Browse in that window, so gate on
-  // ``workspace_changed`` (server-side
-  // computed pre-vs-post-check diff of THIS workspace's missing set)
-  // instead of ``data.changed`` (a global count across all workspaces).
-  // Without the workspace-scoped gate this fallback would fire for a
-  // cross-workspace flip and blow away the active selection / detail view
-  // for a transition that never touched the active dataset.
+  // Before the initial folder snapshot arrives, rely on the server's
+  // library-specific change flag. The global count includes unlinked folders.
   if (!dispatched && prevIds === null && data.workspace_changed) {
     document.dispatchEvent(new CustomEvent('vireo:folder-health-changed', {
       detail: { restored: [], wentMissing: [], source: 'check-health' },
@@ -1376,8 +1352,8 @@ export async function removeAllMissingFolders() {
 let _missingPhotosDeleteInFlight = false;
 /** @type {{deleted: number; noun: string} | null} */ let _missingPhotosRemovalRefreshResult = null;
 
-// Scope for the Missing Originals modal. null folderId = whole workspace.
-// The banner poll (checkMissingPhotos) is always workspace-wide; only the
+// Scope for the Missing Originals modal. null folderId = whole library.
+// The banner poll (checkMissingPhotos) is always library-wide; only the
 // modal honors scope so a "rescan this folder" review can't offer to delete
 // ghosts from folders the user didn't ask about.
 /** @type {{folderId: number | null; label: string}} */ let _missingPhotosScope = { folderId: null, label: '' };
@@ -1411,10 +1387,10 @@ export function closeMissingPhotosModal() {
 }
 
 /* ---------- Rescan Folders ---------- */
-// Opens the Rescan modal. Scope defaults to the whole workspace; the folder
-// dropdown is populated from the active workspace's root folders.
+// Opens the Rescan modal. Scope defaults to the whole library; the folder
+// dropdown is populated from the library's root folders.
 export async function openRescanModal() {
-  // Close the workspace dropdown if this was triggered from its menu.
+  // Close the library dropdown if this was triggered from its menu.
   const wsRadio = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="rescanScope"][value="workspace"]'));
   const folderRadio = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="rescanScope"][value="folder"]'));
   if (wsRadio) { wsRadio.checked = true; wsRadio.disabled = false; }
@@ -1646,7 +1622,7 @@ export async function loadMissingPhotos() {
     if (!finalizedRemoval && !_missingPhotosDeleteInFlight) {
       _setMissingPhotosActionStatus('');
     }
-    // A folder-scoped load is a subset — don't overwrite the workspace-wide
+    // A folder-scoped load is a subset — don't overwrite the library-wide
     // banner cache with it, or the banner's dismissed-count math goes stale.
     if (!scoped && cacheId === _missingPhotosCacheFetchId) _missingPhotosCache = photos;
     const unchecked = Array.isArray(payload) ? [] : payload.unchecked_folders || [];
@@ -1926,7 +1902,7 @@ async function _deleteMissingPhotoIds(ids, deleteSidecars) {
   // photo whose original came back after the last scan could otherwise be
   // deleted from Vireo just by trusting the cache. The dedicated
   // missing/remove endpoint re-checks each source on disk in the active
-  // workspace, skips any whose original is back, and only deletes the
+  // library, skips any whose original is back, and only deletes the
   // still-missing rows. Their leftover sidecars go to the Trash.
   /** @type {{deleted: number; restored?: number[]; folder_offline?: number[]; skipped?: number; sidecars_failed?: {path: string; error: string}[]; sidecars_failed_total?: number} | null} */ const payload = await requestRemoval('/api/photos/missing/remove', {
     method: 'POST',

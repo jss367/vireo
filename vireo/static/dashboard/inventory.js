@@ -124,7 +124,7 @@ function inventoryFooterHtml(data, models) {
         '<td><code style="font-size:11px;">' + escapeHtml(s.fingerprint.substring(0,12)) + '</code></td>' +
         '<td class="num">' + (s.stale_count || 0).toLocaleString() + '</td>' +
         '<td>' + (s.last_run ? formatRelative(s.last_run) : '—') + '</td>' +
-        '<td><a class="act-link" href="/pipeline" title="Open pipeline to reclassify with current labels">Reclassify</a></td>' +
+        '<td><a class="act-link" href="/pipeline" title="Open Process to reclassify with current labels">Reclassify</a></td>' +
       '</tr>';
     });
     html += '</tbody></table></details>';

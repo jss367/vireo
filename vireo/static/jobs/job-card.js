@@ -67,7 +67,7 @@ import {
 }
 
 /**
- * The card's header row (type, workspace label, status, a live job's
+ * The card's header row (type, library label, status, a live job's
  * controls) and the banner explaining a control that is unavailable.
  * @param {JobsRow} job @param {{workspaceName?:string}} options @param {boolean} isLive
  */

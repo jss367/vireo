@@ -1,4 +1,4 @@
-"""Review and run saved, workspace-bound archive plans."""
+"""Review and run saved, catalog-bound archive plans."""
 
 from __future__ import annotations
 

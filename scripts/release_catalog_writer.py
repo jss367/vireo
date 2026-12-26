@@ -296,7 +296,7 @@ def _check_written(state):
         if problems:
             raise RuntimeError(f"{photo['filename']}: {', '.join(problems)} not written: {got}")
     if not state["folder_workspaces"]:
-        raise RuntimeError("the folder is in no workspace")
+        raise RuntimeError("the folder is outside the library")
 
 
 def main(argv):

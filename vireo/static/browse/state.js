@@ -207,13 +207,8 @@ export const state = {
   collectionRenderDecisionGen: 0,
   /** @type {BrowseFolder[]} */
   browseFolderRows: [],
-  // The workspace ID whose folder tree is currently reflected in the DOM.
-  // Captured atomically with the tree from /api/browse/init and refreshed
-  // from the same server snapshot on every /api/folders?with_workspace=1
-  // response, so ``removeWorkspaceRootFromBrowse`` can bind its DELETE to
-  // the workspace the user actually saw. Trusting ``/api/catalog``
-  // at click time would let a cross-tab workspace switch redirect the
-  // destructive call to the wrong workspace.
+  // The catalog key returned with the tree by /api/browse/init or
+  // /api/folders?with_workspace=1. Folder removal checks it before writing.
   /** @type {number | null} */
   browseWorkspaceId: null,
   archiveVersion: 0,
@@ -230,7 +225,7 @@ export const state = {
   // that fires while ``?photo_id=…`` is awaiting ``_cfgPromise`` /
   // ``/api/photos/<id>`` / ``/api/browse/init`` would cancel the deep
   // link permanently — the refresh has no idea what folder the target
-  // photo lives in, so Browse would fall back to the unscoped workspace
+  // photo lives in, so Browse would fall back to the unscoped library
   // grid without scrolling to the requested photo (and leave VireoFilter
   // uninitialized).
   _activeFolderHealthRefresh: Promise.resolve(),

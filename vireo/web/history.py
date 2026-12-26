@@ -1,7 +1,7 @@
 """Edit history: undo, redo and the edit-history log.
 
 ``/api/undo`` and ``/api/redo`` (plus their ``/status`` probes) reverse or
-replay the newest undoable ``edit_history`` entry for the active workspace;
+replay the newest undoable ``edit_history`` entry for the library;
 ``/api/edit-history`` pages through the log. Undo and redo are
 prediction-decision routes (they restore ``prediction_review`` statuses), so
 they run their check-then-write under the shared lock in
@@ -159,7 +159,7 @@ def create_history_blueprint(
             )
         except Exception:  # broad: the undo already committed; a stale pipeline cache must not fail it
             log.exception(
-                "Failed to refresh pipeline cache species after undo/redo of %s",
+                "Failed to refresh review cache species after undo/redo of %s",
                 action,
             )
             return False
