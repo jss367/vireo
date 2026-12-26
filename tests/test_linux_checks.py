@@ -3,8 +3,10 @@
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -40,8 +42,8 @@ def test_reject_foreign_failed_stale_or_unrelated_results(change):
     assert linux_result.result([status("webkit") | change], PREFIX, MERGE, "webkit", None) == "unavailable"
 
 
-def test_lint_only_signals_availability():
-    assert linux_result.result([status("lint")], PREFIX, MERGE, "webkit", None) == "waiting"
+def test_lint_does_not_claim_other_work():
+    assert linux_result.result([status("lint")], PREFIX, MERGE, "webkit", None) == "unavailable"
     assert linux_result.result([status("lint"), status("webkit")], PREFIX, MERGE, "webkit", None) == 12345
 
 
@@ -70,7 +72,7 @@ def test_superseded_lint_pass_does_not_make_other_jobs_wait():
 def test_new_selection_replaces_old_unit_pass_even_when_lint_passed():
     old = status("unit", MERGE + " " + SELECTION)
     new = status("unit", MERGE + " " + "d" * 64)
-    assert linux_result.result([new, status("lint"), old], PREFIX, MERGE, "unit", SELECTION) == "waiting"
+    assert linux_result.result([new, status("lint"), old], PREFIX, MERGE, "unit", SELECTION) == "unavailable"
 
 
 @pytest.fixture
@@ -126,9 +128,11 @@ def test_only_matching_linux_checks_can_replace_hosted_work():
         assert "scripts/linux_result.py" in worker["run"]
         assert job in jobs["test"]["needs"]
         if job == "unit":
-            assert "steps.select.outputs.mode == 'subset'" in worker["if"]
-            upload = next(step for step in steps if step.get("name") == "Upload test selection")
-            assert steps.index(upload) < steps.index(worker)
+            assert "needs.changes.outputs.mode == 'subset'" in worker["if"]
+            upload = next(step for step in jobs["changes"]["steps"] if step.get("id") == "upload")
+            download = next(step for step in steps if "download-artifact" in step.get("uses", ""))
+            assert upload["with"]["name"] == download["with"]["name"] == "test-selection"
+            assert steps.index(download) < steps.index(worker)
         for step in steps[steps.index(worker) + 1:]:
             if job == "unit" and step.get("name") not in ("Install Vireo for hosted Linux tests", "Run tests"):
                 continue
@@ -174,7 +178,7 @@ def test_linux_defers_only_the_package_install_until_after_selection():
     assert install["if"] == "inputs.defer-package != 'true'"
     steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]["steps"]
     setup = next(step for step in steps if step.get("uses") == "./.github/actions/setup-python-tests")
-    assert steps.index(setup) < next(i for i, step in enumerate(steps) if step.get("id") == "select")
+    assert steps.index(setup) < next(i for i, step in enumerate(steps) if step.get("id") == "worker")
     fallback = next(step for step in steps if step.get("name") == "Install Vireo for hosted Linux tests")
     assert fallback["run"] == install["run"]
     assert setup["with"]["defer-package"][4:-3] in fallback["if"]
@@ -190,7 +194,7 @@ def test_gate_receives_each_linux_matrix_decision():
         for key, expression in outputs.items():
             assert "steps.worker.outputs.status_id" in expression
             assert f"needs.{name}.outputs.{key}" in ids
-    for shard in jobs["unit"]["strategy"]["matrix"]["shard"]:
+    for shard in range(1, 5):
         assert f"matrix.shard == {shard}" in jobs["unit"]["outputs"][f"worker_{shard}"]
     for engine in ("chromium", "webkit"):
         assert f"matrix.browser == '{engine}'" in jobs["e2e-smoke"]["outputs"][engine]
@@ -207,6 +211,7 @@ def test_gate_receives_each_linux_matrix_decision():
         ("12345", [status("unit") | {"id": 101, "state": "pending", "context": PREFIX + "UNIT"}], False),
         ("67890", [status("webkit") | {"id": 102}], False),
         ("12345 99999", [], False),
+        ("99999", [status("routing", MERGE + " hosted") | {"id": 99999}], False),
     ],
 )
 def test_gate_rechecks_only_accepted_status_ids(accepted, updates, valid):
@@ -232,3 +237,84 @@ def test_gate_rechecks_only_accepted_status_ids(accepted, updates, valid):
         capture_output=True, text=True, timeout=10,
     )
     assert completed.returncode == (0 if valid else 1), completed.stdout + completed.stderr
+
+
+def route(tasks):
+    return status("routing", f"{MERGE} {tasks}") | {"created_at": "2026-01-01T00:00:00Z"}
+
+
+def test_routing_can_only_extend_the_wait_for_assigned_work(monkeypatch):
+    monkeypatch.setattr(linux_result.time, "time", lambda: 1767225600 + 10)
+    plan = route(f"typecheck chromium webkit unit={SELECTION}")
+    assert linux_result.result([plan], PREFIX, MERGE, "unit", SELECTION) == "waiting"
+    assert linux_result.result([plan], PREFIX, MERGE, "unit", "d" * 64) == "hosted"
+    assert linux_result.result([plan], PREFIX, MERGE, "webkit", None) == "waiting"
+    assert linux_result.result([route("hosted"), plan], PREFIX, MERGE, "webkit", None) == "hosted"
+    assert linux_result.result([route("typecheck"), plan], PREFIX, MERGE, "webkit", None) == "hosted"
+    assert linux_result.result([plan], PREFIX, "b" * 40, "webkit", None) == "unavailable"
+    assert linux_result.result([plan], "vireo-linux/42/3/", MERGE, "webkit", None) == "unavailable"
+    for change in ({"state": "failure"}, {"creator": {"id": 1}}):
+        assert linux_result.result([plan | change, plan], PREFIX, MERGE, "webkit", None) == "unavailable"
+
+    # A late runner can use an existing receipt but cannot restart the deadline.
+    monkeypatch.setattr(linux_result.time, "time", lambda: 1767225600 + 121)
+    assert linux_result.result([plan], PREFIX, MERGE, "unit", SELECTION) == "hosted"
+    assert linux_result.result([plan], PREFIX, MERGE, "webkit", None) == "waiting"
+    passed = status("unit", f"{MERGE} {SELECTION}") | {"id": 77}
+    assert linux_result.result([plan, passed], PREFIX, MERGE, "unit", SELECTION) == 77
+
+
+@pytest.mark.parametrize("tasks", ["hosted", "typecheck chromium webkit", "unit=" + "d" * 64])
+def test_unclaimed_unit_returns_without_sleeping(tmp_path, monkeypatch, tasks):
+    monkeypatch.chdir(tmp_path)
+    selection = Path(".test-impact/selected.txt")
+    selection.parent.mkdir()
+    selection.write_bytes(b"abc")
+    for key, value in dict(HEAD_SHA="a" * 40, GITHUB_SHA=MERGE, GITHUB_RUN_ID="42",
+                           GITHUB_RUN_ATTEMPT="2", GH_TOKEN="test").items():
+        monkeypatch.setenv(key, value)
+    statuses = [route(tasks), status("lint")]
+    monkeypatch.setattr(linux_result.urllib.request, "urlopen",
+                        lambda *a, **kw: io.BytesIO(json.dumps(statuses).encode()))
+    monkeypatch.setattr(linux_result.time, "sleep", lambda _: pytest.fail("unexpected wait"))
+    assert linux_result.wait_for_pass("unit") is None
+
+
+def test_all_shards_use_the_planned_selection(tmp_path):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    steps = jobs["unit"]["steps"]
+    verify = next(step for step in steps if step.get("name") == "Verify test selection")
+    assert verify["env"]["EXPECTED_DIGEST"] == "${{ needs.changes.outputs.digest }}"
+    assert not verify.get("continue-on-error")
+    assert steps.index(verify) < next(i for i, step in enumerate(steps) if step.get("id") == "worker")
+    script = verify["run"].split("<<'PY'\n")[1].split("\nPY")[0]
+    file = tmp_path / ".test-impact" / "selected.txt"
+    file.parent.mkdir()
+    for contents, success in ((b"abc", True), (b"abcd", False)):
+        file.write_bytes(contents)
+        proc = subprocess.run(
+            [sys.executable, "-I", "-c", script], cwd=tmp_path,
+            env=os.environ | {"EXPECTED_DIGEST": SELECTION}, timeout=10,
+        )
+        assert (proc.returncode == 0) == success
+
+
+@pytest.mark.parametrize("count", [1, 2, 4])
+def test_matrix_covers_every_shard_on_both_platforms(count):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    changes = jobs["changes"]
+    assert "steps.upload.outcome == 'success'" in changes["outputs"]["shards"]
+    assert "|| '4'" in changes["outputs"]["shards"]
+    assert "|| 'full'" in changes["outputs"]["mode"]
+    unit = jobs["unit"]
+    matrix = unit["strategy"]["matrix"]
+    assert set(matrix["os"]) == {"windows-latest", "ubuntu-latest"}
+    shards = str(list(range(1, count + 1))).replace(" ", "")
+    if count < 4:
+        assert f"needs.changes.outputs.shards == '{count}' && '{shards}'" in matrix["shard"]
+    else:
+        assert f"|| '{shards}'" in matrix["shard"]
+    run = next(s for s in unit["steps"] if s.get("name") == "Run tests")
+    assert run["env"]["SHARDS"] == "${{ needs.changes.outputs.shards }}"
+    assert '--shard "${{ matrix.shard }}/$SHARDS"' in run["run"]
+    assert "--selected-tests .test-impact/selected.txt" in run["run"]

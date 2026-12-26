@@ -1,0 +1,32 @@
+name: Set up Python and uv for checks
+description: Install into the runner's selected Python and reuse packages cached by main.
+
+inputs:
+  python-version:
+    description: Python version for actions/setup-python.
+    required: false
+    default: "3.14"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      id: python
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      with:
+        version: "0.13.9"
+        enable-cache: true
+        # The full suite on main seeds one shared cache per platform. PR
+        # merge refs cannot share new entries with other pull requests.
+        save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        cache-dependency-glob: pyproject.toml
+        cache-suffix: python-${{ inputs.python-version }}
+
+    - name: Target the same interpreter used by python and pytest
+      shell: bash
+      env:
+        PYTHON_PATH: ${{ steps.python.outputs.python-path }}
+      run: echo "UV_PYTHON=$PYTHON_PATH" >> "$GITHUB_ENV"
