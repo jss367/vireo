@@ -10,6 +10,10 @@ import { state } from './state.js';
 /** @type {WeakSet<HighlightPreparation>} */
 const openReviews = new WeakSet();
 
+// A redraw can replace the button while the preference is being saved.
+/** @type {WeakMap<object, HTMLButtonElement>} */
+const pendingPromotions = new WeakMap();
+
 /** @param {Element} row @param {HighlightsBucket} bucket */
 export function restoreReview(row, bucket) {
   if (!bucket.preparation || !openReviews.has(bucket.preparation)) return;
@@ -76,7 +80,21 @@ function showPhotos(button, bucket) {
     promote.type = 'button';
     promote.className = 'bucket-action';
     promote.textContent = bestPhotoLabel(true);
-    promote.addEventListener('click', () => makeTopHighlight(bucket.species, photo.id, promote));
+    if (pendingPromotions.has(photo)) {
+      promote.disabled = true;
+      pendingPromotions.set(photo, promote);
+    }
+    promote.addEventListener('click', async () => {
+      if (pendingPromotions.has(photo)) return;
+      pendingPromotions.set(photo, promote);
+      try {
+        await makeTopHighlight(bucket.species, photo.id, promote);
+      } finally {
+        const current = pendingPromotions.get(photo);
+        if (current) current.disabled = false;
+        pendingPromotions.delete(photo);
+      }
+    });
     card.append(promote);
     panel.append(card);
   }

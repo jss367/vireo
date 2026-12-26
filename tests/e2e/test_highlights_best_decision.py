@@ -387,7 +387,17 @@ def test_review_prepared_alternatives_and_promote_only_on_request(live_server, p
     page.locator("#sortSelect").dispatch_event("change")
     expect(row.locator(".prepared-preview")).to_have_count(2)
     expect(row.locator(".bucket-decision")).to_contain_text("nothing is highlighted")
-    row.locator(".prepared-photos").get_by_role("button", name="Make best of all time").last.click()
+    promote = row.locator(".prepared-photos").get_by_role("button", name="Make best of all time").last
+    pending = []
+    page.route("**/api/photo-preferences", lambda route: pending.append(route))
+    with page.expect_request("**/api/photo-preferences"):
+        promote.click()
+    try:
+        expect(promote).to_be_disabled()
+        page.locator("#sortSelect").dispatch_event("change")
+        expect(promote).to_be_disabled()
+    finally:
+        pending[0].continue_()
     expect(row.locator(".highlights-card").first).to_have_attribute("data-photo-id", str(hawks[2]))
     expect(row.locator(".bucket-decision")).to_contain_text("Best of all time")
 

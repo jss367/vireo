@@ -421,7 +421,7 @@ export function bindBucketExpandButtons(content) {
 
 /** Each row's Confirm / Change species buttons. @param {HTMLElement} content @param {HighlightsBucket[]} buckets */
 export function bindBucketActionButtons(content, buckets) {
-  /** @type {NodeListOf<HTMLButtonElement>} */ (content.querySelectorAll('.bucket-action')).forEach(function(btn) {
+  /** @type {NodeListOf<HTMLButtonElement>} */ (content.querySelectorAll('.bucket-action[data-action]')).forEach(function(btn) {
     btn.addEventListener('click', async function() {
       var action = btn.getAttribute('data-action');
       btn.disabled = true;
