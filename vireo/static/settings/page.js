@@ -1,4 +1,4 @@
-// Category routing, cross-category search, workspace override links, and theme selection.
+// Category routing, cross-category search, library override links, and theme selection.
 // ES module.
 
 import { filterSettings, setSettingsScope } from './all-settings.js';

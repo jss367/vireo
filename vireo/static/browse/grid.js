@@ -15,7 +15,7 @@ import {
 import { hasActiveBrowseFilter } from './view-controls.js';
 import { bindBrowseMarkup } from './markup.js';
 
-// Fold any already-loaded workspace descriptions into freshly rendered
+// Fold any already-loaded library descriptions into freshly rendered
 // color-label badges so lazily inserted cards get the same title and
 // accessible name as cards rendered after descriptions finished loading.
 export function refreshColorLabelControlsIn(/** @type {HTMLElement | null} */ scope) {

@@ -1,4 +1,4 @@
-"""Workspace-scoped and duplicate-review thumbnails, cache validation and self-healing."""
+"""Library-scoped and duplicate-review thumbnails, cache validation and self-healing."""
 
 from __future__ import annotations
 
@@ -795,24 +795,24 @@ class ThumbnailRoutes:
             return "", 404
 
         db = self._get_db()
-        # Workspace-scoped lookup hoisted before any cache mutation. A
-        # thumbnail URL only makes sense for a photo the active
-        # workspace can actually see, and the staleness branch below
+        # Library-scoped lookup hoisted before any cache mutation. A
+        # thumbnail URL only makes sense for a photo the
+        # library can actually see, and the staleness branch below
         # may unlink the cached file — that mutation must not run for
-        # a photo outside the active workspace, otherwise an ill-aimed
+        # a photo outside the library, otherwise an ill-aimed
         # request from workspace B can wipe workspace A's cache as a
         # side effect. Doing this lookup once also lets the freshness
         # check use ``photo["file_mtime"]`` directly instead of a
         # separate SELECT. (Without this scope,
         # ``get_canonical_image_path`` would also receive an empty
-        # folders dict for a cross-workspace photo and fall back to
+        # folders dict for a cross-library photo and fall back to
         # ``os.path.join('', photo['filename'])`` — a CWD-relative
         # path that could read or persist a thumbnail derived from an
         # unrelated same-named file.)
         photo = db.photos.get(photo_id, verify_workspace=True)
         if not photo:
             # Stale URL — the photo was deleted, or it lives in a folder
-            # that isn't linked to this workspace. Pipeline cache pruning
+            # that isn't linked to the library. Pipeline cache pruning
             # removes result IDs, not thumbnail files. Return 404 without
             # touching this cached file: another workspace may legitimately
             # own it.
@@ -823,11 +823,11 @@ class ThumbnailRoutes:
         """``serve_thumbnail`` for a member of a duplicate group, in any workspace.
 
         The duplicate scan is library-wide, so the Duplicates page shows
-        copies the active workspace does not, and ``/thumbnails/<filename>``
-        404s on those. This route replaces the workspace check with
+        copies the library does not, and ``/thumbnails/<filename>``
+        404s on those. This route replaces the library check with
         exact-duplicate membership or a still-current same-shot group from
         the latest completed scan. Other photos still 404. The folder comes from ``folders.get`` by id,
-        which is not workspace-scoped, so the source path never falls back
+        which is not library-scoped, so the source path never falls back
         to a CWD-relative join.
         """
         try:

@@ -190,8 +190,7 @@ export function requestClassic(overview = false) {
   });
 }
 
-// A workspace switch changes server state before navigating, so it also
-// waits for permission here, while the old burst can still be saved.
+// Ask before navigating while the current burst can still be saved.
 /** @param {() => void | Promise<void>} navigate */
 export async function leaveReview(navigate) {
   if (!await canLeaveBurst()) return;

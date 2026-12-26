@@ -835,8 +835,7 @@ HIGHLIGHT_RANKING_INPUTS = (
     ("workspace_folders", None, "all", None),
     ("catalog_settings", ("config_overrides",), "all", None),
 )
-# A new workspace has no stored ranking and a deleted one takes its ranking
-# with it, so only a change to a workspace's settings matters.
+# For catalog_settings, only updates can invalidate an existing ranking.
 _HIGHLIGHT_RANKING_EVENTS = {"catalog_settings": ("UPDATE",)}
 
 
@@ -1125,12 +1124,12 @@ def location_pick_triggers():
 
 def create_location_picks(conn):
     # Where the nearby-species lists decided between the classifier models of
-    # one region: the workspace shows ``prediction_id`` (a species on the list
+    # one region: the library shows ``prediction_id`` (a species on the list
     # for the photo's grid cell) in place of ``displaced_prediction_id`` (the
     # higher-scored guess of another model, a species not on it). ``cell``
     # and ``taxon_group`` name the list it was decided from and ``min_score``
     # the score floor in force. Decided by a Process run from stored lists;
-    # readers apply it only while the workspace's settings allow.
+    # readers apply it only while the library's settings allow.
     conn.execute("""CREATE TABLE IF NOT EXISTS location_picks (
         workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
         detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,
@@ -1408,24 +1407,10 @@ class CanonicalSchema:
                 WHERE workspace_id = NEW.workspace_id AND folder_id = NEW.folder_id;
             END;
 
-            -- Sync-only photo grants. Rows here give ``_resolve_xmp_paths``
-            -- a way to find a photo's sidecar for a workspace that owns a
-            -- queued edit on the photo but has no ``workspace_folders`` link
-            -- to its folder. Tracked-merge collision handling adds a row per
-            -- sibling workspace whose ``pending_changes`` were remapped onto
-            -- a survivor, so the row can sync without the workspace gaining
-            -- library membership on every other photo in that folder.
-            --
-            -- Keyed by photo, not by folder: the grant authorizes one
-            -- photo's sidecar, and ``move_photos`` rewrites
-            -- ``photos.folder_id`` without touching anything here -- a
-            -- folder-keyed grant would silently stop applying the moment the
-            -- active workspace moved the survivor. Resolving the folder at
-            -- read time instead means the grant follows the photo.
-            --
-            -- Read only by ``get_sync_only_photo_paths`` and
-            -- ``_photo_syncable_in_workspace``; every browse/library query
-            -- stays folder-scoped through ``workspace_folders``.
+            -- A remapped edit can reach its photo's sidecar even if the
+            -- destination folder is outside the library. The permission
+            -- follows the photo ID through moves and grants no visibility
+            -- to other photos in the same folder.
             CREATE TABLE IF NOT EXISTS workspace_sync_only_photos (
                 workspace_id    INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
                 photo_id        INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,

@@ -205,7 +205,7 @@ class FolderMoves:
         # that has been enqueued but not yet reached that insert would leave
         # the row absent. A scan or move-folder enqueued in that window
         # passes its own guard and then rebases the catalog after the
-        # transition worker later claims the workspace, so the folder /
+        # transition worker later claims the library, so the folder /
         # workspace_folders / folders rows those jobs write end up outside
         # the manifest and local_workspace_folders. Detecting the pending
         # transition job in the runner queue closes that race at enqueue.
@@ -357,7 +357,7 @@ class FolderMoves:
             return work(job)
 
         # The two trees a move touches. A staged transfer reserves them once
-        # it holds the workspace, so an import that touches neither may run
+        # it holds the library, so an import that touches neither may run
         # beside it; any other move may start beside a transfer that misses
         # both. Canonical like the trees other jobs declare, and resolved
         # here because the runner lock must not do I/O.

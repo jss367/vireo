@@ -300,7 +300,7 @@ function _renderItem(item){
       }
       row.appendChild(b);
     });
-    // Fold any already-loaded workspace descriptions into these freshly
+    // Fold any already-loaded library descriptions into these freshly
     // built chips so their titles and aria-labels stay in sync with the
     // rest of the color-label controls even when the menu opens after
     // descriptions load (no later refreshControls() pass revisits them).

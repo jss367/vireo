@@ -88,7 +88,7 @@ export async function loadCullingResults(defaultsReady) {
   const host = /** @type {HTMLElement} */ (document.getElementById('cullContent'));
   try {
     var data = await safeFetch('/api/pipeline/cull-results', reviewReadiness.readOptions(), { toast: false });
-    // A scoped recompute reads the sliders, including workspace defaults.
+    // A scoped recompute reads the sliders, including library defaults.
     await defaultsReady;
     if (seq !== state.cullAnalysisSeq && (state.pipelineResults || state.cullAnalysisPending || state.cullSourceResults)) return;
     if (state.selectedCollectionId != null) return runCulling();

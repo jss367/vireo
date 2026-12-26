@@ -1,11 +1,9 @@
 """The Dashboard's scoped statistics: coverage, per-folder coverage, aggregates.
 
-Each reader composes the workspace-effective config (``detector_confidence``,
+Each reader composes the effective library config (``detector_confidence``,
 ``preview_max_size``), the Dashboard scope (``dashboard_scope_clause``: a
 folder subtree, a collection's rules compiled into a subquery, and a date
-range) and the ``StatsRepository`` read that runs the SQL. Every reader checks
-for an active workspace first, so with none it raises ``RuntimeError`` before
-it reads config or composes a scope.
+range) and the ``StatsRepository`` read that runs the SQL.
 """
 
 from __future__ import annotations
@@ -24,7 +22,7 @@ if TYPE_CHECKING:
 
 
 def _scoped_stats(db: Database) -> StatsRepository:
-    """The stats repository, once a workspace is known to be active."""
+    """Resolve statistics for the open catalog."""
     return db.stats
 
 
@@ -90,10 +88,10 @@ def get_coverage_stats(
     db: Database, folder_id: int | None = None, collection_id: int | None = None,
     date_from: str | None = None, date_to: str | None = None,
 ) -> JsonDict:
-    """Return per-stage coverage counts for the active workspace.
+    """Return per-stage coverage counts for the library.
 
     ``total`` is the number of photos in active (status ``'ok'`` or
-    ``'partial'``) folders of the workspace. Each other key is the count of those photos for which
+    ``'partial'``) folders of the library. Each other key is the count of those photos for which
     the named pipeline stage has produced output. ``detected`` and
     ``classified`` are joined from the detections/predictions tables;
     everything else is a simple NOT NULL check on ``photos``.
@@ -112,9 +110,9 @@ def get_folder_coverage_stats(
     db: Database, folder_id: int | None = None, collection_id: int | None = None,
     date_from: str | None = None, date_to: str | None = None,
 ) -> list[JsonDict]:
-    """Return a list of per-folder coverage counts for the active workspace.
+    """Return a list of per-folder coverage counts for the library.
 
-    One row per folder that is linked to the workspace and has
+    One row per folder that is linked to the library and has
     ``status`` of ``'ok'`` or ``'partial'``. Each row carries ``folder_id``, ``path``, ``name``,
     ``total`` (photos in that folder only — descendants are NOT rolled
     in), and the same coverage keys as :meth:`get_coverage_stats`.
@@ -168,7 +166,7 @@ def get_dashboard_stats(
     folders and expose that distinction through ``accessible_photos``.
     """
     repo = _scoped_stats(db)
-    # Hoisted: multiple queries below need the workspace-effective
+    # Hoisted: multiple queries below need the effective library
     # detector_confidence to keep classified_count / prediction_status /
     # detected_count in sync as the threshold moves.
     effective = db.get_effective_config(cfg.load())

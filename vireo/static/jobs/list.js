@@ -47,7 +47,7 @@ export function applyOriginFilter() {
 }
 
 // A launch without a receipt links to recent jobs of the same type.
-// The Jobs API already scopes history to the current workspace.
+// The Jobs API already scopes history to the library.
 let since = 0;
 export function applyJobSearch() {
   const params = new URLSearchParams(window.location.search);

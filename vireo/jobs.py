@@ -532,7 +532,7 @@ class JobRunner:
             work_fn: callable(job_dict) that does the work. Can update
                      job['progress'] and return a result dict.
             config: optional dict of job configuration (persisted to history)
-            workspace_id: optional workspace id to associate with this job
+            workspace_id: optional catalog key to associate with this job
             ephemeral: if True, the job runs and streams events normally but
                        is never written to ``job_history`` and holds no
                        sleep assertion. Not for Vireo's own background work:
@@ -673,7 +673,7 @@ class JobRunner:
         """Yield at a background worker's safe point until transfers finish.
 
         Only independent discovery and global housekeeping may park here:
-        a transfer must never be waiting for the caller's workspace reservation.
+        a transfer must never be waiting for the caller's library reservation.
         No filesystem or cache locks should be held across this wait.
         """
         with self._pause_condition:

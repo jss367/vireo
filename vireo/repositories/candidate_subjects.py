@@ -14,7 +14,7 @@ floor (``retained_regions``). The rows are the record that the detector said
 otherwise (``detector_category``) and of the evidence.
 
 Catalog-wide, like ``detections``: the answer is about the photo's pixels,
-not the workspace that asked. Deleting the detection cascades.
+not the library that asked. Deleting the detection cascades.
 
 What stays elsewhere: the rules that turn the classifier's scores into
 "recognized" (``background_match.is_recognized_animal`` under a species list,
@@ -57,7 +57,7 @@ REVIEWER_CHECK = "reviewer"
 
 # Photos left without a subject because every retained detector region is a
 # person or vehicle. ``{photo}`` is the photo id expression; the two ``?`` are
-# the workspace's detector-confidence floor. A photo with any retained animal
+# the library's detector-confidence floor. A photo with any retained animal
 # region (a reviewer's box included) has a subject and does not match.
 PERSON_VEHICLE_ONLY_SQL = f"""(
     EXISTS (SELECT 1 FROM detections pv

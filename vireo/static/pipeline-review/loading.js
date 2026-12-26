@@ -181,7 +181,7 @@ export function initPipelineReviewPage() {
 function loadPipelinePageInit() {
   loadingPhotos.clear();
   void loadingPhotos.load('/api/pipeline/review-preview', 'Photos from your saved review');
-  // Readiness counts every photo in the workspace and takes longer than the
+  // Readiness counts every photo in the library and takes longer than the
   // saved review, so it loads beside the results and never holds up the
   // photos. Captured so computeReviewNow() can re-render the degraded banner
   // with the current missing-features set after compute completes.

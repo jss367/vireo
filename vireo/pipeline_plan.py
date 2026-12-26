@@ -41,7 +41,7 @@ class PipelinePlanParams:
     skip_eye_keypoints: bool = False
     skip_regroup: bool = False
     # Per-run override for the config-gated eye-detect setting. Mirrors
-    # ``PipelineParams.eye_detect_override``: None defers to the workspace-
+    # ``PipelineParams.eye_detect_override``: None defers to the library-
     # effective ``pipeline.eye_detect_enabled``; a bool wins in both
     # directions. The Process page sends this alongside the Eye Keypoints
     # checkbox state so the plan pill is honest — without it, an opt-in
@@ -52,19 +52,19 @@ class PipelinePlanParams:
     labels_files: list = field(default_factory=list)
     reclassify: bool = False
     # Absolute file paths for an "import" / "new_images" run — i.e. the
-    # files the user is about to ingest into the active workspace.
+    # files the user is about to ingest into the library.
     # compute_plan splits these into already-known photo_ids (used as the
     # per-stage scope, so the existing real-status queries apply) and a
     # count of genuinely new files. New files are treated as fresh work
     # for every per-photo stage, which is the only honest answer when
     # the next pipeline run *will* process them — replacing the old
-    # behaviour of describing the whole active workspace's state, which
+    # behavior of describing the whole library's state, which
     # made an import into a non-empty workspace render as "Already done".
     #
-    # ``None`` = field not provided (whole-workspace scope, the existing
+    # ``None`` = field not provided (whole-library scope, the existing
     # behaviour for non-import modes). ``[]`` = import mode with every
     # preview file deselected — a genuine no-op run, which must NOT fall
-    # back to whole-workspace scope (that would re-introduce the very
+    # back to whole-library scope (that would re-introduce the very
     # misleading "Already done" pills this code exists to prevent).
     source_paths: list | None = None
     # Paths in ``source_paths`` that the import job will skip via the
@@ -87,7 +87,7 @@ class PipelinePlanParams:
     # only safe to assert in this mode (see its docstring).
     local_processing: bool = False
     # Optional API override for the preview tier. Normal pipeline runs leave
-    # this unset so the previews substage uses the workspace-effective
+    # this unset so the previews substage uses the effective library
     # preview_max_size setting. Explicit 0 means "serve originals"; the
     # previews substage no-ops.
     preview_max_size: int | None = None
@@ -295,7 +295,7 @@ def _import_without_new_files(params, photo_ids, new_count):
     deduplicated), the post-ingest scan runs with ``restrict=None`` over
     the REAL destination tree, and ``scanner.scan`` fires the photo
     callback for existing cataloged rows there — so downstream
-    workspace-scoped stages (classify/extract/regroup) can still find
+    library-scoped stages (classify/extract/regroup) can still find
     real work among previously-unprocessed destination photos. With
     local processing on, the post-ingest scan targets the local staging
     root instead, which stays empty when every file deduplicates (ingest
@@ -1450,7 +1450,7 @@ def _eye_keypoints_plan(db, params, photo_ids, pipeline_cfg, new_count=0):
 
 
 def _plan_preview_size(params, effective_cfg):
-    """Preview size the run would use: API override, else workspace config."""
+    """Preview size the run would use: API override, else library config."""
     raw_size = params.preview_max_size
     if raw_size is None:
         raw_size = config_value(effective_cfg, "preview_max_size")
@@ -1579,7 +1579,7 @@ def _previews_plan(db, params, photo_ids, new_count, effective_cfg):
     active preview size (a 1280px library policy is genuinely "Already
     done" while the same library at 3840px isn't), so the planner consults
     an explicit ``preview_max_size`` API override when present, otherwise
-    the workspace-effective config.
+    the effective library config.
 
     States:
       - ``will-skip``: only when both substages no-op. Today that's
@@ -1703,7 +1703,7 @@ def _regroup_skip_flag_plan(params, import_no_new):
 def _regroup_cached_plan(db, params, ws_id, effective_cfg):
     """Group plan when a results cache exists and nothing upstream runs."""
     # Cache exists and nothing upstream needs to run, but check whether
-    # the workspace's last_group_fingerprint matches the fingerprint that
+    # the library's last_group_fingerprint matches the fingerprint that
     # would be produced by a fresh run with current settings. Mismatch =>
     # encounter/burst params have changed since the cache was written, so
     # the cache is stale even though it's there.
@@ -1840,7 +1840,7 @@ def _empty_import_plan():
     The per-photo stages (Classify/Extract/EyeKeypoints/Group) are genuine
     no-ops because they only operate on imported photos and the import
     set is empty. Their pill must read as "no work because you've selected
-    nothing", not status derived from the active workspace.
+    nothing", not status derived from the library.
 
     Scan, however, is NOT a guaranteed no-op even with an empty selection:
     in scan-in-place mode the scanner still walks ``params.sources`` and
@@ -1919,16 +1919,16 @@ def _scan_plan(params, new_count, known_count, unlinked_folder_count,
     files will it actually ingest (creating photo rows), how many were
     already in Vireo from a prior import (no-op for those), and — when
     every file is already known — whether the scan would still mutate the
-    active workspace by linking previously-unseen folders to it.
+    library by linking previously-unseen folders to it.
 
     ``unlinked_folder_count`` is the count of distinct parent directories
-    of the import set whose folder rows are not yet linked to the active
-    workspace. ``scanner.scan`` calls ``_ensure_folder`` (which auto-links
+    of the import set whose folder rows are not yet linked to the
+    library. ``scanner.scan`` calls ``_ensure_folder`` (which auto-links
     via ``add_folder``) for every walked directory, so a non-zero value
     means scan is *not* a no-op even when ``new_count == 0`` — it will
     insert ``workspace_folders`` rows. Reporting "Already done" in that
     case would lie about user-visible state changes (the photos becoming
-    visible in this workspace), violating CORE_PHILOSOPHY.md's
+    visible in the library), violating CORE_PHILOSOPHY.md's
     transparency rule.
 
     ``hash_dup_count`` covers a copy-mode-only failure mode: even when
@@ -1938,7 +1938,7 @@ def _scan_plan(params, new_count, known_count, unlinked_folder_count,
     scan in ``run_pipeline_job`` walks the *destination* folders that hold
     the existing copies (and walks the entire destination root if those
     copies live elsewhere). That can still link destination folders to the
-    active workspace and surface previously-unseen photos here. So we
+    library and surface previously-unseen photos here. So we
     cannot claim "done-prior" when hash dups are in play, even if every
     other signal points to a no-op — the plan must report will-run with a
     summary that names the destination-side work the user is about to
@@ -1963,7 +1963,7 @@ def _scan_plan(params, new_count, known_count, unlinked_folder_count,
         # All source files already known globally. Two reasons this still
         # isn't a no-op, either of which is enough to flip to will-run:
         #   - unlinked_folder_count > 0: source folder(s) not yet attached
-        #     to the active workspace, scan will link them via add_folder.
+        #     to the library, scan will link them via add_folder.
         #   - hash_dup_count > 0: copy-mode hash dedup. ingest skips the
         #     source file but the post-ingest scan walks destination
         #     folders (or the destination root) to attach any duplicate
@@ -2048,7 +2048,7 @@ def _import_scope(db, params):
     hash_dup_count = len(hash_dup_paths)
     # photos_by_paths is global — a path is "known" even when the
     # photo's folder belongs to a different workspace. scanner.scan
-    # would still attach those folders to the active workspace via
+    # would still attach those folders to the library via
     # add_folder/_ensure_folder, so a "done-prior" Scan claim would
     # be false in that case. Count parent dirs not yet linked here.
     # Hash-dup paths are excluded: ingest skips those files, so their
@@ -2278,7 +2278,7 @@ def _process_time_hint(stages, photo_count, params, pipeline_cfg):
 
 
 def compute_plan(db, params, db_path):
-    """Compute the full per-stage plan for the active workspace.
+    """Compute the full per-stage plan for the library.
 
     Scope resolution:
       - ``collection_id`` set: scope is the collection's photo set.
@@ -2287,7 +2287,7 @@ def compute_plan(db, params, db_path):
         the photos table) are counted separately and treated as fresh
         work for every per-photo stage. A Scan plan entry describes the
         new-vs-known split so the user can see what Scan will actually do.
-      - neither: whole-workspace scope (existing behaviour).
+      - neither: whole-library scope (existing behavior).
 
     Returns:
         {
@@ -2341,7 +2341,7 @@ def compute_plan(db, params, db_path):
     # Exclusions apply in EVERY mode — the running job filters excluded ids
     # in every stage, so a plan that only honored them for collections
     # overstated the pending counts (the proxy drift this module forbids).
-    # Whole-workspace scope materializes the id set first so the same
+    # Whole-library scope materializes the id set first so the same
     # subtraction works; stats.scope_clause stages large sets in a temp table.
     if params.exclude_photo_ids:
         excl = set(params.exclude_photo_ids)

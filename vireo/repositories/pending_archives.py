@@ -2,19 +2,14 @@
 
 A row is an import's retained local originals waiting for the user to send
 them to the NAS (see the top-level ``pending_archives`` module for the
-transfer itself). Rows belong to the workspace that imported them, so the
-listing and the discard are scoped to the active workspace, which they
-resolve through ``workspace_id_fn`` (``Database._ws_id``) before running any
-SQL; building the repository never resolves it, and with no workspace active
-both raise ``RuntimeError``. A transfer id is a globally unique text key, and
-the send job flips its state by id alone, so ``set_state`` never resolves a
-workspace and works with none active.
+transfer itself). Listing and discarding transfers use the catalog key.
+The send job updates a transfer using its unique ID.
 
 Callers reach it as ``db.pending_archives`` (a fresh repository per access,
 see ``Database.pending_archives``); there are no forwarding wrappers on
 ``Database``. The ``pending_archives`` module's ``register_pending_archive``
 and ``get_pending_archive`` run their SQL here (``register``, ``get``), both
-scoped to the active workspace.
+scoped to the library.
 """
 
 import json
@@ -34,7 +29,7 @@ class PendingArchiveRepository:
     def register(
         self, archive_id: str, destination: str, staging_destination: str, target: Any,
     ) -> None:
-        """Record a transfer for the active workspace (kept if the id exists; no commit).
+        """Record a transfer for the library (kept if the id exists; no commit).
 
         ``target`` is stored as JSON in ``target_json``.
         """
@@ -45,14 +40,14 @@ class PendingArchiveRepository:
         )
 
     def get(self, archive_id: str) -> sqlite3.Row | None:
-        """One of the active workspace's transfers by id, or None."""
+        """One of the library's transfers by id, or None."""
         return self.conn.execute(
             "SELECT * FROM pending_archives WHERE id = ? AND workspace_id = ?",
             (archive_id, self.workspace_id_fn()),
         ).fetchone()
 
     def update_target(self, archive_id: str, target: Any) -> None:
-        """Persist confirmed mount evidence in this workspace (no commit)."""
+        """Persist confirmed mount evidence in the library (no commit)."""
         self.conn.execute(
             "UPDATE pending_archives SET target_json = ?, error = '' WHERE id = ? AND workspace_id = ?",
             (json.dumps(target), archive_id, self.workspace_id_fn()),
@@ -80,14 +75,14 @@ class PendingArchiveRepository:
         ).fetchall()
 
     def delete(self, archive_id: str) -> None:
-        """Forget one of the workspace's transfers (the row only; no commit)."""
+        """Forget one of the library's transfers (the row only; no commit)."""
         self.conn.execute(
             "DELETE FROM pending_archives WHERE id = ? AND workspace_id = ?",
             (archive_id, self.workspace_id_fn()),
         )
 
     def cataloged_photo_totals(self, folder_ids: Iterable[int]) -> tuple[int, int | None]:
-        """Count main photo files in a transfer tree, regardless of workspace visibility.
+        """Count main photo files in a transfer tree, regardless of library visibility.
 
         Catalog sizes are estimates, not a measurement of disk allocation or
         a recursive inventory. Sidecars, companions and unindexed files can

@@ -313,8 +313,7 @@ def create_local_folder_blueprint(
                     current[1].set()
                     return True
             # Preflight IDs are generated uniquely per browser request. This
-            # fallback handles workspace activation racing ahead of pagehide
-            # in older clients that did not include their originating id.
+            # fallback supports older clients that omitted the catalog key.
             for current in active_preflights.values():
                 if current[0] == preflight_id:
                     current[1].set()
@@ -322,7 +321,7 @@ def create_local_folder_blueprint(
             return False
 
     def _active_context() -> tuple[Database, int, ErrorResponse | None]:
-        """``(db, workspace_id, None)``, or ``(db, 0, error)`` without an active workspace."""
+        """``(db, workspace_id, None)``, or ``(db, 0, error)`` if the catalog is unavailable."""
         db = get_db()
         workspace_id = db.catalog_key
         if workspace_id is None:
@@ -330,13 +329,13 @@ def create_local_folder_blueprint(
         return db, int(workspace_id), None
 
     def _preflight_context(body: JsonDict) -> tuple[Database, int, ErrorResponse | None]:
-        """Bind a queued preflight to the workspace that submitted it.
+        """Bind a queued preflight to the library that submitted it.
 
         ``(db, workspace_id, None)``, or ``(db, 0, error)`` for a bad id.
         """
         raw_workspace_id = body.get("workspace_id")
         if raw_workspace_id is None:
-            # Backward compatibility for clients loaded before workspace-bound
+            # Backward compatibility for clients loaded before catalog-bound
             # preflights were introduced.
             return _active_context()
         db = get_db()
@@ -900,7 +899,7 @@ def create_local_folder_blueprint(
     def _roots_without_local_coverage(db: Database, root_ids: list[int]) -> list[int]:
         # Filter out roots already covered by a local session — either exactly
         # (this root is a staged local root) or as an ancestor of one (a
-        # descendant is staged, so the workspace has partial local coverage
+        # descendant is staged, so the library has partial local coverage
         # here already). stage_folder() would otherwise reject the ancestor
         # case with an "overlaps existing local copy" error mid-job, failing
         # the whole bulk stage and leaving the sibling remote roots unstaged.

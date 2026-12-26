@@ -28,7 +28,7 @@ def run_classify_job(
         job: job dict from JobRunner (has id, progress, errors, etc.)
         runner: JobRunner instance for push_event()
         db_path: path to SQLite database
-        workspace_id: active workspace ID
+        workspace_id: catalog key
         params: ClassifyParams with request parameters
         vireo_dir: optional path to ~/.vireo/; when set, classification uses
             pre-extracted working copy JPEGs instead of decoding RAW files.

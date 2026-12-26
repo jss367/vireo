@@ -7,7 +7,7 @@
   (``_start_timer``), the browser-surface guard
   (``_protect_browser_surface``), the ``/api/v1`` token check
   (``_enforce_api_v1_token``), the non-object JSON body check
-  (``_reject_non_object_json_body``), and the workspace mutation
+  (``_reject_non_object_json_body``), and the library mutation
   reservation (``_reserve_workspace_mutation``). Flask runs them in
   registration order and stops at the first that returns a response, so the
   order is part of the security contract: a cross-site or malformed request
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 # Sending and source cleanup establish their own exclusive reservations.
-# Control requests remain available while a transfer holds the workspace.
+# Control requests remain available while a transfer holds the library.
 # ``create_app`` copies this into the mutable set it hands to
 # ``register_app_hooks``; its /api/v1 alias loop then adds ``v1_<view>`` for
 # every aliased endpoint listed here, so headless clients get the same
@@ -116,12 +116,12 @@ def _read_only_burst_evidence_request() -> bool:
         return False
     body = request.get_json(silent=True)
     # Match the route's boolean contract exactly. Invalid values must never
-    # become a new way around the workspace guard.
+    # become a new way around the library guard.
     return isinstance(body, dict) and ("analyze" not in body or body["analyze"] is False)
 
 
 def _mutation_label() -> str:
-    """Name the edit a workspace reservation would block."""
+    """Name the edit a library reservation would block."""
     if request.endpoint in {"photo_review.set_flag", "v1_set_flag"}:
         return f"the flag edit for photo {(request.view_args or {}).get('photo_id')}"
     if request.endpoint in {"photo_review.set_flags", "v1_set_flags"}:
@@ -455,7 +455,7 @@ def _reject_non_object_json_body() -> ErrorResponse | None:
     ``"x"``, ``[1]`` or ``5`` comes through as-is and the route's first
     ``body.get(...)`` raises, so the client gets a 500 instead of a 400.
     Answering here covers every route at once, before the request takes
-    a workspace reservation. Unparsable JSON is left to the route, which
+    a library reservation. Unparsable JSON is left to the route, which
     already decides how to report it.
     """
     if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
@@ -500,7 +500,7 @@ def register_app_hooks(
     ``get_db`` returns the request's ``Database`` and ``get_runner`` the
     app's ``JobRunner``.
     ``reservation_exempt_endpoints`` is the set of endpoint names that skip
-    the workspace mutation reservation; it is read at request time, so
+    the library mutation reservation; it is read at request time, so
     endpoints ``create_app`` adds after this call are honored.
     """
 

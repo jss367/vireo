@@ -217,7 +217,7 @@ def _process_pipeline_params(collection_id: int, expanded: JsonDict) -> Pipeline
         # (the Process-page checkbox sends eye_detect_override alongside
         # it). When the process runs the eye stage, opt into eye scoring
         # too so a chained/by-id run matches running the same toggles on
-        # the page, instead of silently deferring to the workspace's
+        # the page, instead of silently deferring to the library's
         # eye_detect_enabled default and skipping eye detection.
         eye_detect_override=(
             None if expanded["skip_eye_keypoints"] else True

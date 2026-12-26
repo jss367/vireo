@@ -26,7 +26,7 @@ module by their method names here (``tag``, ``merge_keyword_into``,
 and without a default: the fail-safe default (``KEYWORD_SOURCE_MANUAL``)
 lives on ``services.keyword_tagging.tag_photo``.
 
-The repository takes its connection and, optionally, the workspace resolver
+The repository takes its connection and, optionally, the catalog key resolver
 (``Database._ws_id``); the catalog-wide writers never resolve it. The flows
 compose the repositories of the other domains they touch on the same
 connection: keyword rows (``KeywordRepository``), taxon identity
@@ -1104,7 +1104,7 @@ class KeywordProvenanceRepository:
 
     @property
     def workspace_id(self):
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self._resolve_workspace_id()
 
     def _species_curation(self):
@@ -1120,7 +1120,7 @@ class KeywordProvenanceRepository:
         return SyncRepository(self.conn, self._resolve_workspace_id)
 
     def effective_config(self):
-        """The global settings with the active workspace's overrides applied."""
+        """The global settings with the library's overrides applied."""
         return active_effective_config(self.conn, self._resolve_workspace_id)
 
     def tag(
@@ -2387,7 +2387,7 @@ def _reject_detection_alternatives(conn, ws, this_pred_id):
     top-1). Scoping by fingerprint is critical — without it, accepting
     a prediction from a new label set would mark old label-set rows as
     rejected, silently rewriting review state for unrelated
-    fingerprints. Review state is workspace-scoped, so we upsert each
+    fingerprints. Review state is library-scoped, so we upsert each
     row rather than UPDATE the base predictions table.
 
     Run per accepted row, and only for rows this call accepts: a
@@ -2518,7 +2518,7 @@ def _live_neighbour_species(conn, ws, photo_id, this_pred_id, *, effective_confi
       * skip 'alternative' rows (Compare drops them at
         web/predictions.py's api_predictions_compare, alongside
         'rejected');
-      * skip detections below the workspace's effective
+      * skip detections below the library's effective
         detector_confidence — Compare marks those "dormant"
         and excludes their subjects entirely.
     Without this, a below-threshold neighbour or an

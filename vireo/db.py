@@ -344,7 +344,7 @@ DEFAULT_TABS = [
     "review", "jobs", "highlights", "website", "storage", "settings",
 ]
 
-# Retired nav id -> current nav id. Applied when reading a workspace's saved
+# Retired nav id -> current nav id. Applied when reading the library's saved
 # tabs so a pinned tab written under an old id survives a rename instead of
 # being dropped as unknown. "compare" was renamed to "id_conflicts".
 NAV_ID_ALIASES = {
@@ -489,8 +489,7 @@ class Database:
             os.makedirs(db_dir, exist_ok=True)
         # Preserved for the new-images cache key, which compounds
         # (db_path, workspace_id) so instances against different SQLite files
-        # don't cross-read each other's cached results (workspace_id=1 is
-        # reused across every database as the default workspace).
+        # don't cross-read cached results when their catalog keys coincide.
         # Path-like inputs share the same cache key as their string form.
         self._db_path = os.fspath(db_path)
         self._species_provenance_before: dict[tuple[int, int], dict[str, Any] | None] = {}
@@ -819,26 +818,14 @@ class Database:
     # Saved processes (user-editable process presets; global, not scoped)
     # ------------------------------------------------------------------
     def _processes_repository(self) -> ProcessesRepository:
-        """Build the saved-processes repository on this connection.
-
-        Saved processes are global (not workspace-scoped), so no active
-        workspace is needed.
-        """
+        """Build the saved-processes repository on this connection."""
         from repositories.processes import ProcessesRepository
 
         return ProcessesRepository(self.conn)
 
     @property
     def processes(self) -> ProcessesRepository:
-        """The saved-process domain: ``db.processes.list_all()``, ``.get(id)``, ``.create(name, ...)``.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_processes_repository``, exactly as a forwarding
-        wrapper called at that moment would. Saved processes are global, so it
-        needs no active workspace. Update and delete live in
-        ``services/saved_processes.py`` (``update_saved_process`` /
-        ``delete_saved_process``), which check the row exists first.
-        """
+        """Saved processes. Use ``services.saved_processes`` to validate updates and deletions."""
         return self._processes_repository()
 
     def repair_stale_folder_parents(self) -> int:
@@ -848,7 +835,7 @@ class Database:
         Managed local copies deliberately retain their archive parentage, so
         defer links involving those folders until their local session ends.
         This runs on startup and is idempotent; no filesystem access or photo
-        and workspace membership changes are needed, even for offline paths.
+        and library membership changes are needed, even for offline paths.
         """
         updates = self._folder_repository().repair_stale_parents()
         if updates:
@@ -866,23 +853,24 @@ class Database:
             raise ValueError("This action belongs to a different catalog. Reopen it in Browse.")
 
     def _ws_id(self) -> int:
+        """Supply the fixed catalog key to repositories with legacy workspace_id columns."""
         return self.catalog_key
 
     def invalidate_new_images_cache_for_folders(self, folder_ids: Collection[int]) -> None:
-        """Clear cache for every workspace linked to any of the given folder_ids."""
+        """Invalidate discovery results for the specified folders."""
         if not folder_ids:
             return
         ws_ids = self._catalog_settings_repository().ids_for_folders(folder_ids)
         self._new_images_cache.invalidate_workspaces(self._db_path, ws_ids)
 
     def invalidate_new_images_cache_for_workspace(self, workspace_id: int) -> None:
-        """Clear path-dependent new-image results for one workspace."""
+        """Clear path-dependent discovery results for this catalog key."""
         self._new_images_cache.invalidate_workspaces(
             self._db_path, [workspace_id]
         )
 
     def invalidate_new_images_cache_for_workspaces(self, workspace_ids: Iterable[int]) -> None:
-        """Clear new-image results for several workspaces under one cache lock."""
+        """Invalidate the specified discovery cache entries under one lock."""
         self._new_images_cache.invalidate_workspaces(self._db_path, workspace_ids)
 
     def _verify_photo_in_workspace(self, photo_id: int) -> None:
@@ -893,11 +881,11 @@ class Database:
             )
 
     def _photo_syncable_in_workspace(self, photo_id: int) -> bool:
-        """Return True if the workspace may write this photo's sidecar.
+        """Return True if the library may write this photo's sidecar.
 
         Library membership, or a ``workspace_sync_only_photos`` grant --
         the narrow record that tracked-merge collision handling writes so a
-        remapped edit stays syncable without the workspace gaining
+        remapped edit stays syncable without the library gaining
         visibility of every other photo in the folder.
         """
         if self.workspace_folders.photo_in_workspace(photo_id, self._ws_id()):
@@ -914,12 +902,12 @@ class Database:
             )
 
     def get_effective_config(self, global_config: dict[str, Any]) -> dict[str, Any]:
-        """Return config with workspace overrides applied over global config.
+        """Return config with library overrides applied over global config.
 
         Args:
             global_config: dict from config.load()
         Returns:
-            dict with workspace overrides deep-merged on top of global config
+            dict with library overrides deep-merged on top of global config
             so a nested override (e.g. ``{"pipeline": {"w_focus": 0.5}}``)
             replaces only the named leaf, not the whole parent dict
             (``repositories.effective_config.workspace_effective_config``).
@@ -927,7 +915,7 @@ class Database:
         return workspace_effective_config(self.conn, self._catalog_key, global_config)
 
     def effective_config(self) -> dict[str, Any]:
-        """The global settings with the active workspace's overrides applied.
+        """The global settings with library overrides applied.
 
         Exactly ``get_effective_config(cfg.load())``: the global settings
         come through ``settings_source`` (which ``config`` installs), so the
@@ -938,8 +926,8 @@ class Database:
         return self.get_effective_config(settings_source.load())
 
     def get_subject_types(self) -> set[str]:
-        """Return the keyword types that count as 'identified' for the active
-        workspace (``repositories.effective_config.subject_types``).
+        """Return the keyword types that count as 'identified' for the library
+        (``repositories.effective_config.subject_types``).
         """
         return subject_types(self.effective_config())
 
@@ -960,14 +948,7 @@ class Database:
 
     @property
     def photo_visibility(self) -> PhotoVisibilityRepository:
-        """Photo-level workspace access: ``db.photo_visibility.visible_photo_ids(ids)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_photo_visibility_repository``, exactly as a
-        forwarding wrapper called at that moment would. Accessing it never
-        needs a workspace; the methods that act on the active workspace
-        resolve it when they run (and raise there when none is set).
-        """
+        """Library membership by folder or individual photo."""
         return self._photo_visibility_repository()
 
     def _catalog_settings_repository(self) -> CatalogSettingsRepository:
@@ -989,14 +970,7 @@ class Database:
         return self._catalog_settings_repository()
 
     def _workspace_folder_repository(self) -> WorkspaceFolderRepository:
-        """Build the workspace-folder membership repository on this connection.
-
-        Every membership method takes its workspace id explicitly, so the
-        repository is not bound to the active workspace; callers of
-        ``photo_in_workspace`` and ``visible_ids`` pass it, and the
-        ``services.workspace_folders`` functions that default to it
-        (``get_workspace_root_folder_ids`` and the like) resolve it themselves.
-        """
+        """Build the folder membership repository. Callers supply the catalog key."""
         from repositories.workspace_folders import WorkspaceFolderRepository
 
         return WorkspaceFolderRepository(
@@ -1007,16 +981,8 @@ class Database:
 
     @property
     def workspace_folders(self) -> WorkspaceFolderRepository:
-        """Workspace-folder membership: ``db.workspace_folders.list_workspaces_for_folder(id)``.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_workspace_folder_repository``, exactly as a
-        forwarding wrapper called at that moment would. Every method takes its
-        workspace id explicitly, so accessing it never needs an active
-        workspace. Membership changes that also walk subtrees, record
-        removals or invalidate the new-images cache (``add_workspace_folder``,
-        ``remove_workspace_folder_tree``, ``get_workspace_folders``, ...)
-        live in ``services/workspace_folders.py``.
+        """Library folder membership. Use services.workspace_folders for changes that also walk
+        subtrees, record removals, or invalidate the new-images cache.
         """
         return self._workspace_folder_repository()
 
@@ -1030,112 +996,60 @@ class Database:
 
     @property
     def source_cleanup(self) -> SourceCleanupRepository:
-        """Move-source cleanup SQL: ``db.source_cleanup.folder_has_photos(id)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_source_cleanup_repository``, exactly as a
-        forwarding wrapper called at that moment would. Nothing in it is
-        scoped to the active workspace, so accessing it never needs one, and
-        nothing in it commits: ``move_cleanup`` opens and ends the transaction.
-        """
+        """Move-source cleanup queries. The caller owns the transaction."""
         return self._source_cleanup_repository()
 
     def _species_curation_repository(self) -> SpeciesCurationRepository:
-        """Build the species-curation repository on this connection.
-
-        The active workspace is resolved lazily (``Database._ws_id`` is
-        passed as a resolver), so methods that return early or canonicalize
-        a species name first still raise at the point they always did.
-        """
+        """Build the species-curation repository on this connection."""
         from repositories.species_curation import SpeciesCurationRepository
 
         return SpeciesCurationRepository(self.conn, self._ws_id)
 
     @property
     def species_curation(self) -> SpeciesCurationRepository:
-        """Species curation: ``db.species_curation.get_highlights(...)`` and friends.
-
-        Highlights ordering, the global representative photos, the
-        per-workspace photo preferences and the Life List / taxonomy-explorer
-        reads. A domain accessor, not a cached attribute: every access builds
-        a fresh repository through ``_species_curation_repository``, exactly
-        as a forwarding wrapper called at that moment would. Accessing it
-        never needs a workspace; the workspace-scoped methods resolve the
-        active one when they run (raising ``RuntimeError`` when none is set).
+        """Highlights ordering, representative photos, photo preferences, Life List and taxonomy
+        explorer queries.
         """
         return self._species_curation_repository()
 
     @property
     def species_choices(self) -> SpeciesChoiceRepository:
-        """Species choices: ``db.species_choices.comparisons(species)`` and friends.
-
-        Which chosen photo of a species was picked over which, by whom and
-        why. Catalog-wide, so it needs no active workspace; every access
-        builds a fresh repository on this connection.
-        """
+        """Species choices: ``db.species_choices.comparisons(species)`` and friends."""
         from repositories.species_choices import SpeciesChoiceRepository
 
         return SpeciesChoiceRepository(self.conn)
 
     @property
     def edit_suggestions(self) -> EditSuggestionRepository:
-        """Suggested edits: ``db.edit_suggestions.get(photo_id)`` and friends.
-
-        One proposed edit per photo and what the user decided about it.
-        Catalog-wide, so it needs no active workspace; every access builds a
-        fresh repository on this connection.
-        """
+        """Suggested edits: ``db.edit_suggestions.get(photo_id)`` and friends."""
         from repositories.edit_suggestions import EditSuggestionRepository
 
         return EditSuggestionRepository(self.conn)
 
     @property
     def location_checklists(self) -> LocationChecklistRepository:
-        """Nearby-species checklists: ``db.location_checklists.states(cells)`` and friends.
-
-        What iNaturalist listed near each grid cell, per taxon group.
-        Catalog-wide, so it needs no active workspace; every access builds a
-        fresh repository on this connection.
-        """
+        """Nearby-species checklists: ``db.location_checklists.states(cells)`` and friends."""
         from repositories.location_checklists import LocationChecklistRepository
 
         return LocationChecklistRepository(self.conn)
 
     @property
     def location_picks(self) -> LocationPickRepository:
-        """Location picks: ``db.location_picks.candidates(ws, photo_ids)`` and friends.
-
-        Where a nearby-species list decided between the classifier models of
-        a region. Every method takes the workspace id it reads or writes, so
-        the accessor needs no active workspace; every access builds a fresh
-        repository on this connection.
-        """
+        """Location picks for an explicit catalog key."""
         from repositories.location_picks import LocationPickRepository
 
         return LocationPickRepository(self.conn)
 
     @property
     def highlight_rankings(self) -> HighlightRankingRepository:
-        """Stored Highlights rankings: ``db.highlight_rankings.state()`` and friends.
-
-        Each workspace's ranking as last computed and the lists of what
-        changed since. Every access builds a fresh repository on this
-        connection; its methods resolve the active workspace when they run
-        (raising ``RuntimeError`` when none is set).
-        """
+        """Stored library ranking and changes since the last computation."""
         from repositories.highlight_rankings import HighlightRankingRepository
 
         return HighlightRankingRepository(self.conn, self._ws_id)
 
     @property
     def candidate_subjects(self) -> CandidateSubjectRepository:
-        """Candidate subjects: ``db.candidate_subjects.pending(ids, floor, model, fp)`` and friends.
-
-        Person/vehicle detector regions the classifier was asked about, and
-        which of them were kept as animal subjects. Catalog-wide, so it needs
-        no active workspace; every access builds a fresh repository on this
-        connection.
-        """
+        """Candidate subjects: ``db.candidate_subjects.pending(ids, floor, model, fp)`` and friends."""
         from repositories.candidate_subjects import CandidateSubjectRepository
 
         return CandidateSubjectRepository(self.conn)
@@ -1150,14 +1064,7 @@ class Database:
 
     @property
     def taxa(self) -> TaxaRepository:
-        """The reference-taxonomy domain: ``db.taxa.upsert_taxon(...)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_taxa_repository``, exactly as a forwarding
-        wrapper called at that moment would, so the connection is resolved per
-        use. Nothing in it is workspace-scoped and nothing in it commits; the
-        ``taxonomy.py`` loaders keep their own commit points.
-        """
+        """Reference taxonomy records. The taxonomy loaders own the transaction."""
         return self._taxa_repository()
 
     # -- Species identity repairs (callers own the transactions) --
@@ -1170,30 +1077,15 @@ class Database:
 
     @property
     def species_identity_repairs(self) -> SpeciesIdentityRepairRepository:
-        """The species-identity repair domain: ``db.species_identity_repairs.record_repair(...)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_species_identity_repair_repository``, exactly as
-        a forwarding wrapper called at that moment would, so the connection is
-        resolved per use. Nothing in it is workspace-scoped and nothing in it
-        commits or opens a transaction; ``species_identity_repair`` and
-        ``label_source_identities`` keep their own transaction boundaries.
-        """
+        """Species identity repair records. The repair and label identity services own transactions."""
         return self._species_identity_repair_repository()
 
     # -- Folders --
 
     def _folder_repository(self) -> FolderRepository:
-        """Build the folder repository on this connection.
+        """Build the folder repository with the path helpers from this module.
 
-        It receives ``self._ws_id`` uncalled: the workspace-scoped reads
-        (``tree``, ``subtree_ids``, ``missing``, ``count``,
-        ``with_quality_data``) resolve it before any SQL, raising
-        ``RuntimeError`` when none is set, and the catalog-wide methods never
-        resolve it. The path helpers are looked up here, so monkeypatches of
-        the ``db`` module functions still reach the moved SQL. A folder merge
-        runs in ``services.folder_merges``, which composes the cross-domain
-        carries.
+        The folder merge service coordinates updates across domains.
         """
         from repositories.folders import FolderRepository
 
@@ -1211,14 +1103,7 @@ class Database:
 
     @property
     def folders(self) -> FolderRepository:
-        """The folder rows: ``db.folders.get(folder_id)``, ``db.folders.tree()`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a
-        fresh repository through ``_folder_repository``, exactly as a
-        forwarding wrapper called at that moment would. Accessing it never
-        needs a workspace; the workspace-scoped reads resolve the active one
-        when they run.
-        """
+        """Catalog folder rows and the library folder tree."""
         return self._folder_repository()
 
     # -- Library integrity verification --
@@ -1226,10 +1111,7 @@ class Database:
     def _audit_repository(self) -> AuditRepository:
         """Build the audit repository on this connection.
 
-        It receives ``self._ws_id`` uncalled: the audit-run and integrity
-        reads resolve it first thing (raising ``RuntimeError`` when no
-        workspace is active), while the catalog-wide hash-check write takes
-        the photo id as an argument and never resolves it.
+        Audit reads use the catalog key. Hash verdicts are written by photo ID.
         """
         from repositories.audit import AuditRepository
 
@@ -1241,15 +1123,7 @@ class Database:
 
     @property
     def audit(self) -> AuditRepository:
-        """The library-audit domain: ``db.audit.record_run(...)``, ``.update_photo_hash_check(...)``, ...
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_audit_repository``. Accessing it never needs a
-        workspace; ``record_run``, ``get_runs`` and the ``get_integrity_*``
-        reads act on the workspace active when they run and raise
-        ``RuntimeError`` when none is set, and ``update_photo_hash_check``
-        works by photo id with none active.
-        """
+        """Build a fresh repository for library checks and their results."""
         return self._audit_repository()
 
     # -- Card cleanup (``card_cleanup`` owns the gates and the commits) --
@@ -1262,14 +1136,7 @@ class Database:
 
     @property
     def card_cleanup(self) -> CardCleanupRepository:
-        """Card cleanup's catalog SQL: ``db.card_cleanup.rows_by_hash(hash)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_card_cleanup_repository``, exactly as a
-        forwarding wrapper called at that moment would. Nothing in it is
-        scoped to a workspace, and its verdict write runs in the caller's
-        transaction (``card_cleanup`` commits through ``db.commit()``).
-        """
+        """Card cleanup queries and hash verdicts. The caller owns the transaction."""
         return self._card_cleanup_repository()
 
     # -- Move operations --
@@ -1277,12 +1144,8 @@ class Database:
     def _moves_merge_repository(self) -> MovesMergeRepository:
         """Build the moves/merge repository on this connection.
 
-        Folders, photos and keywords are catalog-wide, so the repository takes
-        no workspace id: its workspace-scoped callers resolve the active one
-        themselves (``services.moves_merge.merge_staged_tree_into_archive``
-        passes the catalog key as a callable, after its staged-root
-        lookup). The subtree path
-        helpers are ``db`` module functions and are passed in, and so is the
+        The staged merge supplies the catalog key after looking up the staged
+        root. The subtree path helpers are ``db`` module functions and are passed in, and so is the
         folder parent relink every move or merge runs mid-transaction. The
         keyword-association carry is the repository's own; it re-tags through
         the provenance writer.
@@ -1339,10 +1202,7 @@ class Database:
         tags replace them. An empty tag list on a winning loser encodes a
         "clear location" edit and drops the survivor's tag too.
 
-        Chronology is compared across every workspace, not just the active
-        one: ``photo_keywords`` is global, so a location change queued in a
-        sibling workspace describes the same tags this merge is about to
-        rewrite and its timestamp counts the same.
+        All queued changes to the same photo count when comparing timestamps.
 
         Returns ``True`` when the survivor's tags were replaced.
         """
@@ -1385,15 +1245,7 @@ class Database:
         return self._photos_repository()
 
     def _photos_repository(self) -> PhotoRepository:
-        """Build the core photo-row repository on this connection.
-
-        Photo rows are global, so the workspace is passed as
-        ``Database._ws_id`` itself, uncalled: the reads that go through
-        ``workspace_folders`` resolve it (raising if none is active) before
-        any SQL, and the catalog-wide methods never do. The column lists and
-        the ``db`` module helpers are passed in, the helpers read at call
-        time so tests that patch ``db.execute_with_retry`` still apply.
-        """
+        """Build the core photo-row repository on this connection."""
         from repositories.photos import PhotoRepository
 
         return PhotoRepository(
@@ -1409,11 +1261,7 @@ class Database:
         )
 
     def _duplicates_repository(self) -> DuplicatesRepository:
-        """Build the duplicates repository on this connection.
-
-        Every duplicate method is catalog-wide (photos are global), so the
-        repository takes no workspace id and never calls ``_ws_id()``.
-        """
+        """Build the duplicates repository on this connection."""
         from repositories.duplicates import DuplicatesRepository
 
         return DuplicatesRepository(
@@ -1422,17 +1270,10 @@ class Database:
 
     @property
     def duplicates(self) -> DuplicatesRepository:
-        """The exact-duplicate domain: ``db.duplicates.find_groups()``, ``.reopen(hash)``, ...
+        """Catalog-wide exact duplicate queries.
 
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_duplicates_repository``, exactly as a forwarding
-        wrapper called at that moment would. Every method is catalog-wide, so
-        it needs no active workspace. Resolution lives in
-        ``services/duplicate_resolution.py`` (``apply_duplicate_resolution``,
-        ``bulk_resolve_by_folder``, ``keep_duplicate_copy``,
-        ``check_and_resolve_duplicates_for_hash``); the merge they share,
-        ``_apply_winner_loser_merge``, stays here; it re-tags the winner
-        through the provenance writer (``keyword_provenance.tag``).
+        The duplicate resolution service uses ``_apply_winner_loser_merge`` to
+        carry keywords to the winner through the provenance writer.
         """
         return self._duplicates_repository()
 
@@ -1461,8 +1302,7 @@ class Database:
             repo.set_flag(winner_id, winner_flag)
         if merge.new_rating != winner_meta.rating:
             repo.set_rating(winner_id, merge.new_rating)
-            # Auto-resolution may run without an active workspace. The
-            # promoted rating belongs to the keeper wherever it is visible.
+            # Queue the promoted rating only if the keeper belongs to the library.
             self.pending_changes.queue_merged_rating(
                 winner_id, merge.new_rating, self.photo_visibility.workspace_ids_for_photo(winner_id),
             )
@@ -1495,9 +1335,8 @@ class Database:
         # cannot suppress another loser's attached tag during this merge.
         repo.copy_loser_embedded_offered_keys(winner_id, loser_ids)
         # TODO: pending-edit copy for duplicate merge — see plan Task 7.
-        # Skipped because pending_changes is workspace-scoped and its
-        # value/change_token columns are non-trivial to copy safely in
-        # this transaction. Rare edge case; revisit if product needs it.
+        # Copying pending_changes requires preserving the meaning of its
+        # value and change_token columns during the merge.
         # Collections are rule-based (no junction table) so
         # merge.collection_ids_to_add has nothing to write either.
         repo.reject(loser_ids)
@@ -1535,11 +1374,7 @@ class Database:
     ]
 
     def _stats_repository(self) -> StatsRepository:
-        """Build the stats repository on this connection.
-
-        It receives ``self._ws_id`` uncalled, and each workspace-scoped read
-        resolves it before running any SQL, so building it never raises.
-        """
+        """Build the stats repository on this connection."""
         from repositories.stats import StatsRepository
 
         return StatsRepository(
@@ -1551,27 +1386,15 @@ class Database:
 
     @property
     def stats(self) -> StatsRepository:
-        """The dashboard and pipeline-plan counters: ``db.stats.stage_scope_ids(...)``, ...
+        """Dashboard and pipeline counters.
 
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_stats_repository``. Accessing it never needs a
-        workspace; the workspace-scoped reads resolve the workspace active
-        when they run and raise ``RuntimeError`` when none is set, while
-        ``stage_scope_ids`` and the readers taking an explicit workspace id
-        (``classification_inventory_counts``, ``sampled_top1_medians``) work
-        with none active. The counters that resolve config or a photo scope
-        first live in ``services/stage_counts.py`` (``count_*``) and
-        ``services/dashboard_stats.py`` (``get_coverage_stats``, ...).
+        Call ``services.stage_counts`` and ``services.dashboard_stats`` for
+        counters that first need settings or a photo selection.
         """
         return self._stats_repository()
 
     def _location_repository(self) -> LocationRepository:
-        """Build the locations repository on this connection.
-
-        Photos and keywords are catalog-wide; the few workspace-scoped
-        methods resolve the active workspace through ``self._ws_id`` at the
-        point the original code did, so building the repository never raises.
-        """
+        """Build the locations repository on this connection."""
         from repositories.locations import LocationRepository
 
         return LocationRepository(
@@ -1583,13 +1406,7 @@ class Database:
 
     @property
     def locations(self) -> LocationRepository:
-        """The locations domain: ``db.locations.gps_discrepancy_rows(ids)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_location_repository``, exactly as a forwarding
-        wrapper called at that moment would. Accessing it never needs a
-        workspace; the few scoped methods resolve the active one when called.
-        """
+        """The locations domain: ``db.locations.gps_discrepancy_rows(ids)`` and friends."""
         return self._location_repository()
 
     def update_photo_wildlife_excluded(
@@ -1614,7 +1431,7 @@ class Database:
         """Ratings and flags for photos in this catalog.
 
         The wildlife-exclusion toggle stays on ``Database`` as
-        ``update_photo_wildlife_excluded`` because its workspace check is
+        ``update_photo_wildlife_excluded`` because its library membership check is
         ``_verify_photo_in_workspace``, not the repository's.
         """
         return self._photo_review_repository()
@@ -1622,13 +1439,7 @@ class Database:
     from repositories.photo_labels import VALID_COLOR_LABELS
 
     def _photo_label_repository(self) -> PhotoLabelRepository:
-        """Build the color-label repository on this connection.
-
-        It receives ``self._ws_id`` uncalled, and every repository method
-        resolves it before doing anything else, so a call with no active
-        workspace raises ``RuntimeError`` where the eager resolution here
-        used to.
-        """
+        """Build the color-label repository on this connection."""
         from repositories.photo_labels import PhotoLabelRepository
 
         return PhotoLabelRepository(
@@ -1639,12 +1450,7 @@ class Database:
 
     @property
     def photo_labels(self) -> PhotoLabelRepository:
-        """Workspace color labels: ``db.photo_labels.set(photo_id, "red")`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_photo_label_repository``. Accessing it never
-        needs a workspace; each method reads the one active when it runs.
-        """
+        """Library color labels by photo ID."""
         return self._photo_label_repository()
 
     @property
@@ -1660,11 +1466,7 @@ class Database:
         return PhotoVersionsRepository(self.conn)
 
     def _edits_repository(self) -> EditsRepository:
-        """Build the edits repository on this connection.
-
-        Recipes and presets are not workspace-scoped, so this never calls
-        ``self._ws_id()``; the optional workspace check runs in the wrapper.
-        """
+        """Build the edits repository on this connection."""
         from repositories.edits import EditsRepository
 
         return EditsRepository(
@@ -1677,14 +1479,10 @@ class Database:
     def edits(self) -> EditsRepository:
         """Edit recipes and presets: ``db.edits.get_photo_recipes(ids)``, ``db.edits.list_presets()``.
 
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_edits_repository``. The domain is catalog-wide,
-        so it needs no active workspace.
-
         The single-photo recipe reads and writes stay on ``Database``
         (``get_photo_edit_recipe``, ``set_photo_edit_recipe``,
         ``clear_photo_edit_recipe``) because they run the optional
-        active-workspace check first; call those, not the repository methods
+        library membership check first; call those, not the repository methods
         behind them.
         """
         return self._edits_repository()
@@ -1726,12 +1524,7 @@ class Database:
     # caches: preview_cache LRU and offline originals (db.caches)
     # ------------------------------------------------------------------
     def _caches_repository(self) -> CachesRepository:
-        """Build the preview/offline-original cache repository on this connection.
-
-        Both caches are catalog-wide, so the repository takes no workspace id.
-        ``execute_with_retry`` is read from this module at call time so tests
-        that patch ``db.execute_with_retry`` still apply.
-        """
+        """Build cache queries with the current ``execute_with_retry`` helper."""
         from repositories.caches import CachesRepository
 
         return CachesRepository(
@@ -1755,10 +1548,7 @@ class Database:
     # -- Scanner catalog pass, companion pairing, working copies --
 
     def _scanning_repository(self) -> ScanningRepository:
-        """Build the scanner's catalog-pass repository on this connection.
-
-        A scan catalogs photos globally, so it takes no workspace id.
-        """
+        """Build the scanner's catalog-pass repository on this connection."""
         from repositories.scanning import ScanningRepository
 
         return ScanningRepository(self.conn)
@@ -1774,10 +1564,7 @@ class Database:
         return self._scanning_repository()
 
     def _companion_pairing_repository(self) -> CompanionPairingRepository:
-        """Build the RAW+JPEG companion-pairing repository on this connection.
-
-        Pairing is catalog-wide, so it takes no workspace id.
-        """
+        """Build the RAW+JPEG companion-pairing repository on this connection."""
         from repositories.companion_pairing import CompanionPairingRepository
 
         return CompanionPairingRepository(self.conn)
@@ -1793,11 +1580,7 @@ class Database:
         return self._companion_pairing_repository()
 
     def _working_copy_repository(self) -> WorkingCopyRepository:
-        """Build the working-copy extraction repository on this connection.
-
-        The ``working_copy_*`` columns are catalog-wide, so it takes no
-        workspace id.
-        """
+        """Build the working-copy extraction repository on this connection."""
         from repositories.working_copies import WorkingCopyRepository
 
         return WorkingCopyRepository(self.conn)
@@ -1813,14 +1596,8 @@ class Database:
         return self._working_copy_repository()
 
     def _masks_features_repository(self) -> MasksFeaturesRepository:
-        """Build the masks/features repository on this connection.
-
-        Mask, feature and embedding rows are catalog-wide. The repository
-        receives ``self._ws_id`` uncalled: the workspace-scoped pipeline
-        selectors resolve it (raising ``RuntimeError`` when no workspace is
-        active) before running any SQL, and every other method never
-        resolves it. The storage cleanup deletes remove files only inside
-        the masks directory (``_masks_dir_real``), which is passed as a value.
+        """Build the masks and features repository. Pipeline selectors use the catalog key. Storage
+        cleanup can remove files only inside _masks_dir_real.
         """
         from repositories.masks_features import MasksFeaturesRepository
 
@@ -1834,33 +1611,17 @@ class Database:
     def masks_features(self) -> MasksFeaturesRepository:
         """SAM masks, pipeline features and embeddings: ``db.masks_features.get_mask(...)``.
 
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_masks_features_repository``, exactly as a
-        forwarding wrapper called at that moment would. Accessing it never
-        needs a workspace; the workspace-scoped selectors
-        (``variant_coverage``, ``workspace_photo_ids_with_variant``,
-        ``workspace_mask_candidate_detections``, ``photos_with_embedding``)
-        read the active workspace when they run and raise ``RuntimeError``
-        before any SQL when none is set, while the photo- and variant-keyed
-        reads and writes work in any workspace.
-
-        Work that reads the workspace config or the photo scope first lives
+        Work that reads the library config or the photo scope first lives
         in ``services/subject_masks.py`` (``set_active_mask_variant``,
         ``delete_stale_masks``, ``sam_variant_rerun_warning``,
         ``get_photos_missing_masks``, ``list_photos_for_eye_keypoint_stage``)
         and ``services/detection_store.py`` (``upsert_photo_embedding``, behind
-        its workspace guard).
+        its library guard).
         """
         return self._masks_features_repository()
 
     def _subjects_repository(self) -> SubjectsRepository:
-        """Build the subject-analysis repository on this connection.
-
-        ``detection_subjects``, ``photo_subject_state`` and
-        ``photo_subject_choices`` are catalog-wide, so the repository takes
-        no workspace id; the one workspace-dependent read receives it from
-        its caller.
-        """
+        """Build the subject-analysis repository on this connection."""
         from repositories.subjects import SubjectsRepository
 
         return SubjectsRepository(self.conn)
@@ -1869,11 +1630,7 @@ class Database:
     def subjects(self) -> SubjectsRepository:
         """Per-subject analysis and the primary subject: ``db.subjects.choice(pid)`` and friends.
 
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_subjects_repository``, exactly as a forwarding
-        wrapper called at that moment would. The tables are catalog-wide, so
-        the accessor needs no active workspace. The decisions (which detection
-        is primary, whether the active mask still matches it) and the commit
+        The decisions (which detection is primary, whether the active mask still matches it) and the commit
         points stay in ``subjects``.
         """
         return self._subjects_repository()
@@ -1886,14 +1643,7 @@ class Database:
 
     @property
     def culling(self) -> CullingRepository:
-        """The culling analysis's catalog reads: ``db.culling.top_prediction(pid)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_culling_repository``, exactly as a forwarding
-        wrapper called at that moment would. Its reads and the pHash write are
-        keyed by photo id, so accessing it never needs a workspace. Do not
-        hold the returned repository across a connection swap.
-        """
+        """The culling analysis's catalog reads: ``db.culling.top_prediction(pid)`` and friends."""
         return self._culling_repository()
 
     def _masks_dir_real(self):
@@ -1915,20 +1665,12 @@ class Database:
     def keywords(self) -> KeywordRepository:
         """Keyword rows: ``db.keywords.name_of(keyword_id)``, ``db.keywords.ensure_default_genres()`` and friends.
 
-        A domain accessor, not a cached attribute: every access builds a
-        fresh repository, whose scoped methods resolve the workspace at use.
-        Do not retain one across a workspace switch. Insert a keyword with
-        ``db.keywords.add``.
+        Insert a keyword with ``db.keywords.add``.
         """
         return self._keyword_repository()
 
     def _keyword_repository(self) -> KeywordRepository:
-        """Build the keyword repository on this connection.
-
-        The active workspace is resolved lazily (``Database._ws_id`` is
-        passed as a resolver), so scoped methods raise only when they run
-        without one.
-        """
+        """Build the keyword repository on this connection."""
         from repositories.keywords import KeywordRepository
 
         return KeywordRepository(self.conn, self._ws_id)
@@ -1944,41 +1686,22 @@ class Database:
 
     @property
     def keyword_taxa(self) -> KeywordTaxonRepository:
-        """Species names and taxon links of keywords: ``db.keyword_taxa.mark_species(taxonomy)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a
-        fresh repository through ``_keyword_taxon_repository``. Catalog-wide,
-        so it needs no active workspace.
-        """
+        """Species names and taxonomy links for keywords."""
         return self._keyword_taxon_repository()
 
     def _keyword_tree_repository(self) -> KeywordTreeRepository:
-        """Build the keyword-tree repository on this connection.
-
-        The active workspace is resolved lazily (``Database._ws_id`` is
-        passed as a resolver).
-        """
+        """Build the keyword-tree repository on this connection."""
         from repositories.keyword_tree import KeywordTreeRepository
 
         return KeywordTreeRepository(self.conn, self._ws_id)
 
     @property
     def keyword_tree(self) -> KeywordTreeRepository:
-        """The keyword hierarchy and its edits: ``db.keyword_tree.get_tree()``, ``db.keyword_tree.delete(id)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a
-        fresh repository, whose scoped methods resolve the workspace at use.
-        Do not retain one across a workspace switch.
-        """
+        """Read and edit the keyword hierarchy."""
         return self._keyword_tree_repository()
 
     def _photo_keyword_repository(self) -> PhotoKeywordRepository:
-        """Build the photo-keyword association reads on this connection.
-
-        Catalog-wide: nothing in it needs the active workspace. ``_chunks``,
-        ``KEYWORD_TYPES`` and the subject-filter chunk size are read here, at
-        call time.
-        """
+        """Build the photo-keyword association reads on this connection."""
         from repositories.photo_keywords import PhotoKeywordRepository
 
         return PhotoKeywordRepository(
@@ -1990,13 +1713,7 @@ class Database:
 
     @property
     def photo_keywords(self) -> PhotoKeywordRepository:
-        """Which keywords photos carry: ``db.photo_keywords.get_for_photo(photo_id)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a
-        fresh repository through ``_photo_keyword_repository``. The domain is
-        catalog-wide, so it needs no active workspace. Callers outside the
-        data layer tag and untag through ``services.keyword_tagging``.
-        """
+        """Read photo keywords. Use ``services.keyword_tagging`` for tag and untag operations."""
         return self._photo_keyword_repository()
 
     @property
@@ -2015,24 +1732,14 @@ class Database:
         )
 
     def _photo_species_repository(self) -> PhotoSpeciesRepository:
-        """Build the photo-species reads on this connection.
-
-        The active workspace is resolved lazily (``Database._ws_id`` is passed
-        as a resolver), so ``get_accepted_species`` raises at the point it
-        always did.
-        """
+        """Build the photo-species reads on this connection."""
         from repositories.photo_species import PhotoSpeciesRepository
 
         return PhotoSpeciesRepository(self.conn, self._ws_id)
 
     @property
     def photo_species(self) -> PhotoSpeciesRepository:
-        """The species photos carry: ``db.photo_species.get_species_for_photos(ids)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a
-        fresh repository, whose scoped method resolves the workspace at use.
-        Do not retain one across a workspace switch.
-        """
+        """The species photos carry: ``db.photo_species.get_species_for_photos(ids)`` and friends."""
         return self._photo_species_repository()
 
     def _keyword_provenance_repository(self) -> KeywordProvenanceRepository:
@@ -2041,9 +1748,7 @@ class Database:
         It holds the ``photo_keywords`` writers that create or converge an
         association (``tag``, ``merge_keyword_into``,
         ``link_keyword_to_place``) and the flows that call them
-        mid-transaction (``upsert_one_keyword``, ``accept_prediction``). The
-        active workspace is resolved lazily (``Database._ws_id`` is passed as
-        a resolver).
+        mid-transaction (``upsert_one_keyword``, ``accept_prediction``). Membership checks use the catalog key.
         """
         from repositories.keyword_provenance import KeywordProvenanceRepository
 
@@ -2065,13 +1770,9 @@ class Database:
 
     @property
     def keyword_merges(self) -> KeywordMergeRepository:
-        """The statements behind ``keyword_identity``: ``db.keyword_merges.alias_owner(key)`` and friends.
+        """Import aliases, identity groups, and keyword and location merges.
 
-        Import-alias lookups and writes, the identity-group counts, and the
-        reads and survivor writes of the explicit keyword and location
-        merges. A domain accessor, not a cached attribute: every access
-        builds a fresh repository on this connection. Catalog-wide, so it
-        needs no active workspace; nothing in it commits.
+        The caller owns the transaction, including updates to the survivor.
         """
         from repositories.keyword_merges import KeywordMergeRepository
 
@@ -2233,12 +1934,7 @@ class Database:
 
     @property
     def meta(self) -> MetaRepository:
-        """The ``db_meta`` markers: ``db.meta.get(key)`` and ``db.meta.set(key, value)``.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_meta_repository``. ``db_meta`` is catalog-wide,
-        so nothing in it needs a workspace.
-        """
+        """The ``db_meta`` markers: ``db.meta.get(key)`` and ``db.meta.set(key, value)``."""
         return self._meta_repository()
 
     def _local_copy_repository(self) -> LocalCopyRepository:
@@ -2249,7 +1945,7 @@ class Database:
 
     @property
     def local_workspaces(self) -> LocalCopyRepository:
-        """Fresh API for workspace-local copies; ids are explicit per call."""
+        """Whole-library local copies, addressed by catalog key."""
         return self._local_copy_repository()
 
     def _local_folder_repository(self) -> LocalFolderRepository:
@@ -2260,13 +1956,7 @@ class Database:
 
     @property
     def local_folders(self) -> LocalFolderRepository:
-        """The folder-level local-copy domain: ``db.local_folders.state_rows(ids)``.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_local_folder_repository``, exactly as a
-        forwarding wrapper called at that moment would. The domain is
-        catalog-wide, so it needs no active workspace.
-        """
+        """The folder-level local-copy domain: ``db.local_folders.state_rows(ids)``."""
         return self._local_folder_repository()
 
     def _exif_search_repository(self) -> ExifSearchRepository:
@@ -2277,13 +1967,7 @@ class Database:
 
     @property
     def exif_search(self) -> ExifSearchRepository:
-        """The EXIF search-text backfill: ``db.exif_search.index_batch(after_id, limit)``.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_exif_search_repository``, so the connection is
-        read per use. The domain is catalog-wide, so it needs no active
-        workspace.
-        """
+        """The EXIF search-text backfill: ``db.exif_search.index_batch(after_id, limit)``."""
         return self._exif_search_repository()
 
     def _photo_metadata_repository(self) -> PhotoMetadataRepository:
@@ -2294,13 +1978,7 @@ class Database:
 
     @property
     def photo_metadata(self) -> PhotoMetadataRepository:
-        """Export's camera-metadata reads: ``db.photo_metadata.exif_data_by_ids(ids)``.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_photo_metadata_repository``, so the connection
-        is resolved per use. The reads are catalog-wide, so unlike
-        ``db.photos`` it never needs an active workspace.
-        """
+        """Export's camera-metadata reads: ``db.photo_metadata.exif_data_by_ids(ids)``."""
         return self._photo_metadata_repository()
 
     @property
@@ -2317,8 +1995,7 @@ class Database:
         ]
 
     def get_species_representatives(self, eligible_only: bool = False) -> dict[str, int]:
-        """Return {species: main_photo_id}: each species' leading
-        representative among the photos visible in the active workspace."""
+        """Return each species' leading representative photo ID in the library."""
         return {
             species: photo_ids[0]
             for species, photo_ids in self.species_curation.get_representative_lists(
@@ -2335,7 +2012,7 @@ class Database:
         among representatives nobody has compared; a comparison is recorded
         by ``services.species_choices.choose_best``.
         A compatibility ``photo_preferences`` row is kept for older callers
-        that still expect one main representative in the active workspace.
+        that still expect one main representative in the library.
         """
         self.species_curation.set_photo_preference(
             "species_representative", species, photo_id
@@ -2467,26 +2144,17 @@ class Database:
     # -- Predictions --
 
     def _prediction_repository(self) -> PredictionRepository:
-        """Build the prediction repository on this connection.
-
-        The active workspace is resolved lazily (``Database._ws_id`` is
-        passed as a resolver): several methods only consult it on some
-        paths (``add_prediction`` only when it writes review state), so
-        they keep raising at exactly the point they always did.
-        """
+        """Build the prediction repository on this connection."""
         from repositories.predictions import PredictionRepository
 
         return PredictionRepository(self.conn, self._ws_id)
 
     @property
     def predictions(self) -> PredictionRepository:
-        """Classifier predictions: ``db.predictions.id_for_key(...)`` and friends.
+        """Classifier predictions for the catalog.
 
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_prediction_repository``, so the connection and
-        the lazily resolved workspace are read per use. Routes record review
-        decisions through ``services.review_decisions``, never through this
-        repository's writers (``test_route_contract`` holds them to it).
+        Routes record decisions through ``services.review_decisions`` so
+        validation, history, and sidecar changes stay together.
         """
         return self._prediction_repository()
 
@@ -2501,12 +2169,7 @@ class Database:
     # -- Detections --
 
     def _model_runs_repository(self) -> ModelRunsRepository:
-        """Build the model-runs repository on this connection.
-
-        Every model-run table is catalog-wide, so the repository takes no
-        workspace id; the classify preflight wrappers resolve the active
-        workspace's detector floor and pass it in.
-        """
+        """Build the model-runs repository on this connection."""
         from repositories.model_runs import ModelRunsRepository
 
         return ModelRunsRepository(
@@ -2518,16 +2181,10 @@ class Database:
     def model_runs(self) -> ModelRunsRepository:
         """Detector and classifier run records: ``db.model_runs.record_detector_run(...)``.
 
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_model_runs_repository``, exactly as a forwarding
-        wrapper called at that moment would, so the connection is resolved
-        per use. Every model-run table is catalog-wide, so no method needs an
-        active workspace.
-
         The detection writes receive ``detector_run_is_pinned`` from here as
         their ``is_pinned`` callback, so a patch of
         ``ModelRunsRepository.detector_run_is_pinned`` reaches them. The
-        classify preflight reads that resolve the workspace's detector floor
+        classify preflight reads that resolve the library's detector floor
         live in ``services/classify_preflight.py``.
         """
         return self._model_runs_repository()
@@ -2540,24 +2197,14 @@ class Database:
 
     @property
     def computation_cache(self) -> ComputationCacheRepository:
-        """The portable computation cache's catalog SQL: ``db.computation_cache.run_predictions(...)``.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_computation_cache_repository``, exactly as a
-        forwarding wrapper called at that moment would. Every table it reads
-        or writes is catalog-wide, so no method needs an active workspace, and
-        none commits: ``computation_cache`` commits or rolls back through
-        ``db.commit()`` / ``db.rollback()``.
-        """
+        """Portable computation cache queries. The cache service commits or rolls back."""
         return self._computation_cache_repository()
 
     def _detections_repository(self) -> DetectionsRepository:
-        """Build the detections repository on this connection.
+        """Build the detections repository.
 
-        ``detections`` is catalog-wide, so the repository takes no workspace
-        id; ``services/miss_flags.py`` resolves the workspace and the scope
-        clause and passes them in, and ``services/detection_store.py``
-        resolves the readers' confidence floors.
+        ``services.miss_flags`` supplies the catalog key and photo scope.
+        ``services.detection_store`` supplies the confidence floors.
         """
         from repositories.detections import DetectionsRepository
 
@@ -2570,55 +2217,32 @@ class Database:
     def detections(self) -> DetectionsRepository:
         """Detector output: ``db.detections.get_ids_for_photos(ids)``, ``db.detections.clear(pid)`` and friends.
 
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_detections_repository``, so the connection is
-        read per use. The table is
-        catalog-wide, so the accessor needs no active workspace.
-
         Work that adds a config lookup or a second step lives in the
         services: ``detection_store.write_detection_batch`` (the pinned-run
         lookup), ``get_detections``, ``get_detections_for_photos`` and
         ``get_predictions_for_detection`` (the effective confidence floors)
         and ``delete_detections_by_ids`` (the primary-subject re-sync); the
-        misses functions in ``miss_flags`` (workspace and filter scope). Call
+        misses functions in ``miss_flags`` (library and filter scope). Call
         those, not the repository methods behind them.
         """
         return self._detections_repository()
 
     def _pipeline_features_repository(self) -> PipelineFeaturesRepository:
-        """Build the pipeline feature-load repository on this connection.
-
-        Its workspace-scoped reads take the workspace id from the caller,
-        which resolves it before reading config, so the repository takes no
-        workspace callable.
-        """
+        """Build the pipeline feature-load repository on this connection."""
         from repositories.pipeline_features import PipelineFeaturesRepository
 
         return PipelineFeaturesRepository(self.conn)
 
     @property
     def pipeline_features(self) -> PipelineFeaturesRepository:
-        """Grouping-pipeline reads: ``db.pipeline_features.feature_rows(ws, scoped=False)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_pipeline_features_repository``, exactly as a
-        forwarding wrapper called at that moment would. Accessing it needs no
-        active workspace; the workspace-scoped reads take the workspace id as
-        an argument. The confidence floors, scopes and decisions stay in
-        ``pipeline``.
-        """
+        """Grouping features for library photos in the requested scope."""
         return self._pipeline_features_repository()
 
     # -- Pending Changes --
 
     def _sync_repository(self) -> SyncRepository:
-        """Build the pending-changes repository on this connection.
-
-        The repository gets ``self._ws_id`` as a resolver rather than an id,
-        so the active workspace is read exactly where these methods always
-        read it: a staged-scope read with no matching rows, or a claim whose
-        workspace lookup fails inside ``with conn:``, behaves as before.
-        Methods that accept ``workspace_id`` fall back to it the same way.
+        """Build the pending changes repository. Methods with an optional workspace_id default to
+        the catalog key.
         """
         from repositories.sync import SyncRepository
 
@@ -2629,13 +2253,6 @@ class Database:
     @property
     def pending_changes(self) -> SyncRepository:
         """The pending XMP sync queue: ``db.pending_changes.list_all()`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_sync_repository``, exactly as a forwarding
-        wrapper called at that moment would. The repository holds
-        ``self._ws_id`` as a resolver, so the active workspace is still read
-        lazily at the point each method reads it (and raises there when none
-        is set).
 
         Queue a change with ``queue`` and cancel one with ``cancel`` (which
         queues the inverse of a keyword intent that may already have reached
@@ -2669,16 +2286,7 @@ class Database:
     # -- Edit History --
 
     def _edit_history_repository(self) -> EditHistoryRepository:
-        """Build the edit-history repository on this connection.
-
-        It receives ``self._ws_id`` uncalled: the methods that act on the
-        active workspace's history resolve it (raising ``RuntimeError`` when
-        none is set) before running any SQL, while the id-keyed helpers never
-        resolve it. ``_NON_UNDOABLE`` is read here, at build time, so the
-        undo/redo cursor reads skip the same action types the façade does,
-        and the relabel-curation restores receive
-        ``species_curation.restore_representative`` as their callback.
-        """
+        """Build the edit-history repository on this connection."""
         from repositories.edit_history import EditHistoryRepository
 
         return EditHistoryRepository(
@@ -2691,17 +2299,6 @@ class Database:
     @property
     def edit_history(self) -> EditHistoryRepository:
         """The undo/redo edit history: ``db.edit_history.list_recent()`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_edit_history_repository``, exactly as a
-        forwarding wrapper called at that moment would. Accessing it never
-        needs a workspace; the history listings and the undo/redo cursor
-        reads (``list_recent``, ``recipe_history_for_photo``,
-        ``latest_undoable``, ``count_undoable``, ``oldest_redoable``) read
-        the active workspace when they run and raise ``RuntimeError`` before
-        any SQL when none is set, while the id-keyed reads
-        (``action_and_new_value``, ``item_photo_ids``, ``has_changed_items``,
-        ``keyword_name``) work in any workspace.
 
         Recording an edit (``record_edit``, which prunes after a committed
         record), undo and redo, and their replay handlers stay on
@@ -2808,7 +2405,7 @@ class Database:
         self.species_provenance.restore(pid, snapshot['keyword_id'], snapshot['state'])
 
     def _edit_set_flag(self, pid, value):
-        # Edit history is already workspace-scoped; skip re-verification
+        # Edit history already belongs to this library. Skip re-verification
         self.photo_review.set_flag(pid, value, verify_workspace=False)
         self.queue_flag_change_if_enabled(pid, value)
 
@@ -2979,8 +2576,8 @@ class Database:
                 # when there is no pending add left to cancel.
                 self._untag_for_edit(pid, kid)
                 for removal in old_meta.get('flat_removals', []):
-                    # A shared workspace can be deleted between the edit and
-                    # undo. Restore only records whose workspace still exists.
+                    # Older history can refer to retired keys. Restore only
+                    # records whose catalog settings still exist.
                     if self._edit_history_repository().workspace_exists(
                         removal['workspace_id'],
                     ):
@@ -3084,7 +2681,7 @@ class Database:
         pred_ids = edit_prediction_ids(old_meta, old_val)
         if not pred_ids:
             return
-        # Resolve the active workspace up front, before any status write.
+        # Read the catalog key before writing any status.
         self._ws_id()
         history = self._edit_history_repository()
         accepted_by_scope = {}
@@ -3219,7 +2816,7 @@ class Database:
         self.predictions.update_status(int(pred_id), "rejected")
 
     def prune_edit_history(self) -> dict[str, int]:
-        """Delete the active workspace's oldest entries beyond the configured bounds.
+        """Delete the library's oldest entries beyond the configured bounds.
 
         Undone entries awaiting redo are never pruned. Never commits: run it
         in a unit of work (``record_edit`` schedules it after its unit's
@@ -3248,41 +2845,31 @@ class Database:
     def collections(self) -> CollectionRepository:
         """Collections and the rule-driven photo queries: ``db.collections.get_photos(...)``.
 
-        A domain accessor, not a cached attribute: every access builds a
-        fresh repository, whose scoped methods resolve the workspace at use.
-        Do not retain one across a workspace switch. Coordinated façade
-        methods (``rules_resolvable``, ``query_photo_position``, the
+        Coordinated façade methods (``rules_resolvable``, ``query_photo_position``, the
         ``*_stacked`` id lists, ...) stay on ``Database`` and call through it.
         """
         return self._collection_repository()
 
     def _collection_repository(self) -> CollectionRepository:
-        """Build the collections repository on this connection.
-
-        The repository gets ``self._ws_id`` as a resolver rather than an id,
-        so the active workspace is read exactly where these methods always
-        read it: rule validation still fails before a missing workspace does,
-        and ``create_default_collections(workspace_id=...)`` still needs no
-        active workspace. The repository reads the effective config, the
-        subject types and folder subtrees on its own connection and imports
-        the SQL fragments it builds with.
+        """Build the collections repository. It reads effective settings, subject types, and folder
+        subtrees on its own connection.
         """
         from repositories.collections import CollectionRepository
 
         return CollectionRepository(self.conn, self._ws_id)
 
     def remap_collection_photo_ids(self, mapping: Mapping[int, int | None]) -> int:
-        """Point every workspace's ``photo_ids`` rules at surviving photos; no commit."""
+        """Update collection photo_ids rules to point to surviving photos without committing."""
         from repositories.collections import remap_collection_photo_ids
         return remap_collection_photo_ids(self.conn, mapping)
 
     def photo_ids_named_by_collections(self) -> set[int]:
-        """Every photo id named by a ``photo_ids`` rule in any workspace."""
+        """Return all photo IDs named by collection photo_ids rules."""
         from repositories.collections import photo_ids_named_by_collections
         return photo_ids_named_by_collections(self.conn)
 
     def prune_collection_ids_of_missing_photos(self) -> list[dict[str, Any]]:
-        """Drop ``photo_ids`` entries naming deleted photos, in every workspace; no commit."""
+        """Remove deleted photo IDs from collection rules without committing."""
         from repositories.collections import prune_collection_ids_of_missing_photos
         return prune_collection_ids_of_missing_photos(self.conn)
 
@@ -3296,11 +2883,8 @@ class Database:
 
     @property
     def inat(self) -> InatRepository:
-        """The iNaturalist submission records: ``db.inat.record_submission(...)``, ``.get_submissions(ids)``.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_inat_repository``. Submissions are keyed by
-        photo, so it needs no active workspace.
+        """The iNaturalist submission records: ``db.inat.record_submission(...)``,
+        ``.get_submissions(ids)``.
         """
         return self._inat_repository()
 
@@ -3314,39 +2898,20 @@ class Database:
 
     @property
     def job_history(self) -> JobHistoryRepository:
-        """The job-history domain: ``db.job_history.get(job_id)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_job_history_repository``, exactly as a forwarding
-        wrapper called at that moment would, so the connection and any
-        workspace scoping are resolved per use.
-        """
+        """The job-history domain: ``db.job_history.get(job_id)`` and friends."""
         return self._job_history_repository()
 
     # -- Pending NAS transfers --
 
     def _pending_archive_repository(self) -> PendingArchiveRepository:
-        """Build the pending-NAS-transfer repository on this connection.
-
-        It receives ``self._ws_id`` uncalled: the workspace-scoped listing and
-        discard resolve it (raising ``RuntimeError`` when no workspace is
-        active) before running any SQL, while ``set_state`` addresses a
-        transfer by its unique id and never resolves it.
-        """
+        """Build the pending-NAS-transfer repository on this connection."""
         from repositories.pending_archives import PendingArchiveRepository
 
         return PendingArchiveRepository(self.conn, self._ws_id)
 
     @property
     def pending_archives(self) -> PendingArchiveRepository:
-        """The pending-NAS-transfer domain: ``db.pending_archives.delete(id)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_pending_archive_repository``. Accessing it never
-        needs a workspace; ``open_with_review_collection`` and ``delete`` are
-        scoped to the active workspace and raise ``RuntimeError`` when none is
-        set, and ``set_state`` works by id in any workspace.
-        """
+        """Pending transfers for the library. Set the state of an individual transfer by ID."""
         return self._pending_archive_repository()
 
     # -- Import job catalog reads --
@@ -3359,14 +2924,7 @@ class Database:
 
     @property
     def imports(self) -> ImportRepository:
-        """The import job's catalog SQL: ``db.imports.photo_hash_row(folder, name)`` and friends.
-
-        A domain accessor, not a cached attribute: every access builds a fresh
-        repository through ``_imports_repository``. Nothing in it is scoped to
-        a workspace, and its writes run in the caller's transaction (the
-        import job commits or rolls back through ``db.commit()`` /
-        ``db.rollback()``).
-        """
+        """Import records. The import job owns the transaction."""
         return self._imports_repository()
 
     @property

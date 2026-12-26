@@ -2345,7 +2345,7 @@ def _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage):
     control.run_pause_participant("archive", archive_stage)
 
     # Last: every earlier stage, the archive's folder moves included, changes
-    # what the workspace's stored Highlights ranking was computed from.
+    # what the library's stored Highlights ranking was computed from.
     control.run_pause_participant("rank_highlights", stage_fns["rank_highlights"])
 
 
@@ -2538,7 +2538,7 @@ def run_pipeline_job(job, runner, db_path, workspace_id, params,
         job: job dict from JobRunner (has id, progress, errors, etc.)
         runner: JobRunner instance for push_event()
         db_path: path to SQLite database
-        workspace_id: active workspace ID
+        workspace_id: catalog key
         params: PipelineParams with request parameters
         thumb_cache_dir: configured thumbnail cache directory. Forwarded
             to scanner.scan() and used by the thumbnail stage so the

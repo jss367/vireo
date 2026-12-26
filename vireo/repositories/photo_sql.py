@@ -206,7 +206,7 @@ PHOTO_DATE_DESC_ORDER = "p.timestamp IS NULL, p.timestamp DESC, p.filename ASC, 
 #
 # * ``species IS NOT NULL`` — a detection-only row ("animal", no species) is
 #   not a species guess and has no confidence to rank by.
-# * retained at the workspace's detector floor (confident enough, or a kept
+# * retained at the library's detector floor (confident enough, or a kept
 #   region) — other detections are hidden everywhere (``detection_store.get_detections_for_photos``, the
 #   dashboard counters, ``_prediction_exists``), so their predictions must
 #   not position a card either.

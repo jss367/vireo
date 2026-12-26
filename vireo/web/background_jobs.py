@@ -1,9 +1,9 @@
 """Shared launch prologue for background-job routes.
 
 For routes decorated with ``background_job``, the helper captures the runner,
-active workspace id and database path on the request thread, then hands the
+catalog key and database path on the request thread, then hands the
 route a :class:`JobLaunch`. Worker closures can use ``ctx.thread_db()`` to
-open a workspace-bound connection; ``ctx.start(...)`` calls ``runner.start``
+open a catalog-bound connection; ``ctx.start(...)`` calls ``runner.start``
 and returns ``{"job_id": ...}``. Routes choose which operations to call::
 
     @app.route("/api/jobs/thumbnails", methods=["POST"])
@@ -103,7 +103,7 @@ class JobLaunch:
     ) -> str:
         """Register ``work`` with the runner and return the new job id.
 
-        ``workspace_id`` defaults to the request's active workspace; any
+        ``workspace_id`` defaults to the request's catalog key; any
         other keyword is forwarded to :meth:`jobs.JobRunner.start` unchanged
         (``pausable``, ``runtime_warning``, ``ephemeral``, ...).
         """

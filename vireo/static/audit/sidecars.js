@@ -15,7 +15,7 @@ export async function runSidecarCheck() {
   status.style.color = '';
   await paintFirst();
   try {
-    // Scan roots are derived server-side from the active workspace.
+    // Scan roots are derived server-side from the library folders.
     state.sidecarData = await safeFetch('/api/audit/sidecars', {}, { toast: false });
     byId('sidecarBadge').textContent = String(state.sidecarData.length);
     renderSidecars();

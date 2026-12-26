@@ -39,7 +39,7 @@ class _Ranks:
     """One metric's values across a bucket, for ranking each photo in it.
 
     Sorted once, so ranking every photo of a bucket costs ``n log n``; a
-    species bucket at workspace scope can hold thousands of photos.
+    species bucket at library scope can hold thousands of photos.
     """
 
     def __init__(self, values):
@@ -710,7 +710,7 @@ def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=Tr
     folder or filtered view leads with the best highlight it can show and
     numbers the rest from there (``highlight_rank``, 1 first). The
     species-level state (``preferred_photo_id``, ``has_highlight_selection``)
-    covers every highlight the workspace can see, so it stays true when the
+    covers every highlight the library can see, so it stays true when the
     highlight is outside the current folder or search result.
 
     The order this leaves is the row's: highlights, picks, then one photo of
@@ -886,7 +886,7 @@ def species_canonicalizer(db):
     thousands of candidate rows; caching avoids a keyword lookup per row.
     The casing for names no keyword holds yet is read once, on the first
     name: detecting it loads the settings file and scans every species
-    keyword, and a workspace-wide page resolves a thousand such names.
+    keyword, and a library-wide page resolves a thousand such names.
     """
     cache = {}
     convention = []
@@ -1239,7 +1239,7 @@ def _location_pick_sentence(prediction):
     """The sentence for a guess a location pick chose, or None.
 
     ``prediction`` is a subject row (``species_memberships.subject_from_row``);
-    its ``location_pick`` names the higher-scored guess the workspace's
+    its ``location_pick`` names the higher-scored guess the library's
     nearby-species list replaced (``repositories.location_picks``). The card
     shows the sentence, so a species chosen by location never reads as the
     classifier's own first choice.

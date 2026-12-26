@@ -161,8 +161,7 @@ def _map_selection_summary(db: Database, selection_ids: list[int], shown: list[R
     The buckets partition the selection, so the Map page can say why each
     missing photo is missing rather than just how many markers it drew:
     the map filters hid it, it has no coordinates, its folder is offline
-    or missing, or it is no longer in this workspace (deleted, or the
-    selection came from another tab before a workspace switch).
+    or missing, or the photo has left the library.
     """
     visible = db.photo_visibility.visible_photo_ids(selection_ids)
     statuses = db.locations.get_photo_statuses(visible)
@@ -188,7 +187,7 @@ def _map_selection_summary(db: Database, selection_ids: list[int], shown: list[R
 def _unplottable_map_focus(db: Database, photo_id: int) -> JsonDict:
     """Explain why a deep-linked photo is absent from the Map's photo set.
 
-    ``reason`` is ``not_found`` (no such photo in the active workspace),
+    ``reason`` is ``not_found`` (no such photo in the library),
     ``unavailable`` (its folder is offline or missing, so the map excludes
     it regardless of coordinates), or ``no_coordinates`` (folder is
     available but the photo has no EXIF GPS pair and no assigned location
@@ -580,7 +579,7 @@ def create_photos_blueprint(
     @blueprint.route("/api/photos/extensions")
     def api_photos_extensions() -> ResponseReturnValue:
         """Return the distinct lowercased file extensions present in the
-        active workspace, sorted.
+        library, sorted.
 
         The smart-collection rule editor uses this to populate the value
         dropdown for the Extension field. Free-text was silent-failure
@@ -628,9 +627,9 @@ def create_photos_blueprint(
 
         Body: ``{"photo_ids": [int, ...]}``.
 
-        IDs are resolved server-side against the active workspace — the
+        IDs are resolved server-side against the library — the
         client never names paths directly. Only sidecars whose photo row is
-        in the active workspace and whose source is verified missing are
+        in the library and whose source is verified missing are
         touched, so a request cannot name an arbitrary ``.xmp`` on disk.
 
         Response: ``{deleted, skipped, sidecars_failed, sidecars_failed_total}``.
@@ -647,7 +646,7 @@ def create_photos_blueprint(
         if ws_id is None:
             return json_error("Catalog unavailable", 400)
         # The same per-photo recheck as /api/photos/missing/remove: rows
-        # outside the workspace, under an unreachable folder, or whose
+        # outside the library, under an unreachable folder, or whose
         # original came back are skipped without touching their sidecars.
         (
             _confirmed_ids, restored_ids, folder_offline_ids, skipped,
@@ -674,7 +673,7 @@ def create_photos_blueprint(
         recheck, so a photo whose original came back between the last
         scan and the user clicking Remove would otherwise be deleted
         from Vireo by trusting the cache. This endpoint pre-checks each
-        photo's source on disk in the active workspace and only forwards
+        photo's source on disk in the library and only forwards
         the still-missing IDs to the shared batch-delete implementation.
         Sidecar cleanup follows the same guard, so a restored original
         never loses its ``.xmp`` either. Leftover sidecars go to the Trash
@@ -1023,7 +1022,7 @@ def create_photos_blueprint(
     def api_photo_detail(photo_id: int) -> ResponseReturnValue:
         db = get_db()
         # verify_workspace: this response exposes the absolute path and
-        # xmp_path, so a photo outside the active workspace must 404 —
+        # xmp_path, so a photo outside the library must 404 —
         # mirrors serve_thumbnail / api_files_reveal.
         photo = db.photos.get(photo_id, verify_workspace=True)
         if not photo:
@@ -1113,7 +1112,7 @@ def create_photos_blueprint(
 
     @blueprint.route("/api/photos/by-ids", methods=["POST"])
     def api_photos_by_ids() -> ResponseReturnValue:
-        """Return selected photos in caller order, scoped to the active workspace."""
+        """Return selected photos in caller order, scoped to the library."""
         db = get_db()
         body = request.get_json(silent=True) or {}
         raw_ids = body.get("photo_ids", [])

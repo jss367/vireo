@@ -21,7 +21,7 @@ A route runs its checks and writes as one decision::
 
 ``decision`` is the context manager underneath: it takes the lock, owns the
 transaction as a unit of work (``db.transaction()``), revalidates that the
-predictions still belong to the active workspace, and commits when the block
+predictions still belong to the library, and commits when the block
 finishes or rolls back when it raises. ``under_prediction_decision_lock``
 also rolls back when ``work`` returns an error response (status 400 or
 above), so no exit path needs its own rollback, and none may call
@@ -158,7 +158,7 @@ def decision(
     commit together when it finishes, and roll back when it raises. Raise
     ``DecisionRefused(response)`` to refuse after checking. With
     ``prediction_ids``, first refuses with a 404 if any of them left the
-    active workspace between the caller's parse and the lock
+    library between the caller's parse and the lock
     (``out_of_workspace_prediction_ids``). A lock that cannot be taken
     raises ``DecisionRefused`` with the 503 before anything runs.
     """
@@ -202,11 +202,11 @@ def under_prediction_decision_lock[R](
 
 
 def out_of_workspace_prediction_ids(db: Database, pred_ids: Sequence[int]) -> set[int]:
-    """Which of ``pred_ids`` sit on a photo no longer in this workspace.
+    """Which of ``pred_ids`` sit on a photo no longer in the library.
 
     A folder detach can commit between ``_parse_prediction_ids``'s ownership
     check and ``BEGIN IMMEDIATE``; skipping these rows keeps a batch from
-    tagging a now-foreign photo or writing its workspace-scoped
+    tagging a now-foreign photo or writing its library-scoped
     ``prediction_review`` state. Batches report ``skipped_out_of_workspace``;
     single accept/reject return 404. Refresh the panel to recover.
     Call it after ``begin_prediction_decision``: only an in-lock read closes

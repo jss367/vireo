@@ -32,7 +32,7 @@ export async function parseSource() {
       return {photo_ids: stored.photo_ids};
     }
   } catch {
-    // An unavailable workspace or blocked storage must never widen the review.
+    // An unavailable library or blocked storage must never widen the review.
   }
   return null;
 }

@@ -437,7 +437,7 @@ function timeAgo(iso) {
 /*
  * The line a page shows while its main request is running.
  *
- * A request for a whole workspace can take from seconds to minutes, so the
+ * A request for a whole library can take from seconds to minutes, so the
  * line counts the seconds once the wait is long (a static "Loading…" reads as
  * a hung page), adds the page's hint about what is being loaded, and turns
  * into the error with a retry button when the request fails.

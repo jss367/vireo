@@ -1,4 +1,4 @@
-// Inspection evidence stays with its workspace, photo and region generation.
+// Inspection evidence stays with its library, photo and region generation.
 // ES module.
 
 import { rqLoadCrop, rqRenderSubjects } from './queue-focus.js';

@@ -47,7 +47,7 @@ CLASS_NAMES = {0: "animal", 1: "person", 2: "vehicle"}
 
 # Raw-confidence hard floor. Every detection at or above this value is stored;
 # the user-visible threshold is applied as a read-time filter from the
-# workspace-effective config. Filtering at write time would defeat the global
+# effective library config. Filtering at write time would defeat the global
 # detection cache — two workspaces with different thresholds over the same
 # photo would otherwise need separate detector runs.
 RAW_CONF_FLOOR = 0.01
@@ -797,7 +797,7 @@ def detect_animals(image_path, *, focus=None):
 
     Returns every detection above ``RAW_CONF_FLOOR``. The user-visible
     confidence threshold is applied as a read-time filter from the
-    workspace-effective config — don't filter at write time or we can't
+    effective library config — don't filter at write time or we can't
     globally cache detector output across workspaces with different
     thresholds.
 

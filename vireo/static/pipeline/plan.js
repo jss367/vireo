@@ -283,7 +283,7 @@ function _renderPlanSummary() {
 }
 
 // Stages that don't have a per-photo work unit don't get a progress bar.
-// Group is workspace-level; Scan/Previews don't have stage cards.
+// Group is library-level; Scan/Previews don't have stage cards.
 /** @type {Record<string,number>} */ var _STAGES_WITH_BAR = { 'Classify': 1, 'Extract': 1, 'EyeKeypoints': 1 };
 
 /** @param {PipelineStage} stage @param {PipelinePlanEntry | null | undefined} planEntry */
@@ -329,7 +329,7 @@ export function refreshPipelineUI() {
 function _buildPlanBody() {
   /** @type {PipelineRequest} */ var body = {};
   // Source mode determines how the backend scopes the plan:
-  //   - 'folders': scope = selected workspace folder subtrees.
+  //   - 'folders': scope = selected library folder subtrees.
   //   - 'collection': scope = collection's photo ids (real per-photo status).
   if (state.sourceMode === 'folders') {
     var folderIds = selectedFolderIds();
@@ -362,17 +362,17 @@ function _buildPlanBody() {
 
   // Only send ``eye_detect_override`` when the checkbox is CHECKED. An
   // unchecked box means "skip the eye stage" and does NOT imply "disable eye
-  // scoring" — on a workspace with Settings ``eye_detect_enabled=true`` the
+  // scoring" — on a library with Settings ``eye_detect_enabled=true`` the
   // plan must still reflect Settings for regroup, otherwise the plan would
   // show a different outcome (e.g. no ``eye_override_differs``) than the
-  // workspace would produce via any non-Process-page path. Sending ``false``
-  // here caused the plan to silently disable eye scoring on such workspaces.
+  // library would produce via any non-Process-page path. Sending ``false``
+  // here caused the plan to silently disable eye scoring on such libraries.
   if (/** @type {HTMLInputElement} */ (document.getElementById('enableEyeKeypoints')).checked) {
     body.eye_detect_override = true;
   }
 
-  // Preview size is a workspace/library setting. Omit preview_max_size so
-  // the backend planner and job both use the same workspace-effective value.
+  // The library can override the app’s preview size. Omit preview_max_size so
+  // the backend planner and job both use the same effective library value.
 
   if (!body.skip_classify) {
     /** @type {string[]} */ var modelIds = [];
@@ -394,7 +394,7 @@ function _buildPlanBody() {
 }
 
 // Invalidate in-flight responses immediately, including during the debounce
-// window. An empty source must never request the API's whole-workspace plan.
+// window. An empty source must never request the API's whole-library plan.
 function clearPipelinePlan() {
   if (state.planDebounceTimer) clearTimeout(state.planDebounceTimer);
   state.planDebounceTimer = null;

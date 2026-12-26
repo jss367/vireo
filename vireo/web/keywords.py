@@ -298,7 +298,7 @@ def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint
 
     @blueprint.route("/api/keywords/duplicates")
     def api_keyword_duplicates() -> ResponseReturnValue:
-        """Find case-insensitive duplicate keywords within current workspace.
+        """Find case-insensitive duplicate keywords within library.
 
         Groups by the same slot key as merge_duplicate_keywords()
         — (LOWER(name), parent_id, type, species-bearing) — so the UI does
@@ -315,7 +315,7 @@ def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint
             # Cleanup keeps the earliest variant; set iteration order must
             # not choose a different spelling for the suggested survivor.
             ids = sorted({int(x) for x in d["ids"].split(",")})
-            # Count photos per variant within this workspace
+            # Count photos per variant within the library
             variants = []
             for kid in ids:
                 row = db.photo_keywords.workspace_photo_count(kid, ws)

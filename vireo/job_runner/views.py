@@ -43,7 +43,7 @@ def new_job_dict(job_id, job_type, *, config, workspace_id,
         "exclusive_workspace": False,
         "workspace_transfer_batch": None,
         # The folder trees the job reads or writes, realpath'd, when it
-        # declared them; None means "anywhere in the workspace". A transfer's
+        # declared them; None means "anywhere in the library". A transfer's
         # are the trees it moves; see job_runner.reservations.
         "workspace_paths": list(workspace_paths) if workspace_paths else None,
         "runtime_warning": runtime_warning,

@@ -1,4 +1,4 @@
-"""Workspace-scoped photo color-label endpoints."""
+"""Library-scoped photo color-label endpoints."""
 
 from __future__ import annotations
 

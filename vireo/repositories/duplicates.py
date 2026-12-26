@@ -6,7 +6,7 @@ winner/loser merge, and re-tags the winner through the provenance writer
 repository owns the SQL those steps read and write, plus the reads the
 ``/api/duplicates/*`` routes make (live twins of a hash, loser-file
 candidates, the disk-cleanup summary). Every method is catalog-wide
-(photos are global), so it takes no workspace id.
+(photos are global), so it takes no catalog key.
 
 Callers reach it as ``db.duplicates`` (a fresh repository per access, see
 ``Database.duplicates``); the reads and ``reopen`` have no forwarding
@@ -161,7 +161,7 @@ class DuplicatesRepository:
         return row is not None
 
     def workspace_names(self, photo_ids: Iterable[int]) -> dict[int, list[str]]:
-        """Return ``{photo_id: [workspace name, ...]}`` for the ids given.
+        """Return ``{photo_id: [library name, ...]}`` for the ids given.
 
         Names come back sorted; a photo no workspace shows maps to ``[]``.
         """

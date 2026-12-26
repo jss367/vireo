@@ -2,14 +2,10 @@
 
 ``test_db_facade_structure.py`` keeps SQL out of ``Database`` itself; these
 tests hold the other side of the boundary. Code outside the data layer reaches
-the catalog through ``Database`` methods, never through its connection or its
-active-workspace state:
+the catalog through ``Database`` methods, never through its connection or private key resolver:
 
-- No module outside ``db.py`` and ``vireo/repositories/`` reads or writes
-  ``Database._active_workspace_id`` or calls ``Database._ws_id()``. Read the
-  active workspace with ``db.catalog_key`` (``None`` when unset) or
-  ``db.catalog_key`` (raises when unset), and change it with
-  ``db.set_active_workspace``.
+- Use ``db.catalog_key`` outside the data layer. A catalog has a single
+  library and the key stays fixed when the user changes views.
 - ``<expr>.conn`` outside the data layer (``db.conn.execute(...)``,
   ``self.db.conn``, ``thread_db.conn.commit()``, a stored ``self.conn``) may only shrink. Each file is
   capped at its current count; move the SQL into a repository method through a

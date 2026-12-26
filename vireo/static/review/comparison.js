@@ -1,4 +1,4 @@
-// Adapt prediction IDs to the photo IDs used by the shared burst workspace.
+// Adapt prediction IDs to the photo IDs used by the shared burst comparison view.
 import { grmMoveCandidate, grmMovePick, grmMoveReject } from './group-changes.js';
 import { _grmApplyAllCardTransforms } from './group-loupe.js';
 import { _grmVisibleItems, grmSelect } from './group-render.js';

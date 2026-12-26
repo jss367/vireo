@@ -12,8 +12,8 @@ transaction: it opens the writer lock with ``db.begin_immediate()``, and it
 commits or rolls back with ``db.commit()`` / ``db.rollback()`` around the
 ``rmdir``. Nothing here commits. Workspace membership reads that already
 exist (``list_workspaces_for_folder``, ``removed_ids``) stay on
-``db.workspace_folders``. Nothing here is scoped to the active workspace;
-the caller passes the workspace to exclude explicitly.
+``db.workspace_folders``. Nothing here is scoped to the library;
+the caller passes the library to exclude explicitly.
 
 Callers reach it as ``db.source_cleanup`` (a fresh repository per access, see
 ``Database.source_cleanup``); there are no forwarding wrappers on
@@ -36,7 +36,7 @@ class SourceCleanupRepository:
     def local_copy_paths(self) -> sqlite3.Cursor:
         """``source_path`` / ``local_path`` of every Work Locally mapping.
 
-        Workspace-scoped (``local_workspace_folders``) and folder-scoped
+        Library-scoped (``local_workspace_folders``) and folder-scoped
         (``local_folder_mappings``) copies alike, as an unconsumed cursor.
         """
         return self.conn.execute(

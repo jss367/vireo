@@ -1,4 +1,4 @@
-// "What counts as identified?": the active workspace's subject types.
+// "What counts as identified?": the library's subject types.
 // ES module.
 
 import { byId } from './state.js';
@@ -9,7 +9,7 @@ function subjectTypeBoxes() {
 }
 
 export async function loadSubjectTypes() {
-  // Read the effective subject_types (global defaults merged with workspace
+  // Read the effective subject_types (global defaults merged with library
   // overrides) so checkboxes match the actual current behavior. Reading
   // overrides-only with a hardcoded fallback would lie when the user has
   // customized only the global config.

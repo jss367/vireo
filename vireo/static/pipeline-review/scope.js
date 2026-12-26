@@ -97,7 +97,7 @@ export function renderCacheScopeBanner(info) {
   if (scopeIds) {
     // Folder/Collection filter: the question is whether every photo the user
     // picked is in the saved review, not whether the review covers the
-    // whole workspace.
+    // whole library.
     var reviewed = countReviewedPhotosInScope(scopeIds);
     var inScope = state.reviewScopeTotal || 0;
     var unreviewed = Math.max(inScope - reviewed, 0);
@@ -126,12 +126,12 @@ export function cloneReviewData(data) {
   return data ? JSON.parse(JSON.stringify(data)) : data;
 }
 
-// Whole workspace scope, and a folder/collection the user chose to regroup,
+// Whole library scope, and a folder/collection the user chose to regroup,
 // show a regroup-live *view* of a different photo set — the result lives in
 // `pipelineResults` alongside the persisted cache, but writing it back to
 // /api/pipeline/save-cache (or triggering any server endpoint that rewrites
 // the cache: detach-burst, detach-photo, /api/encounters/species) would
-// clobber the workspace's saved review with this regrouped subset. Callers
+// clobber the library's saved review with this regrouped subset. Callers
 // use this to short-circuit those flows. Folder and Collection scopes that
 // only filter the saved review are not view-only: pipelineResults is still
 // the full saved review there.
@@ -495,7 +495,7 @@ function maybeRefreshCollectionScopeMembership() {
     if (state.reviewScopeMode !== 'collection' || state.reviewScopeRegrouped) return;
     if (state.reviewScopeCollectionId !== selectionId) return;
     var seq = ++_reviewScopeMembershipRefreshSeq;
-    // Also tag the scope-load generation. A switch to cache/workspace and
+    // Also tag the scope-load generation. A switch to cache/library and
     // back to the same collection bumps reviewScopeMembershipSeq (through
     // loadReviewScopeResults) without touching _reviewScopeMembershipRefreshSeq,
     // so without this capture a stale refresh response could still pass the
@@ -579,7 +579,7 @@ export function loadReviewScopeResults() {
   // and replace the cached view with stale scoped results.
   var seq = ++state.reviewScopeRequestSeq;
   // Also invalidate any inflight scope-photos membership load from the
-  // previous selection, so a change to workspace/cache/regrouped (which
+  // previous selection, so a change to library/cache/regrouped (which
   // doesn't fire a new membership fetch) still drops the stale response.
   ++state.reviewScopeMembershipSeq;
   if (state.reviewScopeMode === 'cache') {

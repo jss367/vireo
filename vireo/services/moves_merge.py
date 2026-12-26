@@ -2,13 +2,13 @@
 
 ``merge_staged_tree_into_archive`` reconciles the catalog after a staged
 folder subtree has been copied into a tracked archive: it composes
-``MovesMergeRepository.merge_staged_tree_into_archive`` with the workspace
+``MovesMergeRepository.merge_staged_tree_into_archive`` with the library
 folder links, the location-keyword transfer and the new-images cache.
 ``prune_ws_nonroot_links_outside_roots`` is the scoped-merge link prune it
-hands the repository. ``get_sync_only_photo_paths`` resolves the active
-workspace's sync-only grants for the sync engine, and
+hands the repository. ``get_sync_only_photo_paths`` resolves the
+library's sync-only grants for the sync engine, and
 ``query_move_rule_matches`` reads the photos a move rule selects under the
-workspace-effective detector floor.
+effective library detector floor.
 
 ``Database._move_location_state_for_merge`` stays on ``Database`` and the
 keyword-association carry is ``MovesMergeRepository
@@ -55,14 +55,14 @@ def prune_ws_nonroot_links_outside_roots(db: Database, workspace_id: int, path: 
 
 
 def get_sync_only_photo_paths(db: Database, workspace_id: int | None = None) -> dict[int, str]:
-    """Return ``{photo_id: folders.path}`` for the workspace's sync-only grants.
+    """Return ``{photo_id: folders.path}`` for the library's sync-only grants.
 
     ``_resolve_xmp_paths`` uses this map to resolve one granted photo's
     sidecar at a time, keyed by the photo id -- never by the folder id.
-    A folder-keyed union with the workspace's folder tree would widen
+    A folder-keyed union with the library's folder tree would widen
     the grant back to folder scope: an unrelated photo sitting in the
     same folder with its own inaccessible pending edit would get its
-    sidecar written on the next sync, silently, without the workspace
+    sidecar written on the next sync, silently, without the library
     gaining a grant of its own. Absent from every browse/library query,
     which still joins on ``workspace_folders`` alone.
     """
@@ -122,7 +122,7 @@ def merge_staged_tree_into_archive(db: Database, staged_root_id: int, archive_pa
       ON DELETE CASCADE on ``pending_changes.photo_id`` could drop them.
       Reported up so a NAS transfer's residual check can add them to
       the "still need a sync" count rather than silently losing them.
-    * ``preserved_off_staging_identities`` — active-workspace subset of
+    * ``preserved_off_staging_identities`` — library subset of
       the above whose survivor is NOT one of the staged photo ids the
       caller captured before the merge. Reported as a list of
       ``pending_changes.staged_scope`` identity keys (``change_token`` or
@@ -225,7 +225,7 @@ def query_move_rule_matches(db: Database, criteria: Mapping[str, Any]) -> list[i
     workspace_id = db.catalog_key
     move_min_conf = None
     if "has_predictions" in criteria:
-        # Apply the workspace-effective detector_confidence floor so the
+        # Apply the effective library detector_confidence floor so the
         # rule matches what the UI actually shows: a photo whose only
         # predictions sit on below-threshold detections must NOT count
         # as "has predictions".

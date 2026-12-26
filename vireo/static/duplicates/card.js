@@ -1,5 +1,5 @@
 // Duplicates page: one copy's card in a duplicate group, and the cards'
-// workspace-aware right-click menu. The card's Keep and Trash
+// library-aware right-click menu. The card's Keep and Trash
 // buttons carry data-dup-action attributes that events.js handles.
 
 import { state } from './state.js';
@@ -17,7 +17,7 @@ export function renderCard(photo, isWinner, reason, isResolvedLoser, winnerMissi
   var missing = photo.exists === false && !photo.volume_offline;
   if (missing) cls += ' missing';
   var badge = isWinner ? 'KEEP' : (isResolvedLoser ? 'REJECTED' : 'WILL REJECT');
-  // The scan is library-wide, so a copy may sit outside the active workspace,
+  // The scan covers the catalog, so a copy may sit outside the library,
   // where /thumbnails/ 404s. /thumbnails/duplicate/ serves any group member.
   var thumbUrl = photo.id != null
     ? thumbnailUrl(photo)
@@ -140,7 +140,7 @@ async function onDuplicateCardContextMenu(e) {
   var photoId = Number(card.dataset.photoId);
   if (!Number.isInteger(photoId) || photoId <= 0) return;
   e.preventDefault();
-  // Duplicate scans span workspaces. Probe the workspace-scoped endpoint
+  // Duplicate scans span the catalog. Probe the library endpoint
   // on demand, keeping Reveal available even if the copy is out of scope.
   const reveal = () => revealDuplicatePhoto(photoId);
   let dismissed = false;

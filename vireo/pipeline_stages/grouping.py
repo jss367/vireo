@@ -35,7 +35,7 @@ def regroup_stage(run: PipelineRun) -> None:
     # regroup lock across BOTH regroup_stage and miss_stage, so this
     # stage must not take it again: Python locks aren't reentrant and
     # it would deadlock. runner.update_step is safe to call here
-    # because nothing under JobRunner._lock acquires the workspace
+    # because nothing under JobRunner._lock acquires the library
     # regroup lock, so there's no lock-order cycle.
     try:
         _run_full_regroup(run)
@@ -60,7 +60,7 @@ def _skip_regroup_or_review_species(run: PipelineRun) -> None:
     # ``pipeline_results_ws*.json`` with all-REVIEW species
     # output: that would silently downgrade the culling results
     # (the user just wanted to refresh classifications, not turn
-    # the workspace cache into a species-review cache).
+    # the library cache into a species-review cache).
     do_species = (
         run.params.review_mode == "species"
         and not run.abort.is_set()
@@ -145,7 +145,7 @@ def _run_species_review(run: PipelineRun) -> None:
         # pipeline_results_ws*.json with review-only output
         # (no burst/keep/reject scoring). If a prior full
         # regroup left a valid last_group_fingerprint stamped
-        # on the workspace, pipeline_plan._group_plan would
+        # on the library, pipeline_plan._group_plan would
         # match it against current settings and report
         # "done-prior" — silently letting an advanced Group
         # & Score run be skipped even though the cache no
@@ -182,7 +182,7 @@ def _run_full_regroup(run: PipelineRun) -> None:
     # Mirror the eye_keypoints_stage per-run override so scoring
     # honors the same explicit intent. Without carrying the
     # override into pipeline_cfg here, ``run_full_pipeline``
-    # reloads workspace config with ``eye_detect_enabled=False``
+    # reloads library config with ``eye_detect_enabled=False``
     # (the new default) and ``score_encounter`` ignores the
     # ``eye_tenengrad`` values the eye stage just wrote — so the
     # visible checkbox would affect only the expensive keypoint
@@ -218,7 +218,7 @@ def _run_full_regroup(run: PipelineRun) -> None:
         # Only stamp when the regroup actually covered the whole
         # workspace — if it ran on a filtered subset (a
         # sub-collection, or with exclude_photo_ids set) some
-        # workspace photos were intentionally not regrouped, so
+        # library photos were intentionally not regrouped, so
         # claiming workspace-level freshness would let the pipeline
         # page hide a real stale state.
         _stamp_group_state(run, thread_db, effective_cfg)
@@ -235,7 +235,7 @@ def _run_full_regroup(run: PipelineRun) -> None:
 
 
 def _stamp_group_state(run: PipelineRun, thread_db: Database, effective_cfg: dict) -> None:
-    """Record the workspace grouping fingerprint, or clear it for a partial run."""
+    """Record the library grouping fingerprint, or clear it for a partial run."""
     from pipeline import (
         collection_covers_workspace,
         compute_group_fingerprint,
@@ -243,7 +243,7 @@ def _stamp_group_state(run: PipelineRun, thread_db: Database, effective_cfg: dic
     # A per-run eye override that differs from the
     # workspace's own effective ``eye_detect_enabled`` means
     # this run's KEEP/REJECT decisions came from scoring
-    # settings the workspace's normal state wouldn't produce.
+    # settings the library's normal state wouldn't produce.
     # ``compute_group_fingerprint`` reads only encounter/burst
     # keys — not ``eye_detect_enabled`` — so stamping it here
     # would mark eye-scored (or eye-disabled) results as
@@ -290,7 +290,7 @@ def _stamp_group_state(run: PipelineRun, thread_db: Database, effective_cfg: dic
 
 
 def miss_stage(run: PipelineRun) -> None:
-    """Compute miss-detection flags for the workspace after regroup.
+    """Compute miss-detection flags for the library after regroup.
 
     Runs last so burst_id is available. Uses only per-photo features
     already computed by earlier stages — no model inference.
@@ -424,8 +424,8 @@ def _mark_misses_skipped(run: PipelineRun, reason: str) -> None:
 def _effective_miss_cfg(run: PipelineRun, pipeline_cfg: dict) -> dict:
     """Apply the per-run ``miss_enabled`` override to the pipeline config."""
     # Effective miss_enabled: per-run PipelineParams override wins
-    # over workspace config, mirroring how other skip_* flags
-    # override workspace defaults. Inject the effective value into
+    # over library config, mirroring how other skip_* flags
+    # override library defaults. Inject the effective value into
     # pipeline_cfg *before* the guard so both branches — the
     # short-circuit skip AND the fall-through to compute — see the
     # same value: compute_misses_for_workspace reads

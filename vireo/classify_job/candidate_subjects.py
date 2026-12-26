@@ -309,7 +309,7 @@ def examine_candidates(
     timings: dict[str, float] | None = None,
     faint: bool = False,
 ) -> CandidateOutcome:
-    """Check pending regions and score newly kept subjects at the workspace floor.
+    """Check pending regions and score newly kept subjects at the library floor.
 
     Only photos with a candidate are read. Recheck includes previous decisions.
     """

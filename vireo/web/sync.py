@@ -1091,7 +1091,7 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
     """Build the sync blueprint.
 
     ``get_runner`` returns the app's job runner, which tells whether a sync
-    job is already running in the active workspace.
+    job is already running in the library.
     """
     blueprint = Blueprint("sync", __name__)
 
@@ -1149,7 +1149,7 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
 
     @blueprint.route("/api/sync/location-writes")
     def api_sync_location_writes_status() -> ResponseReturnValue:
-        """Report what queueing location writes for this workspace would do.
+        """Report what queueing location writes for the library would do.
 
         The counts are the honest ones for the button that follows: how many
         photos carry a place, and how many of those already have a ``location``
@@ -1177,7 +1177,7 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
 
     @blueprint.route("/api/sync/location-writes", methods=["POST"])
     def api_sync_queue_location_writes() -> ResponseReturnValue:
-        """Queue a location change for every located photo in the workspace.
+        """Queue a location change for every located photo in the library.
 
         Assigning a place queues its sidecar write at assignment time, so
         photos located before a location setting was turned on have nothing
@@ -1313,7 +1313,7 @@ def create_sync_blueprint(get_db: GetDb, json_error: JsonError, get_runner: GetR
 
             # Validate and delete under one write transaction. This keeps
             # another request from replacing or adding a pending row between
-            # the revision check and the workspace-wide delete.
+            # the revision check and the library-wide delete.
             return run_atomic_edit(db, discard_all, immediate=True)
 
         change_ids = body.get("change_ids", [])

@@ -15,8 +15,7 @@ export async function runUntrackedCheck() {
   status.style.color = '';
   await paintFirst();
   try {
-    // Scan roots are derived server-side from the active workspace so
-    // the recorded audit run always covers the whole workspace.
+    // The server selects library folder roots independently of the current view.
     state.untrackedData = await safeFetch('/api/audit/untracked', {}, { toast: false });
     byId('untrackedBadge').textContent = String(state.untrackedData.length);
     renderUntracked();

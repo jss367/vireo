@@ -71,13 +71,13 @@ class PipelineParams:
     # ``process_strategies.identify`` — Advanced/Custom on the Process
     # page and API clients sending ``skip_regroup: true`` without a
     # strategy leave this ``None`` so regroup_stage skips cleanly instead
-    # of overwriting the workspace cache with all-REVIEW output.
+    # of overwriting the library cache with all-REVIEW output.
     review_mode: str | None = None
     skip_classify: bool = False
     skip_eye_keypoints: bool = False
     # Per-run override for the config-gated eye-detect setting. Semantics
-    # match miss_enabled: None defers to the workspace-effective
-    # ``pipeline.eye_detect_enabled``, a bool wins over workspace config in
+    # match miss_enabled: None defers to the effective library
+    # ``pipeline.eye_detect_enabled``, a bool wins over library config in
     # both directions. Set to True by the Process page when the user
     # explicitly checks the Eye Keypoints stage box — that box is a
     # per-run opt-in that must override the (default-off) Settings value
@@ -87,14 +87,14 @@ class PipelineParams:
     # Settings default instead of silently forcing eye detection on.
     eye_detect_override: bool | None = None
     # Per-run override for the config-gated misses stage. None defers to the
-    # workspace-effective ``pipeline.miss_enabled`` (today's behavior); a
-    # bool wins over workspace config in BOTH directions, mirroring how the
-    # skip_* flags override workspace defaults. Process strategies
+    # effective library ``pipeline.miss_enabled`` (today's behavior); a
+    # bool wins over library config in BOTH directions, mirroring how the
+    # skip_* flags override library defaults. Process strategies
     # (process_strategies.py) set this so e.g. cull_ready suppresses misses
     # on a workspace that has them enabled.
     miss_enabled: bool | None = None
     download_taxonomy: bool = True
-    # None means "use the workspace-effective preview_max_size setting".
+    # None means "use the effective library preview_max_size setting".
     # Explicit values are kept for API/back-compat and tests that need to pin
     # a preview tier.
     preview_max_size: int | None = None

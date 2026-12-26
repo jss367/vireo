@@ -76,10 +76,7 @@ class _PreviewWarmup:
         runner = self.runner
         thread_db = self.thread_db
         vireo_dir = self.vireo_dir
-        # Use workspace-effective config so per-workspace preview_max_size
-        # overrides are honored — otherwise precompute warms the wrong
-        # size and /photos/<id>/full (which uses workspace overrides) still
-        # misses on first view.
+        # Match /photos/<id>/full so the first view uses the warmed preview.
         effective = thread_db.get_effective_config(cfg.load())
         raw_size = effective.get("preview_max_size")
         if raw_size == 0:

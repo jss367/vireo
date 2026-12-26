@@ -3,7 +3,7 @@
 ``/api/encounters/species`` confirms (replaces, adds or removes) the species
 for every photo in a cached encounter or a single burst: it tags the photos,
 queues the sidecar keyword changes, rewrites the pipeline results cache and
-records a grouping-history edit. It takes the workspace regroup lock and the
+records a grouping-history edit. It takes the library regroup lock and the
 shared prediction-decision lock through ``services.prediction_decisions``.
 
 ``_confirm_encounter_species`` validates the request and runs the edit in one
@@ -355,7 +355,7 @@ def _photo_ids_error(db: Database, photo_ids: object, json_error: _ErrorFor) -> 
     if missing:
         return json_error(f"Unknown photo_ids: {missing}")
     # Photos are global; a confirmation tags keywords and queues sidecar
-    # writes under the active workspace, so it may only touch photos
+    # writes under the library, so it may only touch photos
     # that workspace can see.
     visible_ids = set(db.photo_visibility.visible_photo_ids(photo_ids))
     foreign = [pid for pid in photo_ids if pid not in visible_ids]
@@ -369,7 +369,7 @@ def _photo_ids_error(db: Database, photo_ids: object, json_error: _ErrorFor) -> 
 def _low_confidence_photo_ids(db: Database, photo_ids: list[int]) -> list[int]:
     """Photos whose only detections are below detector_confidence.
 
-    Surface photos whose only detections are below the workspace's
+    Surface photos whose only detections are below the library's
     detector_confidence threshold, but do not drop them. This endpoint
     represents an explicit user confirmation, and that assertion should
     win over a weak detector box. Fully automatic labeling paths should

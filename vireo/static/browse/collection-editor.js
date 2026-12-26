@@ -458,7 +458,7 @@ function renderRuleValueInput(/** @type {BrowseRule} */ r, /** @type {string} */
 
 function ruleExtensionSelect(/** @type {BrowseRule} */ r, /** @type {string} */ p) {
   // Extension dropdown is sourced from /api/photos/extensions for the
-  // active workspace. If the current rule value isn't in that list
+  // library. If the current rule value isn't in that list
   // (legacy rule, freshly switched field), include it as a sticky
   // option so the user can see+keep it instead of having it silently
   // snap to the first known extension on next render.

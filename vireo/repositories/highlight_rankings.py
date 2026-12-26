@@ -48,7 +48,7 @@ class HighlightRankingRepository:
 
     @property
     def workspace_id(self) -> int:
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self._resolve_workspace_id()
 
     def state(self) -> dict[str, Any] | None:

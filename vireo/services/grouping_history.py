@@ -1,4 +1,4 @@
-"""Persist structural review edits in the workspace's ordinary undo history."""
+"""Persist structural review edits in the library's ordinary undo history."""
 
 from __future__ import annotations
 
@@ -288,7 +288,7 @@ def save_grouping_edit(
 ) -> None:
     """Save a detach and its history together, restoring the cache on failure.
 
-    Callers hold the workspace regroup lock and SQLite writer transaction.
+    Callers hold the library regroup lock and SQLite writer transaction.
     Store only encounter structure, so undo never replaces photo metadata,
     flags, scores, or settings with an old whole-catalog snapshot.
 
@@ -504,7 +504,7 @@ def restore_species_confirm_cache_edit(
     resurrecting a stale confirmation on the wrong photos.
 
     Uses ``restore_grouping_edit``'s ``current`` → mutate → save pattern so
-    ``yield`` runs inside the workspace regroup lock. The put-back callback
+    ``yield`` runs inside the library regroup lock. The put-back callback
     and the lock are handed to ``cache_restore``, so the restoration scope
     extends through the caller's unit of work commit: a failure there rolls
     back the DB and then puts the cache back.

@@ -1,6 +1,6 @@
 """The folder rows one ``scan()`` creates, links and stamps.
 
-``_ScanFolders`` owns the folder cache, the workspace-root rules for a
+``_ScanFolders`` owns the folder cache, the library-root rules for a
 restricted scan, and the scan scope the ``'partial'`` / ``'ok'`` status
 stamps apply to.
 """
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 class _ScanFolders:
-    """Folder rows for the scan: create, link to the workspace, stamp status."""
+    """Folder rows for the scan: create, link to the library, stamp status."""
 
     def __init__(
         self, db: Database, root_path: Path, *, restrict_dirs: Iterable[StrPath] | None,
@@ -45,11 +45,11 @@ class _ScanFolders:
         self.folder_aliases = folder_aliases
 
         # When the scan is restricted to specific subfolders, those subfolders —
-        # not the broad scan root — are the user-facing workspace roots. A
+        # not the broad scan root — are the user-facing library roots. A
         # templated copy-import lands files in ``<destination>/<template>/...``
         # dirs and passes those leaf dirs as ``restrict_dirs`` while keeping the
         # destination base as ``root`` only for parent-chain creation. Promoting
-        # the base to a workspace root would make the new-images walk treat every
+        # the base to a library root would make the new-images walk treat every
         # un-imported sibling under it as "new" (e.g. a whole archive of past
         # shoots sharing the destination). Mark the restricted dirs as roots
         # instead; the base stays linked but is_root=0. See
@@ -101,8 +101,8 @@ class _ScanFolders:
         # workspace would fire ``add_workspace_folder`` and
         # its path-prefix subtree cascade, pulling every pre-existing
         # cataloged descendant of ``root_path`` (unrelated archive
-        # subtrees from prior scans / other workspaces) into the active
-        # workspace. Only the ``_restrict_root_paths`` themselves should
+        # subtrees from prior scans) into the
+        # library. Only the ``_restrict_root_paths`` themselves should
         # link.
         normalized_folder = os.path.normpath(folder_str)
         is_restrict_target = (
@@ -128,7 +128,7 @@ class _ScanFolders:
             and db.catalog_key is not None
         ):
             # Snapshot imports and metadata repair select exact leaf folders
-            # below an existing workspace root. Link only that leaf: the
+            # below an existing library root. Link only that leaf: the
             # regular subtree-linking API would also attach unrelated known
             # descendants that this restricted scan never touched.
             workspace_folders.add_workspace_folder_exact(
@@ -177,7 +177,7 @@ class _ScanFolders:
             else:
                 reason = str(error).strip() or type(error).__name__
             # The error can name a file outside a shared subfolder. Keep its
-            # details in the workspace that ran the scan.
+            # details in the library that ran the scan.
             partial_scan = json.dumps({
                 "workspace_id": db.catalog_key,
                 "stopped_at": datetime.now(UTC).isoformat(),
@@ -191,12 +191,12 @@ class _ScanFolders:
 
     def register_scan_targets(self) -> None:
         # Eagerly register the explicit scan targets so they end up linked
-        # to the active workspace even when zero photos are inserted (e.g.
+        # to the library even when zero photos are inserted (e.g.
         # every file is in skip_paths because the photos are already in
         # the global photos table). Without this, importing a folder
         # whose contents are already known silently skipped the
         # workspace_folders link and the folder never became visible in
-        # the active workspace. Inside the try so a DB failure here still
+        # the library. Inside the try so a DB failure here still
         # routes through the partial-status recovery path.
         self.ensure_folder(self.root_path)
         if self.restrict_dirs is not None:

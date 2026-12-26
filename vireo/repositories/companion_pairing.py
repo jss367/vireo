@@ -21,7 +21,7 @@ every other association writer.
 Callers reach this module as ``db.companion_pairing`` (a fresh repository per
 access, see ``Database.companion_pairing``); there are no forwarding wrappers
 on ``Database``. Pairing is catalog-wide, so the repository takes no
-workspace id. Nothing here commits: every write joins the caller's
+catalog key. Nothing here commits: every write joins the caller's
 transaction, and the scanner owns the commit.
 """
 

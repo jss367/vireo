@@ -109,7 +109,7 @@ class PhotoDeletion:
         user was asked about this permanent delete and agreed. Without it the
         call raises before any file or row is touched.
 
-        Only photos visible in ``db``'s active workspace are acted on: photos
+        Only photos visible in the library are acted on: photos
         are global, so an id from another workspace would otherwise let one
         workspace delete (or trash) another's originals. Ids that are not
         visible are dropped before anything is resolved.
@@ -133,7 +133,7 @@ class PhotoDeletion:
         requested_ids = []
         for raw_id in photo_ids:
             # ``int(raw_id)`` would silently truncate a float like ``1.9``
-            # to ``1``: the workspace filter would then accept photo 1 and
+            # to ``1``: the library filter would then accept photo 1 and
             # the mode could delete it and its original even though the
             # caller never asked for it. Require an actual int (matching
             # ``parse_selection_photo_ids``).

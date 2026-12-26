@@ -80,11 +80,11 @@ def create_dashboard_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
 
     @blueprint.route("/api/coverage")
     def api_coverage() -> ResponseReturnValue:
-        """Return per-stage processing coverage for the active workspace.
+        """Return per-stage processing coverage for the library.
 
-        ``overall`` is the workspace-wide count for each pipeline stage, and
+        ``overall`` is the library-wide count for each pipeline stage, and
         ``folders`` is a per-folder breakdown (one row per top-level folder
-        linked to the workspace). Both share the same coverage keys.
+        linked to the library). Both share the same coverage keys.
         """
         db = get_db()
         scope = dashboard_scope_args()

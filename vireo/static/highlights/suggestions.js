@@ -215,7 +215,7 @@ export async function refreshSuggestions(options) {
   }
   if (seq !== state.suggestionStatusSeq) return;
   if (typeof status.top_per_species === 'number' && status.top_per_species !== state.suggestionTopPerSpecies) {
-    // The workspace's setting differs from what this request assumed: ask
+    // The library's setting differs from what this request assumed: ask
     // again with the right number of top photos per species.
     state.suggestionTopPerSpecies = status.top_per_species;
     return refreshSuggestions({ force: true });

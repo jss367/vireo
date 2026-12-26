@@ -293,7 +293,7 @@ class LocationErrors:
         )
 
     def photo_location_edit_error(self, db: Database, photo_id: int) -> ErrorResponse | None:
-        """Return an error response when a photo cannot be edited in this workspace."""
+        """Return an error response when a photo cannot be edited in the library."""
         if photo_id not in db.photos.existing_ids([photo_id]):
             return self._photo_not_found_error()
         if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):

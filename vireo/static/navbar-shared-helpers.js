@@ -1590,10 +1590,8 @@ function renderJobs() {
   // from this surface.
   var allRunning = activeJobs.filter(isLiveJob);
   var attentionJobs = allRunning.filter(countsForBadge);
-  // Workspace-agnostic jobs (null workspace_id — the startup backfills
-  // run over globally-shared photos) list with the current workspace's
-  // jobs: they are running for this workspace too, so filing them under
-  // "Earlier photo sets" would tell the user the opposite of the truth.
+  // Include startup and maintenance jobs without a catalog key in the
+  // library's job list. Only older records can refer to a retired photo set.
   var thisWs = allRunning.filter(function(j) {
     return j.workspace_id == null || j.workspace_id === _activeWsId;
   });
@@ -1601,7 +1599,7 @@ function renderJobs() {
     return j.workspace_id != null && j.workspace_id !== _activeWsId;
   });
 
-  // Badges count attention-worthy work across workspaces. Ambient system
+  // Badges count attention-worthy work across all jobs. Ambient system
   // jobs stay visible in the panel without asking for attention.
   /** @type {HTMLElement} */ (document.getElementById('jobsBadge')).textContent = String(attentionJobs.length);
   var navBadge = /** @type {HTMLElement} */ (document.getElementById('navJobBadge'));
@@ -1627,14 +1625,14 @@ function renderJobs() {
 
   var html = '';
 
-  // Current workspace jobs
+  // Library jobs
   if (thisWs.length > 0) {
     html += renderJobList(thisWs);
   } else if (otherWs.length > 0) {
     html += '<div style="font-size:12px;color:var(--text-muted);padding:4px 0;">No jobs in this library.</div>';
   }
 
-  // Other workspace jobs
+  // Jobs for earlier photo sets
   if (otherWs.length > 0) {
     html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color);">';
     html += '<div style="font-size:11px;color:var(--text-invisible);margin-bottom:4px;">Earlier photo sets</div>';

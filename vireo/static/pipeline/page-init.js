@@ -81,7 +81,7 @@ export function initPipelinePage() {
   var prefillFolders = urlParams.getAll('folder');
   if (prefillFolders.length > 0) {
     // Paths from the deep link; loadFolderScopeList checks the matching
-    // scope boxes once the workspace folder list arrives.
+    // scope boxes once the library folder list arrives.
     state.prefillFolderPaths = prefillFolders;
     selectSourceMode('folders');
     updateStartButton();

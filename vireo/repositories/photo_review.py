@@ -1,21 +1,8 @@
-"""Persistence for workspace-scoped photo ratings and flags.
+"""Library photo ratings and flags.
 
-Ratings (0-5) and flags (``'none'`` / ``'flagged'`` / ``'rejected'``) live on
-``photos`` rows, but the workspace check runs against
-``photo_workspace_visibility`` so a photo the active workspace cannot see
-cannot be rated or flagged through the ``verify_workspace=True`` writes.
-``Database`` builds the repository with ``self._active_workspace_id`` — not
-``self._ws_id()`` — so ``_photo_review_repository()`` (and the
-``db.photo_review`` accessor) never raises off the active workspace; the
-``verify_workspace=True`` writes and ``wildlife_excluded_states`` still raise
-if the workspace is unset. No write commits: the route, job or service
-that calls them owns the unit of work (``db.transaction()``).
-
-Callers reach it as ``db.photo_review`` (a fresh repository per access, see
-``Database.photo_review``); there are no forwarding wrappers on ``Database``.
-The wildlife-exclusion toggle (``Database.update_photo_wildlife_excluded``)
-is a different column whose workspace check stays on ``Database``; its write
-(``set_wildlife_excluded``) lives here but is reached only through that method.
+With ``verify_workspace=True``, writes check library membership through
+``photo_workspace_visibility``. The wildlife exclusion toggle checks it in
+``Database.update_photo_wildlife_excluded``. The caller owns the transaction.
 """
 
 import json
@@ -119,10 +106,9 @@ class PhotoReviewRepository:
         """Set a photo's rating (0-5); the caller's unit of work commits.
 
         ``verify_workspace=True`` (the default) raises ``ValueError`` if the
-        photo is not visible in the active workspace (``RuntimeError`` when
-        none is set). Pass False from background jobs that already scope
+        photo is not visible in the library. Pass False from background jobs that already scope
         their photo lists, or from undo/redo where the edit history is
-        already workspace-scoped.
+        already library-scoped.
         """
         if verify_workspace:
             self._verify_photo(photo_id)
@@ -136,7 +122,7 @@ class PhotoReviewRepository:
         """Set the rating of several photos in one transaction.
 
         ``verify_workspace=True`` checks every photo first and raises
-        ``ValueError`` before writing if any is outside the active workspace.
+        ``ValueError`` before writing if any is outside the library.
         """
         self._set_many(
             photo_ids,
@@ -186,10 +172,9 @@ class PhotoReviewRepository:
         return bool(changed)
 
     def wildlife_excluded_states(self, photo_ids: Iterable[int]) -> dict[int, int]:
-        """``{photo_id: 0 or 1}`` for the named photos the active workspace can see.
+        """``{photo_id: 0 or 1}`` for the named photos the library can see.
 
-        Ids that don't exist or sit outside the workspace are absent. Raises
-        ``RuntimeError`` when no workspace is active.
+        Missing photos and photos outside the library are absent.
         """
         if self.workspace_id is None:
             raise RuntimeError("Catalog unavailable")

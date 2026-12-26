@@ -1,5 +1,5 @@
 """Catalog twins of a source file, and linking the folders of accepted
-duplicate twins into the workspace.
+duplicate twins into the library.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def _link_twins_and_emit(
     state: _ImportRunState, batch_st: _ImportBatchState, db: Database, workspace_id: int,
     emit: Emit, rel: str, queued: int,
 ) -> None:
-    """Link verified duplicate-twin folders into the workspace and emit
+    """Link verified duplicate-twin folders into the library and emit
     the end-of-batch progress line. Shared by both import
     paths; the caller keeps the ``if state.cancelled: break``.
     """
@@ -140,8 +140,8 @@ def _linkable_twin_dirs(rows: Iterable[sqlite3.Row], under_destination: Callable
     semantics). A lexical prefix check would drop a twin folder when the
     destination is a symlink to the twin's on-disk archive root, or
     spelled with different case on a case-insensitive mount — dropping
-    the twin means the direct workspace link never runs and the imported
-    duplicate stays filtered out of the active workspace while
+    the twin means the direct library link never runs and the imported
+    duplicate stays filtered out of the library while
     safe_to_format still flips green.
     """
     dirs = set()

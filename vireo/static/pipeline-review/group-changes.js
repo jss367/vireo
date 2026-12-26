@@ -182,7 +182,7 @@ export function grmUpdateApplyLabel() {
 
   // In a regrouped scope the current pipelineResults are a *view*
   // over a different photo set — committing them would overwrite the
-  // workspace's saved review cache with just this scoped subset (both via
+  // library's saved review cache with just this scoped subset (both via
   // the client save-cache POST and the server-side cache rewrite inside
   // /api/encounters/species). Keep the modal browsable but block Apply.
   if (isScopedReviewView()) {
@@ -500,7 +500,7 @@ export async function grmApply() {
   // Scoped-view guard: grmApply POSTs pipelineResults to /api/pipeline/save-cache
   // (line ~5921) and confirms species via /api/encounters/species, which
   // reloads and rewrites the saved cache server-side — either path would
-  // clobber the workspace's persisted review with this scoped subset.
+  // clobber the library's persisted review with this scoped subset.
   // grmUpdateApplyLabel keeps the button visibly disabled here; this is
   // defense in depth against a stray click while still seeded.
   if (isScopedReviewView()) {

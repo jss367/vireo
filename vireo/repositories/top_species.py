@@ -3,7 +3,7 @@
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 
-# Bind workspace id, then the effective detector-confidence floor.
+# Bind catalog key, then the effective detector-confidence floor.
 TOP_SPECIES_RANKING_SQL = f"""
 SELECT det.photo_id, pred.species,
        ROW_NUMBER() OVER (

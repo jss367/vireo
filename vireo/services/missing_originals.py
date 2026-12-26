@@ -1,6 +1,6 @@
 """Missing Originals scans, their per-app result cache, and folder health.
 
-``get_missing_photos`` is the scan itself: the active workspace's photos in
+``get_missing_photos`` is the scan itself: the library's photos in
 present folders (optionally one folder's subtree), checked against one
 directory listing per folder. ``get_folder_health_version`` reads the version
 the folder-health loop bumps.
@@ -274,7 +274,7 @@ def missing_photos_subtree_clause(
             subtree_clause = f" AND f.id IN ({placeholders})"
             params.extend(subtree_ids)
         else:
-            # A workspace root with thousands of descendant folders would
+            # A library root with thousands of descendant folders would
             # overflow SQLITE_MAX_VARIABLE_NUMBER (999 on legacy builds)
             # in a single IN(...) clause. Stage the ids in a
             # connection-local temp table and join through that instead.
@@ -299,7 +299,7 @@ def get_missing_photos(
     When supplied, ``unchecked_folders`` collects unavailable folders with
     photos in scope, including those already marked missing in the catalog.
 
-    Scoped to the active workspace. Background inventory passes also
+    Scoped to the library. Background inventory passes also
     check mapped folders over SSH, independent of local mount status.
     Other offline folders are skipped as a unit.
 
@@ -422,7 +422,7 @@ HEAVY_JOB_TYPES = {
     # scan would; letting them run concurrently can double the filesystem
     # load on slow NAS/SMB libraries.
     "new_images_walk",
-    # Folder-scoped and workspace-wide missing-originals scans have
+    # Folder-scoped and library-wide missing-originals scans have
     # distinct cache keys, so the same-key in-flight coalescing does
     # not catch a workspace scan started while a folder scan is
     # running (or vice versa). Treat any in-flight
@@ -447,11 +447,11 @@ def _utc_iso_now() -> str:
 
 # Any: a raw query-string or JSON value; ``int()`` decides whether it is usable.
 def resolve_folder_id(db: Database, folder_id: Any) -> int | None:
-    """Validate a raw ``folder_id`` scope against the active workspace.
+    """Validate a raw ``folder_id`` scope against the library.
 
-    Returns ``None`` for a missing/empty value (workspace-wide scope) or the
+    Returns ``None`` for a missing/empty value (library-wide scope) or the
     integer folder id. Raises ``ValueError`` for a non-integer and
-    ``LookupError`` when the folder is not linked into the active workspace.
+    ``LookupError`` when the folder is not linked into the library.
     """
     if folder_id in (None, ""):
         return None
@@ -706,16 +706,8 @@ class MissingOriginals:
     def invalidate(self, workspace_ids: Iterable[int] | None = None) -> None:
         """Drop cached Missing Originals results for this app's database.
 
-        Photos are shared across workspaces (a folder can be linked into
-        more than one), so a photo-row removal must clear every
-        workspace cache that could still list it — scoping to the
-        active workspace lets other workspaces keep serving stale
-        ready payloads until their next scan.
-
-        ``workspace_ids`` narrows the invalidation to those workspace
-        ids. Use it on workspace create/delete to clear entries that
-        could otherwise be served to a later workspace that reuses a
-        SQLite rowid.
+        A photo removal invalidates every cached result that could contain
+        that photo. Pass ``workspace_ids`` to restrict this to specific keys.
         """
         ws_filter = None if workspace_ids is None else {int(w) for w in workspace_ids}
         with self.lock:
@@ -889,7 +881,7 @@ class MissingOriginals:
                 if probe(job["id"]):
                     return True
                 # Do not wait: a same-workspace transfer may itself be waiting
-                # for this scan to release its workspace reservation.
+                # for this scan to release its library reservation.
                 if scan.automatic and runner.storage_transfer_active():
                     raise _AutomaticScanDeferred()
                 return False

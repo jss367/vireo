@@ -14,17 +14,16 @@ Two primitives:
   alongside a concurrent CPU inference / scan / regroup and overrun
   the process-wide CPU budget.
 
-* ``acquire_workspace_regroup(workspace_id)`` — a per-workspace lock
+* ``acquire_workspace_regroup(workspace_id)`` — a lock keyed by the catalog key
   held across BOTH ``regroup_stage`` and ``miss_stage`` so two pipelines
-  targeting the same workspace can't interleave on the workspace-scoped
+  targeting the same library can't interleave on the
   grouping state (``burst_id`` writes, ``pipeline_results_ws*.json``,
   and the ``miss_computed_at`` timestamp paired with that grouping).
-  Pipelines on different workspaces never contend.
 
 Lock order (acquire outermost first): ``_progress_lock`` →
 ``acquire_workspace_regroup`` → ``JobRunner._lock`` → inference lease.
 ``JobRunner._lock`` is a brief leaf lock taken by ``runner.update_step``
-inside the workspace critical section; this is safe because no code
+inside the library critical section; this is safe because no code
 path under ``JobRunner._lock`` acquires ``acquire_workspace_regroup``,
 so there is no cycle. Resource-ledger accounting is completed before a
 lease is returned; its mutex is never held during inference. The accelerator
@@ -316,22 +315,15 @@ def acquire_gpu_if_session_uses_it(session, *, cancel_check=None):
     return acquire_inference_resources(session, cancel_check=cancel_check)
 
 
-# Per-workspace regroup locks. Created lazily on first request. Entries
-# are never removed — workspace IDs are stable integers and the lock
-# objects are tiny, so accumulating one per workspace the user has ever
-# regrouped against is harmless.
+# Allocate one regroup lock per catalog key on demand.
 _REGROUP_LOCKS: dict = {}
 _REGROUP_LOCKS_GUARD = threading.Lock()
 
 
 def acquire_workspace_regroup(workspace_id):
-    """Context manager for the regroup lock keyed by ``workspace_id``.
-
-    Two pipelines targeting the same workspace serialise here; pipelines
-    targeting different workspaces don't interact.
-    """
+    """Serialize regrouping for the same catalog key."""
     if workspace_id is None:
-        # Treat unspecified workspace as a single shared lock. In practice
+        # Use a single shared lock for callers without a key. In practice
         # callers always pass a real id; this branch only protects against
         # latent bugs that would silently make the lock global.
         workspace_id = "__unspecified__"

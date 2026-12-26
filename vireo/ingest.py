@@ -653,7 +653,7 @@ def _destination_duplicate_folders(db, destination_dir):
     legitimately appear in more than one destination subfolder (e.g.,
     the user copied the same photo into multiple date folders), and
     every matching folder needs to be walked so all of them get
-    linked to the active workspace. Four guards, layered:
+    linked to the library. Four guards, layered:
       1. SQL ``f.status IN ('ok', 'partial')`` — exclude folders the DB
          already knows are missing (cheap and visible to static
          analysis). Partially-scanned folders still contain valid
@@ -901,8 +901,8 @@ class _IngestRun:
                 # Record every destination folder that holds a copy of
                 # this file, not just one. The pipeline uses this set
                 # verbatim as restrict_dirs, so if we only report one
-                # folder the others never get linked to the active
-                # workspace.
+                # folder the others never get linked to the
+                # library.
                 self.duplicate_folders.update(
                     self.dup_token_folders.get(token, ())
                 )

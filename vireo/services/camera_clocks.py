@@ -1,6 +1,6 @@
-"""The Audit's Camera Clocks check over the active workspace.
+"""Audit camera clocks across the library.
 
-Reads every photo's stored clock evidence (``db.audit.camera_clock_rows``),
+Reads stored clock evidence for available library photos (``db.audit.camera_clock_rows``),
 groups it by folder and camera, and runs ``camera_clock.analyze_camera`` on
 each group with the local time zone at each GPS position (``time_zones``).
 
@@ -111,7 +111,7 @@ def _nearby_error(measured: list[_FolderClock], folder_id: int, day: date) -> tu
 
 
 def check_camera_clocks(db: Database) -> JsonDict:
-    """Every camera-clock problem in the active workspace, one per folder and camera.
+    """Every camera-clock problem in the library, one per folder and camera.
 
     Returns ``{"findings": [...], "location_available": bool}``. Each finding
     carries ``folder_id``, ``folder_path`` and the fields of

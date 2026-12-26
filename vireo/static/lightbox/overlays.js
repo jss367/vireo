@@ -593,7 +593,7 @@ export function _lbLoadMaskVariants(/** @type {number} */ photoId) {
         return;
       }
       // Build options: "active" first, then one per variant. Variant
-      // names come from workspace config and must be treated as
+      // names come from library config and must be treated as
       // untrusted — render via DOM APIs so a name containing HTML
       // can't escape into the page as stored DOM XSS.
       var activeLabel = _lbMaskActiveVariant

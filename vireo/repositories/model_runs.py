@@ -1,10 +1,9 @@
 """Persistence for model runs: detector and classifier run records.
 
 The tables here (``detector_runs``, ``classifier_runs``,
-``classifier_match_scores``, ``labels_fingerprints``) are global across
-workspaces: a model's output is a pure function of (photo or detection,
-model, label set). ``Database`` keeps the workspace-scoped config lookup:
-the classify preflight methods take the active workspace's detector floor
+``classifier_match_scores``, ``labels_fingerprints``) are catalog-wide. A model's output is a pure function of (photo or detection,
+model, label set). ``Database`` keeps the library-scoped config lookup:
+the classify preflight methods take the library's detector floor
 as ``min_conf``, resolved by the façade through
 ``Database.get_effective_config``. The Pipeline inspector's per-photo run
 diagnostics (``get_unscored_current_prediction_runs``,
@@ -159,7 +158,7 @@ class ModelRunsRepository:
     ) -> None:
         """Record that ``detector_model`` was run on ``photo_id`` and commit.
 
-        Global across workspaces — the output is a pure function of (photo, model).
+        The output depends only on the photo and model.
         """
         self.conn.execute(
             """INSERT INTO detector_runs
@@ -249,12 +248,9 @@ class ModelRunsRepository:
         return unchecked
 
     def get_global_detection_stats(self) -> dict[str, int]:
-        """Return global (workspace-agnostic) detector-cache counts.
+        """Return catalog-wide detector cache counts for Settings.
 
-        ``detector_runs`` is shared across workspaces by design — switching
-        workspaces or bumping a threshold never invalidates these rows —
-        so the settings page surfaces this as a single "N photos x M
-        models cached" figure.
+        Changing the detection threshold preserves the cached model output.
         """
         r = self.conn.execute(
             """SELECT COUNT(DISTINCT photo_id) AS photo_count,
@@ -265,7 +261,7 @@ class ModelRunsRepository:
                 "model_count": r["model_count"] or 0}
 
     def detector_run_is_pinned(self, photo_id: int, detector_model: str) -> bool:
-        """Return whether any workspace manually reviewed this detector output.
+        """Return whether this detector output was manually reviewed.
 
         Review state belongs to predictions, but replacing a detector runtime
         can delete the detection and cascade through both predictions and
@@ -313,7 +309,7 @@ class ModelRunsRepository:
         return rows
 
     def reviewed_predictions(self, photo_ids: Iterable[int]) -> list[sqlite3.Row]:
-        """Accepted and rejected predictions on ``photo_ids``, in every workspace.
+        """Accepted and rejected predictions on ``photo_ids`` across the catalog.
 
         Their whole review rows and ``photo_id``, for what a re-classify can
         delete: predictions on a box the user drew are kept, and an automatic
@@ -557,7 +553,7 @@ class ModelRunsRepository:
         degrade to ``uncalibrated`` rather than declaring every displayed
         prediction unlisted.
 
-        Not workspace-scoped — ``photo_id`` is assumed already verified by the
+        Not library-scoped — ``photo_id`` is assumed already verified by the
         caller, as the existing per-photo routes do before reaching here.
         """
         rows = self.conn.execute(
@@ -608,7 +604,7 @@ class ModelRunsRepository:
         one here — so it falls back to the most recent match-score row for the
         same pair.
 
-        Not workspace-scoped — ``photo_id`` is assumed already verified by the
+        Not library-scoped — ``photo_id`` is assumed already verified by the
         caller, as the existing per-photo routes do before reaching here.
         """
         rows = self.conn.execute(
@@ -640,7 +636,7 @@ class ModelRunsRepository:
         Current means the latest ``labels_fingerprint`` per (detection,
         classifier model). ``full_image`` picks the full-image
         pseudo-detection's predictions; otherwise every real detection's,
-        whatever its confidence. Not workspace-scoped.
+        whatever its confidence. Not library-scoped.
         """
         detector_test = "=" if full_image else "!="
         return self.conn.execute(
@@ -1430,7 +1426,7 @@ class _CacheHitQuery:
                 }
 
     def route_unselected_fresh_weak_photos_to_db(self):
-        """Cached detector reuse loads rows at the ordinary workspace floor.
+        """Cached detector reuse loads rows at the ordinary library floor.
         A contextual-weak target can therefore be absent from the in-memory
         map even though the classify loop will explicitly reload its MDv6
         weak row from the DB. Route those omitted weak photos through the
@@ -1602,7 +1598,7 @@ class _CacheHitQuery:
 
     def match_db_full_image_anchors(self):
         """DB-fallback ordinary photos use a full-image anchor when no real box
-        at the workspace floor remains. Any confident animal or non-animal
+        at the library floor remains. Any confident animal or non-animal
         box blocks the fallback; contextual-weak photos use their selected
         weak crop instead and are intentionally excluded here.
         """

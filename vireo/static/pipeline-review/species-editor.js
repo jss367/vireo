@@ -505,7 +505,7 @@ export function bindPipelineReviewSpeciesDropdown() {
 }
 
 export function registerPipelineReviewHistoryHooks() {
-  // Grouping, flags and other photo edits share the durable workspace history.
+  // Grouping, flags and other photo edits share the durable library history.
   registerPageHooks({
     beforeHistoryChange: function() {
       if (Object.keys(pipelineReviewGroupFlagInFlight).length) {

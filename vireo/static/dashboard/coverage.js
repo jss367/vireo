@@ -47,7 +47,7 @@ export async function loadCoverage() {
       await safeFetch(scopedUrl('/api/coverage'), {}, { toast: false }));
     state._coverageFolders = data.folders || [];
     var overall = data.overall || {total: 0};
-    // When ``overall.total`` is 0, we need to know whether the workspace
+    // When ``overall.total`` is 0, we need to know whether the library
     // is genuinely empty or whether all its folders are offline so we
     // can pick the right empty-state copy. ``/api/scan/status`` carries
     // that signal; only pay for the extra fetch on the empty branch.

@@ -163,7 +163,7 @@ SCHEMA = {
     },
     "redundancy_threshold": {
         # scope=global: culling.analyze_for_culling reads cfg.load() (not
-        # db.get_effective_config), so a workspace override here would be
+        # db.get_effective_config), so a library override here would be
         # silently ignored.
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
         "category": "Detection", "scope": "global",
@@ -186,7 +186,7 @@ SCHEMA = {
     },
     "max_edit_history": {
         # scope=global: Database.prune_edit_history reads cfg.get(...) so a
-        # workspace override would not change actual pruning behavior.
+        # library override would not change actual pruning behavior.
         "type": "int", "min": 0, "max": 100000,
         "category": "Behavior", "scope": "global",
         "label": "Edit history limit",
@@ -194,7 +194,7 @@ SCHEMA = {
     },
     "keyword_case": {
         # scope=global: Database.add_keyword reads cfg.get("keyword_case"), so
-        # a workspace override would not change keyword capitalization.
+        # a library override would not change keyword capitalization.
         "type": "enum",
         "enum": ["auto", "title", "lower"],
         "enum_labels": {
@@ -242,7 +242,7 @@ SCHEMA = {
     # --- Culling ----------------------------------------------------------
     # NOTE: scope is "global" — the cull workflow (cull.html init via
     # /api/config, culling.analyze_for_culling default-fill via cfg.load())
-    # reads only the global config, so a workspace override here would be
+    # reads only the global config, so a library override here would be
     # silently ignored. Promote to "both" only after wiring those consumers
     # to db.get_effective_config(cfg.load()).
     "cull_time_window": {
@@ -461,10 +461,10 @@ SCHEMA = {
 
     # --- Pipeline (scoring weights & rejection thresholds) ---------------
     "pipeline.default_process_id": {
-        # Workspace-scoped pointer to a saved_processes row: the process the
+        # Library-scoped pointer to a saved_processes row: the process the
         # import→process chaining hook runs after import (read via
         # db.get_effective_config(cfg.load())). None = "import only" (the
-        # DEFAULTS value); `nullable` lets a workspace override back to null
+        # DEFAULTS value); `nullable` lets a library override back to null
         # and the settings UI renders that option.
         #
         # Stored/validated as an ``int`` so config_schema stays DB-agnostic:

@@ -72,8 +72,8 @@ def _finalize_import(job: JobDict, runner: JobRunner, db: Database, state: _Impo
     # terminal bucket: hash-verified fresh copy, or duplicate whose bytes
     # verifiably exist (hash-backed match, or key match re-hashed against
     # its cataloged twin), AND every source was walked cleanly, AND every
-    # duplicate-only batch's direct workspace link succeeded (otherwise the
-    # imported duplicates are on disk but not visible in the workspace),
+    # duplicate-only batch's direct library link succeeded (otherwise the
+    # imported duplicates are on disk but not visible in the library),
     # AND the run enumerated the card's full supported-file set. Any
     # narrowing of the walk falls into ``partial_scope``: a narrowed
     # ``file_types`` ("raw", "jpeg", or a custom extension list) leaves

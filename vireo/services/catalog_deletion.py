@@ -15,7 +15,7 @@ The new-images cache is ``Database``'s process cache, so the invalidations go
 through the façade's public invalidators, ordered against the commit:
 ``delete_photos`` invalidates the affected folders'
 workspaces in a ``finally`` after the repository delete (so a rollback still
-clears it), and ``delete_folder`` invalidates the active workspace after the
+clears it), and ``delete_folder`` invalidates the library after the
 whole subtree delete has committed.
 """
 
@@ -137,16 +137,16 @@ def delete_folder(db: Database, folder_id: int, *, offline: OfflineRemoval | Non
     subtree is collected by path prefix (``folders.subtree_ids_by_path``),
     not a parent_id walk, so legacy rows whose parent_id is NULL but
     whose path lives under the target are deleted too — the same shape
-    the workspace link/unlink paths already handle.
+    the library link/unlink paths already handle.
 
     A folder with any ``workspace_folders`` link from a workspace
     other than the active one is never deleted — it is only unlinked
-    from the active workspace. A foreign link, root or
+    from the library. A foreign link, root or
     scanner-materialized, means the folder is still reachable in that
     workspace (an is_root = 0 link is always covered by a root
     ancestor there). That applies to the target folder itself (in
     which case nothing is deleted at all: the folder, its subtree,
-    and its photos survive untouched and only the active workspace's
+    and its photos survive untouched and only the library's
     links are removed) and to any descendant (the descendant's
     subtree and photos are preserved; its head is reparented to NULL
     because the parent row is going away). Deleting in one workspace
@@ -189,10 +189,10 @@ def delete_folder(db: Database, folder_id: int, *, offline: OfflineRemoval | Non
 
     # delete_photos' finally-clause invalidation only covers folders that
     # had photo rows. Photo-less deleted folders (whose untracked on-disk
-    # files counted as "new") and kept subtrees unlinked from the active
-    # workspace above would otherwise keep serving a stale new-images
+    # files counted as "new") and kept subtrees unlinked from the
+    # library above would otherwise keep serving a stale new-images
     # count until the TTL expires. Deleted folders are only ever linked
-    # in the active workspace (foreign links protect from deletion), so
+    # in the library (foreign links protect from deletion), so
     # invalidating it post-commit covers every affected workspace.
     if active_ws is not None:
         db.invalidate_new_images_cache_for_workspace(active_ws)

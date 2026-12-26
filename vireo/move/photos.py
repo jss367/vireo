@@ -142,7 +142,7 @@ class _PhotoMove:
       stems     (``_StemLedger``) — the destination stem provenance
         and the per-source-folder stem counts;
       catalog   (``_PhotoCatalogRewrite``) — the destination folder row, the
-        workspace link and repointing each photo's row;
+        library link and repointing each photo's row;
       preflight (``_PhotoPreflight``) — the photo lookup and every pre-copy
         refusal; built by ``prepare`` once the destination row exists;
       files     (``_PhotoFileTransfer``) — copying and verifying each photo
@@ -359,7 +359,7 @@ class _PhotoCatalogRewrite:
         self.destination_linked = False
 
     def ensure_destination_folder(self):
-        """Ensure destination folder record exists (workspace link deferred until first successful move)."""
+        """Ensure destination folder record exists (library link deferred until first successful move)."""
         db = self.db
         destination = self.destination
         dest_row = db.moves_merge.folder_id_row(destination)

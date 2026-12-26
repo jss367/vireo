@@ -100,7 +100,7 @@ function supported(rule) {
 
 /** @param {BrowseRuleGroup | null} [group] */
 function filteredClips(group = VireoFilter?.getRules()) {
-  // A photo-specific scope must never reveal unrelated workspace clips.
+  // A photo-specific scope must never reveal unrelated library clips.
   const rules = group?.rules || [];
   if (state.activeCollectionId || state.openedCollectionId || state.activeKeyword ||
       VireoFilter?.getVisual() || rules.some(rule => !supported(rule))) return null;

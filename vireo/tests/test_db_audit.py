@@ -3,10 +3,10 @@
 The behavior tests exercise the audit-run and hash-integrity methods through
 the ``db.audit`` accessor; the structural tests at the end pin the
 accessor's shape and keep the old forwarding wrappers gone. They cover
-audit-run records, the integrity photo/flagged/stats queries (workspace and
+audit-run records, the integrity photo/flagged/stats queries (library and
 folder-status scoping, ordering, return shapes), hash-check verdict writes
 (the three update branches, argument validation, and commit boundaries), and
-where the workspace is resolved.
+how the repository gets its catalog key.
 """
 
 import ast
@@ -43,8 +43,7 @@ def _photo_row(db, photo_id):
 
 @pytest.fixture
 def library(db):
-    """Library with one ok folder, one missing folder, and a folder
-    that belongs only to another workspace."""
+    """Available, partial, and missing library folders plus an unlinked folder."""
     ws = db.catalog_key
     ok = workspace_folders.add_folder(db, "/lib/ok", name="ok")
     partial = workspace_folders.add_folder(db, "/lib/partial", name="partial")
@@ -131,7 +130,7 @@ def test_get_integrity_photos_scope_order_and_shape(db, library):
     rows = db.audit.get_integrity_photos()
     assert isinstance(rows, list)
     assert all(isinstance(r, dict) for r in rows)
-    # ok + partial folders only; missing folder and foreign workspace excluded
+    # ok + partial folders only; missing folder and unlinked folder excluded
     assert [r["id"] for r in rows] == sorted(
         [ids["b_ok"], ids["a_ok"], ids["c_partial"]]
     )
@@ -162,7 +161,7 @@ def test_get_integrity_flagged_filters_and_orders(db, library):
     db.audit.update_photo_hash_check(ids["a_ok"], "modified")
     db.audit.update_photo_hash_check(ids["c_partial"], "corrupt")
     db.audit.update_photo_hash_check(ids["d_missing"], "unreadable")  # missing folder
-    db.audit.update_photo_hash_check(ids["e_foreign"], "corrupt")  # other workspace
+    db.audit.update_photo_hash_check(ids["e_foreign"], "corrupt")  # outside the library
     db.commit()
     extra = photo_ingest.add_photo(db, library["folders"]["ok"], "z.jpg", ".jpg", 1, 9.0)
     db.audit.update_photo_hash_check(extra, "unreadable")
@@ -355,9 +354,6 @@ def test_photo_location_returns_filename_and_folder_path(db, library):
     assert db.audit.photo_location(999999) is None
 
 
-# -- workspace resolution ----------------------------------------------------
-
-
 # -- structure ---------------------------------------------------------------
 
 # The forwarding wrappers ``db.audit`` replaced.
@@ -374,7 +370,7 @@ _REMOVED_AUDIT_WRAPPERS = (
 def test_audit_is_a_fresh_repository_on_the_connection_per_access(db):
     """``db.audit`` builds a new repository each time, never a cached one.
 
-    The workspace is passed as ``Database._ws_id`` itself, uncalled, so
+    The catalog key resolver is passed as ``Database._ws_id`` itself, uncalled, so
     building the repository resolves nothing.
     """
     first, second = db.audit, db.audit

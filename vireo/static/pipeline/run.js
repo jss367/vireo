@@ -88,8 +88,8 @@ export async function startPipeline() {
   /** @type {PipelineRequest} */ var body = {};
 
   if (state.sourceMode === 'folders') {
-    // Scope = selected workspace folders; the server expands each to
-    // its active-workspace subtree and pins the run to an ad-hoc
+    // Scope = selected library folders; the server expands each to
+    // its library subtree and pins the run to an ad-hoc
     // collection (import/process split PR 1).
     body.folder_ids = selectedFolderIds();
   } else {
@@ -124,13 +124,13 @@ export async function startPipeline() {
   // Only send ``eye_detect_override`` when the checkbox is CHECKED — an
   // explicit per-run opt-in that forces ``pipeline_cfg["eye_detect_enabled"]``
   // on for the run. An unchecked box is not an explicit eye-scoring
-  // opt-out: on a workspace with Settings ``eye_detect_enabled=true``, the
+  // opt-out: on a library with Settings ``eye_detect_enabled=true``, the
   // user may simply want to skip the (expensive) stage while still scoring
   // against existing ``eye_tenengrad``. Sending ``false`` here would
-  // silently disable eye-based scoring on such workspaces and produce
+  // silently disable eye-based scoring on such libraries and produce
   // different KEEP/REJECT results than the same server-side strategy /
   // API path would (which leaves the override ``None``). When unset, the
-  // backend falls back to workspace Settings.
+  // backend falls back to library Settings.
   if (eyeKeypointsEnabled) {
     body.eye_detect_override = true;
   }

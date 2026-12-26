@@ -3,11 +3,11 @@
 ``config`` owns the settings file (``~/.vireo/config.json``): loading it,
 merging defaults, migrations and saving. The data layer may not import it
 (``vireo/tests/test_import_graph.py``), yet a few ``Database`` reads depend on
-a setting: the workspace-effective ``detector_confidence`` floor, the
+a setting: the effective library ``detector_confidence`` floor, the
 ``keyword_case`` override, ``sync_flags_to_xmp``, the edit-history bounds.
 This module is the port between them. ``config`` installs itself here as the
 provider when it is imported, and ``Database`` reads ``load()`` / ``get(key)``
-from here and applies the workspace overrides itself
+from here and applies the library overrides itself
 (``Database.effective_config``), so the result is exactly
 ``db.get_effective_config(cfg.load())``.
 

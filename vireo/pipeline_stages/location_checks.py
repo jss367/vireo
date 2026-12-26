@@ -6,7 +6,7 @@ older than 90 days (``services.species_locations``), so Review can say whether
 a predicted species has been recorded near the photo. It is the only place
 those requests are made. It changes no prediction, flag or keyword.
 
-With the lists stored it then decides the workspace's location picks for the
+With the lists stored it then decides the library's location picks for the
 run's photos (``services.location_picks``): the regions whose models name
 different species, where the list holds one and not the higher-scored other.
 That step sends nothing, and the summary says how many subjects it decided.

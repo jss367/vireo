@@ -14,7 +14,7 @@ export function clearLegacyScopeError() {
   // disabled until the replacement expression has loaded. Re-enabling them
   // here would briefly let a slider nudge preview — or a fast Recompute
   // click — operate on the empty fail-closed snapshot, which the preview
-  // endpoint would widen back to the whole workspace.
+  // endpoint would widen back to the whole library.
   state.legacyScopeRecoveryPending = true;
   renderMissScopeBanner();
 }
@@ -125,7 +125,7 @@ export async function applyLegacyMissScopes() {
   // Track fetch failures separately from empty responses: a failed
   // /api/collections must fail closed instead of being treated as an
   // empty list (which would silently drop the collection rule and load
-  // every miss in the workspace).
+  // every miss in the library).
   var collectionsFetchFailed = false;
   var foldersFetchFailed = false;
   /** @type {Promise<{id:number;name?:string;path?:string;count_error?:string;rules?:string;visual_json?:string}[]>[]} */ var requests = [];

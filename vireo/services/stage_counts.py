@@ -1,19 +1,17 @@
-"""The pipeline plan's per-stage counters over the active workspace.
+"""The pipeline plan's per-stage counters over the library.
 
 Each counter answers one stage's "how much work is left" question for the
 Pipeline page: classifiable detections, pending and stale classifier runs
 (per detection, per primary detection and per full-image fallback), pending
 and stale masks, missing thumbnails and previews, and eye-keypoint
-eligibility. A counter composes three things: the workspace-effective
+eligibility. A counter composes three things: the effective library
 ``detector_confidence`` (read through ``Database.get_effective_config`` when
 the caller passes no floor), the photo scope (``StatsRepository.scope_clause``,
 which stages a large scope in a temp table), and the ``StatsRepository`` read
 that runs the SQL.
 
-Every counter checks for an active workspace first, so with none it raises
-``RuntimeError`` before it reads config or stages a scope.
-``get_classification_inventory`` takes an explicit workspace instead and
-reads that workspace's effective config.
+``get_classification_inventory`` takes the catalog key explicitly and
+reads the effective library settings.
 """
 
 from __future__ import annotations
@@ -32,18 +30,18 @@ if TYPE_CHECKING:
 
 
 def _scoped_stats(db: Database) -> StatsRepository:
-    """The stats repository, once a workspace is known to be active."""
+    """The statistics repository for this catalog."""
     return db.stats
 
 
 def _detector_confidence(db: Database, min_conf: float | None) -> float:
-    """``min_conf``, or the workspace-effective ``detector_confidence``."""
+    """``min_conf``, or the effective library ``detector_confidence``."""
     if min_conf is not None:
         return min_conf
     return config_value(db.get_effective_config(cfg.load()), "detector_confidence")
 
 def weak_rescue_enabled(db: Database) -> bool:
-    """Whether the workspace rescues weak detections (``weak_detection_rescue_enabled``)."""
+    """Whether the library rescues weak detections (``weak_detection_rescue_enabled``)."""
     pipeline_cfg = db.get_effective_config(cfg.load()).get("pipeline", {})
     return bool(pipeline_cfg.get("weak_detection_rescue_enabled", True))
 
@@ -63,7 +61,7 @@ def staged_scope_clause(db: Database, photo_ids: Iterable[int] | None) -> tuple[
 def count_real_detections_in_scope(
     db: Database, photo_ids: Iterable[int] | None = None, min_conf: float | None = None,
 ) -> dict[str, int]:
-    """Count (photos_with_real_dets, total_real_dets) for the workspace.
+    """Count (photos_with_real_dets, total_real_dets) for the library.
 
     "Real" excludes detector_model='full-image' synthetic anchors.
     ``photo_ids`` scopes to a collection (set/list of ids); None = whole
@@ -174,11 +172,11 @@ def count_full_image_fallback_photos(
 ) -> int:
     """Count photos eligible for full-image fallback classification.
 
-    These are photos in the active workspace where the detector has run
+    These are photos in the library where the detector has run
     and produced no box the classifier could act on: either
     ``box_count = 0`` or every non-full-image row is below ``min_conf``
     (raw noise). Callers that want to mirror the runtime fallback gate
-    pass the workspace's ``detector_confidence``; the default of ``0``
+    pass the library's ``detector_confidence``; the default of ``0``
     preserves the pre-noise-fallback semantics where any real row
     disqualified the photo.
     """
@@ -280,7 +278,7 @@ def count_photos_missing_thumb(
 ) -> dict[str, int]:
     """Return (eligible, pending) for the thumbnails substage.
 
-    eligible = photos in scope linked to the active workspace
+    eligible = photos in scope linked to the library
     pending  = eligible photos whose ``thumb_path IS NULL``
 
     ``thumbnail_stage``'s per-photo gate is ``os.path.exists`` on
@@ -300,7 +298,7 @@ def count_photos_missing_preview(
 ) -> dict[str, int]:
     """Return (eligible, pending) for the previews substage at ``size``.
 
-    eligible = photos in scope linked to the active workspace
+    eligible = photos in scope linked to the library
     pending  = eligible photos with no ``preview_cache`` row at ``size``
 
     ``previews_stage`` gates on ``os.path.exists`` of the cache

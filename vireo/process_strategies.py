@@ -97,7 +97,7 @@ SEED_PROCESSES = [
     },
 ]
 
-# The seed that fresh installs point the app-wide + per-workspace default at.
+# The seed that fresh installs point the app-wide + per-library default at.
 DEFAULT_SEED_NAME = "Identify birds"
 
 # Old hardcoded strategy name -> seed name. Used only by the one-shot

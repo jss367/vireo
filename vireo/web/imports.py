@@ -124,12 +124,12 @@ def _folder_ids_under(folders: list[Row], staging_destination: str) -> list[int]
 
 
 def _all_folders(db: Database) -> list[Row]:
-    """Every catalog folder, not just the active workspace's.
+    """Every catalog folder, not just the library's.
 
-    A staging tree can be unlinked from the workspace that imported it while
+    A staging tree can be unlinked from the library that imported it while
     still linked to a sibling -- nothing guards ``pending_archives`` against
     folder removal -- and the rows, the files and the queued edits all survive
-    that. Scoping by workspace membership would report nothing to sync and
+    that. Scoping by library membership would report nothing to sync and
     hide the button, which reads as "nothing to do here" rather than "I cannot
     see this tree". A transfer is defined by a path on disk, so resolve it
     from the path.
@@ -148,7 +148,7 @@ def _staging_folder_ids(db: Database, staging_destination: str) -> list[int]:
 
 
 # How many times the pre-transfer sync re-reads the queue before giving up on
-# draining it. Job admission is workspace-scoped and the rating/keyword routes
+# draining it. Job admission is library-scoped and the rating/keyword routes
 # are ordinary requests, so the user can queue an edit while the sync runs. A
 # second pass catches that; the cap only exists so a change that somehow never
 # clears cannot spin here forever. Whatever is still queued after the move is
@@ -170,7 +170,7 @@ def _sync_staged_metadata(
     were trying to avoid.
 
     Held under the same app-wide lock as ``/api/jobs/sync``: that job is not
-    excluded by this one's workspace-scoped admission, and ``sync_to_xmp``
+    excluded by this one's library-scoped admission, and ``sync_to_xmp``
     takes its sidecar locks per call, so the two could otherwise
     read-modify-write one .xmp concurrently. Acquired cancellably, because the
     wait can be long and nothing on disk has been touched yet.
@@ -183,9 +183,9 @@ def _sync_staged_metadata(
     is about to delete the file it would sit next to.
 
     ``folder_paths`` is built from every catalog folder rather than from the
-    active workspace's tree so the sync resolves sidecar paths even when the
+    library's tree so the sync resolves sidecar paths even when the
     staging tree has been unlinked from its owning workspace. Membership is
-    not what defines the transfer -- the path is -- and the workspace-scoped
+    not what defines the transfer -- the path is -- and the library-scoped
     map would otherwise fail every photo as "folder not accessible". The
     same shape drives ``require_workspace_membership=False``: an unlinked
     staged photo's assigned-location lookup would otherwise raise "photo
@@ -199,7 +199,7 @@ def _sync_staged_metadata(
 
     folder_paths = {row["id"]: row["path"] for row in _all_folders(db)}
     synced_photos = set()
-    # Changes this workspace declines to write to XMP (a flag under
+    # Changes the library declines to write to XMP (a flag under
     # sync_flags_to_xmp off). Tracked so the drain stops instead of re-running
     # them forever, and so the residual count below does not report them as
     # edits that "missed the transfer" -- a different claim, and a false one.
@@ -216,14 +216,14 @@ def _sync_staged_metadata(
             create_missing_sidecars=True,
             folder_paths=folder_paths,
             # Same reason ``folder_paths`` is passed: the staging tree may
-            # have been unlinked from the workspace that imported it, and
+            # have been unlinked from the library that imported it, and
             # the default workspace-membership verification on
             # ``get_assigned_photo_location`` would then refuse every
             # queued ``location`` change for those photos even though the
             # sidecar path resolves fine.
             require_workspace_membership=False,
         )
-        # A change this workspace declines to write to XMP is reported as a
+        # A change the library declines to write to XMP is reported as a
         # failure so the ordinary sync job lands in history as "failed". It is
         # not a reason to abandon a transfer: nothing went wrong, and the edit
         # was never bound for the sidecar. Only failures carrying a ``reason``
@@ -1819,7 +1819,7 @@ def create_imports_blueprint(
         # trips the "access data from other apps" TCC prompt, and this
         # readiness call fires automatically as soon as the Import page
         # opens. See ``api_job_scan`` for the same guard on user-supplied
-        # roots; legacy workspace roots need the same treatment.
+        # roots; legacy library roots need the same treatment.
         reachable_roots = [
             root for root in roots
             if not is_excluded_scan_path(root) and volume_reachability.isdir_without_stalling(root)

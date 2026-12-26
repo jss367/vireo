@@ -15,7 +15,7 @@ import { loadWsOverrides } from './workspace.js';
 // scope tab can't clear the pending write of the first scope's edit.
 /** @type {Record<string,ReturnType<typeof setTimeout>|null>} */ var ALL_SETTINGS_DEBOUNCE = {};
 var ALL_SETTINGS_SCOPE = 'global';  // 'global' | 'workspace'
-// Successful writes retire only their own scope/workspace/key's warning.
+// Successful writes retire only their own scope/library/key's warning.
 /** @type {Record<string,string>} */ var ALL_SETTINGS_WARNINGS = Object.create(null);
 /** @type {Record<string,number>} */ var ALL_SETTINGS_SAVE_GENERATIONS = Object.create(null);
 /** @type {Record<string,number>} */ var ALL_SETTINGS_SAVE_COMMITS = Object.create(null);
@@ -456,7 +456,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
     // The curated forms above this panel post full snapshots from their own
     // inputs. Repopulate those inputs from the server so a later curated
     // edit doesn't overwrite the value we just saved with a stale snapshot —
-    // both the global form (`saveConfig`) and the workspace-overrides form
+    // both the global form (`saveConfig`) and the library-overrides form
     // (`saveWsConfig`, which sends `null` for unchecked rows and would clear
     // a freshly-saved override).
     if (scope === 'global') await loadConfig();
@@ -606,7 +606,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
 
 /** @param {string} key @param {string} msg @param {boolean} isError @param {string=} token */ function setRowStatus(key, msg, isError, token = settingWarningToken(key)) {
   ALL_SETTINGS_ROW_STATUSES[token] = {message: String(msg), isError: isError};
-  // Async requests retain their captured scope/workspace even offscreen.
+  // Async requests retain their captured scope/library even offscreen.
   if (token !== settingWarningToken(key)) return;
   var row = document.querySelector(/** @type {'div'} */ ('#allSettingsCategories .setting-row-card[data-key="' + cssEscape(key) + '"]'));
   if (!row) return;
@@ -692,7 +692,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
     }
   });
   // Only the global config chain is cancelled: the import replaces global
-  // config and leaves workspace overrides alone, so an override save may
+  // config and leaves library overrides alone, so an override save may
   // keep going and must not be dropped (the override form is not reloaded
   // afterwards, and a dropped edit would stay on screen unsaved).
   //

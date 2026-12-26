@@ -980,10 +980,10 @@ class _ScanPass:
             # Stop the run here. Without abort, scanner/previews/
             # classify/regroup would all execute against the
             # partial subset ingest did manage to copy — regroup
-            # in particular overwrites the workspace pipeline
+            # in particular overwrites the library pipeline
             # results with photo IDs that archive_stage's
             # deindex_staging is then going to delete, leaving
-            # the workspace pointing at rows that no longer
+            # the library pointing at rows that no longer
             # exist. archive_stage already gates on abort and
             # any earlier-stage failure, so this also publishes
             # nothing. Finalize the remaining step rows as
@@ -1623,7 +1623,7 @@ class _ScanPass:
         at the destination, preserving parent folder links. Include
         folders that received copies AND folders that already hold
         duplicates of the source files — both need to be linked to
-        the active workspace. Guard every candidate at this seam:
+        the library. Guard every candidate at this seam:
         scanner._ensure_folder recurses parents until it equals the
         scan root; a non-descendant path would recurse all the way
         to '/', so restrict_dirs must contain only descendants of

@@ -37,7 +37,7 @@ sizes and commit placement are unchanged.
 
 Callers reach it through the ``db.photo_keywords`` accessor, which builds a
 fresh repository per access. Keywords and photos are catalog-wide, so nothing
-here needs the active workspace. ``untag_photo`` keeps its ``Database``
+here needs the library. ``untag_photo`` keeps its ``Database``
 wrapper beside ``tag_photo``.
 """
 

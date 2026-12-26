@@ -122,7 +122,7 @@ def _resolve_collection_photo_ids(db, collection_id):
     then extracts just the IDs.
 
     Args:
-        db: Database instance with active workspace
+        db: Database instance for the catalog
         collection_id: collection ID to resolve
 
     Returns:
@@ -139,7 +139,7 @@ def collection_covers_workspace(db, workspace_id, collection_id,
     ``snapshot_photo_ids`` is given).
 
     Callers that write ``pipeline_results_ws*.json`` use this to decide
-    whether the workspace's ``last_group_fingerprint`` may be stamped: a
+    whether the library's ``last_group_fingerprint`` may be stamped: a
     subset run replaces the whole cache, so a stamp left in place would make
     the pipeline page report Group as done for a cache that is partial.
 
@@ -148,7 +148,7 @@ def collection_covers_workspace(db, workspace_id, collection_id,
     actually returned) rather than re-resolving ``collection_id`` after
     ``save_results``. This closes a race where the collection expanded (a
     smart-collection rule newly matches a photo whose rating just crossed
-    the threshold) or a workspace photo was added between load and save:
+    the threshold) or a library photo was added between load and save:
     the re-resolve path would report full-workspace coverage and stamp the
     fingerprint for a cache that in fact excluded the newly-eligible photo.
     """
@@ -263,7 +263,7 @@ def find_mask_rescue_floors(db, photos, effective_cfg):
 def load_photo_features(db, collection_id=None, config=None,
                         labels_fingerprint=None, photo_ids=None, *,
                         effective_config=None, mask_isfile=os.path.isfile, rescue_sequences=None):
-    """Load all pipeline-relevant features for workspace photos from the database.
+    """Load all pipeline-relevant features for library photos from the database.
 
     Returns a list of photo dicts ready for the pipeline stages, with:
     - Numpy arrays for embeddings
@@ -271,7 +271,7 @@ def load_photo_features(db, collection_id=None, config=None,
     - All quality feature columns
 
     Args:
-        db: Database instance with active workspace
+        db: Database instance for the catalog
         collection_id: optional collection ID to scope results
         config: optional dict with settings (e.g. top_k_predictions)
         labels_fingerprint: optional — when set, only predictions produced
@@ -419,10 +419,10 @@ class _FeatureLoad:
         return [photo for photo in photos if photo["id"] in self.requested_ids]
 
     def resolve_thresholds(self, effective_config):
-        """Resolve the workspace-effective detector_confidence threshold once.
+        """Resolve the effective library detector_confidence threshold once.
 
         The detections table is global (no workspace_id); threshold filtering
-        happens at read time against the active workspace's effective config.
+        happens at read time against the library's effective config.
         """
         if effective_config is None:
             import config as cfg
@@ -484,7 +484,7 @@ class _FeatureLoad:
             self.weak_floor = self.weak_confidence
 
     def _below_floor(self, photo_id, det):
-        """True when a detection-backed row misses the workspace threshold
+        """True when a detection-backed row misses the library threshold
         and is not a contextual weak candidate."""
         if clears_floor(det, self.min_conf):
             return False
@@ -536,8 +536,8 @@ class _FeatureLoad:
 
         Predictions reference detections (not photos directly), so JOIN
         through the detections table to get photo_id. Only surface predictions
-        whose backing detection passes the workspace threshold — lowering the
-        threshold in workspace config should surface more predictions without
+        whose backing detection passes the library threshold — lowering the
+        threshold in library config should surface more predictions without
         rewriting any rows.
         Keep name/confidence/model in the first three tuple positions and
         append the identity key for grouping and serialized review evidence.
@@ -676,7 +676,7 @@ class _FeatureLoad:
             "megadetector-v6", photo_ids=self.photo_ids_for_dets,
         )
 
-        # Photos with at least one MDV6 detection passing the workspace
+        # Photos with at least one MDV6 detection passing the library
         # threshold — i.e. affirmative subject evidence. Computed against
         # `megadetector-v6` only so synthetic `full-image` fallback rows
         # (written at confidence 0 by classify_job when MDV6 is empty) can't
@@ -693,7 +693,7 @@ class _FeatureLoad:
         }
 
     def load_analysis_provenance(self):
-        """Resolve saved stage artifacts against this workspace's selected inputs."""
+        """Resolve saved stage artifacts against the library's selected inputs."""
         self.analysis_rows = defaultdict(dict)
         for row in self.db.pipeline_features.analysis_provenance_rows(self.ws_id, scoped=self.scoped):
             self.analysis_rows[row["id"]][row["run_model"]] = dict(row)
@@ -1764,7 +1764,7 @@ def save_results(results, cache_dir, workspace_id, preserve_miss_marker=True):
     Args:
         results: dict from run_full_pipeline()
         cache_dir: directory containing the database (e.g. ~/.vireo/)
-        workspace_id: active workspace ID
+        workspace_id: catalog key
         preserve_miss_marker: when True (default) and the new results
             lack ``miss_computed_at``, carry the previous cache's marker
             forward. Set False for pipelines that produce a
@@ -1910,8 +1910,8 @@ def load_results(cache_dir, workspace_id, db=None, *, prune_missing=False, persi
 
     Args:
         cache_dir: directory containing the database
-        workspace_id: active workspace ID
-        prune_missing: reconcile the snapshot against current workspace membership
+        workspace_id: catalog key
+        prune_missing: reconcile the snapshot against library membership
         persist_refresh: save routine rescoring for subsequent raw readers.
             Cull projects it in memory. Queued repairs always persist.
         effective_config: settings already resolved by the caller for this read
@@ -1952,7 +1952,7 @@ def load_results(cache_dir, workspace_id, db=None, *, prune_missing=False, persi
 
 
 def prune_missing_photos(cache_dir, workspace_id, db, *, data=None):
-    """Self-heal pass: drop cached photo IDs no longer visible in the workspace.
+    """Self-heal pass: drop cached photo IDs no longer visible in the library.
 
     The pipeline review page renders a card per cached photo and requests
     ``/thumbnails/<id>.jpg`` for each. When a photo was deleted before
@@ -1963,15 +1963,15 @@ def prune_missing_photos(cache_dir, workspace_id, db, *, data=None):
     IDs that are no longer present, so an old cache converges to clean
     state on the next read.
 
-    Presence is scoped to the active workspace via ``workspace_folders``:
-    a photo whose folder has been unlinked from this workspace is treated
+    Presence is scoped to the library via ``workspace_folders``:
+    a photo whose folder has been unlinked from the library is treated
     the same as a hard-deleted row. Otherwise unlinking a folder leaves
     orphan cards behind and ``/thumbnails/<id>.jpg`` regen still fails
-    because thumbnail source resolution itself is workspace-scoped.
+    because thumbnail source resolution itself is library-scoped.
 
     The ``IN (...)`` lookup is chunked to stay under SQLite's default
     bound-parameter cap (``SQLITE_LIMIT_VARIABLE_NUMBER``, typically 999):
-    a workspace cache with more entries than that would otherwise raise
+    a library cache with more entries than that would otherwise raise
     ``OperationalError: too many SQL variables`` and turn a recoverable
     stale-cache state into a hard 500 on ``GET /api/pipeline/results``.
 
@@ -2230,7 +2230,7 @@ def refresh_cache_predictions_for_photos(db, cache_dir, workspace_id, photo_ids)
         cached = photos_by_id[pid]
         source = fresh.get(pid)
         if source is None:
-            # The photo left the workspace since the cache was written; its
+            # The photo left the library since the cache was written; its
             # evidence is no longer readable, which the review pages show
             # as a photo without subjects.
             source = {"species_top5": [], "top_species_by_model": {}, "subjects": [], "detection_box": None,
@@ -2275,7 +2275,7 @@ def _count_stage_targets(db):
     """Return detection-aware target counts for review readiness.
 
     Masks, DINO embeddings, and species predictions are only expected for
-    photos with a real detector box above the workspace threshold. Photos where
+    photos with a real detector box above the library threshold. Photos where
     the detector found no qualifying subject can still appear in review as
     subject-absent rejects, but rerunning mask/embedding/species stages will not
     fill those rows.
@@ -2290,7 +2290,7 @@ def _count_stage_targets(db):
 
 
 def _count_usable_embeddings(db, expected_variant, detected_only=False):
-    """Count workspace photos whose stored DINO embedding is usable under
+    """Count library photos whose stored DINO embedding is usable under
     ``expected_variant`` — i.e. the same rule ``load_photo_features`` applies
     via :func:`_embedding_usable`. Without ``expected_variant`` we accept any
     non-null embedding (back-compat for callers that don't know the variant).
@@ -2381,7 +2381,7 @@ def compute_review_readiness(db, mask_threshold=0.25, dinov2_variant=None):
     for the result to be anything but a wall of REJECTs.
 
     Args:
-        db: Database with active workspace
+        db: Database for the catalog
         mask_threshold: minimum fraction of photos that must have masks
             for the result to be computable (default 25%)
         dinov2_variant: currently configured DINOv2 variant name (e.g.
@@ -2485,7 +2485,7 @@ def _classify_review_readiness(
         out["enhancing_missing"].append("masks_partial")
     if usable_embeddings < feature_target:
         out["enhancing_missing"].append("embeddings")
-    # Only surface an eye-keypoint gap when the workspace has eye detection
+    # Only surface an eye-keypoint gap when the library has eye detection
     # turned on. Eye detection is off by default, and an eye-disabled
     # workspace's Process flow deliberately skips the stage, so warning that
     # results were "computed without eye keypoints and should re-run" would
@@ -2552,7 +2552,7 @@ _EYE_KEYPOINT_MODEL_FOR_CLASS = {
 
 def compute_group_fingerprint(config):
     """Stable hash of the effective params that drive encounter + burst
-    grouping in the active workspace.
+    grouping in the library.
 
     Workspaces store the fingerprint observed at the last completed
     grouping run; the pipeline page treats != current as "Outdated".
@@ -2667,10 +2667,9 @@ def _current_primary_mask_for_eye(db, row, iw, ih):
     # Resolve the effective primary the same way
     # ``list_photos_for_eye_keypoint_stage`` and both mask-extraction
     # paths do: the top-ordered non-full-image detection above the
-    # workspace's current detector_confidence floor.
+    # library's current detector_confidence floor.
     # ``photo_subject_state.detection_id`` can lag when the floor
-    # changes (workspace override, or a peer workspace sharing this
-    # photo runs with a different floor), so joining against the
+    # changes between runs, so joining against the
     # cached state would compare ``row`` against a stale subject and
     # skip persisting eye_kp_fingerprint — the photo would then repeat
     # the expensive keypoint inference on every run until another
@@ -2878,7 +2877,7 @@ def detect_eye_keypoints_stage(
     Per-photo exceptions are logged and do not abort the stage.
 
     Args:
-        db: Database with an active workspace.
+        db: Database for the catalog.
         config: dict of tunables. Reads:
             - eye_detect_enabled (bool, default False)
             - eye_classifier_conf_gate (float, default 0.5)

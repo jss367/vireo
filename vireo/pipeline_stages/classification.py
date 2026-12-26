@@ -1314,7 +1314,7 @@ class _ClassifyPass:
             )
         if is_contextual_weak and not photo_dets:
             # detect_state intentionally caches only rows passing the
-            # ordinary workspace threshold on reuse runs. Recover the raw
+            # ordinary library threshold on reuse runs. Recover the raw
             # weak row from the database for this explicitly selected
             # bridge.
             photo_dets = _stored_animal_boxes(

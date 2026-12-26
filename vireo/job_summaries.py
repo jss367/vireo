@@ -220,7 +220,7 @@ def _work_locally_sync(result: dict, config: dict) -> tuple[str, list[str]]:
     """A Work Locally sync: what reached source storage and what was kept.
 
     The folder-scoped job reports one result per folder under ``folders``;
-    the workspace-scoped one is its own single result. A folder whose
+    the library-scoped one is its own single result. A folder whose
     deletions the Trash refused published nothing, so only the folders that
     finished are counted, and the kept files are listed with the reason.
     """

@@ -170,11 +170,11 @@ class CatalogSettingsRepository:
             changed += 1
         return changed
 
-    # -- active workspace: new-images snapshots ------------------------------
+    # -- library: new-images snapshots ------------------------------
 
     def create_new_images_snapshot(self, file_paths: Iterable[str] | None) -> int:
-        """Persist a deduplicated, sorted snapshot of paths for the active
-        workspace (no commit). Returns its id."""
+        """Persist a deduplicated, sorted snapshot of paths for the
+        library (no commit). Returns its id."""
         ws_id = self.workspace_id_fn()
         unique_paths = sorted(set(file_paths or []))
         cur = self.conn.execute(
@@ -198,7 +198,7 @@ class CatalogSettingsRepository:
         is active. Callers treat None as 'expired / gone'.
 
         An id outside SQLite's signed 64-bit range can't match any stored row,
-        so we short-circuit to None, before resolving the active workspace,
+        so we short-circuit to None, before resolving the library,
         rather than let parameter binding raise OverflowError (which would
         surface as a 500 to API callers).
         """
@@ -228,10 +228,10 @@ class CatalogSettingsRepository:
             "file_paths": paths,
         }
 
-    # -- active workspace: navigation tabs -----------------------------------
+    # -- library: navigation tabs -----------------------------------
 
     def get_tabs(self) -> list[str]:
-        """Return the active workspace's ordered list of pinned tab nav-ids.
+        """Return the library's ordered list of pinned tab nav-ids.
 
         Entries not in ``allowed_nav_ids`` (``ALL_NAV_IDS``) are dropped so
         that pages retired in past releases (e.g. ``zoom_test``) don't leave
@@ -272,7 +272,7 @@ class CatalogSettingsRepository:
         return result
 
     def set_tabs(self, tabs: list[str]) -> list[str]:
-        """Replace the active workspace's tabs with the given ordered list.
+        """Replace the library's tabs with the given ordered list.
 
         Validates every entry against ``allowed_nav_ids`` and rejects
         duplicates (``ValueError``), so the UI invariant "each pinned page
@@ -297,7 +297,7 @@ class CatalogSettingsRepository:
         return list(tabs)
 
     def pin_tab(self, nav_id: str) -> list[str]:
-        """Append ``nav_id`` to the active workspace's tabs if not present.
+        """Append ``nav_id`` to the library's tabs if not present.
 
         Raises ``ValueError`` if ``nav_id`` is not a known nav id. Returns the
         new list (writing only when it changed; no commit).
@@ -311,7 +311,7 @@ class CatalogSettingsRepository:
         return tabs
 
     def unpin_tab(self, nav_id: str) -> list[str]:
-        """Remove ``nav_id`` from the active workspace's tabs if present.
+        """Remove ``nav_id`` from the library's tabs if present.
 
         Raises ``ValueError`` if ``nav_id`` is not a known nav id. Returns the
         new list (writing only when it changed; no commit).
