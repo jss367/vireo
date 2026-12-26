@@ -317,6 +317,67 @@ def test_prepare_all_skips_ready_and_hidden_rows_and_preserves_manual_selection(
     expect(page.locator("#inatModal")).to_be_hidden()
 
 
+def test_review_row_explains_the_problem_and_offers_the_held_pick(live_server, page):
+    species = [
+        {"species": name, "scientific_name": name, "inat_id": tid, "taxon_id": tid,
+         "taxon_rank": "species", "photo_count": 2, "best": {"id": tid, "filename": f"{tid}.jpg"}}
+        for tid, name in [(20, "Ready species"), (30, "Held species"), (40, "Unreadable species")]
+    ]
+    species[0]["preparation"] = {"state": "ready", "primary": 20, "inat": 20, "photos": [species[0]["best"]]}
+    problem = "Your pick 30.jpg did not pass Vireo's photo check: only 28% of its saved animal region is inside your crop."
+    species[1]["preparation"] = {"state": "review", "retry": False, "primary": 30, "inat": 30,
+                                 "problem": problem, "photos": [species[1]["best"]]}
+    species[2]["preparation"] = {"state": "review", "retry": True, "primary": 40, "inat": 40,
+                                 "problem": "Vireo could not open or measure 1 of these photos.",
+                                 "photos": [species[2]["best"]]}
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": species}))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "refreshed_at": "2026-11-01", "taxon_ids": [],
+    }))
+    page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "batch"}))
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh observations").click()
+    held = page.locator("article").filter(has_text="Held species")
+    expect(held.locator(".preparation")).to_contain_text("Needs review · " + problem)
+    expect(held.get_by_role("button", name="Try again")).to_have_count(0)
+    expect(held.get_by_role("button", name="Send 30.jpg anyway")).to_be_visible()
+    unreadable = page.locator("article").filter(has_text="Unreadable species")
+    expect(unreadable.get_by_role("button", name="Try again")).to_be_visible()
+
+    counts = page.locator("#inatBatchCounts")
+    expect(counts).to_contain_text("1 of 3 species ready")
+    counts.get_by_role("button", name="Needs review (2)").click()
+    expect(held.locator(".preparation")).to_be_focused()
+    counts.get_by_role("button", name="Needs review (2)").click()
+    expect(unreadable.locator(".preparation")).to_be_focused()
+
+    page.evaluate("window.safeEventSource = () => {}")
+    with page.expect_request("**/api/jobs/prepare-inat?*") as job:
+        page.get_by_role("button", name="Prepare all").click()
+    # Only a review that a second run could change is retried.
+    assert job.value.post_data_json["entries"] == [
+        {"species": "Unreadable species", "taxon_id": 40, "photo_id": 40}]
+
+
+def test_prepare_all_is_disabled_when_every_review_waits_for_a_choice(live_server, page):
+    species = [{"species": "Held species", "scientific_name": "Held species", "inat_id": 30, "taxon_id": 30,
+                "taxon_rank": "species", "photo_count": 2, "best": {"id": 30, "filename": "30.jpg"},
+                "preparation": {"state": "review", "retry": False, "problem": "None of the 2 photos passed."}}]
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": species}))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "refreshed_at": "2026-11-01", "taxon_ids": [],
+    }))
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh observations").click()
+    expect(page.locator("#inatBatchCounts")).to_contain_text("0 of 1 species ready")
+    expect(page.get_by_role("button", name="Prepare all")).to_be_disabled()
+    row = page.locator("article").filter(has_text="Held species")
+    expect(row.locator(".preparation")).to_contain_text("Needs review · None of the 2 photos passed.")
+    expect(row.get_by_role("button", name="Try again")).to_have_count(0)
+
+
 def test_new_places_reviews_two_views_as_one_observation(live_server, page):
     page.route("**/api/inat/locations", lambda r: r.fulfill(json=[
         {"id": 5, "name": "Marsh", "located": True},
