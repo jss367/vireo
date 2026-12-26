@@ -53,6 +53,36 @@
 .map-focus-notice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .map-focus-notice-actions a.btn { text-decoration: none; }
 
+/* GPS jump review */
+.gps-review .map-filterbar { display: none; }
+.gps-review .map-sidebar { width: 320px; min-width: 0; }
+#gpsReview { padding: 14px; font-size: 13px; line-height: 1.45; overflow-y: auto;
+  max-height: 65%; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+#gpsReview h2 { font-size: 17px; margin: 12px 0 6px; }
+#gpsReview p { margin: 6px 0; }
+#gpsReview a { color: var(--info); }
+#gpsReview summary { cursor: pointer; color: var(--text-secondary); }
+#gpsReview details { font-size: 12px; margin: 10px 0; }
+#gpsReview button[hidden] { display: none; }
+.gps-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%;
+  margin-right: 6px; background: var(--point); }
+.gps-before, .gps-after { --point: #2463c1; }
+.gps-recorded { --point: #cf3642; }
+.gps-suggested { --point: #10804b; }
+.gps-pin { border-radius: 50%; border: 2px solid white; background: var(--point);
+  box-shadow: 0 1px 4px #0008; box-sizing: border-box; }
+.gps-pin.gps-suggested { box-shadow: 0 0 0 3px #2463c1, 0 1px 5px 3px #0006; }
+.gps-pin span { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+  background: var(--point); color: white; font: 600 12px/1.4 system-ui; white-space: nowrap;
+  padding: 3px 8px; border-radius: 5px; box-shadow: 0 1px 5px #0004; }
+.gps-pin.gps-below span { bottom: auto; top: 22px; }
+.leaflet-tooltip.gps-legs { white-space: pre; line-height: 1.5; font-weight: 600; padding: 5px 9px; }
+@media (max-width: 640px) {
+  .gps-review .map-body { flex-direction: column-reverse; }
+  .gps-review .map-sidebar { width: 100%; height: 48%; }
+  .gps-review #gpsReview { max-height: 72%; }
+}
+
 /* Sidebar */
 .map-sidebar {
   width: 280px;
@@ -308,6 +338,13 @@
 
   <div class="map-body">
     <div class="map-sidebar">
+      <section id="gpsReview" hidden>
+        <a id="gpsBack" href="/audit#gps">← Back to GPS Jumps</a>
+        <h2>GPS jump</h2>
+        <div id="gpsEvidence"></div>
+        <p id="gpsMessage" role="status"></p>
+        <button type="button" id="gpsAction" class="btn btn-primary" hidden></button>
+      </section>
       <div class="sidebar-header" id="sidebarHeader">0 photos</div>
       <div class="sidebar-list" id="sidebarList"></div>
     </div>

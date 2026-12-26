@@ -11,6 +11,7 @@ import os
 import sys
 import time
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 # Stable GitHub account ID for jss367. Workflows using GITHUB_TOKEN act as a bot.
@@ -21,7 +22,7 @@ MAX_SELECTION_BYTES = 256 * 1024
 
 
 def result(statuses, prefix, merge, task, selection):
-    accepted = False
+    decision = "unavailable"
     seen = set()
     for status in statuses:
         # GitHub returns newest first and treats context names as case-insensitive.
@@ -39,9 +40,18 @@ def result(statuses, prefix, merge, task, selection):
             status_id = status["id"]
             if type(status_id) is int and status_id > 0:
                 return status_id
-        if context == prefix + "lint" and status["description"] == merge:
-            accepted = True
-    return "waiting" if accepted else "unavailable"
+        if context == prefix + "routing":
+            # A routing decision can only authorize waiting. Keep looking
+            # for the actual receipt, including on a runner that started late.
+            requested = f"unit={selection}" if task == "unit" else task
+            planned_merge, *tasks = (status["description"] or "").split(" ")
+            if planned_merge == merge:
+                decision = "hosted"
+                if requested in tasks:
+                    created = datetime.fromisoformat(status["created_at"]).timestamp()
+                    if 0 <= time.time() - created < WAIT_SECONDS[task]:
+                        decision = "waiting"
+    return decision
 
 
 def wait_for_pass(task):
@@ -65,6 +75,8 @@ def wait_for_pass(task):
             state = result(json.load(response), prefix, env["GITHUB_SHA"], task, selection)
         if isinstance(state, int):
             return state
+        if state == "hosted":
+            break
         if state == "unavailable" and time.monotonic() - start >= 30:
             break
         # Browser tests take several minutes. Limit requests against the
@@ -79,7 +91,8 @@ if __name__ == "__main__":
         if accepted:
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                 print(f"status_id={accepted}", file=output)
-            print("Verified the Linux worker's passing result for this merge and workflow attempt.")
+            # Omni can recheck this exact ID through the job's Check Run API.
+            print(f"::notice::vireo-receipt-v1 {accepted}")
         else:
             print("No matching pass. Running on GitHub.")
     except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):

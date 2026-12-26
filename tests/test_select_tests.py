@@ -7,6 +7,7 @@ should run. The selector must only ever *narrow* a run, so the assertions
 check both what is selected and what is deliberately left out.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -1129,18 +1130,45 @@ def test_fetch_map_replaces_existing_map_only_after_complete_download(tmp_path, 
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("count,expected", [(6, 1), (250, 1), (251, 2), (1000, 2), (1001, 4), (6057, 4)])
+def test_matrix_sizes_the_selection_without_changing_it(repo, count, expected):
+    impact, _, _ = select_tests.load_map(repo / select_tests.MAP_DIR)
+    selection = select_tests.Selection()
+    # Two historical tests, including one with both setup and run contexts.
+    selection.files.add("vireo/tests/test_app.py")
+    selection.ids.add("vireo/tests/test_app.py::test_alpha")
+    selection.ids.update(f"tests/test_demo.py::test_case[{i}]" for i in range(count - 2))
+    before = (selection.files.copy(), selection.ids.copy())
+    assert select_tests.shard_count(selection, impact) == expected
+    assert (selection.files, selection.ids) == before
+
+
+def test_matrix_handles_unknown_files_and_full_fallback(repo):
+    impact, _, _ = select_tests.load_map(repo / select_tests.MAP_DIR)
+    selection = select_tests.Selection()
+    selection.files.update(f"tests/test_new_{i}.py" for i in range(3))
+    assert select_tests.shard_count(selection, impact) == 2
+    assert select_tests.shard_count(selection, None) == 4
+    selection.force_full("harness change")
+    assert select_tests.shard_count(selection, impact) == 4
+
+
 def test_cli_writes_selection_and_prints_mode(repo):
     _write(repo, "vireo/app.py", APP_SRC.replace("return x + 1", "return x + 3"))
     _commit(repo, "edit alpha")
 
     result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts/select_tests.py"), "--repo", str(repo), "--explain"],
+        [sys.executable, "-I", str(ROOT / "scripts/select_tests.py"), "--repo", str(repo),
+         "--explain", "--github-output", str(repo / "outputs")],
         capture_output=True,
         text=True,
         check=True,
     )
 
     assert result.stdout.strip() == "subset"
+    outputs = dict(line.split("=", 1) for line in (repo / "outputs").read_text().splitlines())
+    data = (repo / select_tests.MAP_DIR / select_tests.SELECTION_FILE).read_bytes()
+    assert outputs == {"mode": "subset", "shards": "1", "digest": hashlib.sha256(data).hexdigest()}
     # The map lookup contributes ``test_alpha``; the basename-mention
     # fallback contributes ``test_comments.py`` as a whole file because
     # it references ``app.py``.
