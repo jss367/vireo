@@ -7,9 +7,9 @@ from pathlib import Path
 from wait import wait_for_job_via_client
 
 
-def launch(client, path, body):
+def launch(client, path, body, status=202):
     reply = client.post(path, json=body)
-    assert reply.status_code == 202, reply.get_json()
+    assert reply.status_code == status, reply.get_json()
     return wait_for_job_via_client(client, reply.json["job_id"])
 
 
@@ -22,7 +22,8 @@ def report(client, job, name="response"):
 def test_audit_all_publishes_reports(client_with_photo):
     app, db, _ = client_with_photo
     client = app.test_client()
-    job = launch(client, "/api/jobs/audit", {"check": "all"})
+    # The registered audit route (web/jobs.py) answers 200, not the 202 of operation routes.
+    job = launch(client, "/api/jobs/audit", {"check": "all"}, status=200)
     assert job["status"] == "completed", job
     assert len(job["steps"]) == 8
     for step in job["steps"]:
