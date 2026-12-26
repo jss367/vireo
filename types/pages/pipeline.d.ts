@@ -12,7 +12,6 @@ interface PipelinePrecompute {model_id?: string; labels_file?: string; model_nam
 interface PipelinePhoto {path: string; filename: string; photo_id?: number; duplicate?: boolean; size?: number; subfolder?: string; thumb_url?: string;}
 interface PipelinePreview {files: PipelinePhoto[]; error?: string; total_size: number; total_count: number; type_breakdown: Record<string,number>;}
 interface PipelineRequest {folder_ids?: number[]; collection_id?: number; exclude_photo_ids?: number[]; skip_classify?: boolean; raw_subject_analysis?: boolean; skip_extract_masks?: boolean; skip_eye_keypoints?: boolean; skip_regroup?: boolean; review_mode?: string | null; eye_detect_override?: boolean; model_ids?: string[]; labels_files?: string[]; reclassify?: boolean; strategy?: string; model_id?: string; download_taxonomy?: boolean; miss_enabled?: boolean;}
-interface PipelineProcess {auto_models?: boolean; model_ids?: string[] | null; id: string; name: string; skip_classify?: boolean; skip_extract_masks?: boolean; skip_eye_keypoints?: boolean; skip_regroup?: boolean; miss_enabled?: boolean; review_mode?: string | null;}
 interface PipelineCoverage {variant: string; count?: number; active_count?: number;}
 interface PipelineModelReadiness {variant: string; ready?: boolean; size_hint?: string;}
 interface PipelineExtractReadiness {sam2?: PipelineModelReadiness; sam2_known?: boolean; dinov2?: PipelineModelReadiness; dinov2_known?: boolean; sam_variant_warning?: PipelineWarning | null;}
@@ -30,7 +29,6 @@ interface PipelineState {
   dashboardActionScopeError: string;
   prefillFolderPaths: string[];
   sourceMode: string;
-  applyingProcess: boolean;
   previewData: PipelinePreview | null;
   previewSelected: Record<string,boolean>;
   previewLoading: boolean;

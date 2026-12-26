@@ -1,0 +1,12 @@
+<span class="process-picker" style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);flex-wrap:wrap;justify-content:flex-end;">
+  Saved process
+  <select id="strategySelect" aria-label="Saved process" data-process-on="change:processSelect" style="font-size:12px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:3px 6px;">
+    <option value="__custom__" selected>Custom (unsaved)</option>
+  </select>
+  <span id="processModifiedTag" style="color:var(--warning,#e0a030);display:none;">&bull; modified (unsaved)</span>
+  <button type="button" id="btnProcessSave" data-process-on="click:saveProcess" title="Overwrite the selected process with the current toggles" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Save</button>
+  <button type="button" id="btnProcessSaveNew" data-process-on="click:saveProcessAsNew" title="Save the current toggles as a new process" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Save as new&hellip;</button>
+  <button type="button" id="btnProcessRename" data-process-on="click:renameProcess" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Rename</button>
+  <button type="button" id="btnProcessDelete" data-process-on="click:deleteProcess" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Delete</button>
+  <span id="processEditorStatus" role="status" aria-live="polite" style="display:none;text-transform:none;letter-spacing:0;font-weight:400;"></span>
+</span>

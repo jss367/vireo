@@ -980,6 +980,8 @@ def create_job_launchers_blueprint(
         # (e.g. a client posting `[]` directly).
         if not isinstance(body, dict):
             return json_error("request body must be a JSON object")
+        if "preparation_token" in body and body.keys() & {"collection_id", "folder_id", "all_cached"}:
+            return json_error("Choose specific photos in Library.", 400)
         raw_ids = body.get("photo_ids", [])
         collection_id = coerce_collection_id(body.get("collection_id"))
         if collection_id is False:
@@ -1017,6 +1019,11 @@ def create_job_launchers_blueprint(
             set(db.photo_visibility.visible_photo_ids(photo_ids))
             if ctx.workspace_id is not None else set()
         )
+        if "preparation_token" in body and (
+            len(visible_set) != len(photo_ids)
+            or body["preparation_token"] != library_actions.preparation_token(db, photo_ids)
+        ):
+            return json_error("The selection changed. Select the photos again in Library.", 409)
         photo_ids = [pid for pid in photo_ids if pid in visible_set]
         if not photo_ids:
             return json_error("no cacheable photos in the library")
@@ -1024,7 +1031,11 @@ def create_job_launchers_blueprint(
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
 
         def work(job: JobDict) -> dict[str, int]:
-            return _run_offline_cache(ctx, job, photo_ids, vireo_dir)
+            thread_db = ctx.thread_db()
+            try:
+                return _run_offline_cache(ctx, job, thread_db, photo_ids, vireo_dir, body.get("preparation_token"))
+            finally:
+                thread_db.close()
 
         return ctx.start(
             "offline-cache",
@@ -1042,6 +1053,8 @@ def create_job_launchers_blueprint(
         scopes = [key for key in ("photo_ids", "folder_id", "all_cached") if key in body]
         if len(scopes) != 1:
             return [], json_error("provide exactly one of photo_ids, folder_id, or all_cached")
+        if "preparation_token" in body and (scopes != ["photo_ids"] or "collection_id" in body):
+            return [], json_error("Choose specific photos in Library.", 400)
         all_cached = scopes[0] == "all_cached"
         if all_cached:
             if body["all_cached"] is not True:
@@ -1062,7 +1075,11 @@ def create_job_launchers_blueprint(
         else:
             if workspace_id is None:
                 return [], json_error("catalog unavailable", 403)
-            return parse_selection_photo_ids(db, body, json_error=json_error, limit=None)
+            photo_ids, error = parse_selection_photo_ids(db, body, json_error=json_error, limit=None)
+            if error is not None:
+                return [], error
+            if "preparation_token" in body and body["preparation_token"] != library_actions.preparation_token(db, photo_ids):
+                return [], json_error("The selection changed. Select the photos again in Library.", 409)
         return photo_ids, None
 
     @blueprint.route("/api/storage/release-preview", methods=["POST"])
@@ -1081,12 +1098,16 @@ def create_job_launchers_blueprint(
         """Release selected, folder-scoped, or all managed offline originals."""
         body = request.get_json(silent=True)
         db = get_db()
-        photo_ids, error = release_targets(db, ctx.workspace_id, body)
-        if error is not None:
-            return error
+        # A confirmed Library selection and the sources the worker checks
+        # must refer to the same originals, even if an ID is reused.
+        with db.transaction():
+            db.hold_read_snapshot()
+            photo_ids, error = release_targets(db, ctx.workspace_id, body)
+            if error is not None:
+                return error
+            selected_photos = db.photos.get_by_ids(photo_ids)
         all_cached = isinstance(body, dict) and body.get("all_cached") is True
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
-        selected_photos = db.photos.get_by_ids(photo_ids)
 
         def work(job: JobDict) -> JsonDict:
             from offline_cache import release_photo_original
@@ -1887,13 +1908,23 @@ class _FullResolutionPreparation:
         }
 
 
-def _run_offline_cache(ctx: JobLaunch, job: JobDict, photo_ids: list[int], vireo_dir: str) -> dict[str, int]:
+def _run_offline_cache(
+    ctx: JobLaunch, job: JobDict, thread_db: Database, photo_ids: list[int], vireo_dir: str,
+    preparation_token: str | None,
+) -> dict[str, int]:
     """The ``/api/jobs/offline-cache`` work function."""
     from offline_cache import cache_photo_original
 
-    thread_db = ctx.thread_db()
-    photos_map = thread_db.photos.get_by_ids(photo_ids)
-    folders = {f["id"]: f["path"] for f in thread_db.folders.tree()}
+    # Recheck queued requests before reading any source files.
+    with thread_db.transaction():
+        thread_db.hold_read_snapshot()
+        if preparation_token is not None and (
+            thread_db.photo_visibility.visible_photo_ids(photo_ids) != photo_ids
+            or preparation_token != library_actions.preparation_token(thread_db, photo_ids)
+        ):
+            raise ValueError("The selection changed. Select the photos again in Library.")
+        photos_map = thread_db.photos.get_by_ids(photo_ids)
+        folders = {f["id"]: f["path"] for f in thread_db.folders.tree()}
 
     cached = 0
     skipped = 0

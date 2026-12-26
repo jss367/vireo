@@ -1,5 +1,6 @@
 import {dialog, failure} from './controls.js';
 import {request} from './shared.js';
+import {originalsMenu} from './originals.js';
 
 /** @typedef {Record<string,any>} Data */
 const pairs = window.VireoBrowseCompare.create({
@@ -84,12 +85,13 @@ export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,expor
   const copied = window.vireoEditNav?.getCopiedRecipe();
   menu.push({separator:true},
     {label:'Details and metadata…',onClick:() => details()},
+    {label:'Set photo pin…',onClick:() => details('pin')},
     {label:'Show on map',disabled:!!mapHint,disabledHint:mapHint,onClick:map},
     {label:'Copy edit settings',onClick:() => copySettings(row).catch(failure)},
     {label:'Paste edit settings', disabled:pasting || !copied?.recipe,
       disabledHint:pasting ? 'Already pasting edit settings' : 'Copy edit settings from a photo first',
       onClick:() => paste().then(ok => ok ? pasteSettings(ids) : undefined).catch(failure)},
-    {label:'Prepare full-resolution files',onClick:() => details('prepare')},
+    originalsMenu(ids, details),
     {label:'Adjust capture time…',onClick:() => details('time')});
   if (row.members?.length > 1) menu.push({label:'Filter to this stack',onClick:narrow});
   if (ids.length > 1) menu.push({label:'Compare in pairs',onClick:() => compare(ids)},

@@ -192,7 +192,6 @@ function bindPointer(signal, select, item, selected) {
   results.parentElement?.addEventListener('click', event => {
     if (event.target === results || event.target === event.currentTarget) select.clear();
   }, {signal});
-  el('clearSelection').addEventListener('click', select.clear, {signal});
 }
 
 /**

@@ -1,10 +1,15 @@
 // Interactive placement is optional. The coordinate field stays usable offline.
-import { pinLeaflet } from './shared.js';
+function pinLeaflet() {
+  return /** @type {{L?: PinLeaflet}} */ (/** @type {unknown} */ (window)).L;
+}
 
 /** @type {Promise<PinLeaflet>|null} */
 let loading = null;
 
-async function loadMapLibrary() {
+export async function loadMapLibrary() {
+  // Library Map, the place editor and this dialog can share a page.
+  const existing = pinLeaflet();
+  if (existing) return existing;
   if (!loading) {
     const css = document.createElement('link');
     css.rel = 'stylesheet';
@@ -91,7 +96,7 @@ export function createPinMap(photo, change) {
   loadMapLibrary().then(L => {
     if (controller.signal.aborted) return;
     const start = point || reference;
-    map = L.map(canvas, {worldCopyJump:true}).setView(start ? pair(start) : [20,0], start ? 15 : 2);
+    map = L.map(canvas, {worldCopyJump:true, zoomAnimation:false}).setView(start ? pair(start) : [20,0], start ? 15 : 2);
     const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       {attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom:19});
     const imagery = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',

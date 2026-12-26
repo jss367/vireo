@@ -118,9 +118,6 @@ GET          /api/library/history
 GET          /api/library/keyword-choices
 GET          /api/library/media/<catalog>/<int:photo_id>/<kind>
 GET          /api/library/views
-GET          /api/life-list/explorer
-GET          /api/life-list/explorer/rank
-GET          /api/life-list/explorer/species
 GET          /api/location-review/saved-suggestions
 GET          /api/logs/recent
 GET          /api/logs/stream
@@ -282,6 +279,9 @@ GET          /workspace
 GET,POST     /api/edit-presets
 GET,POST     /api/jobs/<job_id>/source-cleanup
 GET,POST     /api/life-list
+GET,POST     /api/life-list/explorer
+GET,POST     /api/life-list/explorer/rank
+GET,POST     /api/life-list/explorer/species
 GET,POST     /api/life-list/export
 GET,POST     /api/life-list/species
 GET,POST     /api/misses

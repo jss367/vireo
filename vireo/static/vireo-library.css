@@ -304,6 +304,10 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 .li-review { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .li-review label { color:var(--text-secondary); font-size:12px; }
 #libraryInspector .li-review select { display:block; width:100%; padding:5px 2px; margin-top:4px; color:var(--text-primary); }
+#libraryInspector .li-wildlife { margin-top:10px; }
+#libraryInspector .li-wildlife label { display:flex; align-items:center; gap:5px; }
+#libraryInspector .li-wildlife button { padding:2px 6px; }
+#libraryInspector .li-wildlife small { margin-top:3px; }
 #libraryInspector .li-tag { display:flex; align-items:center; gap:4px; padding-block:5px; }
 .li-tag > div { flex:1; }
 #libraryInspector .li-tag button { flex:none; padding:3px 6px; }
@@ -322,3 +326,22 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
   #inspectorDivider { display:none; }
   #libraryInspector { position:fixed; z-index:31; inset:48px 0 32px auto; width:min(330px,95vw); box-shadow:-6px 0 24px #0004; }
 }
+
+/* Keep long field names and values readable even at the narrowest Inspector width. */
+#library .li-file { margin-block:12px; overflow-wrap:anywhere; }
+#library .li-file .li-facts { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+  gap:5px 12px; font-size:12px; margin:8px 0; }
+#library .li-facts dt { color:var(--text-secondary); }
+#library .li-facts dd { margin:0; text-align:right; font-weight:500; }
+#library .li-embedded input { width:100%; box-sizing:border-box; }
+#library .li-file small { display:block; margin-top:5px; }
+#library .li-sidecar { padding-block:10px; }
+#library .li-embedded summary { padding:7px 0; font-size:12px; }
+#dialogBody .li-add { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+#dialogBody .li-add input { flex:1; min-width:0; }
+#dialogBody .li-choices button { display:block; width:100%; text-align:left; }
+#dialogBody .lv-time { display:grid; gap:12px; margin:16px 0; padding:0; border:0; }
+#dialogBody .lv-time label:not([hidden]) { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#dialogBody .lv-time label :is(select,input:not([type="checkbox"])) { flex:1; min-width:0; }
+#dialogBody .lv-time + div { overflow:auto; }
+#dialogBody .lv-time + div td { padding:6px; vertical-align:top; overflow-wrap:anywhere; }

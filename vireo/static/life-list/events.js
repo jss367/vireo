@@ -4,7 +4,7 @@
 // rendered taxonomy-download button and class select are handled by
 // delegated listeners on its panel.
 
-import { explorerDownloadTaxonomy, loadExplorer } from './explorer.js';
+export { bindExplorerControls } from './explorer.js';
 import { closeExportModal, downloadLifeListExport, openExportModal, updateExportControls } from './export.js';
 import { debounceRender } from './filters.js';
 import { llSwitchTab } from './tabs.js';
@@ -38,19 +38,5 @@ export function bindLifeListMarkup() {
       var handler = found;
       el.addEventListener(parts[0] || '', function(event) { handler(event, el); });
     });
-  });
-}
-
-/** The explorer panel's rendered controls; the panel is re-rendered on every load. */
-export function bindExplorerControls() {
-  var panel = /** @type {HTMLElement} */ (document.getElementById('tab-explorer'));
-  panel.addEventListener('click', function(event) {
-    var button = event.target instanceof Element && event.target.closest('button[data-explorer-download]');
-    if (button) explorerDownloadTaxonomy(/** @type {HTMLButtonElement} */ (button));
-  });
-  panel.addEventListener('change', function(event) {
-    if (event.target instanceof HTMLSelectElement && event.target.id === 'explorerClass') {
-      loadExplorer(event.target.value);
-    }
   });
 }

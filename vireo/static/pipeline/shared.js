@@ -66,3 +66,5 @@ export function splitPipelineMessages(errors, notes) {
 export function registerPageHooks(hooks) {
   window.Vireo.registerPageHooks(hooks);
 }
+
+export {processEditor} from '../process-settings/fields.js';

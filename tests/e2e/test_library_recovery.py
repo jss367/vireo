@@ -347,6 +347,7 @@ def test_map_action_uses_right_clicked_selection(live_server, page):
         item.click()
     assert request.value.post_data_json["view"]["rules"] == [{"field": "photo_ids", "value": ids}]
     expect(page.locator("#toolSummary")).to_contain_text("1 with coordinates")
+    expect(page.locator("#selectedCount")).to_have_text("2")
     expect(page.locator("#coverage")).to_contain_text("2 photos")
 
 
@@ -425,7 +426,7 @@ def test_photo_menu_names_inspect_and_sets_delete_apart(live_server, page):
     expect(page.locator("#lightboxOverlay")).to_be_visible()
 
 
-def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server, page):
+def test_delete_in_library_confirms_exact_batch_and_cancel_keeps_photos(live_server, page):
     cards = _home(live_server, page)
     cards.first.locator("input").check()
     cards.last.locator("input").check()
@@ -437,13 +438,13 @@ def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server
     expect(modal).to_be_visible()
     expect(modal.locator("#deleteModalTitle")).to_contain_text("2 photos")
     modal.get_by_role("button", name="Cancel", exact=True).click()
-    page.go_back()
+    expect(page).to_have_url(live_server["url"] + "/library")
     expect(cards).to_have_count(5)
     expect(page.locator(".lv-card input:checked")).to_have_count(2)
 
 
 @pytest.mark.parametrize("confirm", [False, True])
-def test_prepare_full_resolution_handoff_receives_only_checked_frames(live_server, page, confirm):
+def test_prepare_full_resolution_receives_only_checked_frames(live_server, page, confirm):
     cards = _home(live_server, page)
     cards.first.locator("input").check()
     cards.last.locator("input").check()
@@ -512,8 +513,8 @@ def test_histogram_follows_rendered_pixels_and_review_note_clears_on_reflag(live
     cards.first.locator("img").dblclick()
     note = page.locator(".lv-flag-note")
     expect(note).to_contain_text("Eye out of focus")
-    page.locator(".lv-histogram summary").click()
-    values = page.locator(".lv-histogram small")
+    page.locator("#dialogBody .lv-histogram summary").click()
+    values = page.locator("#dialogBody .lv-histogram small")
     expect(values).to_contain_text("Near black ~100.0%")
     page.locator("#dialogBody").get_by_role("button", name="1:1", exact=True).click()
     expect(values).to_contain_text("Near channel limit ~100.0%")

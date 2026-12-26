@@ -242,8 +242,8 @@ window.VireoBatchEdits = (function() {
     return /** @type {NumericBatchEditField} */ (def);
   }
 
-  /** @param {number[]} ids */
-  async function open(ids) {
+  /** @param {number[]} ids @param {BatchEditOptions} [options] */
+  async function open(ids, options) {
     ids = Array.from(new Set(ids));
     if (!ids.length) return;
     if (opening || activeDialog) return;
@@ -259,9 +259,10 @@ window.VireoBatchEdits = (function() {
     var presetUi = presetControls(modal);
     var more = presetUi.more, presetSelect = presetUi.select;
     var presetButton = button('Apply preset…', more, applyPreset); presetButton.disabled = true;
-    button('Paste edit settings…', more, function() { perform(function() { return paste(ids); }); });
+    button('Paste edit settings…', more, function() { perform(function() { return paste(ids, options); }); });
     var status = element('div', null, modal); status.className = 'development-status'; status.setAttribute('role', 'status');
     var actions = element('div', null, modal); actions.className = 'development-actions';
+    var changed = false;
     var done = button('Done', actions, function() { modal.close(); });
     var busy = false;
     /** @type {Record<string, number | null>} */
@@ -288,6 +289,7 @@ window.VireoBatchEdits = (function() {
       try {
         var data = await action();
         if (data) {
+          changed ||= data.count > 0;
           status.textContent = resultMessage(data);
           preview.querySelectorAll('img').forEach(function(img) { img.src = '/thumbnails/' + img.dataset.photoId + '.jpg?v=' + Date.now(); });
           try { await reloadSummary(); } catch (_) { status.textContent += ' Reopen the editor to refresh current values.'; }
@@ -305,7 +307,7 @@ window.VireoBatchEdits = (function() {
       var value = Number(number.value); var path = setting.value; var operation = mode.value;
       if (operation === 'relative' && value === 0) return;
       var recipe = {}; put(recipe, path, value);
-      await perform(function() { return apply(ids, recipe, [path], operation, (operation === 'relative' ? 'Adjusted ' : 'Set ') + selectedDef().label.toLowerCase() + ' on selection'); });
+      await perform(function() { return apply(ids, recipe, [path], operation, (operation === 'relative' ? 'Adjusted ' : 'Set ') + selectedDef().label.toLowerCase() + ' on selection', options); });
     }
     async function applyPreset() {
       const preset = presets.find(function(p) { return String(p.id) === presetSelect.value; });
@@ -314,7 +316,7 @@ window.VireoBatchEdits = (function() {
         var available = preset.fields || defs.filter(function(f) { return f.path.indexOf('adjustments.') === 0; }).map(function(f) { return f.path; });
         var selected = await selectFields({title: 'Apply preset “' + preset.name + '”', fields: available, available: available});
         if (!selected) return null;
-        return apply(ids, preset.recipe || {}, selected, 'merge', 'Applied preset ' + preset.name);
+        return apply(ids, preset.recipe || {}, selected, 'merge', 'Applied preset ' + preset.name, options);
       });
     }
     slider.addEventListener('input', function() { number.value = slider.value; });
@@ -324,7 +326,11 @@ window.VireoBatchEdits = (function() {
     setting.addEventListener('change', configure); mode.addEventListener('change', configure);
     presetSelect.addEventListener('change', function() { presetButton.disabled = !presetSelect.value; });
     modal.addEventListener('cancel', function(event) { if (busy) event.preventDefault(); });
-    modal.addEventListener('close', function() { activeDialog = null; modal.remove(); }, {once: true});
+    modal.addEventListener('close', function() {
+      activeDialog = null;
+      modal.remove();
+      if (changed) options?.onApplied?.();
+    }, {once: true});
     modal.showModal(); setBusy(true);
     loadPresetOptions(modal, presetUi, function(loaded) { presets = loaded; });
     try {

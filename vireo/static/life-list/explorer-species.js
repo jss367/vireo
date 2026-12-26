@@ -23,7 +23,7 @@ import { escapeAttr, escapeHtml, photoThumbnailUrl, safeFetch } from './shared.j
   if (body) body.innerHTML = renderBreadcrumb() + '<div class="ll-exp-empty">Loading species…</div>';
   /** @type {{species:LifeNode[]}} */ var data;
   try {
-    data = await safeFetch('/api/life-list/explorer/species?genus=' + encodeURIComponent(node.id));
+    data = await safeFetch('/api/life-list/explorer/species?genus=' + encodeURIComponent(node.id), state.library?.request);
   } catch (e) {
     if (myReq !== state.explorerViewReqId) return;   // superseded — leave the newer view alone
     if (body) body.innerHTML = renderBreadcrumb() + '<div class="ll-exp-empty">Failed to load species.</div>';
@@ -63,7 +63,9 @@ import { escapeAttr, escapeHtml, photoThumbnailUrl, safeFetch } from './shared.j
   var common = (s.common_name && s.common_name !== s.name)
     ? '<div class="ll-sp-common">' + escapeHtml(s.common_name) + '</div>' : '';
   if (s.found) {
-    var thumb = s.photo ? photoThumbnailUrl(s.photo) : '';
+    var thumb = s.photo ? (state.library ?
+      '/api/library/media/' + encodeURIComponent(state.library.catalog) + '/' + s.photo.id + '/thumbnail'
+      : photoThumbnailUrl(s.photo)) : '';
     var img = thumb
       ? '<img src="' + escapeAttr(thumb) + '" alt="' + escapeAttr(s.photo ? s.photo.filename : s.name) + '" loading="lazy">'
       : '<div class="ll-sp-ph"></div>';
@@ -71,7 +73,9 @@ import { escapeAttr, escapeHtml, photoThumbnailUrl, safeFetch } from './shared.j
       + '<div class="ll-sp-info">'
       + '<div class="ll-sp-name">' + escapeHtml(s.name) + '</div>'
       + common
-      + '<span class="ll-sp-chip seen">✓ seen</span>'
+      + (state.library && s.photo?.identity
+        ? '<button type="button" data-life-id="' + escapeAttr(s.photo.identity) + '" data-life-name="' + escapeAttr(s.common_name || s.name) + '">View photos</button>'
+        : '<span class="ll-sp-chip seen">✓ seen</span>')
       + '</div></div>';
   }
   return '<div class="ll-sp missing"><div class="ll-sp-ph"></div>'

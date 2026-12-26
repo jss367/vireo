@@ -1,6 +1,12 @@
 /** Load catalog editing only when the user opens it. */
 export async function placeEditor() { return import('../keywords/place-editor.js'); }
 export async function keywordManager() { return import('../keywords/manager.js'); }
+export {LIFE_LIST_EXPORT_COLUMNS} from '../life-export/columns.js';
+export async function lifeExplorer() { return import('../life-list/explorer.js'); }
+export {openPinEditor, loadMapLibrary} from '../photo-pins/editor.js';
+export {browseForFolder} from '../library-sidebar/shared.js';
+export {processEditor} from '../process-settings/fields.js';
+export const exportPresets = window.VireoExportPresets;
 export {showComparison} from '../inat-comparison/queue.js';
 export {bindAxes,dateLabel,drawSavedViews} from '../library-sidebar/sidebar.js';
 export {request} from '../library-sidebar/shared.js';

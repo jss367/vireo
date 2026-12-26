@@ -1,6 +1,6 @@
 """Nightly checks of reversible controls with specific visible outcomes."""
 
-from macos_accessibility import attr, press
+from macos_accessibility import attr, descendants, press
 
 
 def toggle(ui, control):
@@ -16,11 +16,24 @@ def toggle(ui, control):
 def visit(ui, page, control):
     print(f"Check View → {page}")
     ui.menu(page)
-    # A fresh profile can first route a menu item through its Library view.
-    ui.wait(page, lambda: ui.find_id(control) or ui.find_id("libraryMaintenance"))
-    if not ui.find_id(control):
-        ui.expand("Library tools")
-        press(ui.control("leaveLibrary"))
+    if page in ("Keywords", "Review by species", "Dashboard"):
+        ui.wait(page, lambda: ui.find_id(control) or ui.find_id("libraryMaintenance"))
+        if not ui.find_id(control):
+            if page == "Keywords":
+                ui.click("Manage keywords", within="toolSummary")
+            elif page == "Dashboard":
+                control = "refreshView"
+            else:
+                # Open the disposable catalog's fixed selection in By species.
+                def start_review():
+                    return next(
+                        (item for item in descendants(ui.find_id("toolSummary"))
+                         if attr(item, "Role") == "AXButton" and
+                         (attr(item, "Title") or "").startswith(("Review ", "Continue review of "))),
+                        None,
+                    )
+
+                press(ui.wait("By species review", start_review))
     ui.control(control)
 
 

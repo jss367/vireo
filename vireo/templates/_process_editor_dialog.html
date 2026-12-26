@@ -1,0 +1,17 @@
+<div class="modal-overlay" id="processEditorModal" data-process-on="click:processDialogBackdrop">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="processEditorModalTitle" aria-describedby="processEditorModalDescription" style="width:440px;max-width:calc(100vw - 32px);">
+    <form id="processEditorForm" data-process-on="submit:submitProcessDialog">
+      <h3 id="processEditorModalTitle">Save process as new</h3>
+      <p id="processEditorModalDescription" style="font-size:13px;color:var(--text-dim);line-height:1.5;margin:0 0 14px;"></p>
+      <div id="processEditorNameField">
+        <label class="modal-label" for="processEditorName">Process name</label>
+        <input type="text" id="processEditorName" class="modal-input" maxlength="120" autocomplete="off">
+      </div>
+      <div class="modal-error" id="processEditorError" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn modal-btn-cancel" id="processEditorCancelBtn" data-process-on="click:closeProcessDialog">Cancel</button>
+        <button type="submit" class="modal-btn modal-btn-primary" id="processEditorSubmitBtn">Save process</button>
+      </div>
+    </form>
+  </div>
+</div>

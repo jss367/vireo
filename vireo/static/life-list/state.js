@@ -18,6 +18,8 @@
  * @property {Record<string,Promise<LifePhoto[]>>} lifeListLoadPromises
  *   One in-flight "more photos" page per species.
  * @property {Record<'species'|'photos',Record<string,boolean>|null>} lifeListExportColumnSelections
+ * @property {{request: RequestInit, catalog: string}|null} library
+ *   While embedded, every taxonomy request and photo link uses this view.
  * @property {LifeExplorer|null} explorerData
  *   Last payload from /api/life-list/explorer.
  * @property {LifeCrumb[]} explorerPath
@@ -47,6 +49,7 @@ export const state = {
   lifeListLightboxTaxonId: null,
   lifeListLoadPromises: {},
   lifeListExportColumnSelections: {species: null, photos: null},
+  library: null,
   explorerData: null,
   explorerPath: [],
   explorerRankView: null,

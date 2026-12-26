@@ -1,8 +1,8 @@
 // The Start button gate and stage toggles.
 // ES module.
 
-import { _classifyBlocked, _classifyBlockedMessage, refreshPipelineUI, schedulePlanRefresh } from './plan.js';
-import { markProcessModified, updateDerivedProcessControls } from './processes.js';
+import { _classifyBlocked, _classifyBlockedMessage } from './plan.js';
+import { processEditor } from './shared.js';
 import { hasPipelineSource } from './sources.js';
 import { state } from './state.js';
 
@@ -15,17 +15,6 @@ function updateMissingFolderNote() {
   note.textContent = scope?.missing_folder_note || '';
   note.className = 'status-msg ' + (scope?.photo_count ? 'note' : 'error');
   note.hidden = !note.textContent;
-}
-
-function classifierSelectionProblem() {
-  if (document.querySelector('[data-missing-model] input:checked')) {
-    return 'Install missing classifiers or uncheck them.';
-  }
-  if (document.querySelector('#modelPicker[data-loaded] .model-checkbox') &&
-      !document.querySelector('.model-checkbox:checked')) {
-    return 'Select a classifier or turn off Classify.';
-  }
-  return '';
 }
 
 export function updateStartButton() {
@@ -100,7 +89,7 @@ export function updateStartButton() {
   if (!btn.disabled) {
     var classifyEnableCb = /** @type {HTMLInputElement} */ (document.getElementById('enableClassify'));
     var classifyOn = classifyEnableCb && classifyEnableCb.checked;
-    const modelProblem = classifyOn && classifierSelectionProblem();
+    const modelProblem = classifyOn && processEditor.models.classifierSelectionProblem();
     if (modelProblem) {
       btn.disabled = true;
       if (actionStatus) actionStatus.textContent = modelProblem;
@@ -129,49 +118,4 @@ export function updateStartButton() {
   }
 }
 
-// -- Stage enable/disable dependencies --
-// Extract depends on Classify, and Eye Keypoints depends on Extract (needs
-// masks). Group is independent because it can regroup from cached features.
-/** @param {string} stage */
-export function onStageToggle(stage) {
-  var chain = ['classify', 'extract'];
-  var idx = chain.indexOf(stage);
-
-  if (idx >= 0) {
-    var cbId = 'enable' + stage.charAt(0).toUpperCase() + stage.slice(1);
-    var checked = /** @type {HTMLInputElement} */ (document.getElementById(cbId)).checked;
-    if (!checked) {
-      // Uncheck and disable all downstream
-      for (var i = idx + 1; i < chain.length; i++) {
-        var downId = 'enable' + (chain[i] || '').charAt(0).toUpperCase() + (chain[i] || '').slice(1);
-        var cb = /** @type {HTMLInputElement} */ (document.getElementById(downId));
-        cb.checked = false;
-        cb.disabled = true;
-      }
-    } else if (idx + 1 < chain.length) {
-      // Re-enable the immediate downstream checkbox
-      var nextId = 'enable' + (chain[idx + 1] || '').charAt(0).toUpperCase() + (chain[idx + 1] || '').slice(1);
-      /** @type {HTMLInputElement} */ (document.getElementById(nextId)).disabled = false;
-    }
-  }
-
-  // Sync eye keypoints to extract: if extract is off, eye keypoints can't
-  // run (no masks); when extract comes back on, leave eye keypoints
-  // unchecked so the user must opt in again.
-  var extCb = /** @type {HTMLInputElement} */ (document.getElementById('enableExtract'));
-  var ekCb = /** @type {HTMLInputElement} */ (document.getElementById('enableEyeKeypoints'));
-  if (extCb && ekCb && stage !== 'eyekeypoints') {
-    if (!extCb.checked) {
-      ekCb.checked = false;
-      ekCb.disabled = true;
-    } else {
-      ekCb.disabled = false;
-    }
-  }
-
-  updateDerivedProcessControls();
-  if (!state.applyingProcess) markProcessModified();
-  updateStartButton();
-  refreshPipelineUI();
-  schedulePlanRefresh();
-}
+export const onStageToggle = processEditor.onStageToggle;

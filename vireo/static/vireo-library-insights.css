@@ -1,0 +1,37 @@
+/* Scoped Dashboard charts, checklist controls and the Life List download. */
+#library .lv-insight { margin-bottom:18px; min-width:0; }
+#library .lv-insight h3 { margin:0; font-size:1.03em; }
+#library .lv-insight p { margin:6px 0 10px; }
+#library .lv-insight-grid { display:grid; gap:18px; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); }
+#library .lv-insight-head, #viewDialog .lv-life-tools, #library .lv-life-tools, #library .lv-life-modes {
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+}
+#library .lv-insight-head { justify-content:space-between; }
+#library .lv-insight-scroll { overflow:auto; }
+#library .lv-breakdown { max-height:180px; overflow:auto; }
+#library .lv-insight table { white-space:nowrap; }
+#library .lv-stat {
+  display:grid; align-items:center; grid-template-columns:minmax(0,2fr) minmax(20px,3fr) minmax(6ch,auto) 7ch;
+  width:100%; gap:8px; padding:7px; text-align:right; font-variant-numeric:tabular-nums;
+  font-size:inherit; border:1px solid transparent; background:transparent;
+}
+#library button.lv-stat > span:first-child { text-decoration:underline; text-decoration-color:var(--border-secondary); }
+#library .lv-stat > span:first-child { text-align:left; overflow-wrap:anywhere; }
+#library .lv-stat > span:last-child { color:var(--text-secondary); }
+#library .lv-meter { display:block; background:var(--bg-tertiary); height:9px; overflow:hidden; border-radius:4px; }
+#library .lv-meter > span { display:block; height:100%; background:var(--accent); }
+#library .lv-life-tools { color:var(--text-primary); margin-bottom:8px; }
+#library .lv-life-modes { gap:0; }
+#library .lv-life-modes button:not(:first-child) { margin-left:-1px; border-top-left-radius:0; border-bottom-left-radius:0; }
+#library .lv-life-modes button:not(:last-child) { border-top-right-radius:0; border-bottom-right-radius:0; }
+#library .lv-life-modes button[aria-pressed=true] { z-index:1; }
+#library .lv-checklist { font-variant-numeric:tabular-nums; }
+#library .lv-checklist td { white-space:nowrap; }
+#library .lv-checklist em { margin-left:8px; color:var(--text-secondary); }
+#library #tab-explorer .ll-exp { padding:8px 0; }
+#library #tab-explorer .ll-sb-svg { max-width:100%; height:auto; }
+#viewDialog .lv-life-fields {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));
+  gap:8px; border:1px solid var(--border-secondary); padding:12px; border-radius:6px;
+}
+#viewDialog .lv-life-fields[hidden] { display:none; }

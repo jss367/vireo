@@ -68,8 +68,7 @@ def test_date_order_follows_browse_highlights_and_library(live_server, page):
     page.locator("#viewAxes summary", has_text="Dates").click()
     expect(page.locator("#datesOrder")).to_have_accessible_name("Newest first")
     expect(days.first).to_have_attribute("data-row", "2024-06-15")
-    page.locator("#libraryMaintenance summary").click()
-    page.locator("#leaveLibrary").click()
+    page.goto(url + "/browse?classic=1")
     page.locator("#datesNavigation summary").click()
     expect(page.locator("#datesRows .species-target").first).to_contain_text("June 15, 2024")
 
@@ -431,7 +430,7 @@ def test_library_sidebar_says_what_each_empty_section_lacks(live_server, page):
     tools = page.locator("#libraryMaintenance")
     tools.locator("summary").click()
     expect(tools.locator("li")).to_have_text([
-        "Reopen review…", "Import photos", "Storage", "Classic Browse",
+        "Reopen review…", "Import photos", "Storage",
         "Folders, local copies and history", "Rescan folders…", "Manage videos…",
     ])
     expect(page.locator("#librarySidebar summary", has_text="About library views")).to_have_count(0)

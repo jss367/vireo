@@ -37,7 +37,7 @@ from web.location_edits import (
     serialize_photo_location,
 )
 from web.request_args import MAX_SELECTION_PHOTOS, parse_selection_photo_ids, too_many_photo_ids
-from web.review_guards import check_location, inspector_targets
+from web.review_guards import check_location, inspector_targets, metadata_guard
 
 if TYPE_CHECKING:
     from db import Database
@@ -494,6 +494,8 @@ def create_batch_blueprint(
         """
         db = get_db()
         body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return json_error("request body must be a JSON object")
         raw_ids = body.get("photo_ids", [])
         excluded = body.get("excluded")
         if not isinstance(raw_ids, list) or not raw_ids:
@@ -510,19 +512,20 @@ def create_batch_blueprint(
                 photo_ids.append(raw)
                 seen.add(raw)
 
-        accessible_state = db.photo_review.wildlife_excluded_states(photo_ids)
-        accessible_ids = [pid for pid in photo_ids if pid in accessible_state]
-        skipped_count = len(photo_ids) - len(accessible_ids)
+        # Inspector writes require the entire observed selection. Legacy
+        # requests still skip missing photos and report their count.
+        with metadata_guard(db, body, photo_ids), db.transaction():
+            accessible_state = db.photo_review.wildlife_excluded_states(photo_ids)
+            accessible_ids = [pid for pid in photo_ids if pid in accessible_state]
+            skipped_count = len(photo_ids) - len(accessible_ids)
 
-        desired = 1 if excluded else 0
-        changed_ids = [
-            photo_id
-            for photo_id in accessible_ids
-            if accessible_state[photo_id] != desired
-        ]
-        items = []
-        # The exclusions and their one undo entry land together.
-        with db.transaction():
+            desired = 1 if excluded else 0
+            changed_ids = [
+                photo_id
+                for photo_id in accessible_ids
+                if accessible_state[photo_id] != desired
+            ]
+            items = []
             for photo_id in changed_ids:
                 old_value = "1" if accessible_state[photo_id] else "0"
                 db.update_photo_wildlife_excluded(

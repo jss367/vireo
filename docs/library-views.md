@@ -80,7 +80,11 @@ To reuse adjustments, right-click the source frame and choose **Copy edit settin
 
 Choose a rating, color label or flag in the menu’s first rows. With 1 to 100 photos checked, the choice applies at once. With more photos checked, or none, Vireo shows how many photos would change and waits for you to confirm.
 
-The menu also opens the batch editor, prepares full-resolution files and reviews a deletion. These commands open the detailed grid with the chosen photos. Confirm the targets and file options before deleting.
+For checked photos, **Actions** also lets you add keywords, add to a fixed collection, edit photos together, prepare full-resolution files and review a deletion. Confirm the targets and file options before deleting.
+
+Right-click a photo and choose **Local storage** to cache originals for offline use, prepare full-resolution files or review how much space you can reclaim by releasing cached files.
+
+Choose **Actions → Adjust capture time** to change the time zone, shift the clock by a number of minutes or do both. Choose **Preview changes** to compare sample times before and after. This writes to the originals. **Keep backup copies of the originals** starts checked. Changing any setting requires a new preview.
 
 ### Inspect and tag photos in the grid
 
@@ -90,9 +94,12 @@ With no photos checked, the panel summarizes the current view, including its mos
 
 - To tag a whole outing, type a place under **Location** or choose a saved place. **Fill missing** keeps existing locations. **Set on all** asks before replacing any assigned locations. Species and other keywords stay in place. You can assign a location to the entire selection, including photos beyond the loaded grid. One **Undo** restores all previous locations.
 - Type in **Add keyword** to choose an existing tag or enter a new one. **Add to** fills in a tag on the photos missing it. The **×** beside a tag asks before removing it from the checked photos that have it.
+- Check **No wildlife** to exclude the selected photos from wildlife detection and classification. For mixed selections the Inspector shows how many are excluded. **Include all** clears the exclusion.
 - If any selected photo is offline or has a pending transfer, you can read the selection’s metadata. Uncheck those photos to edit the others. Use **Undo** to reverse an edit.
 
-Choose **Details** for the full metadata panel, collections, calendar and additional batch tools. With nothing checked, Details opens the current view. With photos checked, it opens just those photos. Offline photos appear as read-only cards. Use **Back** to return to the Library grid.
+With one photo checked, **File information** shows camera and exposure details. Open **Histogram** for the thumbnail’s tonal range. The viewer’s histogram follows the rendered image as you zoom. Expand **Metadata and XMP** to search embedded metadata and compare sidecar keywords with catalog tags. You can also step through checked photos with **Actions → Details and metadata**.
+
+Under **Location**, look for the coordinates, their source and the accuracy radius when known. **Show map** loads the map on demand. Use **Set photo pin** to adjust individual photos, or select several and choose **Actions → Set photo pin**. To change the fallback coordinates for every photo using a saved place, use **Set place pin** beside its name.
 
 **While a photo is open, a shortcut edits only that photo**, even when the grid has a selection. In the grid, shortcuts edit the checked photos or, if none are checked, the focused card. With neither a selection nor a focused card, rating and flag shortcuts do nothing.
 
@@ -146,7 +153,7 @@ Choose a tab to switch tools. Open **Pages** to see every tool that works with t
 
 While you are in a review tool or on the Highlights page, choose **Library** in the navigation bar to return to the grid with your photo view intact. Pages such as Import and Jobs have their own scope, and **Library** returns from them the same way. Links to a specific photo or collection open their own selection, and **Library** still returns to your view.
 
-The **Library** button and the Library's tabs stay in a browser tab until you ask for classic navigation there. Changing an option inside a tool, following a link, reloading and going back all keep them. To leave, open **Library tools** in the Library sidebar and choose the **Classic** entry, such as **Classic Browse**. An address with `classic=1` in its query does the same. Closing the browser tab also ends it.
+Switching between Library tools keeps your view and the photos you checked. The **Actions** badge shows the selection count. Map, Dashboard and Life List summarize the current view. Use **Show on map** to restrict Map to a selection. Older bookmarks with `classic=1` still open their original pages.
 
 ## Upgrading from workspaces
 
@@ -202,10 +209,18 @@ When the photo uses the saved point, the iNaturalist submission form includes th
 
 ## Tool limits and edits
 
-Life List shows your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. The Highlights page ranks every species in the view, including species that only have AI predictions, and leaves out rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools.
+**Map** groups nearby photos, colors points by species and shows a legend. Select a cluster to browse its photos. Use **Map layer** to change the background. A named place needs coordinates to appear on the map.
+
+**Dashboard** shows when you took photos, your ratings and flags, common tags and species, and how much analysis has finished. Choose a year or a folder to see the matching photos in Browse.
+
+**Life List** counts confirmed species with a species-rank match in this view. Choose **Photos**, **Checklist** or **Explorer**. Sort by life order to see when each species first appeared. **Species names** offers common names, scientific names and verified eBird matches. **Export Life List** can download a checklist, filenames, CSV or JSON. Check whether to include place names before sharing.
+
+Life List shows your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. The Highlights page ranks every species in the view, including species that only have AI predictions, and leaves out rejected frames.
 
 Use **Actions** on a selection, or on the whole matching set when nothing is selected. The menu’s first line says which. A checked stack includes its matching frames. A rating, flag or color label applies at once to a selection of up to 100 photos. For a larger selection or the whole view, review the count and confirm. Ratings, flags and color labels change shared photo metadata. The original settings context still holds undo history. Starting a review from a saved or filtered view fixes its photos as a review set. Later changes to a live view leave the review set intact. Vireo names the set after the view or its filters and the date, for example *Brazil 2026 · Dec 25, 2026*, and the review tool shows that name in its photo picker. When you choose a review tab on a view that already has a review set, **Continue review of** that set is the first choice, with the set's photo count and date. **Start a new review** makes another set from the photos in the view now. A review set keeps its photos when the view stops matching them, so **Continue review of** stays on the tab when the view has no photos left, and beside checked photos. **Start a new review** is offered only while the view has photos. **Library tools → Reopen review** lists every review set with its photo count and date. To name a set yourself, choose **Actions → Fixed collection**. A collection spanning several earlier photo sets only appears in pickers that can show all its photos. The separate **Review** tab opens encounter review with its own history.
 
-Choose **Actions → Export** to preview the files before exporting. Export and Process identify offline skips. Review the export preset and destination or the saved process and stage plan. If you have no saved process, the preview links to the **Process** page, where you can save one. To export a named edit, open one photo and choose its version. A change in the targets, settings, version or source content can require a new preview. Follow progress and cancellation in Jobs.
+Choose **Actions → Export** to select or save a preset and review the destination, filenames, image settings and metadata. To export a named edit, open one photo and choose its version. **Check export** shows the file count and which location data is available.
+
+Choose **Actions → Process** to choose or save a process, select stages and models, and configure advanced settings. Use **Review plan** to check what will run. Both tools identify offline skips. A change in the targets, settings, version or source content can require a new preview. Follow progress and cancellation in Jobs.
 
 A selection can span previous photo sets. You can rate, flag, export, process or open a fixed collection from the current view. Local work and pending archive transfers must finish before the library viewer can start an action on those files. Import, backup, storage and recovery continue to use their own destinations and scope.

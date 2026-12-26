@@ -20,10 +20,6 @@ export const state = {
   // 'folders' or 'collection'.
   sourceMode: 'folders',
 
-  // True while a saved process is being applied to the stage toggles, so the
-  // toggle handlers do not mark the process modified.
-  applyingProcess: false,
-
   // The collection preview response, and which of its files are selected
   // ({filePath: true/false}).
   previewData: null,

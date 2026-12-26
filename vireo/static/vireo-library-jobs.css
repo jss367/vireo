@@ -1,0 +1,33 @@
+#library dialog:has(.lv-job:not([hidden])) { width:min(830px,94vw); }
+#library .lv-job { margin-top:16px; }
+#library #viewDialog .lv-job form { display:block; }
+#library .lv-job label { line-height:1.55; }
+#library .lv-job input[type=checkbox] { flex:none; margin:0 4px 0 0; }
+#library .lv-job h3 { margin:0 0 8px; font-size:14px; }
+#library .lv-job .lv-hint { color:var(--text-secondary); line-height:1.55; }
+#library .lv-job #strategySelect { width:auto; min-width:0; margin:0; }
+#library .lv-job .process-picker { max-width:100%; }
+#library .lv-job .process-picker button { flex:none; }
+#library .lv-process-section { margin-top:16px; border-top:1px solid var(--border-secondary); padding-top:14px; }
+#library .lv-stage-options { display:flex; gap:6px 16px; flex-wrap:wrap; margin-bottom:10px; }
+#library .lv-stage-options label:has(:disabled) { color:var(--text-muted); }
+#library .lv-process-pickers { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-bottom:16px; }
+#library .lv-process-pickers :is(#labelsPicker,#modelPicker) { max-height:150px; overflow:auto; font-size:13px; overflow-wrap:anywhere; }
+#library .lv-job summary { cursor:pointer; font-weight:600; }
+#library .lv-job details[open] summary { margin-bottom:8px; }
+#library .lv-job details label { display:block; margin-top:6px; }
+#library #libraryExtraction .setting-row { display:grid; grid-template-columns:1fr 1fr 2fr; gap:16px; }
+#library #libraryExtraction .setting-item { min-width:0; }
+#library #libraryExtraction #cfgProxy { max-width:80%; }
+#library #exportOverlay .export-metadata-options { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+#library #exportOverlay .export-metadata-option { font-size:12px; display:flex; align-items:center; cursor:pointer; }
+#library #exportOverlay .export-metadata-help { font-size:11px; color:var(--text-muted); }
+#library #exportOverlay .export-var-pill { font-size:11px; padding:2px 6px; }
+#library #exportOverlay #exportPreset { margin:0; }
+#library .lv-job-review { overflow-wrap:anywhere; }
+#library .lv-job-review ul { padding-left:18px; line-height:1.6; }
+#library .lv-job-review strong { font-weight:600; }
+#library .lv-job-review .lv-blocked { color:var(--danger); }
+@media (max-width:620px) {
+  #library #libraryExtraction .setting-row, #library .lv-process-pickers { grid-template-columns:minmax(0,1fr); gap:6px; }
+}

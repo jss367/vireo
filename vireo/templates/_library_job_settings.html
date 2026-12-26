@@ -1,0 +1,60 @@
+{# Each settings editor moves into the Library dialog for one preview.
+   Keeping the nodes alive preserves the shared preset event handlers. #}
+<div id="libraryJobForms" hidden>
+  <div id="libraryProcessEditor" class="lv-job">
+    {% include "_process_picker.html" %}
+    <p class="lv-hint" id="libraryProcessHint"></p>
+    <section class="lv-process-section">
+      <h3>Stages</h3>
+      <div class="lv-stage-options">
+        <label><input type="checkbox" id="enableClassify" data-stage="classify"> Classify</label>
+        <label title="Requires Classify"><input type="checkbox" id="enableExtract" data-stage="extract" disabled> Extract features</label>
+        <label title="Requires Extract features"><input type="checkbox" id="enableEyeKeypoints" data-stage="eyekeypoints" disabled> Detect eye keypoints</label>
+        <label><input type="checkbox" id="enableGroup" data-stage="group"> Group encounters</label>
+      </div>
+      {% include "_process_post_options.html" %}
+    </section>
+    <section class="lv-process-section" id="libraryClassify" hidden>
+      <div class="lv-process-pickers">
+        <div>
+          <h3>Classifier models</h3>
+          <div id="modelPicker"></div>
+        </div>
+        <div>
+          <h3>Species lists for this run</h3>
+          <div id="labelsPicker"></div>
+          <p id="labelsPickerNote" class="lv-hint"></p>
+          <p id="libraryLabelHint" class="lv-hint">Leave all lists unchecked to use your configured defaults.</p>
+        </div>
+      </div>
+      <details>
+        <summary>More options for this run</summary>
+        <label><input type="checkbox" id="chkReclassify"> Re-classify previously identified photos</label>
+        <label><input type="checkbox" id="chkDownloadTaxonomy" checked> Download taxonomy if missing</label>
+        <label><input type="checkbox" id="chkRawSubjectAnalysis"> RAW subject exposure (experimental)</label>
+        <p class="lv-hint">RAW exposure analysis recomputes identification and quality using a corrected crop. Originals stay unchanged.</p>
+      </details>
+    </section>
+    <details class="lv-process-section" id="libraryExtraction" hidden>
+      <summary>Extraction defaults for this catalog</summary>
+      <p>Saving updates defaults for all processes in this catalog.</p>
+      {% include "_process_extraction.html" %}
+      <button type="button" id="saveExtraction" disabled>Save extraction defaults</button>
+      <span id="extractionStatus" role="status"></span>
+    </details>
+    <div class="lv-dialog-footer">
+      <button type="button" class="lv-primary" id="libraryReviewPlan">Review plan</button>
+    </div>
+    {% include "_process_editor_dialog.html" %}
+  </div>
+  <div id="libraryExportEditor" class="lv-job">
+    <div id="exportOverlay">
+      {% include "_photo_export_settings.html" %}
+      <div class="lv-dialog-footer">
+        <button type="button" class="lv-primary" id="exportSubmitBtn">Check export</button>
+      </div>
+    </div>
+    {% include "_export_preset_dialog.html" %}
+  </div>
+</div>
+<script defer src="/static/vireo-export-presets.js"></script>

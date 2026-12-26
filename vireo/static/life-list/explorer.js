@@ -18,11 +18,17 @@ import { escapeAttr, escapeHtml, hasEventSource, safeEventSource, safeFetch } fr
 // the default Aves root). Stores the payload and re-renders.
 /** @param {string|number=} rootId */ export async function loadExplorer(rootId) {
   var panel = /** @type {HTMLElement} */ (document.getElementById('tab-explorer'));
-  state.explorerViewReqId++;   // invalidate any in-flight /rank or /species fetch from the old class
+  if (!panel) return;
+  const generation = ++state.explorerViewReqId;
   panel.innerHTML = '<div class="ll-exp"><div class="ll-exp-empty">Loading…</div></div>';
   try {
-    state.explorerData = await safeFetch('/api/life-list/explorer' + (rootId ? ('?root=' + encodeURIComponent(rootId)) : ''));
+    /** @type {LifeExplorer} */
+    const data = await safeFetch('/api/life-list/explorer' +
+      (rootId ? ('?root=' + encodeURIComponent(rootId)) : ''), state.library?.request);
+    if (generation !== state.explorerViewReqId) return;
+    state.explorerData = data;
   } catch (e) {
+    if (generation !== state.explorerViewReqId) return;
     panel.innerHTML = '<div class="ll-exp"><div class="ll-exp-empty">Failed to load explorer.</div></div>';
     return;
   }
@@ -40,7 +46,7 @@ import { escapeAttr, escapeHtml, hasEventSource, safeEventSource, safeFetch } fr
     /** @type {{job_id?:string}} */ var data = await safeFetch('/api/jobs/download-taxonomy', { method: 'POST' }, { toast: false });
     if (hasEventSource() && data && data.job_id) {
       safeEventSource('/api/jobs/' + data.job_id + '/stream', {
-        onComplete: function() { loadExplorer(); }
+        onComplete: function() { if (btn.isConnected) loadExplorer(); }
       });
     }
   } catch (e) {
@@ -176,7 +182,9 @@ export function wireSummaryBar() {
     html += '<li><span class="ll-unmatched-name">' + escapeHtml(entry.name) + '</span>'
       + '<span class="ll-unmatched-reason">&mdash; ' + escapeHtml(reason)
       + ' &middot; ' + photos + '</span>'
-      + '<a href="' + escapeAttr(uncountedBrowseHref(entry)) + '">View photos</a></li>';
+      + (state.library
+        ? '<button type="button" data-life-uncounted data-life-id="' + escapeAttr(entry.filter_token) + '" data-life-name="' + escapeAttr(entry.name) + '">View photos</button>'
+        : '<a href="' + escapeAttr(uncountedBrowseHref(entry)) + '">View photos</a>') + '</li>';
   });
   html += '</ul>';
   if (truncated) html += '<div style="margin-top:4px;">…and ' + (count - shown.length) + ' more not shown.</div>';
@@ -203,7 +211,52 @@ export function wireSummaryBar() {
   html += renderUncountedGroup(
     u.workspace, workspaceCount,
     workspaceCount + ' identification label' + (workspaceCount === 1 ? '' : 's')
-      + " elsewhere in this library can't be assigned to one taxonomic class."
+      + (state.library ? ' in this view' : ' elsewhere in this library')
+      + " can't be assigned to one taxonomic class."
   );
   return html;
+}
+
+/** The explorer panel's rendered controls; the panel is re-rendered on every load. */
+export function bindExplorerControls() {
+  var panel = /** @type {HTMLElement} */ (document.getElementById('tab-explorer'));
+  panel.addEventListener('click', function(event) {
+    var button = event.target instanceof Element && event.target.closest('button[data-explorer-download]');
+    if (button) explorerDownloadTaxonomy(/** @type {HTMLButtonElement} */ (button));
+  });
+  panel.addEventListener('change', function(event) {
+    if (event.target instanceof HTMLSelectElement && event.target.id === 'explorerClass') {
+      loadExplorer(event.target.value);
+    }
+  });
+}
+
+/**
+ * Attach the same Explorer to a Library view. Invalidate all outstanding
+ * reads when changing views so a late class or genus never repaints it.
+ * @param {HTMLElement} panel @param {Record<string,any>} source @param {AbortSignal} signal
+ * @param {(identity:string, label:string, uncounted:boolean)=>void} browse
+ */
+export function mountExplorer(panel, source, signal, browse) {
+  if (signal.aborted || !panel.isConnected) return;
+  state.library = {catalog:source.view.catalog, request:{
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({library_source:source}), signal,
+  }};
+  signal.addEventListener('abort', () => {
+    state.explorerViewReqId++;
+    clearTimeout(state.rankSearchTimer ?? undefined);
+    state.explorerData = null;
+    state.explorerLeafData = null;
+    state.explorerLeafGenus = null;
+    state.library = null;
+    document.getElementById('explorerSunburstTip')?.remove();
+  }, {once:true});
+  panel.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const id = event.target.closest('[data-life-id]');
+    if (id) browse(id.getAttribute('data-life-id') || '', id.getAttribute('data-life-name') || '', id.hasAttribute('data-life-uncounted'));
+  });
+  bindExplorerControls();
+  return loadExplorer();
 }

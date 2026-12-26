@@ -8,13 +8,12 @@ Use the **Behavior** and **Current route** columns to locate a workflow. **Relat
 | --- | --- |
 | Library | Start in the default grid or its photo viewer. Exercise the action, the state after it and the path back. |
 | Shared tool | Check the handoff from Library and run the tool’s own tests for the controls inside it. |
-| Details | Check that the detailed grid receives exactly the chosen photos, refuses a partial action and preserves the way back. Run the original tests inside that grid. |
 | Changed workflow | Keep the user-visible outcome where it applies. Check the new interaction described below. |
 | Retired mechanism | The old floating action bar or workspace startup code has no equivalent on the landing page. Keep testing it where the original grid still uses it. |
 
 ## Review before release
 
-Start with a test catalog that has a burst, paired files, rated photos, an offline folder and enough photos to scroll past two pages. Open the app at `/` after setup. Confirm it lands on `/library`. Keep the original grid available for the workflows that use it.
+Start with a test catalog that has a burst, paired files, rated photos, an offline folder and enough photos to scroll past two pages. Open the app at `/` after setup. Confirm it lands on `/library`. Check explicit bookmarks to the original grid separately.
 
 - [ ] **Viewer and inspection.** Step quickly in both directions, including with a slow thumbnail and while closing. The filename, pixels, review controls and return focus must refer to the same frame. Check Fit, 1:1, fullscreen, retry, the position counter and Inspect across a page boundary. Try one unavailable original. The default viewer warms at most two nearby small previews. Inspect uses the shared viewer’s separate memory budget and eye tracking.
 - [ ] **Keyboard and selection.** Click a photo to select it. Check a range and double-click a checked photo to open it. Confirm the group stays checked. Remove one photo with its checkbox, Space or a modifier click. Clear the selection with Escape, empty grid space and Clear selection. Confirm no edit targets remain. Right-click inside and outside a selection, compare, rate, label, undo and redo. Confirm that a shortcut in either viewer targets only its visible photo. Typing into search must leave review marks alone.

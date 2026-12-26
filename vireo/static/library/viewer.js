@@ -89,7 +89,7 @@ function watchDisplay(signal,fit) {
 }
 
 /** @param {HTMLElement} stage @param {AbortSignal} signal */
-function histogram(stage,signal) {
+export function histogram(stage,signal) {
   const section = node('details','','lv-histogram');
   const canvas = node('canvas');
   canvas.width = 320;

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from ebird_names import add_ebird_names
 from flask import Blueprint, current_app, jsonify, make_response, request
 from highlights_payload import build_life_list_payload
+from services import library_life_list
 from services.library_views import ResolvedView
 from video_sightings import confirmed_rows
 
@@ -139,7 +140,9 @@ def _explorer_classes(
     return classes
 
 
-def _build_explorer_payload(db: Database, root_id: int | None = None) -> JsonDict:
+def _build_explorer_payload(
+    db: Database, root_id: int | None = None, *, view: JsonDict | None = None,
+) -> JsonDict:
     """Completeness tree (down to genus) for one class. Species leaves load
     separately via _build_explorer_species. Honest about the two failure
     states: taxonomy-not-downloaded and unmatched species."""
@@ -155,10 +158,11 @@ def _build_explorer_payload(db: Database, root_id: int | None = None) -> JsonDic
         return _explorer_unavailable(taxonomy_ready=True)
 
     rows = db.species_curation.get_taxon_subtree(root["id"])
-    found = _found_taxa(db)
+    found = _found_taxa(db) if view is None else view["found"]
     summary, top = _explorer_tree(rows, root["id"], found)
 
-    uncounted = db.species_curation.get_life_list_uncounted_identifications()
+    uncounted = (db.species_curation.get_life_list_uncounted_identifications()
+                 if view is None else view["uncounted"])
     scoped_uncounted = [
         entry for entry in uncounted
         if entry["class"] is not None and entry["class"]["id"] == root["id"]
@@ -197,14 +201,15 @@ def _build_explorer_payload(db: Database, root_id: int | None = None) -> JsonDic
     }
 
 
-def _build_explorer_species(db: Database, genus_id: int) -> JsonDict:
+def _build_explorer_species(db: Database, genus_id: int, *, view: JsonDict | None = None) -> JsonDict:
     """Found+missing species directly under a genus, found ones with a
     representative photo. Found sorted first, then missing; each alphabetical."""
     rows = [r for r in db.species_curation.get_taxon_subtree(genus_id, max_depth=1)
             if r["rank"] == "species"]
-    found = _found_taxa(db)
+    found = _found_taxa(db) if view is None else view["found"]
     found_ids = [r["id"] for r in rows if r["id"] in found]
-    photos = db.species_curation.get_life_list_best_photo_by_taxon(found_ids)
+    photos = (db.species_curation.get_life_list_best_photo_by_taxon(found_ids)
+              if view is None else view["photos"])
     species = []
     for r in rows:
         is_found = r["id"] in found
@@ -218,7 +223,9 @@ def _build_explorer_species(db: Database, genus_id: int) -> JsonDict:
     return {"genus_id": genus_id, "species": species}
 
 
-def _build_explorer_rank(db: Database, rank: str, root_id: int | None = None) -> JsonDict:
+def _build_explorer_rank(
+    db: Database, rank: str, root_id: int | None = None, *, view: JsonDict | None = None,
+) -> JsonDict:
     """Flat list of all taxa at `rank` under the class root, each flagged
     found/unfound. Server-authoritative so it agrees with the summary chips."""
     if rank not in _EXPLORER_RANKS:
@@ -234,7 +241,7 @@ def _build_explorer_rank(db: Database, rank: str, root_id: int | None = None) ->
         return empty
 
     rows = db.species_curation.get_taxon_subtree(root["id"])
-    found = _found_taxa(db)
+    found = _found_taxa(db) if view is None else view["found"]
     nodes = {r["id"]: {**r, "children": [], "found_species": 0,
                        "total_species": 0}
              for r in rows}
@@ -267,7 +274,7 @@ def _build_explorer_rank(db: Database, rank: str, root_id: int | None = None) ->
     found_species_ids = [n["id"] for n in targets
                          if rank == "species" and n["found_species"] > 0]
     photos = (db.species_curation.get_life_list_best_photo_by_taxon(found_species_ids)
-              if found_species_ids else {})
+              if found_species_ids and view is None else (view or {}).get('photos', {}))
 
     items = []
     for n in targets:
@@ -387,26 +394,43 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError, visual: Vis
             "has_more": entry["has_more"],
         })
 
-    @blueprint.route("/api/life-list/explorer")
+    def explorer_read(kind: str) -> ResponseReturnValue:
+        db = get_db()
+        root = request.args.get("root", type=int)
+        genus = request.args.get("genus", type=int)
+        with db.transaction():
+            view = None
+            if request.method == "POST":
+                body = request.get_json(silent=True)
+                source = body.get("library_source") if isinstance(body, dict) else None
+                if not isinstance(source, dict):
+                    return json_error("Choose a photo view.")
+                try:
+                    db.hold_read_snapshot()
+                    rel = ResolvedView(db, source, visual).rel
+                    view = library_life_list.explorer(db, rel, tree=kind == "tree")
+                except ValueError as exc:
+                    return json_error(str(exc))
+            if kind == "tree":
+                return jsonify(_build_explorer_payload(db, root_id=root, view=view))
+            if kind == "rank":
+                rank = request.args.get("rank", "family")
+                return jsonify(_build_explorer_rank(db, rank, root_id=root, view=view))
+            if not genus:
+                return jsonify({"genus_id": None, "species": []})
+            return jsonify(_build_explorer_species(db, genus, view=view))
+
+    @blueprint.route("/api/life-list/explorer", methods=["GET", "POST"])
     def api_life_list_explorer() -> ResponseReturnValue:
-        db = get_db()
-        root_id = request.args.get("root", type=int)  # None -> default Aves
-        return jsonify(_build_explorer_payload(db, root_id=root_id))
+        return explorer_read("tree")
 
-    @blueprint.route("/api/life-list/explorer/species")
+    @blueprint.route("/api/life-list/explorer/species", methods=["GET", "POST"])
     def api_life_list_explorer_species() -> ResponseReturnValue:
-        db = get_db()
-        genus_id = request.args.get("genus", type=int)
-        if not genus_id:
-            return jsonify({"genus_id": None, "species": []})
-        return jsonify(_build_explorer_species(db, genus_id))
+        return explorer_read("species")
 
-    @blueprint.route("/api/life-list/explorer/rank")
+    @blueprint.route("/api/life-list/explorer/rank", methods=["GET", "POST"])
     def api_life_list_explorer_rank() -> ResponseReturnValue:
-        db = get_db()
-        rank = request.args.get("rank", "family")
-        root_id = request.args.get("root", type=int)
-        return jsonify(_build_explorer_rank(db, rank, root_id=root_id))
+        return explorer_read("rank")
 
     _LIFE_LIST_EXPORT_FORMATS = {
         "json": "json",
@@ -561,6 +585,20 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError, visual: Vis
                 lines.append(filename)
         return "\n".join(lines) + ("\n" if lines else "")
 
+    def export_columns(fmt: str, detail: str) -> list[str] | None:
+        if "columns" not in request.args:
+            return None
+        if fmt != "csv":
+            raise ValueError("columns is only supported for csv exports")
+        available = _LIFE_LIST_PHOTO_CSV_COLUMNS if detail == "photos" else _LIFE_LIST_SPECIES_CSV_COLUMNS
+        selected = {key.strip() for key in request.args.get("columns", "").split(",") if key.strip()}
+        if not selected:
+            raise ValueError("select at least one csv column")
+        unknown = selected.difference(available)
+        if unknown:
+            raise ValueError("unknown csv columns: " + ", ".join(sorted(unknown)))
+        return [key for key in available if key in selected]
+
     @blueprint.route("/api/life-list/export", methods=["GET", "POST"])
     def api_life_list_export() -> ResponseReturnValue:
         fmt = (request.args.get("format") or "json").strip().lower()
@@ -576,36 +614,16 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError, visual: Vis
         if photo_mode not in {"best", "all"}:
             return json_error("photos must be best or all")
 
-        csv_columns = None
-        if "columns" in request.args:
-            if fmt != "csv":
-                return json_error("columns is only supported for csv exports")
-            available_columns = (
-                _LIFE_LIST_PHOTO_CSV_COLUMNS
-                if detail == "photos"
-                else _LIFE_LIST_SPECIES_CSV_COLUMNS
-            )
-            requested_columns = {
-                column.strip()
-                for column in request.args.get("columns", "").split(",")
-                if column.strip()
-            }
-            if not requested_columns:
-                return json_error("select at least one csv column")
-            unknown_columns = requested_columns.difference(available_columns)
-            if unknown_columns:
-                return json_error(
-                    "unknown csv columns: " + ", ".join(sorted(unknown_columns))
-                )
-            csv_columns = [
-                column for column in available_columns
-                if column in requested_columns
-            ]
+        try:
+            csv_columns = export_columns(fmt, detail)
+        except ValueError as exc:
+            return json_error(str(exc))
 
         db = get_db()
         selected_entries = None
-        if request.method == "POST":
-            body = request.get_json(silent=True)
+        body = request.get_json(silent=True) if request.method == "POST" else None
+        library = isinstance(body, dict) and "library_source" in body
+        if request.method == "POST" and not library:
             entries = body.get("entries") if isinstance(body, dict) else None
             if not isinstance(entries, list) or not entries:
                 return json_error("select at least one Life List entry")
@@ -621,11 +639,26 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError, visual: Vis
             None if uses_photo_scope and photo_mode == "all"
             else request.args.get("photos_per_species", 12, type=int)
         )
-        payload = build_life_list_payload(
-            db,
-            photos_per_species=payload_photos_per_species, include_videos=True,
-            selected_entries=selected_entries,
-        )
+        if isinstance(body, dict) and library:
+            if not isinstance(body["library_source"], dict) or "entries" in body:
+                return json_error("Choose a photo view.")
+            try:
+                with db.transaction():
+                    db.hold_read_snapshot()
+                    rel = ResolvedView(db, body["library_source"], visual).rel
+                    payload = library_life_list.export(
+                        db, rel, names=body.get("life_names", "common"),
+                        all_photos=photo_mode == "all" and (uses_photo_scope or fmt == "json"),
+                        include_locations=_life_list_export_bool_arg("include_locations"),
+                    )
+            except ValueError as exc:
+                return json_error(str(exc))
+        else:
+            payload = build_life_list_payload(
+                db,
+                photos_per_species=payload_photos_per_species, include_videos=True,
+                selected_entries=selected_entries,
+            )
         if selected_entries is not None and len(payload["species"]) != len(selected_entries):
             return json_error("Life List changed. Refresh and try again.", 409)
         if not _life_list_export_bool_arg("include_locations"):

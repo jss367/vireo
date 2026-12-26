@@ -55,12 +55,12 @@ def recover(trashed, original, expected):
 def check_system_actions(ui, volume, original):
     import AppKit
     from macos_accessibility import press
-    from macos_workflows import classic_browse, delete_option, photo_menu
+    from macos_workflows import delete_option, library_browse, photo_menu
 
     if not volume.is_mount() or original.resolve().parent != volume / "Photos":
         raise RuntimeError("Refusing to remove a file outside the dedicated test volume")
     expected = original.read_bytes()
-    classic_browse(ui, original.name)
+    library_browse(ui, original.name)
 
     print("Check Copy path on the disposable clipboard")
     board = AppKit.NSPasteboard.generalPasteboard()

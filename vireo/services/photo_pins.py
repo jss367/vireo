@@ -50,8 +50,8 @@ def _photo(row: Row, place: Row | None) -> JsonDict:
     }
 
 
-def preview(db: Database, photo_ids: list[int]) -> JsonDict | None:
-    rows = db.locations.pin_review_rows(photo_ids)
+def preview(db: Database, photo_ids: list[int], *, library_scope: JsonDict | None = None) -> JsonDict | None:
+    rows = db.locations.pin_review_rows(photo_ids, library=library_scope is not None)
     if len(rows) != len(photo_ids):
         return None
     places = db.locations.get_photo_leaves(photo_ids)
@@ -59,7 +59,10 @@ def preview(db: Database, photo_ids: list[int]) -> JsonDict | None:
     # Include the saved review identity so a newer pin at the same coordinates
     # cannot be removed by a stale dialog.
     evidence = [(dict(rows[pid]), dict(places[pid]) if pid in places else None) for pid in photo_ids]
-    token = hashlib.sha256(json.dumps([db.catalog_key, evidence], sort_keys=True).encode()).hexdigest()
+    # A Library preview cannot authorize a write in a different view or in
+    # Browse, which has its own workspace visibility rules.
+    owner = [db.library.catalog(), library_scope] if library_scope is not None else db.catalog_key
+    token = hashlib.sha256(json.dumps([owner, evidence], sort_keys=True).encode()).hexdigest()
     return {"photos": photos, "token": token}
 
 

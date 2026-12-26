@@ -183,7 +183,9 @@ class LibraryRepository:
         row = self.conn.execute(
             f"""
             SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, p.camera_model,
-                   p.lens, f.path, f.status FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
+                   p.camera_make, p.lens, p.width, p.height, p.file_size, p.companion_path,
+                   p.focal_length, p.aperture, p.iso, p.shutter_speed, p.quality_score, p.sharpness,
+                   f.path, f.status FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
             JOIN folders f ON f.id = p.folder_id WHERE s.id = ?
         """,
             [*rel.params, photo_id],
@@ -509,7 +511,7 @@ class LibraryRepository:
             (term, limit, offset),
         ).fetchall()
 
-    def summary_groups(self, rel, tool, limit, offset, term):
+    def summary_groups(self, rel, tool, limit, offset, term, *, life_order="name"):
         # Aliases share an identity. COUNT(DISTINCT id) counts the photo once,
         # and equal copies of the winning id never change the first row.
         where = ""
@@ -521,7 +523,15 @@ class LibraryRepository:
         total = None
         # Keep rejected-only groups out of the page count as well as the ranking.
         eligible = "AND p.flag IS NOT 'rejected'" if tool == "highlights" else ""
-        if rel.entire_library:
+        ordering = {
+            "name": "label COLLATE NOCASE, identity",
+            "first": "first_seen IS NULL, first_seen, label COLLATE NOCASE, identity",
+            "latest": "last_seen DESC, label COLLATE NOCASE, identity",
+            "count": "total DESC, label COLLATE NOCASE, identity",
+        }
+        if life_order not in ordering:
+            raise ValueError("Unknown Life List order")
+        if rel.entire_library and life_order == "name" and limit > 0:
             page = self._tag_page(where, eligible, term, limit, offset)
             if not page:
                 return {"groups": [], "card_total": 0}
@@ -536,6 +546,7 @@ class LibraryRepository:
             f"""
             WITH members AS (
                 SELECT s.id, {identity_sql()} AS identity, {_TAG_LABEL} AS label,
+                    t.id AS taxon_id, t.inat_id, t.name AS scientific_name, t.common_name,
                     p.rating, p.quality_score, p.timestamp, f.status
                 FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
                 JOIN folders f ON f.id = p.folder_id
@@ -548,17 +559,54 @@ class LibraryRepository:
                 FROM members
             )
             SELECT identity, min(label) AS label, count(DISTINCT id) AS total,
-                min(timestamp) AS first_seen, max(timestamp) AS last_seen,
+                min(taxon_id) AS taxon_id, min(inat_id) AS inat_id,
+                min(scientific_name) AS scientific_name, min(common_name) AS common_name,
+                min(nullif(timestamp,'')) AS first_seen, max(nullif(timestamp,'')) AS last_seen,
                 max(id) FILTER (WHERE pos=1) AS id, max(status) FILTER (WHERE pos=1) AS folder_status,
                 count(*) OVER () AS groups_total
             FROM ranked GROUP BY identity HAVING instr(lower(min(label)), lower(?))
-            ORDER BY label COLLATE NOCASE, identity LIMIT ? OFFSET ?
+            ORDER BY {ordering[life_order]} LIMIT ? OFFSET ?
         """,
             [*params, term, limit, offset],
         ).fetchall()
         if total is None:
             total = rows[0]["groups_total"] if rows else 0
         return {"groups": [dict(r, groups_total=total) for r in rows], "card_total": total}
+
+    def checklist_members(self, rel):
+        """One row per species and photo, even when several aliases match."""
+        return self.conn.execute(
+            f"""SELECT DISTINCT {identity_sql()} AS identity, p.id, p.filename, p.timestamp, p.quality_score
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
+                JOIN photo_keywords pk ON pk.photo_id=p.id JOIN keywords k ON k.id=pk.keyword_id
+                {_TAG_TAXON}
+                WHERE (k.type='taxonomy' OR k.is_species=1) AND t.rank='species'
+                ORDER BY p.timestamp, p.id""", rel.params,
+        )
+
+    def checklist_places(self, rel):
+        """Names only for the photos of that species in this view."""
+        return self.conn.execute(
+            f"""SELECT DISTINCT {identity_sql()} AS identity, place.name
+                FROM ({rel.sql}) s JOIN photo_keywords pk ON pk.photo_id=s.id
+                JOIN keywords k ON k.id=pk.keyword_id {_TAG_TAXON}
+                JOIN photo_keywords loc ON loc.photo_id=s.id JOIN keywords place ON place.id=loc.keyword_id
+                WHERE place.type='location' AND (k.type='taxonomy' OR k.is_species=1) AND t.rank='species'
+                ORDER BY place.name COLLATE NOCASE""", rel.params,
+        )
+
+    def checklist_other_taxa(self, rel):
+        """Broader or unlinked tags grouped for Explorer with their own drill-down identities."""
+        return self.conn.execute(
+            f"""SELECT {identity_sql()} AS identity, k.name, t.id AS taxon_id, t.rank AS taxon_rank,
+                       COUNT(DISTINCT p.id) AS photo_count
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
+                JOIN photo_keywords pk ON pk.photo_id=p.id JOIN keywords k ON k.id=pk.keyword_id
+                {_TAG_TAXON}
+                WHERE (k.type='taxonomy' OR k.is_species=1) AND t.rank IS NOT 'species'
+                      {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
+                GROUP BY identity, k.name, t.id, t.rank ORDER BY k.name COLLATE NOCASE""", rel.params,
+        ).fetchall()
 
     def dashboard(self, rel):
         rows = self.conn.execute(
@@ -601,7 +649,13 @@ class LibraryRepository:
         rows = self.conn.execute(
             f"""
             WITH points AS (
-              SELECT p.id, p.filename, CASE WHEN g.photo_id IS NOT NULL THEN g.latitude
+              SELECT p.id, p.filename, p.timestamp, p.rating, k.name AS place, k.accuracy_m,
+                     CASE WHEN g.evidence GLOB 'pin:*' THEN 'pin'
+                          WHEN g.evidence GLOB 'gpx:*' THEN 'gpx'
+                          WHEN g.photo_id IS NOT NULL THEN 'reviewed'
+                          WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL THEN 'camera'
+                          ELSE 'assigned' END AS source,
+                     CASE WHEN g.photo_id IS NOT NULL THEN g.latitude
                           WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL THEN p.latitude ELSE k.latitude END AS lat,
                      CASE WHEN g.photo_id IS NOT NULL THEN g.longitude
                           WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL THEN p.longitude ELSE k.longitude END AS lng
@@ -609,16 +663,23 @@ class LibraryRepository:
               LEFT JOIN reviewed_gps g ON g.photo_id=p.id
               LEFT JOIN keywords k ON k.id=(
                   SELECT place.id FROM photo_keywords pk JOIN keywords place ON place.id=pk.keyword_id
-                  WHERE pk.photo_id=p.id AND place.type='location' AND place.latitude IS NOT NULL
-                    AND place.longitude IS NOT NULL
-                  ORDER BY place.parent_id IS NULL, place.id DESC LIMIT 1)
+                  WHERE pk.photo_id=p.id AND place.type='location'
+                  ORDER BY place.latitude IS NULL OR place.longitude IS NULL,
+                           place.parent_id IS NULL, place.id DESC LIMIT 1)
             )
-            SELECT *, count(*) OVER () AS located FROM points WHERE lat BETWEEN -90 AND 90
+            SELECT id, filename, timestamp, rating, lat, lng, source, place,
+                   CASE WHEN source='assigned' THEN accuracy_m END AS accuracy_m,
+                   count(*) OVER () AS located FROM points WHERE lat BETWEEN -90 AND 90
             AND lng BETWEEN -180 AND 180 ORDER BY id LIMIT ?
         """,
             [*rel.params, limit],
         ).fetchall()
         return {"points": [dict(r) for r in rows], "located": rows[0]["located"] if rows else 0, "limit": limit}
+
+    def photo_point(self, photo_id):
+        """Use the same point, source and accuracy as Map for the selected photo."""
+        photo = Relation(f"SELECT p.id FROM photos p WHERE p.id=? AND {_VISIBLE}", [photo_id])
+        return next(iter(self.points(photo, limit=1)["points"]), None)
 
     def selection_targets(self, ids):
         return self.targets(Relation("SELECT value AS id FROM json_each(?)", [json.dumps(ids)]))
@@ -834,6 +895,11 @@ class LibraryRepository:
               AND json_valid(rules) AND json(rules)='[{"field":"all"}]'
             ORDER BY id LIMIT 1""", (owner,)).fetchone()
         return int(row[0]) if row else None
+
+    def review_members(self, collection):
+        return [row[0] for row in self.conn.execute(
+            "SELECT photo_id FROM library_review_members WHERE collection_id=? ORDER BY photo_id", (collection,)
+        )]
 
     def review_target(self, token):
         row = self.conn.execute("""

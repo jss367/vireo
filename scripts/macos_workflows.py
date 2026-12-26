@@ -59,8 +59,8 @@ def run(ui, root, home, *, disposable):
     filter_library(ui)
     settings_pickers(ui, root)
     other_pickers(ui, card, root)
-    classic_browse(ui)
-    classic_export(ui, root, disposable=disposable)
+    library_browse(ui)
+    library_export(ui, root, disposable=disposable)
     offline_recovery(ui, archive, archived, home, root)
     prepare_restore(ui)
 
@@ -123,20 +123,25 @@ def website_and_local(ui, root):
     press(ui.control("cancelStageLocalFolders"))
 
 
-def classic_browse(ui, filename=CARD_PHOTO):
+def photo_card(ui, filename):
+    def lookup():
+        return next(
+            (item for item in descendants(ui.find_id("viewResults"))
+             if attr(item, "Role") == "AXButton" and (attr(item, "Title") or "").startswith(filename)),
+            None,
+        )
+
+    return ui.wait(f"Library photo {filename}", lookup)
+
+
+def library_browse(ui, filename=CARD_PHOTO):
     if not ui.find_id("libraryMaintenance"):
-        ui.menu("Browse")
-    # The native menu returns to the last used Browse surface.
-    ui.wait("Browse", lambda: ui.find_id("grid") or ui.find_id("libraryMaintenance"))
-    if not ui.find_id("grid"):
-        ui.expand("Library tools")
-        press(ui.control("leaveLibrary"))
-    ui.text(filename, "grid")
+        ui.click("Vireo", "AXLink")
+    photo_card(ui, filename)
 
 
 def photo_menu(ui, action, filename=CARD_PHOTO):
-    label = ui.text(filename, "grid")
-    ui.show_menu(attr(attr(label, "Parent"), "Parent"))
+    ui.show_menu(photo_card(ui, filename))
     ui.click(action, "AXMenuItem")
 
 
@@ -146,14 +151,14 @@ def reopen_grid(ui):
     # from a fresh Browse page and locate the same card again.
     ui.menu("Import")
     ui.control("btnBrowseSource")
-    classic_browse(ui)
+    library_browse(ui)
 
 
-def classic_export(ui, root, *, disposable):
+def library_export(ui, root, *, disposable):
     photo_menu(ui, "Export…")
     ui.browse("exportOverlay", root)
     ui.selected_path(ui.control("exportDest"), root)
-    ui.click("Cancel", within="exportOverlay")
+    press(ui.control("closeViewDialog"))
     ui.wait("export dialog to close", lambda: not ui.find_id("exportOverlay"))
     reopen_grid(ui)
     photo_menu(ui, "Send to iNaturalist")
@@ -227,7 +232,7 @@ def offline_recovery(ui, archive, archived, home, root):
             raise RuntimeError("Offline recovery did not return the original bytes")
         ui.click("OK", within="vireoConfirmDialog")
         ui.wait("recovery dialog to close", lambda: not ui.find_id("vireoConfirmDialog"))
-        ui.text(CARD_PHOTO, "grid")
+        photo_card(ui, CARD_PHOTO)
     finally:
         disconnected.rename(archive)
 

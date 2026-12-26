@@ -14,12 +14,12 @@ The new page previously turned the entire search box into one literal metadata c
 | Arrange results | Thumbnail and card preferences, configured burst intervals and cover-first selection order apply in the grid. Visual matches retain their relevance order through paging and selection. | Thumbnail slider, grouping, sorting and Stacks |
 | Review a selection | Comparison, color labels, undo, ranking and burst review are accessible from the grid. Export Selected requires checked photos. | Keyboard, Actions and the context menu |
 | Inspect and edit in the grid | The resizable Inspector shows the current view, one checked photo or the full selection. Review marks, partial keywords and missing locations can be edited without leaving the grid. | Inspector, selection counts and Undo |
-| Open additional tools | Details opens the existing full Browse tools with the active scope or checked photos. The server rechecks membership. Incomplete or offline selections cannot launch a partial batch action. | Details, keyword dialog and Back |
+| Open additional tools | Review selected targets, including file options and capture-time changes, without leaving the current grid. Offline photos block edits to mixed selections. | Actions, Inspector and the photo menu |
 | Keep the current photo visible | Loading an earlier batch preserves the focused card if it is onscreen. Scrolling away keeps the reader’s new position. | Reverse the order in a long grid |
 
 ## Scope and limits
 
-This audit covers the photo workflows affected by the change in default page. Library retains its cross-folder navigation, saved views, snapshots and checked selections. Click a photo to select it and double-click to open the viewer. The detailed grid still offers advanced metadata tools, editing dialogs and the calendar. The independent **Classic Browse** entry still opens its own browsing state.
+This audit covers the photo workflows affected by the change in default page. Library retains its cross-folder navigation, saved views, snapshots and checked selections. Click a photo to select it and double-click to open the viewer. The Inspector and Actions menu now cover file metadata, photo pins, capture time and batch editing. Explicit bookmarks to the old page remain available.
 
 The automated checks use isolated catalogs and Chromium. They cover the default entry point, the Library grid, the original Browse page and the transfer between them. They do not certify every native menu, model, storage device or platform. Ranking and burst review use the existing destination pages. The audit does not evaluate their scoring algorithms.
 

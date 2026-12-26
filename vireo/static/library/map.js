@@ -1,66 +1,115 @@
-import {node,button,el,results,failure} from './controls.js';
+import {node, button, el, results} from './controls.js';
+import {addLayers, startMap} from './map-layers.js';
+import {dot, photoList, popup, speciesLegend, thumbnail} from './map-list.js';
 
-/** @type {Promise<any>|undefined} */
-let loading;
-async function loadMap() {
-  const base = 'https://unpkg.com/';
-  const leaflet = 'leaflet@1.9.4/dist/leaflet';
-  const cluster = 'leaflet.markercluster@1.5.3/dist/';
-  for (const path of [leaflet + '.css',cluster + 'MarkerCluster.css']) {
-    if (document.getElementById(path)) continue;
-    const css = node('link');
-    css.id = path;
-    css.rel = 'stylesheet';
-    css.href = base + path;
-    document.head.append(css);
-  }
-  for (const path of [leaflet,cluster + 'leaflet.markercluster']) {
-    if (document.getElementById(path)) continue;
-    await new Promise((resolve,reject) => {
-      const js = node('script');
-      js.id = path;
-      js.src = base + path + '.js';
-      js.addEventListener('load',resolve);
-      js.addEventListener('error',()=>{ js.remove(); reject(new Error('Map offline')); },{once:true});
-      document.head.append(js);
-    });
-  }
-  return /** @type {any} */ (window).L;
+/** @param {LibraryLeaflet} L @param {LibraryMap} map @param {LibraryClusters} group
+ * @param {Map<LibraryMarker,LibraryMapPhoto>} photos @param {LibraryMapMedia} media */
+function previews(L, map, group, photos, media) {
+  const tooltip = L.tooltip({direction:'top',offset:[0,-15],opacity:1,className:'lv-map-cluster-preview'});
+  group.on('clustermouseover', ({layer}) => {
+    const preview = node('div');
+    const children = layer.getAllChildMarkers();
+    for (const marker of children.slice(0,6)) {
+      const point = photos.get(marker);
+      if (point) preview.append(thumbnail(point,media));
+    }
+    if (children.length > 6) preview.append(node('strong','+' + (children.length-6) + ' more'));
+    tooltip.setContent(preview).setLatLng(layer.getLatLng()).addTo(map);
+  });
+  const hide = () => tooltip.remove();
+  group.on('clustermouseout',hide);
+  group.on('clusterclick',hide);
+  map.on('zoomstart',hide);
+  map.on('movestart',hide);
 }
 
-/** @param {Record<string, any>} result @param {(id:number)=>Promise<void>} detail @param {AbortSignal} signal */
-export async function mapView(result,detail,signal) {
-  const {points,located,limit} = result;
-  el('toolSummary').textContent = located + ' with coordinates · ' + points.length + ' shown · limit ' + limit;
-  if (!located) {
+/** @param {LibraryLeaflet} L @param {LibraryMap} map */
+function clusters(L, map) {
+  const group = L.markerClusterGroup({
+    iconCreateFunction: cluster => L.divIcon({className:'lv-cluster',html:String(cluster.getChildCount()),iconSize:[36,36]}),
+    showCoverageOnHover:false, zoomToBoundsOnClick:false, spiderfyOnMaxZoom:false,
+  });
+  return group.addTo(map);
+}
+
+/** @param {Record<string,any>} result @param {LibraryMapDetail} detail @param {AbortSignal} signal
+ * @param {LibraryMapMedia} media */
+export async function mapView(result,detail,signal,media) {
+  const {points,located,limit} = /** @type {LibraryMapResult} */ (result);
+  const status = el('toolSummary');
+  status.textContent = located.toLocaleString() + ' with coordinates · ' + points.length.toLocaleString() +
+    ' shown · limit ' + limit.toLocaleString();
+  if (!points.length) {
     results.append(node('p','These photos have no coordinates. Choose photos with GPS or assign a location first.'));
     return;
   }
-  const map = node('div','Loading map…','lv-map');
-  const fallback = node('details');
-  fallback.append(node('summary','Photos with coordinates'));
-  fallback.addEventListener('toggle',()=>{
-    if (!fallback.open || fallback.childElementCount > 1) return;
-    for (const p of points) fallback.append(button(p.filename + ' · ' + p.lat + ', ' + p.lng,()=>detail(p.id)));
-  });
-  results.append(map,fallback);
+  const container = node('div','','lv-map-view');
+  const tools = node('div','','lv-map-tools');
+  const warning = node('small','Map tiles unavailable. Switch layers or open photos from the list.');
+  warning.hidden = true;
+  warning.setAttribute('role','status');
+  const layout = node('div','','lv-map-layout');
+  const canvas = node('div','Loading map…','lv-map');
+  canvas.setAttribute('aria-label','Photo map');
+  const {legend,color} = speciesLegend(points);
+  /** @type {(p:LibraryMapPhoto)=>void} */
+  let reveal = point => detail(point.id);
+  const list = photoList(points,media,color,detail,point => reveal(point));
+  layout.append(canvas,list.panel);
+  tools.append(legend);
+  container.append(tools,warning,layout);
+  results.append(container);
+
+  const controller = new AbortController();
+  signal.addEventListener('abort',()=>controller.abort(),{once:true});
   try {
-    loading ??= loadMap();
-    const L = await loading;
-    if (signal.aborted) return;
-    map.replaceChildren();
-    const layer = L.map(map);
-    signal.addEventListener('abort',()=>layer.remove(),{once:true});
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(layer);
-    const group = L.markerClusterGroup({iconCreateFunction:/** @param {any} cluster */ cluster =>
-      L.divIcon({className:'lv-cluster',html:String(cluster.getChildCount()),iconSize:[32,32]})});
-    for (const p of points) group.addLayer(L.marker([p.lat,p.lng]).on('click',()=>detail(p.id).catch(failure)));
-    layer.addLayer(group);
-    layer.fitBounds(group.getBounds(),{maxZoom:12});
+    const view = await startMap(canvas,controller.signal,false);
+    if (!view) return;
+    const {L, map} = view;
+    const bounds = points.map(p => [p.lat,p.lng]);
+    const fit = () => map.fitBounds(bounds,{padding:[32,32],maxZoom:14});
+    fit();
+    tools.append(button('Fit all',() => { map.closePopup(); list.show(); fit(); }));
+    addLayers(L,map,warning,tools);
+    const group = clusters(L,map);
+    /** @type {Map<LibraryMarker,LibraryMapPhoto>} */ const photos = new Map();
+    previews(L,map,group,photos,media);
+    // A single saved place can have thousands of photos. Keep them in the
+    // paged list instead of drawing a separate spider leg for every marker.
+    group.on('clusterclick', ({layer}) => {
+      const members = new Set(layer.getAllChildMarkers().map(marker => photos.get(marker)));
+      const selected = points.filter(point => members.has(point));
+      if (!selected.length) return;
+      map.closePopup();
+      map.fitBounds(selected.map(p => [p.lat,p.lng]), {padding:[32,32], maxZoom:19});
+      list.show(selected);
+    });
+    reveal = point => {
+      /** @type {PinPair} */ const center = [point.lat,point.lng];
+      map.setView(center,Math.max(15,map.getZoom()),{animate:false});
+      map.openPopup(popup(point,media,detail),center,{offset:[0,-10]});
+    };
+    // Keep navigation responsive and only create the popup and image on demand.
+    for (let start=0; start<points.length; start+=100) {
+      if (signal.aborted) return;
+      const batch = points.slice(start,start+100);
+      group.addLayers(batch.map(p => {
+        const icon = L.divIcon({className:'lv-map-marker', html:dot(color(p)),iconSize:[16,16],popupAnchor:[0,-8]});
+        const marker = L.marker([p.lat,p.lng],{icon,title:p.filename,alt:p.filename});
+        marker.bindPopup(() => popup(p,media,detail));
+        marker.on('click',()=>list.highlight(p));
+        photos.set(marker,p);
+        return marker;
+      }));
+      if (start+100<points.length) await new Promise(resolve => requestAnimationFrame(resolve));
+    }
   } catch {
-    loading = undefined;
+    controller.abort();
     if (signal.aborted) return;
-    map.replaceWith(node('p','The map is unavailable. Photos with coordinates are listed below.'));
-    fallback.open = true;
+    tools.replaceChildren(legend);
+    warning.textContent = 'The map is unavailable. Open photos from the list below.';
+    warning.hidden = false;
+    canvas.remove();
+    reveal = point => detail(point.id);
   }
 }

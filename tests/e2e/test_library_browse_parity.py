@@ -122,18 +122,29 @@ def test_compare_and_review_shortcuts_follow_the_sorted_library(live_server, pag
     assert not live_server["db"].photo_labels.get_for_photos(order)
 
 
-def test_details_grid_receives_only_the_selected_photos(live_server, page):
+def _apply_keyword(live_server, page, targets):
+    panel = page.locator("#dialogBody")
+    expect(panel.locator("h2")).to_contain_text(f"{len(targets)} photo")
+    panel.get_by_label("Add keyword").fill("Field notes")
+    with page.expect_response("**/api/batch/keyword") as response:
+        panel.get_by_role("button", name="Add", exact=True).click()
+    assert response.value.ok
+    expect(page.locator("#viewDialog")).to_be_hidden()
+    rows = live_server["db"].conn.execute(
+        "SELECT photo_id FROM photo_keywords p JOIN keywords k ON p.keyword_id=k.id WHERE k.name='Field notes'"
+    )
+    assert sorted(str(row[0]) for row in rows) == sorted(targets)
+    expect(page).to_have_url(live_server["url"] + "/library")
+
+
+def test_keyword_dialog_edits_only_the_selected_photos(live_server, page):
     cards, _ = _open(live_server, page)
     cards.first.locator("input").check()
     cards.nth(2).locator("input").check()
     chosen = cards.evaluate_all("cards => [cards[0].dataset.photo, cards[2].dataset.photo]")
     cards.first.click(button="right")
     page.locator(".vireo-ctx-menu").get_by_text("Add keyword…", exact=True).click()
-    expect(page.locator("#batchKeywordInput")).to_be_visible()
-    expect(page.locator("#batchKeywordTitle")).to_contain_text("2 photos")
-    expect(page.locator(".grid-card.selected")).to_have_count(2)
-    assert sorted(page.locator(".grid-card").evaluate_all("cards => cards.map(c => c.dataset.id)")) == sorted(chosen)
-    page.go_back()
+    _apply_keyword(live_server, page, chosen)
     expect(page.locator(".lv-card input:checked")).to_have_count(2)
     assert sorted(page.locator(".lv-card:has(input:checked)").evaluate_all("cards => cards.map(c => c.dataset.photo)")) == sorted(chosen)
 
@@ -158,16 +169,11 @@ def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
     cards.first.locator("input").check()
     cards.nth(2).locator("input").check()
     clicked = _choose_compare_action(page, "Add keyword…")
-    expect(page.locator("#batchKeywordInput")).to_be_visible()
-    expect(page.locator("#batchKeywordTitle")).to_contain_text("1 photos")
-    expect(page.locator(".grid-card")).to_have_count(1)
-    expect(page.locator(".grid-card")).to_have_attribute("data-id", clicked)
-    page.go_back()
+    _apply_keyword(live_server, page, [clicked])
     expect(page.locator(".lv-card input:checked")).to_have_count(2)
     page.locator("#actionMenu").click()
     page.get_by_role("menuitem", name="Add keyword…", exact=True).click()
-    expect(page.locator("#batchKeywordTitle")).to_contain_text("2 photos")
-    expect(page.locator(".grid-card")).to_have_count(2)
+    expect(page.locator("#dialogBody h2")).to_contain_text("2 photos")
 
 
 def _open_with_two_four_star_photos(live_server, page):
@@ -215,16 +221,17 @@ def test_compare_menu_flag_reconciles_the_filtered_library(live_server, page):
     assert rejected not in checked
 
 
-def test_details_grid_carries_active_filters_without_creating_a_collection(live_server, page):
+def test_photo_details_keep_active_filters_without_opening_a_second_grid(live_server, page):
     cards, search = _open(live_server, page)
     search.fill("red tailed hawk")
     expect(cards).to_have_count(3)
     add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
-    page.locator("#detailsView").click()
-    expect(page.locator(".grid-card")).to_have_count(1)
-    expect(page.locator(".grid-card")).to_have_attribute("data-id", str(live_server["data"]["photos"][0]))
-    page.go_back()
+    cards.first.click(button="right")
+    page.get_by_role("menuitem", name="Details and metadata…").click()
+    expect(page.locator("#dialogBody")).to_contain_text("hawk1.jpg")
+    expect(page.locator("#dialogBody .li-sidecar")).to_be_visible()
+    page.locator("#closeViewDialog").click()
     expect(cards).to_have_count(1)
     expect(search).to_have_value("red tailed hawk")
 
@@ -358,10 +365,11 @@ def test_details_keeps_offline_cards_read_only_and_declines_partial_action(live_
     cards.filter(has_text="robin1.jpg").locator("input").check()
     page.locator("#actionMenu").click()
     page.get_by_role("menuitem", name="Add keyword…", exact=True).click()
-    expect(page.locator(".grid-card")).to_have_count(2)
-    expect(page.locator(".grid-card.offline")).to_have_count(1)
-    expect(page.locator(".grid-card.selected")).to_have_count(0)
-    expect(page.locator("#batchKeywordInput")).to_be_hidden()
+    expect(page.locator("#dialogError")).to_contain_text("offline")
+    expect(page.locator("#dialogBody").get_by_label("Add keyword")).to_be_hidden()
+    page.locator("#closeViewDialog").click()
+    expect(page.locator(".lv-card input:checked")).to_have_count(2)
+    expect(cards).to_have_count(5)
 
 
 def test_library_hands_checked_photos_to_burst_review(live_server, page):

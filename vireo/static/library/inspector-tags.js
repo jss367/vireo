@@ -116,7 +116,7 @@ function suggestions(input, place, signal) {
 }
 
 /** @param {Selection} data @param {Save} save @param {AbortSignal} signal @param {boolean} place */
-function addForm(data, save, signal, place) {
+export function addForm(data, save, signal, place) {
   const form = node('form','','li-add');
   const input = entry(place ? 'Add location' : 'Add keyword');
   input.required = true;
@@ -155,14 +155,16 @@ function addForm(data, save, signal, place) {
   return form;
 }
 
-/** @param {HTMLElement} body @param {Selection} data @param {Save} save @param {AbortSignal} signal */
-export function tagControls(body, data, save, signal) {
+/** @param {HTMLElement} body @param {Selection} data @param {Save} save @param {AbortSignal} signal
+ * @param {HTMLElement|null} position */
+export function tagControls(body, data, save, signal, position) {
   const places = data.keywords.filter(tag => tag.type === 'location');
   body.append(node('h3','Location'));
   if (data.unlocated) body.append(node('small',data.count === 1 ? 'No location assigned' :
     'No location assigned on ' + data.unlocated + ' of ' + data.count));
   body.append(addForm(data,save,signal,true));
   for (const tag of places) body.append(tagRow(data, save, tag));
+  if (position) body.append(position);
   body.append(node('h3','Keywords'),addForm(data,save,signal,false));
   if (data.keywords.length === places.length) body.append(node('small','No other keywords assigned.'));
   for (const [kind,title] of groups) {

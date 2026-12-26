@@ -2,11 +2,10 @@
 // opens or hands the tab to a tool (remember() in library/boot.js), and the
 // tab's session storage keeps it. In Library mode the navigation bar shows the
 // Library button and a bare tool path opens inside the Library.
-// The mode ends only when the user asks for classic navigation: "Classic
-// <tool>" under Library tools, or an address carrying `classic=1`. The address
-// a tool loads next never ends it, so a control that rebuilds the address, a
-// link to one photo or collection, a reload and Back all keep the Library
-// button. Closing the tab discards the tab's storage.
+// Explicit classic=1 bookmarks still opt out of Library navigation.
+// Otherwise the address a tool loads next never ends it, so a control
+// that rebuilds the address, a link to one photo or collection, a reload
+// and Back all keep the Library button. Closing the tab discards its storage.
 // Highlights is not in this list: its own page reads the tab's view.
 /* exported libraryHandoff */
 const libraryToolsByPath = new Map([

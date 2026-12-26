@@ -4,7 +4,7 @@
 import { _onPipelineComplete, _waitForPipelineTerminal } from './completion.js';
 import { _classifyBlocked, refreshPipelinePlan, refreshPipelineUI } from './plan.js';
 import { _updatePipelineStageUI } from './progress.js';
-import { safeEventSource, safeFetch } from './shared.js';
+import { processEditor, safeEventSource, safeFetch } from './shared.js';
 import { refreshSlotInfo, rememberProcessRun } from './slots.js';
 import { selectedFolderIds } from './sources.js';
 import { updateStartButton } from './start-gate.js';
@@ -104,59 +104,7 @@ export async function startPipeline() {
     }
   }
 
-  // The process page sends explicit stage flags: Run always uses the CURRENT
-  // toggle values (whether or not a saved process is selected), including
-  // miss_enabled and review_mode.
-  var classifyEnabled = /** @type {HTMLInputElement} */ (document.getElementById('enableClassify')).checked;
-  var extractEnabled = /** @type {HTMLInputElement} */ (document.getElementById('enableExtract')).checked;
-  var eyeKeypointsEnabled = /** @type {HTMLInputElement} */ (document.getElementById('enableEyeKeypoints')).checked;
-  var groupEnabled = /** @type {HTMLInputElement} */ (document.getElementById('enableGroup')).checked;
-
-  body.skip_classify = !classifyEnabled;
-  body.raw_subject_analysis = !!/** @type {HTMLInputElement} */ (document.getElementById('chkRawSubjectAnalysis')).checked;
-  body.skip_extract_masks = !extractEnabled;
-  body.skip_eye_keypoints = !eyeKeypointsEnabled;
-  body.skip_regroup = !groupEnabled;
-  body.miss_enabled = !!/** @type {HTMLInputElement} */ (document.getElementById('enableMisses')).checked;
-  body.review_mode =
-    /** @type {HTMLInputElement} */ (document.getElementById('enableSpeciesReview')).checked ? 'species' : null;
-
-  // Only send ``eye_detect_override`` when the checkbox is CHECKED — an
-  // explicit per-run opt-in that forces ``pipeline_cfg["eye_detect_enabled"]``
-  // on for the run. An unchecked box is not an explicit eye-scoring
-  // opt-out: on a workspace with Settings ``eye_detect_enabled=true``, the
-  // user may simply want to skip the (expensive) stage while still scoring
-  // against existing ``eye_tenengrad``. Sending ``false`` here would
-  // silently disable eye-based scoring on such workspaces and produce
-  // different KEEP/REJECT results than the same server-side strategy /
-  // API path would (which leaves the override ``None``). When unset, the
-  // backend falls back to workspace Settings.
-  if (eyeKeypointsEnabled) {
-    body.eye_detect_override = true;
-  }
-
-  // Classification options (only if enabled)
-  if (classifyEnabled) {
-    /** @type {{id: string; name?: string}[]} */ var selectedModels = [];
-    /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.model-checkbox:checked')).forEach(function(cb) {
-      selectedModels.push({id: cb.value, name: cb.dataset.name});
-    });
-    if (selectedModels.length > 0) {
-      // Send every checked model. The backend loops over model_ids in the
-      // classify stage; model_id stays for back-compat with older callers.
-      body.model_ids = selectedModels.map(function(m) { return m.id; });
-      body.model_id = selectedModels[0]?.id;
-    }
-
-    /** @type {string[]} */ var labelsFiles = [];
-    /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.labels-run-cb:checked')).forEach(function(cb) {
-      labelsFiles.push(cb.value);
-    });
-    if (labelsFiles.length > 0) body.labels_files = labelsFiles;
-
-    body.reclassify = !!/** @type {HTMLInputElement} */ (document.getElementById('chkReclassify')).checked;
-    body.download_taxonomy = !!/** @type {HTMLInputElement} */ (document.getElementById('chkDownloadTaxonomy')).checked;
-  }
+  Object.assign(body, processEditor.runSettings());
 
   // Reset all stage cards to pending state
   ['Source', 'Scan', 'Previews', 'Classify', 'Extract', 'Group'].forEach(function(name) {

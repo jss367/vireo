@@ -6,7 +6,7 @@ import json
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from services.library_views import selection_keywords
+from services.library_views import selection_metadata
 from services.photo_review import flag_note
 from services.review_groups import saved_groups
 from web.review_snapshots import (
@@ -107,7 +107,7 @@ def check_editable(db: Database, ids: list[int]) -> None:
 
 
 def inspector_targets(db: Database, body: JsonDict, ids: list[int], *, location: bool = False) -> list[int]:
-    """Recheck the displayed tags and target availability in the edit transaction."""
+    """Recheck the displayed tags, wildlife exclusions and target availability in the edit transaction."""
     observed = "inspector_revision" in body or "only_unlocated" in body
     if not observed and body.get("require_editable") is not True:
         return ids
@@ -115,7 +115,7 @@ def inspector_targets(db: Database, body: JsonDict, ids: list[int], *, location:
     check_editable(db, ids)
     if not observed:
         return ids
-    revision, _, unlocated = selection_keywords(db, ids)
+    revision, _, unlocated, _ = selection_metadata(db, ids)
     if revision != body.get("inspector_revision"):
         raise ReviewConflict("Photos or keywords changed. Refresh before editing.", "keywords_changed", ids)
     if "only_unlocated" in body:

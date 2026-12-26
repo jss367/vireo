@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
+from config import config_value
 from filter_fields import SUGGEST_FIELDS
 from flask import Blueprint, jsonify, request
 from library_view import LibraryView, positive
@@ -96,7 +98,25 @@ def create_library_blueprint(
             resolved = ResolvedView(db, body, visual)
             if body.get("summary") is True and "selection" not in body:
                 return jsonify(tags=db.library.top_tags(resolved.rel))
-            return jsonify(resolved.inspector(body.get("selection")))
+            if "metadata_id" not in body:
+                return jsonify(resolved.inspector(body.get("selection")))
+            # Only an expanded metadata section needs the original EXIF and a
+            # sidecar read. Check the full view before reading a Library-only row.
+            pid = positive(body["metadata_id"])
+            detail = db.library.details(resolved.rel, pid)
+            photo = db.photos.get(pid)
+            if photo is None:
+                raise ValueError("Photo is no longer in this view.")
+        try:
+            groups = json.loads(photo["exif_data"] or "{}")
+        except (TypeError, ValueError):
+            groups = {}
+        data = {"groups": groups if isinstance(groups, dict) else {}, "tags": detail["tags"]}
+        if detail["status"] in ("ok", "partial"):
+            # Never hold the catalog snapshot across a network drive read.
+            from web.photos import _attach_photo_file_fields
+            _attach_photo_file_fields(db, photo, data)
+        return jsonify(data)
 
     @bp.get("/api/library/keyword-choices")
     def keyword_choices() -> ResponseReturnValue:
@@ -112,6 +132,12 @@ def create_library_blueprint(
         with db.transaction():
             db.hold_read_snapshot()
             resolved = ResolvedView(db, body, visual)
+            if body.get("dashboard_coverage") is True:
+                floor = config_value(db.effective_config(), "detector_confidence")
+                return jsonify(
+                    folders=db.stats.library_coverage(resolved.rel, floor),
+                    charts=db.stats.library_charts(resolved.rel),
+                )
             if body.get("predicted_species") is True:
                 return jsonify(species=db.library.predicted_species(resolved.rel))
             if body.get("check_edits") is True:

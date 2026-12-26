@@ -1038,6 +1038,9 @@ def test_mixed_collection_reopens_with_its_original_review_scope(shared):
         db.conn.execute("UPDATE folders SET status='ok'")
     cid, headers = _fixed(client, [2, remote])
     params = dict(collection_id=cid)
+    scope = dict(view=view(), ids_only=True, collection_id=cid)
+    assert client.post("/api/library/resolve", json={**scope, "review_token": "wrong"}).status_code == 400
+    assert set(post(client, **scope, review_token=headers["X-Vireo-Review"])["ids"]) == {2, remote}
     first = client.get("/api/photos", query_string=params, headers=headers)
     assert {p["id"] for p in first.json["photos"]} == {2, remote}
     assert client.get(f"/api/photos/{sibling}", headers=headers).status_code == 404
@@ -1506,3 +1509,33 @@ def test_keyword_manager_includes_independent_photos_and_excludes_hidden_sibling
     selection = {"keyword_ids": [place, second], "target_id": place}
     assert client.post("/api/keywords/merge-preview?library=1", json=selection).status_code == 200
     assert client.post("/api/keywords/merge-preview", json=selection).status_code == 400
+
+
+def test_expanded_metadata_reads_only_visible_photos_and_skips_offline_sidecars(shared, monkeypatch):
+    client, db, owner, offline, hidden = shared
+    path = "/api/library/inspector"
+    _outside_photo_set(db, offline)
+    with db.transaction():
+        db.conn.execute("""UPDATE photos SET exif_data='{"EXIF":{"ExposureMode":"Manual"}}' WHERE id=1""")
+        db.conn.execute("UPDATE photos SET exif_data='invalid' WHERE id=?", (offline,))
+    reads = []
+
+    def sidecar(db, photo, result):
+        reads.append(photo["id"])
+        result.update(xmp_exists=True, xmp_keywords=["Field notes"])
+
+    monkeypatch.setattr("web.photos._attach_photo_file_fields", sidecar)
+    imported = view(source={"kind": "imported", "id": owner})
+    assert client.post(path, json=dict(view=imported, metadata_id=offline)).status_code == 400
+    assert client.post(path, json=dict(view=view(), metadata_id=hidden)).status_code == 400
+    response = client.post(path, json=dict(view=view(), metadata_id=offline)).get_json()
+    assert response["groups"] == {} and "xmp_exists" not in response
+    assert not reads
+    response = client.post(path, json=dict(view=view(), metadata_id=1)).get_json()
+    assert response["groups"] == {"EXIF": {"ExposureMode": "Manual"}}
+    assert response["xmp_keywords"] == ["Field notes"]
+    assert reads == [1]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET status='ok'")
+    response = client.post(path, json=dict(view=view(), metadata_id=offline))
+    assert response.status_code == 200 and reads == [1, offline]
