@@ -24,8 +24,8 @@ from sql_chunks import chunked
 
 log = logging.getLogger(__name__)
 
-# Bump when ranking, sampling or publication edits change independently of
-# EDIT_MATH_VERSION and the edit suggestion rules.
+# Bump for ranking, sampling or publication changes. A bump expires all
+# comparisons unless photo_preparation can prove a render change irrelevant.
 _SELECTION_VERSION = 4
 
 
@@ -61,7 +61,7 @@ def _files(media_dir, row, recipe):
 def catalog_inputs(db, ids, rows=None):
     if rows is None:
         rows = db.photos.publication_inputs(ids)
-    evidence = edit_suggestions.fingerprints(db, ids)
+    evidence = edit_suggestions.fingerprints(db, ids, publication=True)
     if any(pid not in rows or rows[pid]["flag"] == "rejected" or pid not in evidence for pid in ids):
         return None
     return {pid: _digest((rows[pid], evidence[pid])) for pid in ids}
@@ -86,7 +86,7 @@ def _candidate_inputs(run, ids):
         for pid, sources in zip(ids, stamps, strict=True):
             run.checkpoint()
             if run.prepared:
-                run.prepared.register(pid, catalog[pid], sources)
+                run.prepared.register(pid, catalog[pid], sources, recipes.get(pid))
             inputs.append(_digest((catalog[pid], sources)))
     return inputs
 

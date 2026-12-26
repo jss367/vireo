@@ -103,6 +103,7 @@ function updateBatch() {
   batch.hidden = !shown.length;
   const ready = shown.filter(e => e.preparation?.state === 'ready').length;
   const review = shown.filter(e => e.preparation?.state === 'review').length;
+  const changed = shown.filter(e => e.preparation?.state === 'changed' || e.preparation?.state === 'new').length;
   counts.replaceChildren(ready + ' of ' + shown.length + ' species ready');
   if (review) {
     const jump = button('Needs review (' + review + ')', jumpToReview);
@@ -110,7 +111,9 @@ function updateBatch() {
     jump.title = review === 1 ? 'Show the species that needs review' : 'Show the next species that needs review';
     counts.append(' · ', jump);
   }
-  if (shown.length > ready + review) counts.append(' · ' + (shown.length - ready - review) + ' to prepare');
+  const unprepared = shown.length - ready - review - changed;
+  if (changed) counts.append(' · ' + changed + ' to update');
+  if (unprepared) counts.append(' · ' + unprepared + ' to prepare');
   prepareAll.disabled = batchGeneration !== null || shown.every(e => e.preparation?.state === 'ready' || awaitsChoice(e));
   if (batchGeneration !== null && batchGeneration !== generation) {
     progress.textContent = 'Preparation is running for an earlier selection. See Jobs for progress.';
@@ -319,7 +322,7 @@ function prepareBest(entry, login, scope, send) {
     }
     // Rerunning an unchanged comparison returns the same answer.
     if (!review || rec.retry !== false) panel.append(prepare);
-    if (ready && rec.reason) {
+    if ((ready || rec?.state === 'changed') && rec.reason) {
       const reason = document.createElement('small');
       reason.textContent = rec.reason;
       panel.append(reason);

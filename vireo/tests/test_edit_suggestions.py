@@ -730,6 +730,45 @@ def test_publication_reuses_open_tone_but_respects_dismissal_and_saved_edit(pick
     assert version.recipe["rotation"] == 90 and not version.automatic
 
 
+def test_interactive_scene_rule_preserves_publication_inputs_but_keeps_still_matter(pick, monkeypatch):
+    import hashlib
+
+    from config import config_value
+    from publication import _revision
+    from site_selections import catalog_inputs
+
+    app, db, pid = pick
+    directory = _media_dir(app)
+    # Recreate a suggestion from before the scene rule, including its exact
+    # region layout. The keep flag was added between the verdict and box.
+    signature = json.loads(db.edit_suggestions.signatures([pid], db.catalog_key)[pid])
+    (region,) = json.loads(signature[2])
+    assert region.pop(5) == 0
+    signature[2] = json.dumps([region], separators=(",", ":"))
+    floor = config_value(db.effective_config(), "detector_confidence")
+    old = hashlib.sha1(f"1|{floor}|{json.dumps(signature)}".encode(), usedforsecurity=False).hexdigest()
+    assert edit_suggestions.fingerprints(db, [pid], publication=True)[pid] == old
+    assert edit_suggestions.fingerprints(db, [pid])[pid] != old
+
+    with db.transaction():
+        db.edit_suggestions.publish(pid, status="open", revision="first", fingerprint=old,
+                                    adjustments=json.dumps({"adjustments": {"exposure": .25}}))
+    photo = db.photos.get(pid)
+    folder = db.folders.get(photo["folder_id"])
+    plan = edit_suggestions.publication_plan(db, photo, folder, directory)
+    assert plan.balanced["adjustments"]["exposure"] == .25
+    with pytest.raises(edit_suggestions.SuggestionConflict):
+        edit_suggestions.accept(db, pid, "first", include_crop=False)
+
+    inputs, revision = catalog_inputs(db, [pid]), _revision(db, pid)
+    with monkeypatch.context() as changed:
+        changed.setattr(edit_suggestions.rules, "RULES_VERSION", 3)
+        assert catalog_inputs(db, [pid]) != inputs and _revision(db, pid) != revision
+    with db.transaction():
+        db.conn.execute("UPDATE detections SET kept_subject=1 WHERE photo_id=?", (pid,))
+    assert catalog_inputs(db, [pid]) != inputs and _revision(db, pid) != revision
+
+
 def test_scene_box_stops_vetoing_the_crop_unless_explicitly_kept(pick):
     app, db, pid = pick
     scene = dict(BIRD, box=dict(x=0., y=0., w=1., h=1.))

@@ -1818,6 +1818,107 @@ def test_inat_prepare_all_saves_winner_and_single_photo_review_without_upload(tm
     db.close()
 
 
+def test_crop_rule_rechecks_only_affected_challenger_and_reuses_other_species(tmp_path, monkeypatch):
+    import photo_preparation
+    import publication
+    import site_selections
+
+    client, db, alternate, rows = _inat_batch(tmp_path, monkeypatch)
+    crop = dict(x=.25, y=.25, w=.5, h=.5)
+    whole = dict(x=0., y=0., w=1., h=1.)
+    bird = dict(x=.4, y=.4, w=.2, h=.2)
+    with db.transaction():
+        for pid, box in [(1, whole), (2, bird), (alternate, whole)]:
+            db.detections.save(pid, [{"box": box, "confidence": .95, "category": "animal"}], detector_model="test")
+            if pid != alternate:
+                db.set_photo_edit_recipe(pid, {"crop": crop})
+        db.conn.execute("UPDATE photos SET quality_score=.5 WHERE id=?", (alternate,))
+
+    measured = []
+
+    def measure(self, photo, folder, box, recipe, mask, eye):
+        measured.append(photo["id"])
+        visible = .25 if box == whole and recipe else 1.
+        score = 1. if photo["id"] == 1 else .4
+        return publication.Appearance(score, 500, 0, visible), None
+
+    def prepare():
+        response = client.post("/api/jobs/prepare-inat?trip=1", json={"entries": rows})
+        job = wait_for_job_via_client(client, response.json["job_id"])
+        assert job["status"] == "completed" and job["result"]["ready"] == 2
+
+    monkeypatch.setattr(publication.Publication, "_measure", measure)
+    monkeypatch.setattr(publication.Publication, "_focus", lambda *args: None)
+    with monkeypatch.context() as old:
+        old.setattr(site_selections, "_SELECTION_VERSION", 3)
+        old.setattr(publication, "framed_subject", lambda box, recipe: box)
+        prepare()
+        assert _cardinal_status(client)["inat"] == alternate
+
+    # Older files only recorded catalog inputs on the comparison itself.
+    cache = publication.preparation_status(db, client.application.config["THUMB_CACHE_DIR"])
+    for path in cache.root.glob("*.json"):
+        data = photo_preparation._read(path)
+        for measurement in data["photos"].values():
+            measurement.pop("catalog", None)
+        path.write_text(json.dumps({"content": data, "checksum": site_selections._digest(data)}))
+
+    measured.clear()
+    entries = client.get("/api/life-list?trip=1&photos_per_species=1").json["species"]
+    status = {e["species"]: e["preparation"] for e in entries}
+    assert status["House Sparrow"]["state"] == "ready"  # saved crop, localized bird
+    assert status["Northern Cardinal"]["state"] == "changed"
+    assert "saved crop" in status["Northern Cardinal"]["reason"]
+    assert not measured
+    prepare()
+    assert measured == [1]  # the other whole-frame detection has no saved crop
+    assert _cardinal_status(client)["inat"] == 1
+    prepare()
+    assert measured == [1]
+    db.close()
+
+
+def test_crop_change_does_not_trust_a_measurement_replaced_by_another_trip():
+    from photo_preparation import _comparison_render, _saved_crop_change
+
+    crop = {"crop": dict(x=.2, y=.2, w=.6, h=.6)}
+    group = {"inputs": {"1": "original"}}
+    row = {"render": {"box": dict(x=.4, y=.4, w=.2, h=.2)}}
+    data = {"photos": {"1": row}, "groups": {"all": group, "trip": {"inputs": {"1": "edited"}}}}
+    assert _saved_crop_change(_comparison_render(data, group, "1"), crop)
+    row["catalog"] = "edited"
+    assert _saved_crop_change(_comparison_render(data, group, "1"), crop)
+    row["catalog"] = "original"
+    assert not _saved_crop_change(_comparison_render(data, group, "1"), crop)
+    row.pop("render")
+    assert _saved_crop_change(_comparison_render(data, group, "1"), crop)
+    assert not _saved_crop_change(None, None)
+
+
+def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monkeypatch):
+    import site_selections
+
+    client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    with monkeypatch.context() as old:
+        old.setattr(site_selections, "_SELECTION_VERSION", 3)
+        assert _prepare_cardinal(client, taxon)["photo_id"] == pid
+
+    assert _cardinal_status(client)["state"] == "ready"
+    with monkeypatch.context() as changed:
+        changed.setattr(site_selections, "_SELECTION_VERSION", 5)
+        assert "selection rules" in _cardinal_status(client)["reason"]
+    with monkeypatch.context() as changed:
+        changed.setattr(site_selections, "EDIT_MATH_VERSION", -1)
+        assert "settings" in _cardinal_status(client)["reason"]
+    with db.transaction():
+        db.set_photo_edit_recipe(pid, {"rotation": 90})
+    assert "edits" in _cardinal_status(client)["reason"]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=1")
+    assert "ranking" in _cardinal_status(client)["reason"]
+    db.close()
+
+
 def test_inat_review_offers_a_pick_that_fails_the_photo_check(tmp_path, monkeypatch):
     client, db, _, rows = _inat_batch(tmp_path, monkeypatch)
     with db.transaction():

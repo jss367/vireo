@@ -12,6 +12,8 @@ import threading
 from pathlib import Path
 
 from artifact_flight import atomic_write_bytes
+from edit_recipe import normalize_recipe
+from publication_quality import framed_subject
 from site_selections import _digest, _settings, catalog_inputs
 from sql_chunks import chunked
 
@@ -47,12 +49,62 @@ def _ranking(entry, photos):
                             bool(p.get("scored_on_other_subject"))) for p in photos)))
 
 
+def _saved_crop_change(render, recipe):
+    """Only a saved crop can change how a whole-frame detection is measured."""
+    if not (recipe or {}).get("crop"):
+        return None
+    if not render or "box" not in render:
+        return "Vireo needs to check the subject in a saved crop."
+    box = render["box"]
+    if framed_subject(box, recipe) != box:
+        return "The detector outlined the whole photo. Vireo now checks the subject inside your saved crop."
+    return None
+
+
+# Only list changes confined to the render step. Each check must cover
+# every challenger, including photos that lost or failed the quality check.
+# A gap (ranking, sampling or any unclassified change) stops reuse entirely.
+_RENDER_CHANGES = {4: _saved_crop_change}
+
+
+def _compatible_settings(settings):
+    version, *other = settings
+    checks = ()
+    previous = {}
+    while version in _RENDER_CHANGES:
+        checks = (_RENDER_CHANGES[version], *checks)
+        version -= 1
+        previous[_digest((version, *other))] = checks
+    return previous
+
+
+def _render_change(checks, render, recipe):
+    for check in checks:
+        if reason := check(render, recipe):
+            return reason
+    return None
+
+
+def _comparison_render(data, record, pid):
+    # Trips share one measurement per photo. Another trip may have replaced
+    # it after an edit. Never let that box clear a different comparison.
+    row = data.get("photos", {}).get(pid, {})
+    expected = record["inputs"][pid]
+    if "catalog" in row:
+        return row.get("render") if row["catalog"] == expected else None
+    if any(group["inputs"].get(pid, expected) != expected for group in data["groups"].values()):
+        return None
+    return row.get("render")
+
+
 class PreparationCache:
     def __init__(self, run, cache_dir):
         self.db = run.db
         catalog = _digest(os.path.abspath(run.db._db_path))[:20]
         self.root = Path(cache_dir) / "photo-preparation" / f"{catalog}-{run.db.catalog_key}"
-        self.settings = _digest(_settings(run))
+        settings = _settings(run)
+        self.settings = _digest(settings)
+        self.previous = _compatible_settings(settings)
         self.pending = {}
         self.path = None
         self.inputs = {}
@@ -87,12 +139,8 @@ class PreparationCache:
                 sizes = [len(g["ids"]) for g in compatible if set(g["ids"]) < current]
                 return {"state": "new", "count": len(current) - max(sizes)} if sizes else None
             record = matches[0]
-        if record["settings"] != self.settings or record["ranking"] != _ranking(entry, photos):
-            return {"state": "changed"}
-        for batch in chunked(list(record["inputs"]), 128):
-            current = catalog_inputs(self.db, [int(pid) for pid in batch])
-            if not current or any(current[int(pid)] != record["inputs"][pid] for pid in batch):
-                return {"state": "changed"}
+        if reason := self._change_reason(record, data, entry, photos):
+            return {"state": "changed", "reason": reason}
         result = record["result"]
         if any(pid not in record["ids"] for pid in (result.get("primary"), result.get("inat")) if pid):
             return None
@@ -100,6 +148,29 @@ class PreparationCache:
         return {**result, "photos": [
             {k: p.get(k) for k in ("id", "filename", "timestamp", "location_name")} for p in photos if p["id"] in ids
         ]}
+
+    def _change_reason(self, record, data, entry, photos):
+        checks = self.previous.get(record["settings"])
+        if record["settings"] != self.settings and not checks:
+            return "The photo selection rules, settings or models changed."
+        if record["ranking"] != _ranking(entry, photos):
+            return "The photo ranking or your picks changed."
+        for batch in chunked(list(record["inputs"]), 128):
+            ids = [int(pid) for pid in batch]
+            rows = self.db.photos.publication_inputs(ids)
+            current = catalog_inputs(self.db, ids, rows)
+            if not current or any(current[int(pid)] != record["inputs"][pid] for pid in batch):
+                return "A photo, its edits or its subject information changed."
+            if checks:
+                for pid in batch:
+                    render = _comparison_render(data, record, pid)
+                    try:
+                        recipe = normalize_recipe(rows[int(pid)]["recipe_json"])
+                    except (ValueError, TypeError, OverflowError):
+                        return "Vireo could not verify a saved edit."
+                    if reason := _render_change(checks, render, recipe):
+                        return reason
+        return None
 
     def attach(self, entry, photos):
         status = self.status(entry, photos)
@@ -113,9 +184,21 @@ class PreparationCache:
         self.complete = True
         self.records = _read(self.path).get("photos", {}) if self.path else {}
 
-    def register(self, pid, catalog, source):
+    def register(self, pid, catalog, source, recipe):
         self.inputs[str(pid)] = catalog
         self.stamps[pid] = _digest((self.settings, catalog, source))
+        row = self.records.get(str(pid))
+        if not row or row["stamp"] == self.stamps[pid]:
+            return
+        # Reuse only when the original files, catalog and every other
+        # setting match. Keep an affected render out of the new stamp.
+        for settings, checks in self.previous.items():
+            if row["stamp"] == _digest((settings, catalog, source)):
+                row = dict(row, stamp=self.stamps[pid])
+                if _render_change(checks, row.get("render"), recipe):
+                    row.pop("render", None)
+                self.records[str(pid)] = row
+                break
 
     def get(self, pid, kind):
         row = self.records.get(str(pid))
@@ -130,6 +213,7 @@ class PreparationCache:
         row = self.records.get(str(pid), {})
         if row.get("stamp") != self.stamps[pid]:
             row = {"stamp": self.stamps[pid]}
+        row["catalog"] = self.inputs[str(pid)]
         row[kind] = value
         self.records[str(pid)] = row
         self._pending()["photos"][str(pid)] = row

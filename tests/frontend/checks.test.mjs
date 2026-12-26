@@ -426,6 +426,32 @@ test('leaving stops the latest preview without cancelling any background job', a
   await read;
 });
 
+test('iNaturalist distinguishes updated comparisons from first preparations and explains each update', () => {
+  function element() {
+    return {
+      children: [], addEventListener() {}, setAttribute() {}, querySelector: element,
+      replaceChildren(...children) { this.children = children; },
+      append(...children) { this.children.push(...children); },
+    };
+  }
+  const document = {getElementById: () => null, querySelector: element, createElement: element, addEventListener() {}};
+  const context = vm.createContext({document, button: element});
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/inat-comparison/queue.js', 'utf8')), context);
+  const reason = 'A saved crop needs to be checked.';
+  const entry = {photo_count: 1, preparation: {state: 'changed', reason}};
+  context.entry = entry;
+  const counts = vm.runInContext(`
+    shown = [entry, {preparation:{state:'ready'}}, {preparation:{state:'new', count:2}}, {}];
+    updateBatch();
+    counts`, context);
+  assert.equal(counts.children.join(''), '1 of 4 species ready · 2 to update · 1 to prepare');
+  const row = context.prepareBest(entry, 'birder', {}, () => {});
+  assert.equal(row.hidden, false);
+  assert.deepEqual(row.children.map(el => el.textContent), ['Update comparison', reason]);
+  context.showRecommendation(entry, {state:'ready', primary:1, inat:1});
+  assert.ok(row.children.every(el => el.textContent !== reason));
+});
+
 test('Audit opens through the Library picker and preserves direct links to specific jobs', () => {
   const source = readFileSync('vireo/static/vireo-library-links.js', 'utf8');
   for (const search of ['', '?job=specific', '?collection_id=5&library_review=set', '?library_scope=all']) {

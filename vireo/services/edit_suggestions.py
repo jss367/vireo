@@ -118,13 +118,17 @@ def cropped_image(path: str, crop: dict[str, float]) -> bytes:
     return out.getvalue()
 
 
-def fingerprints(db: Database, photo_ids: Iterable[int]) -> dict[int, str]:
+def fingerprints(db: Database, photo_ids: Iterable[int], *, publication: bool = False) -> dict[int, str]:
     """``{photo_id: fingerprint}`` of the catalog values a suggestion reads."""
     floor = config_value(db.effective_config(), "detector_confidence")
-    signatures = db.edit_suggestions.signatures(photo_ids, db.catalog_key)
+    # Rule 2 filters secondary scene boxes only for interactive suggestions.
+    # Publication still measures the original evidence. New rules default to
+    # expiring both until their effect on publication has been checked.
+    version = 1 if publication and rules.RULES_VERSION == 2 else rules.RULES_VERSION
+    signatures = db.edit_suggestions.signatures(photo_ids, db.catalog_key, publication=publication)
     return {
         photo_id: hashlib.sha1(
-            f"{rules.RULES_VERSION}|{floor}|{signature}".encode(), usedforsecurity=False,
+            f"{version}|{floor}|{signature}".encode(), usedforsecurity=False,
         ).hexdigest()
         for photo_id, signature in signatures.items()
     }
@@ -329,6 +333,8 @@ def publication_plan(
         gathered = _Gathered(rules.Evidence(regions=(region,)), False)
     plan = rules.decide_subject(gathered.evidence)
     current = row if row and row["fingerprint"] == fingerprints(db, [pid]).get(pid) else None
+    if row and not current and row["fingerprint"] == fingerprints(db, [pid], publication=True).get(pid):
+        current = row
     # A prior empty Balanced fit still permits a subject or local edit.
     fit = json.loads(current["adjustments"]) if current else None
     one_species = len(db.photo_species.get_species_for_photos([pid]).get(pid, [])) <= 1
