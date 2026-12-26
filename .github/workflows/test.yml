@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      windows_times: ${{ steps.times.outputs.cache-matched-key }}
       local: ${{ steps.filter.outputs.local }}
       qa: ${{ steps.filter.outputs.qa }}
       python: ${{ steps.filter.outputs.python }}
@@ -126,6 +127,19 @@ jobs:
                 `Build-only paths changed: ${build ? "yes" : "no"}`,
               ])
               .write();
+      # Pin one immutable snapshot before the matrix starts. A miss uses
+      # positional sharding on every runner, including late starters.
+      - name: Choose Windows test times
+        id: times
+        if: steps.filter.outputs.python == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          path: windows-test-times.json
+          key: windows-unit-times-v1-${{ github.event.pull_request.base.sha }}-
+          restore-keys: windows-unit-times-v1-
+          lookup-only: true
+          enableCrossOsArchive: true
 
   # Impact-selected unit tests on Linux and Windows.
   # ``scripts/select_tests.py`` maps the PR's diff onto the per-test
@@ -266,6 +280,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/linux_result.py unit
 
+      # Switching just one shard back to positional splitting could omit
+      # tests. Require the exact snapshot chosen by the changes job.
+      - name: Restore Windows test times
+        id: timings
+        if: runner.os == 'Windows' && needs.changes.outputs.windows_times != ''
+        uses: actions/cache/restore@v5
+        with:
+          path: windows-test-times.json
+          key: ${{ needs.changes.outputs.windows_times }}
+          fail-on-cache-miss: true
+          enableCrossOsArchive: true
+
+      - name: Verify Windows test times
+        if: >-
+          runner.os == 'Windows' && needs.changes.outputs.windows_times != '' &&
+          (steps.timings.outputs.cache-hit != 'true' || hashFiles('windows-test-times.json') == '' ||
+           !endsWith(needs.changes.outputs.windows_times, hashFiles('windows-test-times.json')))
+        shell: bash
+        run: |
+          echo "The timing snapshot differs from the one chosen for the Windows shards."
+          exit 1
+
       - name: Install Vireo for hosted Linux tests
         if: >-
           runner.os == 'Linux' && needs.changes.outputs.local == 'true' &&
@@ -290,6 +326,7 @@ jobs:
           ${{ steps.select.outputs.mode == 'subset' && '--selected-tests .test-impact/selected.txt' || '' }}
           --shard ${{ matrix.shard }}/4
           -n 2 -v --tb=short --timeout=120 --timeout-method=thread
+          ${{ runner.os == 'Windows' && needs.changes.outputs.windows_times != '' && '--shard-times windows-test-times.json' || '' }}
           ${{ runner.os == 'Windows' && '--reruns 1 --reruns-delay 2' || '' }}
           2>&1 | tee pytest-output.txt
 
@@ -553,9 +590,10 @@ jobs:
         id: journeys
         if: steps.worker.outputs.status_id == ''
         shell: bash
-        # Share the existing Windows runner and its browser installation.
+        # Share one browser installation on each hosted runner. The photo
+        # comparisons above still run serially before the journeys.
         env:
-          PYTEST_ADDOPTS: ${{ runner.os == 'Windows' && '-n 2' || '' }}
+          PYTEST_ADDOPTS: "-n 2"
         run: bash scripts/browser_smoke.sh ${{ matrix.browser }}
 
       - name: Save browser failure evidence
