@@ -22,12 +22,6 @@ def _return_to_library(page):
     page.locator("#navLibrary").click()
 
 
-def _enter_classic_tool(page):
-    if page.locator("#libraryMaintenance").get_attribute("open") is None:
-        page.locator("#libraryMaintenance summary").click()
-    page.locator("#leaveLibrary").click()
-
-
 def test_photo_sharpens_from_cached_preview_and_keeps_it_on_original_error(live_server, page, tmp_path):
     pid = live_server["data"]["photos"][-1]
     previews = tmp_path / "previews"
@@ -201,7 +195,8 @@ def test_library_view_across_tools(live_server, page):
     page.get_by_label("Collection name").fill("My frames")
     page.locator("#dialogBody").get_by_text("Create collection").click()
     page.locator("#dialogBody").get_by_text("Open collection in Browse").click()
-    expect(page.locator("#grid .grid-card")).to_have_count(1)
+    expect(cards).to_have_count(1)
+    expect(page.locator("#viewDialog")).to_be_hidden()
     page.goto(url + "/library?view=987654")
     expect(page.locator("#viewError")).to_be_visible()
     expect(cards).to_have_count(0)
@@ -273,7 +268,7 @@ def test_save_current_browse_filters(live_server, page):
     page.locator("#dialogBody").get_by_text("Pin", exact=True).click()
     expect(page.locator("#savedViews")).to_contain_text("★ Current trip")
     expect(page.get_by_role("button", name="Current trip, show all photos")).to_be_visible()
-    _enter_classic_tool(page)
+    page.goto(live_server["url"] + "/browse?classic=1")
     expect(page.locator("#grid .grid-card")).to_have_count(3)
 
 
@@ -952,7 +947,7 @@ def test_inaturalist_direct_link_defaults_to_library_and_keeps_classic_available
     page.goto(live_server["url"] + "/inaturalist")
     expect(page.locator("#viewAxes")).to_be_visible()
     expect(page.locator("#inatComparison")).to_be_visible()
-    _enter_classic_tool(page)
+    page.goto(live_server["url"] + "/inaturalist?classic=1")
     expect(page.locator("#folder")).to_be_visible()
     expect(page.locator("#date-from")).to_be_visible()
     expect(page.locator("#date-to")).to_be_visible()
@@ -1263,7 +1258,7 @@ def test_whole_library_identify_ignores_the_scope_identify_remembers(live_server
     expect(page.locator("#photoFilterPill")).to_have_count(0)
 
 
-def test_process_preview_without_saved_processes_links_to_the_process_page(live_server, page):
+def test_process_preview_without_saved_processes_can_create_one_in_library(live_server, page):
     url, db = live_server["url"], live_server["db"]
     with db.transaction():
         db.conn.execute("DELETE FROM saved_processes")
@@ -1272,10 +1267,16 @@ def test_process_preview_without_saved_processes_links_to_the_process_page(live_
     expect(page.locator(".lv-card")).to_have_count(5)
     page.get_by_role("button", name="Preview process…").click()
     body = page.locator("#dialogBody")
-    expect(body).to_contain_text("No saved processes. Save one on the Process page, then preview again.")
-    body.get_by_role("link", name="Open Process").click()
-    expect(page).to_have_url(url + "/pipeline?from=library")
-    expect(page.locator("#navLibrary")).to_be_visible()
+    expect(body).to_contain_text("No saved processes.")
+    expect(body.locator("#enableExtract")).to_be_disabled()
+    body.locator("#enableGroup").check()
+    body.get_by_role("button", name="Save as new…").click()
+    body.get_by_label("Process name").fill("Regroup existing features")
+    body.get_by_role("button", name="Save process", exact=True).click()
+    expect(body.locator("#strategySelect option:checked")).to_have_text("Regroup existing features")
+    body.get_by_role("button", name="Review plan").click()
+    expect(body.get_by_role("button", name="Start process")).to_be_enabled()
+    expect(page).to_have_url(url + "/library?tool=process")
 
 
 def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
@@ -1295,7 +1296,7 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     expect(place_preset).not_to_have_attribute("hidden", "")
 
     _open_page(page, "Life List")
-    expect(summary).to_contain_text("species confirmed")
+    expect(summary).to_contain_text("confirmed species")
     expect(missing).to_be_hidden()
     expect(place).to_be_hidden()
     expect(missing_preset).to_have_attribute("hidden", "")
@@ -1316,5 +1317,5 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     missing.click()
     expect(missing).to_be_hidden()
     expect(missing_preset).to_have_attribute("hidden", "")
-    expect(summary).to_contain_text("species confirmed")
+    expect(summary).to_contain_text("confirmed species")
     expect(summary).not_to_contain_text("Missing species")

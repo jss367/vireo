@@ -1,6 +1,6 @@
-/* Saved export presets for the export modal (Browse and Photo Editor).
+/* Saved export presets for the export modal (Library, Browse and Photo Editor).
  *
- * Both host pages render the modal with identical control ids and register the
+ * All host pages render the modal with identical control ids and register the
  * same page hooks (applyExportPreset, markExportCustom,
  * updateExportFormatControls, updateExportPreview,
  * selectedExportMetadataFields; see vireo-page-hooks.js), so this shared file
@@ -9,7 +9,7 @@
  * last-used preset when the modal opens. Controls that only exist on one
  * page (e.g. the reveal-after-export checkbox) are feature-detected.
  *
- * Naming and confirming go through the in-page dialog both pages include
+ * Naming and confirming go through the in-page dialog the pages include
  * from _export_preset_dialog.html, never through window.prompt/confirm/alert:
  * the desktop webview has no native JavaScript dialogs, so a prompt returns
  * null immediately (Save… appeared dead) and a confirm returns a truthy
@@ -193,6 +193,21 @@ var VireoExportPresets = (function() {
     }
     populateSelect();
     return {current: true, ok: true};
+  }
+
+  // Built-ins change image settings only. Destination, naming and metadata
+  // remain available for reuse across image formats.
+  /** @param {string} preset */
+  function applyBuiltin(preset) {
+    if (preset === 'custom') return;
+    var web = preset === 'web-jpg';
+    var small = preset === 'small-jpg';
+    $('exportFormat').value = preset === 'archive-tiff' ? 'tiff' : preset === 'png' ? 'png' : 'jpg';
+    $('exportResize').value = web ? '2048' : small ? '1080' : '';
+    $('exportResizeCustom').value = '';
+    $('exportResizeCustom').style.display = 'none';
+    $('exportQuality').value = web ? '85' : small ? '82' : '92';
+    $('exportQualityVal').textContent = $('exportQuality').value;
   }
 
   /** @returns {SavedExportSettings} */
@@ -523,6 +538,7 @@ var VireoExportPresets = (function() {
         showDialogError('Could not delete preset: ' + presetErrorMessage(err));
         return;
       }
+      overlay().dispatchEvent(new Event('vireo:job-settings-saved', {bubbles:true}));
       if (VireoViewPreferences.read(LAST_USED_KEY) === SAVED_PREFIX + name) {
         rememberCustomSettings();
       }
@@ -580,6 +596,7 @@ var VireoExportPresets = (function() {
       if (err && typeof err === 'object' && 'code' in err && err.code === 'export_preset_exists') return {conflict: true};
       return {error: presetErrorMessage(err)};
     }
+    overlay().dispatchEvent(new Event('vireo:job-settings-saved', {bubbles:true}));
     var refreshResult = await refresh();
     var edited = editGeneration !== modalEditGeneration;
     var reopened = openGeneration !== modalOpenGeneration;
@@ -700,8 +717,8 @@ var VireoExportPresets = (function() {
   /* Called by the host page after it resets the modal to defaults and
    * restores its view preferences: fetches the current preset list, then
    * re-applies the last selected preset or custom settings. */
-  /** @param {{settings:SavedExportSettings,preset:string|null}} [previous] */
-  async function modalOpened(previous) {
+  /** @param {{settings:SavedExportSettings,preset:string|null}} [previous] @param {string} [preferredName] */
+  async function modalOpened(previous, preferredName) {
     var openGeneration = ++modalOpenGeneration;
     var editGeneration = modalEditGeneration;
     var restorationComplete = false;
@@ -733,7 +750,9 @@ var VireoExportPresets = (function() {
         updateButtons();
         return;
       }
-      var last = VireoViewPreferences.read(LAST_USED_KEY);
+      if (preferredName && !refreshResult.ok) return;
+      var last = preferredName && findPreset(preferredName) ? SAVED_PREFIX + preferredName :
+        VireoViewPreferences.read(LAST_USED_KEY);
       if (!last || last === 'custom') {
         // Host reset the selector to a built-in default before opening, but
         // VireoViewPreferences.restoreAll has since restored persisted
@@ -773,7 +792,7 @@ var VireoExportPresets = (function() {
       restorationComplete = true;
       updateButtons();
     } finally {
-      // The export button is the only submission path on both host pages.
+      // The export button is the only submission path on all host pages.
       // Keep it gated until the latest modal opening has either restored the
       // preset or deliberately preserved an edit made during the request.
       if (submit && openGeneration === modalOpenGeneration &&
@@ -836,11 +855,15 @@ var VireoExportPresets = (function() {
         }
       });
     });
-    refresh();
+    // A hidden Library panel only needs a fetch once it opens.
+    if (!overlay().closest('[hidden]')) refresh();
   }
   init();
 
   return {
+    applyBuiltin: applyBuiltin,
+    collectSettings: collectSettings,
+    applySettings: applySettings,
     modalOpened: modalOpened,
     selectedSavedName: selectedSavedName,
     migrateExportCaptureDateTimePreference: migrateExportCaptureDateTimePreference,

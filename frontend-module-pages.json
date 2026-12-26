@@ -136,6 +136,7 @@
     "pageHooks": [
       "addToCollection",
       "afterHistoryChange",
+      "applyExportPreset",
       "batchAddKeyword",
       "batchDelete",
       "batchSetFlag",
@@ -145,6 +146,7 @@
       "getLightboxListPosition",
       "getLightboxOpenOptions",
       "getPhotoMenuOptions",
+      "markExportCustom",
       "moveBrowseSelection",
       "openBestBatchForIds",
       "openBrowseCompare",
@@ -154,7 +156,9 @@
       "openLibraryTool",
       "openPhotoExportModal",
       "openSelectedInBurstReview",
-      "removeDeletedLightboxPhoto"
+      "removeDeletedLightboxPhoto",
+      "selectedExportMetadataFields",
+      "updateExportFormatControls"
     ],
     "sharedWrites": [
       "_vireoNativeMenuPhotoIdsOverride"

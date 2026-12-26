@@ -9,6 +9,8 @@
 // called. The escape, view-preference and text-search helpers are loaded first
 // by _navbar.html and nobody replaces them, so they are bound once.
 
+export {LIFE_LIST_EXPORT_COLUMNS} from '../life-export/columns.js';
+
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const photoThumbnailUrl = window.photoThumbnailUrl;

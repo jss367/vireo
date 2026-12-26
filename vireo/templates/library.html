@@ -8,6 +8,12 @@
 <link rel="stylesheet" href="/static/vireo-base.css">
 <link rel="stylesheet" href="/static/vireo-folder-browser.css">
 <link rel="stylesheet" href="/static/vireo-library.css">
+<link rel="stylesheet" href="/static/vireo-library-map.css">
+<link rel="stylesheet" href="/static/vireo-library-insights.css">
+<link rel="stylesheet" href="/static/vireo-life-explorer.css">
+<link rel="stylesheet" href="/static/vireo-photo-pins.css">
+<link rel="stylesheet" href="/static/vireo-export.css">
+<link rel="stylesheet" href="/static/vireo-library-jobs.css">
 <link rel="stylesheet" href="/static/vireo-keywords.css">
 <link rel="stylesheet" href="/static/vireo-export-history.css">
 <link rel="stylesheet" href="/static/vireo-inaturalist.css">
@@ -31,7 +37,6 @@
         <li><button type="button" id="reopenReview" disabled>Reopen review…</button></li>
         <li><a href="/import">Import photos</a></li>
         <li><a href="/storage">Storage</a></li>
-        <li><button type="button" id="leaveLibrary">Classic Browse</button></li>
         <li><a href="/library-tools">Folders, local copies and history</a></li>
         <li><button type="button" data-navbar-on="click:openRescanModal">Rescan folders…</button></li>
         <li><button type="button" data-navbar-on="click:manageVideos">Manage videos…</button></li>
@@ -61,7 +66,6 @@
       </select>
       <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
       <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
-      <button id="detailsView" title="Open the full Browse grid with metadata, keywords, collections, calendar and batch tools">Details…</button>
       <button type="button" id="actionMenu" aria-haspopup="menu" aria-expanded="false">Actions <span aria-hidden="true">▾</span><span id="selectedCount" aria-hidden="true" hidden></span></button>
       <button type="button" id="clearSelection" title="Clear selection (Esc)" disabled hidden>Clear selection</button>
       <button type="button" id="toggleInspector" aria-controls="libraryInspector" aria-expanded="false" hidden>
@@ -97,6 +101,8 @@
   {% include '_library_dialog.html' %}
 </div>
 {% include '_keyword_dialogs.html' %}
+{% include '_library_job_settings.html' %}
+{% include '_photo_pins.html' %}
 {% include '_folder_browser.html' %}
 <template id="inatTemplate">
   {% include '_inat_comparison.html' %}
@@ -104,8 +110,10 @@
 {% include '_photo_compare.html' %}
 <link rel="stylesheet" href="/static/vireo-browse-compare.css">
 <link rel="stylesheet" href="/static/vireo-batch-edits.css">
+<script defer src="/static/vireo-dialog.js"></script>
 <script defer src="/static/vireo-preview-histogram.js"></script>
 <script defer src="/static/vireo-batch-edits.js"></script>
+<script defer src="/static/vireo-release-originals.js"></script>
 <script defer src="/static/vireo-browse-compare.js"></script>
 <script defer src="/static/vireo-date-order.js"></script>
 <script defer src="/static/vireo-thumbnail-queue.js"></script>

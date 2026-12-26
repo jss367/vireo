@@ -1,0 +1,136 @@
+"""Dashboard, Life List and taxonomy reads respect the active Library view."""
+
+import csv
+import io
+
+import ebird_names
+import pytest
+from services import photo_ingest, workspace_folders
+
+
+def _scope(*photos):
+    return {"view": {
+        "version": 1, "source": {"kind": "library"},
+        "rules": [{"field": "photo_ids", "value": list(photos)}],
+    }}
+
+
+@pytest.fixture
+def birds(app_and_db):
+    app, db = app_and_db
+    with db.transaction():
+        db.conn.executemany(
+            "INSERT INTO taxa (id, inat_id, name, common_name, rank, parent_id) VALUES (?,?,?,?,?,?)",
+            [
+                (10, 100, "Aves", "Birds", "class", None),
+                (11, 101, "Testus", None, "genus", 10),
+                (12, 102, "Testus rubra", "Red bird", "species", 11),
+                (13, 103, "Testus alba", "Pale bird", "species", 11),
+            ],
+        )
+        db.conn.execute("DELETE FROM photo_keywords")
+        db.conn.executemany(
+            "INSERT INTO keywords(id,name,type,taxon_id) VALUES (?,?,?,?)",
+            [
+                (101, "Red bird", "taxonomy", 12), (102, "Ruby", "taxonomy", 12),
+                (103, "Pale bird", "taxonomy", 13), (104, "Marsh", "location", None),
+                (105, "Outside", "location", None), (106, "Testus", "taxonomy", 11),
+            ],
+        )
+        db.conn.executemany("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,?)", [
+            (1, 101), (1, 102), (1, 104), (2, 103), (3, 101), (3, 105), (3, 106),
+        ])
+    return app.test_client()
+
+
+def test_life_list_sorts_before_paging_and_uses_reviewed_names(birds, monkeypatch):
+    monkeypatch.setattr(ebird_names, "_relationships", lambda: {
+        "102": {"scientific_name": "Testus rubra", "relationship": "match",
+                "targets": [{"common_name": "Reviewed red bird"}]},
+    })
+    body = {**_scope(1, 2), "tool": "life-list", "size": 1, "life_order": "first", "life_names": "ebird"}
+    first = birds.post("/api/library/resolve", json=body).get_json()
+    assert first["card_total"] == 2
+    row, = first["groups"]
+    assert (row["life_number"], row["label"], row["total"], row["id"]) == (1, "Reviewed red bird", 1, 1)
+    second = birds.post("/api/library/resolve", json={**body, "page": 2}).get_json()
+    assert second["groups"][0]["life_number"] == 2
+    latest = birds.post("/api/library/resolve", json={**body, "life_order": "latest"}).get_json()
+    assert latest["groups"][0]["label"] == "Pale bird"
+    bad = birds.post("/api/library/resolve", json={**body, "life_order": "unknown"})
+    assert bad.status_code == 400
+
+
+def test_scoped_life_list_exports(birds):
+    body = {"library_source": _scope(1, 2), "life_names": "scientific"}
+    path = "/api/life-list/export?format="
+    data = birds.post(path + "json&photos=all", json=body).get_json()["species"]
+    assert [row["species"] for row in data] == ["Testus rubra", "Testus alba"]
+    assert not any(row.get("locations") for row in data)
+    assert data[0]["best"]["id"] == 1
+    assert [p["id"] for p in data[0]["photos"]] == [1]
+    response = birds.post(path + "csv&detail=photos&photos=all&columns=photo_id,locations&include_locations=1",
+                          json=body)
+    assert list(csv.DictReader(io.StringIO(response.get_data(as_text=True)))) == [
+        {"photo_id": "1", "locations": "Marsh"}, {"photo_id": "2", "locations": ""},
+    ]
+    files = birds.post(path + "files&photos=all", json=body).get_data(as_text=True)
+    assert files.splitlines() == ["bird1.jpg", "bird2.jpg"]
+    assert "Outside" not in birds.post(path + "txt&include_locations=1", json=body).get_data(as_text=True)
+
+
+def test_scoped_explorer_has_reference_tree_but_only_matching_sightings(birds):
+    body = {"library_source": _scope(1)}
+    path = "/api/life-list/explorer"
+    assert birds.post(path, json={}).status_code == 400
+    tree = birds.post(path, json=body).get_json()
+    assert tree["summary"]["species"]["found"] == 1
+    rank = birds.post(path + "/rank?rank=species", json=body).get_json()
+    assert (rank["found"], rank["total"]) == (1, 2)
+    genus = birds.post(path + "/species?genus=11", json=body).get_json()
+    found, missing = genus["species"]
+    assert found["photo"]["id"] == 1 and missing["photo"] is None
+
+
+def test_explorer_drilldown_suppresses_redundant_ancestor_labels(birds, app_and_db):
+    _, db = app_and_db
+    with db.transaction():
+        db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (1,106)")
+        db.conn.execute("DELETE FROM photo_keywords WHERE photo_id=3 AND keyword_id=101")
+    source = _scope(1, 3)
+    data = birds.post("/api/life-list/explorer", json={"library_source": source}).get_json()
+    broader, = data["uncounted_identifications"]["scoped"]
+    assert broader["photo_count"] == 1
+    source["view"]["rules"].append({"field": "life_list_uncounted", "op": "is", "value": broader["filter_token"]})
+    result = birds.post("/api/library/resolve", json={**source, "ids_only": True})
+    assert result.get_json()["ids"] == [3]
+
+
+def test_coverage_is_scoped_to_available_photos_by_folder(birds):
+    result = birds.post("/api/library/resolve", json={**_scope(1, 2), "dashboard_coverage": True})
+    charts = result.get_json()["charts"]
+    assert charts["photos_by_month"] == [{"month": "2024-01", "count": 2}]
+    assert [r["hour"] for r in charts["photos_by_hour"]] == [10, 14]
+    assert "Outside" not in {r["name"] for r in charts["top_keywords"]}
+    folders = {row["name"]: row for row in result.get_json()["folders"]}
+    assert {key: row["total"] for key, row in folders.items()} == {"January": 1, "2024": 1}
+    assert folders["2024"]["rating"] == 1
+    assert folders["January"]["rating"] == 0
+
+
+def test_insights_never_include_ungranted_photos(birds, app_and_db):
+    _, db = app_and_db
+    root = workspace_folders.add_folder(db, "/other", name="Private", link_to_workspace=False)
+    hidden = photo_ingest.add_photo(db, folder_id=root, filename="other.jpg", extension=".jpg",
+                                    file_size=1, file_mtime=1, timestamp="2027-01-01T00:00:00")
+    with db.transaction():
+        db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,103)", (hidden,))
+    scope = _scope(1, hidden)
+    data = birds.post("/api/library/resolve", json={**scope, "dashboard_coverage": True}).get_json()
+    assert [r["name"] for r in data["folders"]] == ["2024"]
+    assert data["charts"]["photos_by_month"] == [{"month": "2024-01", "count": 1}]
+    body = {"library_source": scope}
+    files = birds.post("/api/life-list/export?format=files&photos=all", json=body).get_data(as_text=True)
+    assert files.splitlines() == ["bird1.jpg"]
+    tree = birds.post("/api/life-list/explorer", json=body).get_json()
+    assert tree["summary"]["species"]["found"] == 1

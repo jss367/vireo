@@ -10,13 +10,13 @@ interface BatchEditResult {
   recipes?: Record<string, BatchRecipe>;
 }
 interface BatchEditPreset {id: number; name: string; fields?: string[]; recipe?: BatchRecipe;}
-interface BatchEditOptions {requireEditable?: boolean;}
+interface BatchEditOptions {requireEditable?: boolean; onApplied?: () => void;}
 interface BatchEditController {
   fields(): Promise<BatchEditField[]>;
   selectFields(options: BatchEditSelectionOptions): Promise<string[] | null>;
   apply(ids: number[], recipe: BatchRecipe, fields: string[], mode?: string, description?: string, options?: BatchEditOptions): Promise<BatchEditResult>;
   paste(ids: number[], options?: BatchEditOptions): Promise<BatchEditResult | null>;
-  open(ids: number[]): Promise<void>;
+  open(ids: number[], options?: BatchEditOptions): Promise<void>;
   resultMessage(result: BatchEditResult): string;
 }
 interface Window {

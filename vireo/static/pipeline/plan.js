@@ -2,7 +2,7 @@
 // ES module.
 
 import { updateSamVariantWarning } from './extract-config.js';
-import { escapeHtml, safeFetch } from './shared.js';
+import { escapeHtml, processEditor, safeFetch } from './shared.js';
 import { hasPipelineSource, selectedFolderIds } from './sources.js';
 import { updateStartButton } from './start-gate.js';
 import { state } from './state.js';
@@ -347,49 +347,10 @@ function _buildPlanBody() {
     }
   }
 
-  body.skip_classify       = !/** @type {HTMLInputElement} */ (document.getElementById('enableClassify')).checked;
-  body.raw_subject_analysis = !!/** @type {HTMLInputElement} */ (document.getElementById('chkRawSubjectAnalysis')).checked;
-  body.skip_extract_masks  = !/** @type {HTMLInputElement} */ (document.getElementById('enableExtract')).checked;
-  body.skip_eye_keypoints  = !/** @type {HTMLInputElement} */ (document.getElementById('enableEyeKeypoints')).checked;
-  body.skip_regroup        = !/** @type {HTMLInputElement} */ (document.getElementById('enableGroup')).checked;
-
-  // Send review_mode so the plan describes the species-review path correctly:
-  // with skip_regroup=true + review_mode="species" the run prepares species
-  // review results, and without this the plan would report Group as
-  // "Disabled" and imply no grouping work at all.
-  body.review_mode =
-    /** @type {HTMLInputElement} */ (document.getElementById('enableSpeciesReview')).checked ? 'species' : null;
-
-  // Only send ``eye_detect_override`` when the checkbox is CHECKED. An
-  // unchecked box means "skip the eye stage" and does NOT imply "disable eye
-  // scoring" — on a library with Settings ``eye_detect_enabled=true`` the
-  // plan must still reflect Settings for regroup, otherwise the plan would
-  // show a different outcome (e.g. no ``eye_override_differs``) than the
-  // library would produce via any non-Process-page path. Sending ``false``
-  // here caused the plan to silently disable eye scoring on such libraries.
-  if (/** @type {HTMLInputElement} */ (document.getElementById('enableEyeKeypoints')).checked) {
-    body.eye_detect_override = true;
-  }
-
+  // The planner and launch must see the same process settings.
+  Object.assign(body, processEditor.runSettings());
   // The library can override the app’s preview size. Omit preview_max_size so
   // the backend planner and job both use the same effective library value.
-
-  if (!body.skip_classify) {
-    /** @type {string[]} */ var modelIds = [];
-    /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.model-checkbox:checked')).forEach(function(cb) {
-      modelIds.push(cb.value);
-    });
-    if (modelIds.length) body.model_ids = modelIds;
-
-    /** @type {string[]} */ var labelsFiles = [];
-    /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.labels-run-cb:checked')).forEach(function(cb) {
-      labelsFiles.push(cb.value);
-    });
-    if (labelsFiles.length) body.labels_files = labelsFiles;
-
-    var rc = /** @type {HTMLInputElement} */ (document.getElementById('chkReclassify'));
-    body.reclassify = !!(rc && rc.checked);
-  }
   return body;
 }
 
@@ -414,6 +375,10 @@ export async function refreshPipelinePlan() {
     updateStartButton();
     return;
   }
+  // An immediate refresh (including initial model loading) supersedes
+  // any pending refresh for the same controls.
+  if (state.planDebounceTimer) clearTimeout(state.planDebounceTimer);
+  state.planDebounceTimer = null;
   state.planRefreshPending = true;
   var seq = ++state.planFetchSeq;
   try {

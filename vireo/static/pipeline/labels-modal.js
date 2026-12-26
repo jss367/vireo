@@ -4,7 +4,7 @@
 import { getSelectedLabelFiles, updateLabelsPickerState } from './models.js';
 import { schedulePlanRefresh } from './plan.js';
 import { updateReadiness } from './readiness.js';
-import { safeEventSource, safeFetch, showToast } from './shared.js';
+import { processEditor, safeEventSource, safeFetch, showToast } from './shared.js';
 
 /** @type {number | null} */ var pipelineSelectedPlaceId = null;
 var pipelineSelectedPlaceName = '';
@@ -328,38 +328,6 @@ export async function loadLabels(options) {
   try {
     options = options || {};
     var data = await safeFetch('/api/labels', {}, { toast: false });
-    var div = /** @type {HTMLElement} */ (document.getElementById('labelsPicker'));
-    var active = data.active || [];
-    var activePaths = new Set(
-      options.selectFiles || active.map(function(a) { return a.labels_file; })
-    );
-
-    div.textContent = '';
-    if (!data.labels || data.labels.length === 0) {
-      var empty = document.createElement('span');
-      empty.style.cssText = 'color:var(--text-dim);font-size:12px;';
-      empty.textContent = '(Tree of Life — all species)';
-      div.appendChild(empty);
-    } else {
-      data.labels.forEach(function(l) {
-        var isActive = activePaths.has(l.labels_file);
-        var label = document.createElement('label');
-        label.style.cssText = 'display:flex;align-items:center;gap:4px;color:var(--text-secondary);cursor:pointer;padding:2px 0;';
-        var cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.className = 'labels-run-cb';
-        cb.value = l.labels_file;
-        cb.checked = isActive;
-        cb.addEventListener('change', function() { updateReadiness(); schedulePlanRefresh(); });
-        cb.style.cssText = 'accent-color:var(--accent);';
-        label.appendChild(cb);
-        var usable = (l.usable_count !== undefined && l.usable_count !== null)
-          ? l.usable_count : (l.species_count || 0);
-        label.appendChild(document.createTextNode(' ' + l.name + ' (' + usable + ')'));
-        div.appendChild(label);
-      });
-    }
-
-    updateLabelsPickerState();
+    processEditor.models.renderLabels(data, options.selectFiles);
   } catch(e) {}
 }

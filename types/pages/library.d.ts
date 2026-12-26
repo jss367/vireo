@@ -7,7 +7,9 @@ interface Window {
     cancelCopiedRecipe(token:string):Promise<boolean>;
     getCopiedRecipe():{recipe:Record<string,unknown>}|null;
   };
+  showDeleteDialog(ids:number[], companionCount:number, callback:()=>void):void;
   VireoBatchEdits: {
+    open(ids:number[], options?:{requireEditable?:boolean; onApplied?:()=>void}):Promise<void>;
     paste(ids:number[], options?:{requireEditable?:boolean}):Promise<{count:number;skipped?:number[]}|null>;
     resultMessage(result:{count:number;skipped?:number[]}):string;
   };

@@ -41,6 +41,25 @@ def preparation_token(db: Database, ids: list[int]) -> str:
     return digest([db.library.catalog(), db.library.preparation_sources(ids)])
 
 
+def _editor_context(action: str, config: JsonDict) -> JsonDict:
+    """Separate settings the open editor can save from unrelated changes.
+
+    The normal manifest still pins the entire configuration. A new preview
+    after a save can only replace it in the editor for the same targets and
+    otherwise identical settings.
+    """
+    other = dict(config)
+    if action == "export":
+        other.pop("export_presets", None)
+        return {"other": digest(other)}
+    pipeline = dict(config.get("pipeline", {}))
+    other["pipeline"] = pipeline
+    pipeline.pop("default_process_id", None)  # cleared if that process is deleted
+    keys = ("sam2_variant", "dinov2_variant", "proxy_longest_edge")
+    extraction = {key: pipeline.pop(key, None) for key in keys}
+    return {"other": digest(other), "extraction": extraction}
+
+
 def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
     view = ResolvedView(db, body, visual)
     action = body.get("action")
@@ -60,7 +79,7 @@ def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
     ids = [r["id"] for r in rows]
     owner = db.catalog_key
     blocked = any(r["local_state"] or r["staged"] for r in rows)
-    summary = dict(count=len(ids), offline=offline, blocked=blocked)
+    summary: JsonDict = dict(count=len(ids), offline=offline, blocked=blocked)
     if not ids or blocked:
         return summary
     definition: JsonDict = {"view": view.view.data}
@@ -79,7 +98,11 @@ def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
         definition.update(version_id=version, version_revision=value["revision"])
     states = [(r["id"], _state(r)) for r in rows]
     token = secrets.token_urlsafe(24)
-    settings = digest(db.effective_config()) if owner else ""
+    config = db.effective_config() if owner else {}
+    settings = digest(config) if owner else ""
+    if action in ("process", "export"):
+        summary["targets"] = digest([owner, action, definition, states])
+        summary["context"] = _editor_context(action, config)
     receipt = digest([owner, action, definition, settings, states])
     with db.transaction():
         repo.save_manifest(

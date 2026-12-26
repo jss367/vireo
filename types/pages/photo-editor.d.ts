@@ -62,7 +62,7 @@ interface Window {
   pickDirectory?(title:string,options:{defaultPath?:string}):Promise<string|string[]|null>;
   VireoViewPreferences:{read(key:string):string|null;write(key:string,value:string):void};
   VireoBatchEdits:{fields():Promise<{path:string}[]>;selectFields(options:{title:string;fields?:string[];available?:string[];action?:string;hint?:string}):Promise<string[]|null>;copy(photoId:number,recipe:EditorRecipe):Promise<void>};
-  VireoExportPresets:{markCustom():void;selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord):void;subfolderName():string;init(options:unknown):void};
+  VireoExportPresets:{applyBuiltin(preset:string):void;markCustom():void;selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord):void;subfolderName():string;init(options:unknown):void};
   VireoExportCollisions:{schedule():void;reset():void;cancelPending():void;acknowledged(preflight:EditorExportPreflight):boolean;init(options:unknown):void};
   VireoExportJob:{watch(jobId:string):void};
   VireoFolderBrowser:new(options:EditorFolderBrowserOptions)=>EditorFolderBrowser;

@@ -1387,6 +1387,7 @@ def _register_job_blueprints(app, w):
             _get_db,
             json_error,
             location_errors=w.location_errors,
+            visual=w.visual_scope,
             normalize_photo_id_list=w.bulk_gps_locations.normalize_photo_id_list,
             bulk_gps_location_source_ids=w.bulk_gps_locations.source_ids,
         )

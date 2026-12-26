@@ -38,7 +38,7 @@ import { escapeAttr, escapeHtml, safeFetch, VireoTextSearch } from './shared.js'
   var myReq = ++state.explorerViewReqId;   // claim the body token; any later navigation bumps it
   /** @type {LifeRankData} */ var data;
   try {
-    data = await safeFetch(url);
+    data = await safeFetch(url, state.library?.request);
   } catch (e) {
     if (myReq !== state.explorerViewReqId) return;   // superseded — leave the newer view alone
     if (body) body.innerHTML = '<div class="ll-exp-empty">Failed to load rank breakdown.</div>';

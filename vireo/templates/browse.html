@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/static/vireo-base.css">
 <link rel="stylesheet" href="/static/vireo-species-navigation.css">
 <link rel="stylesheet" href="/static/vireo-folder-browser.css">
+<link rel="stylesheet" href="/static/vireo-photo-pins.css">
 <title>Vireo - Browse</title>
 <style>
 body {
@@ -1452,73 +1453,6 @@ body.sidebar-resizing {
 .coordinate-status.exif { border-color: color-mix(in srgb, var(--accent) 45%, var(--border-secondary)); }
 .coordinate-status.assigned { border-color: color-mix(in srgb, var(--info) 45%, var(--border-secondary)); }
 .coordinate-status.none { color: var(--text-ghost); }
-#pinOpen, .pin-photo button, #pinChoose button, #pinPages button {
-  background: transparent;
-  color: var(--accent);
-  border: none;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-#pinOpen { margin: 0 0 10px; }
-#pinOpen:hover, .pin-photo button:hover { text-decoration: underline; }
-#pinModal .modal { width: min(950px, 95vw); max-height: 92vh; padding: 22px; font-size: 13px; }
-#pinModal [hidden] { display: none; }
-#pinModal h3 { margin: 0 0 6px; font-size: 19px; outline: none; }
-#pinModal p { line-height: 1.45; }
-#pinIntro, #pinMapNote, #pinHint { color: var(--text-secondary); }
-#pinControls { padding: 0; border: 0; min-width: 0; margin: 18px 0; }
-#pinLayout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr); gap: 18px; }
-#pinLayout.pin-readonly { grid-template-columns: 1fr; }
-#pinModal:has(.pin-readonly) .modal { width: min(480px, 95vw); }
-#pinMap { height: clamp(200px, 38vh, 460px); background: var(--bg-tertiary); border-radius: 7px; cursor: crosshair; }
-#pinMap .photo-pin-marker::before {
-  content: '';
-  position: absolute;
-  left: 0; top: 2px;
-  width: 22px; height: 22px;
-  border: 3px solid white;
-  box-sizing: content-box;
-  background: #08786a;
-  border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg);
-  box-shadow: -1px 2px 5px #0006;
-}
-#pinMap .photo-pin-marker::after {
-  content: '';
-  position: absolute;
-  left: 10px; top: 12px;
-  width: 8px; height: 8px;
-  border-radius: 50%; background: white;
-}
-.pin-caption, .pin-input-row { display: flex; gap: 10px; align-items: center; }
-.pin-caption { margin: 8px 0 14px; justify-content: space-between; font-size: 12px; }
-#pinEditor label, #pinCount { display: block; font-size: 13px; font-weight: 600; margin-bottom: 7px; }
-.pin-input-row input { margin: 0; min-width: 0; font-variant-numeric: tabular-nums; }
-#pinModal .modal-btn { flex-shrink: 0; padding: 8px 13px; }
-#pinModal button:disabled { cursor: default; opacity: .5; }
-#pinError, #pinInvalid, #pinRemove, #pinTiles { color: var(--warning); }
-#pinTiles { margin-bottom: 8px; font-size: 12px; }
-#pinError:not(:empty), #pinInvalid { margin-top: 8px; }
-#pinPhotos { max-height: clamp(225px, 45vh, 520px); overflow: auto; }
-#pinChoose, #pinPages { display: flex; align-items: center; gap: 14px; font-size: 12px; }
-#pinChoose { margin-bottom: 9px; }
-#pinPages { margin-top: 10px; justify-content: center; }
-.pin-photo { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border-secondary); padding: 10px 0; }
-.pin-photo label { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
-.pin-photo input { flex-shrink: 0; width: 16px; height: 16px; accent-color: var(--accent); }
-.pin-photo img { width: 60px; height: 54px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
-.pin-photo span { overflow-wrap: anywhere; color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
-.pin-photo strong { display: block; font-size: 13px; color: var(--text-primary); }
-.pin-photo button { flex-shrink: 0; }
-#pinModal .modal-actions { align-items: center; justify-content: end; flex-wrap: wrap; border-top: 1px solid var(--border-secondary); padding-top: 14px; }
-#pinHint { flex: 1 1 200px; font-size: 12px; }
-@media (max-width: 760px) {
-  #pinLayout { grid-template-columns: minmax(0, 1fr); }
-  #pinPhotos { max-height: 25vh; }
-  #pinModal .modal { padding: 14px; }
-  #pinMap { height: 28vh; }
-}
 /* Google Places autocomplete dropdown z-index — must sit above the detail panel. */
 .pac-container { z-index: 10000 !important; }
 .detail-summary {
@@ -2028,96 +1962,7 @@ body.sidebar-resizing {
             <div id="exportPrivacy" class="export-location" aria-live="polite" hidden></div>
             <div id="exportCollisionNotice" class="export-collision-notice" role="status" aria-live="polite" hidden></div>
           </aside>
-          <section class="export-settings" aria-label="Export settings">
-            <label for="exportPreset" style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">Preset</label>
-            <div style="display:flex;gap:8px;align-items:stretch;margin-bottom:12px;">
-              <select id="exportPreset" class="modal-input" style="cursor:pointer;flex:1;min-width:0;margin-bottom:0;">
-                <option value="original-jpg">Full-size JPEG</option>
-                <option value="web-jpg">Web JPEG, 2048 px</option>
-                <option value="small-jpg">Small JPEG, 1080 px</option>
-                <option value="archive-tiff">Full-size TIFF</option>
-                <option value="png">Full-size PNG</option>
-                <option value="custom">Custom</option>
-              </select>
-              <button id="exportPresetSaveBtn" class="modal-btn modal-btn-cancel" type="button"
-                      title="Save every setting in this dialog as a named preset">Save…</button>
-              <button id="exportPresetDeleteBtn" class="modal-btn modal-btn-cancel" type="button"
-                      title="Delete the selected saved preset" disabled>Delete</button>
-            </div>
-            <div class="export-settings-grid">
-              <div class="export-settings-group">
-                <h4>Files &amp; destination</h4>
-                <label for="exportDest" style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">Custom destination folder <span style="font-weight:400;color:var(--text-faint);">(optional)</span></label>
-                <div style="display:flex;gap:8px;align-items:stretch;margin-bottom:4px;">
-                  <input id="exportDest" class="modal-input" type="text"
-                         placeholder="Same folder as each original"
-                         style="flex:1;min-width:0;margin-bottom:0;">
-                  <button data-browse-on="click:browseForExportDestination" class="modal-btn modal-btn-cancel" type="button"
-                         >Browse…</button>
-                </div>
-                <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">
-                  Leave blank to export each photo beside its original.
-                </div>
-                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:12px;">
-                  <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
-                    <input id="exportSubfolder" type="checkbox"
-                           data-view-preference="vireo.browse.export.subfolder">
-                    Put exports in a subfolder named
-                  </label>
-                  <input id="exportSubfolderName" aria-label="Subfolder name" class="modal-input" type="text" value="exported"
-                         placeholder="exported" maxlength="120"
-                         data-view-preference="vireo.browse.export.subfolderName"
-                         style="flex:1;min-width:0;margin-bottom:0;padding:4px 8px;font-size:12px;">
-                </div>
-
-                <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text-secondary);margin-bottom:12px;cursor:pointer;">
-                  <input id="exportRevealAfter" type="checkbox"
-                         data-view-preference="vireo.browse.export.revealAfter">
-                  Show exported files in the file manager when finished
-                </label>
-                <label for="exportTemplate" style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">Naming template</label>
-                <input id="exportTemplate" class="modal-input" type="text" value="{original}">
-                <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;">
-                  <button data-browse-on="click:insertTemplateVar" data-browse-arg="{original}" class="export-var-pill">{original}</button>
-                  <button data-browse-on="click:insertTemplateVar" data-browse-arg="{date}" class="export-var-pill">{date}</button>
-                  <button data-browse-on="click:insertTemplateVar" data-browse-arg="{datetime}" class="export-var-pill">{datetime}</button>
-                  <button data-browse-on="click:insertTemplateVar" data-browse-arg="{species}" class="export-var-pill">{species}</button>
-                  <button data-browse-on="click:insertTemplateVar" data-browse-arg="{rating}" class="export-var-pill">{rating}</button>
-                  <button data-browse-on="click:insertTemplateVar" data-browse-arg="{seq}" class="export-var-pill">{seq}</button>
-                  <button data-browse-on="click:insertTemplateVar" data-browse-arg="{folder}" class="export-var-pill">{folder}</button>
-                </div>
-              </div>
-              <div class="export-settings-group">
-                <h4>Image &amp; metadata</h4>
-                <label for="exportFormat" style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">Format</label>
-                <select id="exportFormat" class="modal-input" style="cursor:pointer;">
-                  <option value="jpg">JPEG</option>
-                  <option value="png">PNG</option>
-                  <option value="tiff">TIFF</option>
-                </select>
-
-                <label for="exportResize" style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">Resize (max long edge)</label>
-                <select id="exportResize" class="modal-input" style="cursor:pointer;">
-                  <option value="">Original size</option>
-                  <option value="4096">4096 px</option>
-                  <option value="2048">2048 px</option>
-                  <option value="1920">1920 px</option>
-                  <option value="1080">1080 px</option>
-                  <option value="custom">Custom...</option>
-                </select>
-                <input id="exportResizeCustom" aria-label="Custom maximum long edge in pixels" class="modal-input" type="number" placeholder="Max pixels (long edge)" min="100" max="20000" style="display:none;">
-
-                <label for="exportQuality" id="exportQualityLabel" style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">Quality</label>
-                <div id="exportQualityRow" style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
-                  <input id="exportQuality" type="range" min="1" max="100" value="92" style="flex:1;">
-                  <span id="exportQualityVal" style="font-size:13px;color:var(--text-secondary);min-width:32px;">92</span>
-                </div>
-                <label style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:7px;">Include metadata in exported files</label>
-                {% include "_export_metadata.html" %}
-                <p class="export-metadata-help">Unchecked details are left out.</p>
-              </div>
-            </div>
-          </section>
+          {% include "_photo_export_settings.html" %}
         </div>
         <div class="modal-actions">
           <button data-browse-on="click:startExport" id="exportSubmitBtn" class="modal-btn modal-btn-primary">Export</button>
@@ -2339,50 +2184,7 @@ body.sidebar-resizing {
 
 {% include '_work_locally_stage_modal.html' %}
 
-<div class="modal-overlay" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinTitle" aria-describedby="pinIntro">
-  <div class="modal">
-    <h3 id="pinTitle" tabindex="-1">Set map pin</h3>
-    <p id="pinIntro"></p>
-    <fieldset id="pinControls" hidden>
-      <div id="pinLayout">
-        <div id="pinEditor">
-          <div id="pinMap" aria-label="Choose a pin position"></div>
-          <div class="pin-caption">
-            <p id="pinMapNote" role="status"></p>
-            <button type="button" class="modal-btn modal-btn-cancel" id="pinSatellite" hidden>Satellite</button>
-          </div>
-          <p id="pinTiles" hidden>Map tiles failed to load. Switch views or enter coordinates below.</p>
-          <label for="pinCoordinates">Latitude, longitude</label>
-          <div class="pin-input-row">
-            <input id="pinCoordinates" type="text" class="modal-input" placeholder="e.g. 32.845, -117.035" spellcheck="false" autocomplete="off" aria-describedby="pinInvalid">
-            <button type="button" class="modal-btn modal-btn-cancel" id="pinCenter">Show point</button>
-          </div>
-          <p id="pinInvalid" hidden>Enter decimal degrees, latitude from −90 to 90 and longitude from −180 to 180.</p>
-        </div>
-        <div>
-          <p id="pinCount" aria-live="polite"></p>
-          <div id="pinChoose">
-            <button id="pinAll" type="button">Select all editable</button>
-            <button id="pinNone" type="button">Clear selection</button>
-          </div>
-          <div id="pinPhotos"></div>
-          <div id="pinPages" hidden>
-            <button id="pinPrevious" type="button">Previous</button>
-            <span id="pinRange" aria-live="polite"></span>
-            <button id="pinNext" type="button">Next</button>
-          </div>
-        </div>
-      </div>
-    </fieldset>
-    <p id="pinError" role="alert"></p>
-    <div class="modal-actions">
-      <p id="pinHint" role="status"></p>
-      <button type="button" class="modal-btn modal-btn-cancel" id="pinRemove" hidden>Remove pin</button>
-      <button type="button" class="modal-btn modal-btn-cancel" id="pinCancel">Cancel</button>
-      <button type="button" class="modal-btn modal-btn-primary" id="pinSave" hidden>Save pin</button>
-    </div>
-  </div>
-</div>
+{% include '_photo_pins.html' %}
 
 <!-- Collection Modal -->
 <div class="modal-overlay" id="collectionModal" role="dialog" aria-modal="true" aria-labelledby="collectionModalTitle">

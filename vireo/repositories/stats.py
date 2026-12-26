@@ -92,6 +92,24 @@ class StatsRepository:
         ).fetchone()
         return bool(linked)
 
+    def library_coverage(self, rel, min_conf):
+        """Per-folder processing coverage using the Library's exact photo relation."""
+        rows = self.conn.execute(
+            f"""SELECT f.id AS folder_id, f.name, f.path, count(*) AS total,
+                       count(*) FILTER (WHERE EXISTS (
+                           SELECT 1 FROM detections d WHERE d.photo_id=p.id
+                             AND {retained_region_sql("d")})) AS detected,
+                       count(*) FILTER (WHERE EXISTS (
+                           SELECT 1 FROM detections d JOIN predictions pr ON pr.detection_id=d.id
+                           WHERE d.photo_id=p.id AND {retained_region_sql("d")})) AS classified,
+                       {self.coverage_select_fragment()}
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id
+                WHERE f.status IN ('ok','partial')
+                GROUP BY f.id ORDER BY total DESC, f.path COLLATE NOCASE, f.id""",
+            [min_conf, min_conf, *rel.params],
+        )
+        return [dict(row) for row in rows]
+
     def get_coverage(self, min_conf, scope_sql, scope_params, select_fragment):
         """Per-stage coverage counts over accessible library photos."""
         ws = self.workspace_id_fn()
@@ -1226,7 +1244,23 @@ class StatsRepository:
         overview["pending_changes"] = pending_changes
         return overview
 
-    def _dashboard_metadata_charts(self, ws, scope_sql, scope_params):
+    def library_charts(self, rel):
+        """Library membership can span multiple grants. Its relation returns unique photo ids."""
+        return self._dashboard_charts(f"JOIN ({rel.sql}) visible ON visible.id=p.id", rel.params)
+
+    def _dashboard_charts(self, visibility_join, params):
+        keywords, months, ratings, flags = self._dashboard_metadata_charts(visibility_join, params)
+        hours, quality = self._dashboard_hour_and_quality(visibility_join, params)
+        return {
+            "top_keywords": [dict(r) for r in keywords],
+            "photos_by_month": [dict(r) for r in months],
+            "rating_distribution": [dict(r) for r in ratings],
+            "flag_distribution": [dict(r) for r in flags],
+            "photos_by_hour": [dict(r) for r in hours],
+            "quality_distribution": [dict(r) for r in quality],
+        }
+
+    def _dashboard_metadata_charts(self, visibility_join, params):
         """Top keywords and the month, rating and flag distributions."""
         # The four pure-metadata aggregates below (top_keywords,
         # photos_by_month, rating_dist, flag_dist) intentionally don't filter
@@ -1239,8 +1273,7 @@ class StatsRepository:
             f"""WITH scoped_tags AS MATERIALIZED (
                  SELECT pk.keyword_id, pk.photo_id FROM photo_keywords pk
                  JOIN photos p ON p.id = pk.photo_id
-                 JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-                 WHERE wf.workspace_id = ?{scope_sql}
+                 {visibility_join}
                ), identified AS (
                  SELECT k.*, {identity_sql()} AS identity FROM keywords k
                  WHERE k.id IN (SELECT keyword_id FROM scoped_tags)
@@ -1258,36 +1291,34 @@ class StatsRepository:
                FROM counts JOIN canonical c ON c.identity = counts.identity AND c.rn = 1
                ORDER BY photo_count DESC, c.name, c.id
                LIMIT 30""",
-            (ws, *scope_params),
+            params,
         ).fetchall()
 
         photos_by_month = self.conn.execute(
             f"""SELECT substr(p.timestamp, 1, 7) as month, COUNT(*) as count
             FROM photos p
-            JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-            WHERE p.timestamp IS NOT NULL AND wf.workspace_id = ?{scope_sql}
+            {visibility_join}
+            WHERE p.timestamp IS NOT NULL
             GROUP BY month
             ORDER BY month""",
-            (ws, *scope_params),
+            params,
         ).fetchall()
 
         rating_dist = self.conn.execute(
             f"""SELECT p.rating, COUNT(*) as count
             FROM photos p
-            JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-            WHERE wf.workspace_id = ?{scope_sql}
+            {visibility_join}
             GROUP BY p.rating
             ORDER BY p.rating""",
-            (ws, *scope_params),
+            params,
         ).fetchall()
 
         flag_dist = self.conn.execute(
             f"""SELECT p.flag, COUNT(*) as count
             FROM photos p
-            JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-            WHERE wf.workspace_id = ?{scope_sql}
+            {visibility_join}
             GROUP BY p.flag""",
-            (ws, *scope_params),
+            params,
         ).fetchall()
         return top_keywords, photos_by_month, rating_dist, flag_dist
 
@@ -1338,19 +1369,18 @@ class StatsRepository:
         statuses = [{"status": row["status"], "count": row["count"]} for row in rows[1:]]
         return statuses, totals["count"], totals["accessible_count"]
 
-    def _dashboard_hour_and_quality(self, ws, scope_sql, scope_params):
+    def _dashboard_hour_and_quality(self, visibility_join, params):
         """The capture-hour and quality-score distributions."""
         # photos_by_hour and quality_dist are also pure-metadata aggregates;
         # see the comment above the top_keywords block for the rationale.
         photos_by_hour = self.conn.execute(
             f"""SELECT CAST(substr(p.timestamp, 12, 2) AS INTEGER) as hour, COUNT(*) as count
             FROM photos p
-            JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
+            {visibility_join}
             WHERE p.timestamp IS NOT NULL AND length(p.timestamp) >= 13
-              AND wf.workspace_id = ?{scope_sql}
             GROUP BY hour
             ORDER BY hour""",
-            (ws, *scope_params),
+            params,
         ).fetchall()
 
         quality_dist = self.conn.execute(
@@ -1361,11 +1391,10 @@ class StatsRepository:
                 END as bucket,
                 COUNT(*) as count
             FROM photos p
-            JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-            WHERE wf.workspace_id = ?{scope_sql}
+            {visibility_join}
             GROUP BY bucket
             ORDER BY bucket""",
-            (ws, *scope_params),
+            params,
         ).fetchall()
         return photos_by_hour, quality_dist
 
@@ -1451,16 +1480,14 @@ class StatsRepository:
         ws = self.workspace_id_fn()
 
         overview = self.get_dashboard_headline(ws, scope_sql, scope_params)
-        top_keywords, photos_by_month, rating_dist, flag_dist = (
-            self._dashboard_metadata_charts(ws, scope_sql, scope_params)
+        charts = self._dashboard_charts(
+            f"JOIN photo_workspace_visibility wf ON wf.photo_id = p.id AND wf.workspace_id = ?{scope_sql}",
+            (ws, *scope_params),
         )
         (
             prediction_status, classified_count, accessible_classified_count,
         ) = self._dashboard_classification_counts(
             ws, min_conf, scope_sql, scope_params,
-        )
-        photos_by_hour, quality_dist = self._dashboard_hour_and_quality(
-            ws, scope_sql, scope_params,
         )
         (
             detected_count, missing_location,
@@ -1471,14 +1498,9 @@ class StatsRepository:
         )
 
         return {
-            "top_keywords": [dict(r) for r in top_keywords],
-            "photos_by_month": [dict(r) for r in photos_by_month],
-            "rating_distribution": [dict(r) for r in rating_dist],
-            "flag_distribution": [dict(r) for r in flag_dist],
+            **charts,
             "prediction_status": prediction_status,
             "classified_count": classified_count,
-            "photos_by_hour": [dict(r) for r in photos_by_hour],
-            "quality_distribution": [dict(r) for r in quality_dist],
             "detected_count": detected_count,
             **overview,
             "attention": {

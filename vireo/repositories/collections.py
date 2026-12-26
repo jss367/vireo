@@ -3039,6 +3039,16 @@ class _RuleQueryBuilder:
             raise ValueError(
                 "invalid Life List identification filter"
             ) from exc
+        # The Library counts exactly the selected photos, including any
+        # rejected ones. Match the label and its canonical taxon identity
+        # across imports, suppressing the same redundant ancestor tags.
+        if isinstance(token, dict) and set(token) == {"identity", "name"}:
+            if not all(isinstance(v, str) and v for v in token.values()):
+                raise ValueError("invalid Life List identification filter")
+            return _keyword_exists(
+                f"k.name = ? AND ({identity_sql()}) = ? {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}",
+                [token["name"], token["identity"]],
+            )
         if not isinstance(token, dict) or set(token) != {"name", "taxon_id"}:
             raise ValueError("invalid Life List identification filter")
         name = token["name"]

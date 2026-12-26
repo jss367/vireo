@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
     from services.gps_locations import ValueOrError
     from services.service_types import JsonDict, JsonError
+    from services.visual_scope import VisualScope
     from web.location_edits import LocationErrors
     from web.web_types import GetDb
 
@@ -290,6 +291,7 @@ def create_locations_blueprint(
     json_error: JsonError,
     *,
     location_errors: LocationErrors,
+    visual: VisualScope,
     normalize_photo_id_list: Callable[[object], ValueOrError[list[int]]],
     bulk_gps_location_source_ids: Callable[[Database, JsonDict], ValueOrError[list[int]]],
 ) -> Blueprint:
@@ -329,7 +331,20 @@ def create_locations_blueprint(
         db = get_db()
 
         def review() -> ResponseReturnValue:
-            result = photo_pins.preview(db, ids)
+            scope = None
+            if "library_scope" in body:
+                from services.library_views import ResolvedView
+
+                scope = body["library_scope"]
+                if not isinstance(scope, dict):
+                    return json_error("Choose a photo view.", 400)
+                try:
+                    ResolvedView(db, scope, visual).browse_rules(ids)
+                except ValueError as exc:
+                    return json_error(str(exc), 409)
+                if not db.library.can_edit(ids):
+                    return json_error("Some photos are offline or have pending transfers.", 409)
+            result = photo_pins.preview(db, ids, library_scope=scope)
             if result is None:
                 return json_error("Some photos are no longer available in this library.", 404)
             if action == "preview":

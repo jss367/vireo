@@ -3,10 +3,12 @@ import {confirmInPage, request} from './shared.js';
 import {keepPosition} from './scroll.js';
 import {layoutPanels} from './sidebar.js';
 import {tagControls} from './inspector-tags.js';
+import {gpsPanel} from './inspector-gps.js';
+import {fileDetails} from './metadata.js';
 
 /** @typedef {Record<string, any>} Data */
-/** @typedef {import('./inspector-tags.js').Selection & {editable:boolean, revision:string, photo:Data|null,
- *  ratings:number[], flags:string[], colors:string[]}} Metadata */
+/** @typedef {import('./inspector-tags.js').Selection & {editable:boolean, revision:string, photo:Data|null, gps:LibraryGps|null,
+ *  ratings:number[], flags:string[], colors:string[], wildlife_excluded:number}} Metadata */
 /** @typedef {import('./inspector-tags.js').Save} Save */
 
 const pane = el('libraryInspector');
@@ -104,10 +106,30 @@ function reviewControls(parent, data, save) {
   control('Color','color_label',[['','None'],['red','Red'],['yellow','Yellow'],['green','Green'],
     ['blue','Blue'],['purple','Purple']],data.colors);
   parent.append(row);
+  const excluded = data.wildlife_excluded;
+  const mixed = excluded > 0 && excluded < data.count;
+  const wildlife = node('div','','li-wildlife');
+  const choices = node('div','','lv-tools');
+  const label = node('label');
+  const skip = node('input');
+  skip.type = 'checkbox';
+  skip.checked = excluded === data.count;
+  skip.indeterminate = mixed;
+  skip.setAttribute('aria-describedby','wildlifeDescription');
+  skip.addEventListener('change', () => void save('wildlife-excluded',{excluded:skip.checked}));
+  label.append(skip,' No wildlife');
+  choices.append(label);
+  if (mixed) choices.append(button('Include all',() => save('wildlife-excluded',{excluded:false})));
+  const status = node('small',mixed
+    ? 'Mixed · ' + excluded.toLocaleString() + ' of ' + data.count.toLocaleString() + ' excluded from wildlife detection and classification.'
+    : (excluded ? 'Excluded from' : 'Included in') + ' wildlife detection and classification.');
+  status.id = 'wildlifeDescription';
+  wildlife.append(choices,status);
+  parent.append(wildlife);
 }
 
-/** @param {Metadata} data @param {Save} save @param {AbortSignal} signal */
-function showMetadata(data, save, signal) {
+/** @param {Metadata} data @param {Save} save @param {AbortSignal} signal @param {Data} scope */
+function showMetadata(data, save, signal, scope) {
   body.replaceChildren();
   const photo = data.photo;
   if (photo) {
@@ -120,14 +142,9 @@ function showMetadata(data, save, signal) {
   const editor = node('fieldset');
   editor.disabled = !data.editable;
   reviewControls(editor,data,save);
-  tagControls(editor,data,save,signal);
+  tagControls(editor,data,save,signal,photo ? gpsPanel(scope,photo.id,data.gps,signal) : null);
   body.append(editor);
-  if (photo) {
-    body.append(node('h3','File information'));
-    for (const line of [photo.camera_model,photo.lens,photo.path]) {
-      if (line) body.append(node('small', line));
-    }
-  }
+  if (photo) body.append(fileDetails(photo,scope,signal));
 }
 
 /** @param {unknown} error @param {()=>void} refresh */
@@ -171,7 +188,7 @@ async function inspect(scope, ids, signal, refresh, saved) {
         if (!signal.aborted) { body.inert = false; title.textContent = heading; }
       }
     }
-    showMetadata(data,save,signal);
+    showMetadata(data,save,signal,scope);
   } catch (error) {
     if (!signal.aborted) retry(error,refresh);
   }

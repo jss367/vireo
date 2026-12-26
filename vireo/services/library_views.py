@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from library_view import AXES, EXTRA_AXES, LibraryView, digest, positive
 from metadata_search import has_metadata_rule
 from repositories.collections import SnapshotMembers, normalize_browse_stack_config
-from services import library_highlights
+from services import library_highlights, library_life_list
 from services.library_sections import extra_rules, section_nodes
 from services.navigation import date_navigation, place_navigation
 from services.species_navigation import species_navigation
@@ -93,8 +93,17 @@ def from_collection(db: Database, body: JsonDict) -> JsonDict:
     if not isinstance(body.get("view"), dict):
         raise ValueError("Choose a photo view")
     raw = dict(body["view"])
-    row = db.collections.get(positive(body.get("collection_id")))
-    if not row or db.collections.needs_review_window(body["collection_id"]):
+    collection = positive(body.get("collection_id"))
+    row = db.collections.get(collection)
+    token = body.get("review_token")
+    # A review can span grants, including individual photos outside the old
+    # workspace. Reopen its immutable membership inside the Library relation.
+    if token is not None:
+        if not row or not isinstance(token, str) or db.library.review_target(token) != (db.catalog_key, collection):
+            raise ValueError("This review is no longer available.")
+        raw["rules"] = [{"field": "photo_ids", "value": db.library.review_members(collection), "value_label": row["name"]}]
+        return raw
+    if not row or db.collections.needs_review_window(collection):
         raise ValueError("This collection is unavailable here. Check Library tools → Reopen review.")
     base = _view_rules(json.loads(row["rules"]), db.catalog_key)
     if raw.get("rules"):
@@ -119,9 +128,10 @@ def _browse_rule(rule: JsonDict, catalog_key: int) -> JsonDict:
     return rule
 
 
-def selection_keywords(db: Database, ids: list[int]) -> tuple[str, list[JsonDict], list[int]]:
-    """Count direct tags, including partial matches, with no per-keyword lists of missing IDs."""
+def selection_metadata(db: Database, ids: list[int]) -> tuple[str, list[JsonDict], list[int], int]:
+    """Count the whole selection, including wildlife exclusions and partial tag matches."""
     tags = db.photo_keywords.get_for_photos(ids)
+    wildlife = db.photo_review.wildlife_excluded_states(ids)
     counts: dict[int, JsonDict] = {}
     unlocated = []
     for pid in ids:
@@ -131,10 +141,11 @@ def selection_keywords(db: Database, ids: list[int]) -> tuple[str, list[JsonDict
         for row in rows:
             item = counts.setdefault(row["id"], dict(id=row["id"], name=row["name"], type=row["type"], count=0))
             item["count"] += 1
-    # Bind a fill or removal to the exact membership seen, even if two photos
-    # exchange tags and the displayed totals stay the same.
-    revision = digest([db.library.catalog(), db.library.preparation_sources(ids), tags])
-    return revision, sorted(counts.values(), key=lambda k: (-k["count"], k["name"].casefold(), k["id"])), unlocated
+    # An exchange of tags or exclusions between photos changes the edit
+    # targets even if all displayed counts stay the same.
+    revision = digest([db.library.catalog(), db.library.preparation_sources(ids), tags, wildlife])
+    keywords = sorted(counts.values(), key=lambda k: (-k["count"], k["name"].casefold(), k["id"]))
+    return revision, keywords, unlocated, sum(wildlife.values())
 
 
 class ResolvedView:
@@ -229,7 +240,7 @@ class ResolvedView:
         db = self.db
         targets = db.library.selection_targets(ids)
         labels = db.photo_labels.get_for_photos(ids)
-        revision, keywords, unlocated = selection_keywords(db, ids)
+        revision, keywords, unlocated, excluded = selection_metadata(db, ids)
         places = [tag for tag in keywords if tag["type"] == "location"]
         if places:
             points = db.library.place_points([tag["id"] for tag in places])
@@ -238,10 +249,11 @@ class ResolvedView:
         return dict(
             count=len(ids), editable=db.library.editable_targets(targets),
             photo=db.library.details(self.rel, ids[0]) if len(ids) == 1 else None,
+            gps=db.library.photo_point(ids[0]) if len(ids) == 1 else None,
             ratings=sorted({row["rating"] or 0 for row in targets}),
             flags=sorted({row["flag"] or "none" for row in targets}),
             colors=sorted({labels.get(pid, "") for pid in ids}),
-            keywords=keywords, unlocated=len(unlocated), revision=revision,
+            keywords=keywords, unlocated=len(unlocated), wildlife_excluded=excluded, revision=revision,
         )
 
     def browse_rules(self, selection: object) -> list[JsonDict]:
@@ -341,12 +353,20 @@ class ResolvedView:
         tool = body.get("tool", "browse")
         repo = self.db.library
         if tool == "map":
-            return repo.points(self.rel)
+            mapped = repo.points(self.rel)
+            # Hydrate only the displayed batch. Species names match the Browse
+            # cards even when the photographer hides species on thumbnails.
+            species = self.db.photo_species.get_species_for_photos([p["id"] for p in mapped["points"]])
+            for point in mapped["points"]:
+                point["species"] = species.get(point["id"], [])
+            return mapped
         if tool == "dashboard":
             return repo.dashboard(self.rel)
-        if tool in ("life-list", "highlights", "keywords"):
+        if tool == "life-list":
+            return library_life_list.page(self.db, self.rel, body, size, page)
+        if tool in ("highlights", "keywords"):
             result = repo.summary_groups(self.rel, tool, size, (page - 1) * size, str(body.get("term", ""))[:120])
-            if tool in ("highlights", "life-list"):
+            if tool == "highlights":
                 library_highlights.apply_covers(self.db, self.rel, result["groups"])
             return result
         if tool not in ("browse", "review", "cull", "process", "export"):

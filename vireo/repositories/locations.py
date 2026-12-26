@@ -27,6 +27,7 @@ from collections.abc import Iterable, Sequence
 
 from repositories.collections import CollectionRepository
 from repositories.folder_subtrees import folder_subtree_ids
+from repositories.photo_sql import keyword_photo_scope
 
 
 class LocationRepository:
@@ -83,19 +84,22 @@ class LocationRepository:
             "SELECT latitude, longitude, evidence FROM reviewed_gps WHERE photo_id = ?", (photo_id,),
         ).fetchone()
 
-    def pin_review_rows(self, photo_ids):
-        """Read the camera and catalog coordinates of reachable library photos."""
+    def pin_review_rows(self, photo_ids, *, library=False):
+        """Read the camera and catalog coordinates of reachable library photos.
+
+        The Library includes independent photo grants beyond the original Browse scope.
+        """
+        scope, params = keyword_photo_scope(self.workspace_id_fn(), library=library)
         result = {}
         for chunk in self._chunks(photo_ids):
             placeholders = ",".join("?" for _ in chunk)
             rows = self.conn.execute(
                 f"""SELECT p.id, p.filename, p.folder_id, p.latitude, p.longitude,
                            g.latitude AS reviewed_latitude, g.longitude AS reviewed_longitude, g.evidence
-                    FROM photos p JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-                    JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
+                    FROM photos p JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
                     LEFT JOIN reviewed_gps g ON g.photo_id = p.id
-                    WHERE wf.workspace_id = ? AND p.id IN ({placeholders})""",
-                [self.workspace_id_fn(), *chunk],
+                    {scope} AND p.id IN ({placeholders})""",
+                [*params, *chunk],
             )
             result.update({row["id"]: row for row in rows})
         return result

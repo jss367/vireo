@@ -21,14 +21,14 @@ general; this file covers what is specific to Process.
 | `page-init.js` | `/api/pipeline/page-init`, `state.pageInitPending`, and the classify and dashboard-action deep links |
 | `legacy-detections.js` | Upgrade nudge, affected-folder list, and queued Reclassify using the selected models and species lists |
 | `sources.js` | Source mode, the collection picker, the folder scope list, and the source summary |
-| `processes.js` | Saved stages and classifier choices, including the automatic pair in Full and explicitly pinned models |
+| `processes.js` | Connects the shared process editor to the page and its plan |
 | `preview.js` | Collection preview: fetching, rendering, thumbnails, and per-file selection |
 | `start-gate.js` | The Start button gate and stage toggles |
 | `slots.js` | Pipeline slot polling, the queued/running status line, and the link to the run this tab started |
 | `run.js` | Starting and stopping a pipeline run, and the Start button's click |
 | `progress.js` | Stage-to-card maps and live stage progress, ETA, notes, and errors |
 | `completion.js` | Terminal results: step outcomes, failure errors, and the completion handoff |
-| `models.js` | The classifier model picker and label-file selection |
+| `models.js` | Loads classifier models and connects the shared model picker to the plan |
 | `labels-modal.js` | The species-label download modal: place search, filters, and fetch |
 | `readiness.js` | Classification readiness and the exiftool install |
 | `steps.js` | Standalone Classify and Extract step runs; no control on the page starts them |
@@ -44,7 +44,7 @@ State more than one file reads or writes lives on the exported `state` object
 in `state.js`; a module cannot reassign another module's `let`, so files write
 its fields (`state.sourceMode = mode`). State one file owns stays a private
 variable of that file: the saved-process editor and its dialog
-(`processes.js`), the preview's abort controller and thumbnail scheduler
+(`../process-settings/fields.js`), the preview's abort controller and thumbnail scheduler
 (`preview.js`), the job id of the run in flight (`run.js`), the saved Extract
 config (`extract-config.js`), the slot poller (`slots.js`), the labels modal
 (`labels-modal.js`), the readiness sequence (`readiness.js`), the legacy
@@ -140,3 +140,14 @@ Keep these request-ordering rules intact when changing this code:
   still the one it asked about.
 - Tests wait on `processState.pageInitPending` before touching stage toggles,
   because the page-init handler overwrites some of them.
+
+## Shared process editor
+
+The Process page and Library use the same saved process picker, dialogs,
+stage dependencies, classifier models, species lists and run settings.
+`../process-settings/fields.js` exposes those controls through `processEditor`.
+Its `runSettings()` is the source of stage options for both planning and
+launching. Each host supplies its own photo scope and confirmation flow.
+Saved processes store the stage choices and classifiers. Species lists,
+reclassification, taxonomy downloads and RAW exposure analysis apply to
+the current run. Extraction defaults apply to the whole catalog.

@@ -1,0 +1,44 @@
+<div class="modal-overlay" id="pinModal" role="dialog" aria-modal="true" aria-labelledby="pinTitle" aria-describedby="pinIntro">
+  <div class="modal">
+    <h3 id="pinTitle" tabindex="-1">Set map pin</h3>
+    <p id="pinIntro"></p>
+    <fieldset id="pinControls" hidden>
+      <div id="pinLayout">
+        <div id="pinEditor">
+          <div id="pinMap" aria-label="Choose a pin position"></div>
+          <div class="pin-caption">
+            <p id="pinMapNote" role="status"></p>
+            <button type="button" class="modal-btn modal-btn-cancel" id="pinSatellite" hidden>Satellite</button>
+          </div>
+          <p id="pinTiles" hidden>Map tiles failed to load. Switch views or enter coordinates below.</p>
+          <label for="pinCoordinates">Latitude, longitude</label>
+          <div class="pin-input-row">
+            <input id="pinCoordinates" type="text" class="modal-input" placeholder="e.g. 32.845, -117.035" spellcheck="false" autocomplete="off" aria-describedby="pinInvalid">
+            <button type="button" class="modal-btn modal-btn-cancel" id="pinCenter">Show point</button>
+          </div>
+          <p id="pinInvalid" hidden>Enter decimal degrees, latitude from −90 to 90 and longitude from −180 to 180.</p>
+        </div>
+        <div>
+          <p id="pinCount" aria-live="polite"></p>
+          <div id="pinChoose">
+            <button id="pinAll" type="button">Select all editable</button>
+            <button id="pinNone" type="button">Clear selection</button>
+          </div>
+          <div id="pinPhotos"></div>
+          <div id="pinPages" hidden>
+            <button id="pinPrevious" type="button">Previous</button>
+            <span id="pinRange" aria-live="polite"></span>
+            <button id="pinNext" type="button">Next</button>
+          </div>
+        </div>
+      </div>
+    </fieldset>
+    <p id="pinError" role="alert"></p>
+    <div class="modal-actions">
+      <p id="pinHint" role="status"></p>
+      <button type="button" class="modal-btn modal-btn-cancel" id="pinRemove" hidden>Remove pin</button>
+      <button type="button" class="modal-btn modal-btn-cancel" id="pinCancel">Cancel</button>
+      <button type="button" class="modal-btn modal-btn-primary" id="pinSave" hidden>Save pin</button>
+    </div>
+  </div>
+</div>

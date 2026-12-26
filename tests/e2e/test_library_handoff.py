@@ -171,6 +171,7 @@ def test_review_set_buttons_open_each_tool_on_exactly_that_set(live_server, page
     assert second["collection"] != first["collection"]
     picked = opens_a_set("Review the 1 selected photo in " + label, new=1)
     assert picked["name"].startswith("1 photo from Rating is at least 4 stars · ")
+    expect(page.locator(".lv-card input:checked")).to_have_count(1)
 
 
 @pytest.mark.parametrize("entry", ["tab", "address"])
@@ -363,14 +364,13 @@ def test_library_mode_ends_only_when_classic_navigation_is_asked_for(live_server
     expect(page.locator("#navLibrary")).to_be_hidden()
     page.goto(url + "/misses")
     expect(page).to_have_url(url + "/misses")
-    # "Classic <tool>" under Library tools.
+    # Returning from a specialized review keeps Library navigation.
     page.goto(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(5)
     page.goto(url + "/review?photo_id=1")
     _in_library_mode(page)
     page.locator("#navLibrary").click()
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.locator("#libraryMaintenance summary").click()
-    page.locator("#leaveLibrary").click()
-    expect(page).to_have_url(url + "/browse")
+    page.goto(url + "/browse?classic=1")
+    expect(page).to_have_url(url + "/browse?classic=1")
     expect(page.locator("#navLibrary")).to_be_hidden()

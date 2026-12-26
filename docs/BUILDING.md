@@ -76,7 +76,7 @@ The release check verifies changes in the app and the resulting files.
   byte. Filter to picks, then show both photos again.
 - Exercise the 16 native file and folder pickers across the editor, Library
   folders, Import, Settings, Card Cleanup, Lightroom, Website, Work Locally,
-  Classic Browse, iNaturalist and offline recovery. A web fallback cannot pass
+  Library export, iNaturalist and offline recovery. A web fallback cannot pass
   the native panel check. Canceling **Export → Browse** must preserve the path.
   The driver never publishes a site or submits an observation.
 - Disconnect the generated archive and save an identical copy from the offline

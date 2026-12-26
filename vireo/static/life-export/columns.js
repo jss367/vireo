@@ -1,0 +1,26 @@
+/** @type {Record<'species'|'photos',[string,string][]>} */ export const LIFE_LIST_EXPORT_COLUMNS = {
+  species: [
+    ['number', 'Life-list number'],
+    ['species', 'Displayed species name'],
+    ['scientific_name', 'Scientific name'],
+    ['common_name', 'Common name'],
+    ['photo_count', 'Photo count'],
+    ['first_seen', 'First seen date'],
+    ['last_seen', 'Last seen date'],
+    ['locations', 'Locations'],
+    ['best_photo_id', 'Top photo ID'],
+    ['best_filename', 'Top photo filename'],
+  ],
+  photos: [
+    ['number', 'Life-list number'],
+    ['species', 'Displayed species name'],
+    ['scientific_name', 'Scientific name'],
+    ['common_name', 'Common name'],
+    ['photo_id', 'Photo ID'],
+    ['filename', 'Filename'],
+    ['timestamp', 'Date and time'],
+    ['is_life_list_photo', 'Life-list photo'],
+    ['quality_score', 'Quality score'],
+    ['locations', 'Locations'],
+  ],
+};

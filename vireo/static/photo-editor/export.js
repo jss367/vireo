@@ -174,28 +174,8 @@ export function updateExportFormatControls() {
 }
 
 /** @param {string} preset */ export function applyExportPreset(preset) {
-  var resize = '';
-  var format = 'jpg';
-  var quality = 92;
-  if (preset === 'web-jpg') {
-    resize = '2048';
-    quality = 85;
-  } else if (preset === 'small-jpg') {
-    resize = '1080';
-    quality = 82;
-  } else if (preset === 'archive-tiff') {
-    format = 'tiff';
-  } else if (preset === 'png') {
-    format = 'png';
-  } else if (preset === 'custom') {
-    return;
-  }
-  /** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).value = format;
-  /** @type {HTMLSelectElement} */ (document.getElementById('exportResize')).value = resize;
-  /** @type {HTMLInputElement} */ (document.getElementById('exportResizeCustom')).value = '';
-  /** @type {HTMLInputElement} */ (document.getElementById('exportResizeCustom')).style.display = 'none';
-  /** @type {HTMLInputElement} */ (document.getElementById('exportQuality')).value = String(quality);
-  /** @type {HTMLElement} */ (document.getElementById('exportQualityVal')).textContent = String(quality);
+  if (preset === 'custom') return;
+  VireoExportPresets.applyBuiltin(preset);
   updateExportFormatControls();
   updateExportPreview();
 }

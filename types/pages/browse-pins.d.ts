@@ -30,10 +30,9 @@ interface PinTileLayer extends PinLayer {
   on(event: 'tileerror' | 'tileload', listener: () => void): this;
 }
 interface PinLeaflet {
-  map(element: HTMLElement, options: {worldCopyJump: boolean}): PinMap;
+  map(element: HTMLElement, options: {worldCopyJump: boolean; zoomAnimation: boolean}): PinMap;
   tileLayer(url: string, options: {attribution: string; maxZoom: number}): PinTileLayer;
   circleMarker(point: PinPair, options: {color: string; fillColor: string; fillOpacity: number; weight: number; radius: number; interactive: boolean}): PinLayer;
   divIcon(options: {className: string; iconSize: PinPair; iconAnchor: PinPair}): object;
   marker(point: PinPair, options: {draggable: boolean; icon: object; title: string}): PinMarker;
 }
-interface Window {L?: PinLeaflet}

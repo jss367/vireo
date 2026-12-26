@@ -1364,7 +1364,7 @@ body {
             <option value="custom">Custom</option>
           </select>
           <button id="exportPresetSaveBtn" class="modal-btn modal-btn-cancel" type="button"
-                  title="Save every setting in this dialog as a named preset">Save&hellip;</button>
+                  title="Save every setting in this dialog as a named preset">Save…</button>
           <button id="exportPresetDeleteBtn" class="modal-btn modal-btn-cancel" type="button"
                   title="Delete the selected saved preset" disabled>Delete</button>
         </div>
@@ -1376,8 +1376,8 @@ body {
               <input id="exportDest" class="modal-input" type="text"
                      placeholder="Same folder as the original"
                      style="flex:1;min-width:0;margin-bottom:0;">
-              <button class="modal-btn modal-btn-cancel" type="button"
-                      data-editor-on="click:browseForExportDestination">Browse&hellip;</button>
+              <button class="modal-btn modal-btn-cancel" type="button" id="browseExportDestination"
+                      data-editor-on="click:browseForExportDestination">Browse…</button>
             </div>
             <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">
               Leave blank to export the photo beside its original.
@@ -1399,13 +1399,20 @@ body {
             <label for="exportTemplate" style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">Naming template</label>
             <input id="exportTemplate" class="modal-input" type="text" value="{original}">
             <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;">
-              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{original}">{original}</button>
-              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{date}">{date}</button>
-              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{datetime}">{datetime}</button>
-              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{species}">{species}</button>
-              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{rating}">{rating}</button>
-              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{seq}">{seq}</button>
-              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{folder}">{folder}</button>
+              <button type="button" class="export-var-pill"
+                      data-editor-on="click:insertTemplateVar" data-editor-arg="{original}">{original}</button>
+              <button type="button" class="export-var-pill"
+                      data-editor-on="click:insertTemplateVar" data-editor-arg="{date}">{date}</button>
+              <button type="button" class="export-var-pill"
+                      data-editor-on="click:insertTemplateVar" data-editor-arg="{datetime}">{datetime}</button>
+              <button type="button" class="export-var-pill"
+                      data-editor-on="click:insertTemplateVar" data-editor-arg="{species}">{species}</button>
+              <button type="button" class="export-var-pill"
+                      data-editor-on="click:insertTemplateVar" data-editor-arg="{rating}">{rating}</button>
+              <button type="button" class="export-var-pill"
+                      data-editor-on="click:insertTemplateVar" data-editor-arg="{seq}">{seq}</button>
+              <button type="button" class="export-var-pill"
+                      data-editor-on="click:insertTemplateVar" data-editor-arg="{folder}">{folder}</button>
             </div>
           </div>
           <div class="export-settings-group">
@@ -1424,7 +1431,7 @@ body {
               <option value="2048">2048 px</option>
               <option value="1920">1920 px</option>
               <option value="1080">1080 px</option>
-              <option value="custom">Custom&hellip;</option>
+              <option value="custom">Custom...</option>
             </select>
             <input id="exportResizeCustom" aria-label="Custom maximum long edge in pixels" class="modal-input" type="number" placeholder="Max pixels (long edge)" min="100" max="20000" style="display:none;">
 

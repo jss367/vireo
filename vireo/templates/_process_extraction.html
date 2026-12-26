@@ -1,0 +1,32 @@
+<div class="setting-row">
+  <div class="setting-item">
+    <label class="setting-label" for="cfgSam2">SAM2</label>
+    <select class="setting-select" id="cfgSam2" data-process-on="change:modelConfigChange">
+      <option value="sam2-tiny">Tiny</option>
+      <option value="sam2-small">Small</option>
+      <option value="sam2-base-plus">Base+</option>
+      <option value="sam2-large">Large</option>
+    </select>
+  </div>
+  <div class="setting-item">
+    <label class="setting-label" for="cfgDinov2">DINOv2</label>
+    <select class="setting-select" id="cfgDinov2" data-process-on="change:modelConfigChange">
+      <option value="vit-s14">ViT-S/14 (384d)</option>
+      <option value="vit-b14">ViT-B/14 (768d)</option>
+      <option value="vit-l14">ViT-L/14 (1024d)</option>
+    </select>
+  </div>
+  <div class="setting-item">
+    <label class="setting-label" for="cfgProxy">Proxy resolution</label>
+    <div style="font-size:11px;color:var(--text-faint,#5A8890);margin-bottom:4px;line-height:1.4;">
+      Working resolution for masking and embeddings. Higher values improve detail
+      but use more memory and run slower. 1536 is a good default for most photos.
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <input type="range" min="1024" max="2048" value="1536" step="64"
+             id="cfgProxy" data-process-on="input:modelConfigChange"
+             style="width:120px;accent-color:var(--accent,#24E5CA);">
+      <span style="font-size:13px;" id="valProxy">1536</span>
+    </div>
+  </div>
+</div>

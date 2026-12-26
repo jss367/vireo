@@ -1,0 +1,122 @@
+// Both jobs are bound to the Library preview's manifest. Keep the same form
+// and selection when going back, and launch only the last reviewed request.
+import {button, dialog, el, failure, input, modal, node, panel, panelSignal} from './controls.js';
+import {configureExport, exportBody, renderExportPlan} from './export-settings.js';
+import {configureProcess, processBody, renderProcessPlan} from './process-settings.js';
+import {request} from './shared.js';
+
+/** @typedef {Record<string,any>} Data */
+
+// Saving an export preset, editing extraction defaults or deleting the
+// default process can invalidate the settings pinned in a preview. Recheck
+// after an explicit save only, before planning. Never retry a job submission.
+/** @param {HTMLElement} editor @param {Data} data @param {Data} targets @param {AbortSignal} signal */
+function targetManifest(editor,data,targets,signal) {
+  let pending = false;
+  let token = data.token;
+  let extraction = data.context?.extraction;
+  editor.addEventListener('vireo:job-settings-saved',event => {
+    pending = true;
+    if (event instanceof CustomEvent) extraction = event.detail;
+  },{signal});
+  return async () => {
+    if (!pending) return token;
+    const next = await request('library/preview',targets,signal);
+    if (!next.token || !next.targets || next.targets !== data.targets || next.offline !== data.offline) {
+      throw new Error('Photos changed. Close this dialog and preview the selection again.');
+    }
+    if (next.context.other !== data.context.other || (extraction && Object.keys(extraction)
+      .some(key => extraction[key] !== next.context.extraction[key]))) {
+      throw new Error('Other settings changed. Close this dialog and preview the selection again.');
+    }
+    token = next.token;
+    pending = false;
+    return token;
+  };
+}
+
+/** @param {string} action @param {Data} data @param {Data|undefined} previous @param {Data} targets */
+export async function jobSettings(action,data,previous,targets) {
+  const signal = panelSignal();
+  const process = action === 'process';
+  const editor = el(process ? 'libraryProcessEditor' : 'libraryExportEditor');
+  const check = input(process ? 'libraryReviewPlan' : 'exportSubmitBtn');
+  const heading = modal.querySelector('h2');
+  if (heading) heading.textContent = 'Review targets · ' + (process ? 'Process' : 'Export');
+  if (previous) modal.append(node('p','Re-export ' + (previous.version?.name || 'the original') + ' with its latest saved edit.'));
+  const loading = node('p','Loading settings…');
+  loading.setAttribute('role','status');
+  modal.append(loading);
+  editor.hidden = false;
+  signal.addEventListener('abort',() => {
+    el('libraryJobForms').append(editor);
+    editor.inert = false;
+  },{once:true});
+  try {
+    if (process) await configureProcess(signal);
+    else await configureExport(signal,previous);
+  } catch (error) {
+    if (!signal.aborted) failure(error);
+    return;
+  } finally {
+    loading.remove();
+  }
+  if (signal.aborted || !dialog.open) return;
+  modal.append(editor);
+  const manifest = targetManifest(editor,data,targets,signal);
+  check.addEventListener('click',async () => {
+    if (editor.inert || editor.hidden || signal.aborted) return;
+    el('dialogError').replaceChildren();
+    editor.inert = true;
+    loading.textContent = process ? 'Checking process…' : 'Checking export…';
+    modal.append(loading);
+    try {
+      /** @type {Data} */
+      const body = {...(process ? processBody() : exportBody(data.count)),library_manifest:await manifest()};
+      const plan = process ? await request('pipeline/plan',{...body,describe_run:true},signal) :
+        await request('jobs/export/preflight',body,signal);
+      if (signal.aborted || !dialog.open) return;
+      if (process) body.expected_run = plan.run;
+      const review = node('section','','lv-job-review');
+      const ready = process ? renderProcessPlan(review,plan) : renderExportPlan(review,plan,body);
+      const back = button('Back to settings',() => {
+        el('dialogError').replaceChildren();
+        review.remove();
+        editor.hidden = false;
+        check.focus({preventScroll:true});
+        dialog.scrollTop = 0;
+      });
+      const submit = button('Start ' + action,async () => {
+        if (submit.disabled || signal.aborted || !review.isConnected) return;
+        submit.disabled = back.disabled = true;
+        try {
+          await request('jobs/' + (process ? 'pipeline' : 'export'),body);
+          if (signal.aborted || !dialog.open) return;
+          panel('Job submitted');
+          const link = node('a','Follow progress in Jobs');
+          link.href = '/jobs';
+          modal.append(link);
+        } catch (error) {
+          if (!signal.aborted) failure(error);
+          back.disabled = false;
+        }
+      },'lv-primary');
+      submit.disabled = !ready;
+      const footer = node('div','','lv-dialog-footer');
+      footer.append(back,submit);
+      review.append(footer);
+      editor.hidden = true;
+      modal.append(review);
+      back.focus({preventScroll:true});
+      dialog.scrollTop = 0;
+    } catch (error) {
+      if (!signal.aborted) failure(error);
+    } finally {
+      if (!signal.aborted) editor.inert = false;
+      loading.remove();
+    }
+  },{signal});
+  // History already supplied an explicit configuration. Keep its one-click
+  // review, with a way back to edit the restored options if desired.
+  if (previous && !process) check.click();
+}
