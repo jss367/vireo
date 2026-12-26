@@ -391,7 +391,7 @@ def _is_visual_collection(db: Database, collection_id: int | None) -> bool:
     # expand only ``collections.rules`` — the same rules-only path guarded
     # elsewhere by ``reject_visual_collection``. A visual-only collection
     # stores ``rules: []``, so running it through that path here would
-    # silently widen first paint to every workspace photo. The client's
+    # silently widen first paint to every library photo. The client's
     # ``bootstrapBrowse()`` calls ``filterByCollection()`` right after,
     # which reloads through ``/api/photos/query`` with the visual clause,
     # but the wrong grid still flashes between the two — and any failure
@@ -457,7 +457,7 @@ def create_browse_blueprint(
 
         visual_first_paint = _is_visual_collection(db, collection_id)
 
-        # Snapshot the active workspace's missing-folder IDs so the client's
+        # Snapshot the library's missing-folder IDs so the client's
         # navbar can seed ``_missingFoldersLastIds`` from this init response.
         # Without a baseline, the first /api/folders/missing observation
         # returns false when a background ``MissingOriginals.folder_health_loop`` flip runs
@@ -513,10 +513,7 @@ def create_browse_blueprint(
             "folder_health_version": folder_health_version,
             "focus_index": focus_index,
             "focus_page": focus_page,
-            # The workspace this tree was scoped to. Browse pins it to
-            # the destructive folder-removal call so a cross-tab
-            # workspace switch between render and click cannot redirect
-            # the DELETE at another workspace.
+            # Browse checks this catalog key before removing a folder.
             "active_workspace_id": db.catalog_key,
             "active_workspace_name": (db.catalog_settings.get(db.catalog_key) or {"name": ""})["name"],
         }
@@ -664,7 +661,7 @@ def create_browse_blueprint(
         # suggestions list. Fallback to the 20-default when parsing fails.
         # The folder field uses the repository's 10,000 subtree-facet
         # allowance instead of the 500 default: the folder picker renders
-        # a hierarchy of every workspace folder, not a 50-value preview,
+        # a hierarchy of every library folder, not a 50-value preview,
         # and clamping to 500 silently truncates scoped folder lists past
         # that point.
         limit_raw = request.args.get("limit", 20, type=int)
@@ -771,7 +768,7 @@ def create_browse_blueprint(
         if err is not None:
             return err
 
-        # Apply the workspace's confidence floor, exactly as the single-photo
+        # Apply the library's confidence floor, exactly as the single-photo
         # panel does. Without it a real catalog fills this list with 2%-and-up
         # noise wearing an actionable "Accept on 1" button. The hidden count
         # is reported rather than dropped.
@@ -839,7 +836,7 @@ def create_browse_blueprint(
         would silently omit off-page photos and hide the buttons that
         should still be available for them.
 
-        Any submitted IDs that are missing or outside the active workspace
+        Any submitted IDs that are missing or outside the library
         are reported as ``missing_count`` so the panel can surface an
         incomplete selection instead of implying the counts cover
         everything the user picked. Without that signal the state endpoint

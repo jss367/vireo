@@ -29,7 +29,7 @@ export function reviewEvidenceDeferred(pred) {
 /**
  * The loaded prediction with this id. The grid asks once per card, so the
  * lookup is an index built once per loaded list; scanning the list for every
- * card takes minutes on a whole-workspace queue.
+ * card takes minutes on a whole-library queue.
  * @param {number} id
  */
 function reviewPredictionById(id) {

@@ -110,7 +110,7 @@ export function buildBrowseIdsRequest() {
       ids_only: true,
     };
     // Mirror the grid's Stacks projection on the general query path as
-    // well — workspace, folder, dashboard-collection, unsaved-filter,
+    // well — library, folder, dashboard-collection, unsaved-filter,
     // and visual-search Select-all share the same cover-first
     // projection so Best Batch, burst-review, and export preview start
     // from the visible first card even when a stack's quality-ranked

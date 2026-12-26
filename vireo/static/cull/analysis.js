@@ -77,7 +77,7 @@ export function toggleCullSettings() {
 
 export async function runCulling() {
   var status = /** @type {HTMLElement} */ (document.getElementById('cullStatus'));
-  status.textContent = 'Analyzing pipeline...';
+  status.textContent = 'Analyzing photos…';
   status.style.color = 'var(--text-dim)';
   return recomputeCulling('/api/pipeline/regroup-live', 'Analysis complete!', !state.cullSourceResults);
 }
@@ -88,7 +88,7 @@ export async function loadCullingResults(defaultsReady) {
   const host = /** @type {HTMLElement} */ (document.getElementById('cullContent'));
   try {
     var data = await safeFetch('/api/pipeline/cull-results', reviewReadiness.readOptions(), { toast: false });
-    // A scoped recompute reads the sliders, including workspace defaults.
+    // A scoped recompute reads the sliders, including library defaults.
     await defaultsReady;
     if (seq !== state.cullAnalysisSeq && (state.pipelineResults || state.cullAnalysisPending || state.cullSourceResults)) return;
     if (state.selectedCollectionId != null) return runCulling();

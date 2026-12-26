@@ -217,8 +217,8 @@ remain opaque at the legacy renderer boundary. Browser recovery tests in
 ## Releasing cached originals
 
 **Local storage** in the photo menu shows how many selected photos a release
-covers. The folder menu includes visible subfolders. Storage offers a release
-across all workspaces because they share the same cache.
+covers. The folder menu includes visible subfolders. Storage can release cached
+originals for the entire library.
 
 `/static/vireo-release-originals.js` requests a count and size estimate from
 `/api/storage/release-preview` before confirmation. The estimate uses catalog

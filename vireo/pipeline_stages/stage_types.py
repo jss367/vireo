@@ -102,7 +102,7 @@ class DetectState(TypedDict):
     processed_ids: set[int]
     # photo id -> its detection ids before a reclassify, for the purge.
     pre_run_det_ids: dict[int, set[int]]
-    # Examined photos with an animal region at the workspace's detector
+    # Examined photos with an animal region at the library's detector
     # confidence, counted when detect finishes.
     total_detected: int
     ran: bool

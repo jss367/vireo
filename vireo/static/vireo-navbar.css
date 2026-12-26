@@ -1926,7 +1926,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .delete-progress-stage.partial .delete-progress-stage-status { color: var(--danger); }
 .delete-progress-stage.partial .inat-progress-fill { background: var(--danger); }
 
-/* ---------- Workspace switcher ---------- */
+/* ---------- Library navigation and photo views ---------- */
 #navPhotoView {
   width:clamp(120px,14vw,220px); color:var(--text-primary); background:var(--bg-tertiary);
   padding:5px 8px; border:1px solid var(--border-secondary); border-radius:6px;

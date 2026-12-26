@@ -226,7 +226,7 @@ class _ImportBatchState:
     verified_destinations: dict[str, tuple[str, int, int]] = field(default_factory=dict)
     # Twin folders (under destination) whose bytes we RE-HASHED this run
     # and confirmed against source hashes — safe to scan/link into the
-    # active workspace after this batch's fresh-scan runs.
+    # library after this batch's fresh-scan runs.
     dup_dirs: set[str] = field(default_factory=set)
     # Accepted duplicate skips for this batch —
     # (source_file, counted_unverified). A skip asserts the archive
@@ -305,7 +305,7 @@ class _ImportBatchState:
     # from ``status='missing'`` to ``'ok'`` in the same call. A mount-loss
     # rollback reverts both — the twins the grants rested on may be shadow
     # files on the detached mount stub, so a failed batch must not change
-    # workspace visibility or folder reachability. Pre-existing grants
+    # library visibility or folder reachability. Pre-existing grants
     # from an earlier batch (or an earlier run) are deliberately excluded
     # by the tracked grant path. See ``_rollback_on_mount_loss``.
     dup_granted_photo_ids: list[int] = field(default_factory=list)

@@ -30,7 +30,7 @@ from keyword_normalization import keyword_match_key
 
 #: A subject other than the photo's primary one suggests a second species
 #: only when the detector was at least this sure it boxed an animal. Trunk
-#: strips and foliage next to a bird land between the 0.2 workspace floor
+#: strips and foliage next to a bird land between the 0.2 library floor
 #: and this line; a second real bird in frame usually clears it. It is the
 #: same line above which the background gate trusts the detector.
 SECONDARY_SUBJECT_FLOOR = CONFIDENT_DETECTION

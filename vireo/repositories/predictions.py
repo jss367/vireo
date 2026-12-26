@@ -98,7 +98,7 @@ class PredictionRepository:
 
     @property
     def workspace_id(self):
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self._resolve_workspace_id()
 
     def _collections(self):
@@ -106,7 +106,7 @@ class PredictionRepository:
         return CollectionRepository(self.conn, self._resolve_workspace_id)
 
     def effective_config(self):
-        """The global settings with the active workspace's overrides applied."""
+        """The global settings with the library's overrides applied."""
         return active_effective_config(self.conn, self._resolve_workspace_id)
 
     def legacy_detection_folders(self) -> list[dict[str, Any]]:
@@ -276,12 +276,12 @@ class PredictionRepository:
         self, pred_id, status, group_id, vote_count, total_votes, individual,
         preserve_manual_review, refresh_output,
     ):
-        """Upsert the active workspace's review row for a stored prediction.
+        """Upsert the library's review row for a stored prediction.
 
         Leaves an existing manual decision alone unless ``refresh_output``
         recomputes its burst membership.
         """
-        # Write workspace-scoped review state only when the caller actually
+        # Write library-scoped review state only when the caller actually
         # supplied something beyond the defaults. Keeping pending rows out of
         # prediction_review is intentional: absence == pending. A refreshed
         # candidate must also clear an earlier automatic alternative status.
@@ -309,7 +309,7 @@ class PredictionRepository:
             ):
                 if refresh_output:
                     # Review decisions survive reinference, but burst
-                    # membership is recomputed for the active workspace.
+                    # membership is recomputed for the library.
                     self.conn.execute(
                         """UPDATE prediction_review SET group_id=?, vote_count=?,
                                total_votes=?, individual=?
@@ -366,7 +366,7 @@ class PredictionRepository:
         The `predictions` table stores only the raw, workspace-independent
         classifier output (species, confidence, classifier_model, taxonomy).
         Per-workspace review state (status, group_id, vote_count, individual)
-        is written to ``prediction_review`` for the active workspace when the
+        is written to ``prediction_review`` for the library when the
         caller passes a non-default value.
 
         Args:
@@ -395,7 +395,7 @@ class PredictionRepository:
             raise ValueError(
                 "add_prediction requires a non-null detection_id; "
                 "predictions without a detection row are orphaned and "
-                "invisible to workspace-scoped queries"
+                "invisible to library queries"
             )
         species = self._normalized_species(species)
         tax = taxonomy or {}
@@ -578,7 +578,7 @@ class PredictionRepository:
         # the same detection would be wiped too.
         #
         # Run for every clear_predictions() call: when model is None we just
-        # built a workspace-wide DELETE on predictions, so leaving the run
+        # built a library-wide DELETE on predictions, so leaving the run
         # keys behind would strand those detections (the (detection, model,
         # fingerprint) gate would treat them as already classified).
         base_run_conds = []
@@ -628,7 +628,7 @@ class PredictionRepository:
         """Clear predictions, optionally filtered by model, photo set, and fingerprint.
 
         The ``predictions`` table is now global (no workspace_id).  This
-        still restricts the delete to photos visible in the active workspace
+        still restricts the delete to photos visible in the library
         via ``workspace_folders`` so that calling "clear" in one workspace
         does not nuke another workspace's cached classifier output.
 
@@ -723,7 +723,7 @@ class PredictionRepository:
         ``detection_count`` counts only what the rest of this file calls a
         real detection: ``detector_model = 'full-image'`` rows are the
         synthetic whole-frame anchor written *because* the detector found
-        nothing, and rows under the workspace's ``detector_confidence`` floor
+        nothing, and rows under the library's ``detector_confidence`` floor
         are the noise the classifier never acts on. Counting either would
         report "detections exist but were never classified" for a photo whose
         detector plainly found no animal — the exact conflation this method
@@ -778,7 +778,7 @@ class PredictionRepository:
         to decide which species another subject on the photo still holds
         (``keyword_provenance._live_neighbour_species``): the latest
         ``labels_fingerprint`` per ``(detection, model)``, not rejected or an
-        alternative in the active workspace, on a detection at or above the
+        alternative in the library, on a detection at or above the
         workspace's ``detector_confidence``. Rows carry the columns
         ``SpeciesResolver.consensus`` reads — including ``group_id`` and
         ``individual`` from ``prediction_review`` — so a mixed-label burst
@@ -848,11 +848,11 @@ class PredictionRepository:
 
     @staticmethod
     def _rows_visibility(workspace_id, *, by_photo_id):
-        """How ``get_rows`` limits its rows to the workspace's photos.
+        """How ``get_rows`` limits its rows to the library's photos.
 
         Returns ``(join, conditions, params)``. A photo-id list is looked up
         by id and each photo's visibility tested per row: joining
-        ``photo_workspace_visibility`` there rebuilds the workspace's whole
+        ``photo_workspace_visibility`` there rebuilds the library's whole
         photo set once per chunk, and Review passes every photo in its queue.
         With no id list the view scopes the query.
         """
@@ -889,7 +889,7 @@ class PredictionRepository:
         per ``(detection_id, classifier_model)`` so stale rows from prior
         label sets don't contaminate ``/api/predictions`` or
         ``/api/predictions/compare`` after re-classification.
-        Real detections must meet the workspace detector floor; synthetic
+        Real detections must meet the library detector floor; synthetic
         full-image anchors remain eligible with their zero confidence.
 
         The rules subquery scopes photos (``p.id IN (...)``), returning every
@@ -1012,7 +1012,7 @@ class PredictionRepository:
                 )
 
     def evidence_context(self, prediction_ids):
-        """Batch evidence at the exact prediction/run key, scoped to this workspace.
+        """Batch evidence at the exact prediction/run key, scoped to the library.
 
         Review passes every prediction in its queue, so each chunk is looked
         up by prediction id and its photo's visibility tested per row. Joining
@@ -1097,7 +1097,7 @@ class PredictionRepository:
         ).rowcount
 
     def evidence_review(self, detection_id):
-        """Read the observed subject assessment, or None outside this workspace."""
+        """Read the observed subject assessment, or None outside the library."""
         return self.conn.execute(
             """SELECT COALESCE(er.decision, 'unreviewed') AS decision,
                       COALESCE(er.revision, 0) AS revision
@@ -1143,7 +1143,7 @@ class PredictionRepository:
     def get_group(self, group_id):
         """Get all predictions and photo data for a burst group.
 
-        ``group_id`` lives in the workspace-scoped ``prediction_review``
+        ``group_id`` lives in the library-scoped ``prediction_review``
         table now, so we join there to find the member predictions.  Each
         returned row is a dict with an ``alternatives`` list containing the
         per-detection alternative species predictions (review status
@@ -1219,9 +1219,9 @@ class PredictionRepository:
         return rows
 
     def update_status_by_photo(self, photo_id, status):
-        """Upsert review status for every prediction of a photo in the active workspace.
+        """Upsert review status for every prediction of a photo in the library.
 
-        Review state is workspace-scoped (``prediction_review``); detections
+        Review state is library-scoped (``prediction_review``); detections
         and predictions are global.  We enumerate the prediction ids via the
         detections join and upsert each review row.
 
@@ -1261,10 +1261,10 @@ class PredictionRepository:
             )
 
     def ungroup(self, prediction_id):
-        """Remove a prediction from its group in the active workspace.
+        """Remove a prediction from its group in the library.
 
         ``group_id`` lives in ``prediction_review``; this only clears the
-        review row for the current workspace.
+        review row for the library.
         """
         self.conn.execute(
             """UPDATE prediction_review SET group_id = NULL
@@ -1273,13 +1273,13 @@ class PredictionRepository:
         )
 
     def get_existing_photo_ids(self, model, labels_fingerprint=None):
-        """Return photo_ids with predictions for a (model, fingerprint), scoped to active workspace.
+        """Return photo_ids with predictions for a (model, fingerprint), scoped to library.
 
         The cache identity of a prediction is
         ``(detection_id, classifier_model, labels_fingerprint, species)``, so
         the photo-level short-circuit in classify_job / pipeline_job must key
         on both model AND fingerprint. Keying only on model means changing
-        the workspace's label set leaves stale predictions and the classifier
+        the library's label set leaves stale predictions and the classifier
         is never re-run until the user forces ``reclassify``.
 
         ``labels_fingerprint=None`` preserves the pre-fingerprint behavior
@@ -1311,7 +1311,7 @@ class PredictionRepository:
     def get_top_for_photo(self, photo_id, min_detector_confidence=None, *, location_pick=True):
         """Return the highest-confidence *current* prediction for a photo.
 
-        "Current" means: workspace-scoped via workspace_folders, and for
+        "Current" means: library-scoped via workspace_folders, and for
         each (detection, classifier_model) only the most recent
         labels_fingerprint's rows are considered — stale predictions from
         prior label sets on the same detection are skipped so callers
@@ -1320,7 +1320,7 @@ class PredictionRepository:
         ``min_detector_confidence``: optional read-time threshold applied to
         the joined detection. With read-time thresholding, predictions tied
         to detections below the active threshold are visually hidden in the
-        UI; callers like the iNat endpoints should pass the workspace-
+        UI; callers like the iNat endpoints should pass the library-
         effective threshold so they don't surface a species from a now-
         hidden detection.
 
@@ -1331,7 +1331,7 @@ class PredictionRepository:
         is raw: resolve it with ``species_identity.resolved_prediction_taxonomy``
         before showing or submitting it.
 
-        When the workspace has a location pick in force for the leading
+        When the library has a location pick in force for the leading
         region (``repositories.location_picks``), the row is the pick, and
         ``displaced_species``, ``displaced_confidence`` and
         ``displaced_model`` name the higher-scored guess it replaced. Those
@@ -1390,7 +1390,7 @@ class PredictionRepository:
         """Each detection's highest-confidence *current* prediction.
 
         The per-subject counterpart of :meth:`get_top_for_photo`, with the
-        same workspace scope, latest-labels-fingerprint rule and optional
+        same library scope, latest-labels-fingerprint rule and optional
         ``min_detector_confidence`` floor: a photo with two animals gets one
         row per detection (most confident first), so a caller can offer
         both species instead of collapsing the photo to the single best
@@ -1441,7 +1441,7 @@ class PredictionRepository:
         """A photo's current-label-set predictions with review state, best first.
 
         The Pipeline inspector's rows: species, confidence, model, category,
-        match score, the stored taxonomy and provenance, the workspace's
+        match score, the stored taxonomy and provenance, the library's
         review state (``status`` defaults to ``pending``; ``individual``,
         ``group_id`` and the vote counts are NULL without a review row) and
         the detection's id, box and confidence. Only real detections at or above
@@ -1481,11 +1481,11 @@ class PredictionRepository:
 
     def top_unrejected_by_photo(self, photo_ids):
         """``{photo_id: row}``: each photo's highest-confidence prediction
-        the active workspace has not rejected, from its detection's latest
+        the library has not rejected, from its detection's latest
         label set.
 
         Rows carry ``photo_id``, ``detection_id``, ``id``, ``species``,
-        ``confidence``, ``classifier_model``, and the active workspace's
+        ``confidence``, ``classifier_model``, and the library's
         ``group_id`` and ``status`` (``pending`` without a review row). Ties
         on confidence go to the higher id; predictions with no species and
         photos with no such prediction are absent. The workspace's detector
@@ -1500,7 +1500,7 @@ class PredictionRepository:
 
     def top_unrejected_by_detection(self, photo_ids, min_detector_confidence=None):
         """``{photo_id: [row, ...]}``: one row per detection, that detection's
-        highest-confidence prediction the active workspace has not rejected,
+        highest-confidence prediction the library has not rejected,
         from its latest label set (ties to the higher id), or the guess a
         location pick in force chose for it (``repositories.location_picks``),
         whose row names what it replaced in ``displaced_species``,
@@ -1516,9 +1516,9 @@ class PredictionRepository:
         only the most confident one. Each photo's list runs in
         ``subject_evidence_order``: the photo's primary subject first,
         whole-frame rows last. ``min_detector_confidence`` overrides the
-        workspace detector floor for callers that already selected the
+        library detector floor for callers that already selected the
         detections under a saved per-photo policy (weak-rescue floor); the
-        workspace floor still applies when it is None. Same visibility and
+        library floor still applies when it is None. Same visibility and
         empty-input rules.
         """
         if not photo_ids:
@@ -1590,7 +1590,7 @@ class PredictionRepository:
     def get_for_photo(self, photo_id, model, labels_fingerprint=None):
         """Return species, confidence, and detection_id for a photo's prediction.
 
-        Detections and predictions are global; the active workspace is
+        Detections and predictions are global; the library is
         enforced through ``workspace_folders``. Since prediction cache
         identity is (detection, model, fingerprint, species), callers
         should pass ``labels_fingerprint`` to avoid returning a row
@@ -1671,8 +1671,8 @@ class PredictionRepository:
                                      vote_count, total_votes, individual,
                                      labels_fingerprint=None):
         """Upsert group info for the primary prediction of
-        (detection, classifier_model, labels_fingerprint) in the active
-        workspace's ``prediction_review``.
+        (detection, classifier_model, labels_fingerprint) in the
+        library's ``prediction_review``.
 
         Alternative rows (review status ``'alternative'``) are intentionally
         skipped so they do not inherit grouping metadata that belongs to the
@@ -1687,7 +1687,7 @@ class PredictionRepository:
         ws = self.workspace_id
         # Identify the primary prediction row for this (detection, model,
         # [fingerprint]), excluding any prediction already marked
-        # 'alternative' in this workspace.
+        # 'alternative' in the library.
         if labels_fingerprint is not None:
             row = self.conn.execute(
                 f"""SELECT pr.id FROM predictions pr
@@ -1728,8 +1728,8 @@ class PredictionRepository:
         """The prediction ``accept_subject_species`` starts from, if visible.
 
         ``id``, ``detection_id``, ``species`` and ``photo_id``, or None when
-        the prediction is unknown or its photo is outside the active
-        workspace.
+        the prediction is unknown or its photo is outside the
+        library.
         """
         ws = self.workspace_id
         return self.conn.execute(
@@ -1802,7 +1802,7 @@ class PredictionRepository:
 
         Columns: ``id``, ``species``, ``detection_id``, ``model`` (the
         classifier model), ``labels_fingerprint``, ``photo_id``, and the
-        active workspace's ``group_id`` and ``status`` (``pending`` when it
+        library's ``group_id`` and ``status`` (``pending`` when it
         has no review row).
         """
         return self.conn.execute(
@@ -1819,7 +1819,7 @@ class PredictionRepository:
         ).fetchone()
 
     def current_status(self, prediction_id):
-        """The active workspace's review status of one prediction.
+        """The library's review status of one prediction.
 
         ``pending`` when it has no review row, None when the prediction id is
         unknown.
@@ -1836,8 +1836,8 @@ class PredictionRepository:
     def get_rows_by_ids(self, prediction_ids):
         """The named predictions in the shape ``ambiguous_prediction_ids`` reads.
 
-        Selected by id, whatever their label set or status, with the active
-        workspace's burst ``group_id`` and ``individual`` votes.
+        Selected by id, whatever their label set or status, with the
+        library's burst ``group_id`` and ``individual`` votes.
         """
         if not prediction_ids:
             return []
@@ -1860,7 +1860,7 @@ class PredictionRepository:
         return rows
 
     def decided_ids(self, prediction_ids):
-        """Which of ``prediction_ids`` already carry a decision (``DECIDED_PREDICTION_STATUSES``) in the active workspace."""
+        """Which of ``prediction_ids`` already carry a decision (``DECIDED_PREDICTION_STATUSES``) in the library."""
         ws = self.workspace_id
         if not prediction_ids:
             return set()
@@ -1902,7 +1902,7 @@ class PredictionRepository:
         return found
 
     def out_of_workspace_ids(self, prediction_ids):
-        """Which of ``prediction_ids`` sit on a photo the active workspace cannot see."""
+        """Which of ``prediction_ids`` sit on a photo the library cannot see."""
         if not prediction_ids:
             return set()
         ws = self.workspace_id
@@ -1955,7 +1955,7 @@ class PredictionRepository:
         """Every prediction on ``photo_ids`` not marked ``alternative`` here.
 
         Rows carry ``id``, ``photo_id`` and ``in_group`` (whether the row has
-        a burst ``group_id`` in the active workspace), in id order per chunk.
+        a burst ``group_id`` in the library), in id order per chunk.
         """
         ws = self.workspace_id
         rows = []
@@ -1979,8 +1979,8 @@ class PredictionRepository:
 
         One row (``pick_id``, ``prediction_id``, ``status``) per prediction
         sharing a named row's detection, classifier model and label set
-        (the named row included) that has a review row in the active
-        workspace. Predictions with no review row are omitted.
+        (the named row included) that has a review row in the
+        library. Predictions with no review row are omitted.
         """
         ws = self.workspace_id
         rows = []
@@ -2012,7 +2012,7 @@ class PredictionRepository:
                                labels_fingerprint, exclude_ids):
         """Ids in one label-set scope still ``pending``, ``alternative`` or ``accepted``.
 
-        Review state is the active workspace's; ``exclude_ids`` are left out.
+        Review state is the library's; ``exclude_ids`` are left out.
         """
         placeholders = ",".join("?" for _ in exclude_ids)
         return [row["id"] for row in self.conn.execute(
@@ -2030,7 +2030,7 @@ class PredictionRepository:
 
     def alternative_sibling_ids(self, detection_id, classifier_model,
                                 labels_fingerprint, exclude_id):
-        """Ids in one label-set scope marked ``alternative`` in the active workspace.
+        """Ids in one label-set scope marked ``alternative`` in the library.
 
         ``exclude_id`` (the row being decided) is left out.
         """
@@ -2050,8 +2050,8 @@ class PredictionRepository:
     def statuses_with_supersession(self, prediction_ids):
         """Current status and label-set currency of each named prediction.
 
-        Rows carry ``prediction_id``, ``photo_id``, ``status`` (the active
-        workspace's, ``pending`` without a review row) and ``is_superseded``
+        Rows carry ``prediction_id``, ``photo_id``, ``status`` (the
+        library's, ``pending`` without a review row) and ``is_superseded``
         (the row is not from its detection's latest label set).
         """
         ws = self.workspace_id
@@ -2080,7 +2080,7 @@ class PredictionRepository:
         """The other members of a burst group for one classifier model.
 
         Rows (``id``, ``photo_id``, ``status``) for predictions in
-        ``group_id`` in the active workspace, on photos it can see, other
+        ``group_id`` in the library, on photos it can see, other
         than ``exclude_id``, in id order.
         """
         ws = self.workspace_id
@@ -2100,11 +2100,10 @@ class PredictionRepository:
         ).fetchall()
 
     def count_in_workspace(self):
-        """How many predictions sit on photos the active workspace can see.
+        """How many predictions sit on photos the library can see.
 
-        Predictions are global; the workspace scope is the detection ->
-        photo -> ``photo_workspace_visibility`` join. Raises
-        ``RuntimeError`` when no workspace is active.
+        Predictions are global; the library scope is the detection ->
+        photo -> ``photo_workspace_visibility`` join.
         """
         return self.conn.execute(
             """SELECT COUNT(*) FROM predictions pr

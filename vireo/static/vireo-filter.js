@@ -2,7 +2,7 @@
  *
  * Owns the filter expression (a smart-collection rule tree, the same JSON
  * collections store), its UI (live search, always-visible quick filters,
- * chips, and the rule-builder popover), pause state, and per-workspace persistence.
+ * chips, and the rule-builder popover), pause state, and per-library persistence.
  * All evaluation is server-side: pages call VireoFilter.getRules() and
  * fetch /api/photos/query themselves; the module fires onChange when the
  * effective expression changes.
@@ -95,6 +95,7 @@
     advanced: false,
     ready: false,
     shortcuts: [],       // configured quick filters, rendered as the button row
+    hiddenMissingFields: [], // "missing tag" quick filters the open view cannot use
   });
 
   // Library owns the expression in each window's view and supplies the full
@@ -116,7 +117,7 @@
   // an applied search records its own scope in ``_qs_scope``, and the
   // toggle follows it when the search is restored, unless the user has
   // explicitly toggled scope on this page — tracked separately so a
-  // pending workspace restore can finish applying saved rules/mute/visual
+  // pending library restore can finish applying saved rules/mute/visual
   // state without stomping on the user's forward-looking scope choice.
   const SEARCH_SCOPE_KEY = 'vireo.filter.searchScope';
   let searchScope = readSearchScope();
@@ -788,7 +789,7 @@
     else render();
     // Persistence writes the expanded rule tree into ui_state. Opening a
     // saved collection would then snapshot its whole photo_ids list into
-    // every workspace-state fetch, and a later reload would restore that
+    // every library-state fetch, and a later reload would restore that
     // stale expansion instead of re-resolving the live collection —
     // membership edits/deletes wouldn't show through.
     // Callers opening a saved expression pass ``noPersist: true`` so the
@@ -1141,7 +1142,7 @@
   }
 
   function toggleSearchScope() {
-    // Track the scope choice separately so a pending workspace restore
+    // Track the scope choice separately so a pending library restore
     // can still restore saved rules, mute state and the visual clause,
     // while the user's forward-looking scope choice survives. Setting
     // ``localEdits`` here would make ``restorePersisted()`` skip the
@@ -1516,6 +1517,13 @@
     }) && sanitizeExcludedValues(shortcut.rules) !== null;
   }
 
+  // A shortcut that asks for photos without a tag the open view is built
+  // from (Highlights and Life List group photos by their species tags).
+  function missingTagHidden(/** @type {FilterShortcut} */ shortcut) {
+    return allLeaves(shortcut.rules).some((leaf) => state.hiddenMissingFields.includes(leaf.field) &&
+      leaf.op === 'is' && [0, false, '0'].includes(/** @type {FilterScalar} */ (leaf.value)));
+  }
+
   // Two presets that together match no photo: yes and no on one field, or
   // ``is`` and ``is not`` on one value.
   function opposes(/** @type {FilterLeaf} */ a, /** @type {FilterLeaf} */ b) {
@@ -1570,8 +1578,11 @@
     /** @type {HTMLElement[]} */ ($$('.vf-preset-groups [data-preset]')).forEach((btn) => {
       const preset = PRESETS.find(([label]) => label === btn.dataset.preset);
       if (!preset) return;
-      btn.hidden = !shortcutAvailable(presetShortcut(preset[0], preset[1]));
+      const shortcut = presetShortcut(preset[0], preset[1]);
       const active = presetActive(preset);
+      // As with the quick-filter buttons, a preset in force stays visible
+      // so the filter keeps the control that turns it off.
+      btn.hidden = !shortcutAvailable(shortcut) || (missingTagHidden(shortcut) && !active);
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -1609,8 +1620,10 @@
     /** @type {HTMLElement[]} */ ($$('.vf-shortcuts [data-shortcut]')).forEach((btn) => {
       const shortcut = shortcutById(btn.dataset.shortcut);
       if (!shortcut) { btn.hidden = true; return; }
-      btn.hidden = !shortcutAvailable(shortcut);
       const active = shortcutActive(shortcut);
+      // A button the view has no use for stays visible while it is on, so
+      // the filter in force keeps the control that turns it off.
+      btn.hidden = !shortcutAvailable(shortcut) || (missingTagHidden(shortcut) && !active);
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -1753,7 +1766,7 @@
   function renderExtensionPicker(/** @type {FilterLeaf} */ node, /** @type {string} */ path) {
     const selected = extensionValues(node);
     const multiple = node.op === 'in' || node.op === 'not_in';
-    // Preserve saved values, including formats no longer in the workspace.
+    // Preserve saved values, including formats no longer in the library.
     const values = new Map(selected.map((v) => [String(v).toLowerCase(), v]));
     (extensionOptions || []).forEach((v) => {
       if (!values.has(v.toLowerCase())) values.set(v.toLowerCase(), v);
@@ -1857,7 +1870,7 @@
   /** @returns {string} */
   function renderFolderChoices(/** @type {FilterLeaf} */ node, /** @type {string} */ path, /** @type {FilterPicker} */ picker) {
     const folders = /** @type {FilterFolder[]} */ (picker.values || []);
-    // ``scopedPaths`` is the subset of workspace folder paths that have at
+    // ``scopedPaths`` is the subset of library folder paths that have at
     // least one photo matching the current sibling rules, visual clause
     // and page scope (folder/collection) — subtree-aggregated server-side.
     // Null means scope is inactive and every folder is reachable. Hiding
@@ -1899,7 +1912,7 @@
           ${pickerChoice(node, path, f.path, parent === null ? f.path : f.name || f.path)}</div>
           ${hasChildren && expanded ? `<ul>${renderBranch(f.id)}</ul>` : ''}</li>`;
       }).join('');
-    // Keep a saved folder available even after it leaves the workspace.
+    // Keep a saved folder available even after it leaves the library.
     const saved = extensionValues(node).filter((v) => !folders.some((f) => f.path === v));
     return saved.map((v) => pickerChoice(node, path, v)).join('') + `<ul class="vf-folder-choices">${renderBranch(null)}</ul>`;
   }
@@ -2065,7 +2078,7 @@
       const foldersPromise = /** @type {Promise<FilterFolder[]>} */ (fetchJson('/api/folders'));
       // The folder facet uses a bump limit server-side so the tree is
       // not silently truncated past the typeahead's 50-cap when the
-      // workspace has many scoped folders.
+      // library has many scoped folders.
       let scopedPromise = /** @type {Promise<{values: FilterFacet[]} | null>} */ (Promise.resolve(null));
       if (scopeActive || viewScope) {
         const params = scopeParams();
@@ -2196,7 +2209,7 @@
     // Page scope (folder / dashboard-scoped collection) is passed as
     // separate params to /api/photos/query, so the visible grid is
     // restricted to that scope. Mirror it here or the counts advertised
-    // beside each suggestion are computed over the whole workspace and a
+    // beside each suggestion are computed over the whole library and a
     // pick can produce fewer (or zero) grid rows than the badge promised.
     const scope = state.getScope ? state.getScope() : null;
     if (scope) {
@@ -2879,10 +2892,10 @@
     // it drops any external scope the source page keeps outside the
     // filter tree (Browse sidebar folder, dashboard collection). Hand
     // off from ``folder A ∩ hawk`` → Misses would otherwise widen to
-    // every ``hawk`` miss in the workspace and expose them to bulk
+    // every ``hawk`` miss in the library and expose them to bulk
     // actions the user never asked for. Hide Misses whenever the source
     // exposes an external scope; the user can navigate manually if they
-    // really want the workspace-wide view. Page context rules (the Browse
+    // really want the library-wide view. Page context rules (the Browse
     // species refinement) are dropped by the handoff the same way.
     if (page === 'misses' && state.getContextRules && state.getContextRules().length) {
       return false;
@@ -2937,6 +2950,7 @@
     state.onChange = options.onChange || null;
     state.getContextRules = options.getContextRules || null;
     state.getScope = options.getScope || null;
+    viewScope = options.viewScope;
     state.videoSpecies = options.videoSpecies;
     state.onCollectionSaved = options.onCollectionSaved || null;
     state.excludedValues = options.excludedValues || {};
@@ -2947,7 +2961,6 @@
   window.VireoFilter = {
     init(options) {
       configurePage(options);
-      viewScope = options.viewScope;
       rootEl = typeof options.root === 'string' ? /** @type {HTMLElement} */ (document.querySelector(options.root)) : options.root || null;
       if (!rootEl) return Promise.reject(new Error('VireoFilter: missing root element'));
       // The search box is already editable while its event handlers wait
@@ -2962,7 +2975,7 @@
       };
       searchInput.addEventListener('input', rememberEarlySearch);
       // Scope is already visible during registry/shortcut loading. Bind it
-      // once now so early choices survive the later workspace restore.
+      // once now so early choices survive the later library restore.
       const scopeBtn = /** @type {HTMLElement} */ ($('.vf-search-scope'));
       if (scopeBtn) {
         // Keep focus (and the suggestion list) in the search box.
@@ -2975,7 +2988,8 @@
       return Promise.all([loadRegistry(), loadShortcuts()]).then(() => {
         installEvents();
         searchInput.removeEventListener('input', rememberEarlySearch);
-        if (viewScope || options.skipRestore) {
+        // A page can query Library membership while keeping its own saved filters.
+        if (options.skipRestore ?? !!viewScope) {
           state.ready = true;
           render();
           return true;
@@ -3030,13 +3044,13 @@
         const finish = () => {
           state.ready = true;
           render();
-          // Edits made before the workspace ID arrived could not be saved.
+          // Edits made before the catalog key arrived could not be saved.
           if (localEdits) schedulePersist();
           if (state.muted) refreshWouldMatch();
           return true;
         };
         if (fromUrl) {
-          // Deep-link params win; still resolve the workspace for saves.
+          // Deep-link params win; still resolve the library for saves.
           return /** @type {Promise<FilterWorkspace>} */ (fetchJson('/api/catalog'))
             .then((ws) => { state.workspaceId = ws.id; })
             .catch(() => {})
@@ -3130,7 +3144,7 @@
         // See mutate()'s noPersist note: opening a
         // saved collection should not snapshot its expanded rule list
         // (e.g. a huge photo_ids array from a manual collection) into
-        // workspaces.ui_state.
+        // catalog_settings.ui_state.
       }, { reason, noPersist: true });
     },
     getUserRules() { return userRules(); },
@@ -3244,6 +3258,10 @@
     setScopeLabel(label) {
       state.scopeLabel = label;
       if (state.ready) renderChips();
+    },
+    hideMissingShortcuts(fields) {
+      state.hiddenMissingFields = fields.slice();
+      if (state.ready) renderQuick();
     },
     setResultTotal(total) {
       state.resultTotal = total;

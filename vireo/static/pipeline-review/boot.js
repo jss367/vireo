@@ -129,7 +129,7 @@ function bindPipelineReviewMarkup() {
     (el.dataset.pipelineReviewOn || '').split(/\s+/).filter(Boolean).forEach(function(spec) {
       var parts = spec.split(':');
       var found = PIPELINE_REVIEW_HANDLERS[parts[1] || ''];
-      if (!found) throw new Error('Unknown Pipeline Review handler: ' + spec);
+      if (!found) throw new Error('Unknown Review handler: ' + spec);
       var handler = found;
       el.addEventListener(parts[0] || '', function(event) { handler(event, el); });
     });

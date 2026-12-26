@@ -195,7 +195,7 @@ def _expected_content(body: JsonDict, photo_ids: list[int]) -> dict[int, tuple[s
     """Each photo's previewed ``(path, content key)``, when the body has them.
 
     They must cover exactly the photos to export, once each, so a photo that
-    left the workspace since the preview is refused, not silently dropped.
+    left the library since the preview is refused, not silently dropped.
     Raises ``ValueError`` when they do not, or are malformed.
     """
     raw = body.get("expected_content")
@@ -240,7 +240,7 @@ def create_export_blueprint(
     @blueprint.route("/api/jobs/focus-stack", methods=["POST"], defaults={"kind": "focus-stack"})
     @background_job
     def api_job_panorama(ctx: JobLaunch, kind: str) -> ResponseReturnValue:
-        """Create a composite from the workspace selection."""
+        """Create a composite from the library selection."""
         from focus_stack import create_focus_stack
         from hdr_merge import create_hdr
         from panorama import create_panorama, validate_options
@@ -563,7 +563,7 @@ def create_export_blueprint(
 
         db = get_db()
 
-        # Filter to only photos visible in the active workspace,
+        # Filter to only photos visible in the library,
         # preserving the caller's original ordering (and any repeats).
         visible_set = set(db.photo_visibility.visible_photo_ids(photo_ids))
         photo_ids = [pid for pid in photo_ids if pid in visible_set]
@@ -1080,7 +1080,7 @@ def create_export_blueprint(
     @blueprint.route("/api/jobs/export-site", methods=["POST"])
     @background_job
     def api_job_export_site(ctx: JobLaunch) -> ResponseReturnValue:
-        """Export every workspace photo, albums, metadata, and life list."""
+        """Export every library photo, albums, metadata, and life list."""
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return json_error("request body must be a JSON object")

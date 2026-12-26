@@ -104,7 +104,7 @@ In Browse, expand **Folders** and choose **Library folders → Add folder**, or 
 - **Automatically add new photos** checks while Vireo is running. The first check after launch catches up on changes made while it was closed. Vireo waits for two matching observations of each file and checks that it can decode the image before queuing it. Use **After import** to choose a saved process. The default only imports.
 - **Paused** suspends checks. **Stop checking** removes the folder from this list. Both choices preserve cataloged photos, edits and originals. A drive that looks different at the same path requires verification in **Settings**.
 
-To review an imported batch, open **Library tools → Reopen review** in the workspace that recorded it. Choose **Review quality** or **Review species**. Each queue follows the imported photos and remembers your progress. Other photos in the same folder stay outside the review.
+To review an imported batch, open **Library tools → Reopen review**. Choose **Review quality** or **Review species**. Each queue follows the imported photos and remembers your progress. Other photos in the same folder stay outside the review.
 
 Adding a folder is optional. Existing imports stay visible and one-time imports remain available. Upgrading never schedules a new folder. Store exports separately from originals. Vireo skips known website and export destinations within watched folders.
 
@@ -114,7 +114,7 @@ To make a view spanning multiple folders, expand **Folders** and click the first
 
 Open **iNaturalist** and choose a saved view or narrow the photos in the Library sidebar. Enter your username and choose **Refresh observations**. Vireo compares the available, non-rejected photos in your view with your iNaturalist observations. The date range and location on this page narrow the comparison further. **New places** needs a location with coordinates.
 
-Choose **Prepare all** above the species list to prepare one recommendation for each species shown, including species with just one photo. For example, choose **Missing species** to leave out species you’ve already observed. Vireo skips rows marked **✓ Ready** and retries rows marked **Needs review**. Match any **Unmatched labels** before preparing those species.
+Choose **Prepare all** above the species list to prepare one recommendation for each species shown, including species with just one photo. For example, choose **Missing species** to leave out species you’ve already observed. Vireo skips rows marked **✓ Ready**. A row marked **Needs review** says why. Vireo retries it only when it could not open or measure some photos, for example because their drive was disconnected. Any other review waits for you. If Vireo held back your pick, you can send it anyway or choose another photo. Select **Needs review** in the counts to jump to the next such row. Match any **Unmatched labels** before preparing those species.
 
 You can keep browsing while Vireo works. Pause or cancel in **Jobs**. Completed comparisons stay available, so you can choose **Prepare all** again to finish the rest. Use **Review observation** on a ready row to check the photo, proposed edit, identification, date, and location. You send each observation separately.
 
@@ -142,9 +142,9 @@ Choose a tab to switch tools. Open **Pages** to see every tool that works with t
 
 **Identify**, **By species**, **ID Conflicts**, **Review Photo Locations**, **Possible misses** and **Audit** are review tools. In **All photos** with no filters, the **Identify**, **ID Conflicts**, **Review Photo Locations**, **Possible misses** and **Audit** tabs open their tool on your whole library. The tool then ignores the collection, single photo and filters it was left on. In a saved or filtered view, the tab keeps the grid and adds one button, such as **Review these 412 photos in Identify**. That button opens the tool on exactly the photos in the grid. To review only some photos, check them, then choose the tab. A tool that cannot show your whole library gets the same button in **All photos** instead of opening directly. **By species** always does: opened on its own, it shows the analysis it last stored, which can cover only part of your library. ID Conflicts does when no collection holds every photo, because it reads one collection at a time.
 
-Choose **Pages → Audit** to check a saved view, the filtered grid or just the photos you checked. Confirm the review set shown above the grid. For time zone and GPS problems, run **Check Camera Clocks** and **Check GPS jumps** individually. **Run All Photo Checks** also compares keywords with XMP sidecars, checks for missing originals, reviews subject evidence and verifies file hashes. Untracked files and stray sidecars have no matching catalog photo, so those two checks require the **whole workspace** link on Audit.
+Choose **Pages → Audit** to check a saved view, the filtered grid or just the photos you checked. Confirm the review set shown above the grid. For time zone and GPS problems, run **Check Camera Clocks** and **Check GPS jumps** individually. **Run All Photo Checks** also compares keywords with XMP sidecars, checks for missing originals, reviews subject evidence and verifies file hashes. Untracked files and stray sidecars have no matching catalog photo, so those two checks require the **whole library** link on Audit.
 
-You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see progress, pause, resume or cancel. **Open audit results** returns to that run. Each completed check keeps its findings even if you cancel a later check. Results from a fixed review stay separate from the whole workspace summary. Vireo must stay open for the job to continue.
+You can leave Audit while it runs. In **Jobs**, choose **Audit photos** to see progress, pause, resume or cancel. **Open audit results** returns to that run. Each completed check keeps its findings even if you cancel a later check. Results from a fixed review stay separate from the whole library summary. Vireo must stay open for the job to continue.
 
 **Highlights** opens on its own page and ranks the photos of the current photo view. The picker still names the view there, and you can pick **All photos** or a saved view in it. To narrow by folder, date, species or place, choose **Open these photos in the Library**, use the sidebar, and open **Highlights** again.
 
@@ -157,6 +157,17 @@ The **Library** button and the Library's tabs stay in a browser tab until you as
 Choose **Pages → Audit**. In a filtered view, confirm the photo count before opening Audit. Check individual photos first to limit the review to your selection. A fixed review checks keywords, missing originals, subjects, camera clocks, GPS jumps and file hashes. Run Audit on all photos to also look for untracked files and stray sidecars. A fixed review leaves the whole library’s audit summary unchanged.
 
 **Run All Checks** creates one job. Expand it in **Jobs** to see each check. You can also run a single check from its tab. Leave the page while it runs and choose **Open audit** in Jobs to see the findings. Canceling keeps the reports for finished checks. An older report shows what Vireo found at the time of the check.
+
+## Check the library for time and location problems
+
+Open **Pages → Audit**. **Camera Clocks** checks capture times and time zones.
+**GPS Jumps** flags implausible changes in position between shots. Both use
+stored metadata from available photos in the library, or in the fixed review
+when you open Audit from a filtered view or selection. Each check shows its
+findings before you apply a fix.
+
+To compare coordinates with assigned places for a view or selection, open
+**Review Photo Locations** in the Library and choose **GPS differs from assigned place**.
 
 ## Upgrading from workspaces
 

@@ -1,7 +1,7 @@
 """What a Process run would cover, so a caller can start exactly the run it described.
 
 ``describe_run`` goes out with the plan. It names what decides a run's outcome
-and can change before the run begins: the workspace, the photos, the models, the
+and can change before the run begins: the library, the photos, the models, the
 species lists and their contents, the stage settings, and the review decisions a
 re-classify would discard. ``/api/jobs/pipeline`` takes it back as
 ``expected_run``. The route compares it with the run it is about to queue, and
@@ -126,7 +126,7 @@ def expected_run_error(expected: object, actual: JsonDict) -> tuple[str, int] | 
 
 
 def _label_files(db: Database, params: PipelinePlanParams) -> list[str]:
-    """The species lists a run would read: its own, the workspace's, or the global ones."""
+    """The species lists a run would read: its own, the library's, or the global ones."""
     if params.labels_files:
         return list(params.labels_files)
     files = workspace_config.classification_labels(db)
@@ -232,7 +232,7 @@ def describe_run(
     """The parts of a run over ``photo_ids`` that must not change before it starts.
 
     ``params`` are the plan's parameters for the request ``body``. A null
-    ``miss_enabled`` defers to the workspace, as the misses stage does.
+    ``miss_enabled`` defers to the library, as the misses stage does.
     ``replaced_reviews`` covers every workspace. Species keywords those
     decisions saved stay on the photos.
     """
@@ -274,7 +274,7 @@ def refuse_changed_run(db_path: str, collection_id: int | None, params: Pipeline
     The stages read their photos from ``collection_id``, made at launch from the
     described ones, so its members now are the run's scope: editing or deleting
     it, or deleting a photo, changes the run. Photos on an offline drive stay
-    members. The ``expected_run`` in ``body`` was checked against the workspace
+    members. The ``expected_run`` in ``body`` was checked against the library
     at launch, so it names the run's own. Runs on the job's thread, on its own
     connection.
     """

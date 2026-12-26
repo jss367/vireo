@@ -4,8 +4,8 @@
 retained animal box), ``photo_subject_state`` (the detection currently
 projected as the photo's primary) and ``photo_subject_choices`` (a manual
 primary override) are catalog-wide: a subject's analysis is a pure function
-of the photo and its detection, so nothing here resolves the active
-workspace. Workspace-scoped reads take the workspace id from the caller.
+of the photo and its detection, so nothing here resolves the
+library. Library-scoped reads take the catalog key from the caller.
 
 Callers reach it as ``db.subjects`` (a fresh repository per access, see
 ``Database.subjects``); there are no forwarding wrappers on ``Database``.

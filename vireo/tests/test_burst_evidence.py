@@ -345,7 +345,7 @@ def test_burst_evidence_unscored_burst_still_reports_coverage(app_and_db):
     assert resp.status_code == 200
     pack = resp.get_json()
     assert pack["scored"] is False
-    assert "pipeline" in pack["unscored_reason"].lower()
+    assert "process page" in pack["unscored_reason"].lower()
     assert pack["best_photo_id"] is None
     assert pack["coverage"]["photos"] == 3 and pack["coverage"]["with_quality"] == 0
     assert [r["code"] for r in pack["ambiguity"]["reasons"]] == ["unanalyzed_frames"]

@@ -6,7 +6,7 @@
 /** @type {ReviewPageState} */
 export var state = {
   pipelineResults: null,
-  // Bind actions to the workspace that supplied the displayed review.
+  // Bind actions to the library that supplied the displayed review.
   pipelineReviewWorkspaceId: null,
   activeFilter: 'all',
   minConfidence: 40,
@@ -17,7 +17,7 @@ export var state = {
   hideConfirmed: false,
   hideWithoutSuggestions: false,
   // Captured from /api/pipeline/page-init so computeReviewNow() can apply
-  // the same workspace-override logic the happy path uses on page load.
+  // the same library-override logic the happy path uses on page load.
   workspaceOverrides: null,
   // Captured from /api/pipeline/page-init so computeReviewNow() can re-render
   // the degraded-features banner using the current readiness snapshot
@@ -40,7 +40,7 @@ export var state = {
   // does not cover, so the page can say how many were never reviewed.
   reviewScopeTotal: null,
   // True when the user asked to regroup the folder/collection on its own.
-  // That view comes from regroup-live and is view-only like Workspace scope.
+  // That view comes from regroup-live and is view-only like Library scope.
   reviewScopeRegrouped: false,
   reviewScopeRequestSeq: 0,
   // Separate counter for the Folder/Collection scope-photos membership load so

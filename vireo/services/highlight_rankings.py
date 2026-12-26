@@ -1,6 +1,6 @@
-"""The stored Highlights ranking of a workspace, kept current with the catalog.
+"""The stored Highlights ranking of the library, kept current with the catalog.
 
-Ranking a workspace scores every candidate photo against the other photos of
+Ranking the library scores every candidate photo against the other photos of
 its species, which takes seconds on a large catalog. The result is stored
 (``db.highlight_rankings``), so opening Highlights reads it. The catalog marks
 the stored ranking whenever a table it was computed from is written
@@ -11,10 +11,10 @@ to date before it is read:
 * a few photos, species or comparisons marked: rank the affected sections
   again inside one writer transaction;
 * the ranking marked stale, ranked for other filters or under other rules, or
-  too much marked: the whole workspace is ranked again from a read snapshot
+  too much marked: the whole library is ranked again from a read snapshot
   and stored if no newer full ranking began meanwhile.
 
-One ranking is stored per workspace, for the quality floor, confidence
+One ranking is stored per catalog, for the quality floor, confidence
 threshold and confirmation filter the page last asked for. Whether a species
 has a highlight is read off the stored sections, so that filter is not part
 of what is stored. A search, a folder, a collection or a capture year is
@@ -25,7 +25,7 @@ among them. ``_update_sections`` therefore loads every photo of each section
 it touches. ``vireo/tests/test_highlight_rankings.py`` checks after each kind
 of write that the stored ranking equals a ranking made from nothing.
 
-``refresh`` runs once per workspace at a time in this process (``_LOCKS``).
+``refresh`` runs once per catalog at a time in this process (``_LOCKS``).
 Call it with no transaction open.
 """
 
@@ -72,7 +72,7 @@ log = logging.getLogger(__name__)
 #: scored or ordered, which species it is put under, or what a stored section
 #: or card row holds. Every stored ranking is then computed again.
 RANKING_VERSION = 8
-#: More marked photos than this are ranked as a whole workspace.
+#: More marked photos than this are ranked as a whole library.
 MAX_DIRTY_PHOTOS = 500
 #: Sections holding more photos than this, together, likewise.
 MAX_SECTION_PHOTOS = 8000
@@ -141,7 +141,7 @@ class RankingParams:
 def fingerprint() -> str:
     """The ranking rules and the global settings a ranking depends on.
 
-    Workspace overrides and everything else it reads are in the catalog,
+    Library overrides and everything else it reads are in the catalog,
     where the triggers see them change.
     """
     return json.dumps({
@@ -156,7 +156,7 @@ def fingerprint() -> str:
 
 
 def storable(db: Database, query: HighlightsQuery) -> bool:
-    """Whether ``query`` is the whole-workspace view the stored ranking holds."""
+    """Whether ``query`` is the whole-library view the stored ranking holds."""
     return (
         query.scope == "workspace" and query.collection_id is None and query.rules is None
         and not query.year and not (query.search.text or "").strip()
@@ -191,7 +191,7 @@ OUTCOME_SUMMARIES = {
 
 
 def pending(db: Database) -> bool:
-    """Whether ``refresh`` would compute anything for the active workspace."""
+    """Whether ``refresh`` would compute anything for the library."""
     state = db.highlight_rankings.state()
     if state is None:
         return True
@@ -200,7 +200,7 @@ def pending(db: Database) -> bool:
 
 
 def refresh(db: Database, params: RankingParams | None = None, *, retry_busy: bool = False) -> JsonDict:
-    """Bring the active workspace's stored ranking up to date.
+    """Bring the library's stored ranking up to date.
 
     ``params`` are the filters to rank for; without them the stored
     ranking's own are kept (the page's defaults when nothing is stored).
@@ -283,7 +283,7 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
 
     Runs inside the caller's writer transaction, so nothing changes between
     reading the lists and clearing them. Returns how many sections it
-    replaced, or None when the whole workspace must be ranked instead.
+    replaced, or None when the whole library must be ranked instead.
     """
     repo = db.highlight_rankings
     state = repo.state()
@@ -308,7 +308,7 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
         affected.update(bucket["species"] for bucket in buckets)
         others = others or bool(unidentified)
     # A species' highlights and comparisons order its section, and whether a
-    # highlight still counts depends on its photo, here or in another workspace.
+    # highlight still counts depends on its photo.
     affected.update(_sections_named(
         repo.section_names(),
         {*repo.dirty_species(), *repo.highlight_species_of(dirty)}, canonicalize,
@@ -355,7 +355,7 @@ def _empty_unidentified() -> JsonDict:
 
 
 def ranked_cards(db: Database, query: HighlightsQuery, limit: int) -> JsonDict:
-    """The workspace ranking for ``query`` with each section's first
+    """The library ranking for ``query`` with each section's first
     ``limit`` card rows, shaped as ``highlights_payload.ranked_highlight_cards``
     shapes it (a section's ``photo_count`` is its whole length).
 
@@ -411,7 +411,7 @@ def ranked_cards(db: Database, query: HighlightsQuery, limit: int) -> JsonDict:
 def ranked_section(
     db: Database, query: HighlightsQuery, name: str, offset: int, limit: int, *, other: bool = False,
 ) -> JsonDict | None:
-    """One section of the workspace ranking for ``query`` with its card rows
+    """One section of the library ranking for ``query`` with its card rows
     from ``offset`` (at most ``limit``), or None when the view has no such
     section. ``name`` is a species, or with ``other`` the key of a row under
     the species rows. The row of photos with no guess always exists: it is

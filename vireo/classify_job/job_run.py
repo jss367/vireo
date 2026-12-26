@@ -550,7 +550,7 @@ class _ClassifyJobRun:
         # ``_load_labels`` actually consumed, not by re-resolving from
         # ``params`` a second time. If a configured labels_file was deleted
         # after the classifier initialized, the fresh resolve would name
-        # the stale path while ``labels`` came from the workspace fallback.
+        # the stale path while ``labels`` came from the library fallback.
         label_sources = _sources_from_metas(label_metas)
         _record_labels_fingerprint(
             thread_db, fp, labels, sources=label_sources,
@@ -902,7 +902,7 @@ class _ClassifyJobRun:
         """What the finished detect step found, counted in photos.
 
         ``detected`` is the number of photos with a classifier candidate: a
-        MegaDetector animal region at or above the workspace's detector
+        MegaDetector animal region at or above the library's detector
         confidence. The job does not record which of the other photos the
         detector could not read, so they get no sentence of their own.
         """

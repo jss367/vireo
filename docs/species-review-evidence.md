@@ -16,14 +16,10 @@ The import picker shows the selected models. Save a different selection on
 Process to pin specific models. A chained import pauses processing if a
 pinned model disappears. Importing files still succeeds.
 
-An explicit run list takes priority, followed by a workspace selection.
-An explicitly empty workspace selection requests Tree of Life. Otherwise
-Vireo matches the workspace name to a single saved place, ignoring case,
-punctuation, and a leading or trailing year. It also recognizes the place
-name before a comma. Several lists for the same place are merged. A missing
-or ambiguous match prevents inheritance of a global regional list. BioCLIP
-can then use installed Tree of Life files. Global nonregional lists still
-apply. This selection uses local metadata and makes no location request.
+An explicit list for the run takes priority. Otherwise Vireo uses the library’s
+selected lists, falling back to the app selection when the library has no
+override. An explicitly empty selection requests Tree of Life for BioCLIP
+when the required files are installed.
 
 ## How to read the combined suggestion
 
@@ -83,7 +79,7 @@ Content-Type: application/json
 
 The unversioned `/api/photos/species-evidence` route is also available. Requests
 accept 1–100 unique positive integer IDs, preserve their order, and fail the whole
-selection if any photo is missing or hidden from the active workspace. There is
+selection if any photo is missing or hidden from the library. There is
 no implicit encounter expansion or truncation. Page a larger selection explicitly.
 
 The response contains:
@@ -162,7 +158,7 @@ The response contains:
   the photo. `unknown` carries a `reason`:
   `no_location` (no GPS and no location keyword with coordinates),
   `checks_off` (the "Check species against nearby observations" setting is
-  off for this workspace), `not_checked` and `group_not_checked` (no Process
+  off for this library), `not_checked` and `group_not_checked` (no Process
   run has asked for this location, or for this kind of animal there),
   `fetch_failed` (the last request failed and no earlier answer is stored;
   `attempted_at` says when),
@@ -197,7 +193,7 @@ species instead. It is decided by `nearby_species.decide_pick` only when all
 of these hold:
 
 - at least two models' top guesses for the region name at least two species
-  (each model's highest-scored guess the workspace has not rejected, from
+  (each model's highest-scored guess the reviewer has not rejected, from
   its newest label set);
 - the highest-scored guess is `not_recorded_nearby`;
 - exactly one species among the guesses is `recorded_nearby` and every other
@@ -207,10 +203,10 @@ of these hold:
 - the recorded guess's own score is at least "Lowest score nearby
   observations can promote" (`species_location_pick_min_score`, default
   0.3). A 99% guess is never replaced by a 1% one at that default;
-- the workspace has accepted no prediction of the region and the photo
+- the reviewer has accepted no prediction of the region and the photo
   carries no species keyword. The user's identification is never changed.
 
-Picks are stored per workspace in `location_picks`, decided by the Process
+Picks are stored in `location_picks`, decided by the Process
 stage "Check species near photo locations" and by a standalone classify job,
 from stored lists only. A pick is deleted by catalog triggers the moment a
 prediction of its region, a review of one, the photo's position or its
@@ -233,7 +229,7 @@ nothing, and Review's queue, Cull grouping, triage, encounter labels and ID
 Conflicts keep reading the highest-scored guess. So does an iNaturalist
 submission that names no species: a pick's species is sent only when the
 request names it, which the dialog does after showing the sentence.
-- `current_label_selection`: the workspace or global default lists, source,
+- `current_label_selection`: the library or app default lists, source,
   availability, usable count and content fingerprint. These describe current
   defaults, not an individual job's possibly different request settings.
 - `stored_label_sets` and `stored_classifier_models`: the sources recorded for
@@ -258,7 +254,7 @@ membership in a capture-time group are not proof of identification or continuity
 A photo with no retained region needs visual inspection; the response does not
 claim the photo contains no animal.
 
-Changing a workspace from California + Washington to California alone does not
+Changing the selected lists from California + Washington to California alone does not
 rewrite stored predictions. The packet exposes the stored combined-list source
 and its mismatch with the new current selection. Requesting fresh classification
 is a separate action, and reclassification does not repair confirmed keywords.
@@ -285,11 +281,11 @@ The opposite verdict, `{"verdict": "animal"}`, keeps a region the detector
 labeled person or vehicle as an animal subject (`docs/candidate-subjects.md`).
 The subject panel lists those regions as `person_vehicle_regions`. It is
 refused (400) for a region that is already an animal, is not the detector's,
-or is below the workspace's detector confidence. `{"verdict": null}` takes it
+or is below the library's detector confidence. `{"verdict": null}` takes it
 back. There is no MCP tool for it: no MCP read lists these regions yet.
 
 The verdict is a fact about the pixels, so it is catalog-wide rather than
-per workspace, and it is one Undo step with your `source` and `reason` in the
+for the library, and it is one Undo step with your `source` and `reason` in the
 Undo panel. From then on the region is not retained anywhere: its predictions
 leave Review, `get_species_evidence` (the subject reports `retained: false`
 with the reason "The reviewer rejected this region as not an animal"), the
@@ -317,7 +313,7 @@ Highlights bucket rule all read that one order, so they never disagree about
 which region a photo is "of":
 
 1. A manual choice takes priority.
-2. Prefer an animal containing the camera's AF center, then one intersecting the recorded AF area.
+2. Prefer an animal containing the camera's AF center, then one intersecting the recorded AF area. A box that covers the whole frame (at least 95% of its width and height) contains every AF point, so the AF point gives it no credit in this step or in step 4.
 3. Prefer regions that fit within the frame and pass the background check.
 4. With AF metadata, prefer a nearby region when the point misses. Without it, prefer the sharpest measured region when its mean squared gradient exceeds twice the runner-up's.
 5. Prefer a region overlapping the previous burst subject, then use species-label match and detector confidence.

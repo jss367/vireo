@@ -39,7 +39,7 @@ def test_delete_rejects_unknown_id(app_and_db, models_root):
     app, _ = app_and_db
     resp = _post(app, {"model_id": "sam2-huge"})
     assert resp.status_code == 404
-    assert "Unknown pipeline model" in resp.get_json()["error"]
+    assert "Unknown processing model" in resp.get_json()["error"]
     assert (models_root / "models" / "sam2-large").is_dir()
 
 

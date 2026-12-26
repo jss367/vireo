@@ -39,8 +39,8 @@ imports what it uses from its siblings and exports what they use.
 Page state is the one exported `state` object in `state.js`; files write its
 fields, since a module cannot reassign another module's binding. `state` reads
 the URL when the module is evaluated. During initialization, `parseSource()`
-looks up a Browse selection in `sessionStorage` using both the active
-workspace and the token in the URL. Each tab keeps its 12 most recent
+looks up a Browse selection in `sessionStorage` using both the catalog
+key and the token in the URL. Each tab keeps its 12 most recent
 selections with their own return addresses. A missing or expired token
 stops the review, including in modes that otherwise default to all photos.
 

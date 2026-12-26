@@ -682,11 +682,7 @@ async function removeWorkspaceRootFromBrowse(/** @type {number} */ fid) {
   });
   if (!folder || !folder.is_workspace_root) return;
 
-  // Bind the DELETE to the workspace this tree was rendered against, not
-  // whatever ``/api/catalog`` returns at click time. Workspace
-  // activation is persisted globally, so another tab switching workspaces
-  // after render would otherwise redirect the destructive call at the
-  // wrong workspace.
+  // Use the catalog key that arrived with the displayed tree.
   var wsId = state.browseWorkspaceId;
   if (wsId == null) {
     showToast(
@@ -716,12 +712,7 @@ async function removeWorkspaceRootFromBrowse(/** @type {number} */ fid) {
   var removedSubtreeIds = folderSubtreeIds(fid);
 
   try {
-    // Verify the workspace the tree was rendered against is still the
-    // globally-active one. If another tab has switched workspaces since
-    // render, refuse the DELETE and reload — running it silently against
-    // the render-time workspace would then leave this tab holding a mixed
-    // view (deleted folder gone from workspace A but the rest of the page
-    // still showing A's data while the app is globally on B).
+    // Refuse removal if the server now reports a different catalog key.
     var active = await safeFetch(
       '/api/catalog', {}, { toast: false }
     );

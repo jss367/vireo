@@ -18,7 +18,7 @@ export async function browseForWeights() {
   await browseForFolder(input, 'Select an ONNX model folder');
 }
 
-// The native updater owns this preference across workspaces.
+// The native updater owns this app preference.
 export async function setupUpdateChannel() {
   if (!isTauri()) return;
   const select = /** @type {HTMLSelectElement} */ (settingsElement('updateChannel'));

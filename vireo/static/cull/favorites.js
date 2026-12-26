@@ -155,7 +155,7 @@ export function renderCullScope() {
   var to = /** @type {HTMLInputElement} */ (document.getElementById('cullDateTo')).value;
   var dates = from && to ? from + ' through ' + to : from ? 'From ' + from : to ? 'Through ' + to : 'All dates';
   /** @type {HTMLElement} */ (document.getElementById('cullScope')).textContent = names + ' · ' + dates + ' · ' +
-    cullCount(state.cullData ? state.cullData.total_photos : 0, 'photo') + ' with pipeline results';
+    cullCount(state.cullData ? state.cullData.total_photos : 0, 'photo') + ' with processing results';
 }
 
 export function clearCullSpecies() {

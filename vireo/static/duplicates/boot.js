@@ -5,7 +5,7 @@
 import { duplicatesEl, state } from './state.js';
 import { bindDuplicateCardContextMenu } from './card.js';
 import { bindDuplicateEvents } from './events.js';
-import { refreshFilterMatches } from './filter.js';
+import { duplicateView, refreshFilterMatches } from './filter.js';
 import { applyRejections } from './patterns.js';
 import { tryRestoreLastScan } from './restore.js';
 import { clearResults } from './results.js';
@@ -39,13 +39,14 @@ document.addEventListener('DOMContentLoaded', function() {
     page: 'duplicates',
     root: document.getElementById('vireoFilterBar'),
     scopeLabel: 'Duplicates · Grouped matches',
+    viewScope: duplicateView,
+    skipRestore: false,
     onChange: refreshFilterMatches,
   }).then(refreshFilterMatches).catch(function() {
-    // VireoFilter.init failing means no filter chips will ever load, so
-    // there are no filters for the render to respect. Release
-    // ``tryRestoreLastScan`` immediately — otherwise a cached last scan
-    // would hang unrendered forever waiting for a filter query that
-    // never runs.
+    // A malformed handoff must not expose every group to bulk decisions.
+    state.filterMatchedIds = new Set();
+    duplicatesEl('vireoFilterBar').inert = true;
+    duplicatesEl('duplicateFilterError').hidden = false;
     if (state.filterReadyResolve) { state.filterReadyResolve(); state.filterReadyResolve = null; }
   });
 });

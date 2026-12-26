@@ -1,11 +1,9 @@
 """Subject-mask workflows: the active variant, stale cleanup, stage scopes.
 
-Each function composes the workspace-effective ``detector_confidence``
+Each function composes the effective library ``detector_confidence``
 (through ``Database.get_effective_config``), the photo scope where one
 applies (``StatsRepository.scope_clause``) and the ``db.masks_features``
-read or write that runs the SQL. Functions that read config or a scope check
-for an active workspace first, so with none they raise ``RuntimeError``
-before reading config or staging a scope.
+read or write that runs the SQL.
 
 The masks-directory containment check for file deletes is
 ``repositories.masks_features.safe_remove_mask_file``; the repository gets
@@ -118,9 +116,9 @@ def sam_variant_rerun_warning(
     """Warn when selected SAM coverage is poor but another variant is high.
 
     The target set matches the extract-masks stage's existing-photo
-    eligibility: active-workspace photos in scope with at least one real
-    detection above the workspace detector-confidence floor. This keeps a
-    workspace-level SAM configuration from looking empty just because a
+    eligibility: library photos in scope with at least one real
+    detection above the library detector-confidence floor. This keeps a
+    library SAM configuration from looking empty just because a
     different variant already produced masks for those same target photos.
     """
     if not sam2_variant or sam2_variant == "unknown":
@@ -130,7 +128,7 @@ def sam_variant_rerun_warning(
         else config_value(db.get_effective_config(cfg.load()), "detector_confidence")
     )
 
-    # Resolve the workspace before staging the photo scope, as the
+    # Resolve the library before staging the photo scope, as the
     # eagerly scoped repository did.
     repo = db.masks_features
     scope_sql, scope_params = stage_counts.staged_scope_clause(db, photo_ids)
@@ -146,17 +144,17 @@ def get_photos_missing_masks(
 ) -> list[JsonDict]:
     """Get photos that have detections but no masks yet.
 
-    Returns photos that have at least one detection in the current workspace
+    Returns photos that have at least one detection in the library
     but no mask_path set. Each row includes the selected primary
     detection box.
 
     Args:
         folder_ids: optional list of folder IDs to filter by.
-                    If None, returns all workspace photos without masks.
+                    If None, returns all library photos without masks.
     Returns:
         list of dicts with id, folder_id, filename, detection_box (JSON string), detection_conf
     """
-    # Resolve the workspace before reading the config, as the eagerly
+    # Resolve the library before reading the config, as the eagerly
     # scoped repository did.
     repo = db.masks_features
     min_conf = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
@@ -169,7 +167,7 @@ def list_photos_for_eye_keypoint_stage(
     """Return photos eligible for the eye-focus keypoint stage.
 
     Eligibility:
-      * photo is in the active workspace (via workspace_folders)
+      * photo is in the library (via workspace_folders)
       * mask_path is set (SAM2 produced a subject mask)
       * has at least one non-synthetic detection (excludes full-image
         rows that exist only to anchor predictions)
@@ -179,7 +177,7 @@ def list_photos_for_eye_keypoint_stage(
         eye is found, so no-eye photos do not rerun forever.
       * (optional) photo.id is in ``photo_ids`` when provided — lets the
         caller scope the stage to a collection so a pipeline run doesn't
-        touch unrelated photos elsewhere in the workspace
+        touch unrelated photos elsewhere in the library
 
     Returns one row per photo. Only the effective primary detection
     can supply eye predictions, resolved with the same
@@ -205,7 +203,7 @@ def list_photos_for_eye_keypoint_stage(
     scientific_name, species.
     """
     from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
-    # Resolve the workspace before reading the config or staging the
+    # Resolve the library before reading the config or staging the
     # photo scope (an empty scope returns early), as the eagerly scoped
     # repository did.
     repo = db.masks_features

@@ -5,17 +5,14 @@ feature columns on ``photos`` are catalog-wide: a mask or an embedding is a
 pure function of the photo and the model that produced it. The selectors
 that the pipeline page and stages read (variant coverage, the SAM rerun
 warning, the mask and eye-keypoint stage queues, stored embeddings) are
-scoped to the active workspace through ``self.workspace_id``, which resolves
-``workspace_id_fn`` (``Database._ws_id``) when read: each of them reads it
-before running any SQL, so with no workspace active they raise
-``RuntimeError`` having touched nothing. Building the repository never
-resolves it, and the photo- and variant-keyed methods never read it.
+limited to library photos by the catalog key. Queries by photo and variant
+use their own IDs.
 
 Callers reach it as ``db.masks_features`` (a fresh repository per access,
 see ``Database.masks_features``); there are no forwarding wrappers on
-``Database``. It keeps everything that is not SQL: the workspace detector
+``Database``. It keeps everything that is not SQL: the library detector
 floor (``get_effective_config``), the photo-scope clause (``StatsRepository.scope_clause``),
-and the workspace guard on embedding writes. The masks directory arrives
+and the library guard on embedding writes. The masks directory arrives
 as a value; the cleanup deletes remove files through ``remove_file``
 (``safe_remove_mask_file``, the containment check) between the reads and
 the ``DELETE``.
@@ -299,7 +296,7 @@ class MasksFeaturesRepository:
 
     @property
     def workspace_id(self) -> int:
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self.workspace_id_fn()
 
     # -- mask rows -----------------------------------------------------------
@@ -355,7 +352,7 @@ class MasksFeaturesRepository:
         A validated contextual rescue may activate a below-floor prompt. Do
         not lower the normal floor or substitute an arbitrary weak box: match
         the active variant, path, detector model and all prompt coordinates.
-        The media caller has already checked workspace visibility. Include
+        The media caller has already checked library visibility. Include
         ``active_mask_path`` to capture the mask and its owner in one read.
         """
         mask_column = ", p.mask_path AS active_mask_path" if include_mask_path else ""
@@ -399,16 +396,15 @@ class MasksFeaturesRepository:
     ) -> None:
         """Activate ``variant`` for ``photo_id`` against the ``min_conf`` floor.
 
-        ``min_conf`` is the active workspace's ``detector_confidence``,
+        ``min_conf`` is the library's ``detector_confidence``,
         resolved by the façade. A mask a migration set aside is refused
         unless ``allow_set_aside``, which only ``reactivate_set_aside`` passes.
         """
         # Resolve the effective primary detection the same way both
         # mask-extraction paths do: the top-ordered non-full-image
-        # detection above the workspace's current detector_confidence
+        # detection above the library's current detector_confidence
         # floor. ``photo_subject_state.detection_id`` can lag when the
-        # floor changes (workspace override, or another workspace
-        # sharing this photo runs with a different floor), so checking
+        # floor changes between runs. Checking
         # the mask's prompt against the cached state would reject a
         # mask that extraction just produced from the current primary.
         from repositories.subject_order import primary_order_sql
@@ -438,7 +434,7 @@ class MasksFeaturesRepository:
         if row["set_aside_by"] is not None and not allow_set_aside:
             raise ValueError(SET_ASIDE_MASK_MSG)
         if row["primary_model"] is not None:
-            # A primary detection sits above the workspace's current floor:
+            # A primary detection sits above the library's current floor:
             # it must match the mask exactly, otherwise the mask represents
             # a different subject.
             if (row["detector_model"] != row["primary_model"]
@@ -645,7 +641,7 @@ class MasksFeaturesRepository:
 
         Selection uses the same primary-subject ordering as extraction
         (``repositories.subject_order.primary_order_sql``). When supplied, ``detector_confidence`` hides
-        boxes below the workspace floor before selection. A mask matching a
+        boxes below the library floor before selection. A mask matching a
         secondary or now-hidden detection is stale even if its row remains
         cached for later reuse.
         """
@@ -678,17 +674,15 @@ class MasksFeaturesRepository:
     # -- coverage and summaries ----------------------------------------------
 
     def variant_coverage(self) -> list[dict[str, Any]]:
-        """Per-variant photo coverage in the **active workspace**.
+        """Per-variant photo coverage in the **library**.
 
-        photo_masks rows are global (a single mask file is shared across
-        workspaces), but the pipeline page wants workspace-scoped numbers
-        so a user with a small workspace doesn't see counts dominated by
-        photos they can't see. For each variant present in photo_masks,
-        return the count of distinct workspace photos that have a row for
+        Count masks only for library photos.
+        For each variant present in photo_masks,
+        return the count of distinct library photos that have a row for
         that variant, plus the count of those that also have it active.
 
         Returns: list of dicts {variant, count, active_count} ordered by
-        variant name. Variants with zero workspace photos are omitted.
+        variant name. Variants with zero library photos are omitted.
         """
         ws = self.workspace_id
         rows = self.conn.execute(
@@ -838,7 +832,7 @@ class MasksFeaturesRepository:
         return out
 
     def workspace_photo_ids_with_variant(self, variant: str) -> list[int]:
-        """Ids of the active workspace's photos that have a ``variant`` mask row."""
+        """Ids of the library's photos that have a ``variant`` mask row."""
         rows = self.conn.execute(
             """
             SELECT pm.photo_id
@@ -956,7 +950,7 @@ class MasksFeaturesRepository:
     # -- stage selectors -----------------------------------------------------
 
     def workspace_mask_candidate_detections(self, min_conf: float) -> list[sqlite3.Row]:
-        """Every real detection of the active workspace's photos, primary first.
+        """Every real detection of the library's photos, primary first.
 
         Rows (``id``, ``folder_id``, ``filename``, ``detector_model``, the
         box and ``detector_confidence``) for each non-``full-image``
@@ -983,9 +977,9 @@ class MasksFeaturesRepository:
         ).fetchall()
 
     def photos_missing_masks(self, folder_ids: Sequence[int] | None, min_conf: float) -> list[dict[str, Any]]:
-        """Photos in the active workspace with detections but no mask yet.
+        """Photos in the library with detections but no mask yet.
 
-        ``min_conf`` is the workspace detector floor, resolved by the façade.
+        ``min_conf`` is the library detector floor, resolved by the façade.
         """
         from repositories.subject_order import primary_order_sql
         ws_id = self.workspace_id
@@ -993,7 +987,7 @@ class MasksFeaturesRepository:
             # Detections are global post-refactor, so folder filtering alone
             # leaks photos from folders that belong to other workspaces if
             # the caller happens to pass foreign folder ids. Explicitly
-            # JOIN workspace_folders to keep this helper workspace-scoped.
+            # JOIN workspace_folders to keep this helper library-scoped.
             placeholders = ",".join("?" * len(folder_ids))
             rows = self.conn.execute(
                 f"""SELECT p.id, p.folder_id, p.filename,
@@ -1048,7 +1042,7 @@ class MasksFeaturesRepository:
         self, min_conf: float, extra_where: str, scope_params: Sequence[Any], *,
         eye_kp_fingerprint_version: str, rescue: bool = True,
     ) -> list[dict[str, Any]]:
-        """Photos in the active workspace eligible for the eye-keypoint stage.
+        """Photos in the library eligible for the eye-keypoint stage.
 
         ``min_conf`` (detector floor), ``extra_where`` / ``scope_params``
         (photo scope), ``eye_kp_fingerprint_version`` (the pipeline's
@@ -1059,10 +1053,9 @@ class MasksFeaturesRepository:
         ws_id = self.workspace_id
         # Resolve the effective primary the same way mask extraction and
         # ``set_active_mask_variant`` do: the top-ordered non-full-image
-        # detection above the workspace's current detector_confidence.
+        # detection above the library's current detector_confidence.
         # ``photo_subject_state.detection_id`` can lag when the floor
-        # changes (workspace override, or a peer workspace sharing this
-        # photo runs with a different floor), so joining against the
+        # changes between runs, so joining against the
         # cached state would exclude every detection — the stored
         # subject fails the confidence join while the current above-
         # floor primary fails the state-ID check — and the photo would
@@ -1198,7 +1191,7 @@ class MasksFeaturesRepository:
         self, model: str, variant: str = '', photo_ids: Sequence[int] | None = None,
         include_offline_folders: bool = False,
     ) -> list[tuple[int, bytes]]:
-        """Return (photo_id, embedding_blob) pairs in the active workspace
+        """Return (photo_id, embedding_blob) pairs in the library
         with a stored embedding for ``(model, variant)``.
 
         Pass ``photo_ids`` to restrict the result to a subset.
@@ -1209,7 +1202,7 @@ class MasksFeaturesRepository:
         self, model: str, variant: str = '', photo_ids: Sequence[int] | None = None,
         include_offline_folders: bool = False,
     ) -> Iterator[tuple[int, bytes]]:
-        """Stream scoped vectors without rebuilding workspace membership for every chunk."""
+        """Stream scoped vectors without rebuilding library membership for every chunk."""
         ws = self.workspace_id
         folder_join = "JOIN folders f ON f.id = p.folder_id"
         if not include_offline_folders:

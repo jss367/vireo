@@ -7,7 +7,11 @@ import { byId, postAuditAction, showCheckResult } from './helpers.js';
 import { escapeHtml, showToast } from './shared.js';
 import { startAudit } from './jobs.js';
 
-/** @param {AuditFileEntry[]} report */
+/**
+ * Show a saved report. The worker scans the library folder roots it derives
+ * server-side, so only a whole-library run walks folders.
+ * @param {AuditFileEntry[]} report
+ */
 export function showUntrackedReport(report) {
   const status = byId('untrackedStatus');
   state.untrackedData = report;

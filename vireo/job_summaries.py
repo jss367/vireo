@@ -163,7 +163,7 @@ def _retained_cache(result: dict, config: dict) -> tuple[str, list[str]]:
     summary = f"Removed {_n(deleted, 'generated file')}; freed {_human_bytes(_int(result, 'freed_bytes'))}"
     details = [f"Generated files remaining: {_human_bytes(_int(result, 'remaining_bytes'))}"]
     if orphans := _int(result, "orphan_results_removed"):
-        summary += f"; removed {_n(orphans, 'result file')} left by earlier workspaces"
+        summary += f"; removed {_n(orphans, 'unused result file')}"
     if retired := _int(result, "grouping_snapshots_retired"):
         summary += f"; retired {_n(retired, 'grouping undo snapshot')}"
         details.append(f"Snapshot data removed from catalog: {_human_bytes(_int(result, 'grouping_snapshot_bytes_removed'))}. Database space is reusable.")
@@ -217,7 +217,7 @@ def _work_locally_sync(result: dict, config: dict) -> tuple[str, list[str]]:
     """A Work Locally sync: what reached source storage and what was kept.
 
     The folder-scoped job reports one result per folder under ``folders``;
-    the workspace-scoped one is its own single result. A folder whose
+    the library-scoped one is its own single result. A folder whose
     deletions the Trash refused published nothing, so only the folders that
     finished are counted, and the kept files are listed with the reason.
     """

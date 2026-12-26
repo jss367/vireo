@@ -25,12 +25,12 @@ The rest of the keyword domain lives beside it, each behind its own
 - ``repositories/keyword_merges.py`` (``db.keyword_merges``): the statements
   behind ``keyword_identity``'s import aliases and explicit merges.
 
-The repository depends only on its connection and the workspace resolver.
+The repository depends only on its connection and the catalog key resolver.
 ``add`` composes with the species-name and taxon lookups of a
 ``KeywordTaxonRepository`` and the import-alias lookups of a
 ``KeywordMergeRepository``, both built on the same connection, and hands
 ``SpeciesResolver`` a ``TaxonCatalog`` (the ``db_meta`` and ``taxa``
-repositories) rather than the ``Database``. The active workspace is resolved
+repositories) rather than the ``Database``. The catalog key is resolved
 lazily through the resolver ``Database._keyword_repository`` passes.
 
 What lives in ``repositories/keyword_provenance.py`` instead: the
@@ -90,7 +90,7 @@ class KeywordRepository:
 
     @property
     def workspace_id(self):
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self._resolve_workspace_id()
 
     def ensure_default_genres(self):
@@ -149,7 +149,7 @@ class KeywordRepository:
             )
 
     def count(self):
-        """Return count of keywords used by photos in the active workspace.
+        """Return count of keywords used by photos in the library.
 
         Filters out keywords whose only photos sit in folders flagged
         ``'missing'``. For the dashboard's headline (which must agree with
@@ -167,7 +167,7 @@ class KeywordRepository:
         ).fetchone()[0]
 
     def count_in_workspace(self):
-        """Return count of keywords used by photos in the active workspace,
+        """Return count of keywords used by photos in the library,
         including photos in folders flagged ``'missing'``.
 
         Pairs with the unfiltered ``top_keywords`` query in

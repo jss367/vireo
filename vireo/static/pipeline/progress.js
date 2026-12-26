@@ -294,7 +294,7 @@ function _pipelineNotesTitle(notes) {
 // detection below detector_confidence) or ran without the taxonomy.
 // Browse, filtered to the photos the classify stage reports as left without a
 // subject because the detector found only a person or vehicle. The filter is
-// the whole workspace's, which the link's text says.
+// the whole library's, which the link's text says.
 function personVehicleBrowseHref() {
   var filters = {root: {mode: 'all', rules: [
     {field: 'person_vehicle_region', op: 'in', value: ['not_checked', 'not_recognized']},

@@ -1,4 +1,4 @@
-"""Catalog-wide alternative identities, filtered by workspace visibility.
+"""Catalog-wide alternative identities, filtered by library visibility.
 
 Resolved revision markers remain hidden from review lists so history can detect
 newer decisions even when a photo was resolved to the same species again. A shared group_id keeps a batch of
@@ -412,7 +412,7 @@ class IdentityAlternativesRepository:
                                       after_reconciliation=after_reconciliation)
 
     def for_photos(self, photo_ids: Collection[int] | None = None, *, include_resolved: bool = False) -> dict[int, dict[str, Any]]:
-        """Visible unresolved photos in this workspace, optionally restricted."""
+        """Visible unresolved photos in the library, optionally restricted."""
         ws = self._workspace_id()
         result = {}
         batches = chunked(list(dict.fromkeys(photo_ids))) if photo_ids is not None else [None]

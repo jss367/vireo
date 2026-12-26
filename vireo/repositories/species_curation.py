@@ -29,10 +29,7 @@ parameter order, chunk sizes and commit placement are unchanged.
 
 What deliberately stays on ``Database``:
 
-- The active-workspace state. ``workspace_id`` is resolved lazily through
-  ``Database._ws_id`` at exactly the points the original code called it, so a
-  method that returns early (``get_life_list_best_photo_by_taxon`` on no ids)
-  or canonicalizes a species name first still raises when it always did.
+- The catalog key, passed through ``Database._ws_id`` for library queries.
 - Composition with other domains, on the same connection: species names
   canonicalize through a ``KeywordTaxonRepository``
   (``resolve_species_display``), folder subtrees come from
@@ -402,11 +399,11 @@ class SpeciesCurationRepository:
 
     @property
     def workspace_id(self):
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self._resolve_workspace_id()
 
     def effective_config(self):
-        """The global settings with the active workspace's overrides applied."""
+        """The global settings with the library's overrides applied."""
         return active_effective_config(self.conn, self._resolve_workspace_id)
 
     def _detector_floor(self):
@@ -420,7 +417,7 @@ class SpeciesCurationRepository:
         return int(row["next_order"] or 1)
 
     def capture_years(self):
-        """Capture years available to the workspace, independent of the selected filters."""
+        """Capture years available to the library, independent of the selected filters."""
         return [row[0] for row in self.conn.execute(
             """SELECT DISTINCT substr(p.timestamp, 1, 4) AS year
                FROM photo_workspace_visibility wf JOIN photos p ON p.id = wf.photo_id
@@ -438,7 +435,7 @@ class SpeciesCurationRepository:
 
         When ``folder_id`` is an int, returns photos in that folder and its
         descendant folders. When ``folder_id`` is ``None``, returns photos
-        across every folder visible in the active workspace. When
+        across every folder visible in the library. When
         ``photo_id`` is set, the result is additionally restricted to that
         single photo so the photo-detail endpoint can compute its highlight
         eligibility without rebuilding every workspace bucket; ``photo_ids``
@@ -455,7 +452,7 @@ class SpeciesCurationRepository:
             detection's top-confidence non-rejected prediction from its
             latest label set (``detection_id``, ``prediction_id``,
             ``species``, ``confidence``), highest confidence first. Real
-            detections use the workspace's detector floor; full-image anchors
+            detections use the library's detector floor; full-image anchors
             remain eligible. Accepted keywords are unaffected.
           * ``subject_box_w`` / ``subject_box_h`` — the box the active mask
             was prompted with, as fractions of the frame (NULL without one);
@@ -922,7 +919,7 @@ class SpeciesCurationRepository:
         ).fetchall()
 
     def get_life_list_selections(self, species_names=None):
-        """The highlight rows the workspace can see, newest selection first,
+        """The highlight rows the library can see, newest selection first,
         read across aliases without changing stored keys.
 
         ``species_names`` restricts paging to the requested taxon's aliases,
@@ -956,7 +953,7 @@ class SpeciesCurationRepository:
         return dict(row) if row else None
 
     def get_life_list_taxon_ids(self):
-        """Distinct species-rank taxa ids of workspace-scoped tagged species (same
+        """Distinct species-rank taxa ids of library-scoped tagged species (same
         eligibility as get_life_list_candidates). Excludes species keywords with no
         taxon_id AND taxonomy tags that resolve to a taxon above species rank
         (genus, family, etc.). Higher-rank matches are surfaced via
@@ -1138,7 +1135,7 @@ class SpeciesCurationRepository:
 
     def get_life_list_best_photo_by_taxon(self, taxon_ids):
         """Map taxon_id -> {id, filename} of a representative (highest quality_score,
-        newest) workspace-scoped photo for that species. Missing taxa are absent."""
+        newest) library-scoped photo for that species. Missing taxa are absent."""
         ids = [t for t in taxon_ids if t is not None]
         if not ids:
             return {}
@@ -1181,13 +1178,13 @@ class SpeciesCurationRepository:
 
     def get_photo_life_list_species(self, photo_id):
         """Return this photo's lifelist-eligible identification names in the
-        active workspace, ordered by name.
+        library, ordered by name.
 
         Same eligibility rule as :meth:`get_life_list_candidates`: an accepted
         identification keyword (``is_species = 1`` or ``type = 'taxonomy'``)
         on a non-rejected photo in a workspace-visible folder. Returns ``[]``
         when the photo carries no such identification (or is rejected /
-        outside the workspace), which is exactly when no "Set Representative"
+        outside the library), which is exactly when no "Set Representative"
         affordance should appear. Linked higher-rank taxonomy identifications
         (genus, family, class, …) are included for the same reason they are
         in :meth:`get_life_list_candidates` — so a photo tagged only with a
@@ -1355,7 +1352,7 @@ class SpeciesCurationRepository:
         ).fetchall()
 
     def get_photo_preferences(self, purpose):
-        """Return {species: photo_id} preferences for the active workspace."""
+        """Return {species: photo_id} preferences for the library."""
         ws = self.workspace_id
         rows = self.conn.execute(
             """SELECT species, photo_id
@@ -1369,7 +1366,7 @@ class SpeciesCurationRepository:
         """``{species: [photo_id, ...]}`` of catalog-wide eligible representatives.
 
         Confirmed highlights use :meth:`get_representative_lists` eligibility
-        without the active workspace's visibility restriction. Prediction-held
+        without the library's visibility restriction. Prediction-held
         highlights count when eligible under :meth:`get_highlights` in any
         workspace that can see them, using that workspace's reviews and floor.
         Callers use the union as the traversal set when
@@ -1423,8 +1420,7 @@ class SpeciesCurationRepository:
             (*params, *params),
         )]
         for workspace_id in workspace_ids:
-            # Resolve each workspace locally; reading traversal cannot switch
-            # the caller's active workspace or apply its floor to another one.
+            # Resolve the detector floor from the catalog settings for this row.
             repository = SpeciesCurationRepository(self.conn, lambda ws=workspace_id: ws)
             for name, photo_ids in repository.get_highlights(
                 species, eligible_only=True, names=names,
@@ -1437,7 +1433,7 @@ class SpeciesCurationRepository:
         """Return {species: [photo_id, ...]} representative photos.
 
         Representative markings are global, but this read is still scoped to
-        the active workspace's folders. Life List callers still apply these
+        the library's folders. Life List callers still apply these
         rows only to actual species buckets, so a representative row alone
         does not make an untagged species appear on the list. Item 0 is the
         main representative: lists follow the recorded comparisons
@@ -1536,7 +1532,7 @@ class SpeciesCurationRepository:
         )
 
     def set_photo_preference(self, purpose, species, photo_id):
-        """Set the preferred photo for a species/purpose in this workspace.
+        """Set the preferred photo for a species/purpose in the library.
 
         ``species`` is canonicalized to the spelling ``add_keyword`` would
         store (existing keyword row first, casing convention otherwise), so
@@ -1561,7 +1557,7 @@ class SpeciesCurationRepository:
             self.set_global_representative(species, photo_id)
 
     def clear_photo_preference(self, purpose, species):
-        """Clear the preferred photo for a species/purpose in this workspace."""
+        """Clear the preferred photo for a species/purpose in the library."""
         species = self._keyword_taxa.resolve_species_display(species)
         ws = self.workspace_id
         self.conn.execute(
@@ -1590,10 +1586,10 @@ class SpeciesCurationRepository:
 
     def get_highlights(self, species=None, eligible_only=False, *, names=None):
         """``{species: [photo_id, ...]}``: each species' highlights that the
-        active workspace can see, newest selection first.
+        library can see, newest selection first.
 
         A highlight is catalog-wide (a ``species_representatives`` row); this
-        read keeps the ones on photos the active workspace shows. Their order
+        read keeps the ones on photos the library shows. Their order
         within a set of photos comes from the recorded comparisons
         (``species_preference.Preferences.rank``), which the caller applies
         to the photos it is showing; the order here is only the tie-break.
@@ -1635,7 +1631,7 @@ class SpeciesCurationRepository:
             names = list(names)
             species_filter += f" AND sh.species IN ({_placeholders(names)})"
             species_params += tuple(names)
-        # The eligibility SQL reads the workspace from the row it is checking.
+        # The eligibility SQL reads the library from the row it is checking.
         rows = self.conn.execute(
             f"""SELECT sh.species, sh.photo_id,
                       ({keyword_match}) AS keyword_match
@@ -1853,7 +1849,7 @@ class SpeciesCurationRepository:
         return moved, plan
 
     def preference_purposes_for_species(self, species):
-        """The representative-style purposes the active workspace has a
+        """The representative-style purposes the library has a
         ``photo_preferences`` row for under ``species``, for any photo."""
         return {
             r["purpose"] for r in self.conn.execute(
@@ -1867,7 +1863,7 @@ class SpeciesCurationRepository:
         }
 
     def preference_rows_for_photos(self, photo_ids):
-        """The active workspace's representative-style ``photo_preferences``
+        """The library's representative-style ``photo_preferences``
         rows on ``photo_ids``.
 
         Rows carry ``species``, ``photo_id`` and ``purpose``, in no
@@ -1907,7 +1903,7 @@ class SpeciesCurationRepository:
 
         Rows carry ``species``, ``photo_id`` and ``selected_order``, in no
         particular order. Representatives are global, so this is not
-        workspace-scoped.
+        library-scoped.
         """
         rows = []
         for chunk in chunks(photo_ids):
@@ -1922,9 +1918,9 @@ class SpeciesCurationRepository:
 
     def photo_is_life_list_preference_eligible(self, species, photo_id):
         """Whether ``photo_id`` may hold the life-list representative for
-        ``species`` in the active workspace.
+        ``species`` in the library.
 
-        The photo must be non-rejected, visible in the active workspace and
+        The photo must be non-rejected, visible in the library and
         in an ``ok``/``partial`` folder, and carry an identification keyword
         (``is_species`` or ``taxonomy``, linked higher ranks included) named
         ``species``, or a linked keyword whose taxon has a root

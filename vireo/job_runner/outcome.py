@@ -94,13 +94,13 @@ def _pipeline_failure(job, result, steps):
             return error_text(result["error"])
     for step in steps:
         if isinstance(step, dict) and step.get("status") == "failed":
-            return error_text(step["error"]) if step.get("error") else f"{step.get('label') or 'Pipeline step'} failed"
+            return error_text(step["error"]) if step.get("error") else f"{step.get('label') or 'Processing step'} failed"
     if isinstance(result, dict):
         notes = result.get("notes") or []
         for error in result.get("errors") or []:
             if error and error not in notes:
                 return error_text(error)
-    return "Pipeline failed"
+    return "Processing failed"
 
 
 def _pipeline_row_summary(job, result, steps):

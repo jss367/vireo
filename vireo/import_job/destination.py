@@ -407,9 +407,9 @@ def _destination_case_guards(destination: str) -> tuple[Callable[[str], bool], C
     # closest existing ancestor when the destination itself hasn't been
     # created yet); default to case-insensitive on inconclusive results
     # so a differently-cased twin folder under the destination is still
-    # linked to the workspace — otherwise ``safe_to_format`` can go
-    # green while the imported photo stays invisible in the active
-    # workspace.
+    # linked to the library — otherwise ``safe_to_format`` can go
+    # green while the imported photo stays invisible in the
+    # library.
     def _probe_dir_case_insensitive(path: str) -> bool:
         p = os.path.normpath(path)
         while True:

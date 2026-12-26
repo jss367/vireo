@@ -37,8 +37,8 @@ that folder while the migrated installation is in use. Fresh installs use platfo
 # All tests (from repo root) — rarely needed locally, see below
 python -m pytest tests/ vireo/tests/ -n 4 -q
 
-# Workspace tests only
-python -m pytest tests/test_workspaces.py -v
+# Library views and catalog upgrades
+python -m pytest vireo/tests/test_library_views.py vireo/tests/test_library_transition.py -v
 
 # DB tests only
 python -m pytest vireo/tests/test_db.py -v
@@ -104,14 +104,14 @@ These rules apply in every area. The guides give the details and name the test t
 - A page never calls `window.confirm()`, `alert()` or `prompt()`. Use `Vireo.confirm`, `Vireo.prompt` and `Vireo.alert`.
 - Every page is a module page: the template loads one `boot.js` and carries no inline `<script>` and no `on*=` attributes.
 
-## Workspaces
+## Catalog and library
 
-Each workspace scopes predictions, collections, pending changes, and visible folders. Photos and keywords are global (shared across workspaces).
+Each catalog has one photo library. **All photos** includes the photos from earlier workspaces. Imported views preserve earlier selections. The [Library guide](docs/library-views.md#upgrading-from-workspaces) explains the upgrade.
 
-- `Database.__init__` auto-creates "Default" workspace and restores the last-used workspace (by `last_opened_at`).
-- Workspace-scoped methods use `self._ws_id()` which raises `RuntimeError` if no workspace is active. Outside the data layer, read it with `db.active_workspace_id` (`None` when unset) or `db.require_workspace_id()` (raises).
-- Background job threads must call `thread_db.set_active_workspace(active_ws)` after creating a `Database` instance.
-- Per-workspace config overrides are stored in `workspaces.config_overrides` (JSON column). Use `db.get_effective_config(cfg.load())` to get config with workspace overrides applied.
+- Use **library** for the photos and their settings, **view** for a filtered or saved selection, and **catalog** for the database.
+- `db.catalog_key` identifies the catalog for the life of the connection. Background jobs open their own connection to the same catalog. A view never changes the key.
+- Legacy names such as `workspace_id` in SQL and API fields and `Database._ws_id()` in the data layer refer to that key. Preserve these contracts. A tool needs an explicit photo scope to follow the current Library view.
+- Call `db.get_effective_config(cfg.load())` to apply library overrides from `catalog_settings.config_overrides` to the app preferences.
 
 ## Workflow
 

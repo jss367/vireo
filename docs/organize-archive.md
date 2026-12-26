@@ -4,11 +4,11 @@ Open **Organize → Archive** to see what would happen if you changed the folder
 
 ## Compare layouts
 
-1. Start with one shoot. Choose folders, a collection without visual search, a selection from Photo Move, your workspace, or the entire catalog. Folder selections include cataloged descendants in this workspace. Overlapping selections count once. **Entire catalog** also includes other workspaces.
+1. Start with one shoot. Choose folders, a collection without visual search, a selection from Photo Move, or **All photos**. Folder selections include subfolders in the library. Overlapping selections count once.
 2. Choose a parent folder on a local or mounted drive. For an existing archive, you can select the current parent. Choose **Year / Date** and click **Analyze archive**. Vireo saves a review in the catalog and leaves your files alone.
-3. Analyze a second layout with the same selection. Use **Compare with another saved plan** to see both sets of totals and each photo’s proposed path in the other plan. Expand **Destination folders** to inspect a branch. Review saved plans from the workspace where you created them.
+3. Analyze a second layout with the same selection. Use **Compare with another saved plan** to see both sets of totals and each photo’s proposed path in the other plan. Expand **Destination folders** to inspect a branch. Review saved plans in the catalog where you created them.
 4. Check the status filter for conflicts, missing files and uncertain metadata. Expand a photo’s companion list to see the other paths that would change. Search and filters only change the display. To leave specific photos out, check **Exclude** and review the smaller plan.
-5. Back up your originals and catalog. Check available space, affected workspaces and the final count before confirming. Confirmation applies to **all ready photos in the current plan**, including any hidden by filters.
+5. Back up your originals and catalog. Check available space, destination folders, and the final count before confirming. Confirmation applies to **all ready photos in the current plan**, including any hidden by filters.
 
 For a photo taken in Brazil on March 1, 2026, the layout `%Y/%Y-%m-%d` gives `2026/2026-03-01`. The layout `{country}/%Y/%Y-%m-%d` gives `Brazil/2026/2026-03-01` if the location hierarchy identifies Brazil at the selected level.
 
@@ -18,7 +18,7 @@ Geographic layouts read Vireo’s location keywords. Choose whether the hierarch
 
 Vireo checks the original, its cataloged RAW/JPEG pair, and matching XMP and Adobe Camera Raw sidecars. Vireo holds ambiguous groups, missing originals and occupied paths for review. It leaves both copies of a byte-identical original in place. Numbered names for collisions and modification dates for missing capture dates are opt-in. Unrelated files and empty directories stay where they are.
 
-Vireo rechecks the approved paths, copies and compares the files byte for byte, then updates its catalog and records a receipt before removing the verified originals. Other workspaces keep access to their photos. Lightroom and other external catalogs may need to reconnect to moved files.
+Vireo rechecks the approved paths, copies and compares the files byte for byte, then updates its catalog and records a receipt before removing the verified originals. Lightroom and other external catalogs may need to reconnect to moved files.
 
 ## Recover an interrupted move
 

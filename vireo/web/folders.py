@@ -98,13 +98,8 @@ def create_folders_blueprint(
     @blueprint.route("/api/folders")
     def api_folders() -> ResponseReturnValue:
         db = get_db()
-        # Browse pins its destructive Remove action to the workspace the
-        # tree was rendered against. Fetching the tree and the active
-        # workspace ID in two independent requests would let a cross-tab
-        # workspace switch pair A's rows with B's id, so opt-in callers
-        # get both from a single read snapshot instead of following up
-        # with /api/catalog. Every other caller gets the plain
-        # array response.
+        # Return the catalog key and tree together for Browse's removal
+        # guard. Other callers receive just the array of folders.
         include_workspace = request.args.get("with_workspace") in ("1", "true")
         if include_workspace:
             db.begin()
@@ -191,12 +186,12 @@ def create_folders_blueprint(
                          op: Operation | None = None) -> Response:
         # ``folders.check_health()`` scans every folder in the DB and returns a
         # global change count, but the client needs to know whether the
-        # ACTIVE workspace's missing set changed. Snapshot the workspace-
+        # library's missing set changed. Snapshot the library-
         # scoped missing IDs before and after so the client's null-baseline
         # fallback in loadMissingFolders() (fired when the modal opens before
         # any poll seeds the snapshot) can distinguish a cross-workspace
         # flip — which must NOT reset the active Browse — from a real
-        # active-workspace transition that still needs to notify Browse.
+        # library transition that still needs to notify Browse.
         ws_missing_before = {f["id"] for f in db.folders.missing()}
         changed = (workspace_folders.check_folder_health(db, progress=progress, checkpoint=op.check)
                    if op else workspace_folders.check_folder_health(db, progress=progress))
@@ -225,7 +220,7 @@ def create_folders_blueprint(
 
         Copy Path needs only these fields. The partial badge requests
         scan_details=1 to check the current status and read any recorded
-        interruption or related job in the active workspace.
+        interruption or related job in the library.
         """
         db = get_db()
         folder = db.folders.get(folder_id)
@@ -423,7 +418,7 @@ def create_folders_blueprint(
 
         Body (optional): {"incremental": bool}
         Returns: {"job_id": "scan-..."} on success; 404 if the folder id
-        is unknown or not linked to the active workspace.
+        is unknown or not linked to the library.
         """
         body = request.get_json(silent=True) or {}
         incremental = bool(body.get("incremental", False))
@@ -431,10 +426,10 @@ def create_folders_blueprint(
         folder = db.folders.get(folder_id)
         if not folder:
             return json_error("folder not found", 404)
-        # Folders are global but scans emit workspace-scoped data (predictions,
-        # pending_changes). Reject rescans of folders the active workspace has
+        # Folders are global but scans emit library-scoped data (predictions,
+        # pending_changes). Reject rescans of folders the library has
         # no claim on — otherwise a stale UI or crafted request could pollute
-        # this workspace with scan output from an unrelated folder, and
+        # the library with scan output from an unrelated folder, and
         # add_folder's auto-link would silently attach it.
         if not db.workspace_folders.has_direct_link(ctx.workspace_id, folder_id):
             return json_error("folder not found", 404)
@@ -508,10 +503,8 @@ def create_folders_blueprint(
         # Validate every path against the ``folders`` table — refusing
         # arbitrary filesystem paths is the security boundary, otherwise
         # a caller could probe disk via the OS-window-opens side channel.
-        # Don't gate on workspace_folders: duplicate scans are
-        # library-wide (file_hash is global), so a bucket can legitimately
-        # surface folders linked only to another workspace. This endpoint
-        # validates library membership rather than workspace membership.
+        # Duplicate scans cover the catalog, including photos outside
+        # the library. A folder row is sufficient for Reveal.
         # Normalize both sides so legacy/relocated rows stored with a
         # trailing separator still match bucket-UI paths derived from
         # ``os.path.dirname(...)`` — same trap bulk_resolve_by_folder

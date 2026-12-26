@@ -99,7 +99,7 @@ const OVERBTN = () => /** @type {HTMLButtonElement} */ (document.getElementById(
 const OVERMENU = () => /** @type {HTMLElement} */ (document.getElementById('navOverflowMenu'));
 
 // Seed from hardcoded fallbacks; the fetch below replaces them with
-// the workspace's actual tabs on success, but if the fetch fails the
+// the library's actual tabs on success, but if the fetch fails the
 // defaults remain so the strip is never empty.
 let TABS = NAV_DEFAULT_TABS.slice();
 let ALL_PAGES = NAV_ALL_PAGES.slice();

@@ -383,7 +383,7 @@ def delete_stray_sidecars(paths, allowed_roots, trash_paths=None):
 
     ``allowed_roots`` confines deletions to the audited folders: the
     client-supplied list is untrusted input, so any path that does not
-    resolve to a location under one of the roots (the same workspace
+    resolve to a location under one of the roots (the same library
     root folders the sidecars check scans) is refused. Both sides are
     realpath'd so symlinks can't smuggle a path outside the library.
 
@@ -489,7 +489,7 @@ def _record_hash_verdict(db, photo, path, actual, stats):
 
 def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None, pause_callback=None, *,
                   record=True, missing_cb=None):
-    """Re-hash every workspace photo and compare against the stored SHA-256.
+    """Re-hash each available library photo and compare against the stored SHA-256.
 
     Verdicts per photo (stored in photos.hash_status):
     - ``ok``: content matches the stored hash.
@@ -512,7 +512,7 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
     file.
 
     Args:
-        db: Database instance (workspace must be active)
+        db: Database for this catalog
         progress_cb: optional callable(current, total, filename)
         should_cancel: optional cancellation-only callable() -> bool, checked per file
         pause_requested: optional non-parking probe; a pending pause commits
@@ -657,7 +657,7 @@ def build_summary(db, *, review=None):
       has been hash-verified at least once.
     - ``stale``: checks are clean but some photos (e.g. new imports)
       have never been hash-verified.
-    - ``problems``: at least one check found something, or a workspace
+    - ``problems``: at least one check found something, or a library
       folder is marked missing.
     - ``unverified``: at least one check has never run.
 
@@ -818,7 +818,7 @@ def import_untracked(db, paths, vireo_dir=None, thumb_cache_dir=None):
 
 
 def confirmed_orphan_ids(db, photo_ids):
-    """Recheck selected, workspace-owned originals; offline is not missing."""
+    """Recheck selected library originals, treating offline files separately from missing files."""
     import stat
 
     confirmed = []

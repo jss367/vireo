@@ -327,7 +327,6 @@ interface NavbarApi {
   openShortcutsSheet(returnFocusTo?: HTMLElement | null): void;
   closeShortcutsSheet(): void;
   vireoEditNav: NavEditorNavigation;
-  vireoWorkspaceSwitcher: WorkspaceSwitcher;
   openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
   openInBrowse?: (photoId: number) => unknown;
   invalidateEditorsCache(): void;
@@ -354,8 +353,6 @@ interface NavbarApi {
   markMissingFoldersReconciliationPending?: () => void;
 }
 declare var Keymap: VireoKeymap;
-declare var VireoWorkspaceSwitcher: Window['VireoWorkspaceSwitcher'];
-declare var vireoWorkspaceSwitcher: WorkspaceSwitcher;
 declare var VireoViewPreferences: {restoreAll(root?: ParentNode): void; set(name: string, value: string | number): void; get(name: string, fallback?: string | number): string | number;};
 declare var VireoTextSearch: {bindSpeciesSuggestions(input: HTMLInputElement, remote?: boolean): (names: string[]) => void; readOptions(namespace: string): TextSearchOptions; matchesFields(fields: unknown, query: string, options?: TextSearchOptions): boolean; toggle(namespace: string, option: string, callback?: (options: TextSearchOptions) => void): void;};
 

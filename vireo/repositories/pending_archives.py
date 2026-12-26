@@ -2,27 +2,36 @@
 
 A row is an import's retained local originals waiting for the user to send
 them to the NAS (see the top-level ``pending_archives`` module for the
-transfer itself). Rows belong to the workspace that imported them, so the
-listing and the discard are scoped to the active workspace, which they
-resolve through ``workspace_id_fn`` (``Database._ws_id``) before running any
-SQL; building the repository never resolves it, and with no workspace active
-both raise ``RuntimeError``. A transfer id is a globally unique text key, and
-the send job flips its state by id alone, so ``set_state`` never resolves a
-workspace and works with none active.
+transfer itself). Listing and discarding transfers use the catalog key.
+The send job updates a transfer using its unique ID.
 
 Callers reach it as ``db.pending_archives`` (a fresh repository per access,
 see ``Database.pending_archives``); there are no forwarding wrappers on
 ``Database``. The ``pending_archives`` module's ``register_pending_archive``
 and ``get_pending_archive`` run their SQL here (``register``, ``get``), both
-scoped to the active workspace.
+scoped to the library.
 """
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from sql_chunks import chunked
+
+
+@contextmanager
+def pending_transfer_errors() -> Iterator[None]:
+    """Translate the trigger messages stored in existing catalogs."""
+    try:
+        yield
+    except sqlite3.IntegrityError as exc:
+        if str(exc) == "Pending NAS transfer workspace no longer exists":
+            raise sqlite3.IntegrityError("The library for this NAS transfer is unavailable.") from None
+        if str(exc) == "Send pending photos to NAS before deleting this workspace":
+            raise sqlite3.IntegrityError("Send pending photos to the NAS before upgrading the library.") from None
+        raise
 
 
 class PendingArchiveRepository:
@@ -34,38 +43,39 @@ class PendingArchiveRepository:
     def register(
         self, archive_id: str, destination: str, staging_destination: str, target: Any,
     ) -> None:
-        """Record a transfer for the active workspace (kept if the id exists; no commit).
+        """Record a transfer for the library (kept if the id exists; no commit).
 
         ``target`` is stored as JSON in ``target_json``.
         """
-        self.conn.execute(
-            "INSERT OR IGNORE INTO pending_archives "
-            "(id, workspace_id, destination, staging_destination, target_json) VALUES (?, ?, ?, ?, ?)",
-            (archive_id, self.workspace_id_fn(), destination, staging_destination, json.dumps(target)),
-        )
+        with pending_transfer_errors():
+            self.conn.execute(
+                "INSERT OR IGNORE INTO pending_archives "
+                "(id, workspace_id, destination, staging_destination, target_json) VALUES (?, ?, ?, ?, ?)",
+                (archive_id, self.workspace_id_fn(), destination, staging_destination, json.dumps(target)),
+            )
 
     def get(self, archive_id: str) -> sqlite3.Row | None:
-        """One of the active workspace's transfers by id, or None."""
+        """One of the library's transfers by id, or None."""
         return self.conn.execute(
             "SELECT * FROM pending_archives WHERE id = ? AND workspace_id = ?",
             (archive_id, self.workspace_id_fn()),
         ).fetchone()
 
     def update_target(self, archive_id: str, target: Any) -> None:
-        """Persist confirmed mount evidence in this workspace (no commit)."""
+        """Persist confirmed mount evidence in the library (no commit)."""
         self.conn.execute(
             "UPDATE pending_archives SET target_json = ?, error = '' WHERE id = ? AND workspace_id = ?",
             (json.dumps(target), archive_id, self.workspace_id_fn()),
         )
 
     def open_staging_paths(self) -> list[str]:
-        """Retained originals in every workspace, for filesystem overlap guards."""
+        """Retained originals for filesystem overlap checks."""
         return [row["staging_destination"] for row in self.conn.execute(
             "SELECT staging_destination FROM pending_archives WHERE state != 'complete'"
         )]
 
     def open_with_review_collection(self) -> list[sqlite3.Row]:
-        """The workspace's transfers not yet ``complete``, oldest first.
+        """The library's transfers not yet ``complete``, oldest first.
 
         Each row is every ``pending_archives`` column plus
         ``review_collection_id`` and ``collection_name`` from the import's
@@ -80,14 +90,14 @@ class PendingArchiveRepository:
         ).fetchall()
 
     def delete(self, archive_id: str) -> None:
-        """Forget one of the workspace's transfers (the row only; no commit)."""
+        """Forget one of the library's transfers (the row only; no commit)."""
         self.conn.execute(
             "DELETE FROM pending_archives WHERE id = ? AND workspace_id = ?",
             (archive_id, self.workspace_id_fn()),
         )
 
     def cataloged_photo_totals(self, folder_ids: Iterable[int]) -> tuple[int, int | None]:
-        """Count main photo files in a transfer tree, regardless of workspace visibility.
+        """Count main photo files in a transfer tree, regardless of library visibility.
 
         Catalog sizes are estimates, not a measurement of disk allocation or
         a recursive inventory. Sidecars, companions and unindexed files can

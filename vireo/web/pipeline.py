@@ -189,7 +189,7 @@ def create_pipeline_blueprint(
         body = {**expanded, **body}
         # Mirror the job path: a process with Eye Keypoints on opts into
         # eye scoring, so the plan reflects the eye stage running rather
-        # than deferring to the workspace eye_detect_enabled default.
+        # than deferring to the library eye_detect_enabled default.
         if (
             not body.get("skip_eye_keypoints")
             and body.get("eye_detect_override") is None
@@ -311,7 +311,7 @@ def create_pipeline_blueprint(
         # An explicit empty list is *not* the same as a missing key: the
         # frontend sends ``[]`` when the user is in import mode and has
         # deselected every preview file (a genuine no-op import). Falling
-        # back to whole-workspace scope in that case would re-introduce
+        # back to whole-library scope in that case would re-introduce
         # the misleading "Already done" pills this endpoint exists to
         # prevent. So preserve None vs [] all the way through.
         source_paths, err = _plan_path_list(body, "source_paths")
@@ -332,7 +332,7 @@ def create_pipeline_blueprint(
         if err is not None:
             return err
         # Folder scope (Process page): resolve folder_ids to their
-        # active-workspace subtree photo ids with the same guards as
+        # library subtree photo ids with the same guards as
         # /api/jobs/pipeline, so the plan describes exactly the photos a
         # folder-scoped run would process.
         scope_photo_ids, err = explicit_scope_photo_ids(get_db(), body, json_error)
@@ -457,7 +457,7 @@ def create_pipeline_blueprint(
         db = get_db()
         if not saved_processes.delete_saved_process(db, process_id):
             return json_error("process not found", 404)
-        # Per-workspace default pointers are nulled inside the DB call. Clear
+        # Per-library default pointers are nulled inside the DB call. Clear
         # the app-wide default too if it pointed here (config-file I/O the DB
         # layer intentionally leaves to the caller). Use the *raw* on-disk
         # config (not ``cfg.load()``) so we don't fossilize every current
@@ -502,7 +502,7 @@ def create_pipeline_blueprint(
 
         Overlaps I/O stages and interleaves detection with classification.
         Import is the sole catalog-admission boundary; this route accepts only
-        existing workspace photos through folder or collection scope.
+        existing library photos through folder or collection scope.
         """
 
         body = request.get_json(silent=True) or {}
@@ -613,7 +613,7 @@ def create_pipeline_blueprint(
         """Get or update pipeline model configuration.
 
         GET: Returns current effective pipeline config.
-        POST: Saves pipeline config to workspace overrides.
+        POST: Saves pipeline config to library overrides.
               Accepts {sam2_variant, dinov2_variant, proxy_longest_edge}.
         """
         import config as cfg
@@ -630,7 +630,7 @@ def create_pipeline_blueprint(
         allowed_keys = {"sam2_variant", "dinov2_variant", "proxy_longest_edge"}
         pipeline_updates = {k: v for k, v in body.items() if k in allowed_keys}
         if not pipeline_updates:
-            return json_error("No valid pipeline config keys provided")
+            return json_error("No valid processing settings provided")
         # Refuse an unknown variant or a non-numeric edge: stored as-is, it
         # would fail every later pipeline job that resolves it.
         for key, value in pipeline_updates.items():
@@ -741,7 +741,7 @@ def create_pipeline_blueprint(
 
     @blueprint.route("/api/pipeline/legacy-detections")
     def api_legacy_detections() -> ResponseReturnValue:
-        """Upgrade nudge scoped to the active workspace's visible folders."""
+        """Upgrade nudge scoped to the library's visible folders."""
         return jsonify({"folders": get_db().predictions.legacy_detection_folders()})
 
     @blueprint.get("/api/pipeline/review-preview")
@@ -765,8 +765,8 @@ def create_pipeline_blueprint(
 
         ``include`` names the parts the page uses, comma-separated (see
         ``PAGE_INIT_PARTS``); without it the response carries every part. The
-        workspace id, photo count, taxonomy state, pipeline config and
-        workspace overrides are always returned.
+        catalog key, photo count, taxonomy state, pipeline config and
+        library overrides are always returned.
         """
         wanted = _page_init_parts(request.args.get("include"))
         if isinstance(wanted, str):
@@ -978,7 +978,7 @@ def create_pipeline_blueprint(
         results = load_results(directory, ws, db=db, prune_missing=True, persist_refresh=False, effective_config=effective,
                                mask_isfile=mask_isfile)
         if results:
-            log.info("Cull results rescored for workspace %s", ws)
+            log.info("Cull results rescored for library %s", ws)
             _overlay_live_photo_state(db, results, include_recipes=False)
             results = _cull_projection(results)
             attach_edit_recipes(db, results["photos"])
@@ -989,7 +989,7 @@ def create_pipeline_blueprint(
 
     @blueprint.route("/api/pipeline/results")
     def api_pipeline_results() -> ResponseReturnValue:
-        """Return the most recent pipeline triage results for the active workspace."""
+        """Return the most recent pipeline triage results for the library."""
         from pipeline import load_results
 
         db = get_db()
@@ -1001,7 +1001,7 @@ def create_pipeline_blueprint(
         # orphan cards that 404 on /thumbnails/<id>.jpg.
         results = load_results(cache_dir, db.catalog_key, db=db, prune_missing=True)
         if results is None:
-            return json_error("No pipeline results found. Run regroup first.", 404)
+            return json_error("No processing results found. Run Group & Score on the Process page first.", 404)
         attach_live_pipeline_decisions(db, results)
         attach_nested_edit_recipes(db, results)
         return jsonify(results)
@@ -1022,7 +1022,7 @@ def create_pipeline_blueprint(
         result["edit_recipe"] = db.get_photo_edit_recipe(photo_id)
         result["render_key"] = render_key_for_recipe(result["edit_recipe"])
         # Get primary detection from global detections table (threshold
-        # resolved from workspace-effective config inside get_detections).
+        # resolved from effective library config inside get_detections).
         dets = detection_store.get_detections(db, photo_id)
         if dets:
             det = dets[0]
@@ -1045,9 +1045,9 @@ def create_pipeline_blueprint(
         re-triages the existing encounter/burst grouping.
 
         When ``collection_id`` is provided, photos are scoped to that
-        collection and results are NOT saved to the workspace cache (so
+        collection and results are NOT saved to the library cache (so
         Cull's ephemeral scoped run doesn't clobber pipeline-review's
-        workspace-wide cached state).
+        library-wide cached state).
         """
         from pipeline import (
             load_photo_features,
@@ -1086,13 +1086,13 @@ def create_pipeline_blueprint(
         effective_cfg = db.get_effective_config(cfg.load())
         pipeline_cfg = {**effective_cfg.get("pipeline", {}), **overrides}
 
-        # Hold the workspace regroup lock across the full read/compute/save
-        # cycle when this call will write the workspace cache. A concurrent
+        # Hold the library regroup lock across the full read/compute/save
+        # cycle when this call will write the library cache. A concurrent
         # detach that runs between our load_photo_features and save_results
         # would land its structural edit and record a grouping-history
         # entry, then be silently clobbered here — the detach's undo would
         # later fail as stale (its ``after`` no longer matches the cache).
-        # Scoped runs (collection_id or photo_ids) don't write the workspace
+        # Scoped runs (collection_id or photo_ids) don't write the library
         # cache and don't need the lock.
         writes_cache = save_cache and collection_id is None and photo_ids is None
         lock_ctx = (
@@ -1112,7 +1112,7 @@ def create_pipeline_blueprint(
                 effective_config={**effective_cfg, "pipeline": pipeline_cfg},
             )
             if not photos:
-                return json_error("No photos with pipeline features", 404)
+                return json_error("No photos have extracted features", 404)
 
             # emit_trace=True so the pipeline-review sidebar's algorithm-trace
             # panel can show per-cut-point details for each encounter on the
@@ -1145,9 +1145,9 @@ def create_pipeline_blueprint(
         segmentation and burst clustering in addition to scoring/triage.
 
         When ``collection_id`` is provided, photos are scoped to that
-        collection and results are NOT saved to the workspace cache (so
+        collection and results are NOT saved to the library cache (so
         Cull's ephemeral scoped run doesn't clobber pipeline-review's
-        workspace-wide cached state).
+        library-wide cached state).
         """
         from pipeline import (
             load_photo_features,
@@ -1185,7 +1185,7 @@ def create_pipeline_blueprint(
         effective_cfg = db.get_effective_config(cfg.load())
         pipeline_cfg = {**effective_cfg.get("pipeline", {}), **overrides}
 
-        # Same rationale as ``/api/pipeline/reflow``: hold the workspace
+        # Same rationale as ``/api/pipeline/reflow``: hold the library
         # regroup lock across the full read/compute/save cycle so a
         # concurrent detach cannot land a grouping-history entry that
         # this endpoint's save would silently clobber.
@@ -1204,7 +1204,7 @@ def create_pipeline_blueprint(
                 effective_config={**effective_cfg, "pipeline": pipeline_cfg},
             )
             if not photos:
-                return json_error("No photos with pipeline features", 404)
+                return json_error("No photos have extracted features", 404)
 
             # emit_trace=True so the pipeline-review sidebar's algorithm-trace
             # panel can show per-cut-point details for each encounter. Cost is
@@ -1248,7 +1248,7 @@ def create_pipeline_blueprint(
         cache_dir = os.path.dirname(db_path)
         results = load_results_raw(cache_dir, db.catalog_key)
         if results is None:
-            return json_error("No pipeline results found", 404)
+            return json_error("No processing results found", 404)
 
         before = copy.deepcopy(results)
         encounters = results["encounters"]
@@ -1339,7 +1339,7 @@ def create_pipeline_blueprint(
         cache_dir = os.path.dirname(db_path)
         results = load_results_raw(cache_dir, db.catalog_key)
         if results is None:
-            return json_error("No pipeline results found", 404)
+            return json_error("No processing results found", 404)
 
         before = copy.deepcopy(results)
         encounters = results["encounters"]
@@ -1398,7 +1398,7 @@ def create_pipeline_blueprint(
         cache_dir = os.path.dirname(db_path)
         current = load_results_raw(cache_dir, db.catalog_key)
         if current is None:
-            return json_error("No pipeline results found", 404)
+            return json_error("No processing results found", 404)
         restored = copy.deepcopy(current)
         clear = body.get("clear_override")
         if clear is not None:
@@ -1414,7 +1414,7 @@ def create_pipeline_blueprint(
             save_grouping_edit(db, current, restored, "Use encounter label for burst", label_edit=True)
         else:
             if not isinstance(body.get("encounters"), list) or not isinstance(body.get("photos"), list):
-                return json_error("Invalid pipeline results structure")
+                return json_error("Invalid processing results")
             if review_decision_signature(body["encounters"]) != review_decision_signature(current["encounters"]):
                 return json_error("The photo groups changed. Reload before saving.", 409)
             # All photo changes were already persisted by their narrow endpoints.
@@ -1474,9 +1474,9 @@ def create_pipeline_blueprint(
         flag_states = db.photo_review.culling_flag_states(photo_ids) if photo_ids else {}
         photos = {}
         for pid in photo_ids:
-            # Same workspace guard the apply endpoint uses, so a malicious
+            # Same library guard the apply endpoint uses, so a malicious
             # or buggy client can't read flag/keyword state for photos that
-            # don't belong to the active workspace.
+            # don't belong to the library.
             if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
                 continue
             row = db.photos.get(pid)
@@ -1723,7 +1723,7 @@ def create_pipeline_blueprint(
         if zones_err is not None:
             return zones_err
 
-        # All photos must be in the active workspace.
+        # All photos must be in the library.
         for pid in picks + rejects + candidates:
             if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
                 return json_error(f"Photo {pid} is not in the library", 403)
@@ -1746,7 +1746,7 @@ def create_pipeline_blueprint(
             1 for pid in candidates if old_flags.get(pid, "none") in ("flagged", "rejected")
         )
         desc = (
-            f"Pipeline burst group: flagged {len(picks)}, rejected {len(rejects)}, "
+            f"Burst review: flagged {len(picks)}, rejected {len(rejects)}, "
             f"cleared {cleared_count}"
         )
 
@@ -1775,11 +1775,11 @@ def create_pipeline_blueprint(
 
     @blueprint.route("/api/pipeline/active-mask-variant", methods=["POST"])
     def api_pipeline_active_mask_variant() -> ResponseReturnValue:
-        """Switch the active mask variant for every photo in the workspace
+        """Switch the active mask variant for every photo in the library
         that has a row for ``variant`` in ``photo_masks``.
 
         This is the bulk version of ``subject_masks.set_active_mask_variant``:
-        it walks the workspace's photos, finds the ones with a mask row
+        it walks the library's photos, finds the ones with a mask row
         for the requested variant, and denormalizes that variant's
         path/features into the ``photos`` row so downstream readers
         (scoring, lightbox overlay) see the new active mask.
@@ -1798,7 +1798,6 @@ def create_pipeline_blueprint(
                 400,
             )
         db = get_db()
-        # Raises with no active workspace, before any SQL runs.
         photo_ids = db.masks_features.workspace_photo_ids_with_variant(variant)
         updated = 0
         # One unit for the whole batch: a workspace with 10K photos would
@@ -1822,7 +1821,7 @@ def create_pipeline_blueprint(
                     )
                     continue
         log.info(
-            "Switched active mask variant to %s for %d workspace photo(s)",
+            "Switched active mask variant to %s for %d library photo(s)",
             variant, updated,
         )
         return jsonify({"ok": True, "updated": updated})
@@ -1850,7 +1849,7 @@ def create_pipeline_blueprint(
         result.pop("detection_conf", None)
 
         # Get detections for this photo. The main inspector view honors the
-        # workspace-effective detector threshold, but the diagnostics keep raw
+        # effective library detector threshold, but the diagnostics keep raw
         # counts so the UI can distinguish "not run" from "hidden by threshold".
         import config as cfg
         effective_cfg = db.get_effective_config(cfg.load())
@@ -1871,7 +1870,7 @@ def create_pipeline_blueprint(
         # workspace review state (status, group_id, individual, vote counts)
         # is left-joined from prediction_review; absent rows are 'pending'.
         #
-        # Apply the same workspace-effective detector_confidence floor used
+        # Apply the same effective library detector_confidence floor used
         # by `detection_store.get_detections` above so result["predictions"] stays in
         # sync with result["detections"]. Otherwise raising the threshold
         # leaves stale species rows for detections the UI is meant to hide.
@@ -2088,7 +2087,7 @@ def _page_init_readiness(db: Database, dinov2_variant: str | None, has_results: 
 
 
 def _workspace_overrides(db: Database) -> JsonDict:
-    """The active workspace's config overrides, empty when unreadable."""
+    """The library's config overrides, empty when unreadable."""
     ws = db.catalog_settings.get(db.catalog_key)
     if not ws or not ws["config_overrides"]:
         return {}
@@ -2096,12 +2095,12 @@ def _workspace_overrides(db: Database) -> JsonDict:
     try:
         return json.loads(raw) if isinstance(raw, str) else raw
     except (TypeError, ValueError):
-        log.warning("Workspace %s has unreadable config overrides", ws["id"], exc_info=True)
+        log.warning("Library %s has unreadable config overrides", ws["id"], exc_info=True)
         return {}
 
 
 def _results_cache_info(db: Database, results: JsonDict, total_photos: int, effective_cfg: JsonDict) -> JsonDict:
-    """How much of the workspace the cached results cover, and how current."""
+    """How much of the library the cached results cover, and how current."""
     from pipeline import compute_group_fingerprint
 
     cached_photo_ids = {
@@ -2362,7 +2361,7 @@ def exclusion_error(body: JsonDict, json_error: JsonError) -> ErrorResponse | No
 def explicit_scope_photo_ids(
     db: Database, body: JsonDict, json_error: JsonError,
 ) -> tuple[list[int] | None, ErrorResponse | None]:
-    """Resolve explicit photos or folders. None leaves the collection or workspace scope intact."""
+    """Resolve explicit photos or folders. None leaves the collection or library scope intact."""
     err = exclusion_error(body, json_error)
     if err is not None:
         return None, err
@@ -2534,7 +2533,7 @@ class _PipelineLaunch:
             # The process's Eye Keypoints toggle is an explicit opt-in (the
             # Process-page checkbox sends eye_detect_override with it). Mirror
             # that for a by-id run so the eye stage runs instead of deferring
-            # to the workspace eye_detect_enabled default; an explicit caller
+            # to the library eye_detect_enabled default; an explicit caller
             # override still wins.
             if (
                 not body.get("skip_eye_keypoints")
@@ -2908,9 +2907,9 @@ class _PipelineLaunch:
             )
 
         # ``eye_detect_override`` mirrors ``miss_enabled`` as a tri-state
-        # per-run switch (None = defer to workspace config). Same validation
+        # per-run switch (None = defer to library config). Same validation
         # rationale: a string "false" would flow through as truthy and force
-        # eye detection on for a caller expecting the workspace default.
+        # eye detection on for a caller expecting the library default.
         self.eye_detect_override_body = eye_detect_override_body = body.get(
             "eye_detect_override",
         )
@@ -2930,7 +2929,7 @@ class _PipelineLaunch:
         # (e.g. ``model_ids: 5`` or an entry that's a list/dict). Without
         # this guard those escape as opaque 500s, and for folder-scoped
         # runs ``db.collections.add`` has already committed by then, leaving
-        # a stray "Process …" collection in the workspace after the request
+        # a stray "Process …" collection in the library after the request
         # fails. Rejecting up front keeps error responses 4xx and prevents
         # orphaned rows on every scope shape.
         model_id_body = body.get("model_id")
@@ -3001,7 +3000,7 @@ class _PipelineLaunch:
             # ``"species"``). Callers who send skip_regroup without a
             # strategy — Advanced/Custom on the Process page, or API
             # clients refreshing classifications only — leave it None so
-            # regroup_stage skips instead of overwriting the workspace
+            # regroup_stage skips instead of overwriting the library
             # cache with all-REVIEW output.
             review_mode=body.get("review_mode"),
             miss_enabled=body.get("miss_enabled"),
@@ -3057,12 +3056,12 @@ class _PipelineLaunch:
         work_units = None
         if collection_id:
             work_units = runtime_warning_work_units(
-                "pipeline collection",
+                "collection selected for processing",
                 lambda: db.collections.count_photos(collection_id),
             )
         elif source_snapshot_id is not None:
             work_units = runtime_warning_work_units(
-                "pipeline new-images snapshot",
+                "new photos selected for processing",
                 lambda: (db.catalog_settings.get_new_images_snapshot(source_snapshot_id) or {}).get(
                     "file_count"
                 ),

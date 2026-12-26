@@ -14,7 +14,7 @@ from anchor to anchor, and at least 0.02 intersection-over-union with both
 anchor boxes. Each anchor needs exactly one normal-confidence animal detection.
 Confident conflicting crop, full-image, or secondary-subject evidence vetoes
 this additional recovery. This extends the existing weak-detection rescue
-switch; it does not lower the workspace detector threshold.
+switch; it does not lower the library detector threshold.
 
 For an isolated conflicting classification, require three normal-detection
 frames in the same folder spanning at most 0.30 seconds. The two anchors must

@@ -90,7 +90,7 @@ function renderEmptyState(readiness) {
   renderReadinessRows(ready);
 
   if (ready.state === 'empty') {
-    heading.textContent = 'Get started with Process Review';
+    heading.textContent = 'Get started with Review';
     body.textContent = '';
     reviewReadiness.show(actions, readiness);
     return;
@@ -181,7 +181,7 @@ export function initPipelineReviewPage() {
 function loadPipelinePageInit() {
   loadingPhotos.clear();
   void loadingPhotos.load('/api/pipeline/review-preview', 'Photos from your saved review');
-  // Readiness counts every photo in the workspace and takes longer than the
+  // Readiness counts every photo in the library and takes longer than the
   // saved review, so it loads beside the results and never holds up the
   // photos. Captured so computeReviewNow() can re-render the degraded banner
   // with the current missing-features set after compute completes.
@@ -330,7 +330,7 @@ export function fallbackToNormalPipelineReview(message) {
 function openBrowseBurstReviewFromStorage() {
   var ids = browseBurstStoredIds();
   if (ids.length < 2) {
-    fallbackToNormalPipelineReview('Burst review selection was missing — showing the latest pipeline review instead.');
+    fallbackToNormalPipelineReview('Burst review selection was missing. Showing the latest results in Review.');
     return;
   }
 
@@ -340,7 +340,7 @@ function openBrowseBurstReviewFromStorage() {
     body: JSON.stringify({photo_ids: ids}),
   }).then(function(data) {
     if (!data || !data.photos || data.photos.length < 2 || !data.encounters || data.encounters.length === 0) {
-      fallbackToNormalPipelineReview('Could not load the selected photos for burst review — showing the latest pipeline review instead.');
+      fallbackToNormalPipelineReview('Could not load the selected photos for burst review. Showing the latest results in Review.');
       return;
     }
 
@@ -355,7 +355,7 @@ function openBrowseBurstReviewFromStorage() {
       });
     });
     if (!target) {
-      fallbackToNormalPipelineReview('Could not find a burst to review — showing the latest pipeline review instead.');
+      fallbackToNormalPipelineReview('Could not find a burst to review. Showing the latest results in Review.');
       return;
     }
 
@@ -373,6 +373,6 @@ function openBrowseBurstReviewFromStorage() {
     // once the user applies (workflow complete) or we fall back to normal review.
     /** @type {{encIdx: number; burstIdx: number; photoId: number}} */ const selectedTarget = requireReviewValue(target); openGroupReview(selectedTarget.encIdx, selectedTarget.burstIdx, selectedTarget.photoId);
   }).catch(function() {
-    fallbackToNormalPipelineReview('Could not open burst review — showing the latest pipeline review instead.');
+    fallbackToNormalPipelineReview('Could not open burst review. Showing the latest results in Review.');
   });
 }

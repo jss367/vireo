@@ -6,7 +6,7 @@ winner/loser merge, and re-tags the winner through the provenance writer
 repository owns the SQL those steps read and write, plus the reads the
 ``/api/duplicates/*`` routes make (live twins of a hash, loser-file
 candidates, the disk-cleanup summary). Every method is catalog-wide
-(photos are global), so it takes no workspace id.
+(photos are global), so it takes no catalog key.
 
 Callers reach it as ``db.duplicates`` (a fresh repository per access, see
 ``Database.duplicates``); the reads and ``reopen`` have no forwarding
@@ -26,6 +26,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from typing import Any
 
 from repositories.keyword_identity_sql import embedded_keyword_associations_for_merge
+from repositories.photo_sql import LIBRARY_VISIBLE
 from sql_chunks import chunked
 
 
@@ -161,9 +162,12 @@ class DuplicatesRepository:
         return row is not None
 
     def workspace_names(self, photo_ids: Iterable[int]) -> dict[int, list[str]]:
-        """Return ``{photo_id: [workspace name, ...]}`` for the ids given.
+        """Return ``{photo_id: [library name, ...]}`` for the ids given.
 
-        Names come back sorted; a photo no workspace shows maps to ``[]``.
+        Keeps the scan's names array, using the same membership as All photos.
+
+        A catalog-wide scan can find siblings of individually imported photos.
+        Only a folder grant or the photo's own grant puts a copy in the Library.
         """
         names = {pid: [] for pid in photo_ids}
         ids = list(names)
@@ -171,11 +175,8 @@ class DuplicatesRepository:
             chunk = ids[i:i + self.chunk_size]
             placeholders = ",".join("?" * len(chunk))
             rows = self.conn.execute(
-                f"SELECT DISTINCT v.photo_id, w.name "
-                f"FROM photo_workspace_visibility v "
-                f"JOIN catalog_settings w ON w.id = v.workspace_id "
-                f"WHERE v.photo_id IN ({placeholders}) "
-                f"ORDER BY w.name COLLATE NOCASE",
+                f"SELECT p.id AS photo_id, c.name FROM photos p CROSS JOIN catalog_settings c "
+                f"WHERE p.id IN ({placeholders}) AND {LIBRARY_VISIBLE} IS TRUE",
                 chunk,
             ).fetchall()
             for r in rows:

@@ -49,7 +49,7 @@ the group is a separate explicit edit.
 | `group-cards.js` | Card pan drags, selection clicks, offset resets, and box sharpness |
 | `group-changes.js` | Zone moves, the Apply label, applying the burst, and the modal's keyboard |
 | `identity-alternatives.js` | Catalog-backed unresolved identities, evidence, and reversible single-species resolution; `bindIdentityAlternatives()` binds the panel at `DOMContentLoaded` |
-| `queue-state.js` | Browser-local, workspace-and-filter-scoped resume state; unique-photo inspection progress, separate from catalog flags |
+| `queue-state.js` | Browser-local, resume state by catalog and filter; unique-photo inspection progress, separate from catalog flags |
 | `queue-coverage.js` | Per-animal inspection notes, region generation history, and neighboring burst selections |
 | `queue-focus.js` | Upright full-frame/manual center and native 512-pixel crop inspection; source and pixel-scale headers |
 | `queue.js` | Sequential per-photo inspection, retained subjects and explicit conflict-checked catalog flag changes |
@@ -114,7 +114,7 @@ functions. `boot.js` hands them to `registerPageHooks()` in `shared.js`, which
 registers them with `Vireo.registerPageHooks` (`vireo-page-hooks.js`); shared
 code asks for them with `Vireo.pageHook(name)` instead of looking for a global:
 
-- `getPhotoMenuOptions` — retain the review queue's workspace and flag checks
+- `getPhotoMenuOptions` — retain the review queue's catalog and flag checks
 - `getLightboxBrowseDisabledHint` — protect pending Group Review decisions when leaving the page
 - `getGroupModalSelection` — the native menu's selected photos while Group
   Review is open
@@ -251,7 +251,7 @@ Module functions are not globals, so tests reach them explicitly:
 `renderGrid()` builds 60 cards (`REVIEW_GRID_BATCH`) and `showMoreReviewCards()`
 appends the next 60 when the line under the grid (`#gridMore`) comes within
 1,500 pixels of the viewport, or when its button is pressed. The line says how
-many cards are built and how many the view holds. A whole-workspace queue is
+many cards are built and how many the view holds. A whole-library queue is
 about 100,000 cards, and every decision re-renders the grid, so building them
 all blocks the page for minutes on each accept.
 
@@ -294,8 +294,8 @@ Card accept/reject and Accept All send `review_prediction_ids` and
 shared writer lock, `services/review_cards.py` verifies that every submitted
 row is visible, pending, current for its model, and part of one species card.
 Only those member rows are targets; ordinary alternative-candidate resolution
-still applies within each target's model/detection/fingerprint. A changed
-member or workspace refuses the entire decision. Deferred subjects block
+still applies within each target's model/detection/fingerprint. If a member or the
+catalog key changes, the server rejects the entire decision. Deferred subjects block
 acceptance of the whole card. Keyword aliases, prior decisions, and every
 accepted/rejected model scope are recorded for undo/redo. The per-model Burst
 Group buttons retain their existing explicit group-edit scope.
@@ -305,7 +305,7 @@ model agreement, scoped to current pending rows on that same detection.
 
 ## Unresolved species alternatives
 
-The independent `identity-alternatives.js` panel loads workspace-wide review
+The independent `identity-alternatives.js` panel loads library-wide review
 groups from `GET /api/identity-alternatives`, including when classification
 has no prediction rows. Each group contains `group_id`, `photo_ids`,
 `candidates`, `reason`, and `missing_evidence`; the response also names its
@@ -320,15 +320,11 @@ through `POST /api/identity-alternatives/resolve` sends that group ID, a
 no frames selected; candidate buttons become available after selecting frames.
 The explicit Select all frames to resolve button includes the whole group.
 Unselected frames retain their alternatives and evidence in unresolved review.
-Both writes carry `observed_workspace_id`; under the writer lock the request
-checks both its cached workspace and the persisted latest activation. A switch
-in another tab returns 409 without touching tags or review state. The page pins
-its initial workspace and disables edits if a refresh detects a switch.
-Catalog mutations use the shared decision lock. After commit, the refresh
-visits every workspace containing the affected photos (including photo-only
-grants), takes only that cache's regroup lock, and rereads global species.
-Undo and redo use the same refresh; a failed cache does not prevent attempts
-to update the remaining workspaces. The catalog's `identity_alternatives` edit
+Both writes carry the catalog key in `observed_workspace_id`. A mismatch
+returns 409 before any tags or review state change. After the decision
+commits, the cache refresh takes the regroup lock and rereads the species
+for the affected photos. Undo and redo use the same refresh.
+The catalog's `identity_alternatives` edit
 history action replays the uncertainty and candidate-keyword delta together,
 including XMP keyword intents and original association provenance. Other
 confirmed species and flags are outside that delta.
@@ -355,7 +351,7 @@ filter is "the card has at least one review reason" (`filterReviewRows` in
 server-side count of questionable cards, so the heading, tabs and Accept All
 count what the filter shows. These are review heuristics, not calibrated
 error judgments.
-The detector-score heuristic uses 0.50, independently of the workspace's
+The detector-score heuristic uses 0.50, independently of the library's
 existing detector visibility floor.
 
 The photo's position (reviewed GPS, catalog GPS or a location keyword's
@@ -408,8 +404,8 @@ in `docs/species-review-evidence.md`.
 `POST /api/detections/<id>/evidence-review` accepts `decision`,
 `observed_revision` and `observed_workspace_id`. Decisions are `unreviewed`,
 `subject_valid`, `invalid_subject` and `not_enough_evidence`. The serialized
-writer rejects stale revisions, a switched workspace and invisible detections.
-Assessments live in `detection_evidence_reviews` per detection and workspace;
+writer rejects stale revisions, a different catalog key and invisible detections.
+Assessments live in `detection_evidence_reviews` per detection and catalog;
 they never change prediction statuses, species keywords, XMP intents or flags.
 Deleting a detection removes its assessment. Clear assessment / revisit
 retains the row and increments its revision so old clients stay stale.
@@ -422,9 +418,8 @@ keyboard also skip deferred or currently-saving regions. Explicitly clear
 the assessment before reviewing species again. Browser inspection positions
 are scoped separately for each evidence filter; catalog assessments survive
 browser reloads.
-Keyword intents are reconciled in every workspace containing the photo, so
-syncing a sibling workspace cannot replay an older opposite decision. Each
-queue retains an explicit final intent, with captured-write compensation and
+Vireo reconciles keyword intents for the photo so syncing cannot replay
+an older, conflicting decision. The pending-change queue retains an explicit final intent, with captured-write compensation and
 immutable-token cleanup handled by the normal pending-change helpers.
 An identity history entry superseded by a newer decision or candidate-tag
 change is retired after replay rolls back; the request returns 409 and the
@@ -468,15 +463,15 @@ and WebKit.
 
 The optional side-by-side inspection panel includes every matching photo,
 including burst members that the grid collapses. A photo with several matching
-predictions is counted once. `rqScopeKey()` includes workspace, collection,
+predictions is counted once. `rqScopeKey()` includes catalog key, collection,
 model, status tab, confidence, label fingerprint, deep-linked photo and the
 universal filter's effective rules and visual clause. Sort changes retain the
-photo anchor. The universal filter already persists its expression per workspace;
-`vireo:review-view:<workspace>` remembers the additional Review controls and
+photo anchor. The universal filter already persists its expression per catalog;
+`vireo:review-view:<catalog key>` remembers the additional Review controls and
 the effective filter expression alongside the photo anchor. Explicit filter
 deep links take precedence over that snapshot.
 
-`vireo:review-queue:<workspace>:<scope JSON>` stores the selected photo and
+`vireo:review-queue:<catalog key>:<scope JSON>` stores the selected photo and
 per-photo inspection/follow-up, subject and normalized manual center. It never
 replays flag or prediction decisions. Transfer-blocked flag choices are stored
 separately as unsaved intent and displayed with an explicit discard button.
@@ -494,7 +489,7 @@ and a disposition for every entry. Earlier observations remain available when
 source or region evidence changes. A crop comparison identifies the selected
 region and checks overlap against the previous burst frame's local selection
 or catalog primary. A photo opened by ID can be inspected with zero predictions
-in the unfiltered workspace view. The crop uses the chosen box's center or a manual
+in the unfiltered library view. The crop uses the chosen box's center or a manual
 center in the upright, unedited source frame. It does not run or imply new RAW
 analysis. A native crop is not enlarged or fitted; a narrow panel scrolls.
 Source, decoded raster dimensions and decoded-to-original scale come from the
@@ -508,7 +503,7 @@ the existing writer lock; a stale change returns 409 and the user must refresh
 before choosing again. A `workspace_busy` conflict preserves the unsaved choice
 in this browser and scope, including across reloads; it never changes catalog
 flags, counts as inspection, or retries automatically. Refresh and a new explicit
-flag click are required once the workspace is available.
+flag click are required once the library is available.
 
 During a NAS transfer, flags and ratings save to the catalog immediately.
 Undo and redo work when the next history entry is a flag or rating. Sidecar
@@ -549,12 +544,12 @@ carried from live rows, never reconstructed blindly from audit snapshots.
 
 A previously drained source queue does not prove the destination sidecar has
 its confirmed species. Generic collapse therefore queues the retained catalog
-identity for every visible survivor workspace. Relevant moved intents keep
+identity for the surviving photo. Relevant moved intents keep
 captured-write flags but receive fresh tokens: an old-path writer cannot clear
 the replacement work. Existing unresolved/candidate, homonym and distinct-revision
 conflicts remain explicit refusals. Regression coverage exercises actual folder
-and RAW/JPEG collapse, pending and drained queues, stale acknowledgments, shared
-workspace sync/re-import, undo/redo, redo-only decisions, provenance, flags,
+and RAW/JPEG collapse, pending and drained queues, stale acknowledgments, sidecar
+sync and re-import, undo/redo, redo-only decisions, provenance, flags,
 visibility, genuine deletion and conflict rollback.
 
 Identity name resolution is reused only within one save, resolution replay
@@ -591,5 +586,5 @@ Generic collision sidecar repair includes the survivor's actual candidate-linked
 keyword names, not just the group's candidate spellings. This matches service
 reconciliation and repairs carried scientific/common/source-only aliases even
 when the source queue already synced and drained. Coverage includes staged,
-phantom, intra-staged, folder and companion paths, visible shared workspaces,
+phantom, intra-staged, folder and companion paths, library membership,
 destination sync/re-import, history/provenance, and retained higher-rank metadata.

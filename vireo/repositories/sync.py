@@ -7,12 +7,12 @@ forwarding wrappers on ``Database``.
 Queue a change with :meth:`queue` and cancel one with :meth:`cancel`, which
 queues the inverse of a captured keyword intent that may already have
 reached a sidecar (it checks :meth:`keyword_sidecar_alias`). ``Database``
-owns the active-workspace state and decides whether flag sync is on;
+owns the catalog key and decides whether flag sync is on;
 ``services/pending_changes.py`` decides when a clear also drops equivalent
 flat removals (``clear_pending`` and ``clear_pending_by_token``, through
 :meth:`clear_equivalent_flat_removals`).
 
-The active workspace is resolved lazily. Several of these methods only
+Queries resolve the catalog key on demand. Several of these methods only
 consult it once a row turns up (the staged sync scopes or the sync
 claim), so the repository takes the resolver (``Database._ws_id``) rather
 than an id and resolves it only at those points. Methods that
@@ -34,7 +34,7 @@ from sidecar_identity import sidecar_paths_alias
 # How a staged-scope read names a pending row: its ``change_token``, or
 # ``("id", id)`` for rows that predate the column.
 ChangeIdentity = str | tuple[str, int]
-# ``(identity, change_id, photo_id)`` for each active-workspace row, then the
+# ``(identity, change_id, photo_id)`` for each library row, then the
 # ``photos_here``, ``photos_elsewhere`` and ``photos_here_with_sibling_edits``
 # counts.
 StagedScope = tuple[list[tuple[ChangeIdentity, int, int]], int, int, int]
@@ -63,7 +63,7 @@ class SyncRepository:
 
     @property
     def workspace_id(self) -> int:
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self._resolve_workspace_id()
 
     def _chunks(self, values: Iterable[Any], size: int | None = None) -> Iterator[list[Any]]:
@@ -139,7 +139,7 @@ class SyncRepository:
         ).fetchone()[0]
 
     def get_by_ids(self, change_ids: Iterable[int]) -> list[sqlite3.Row]:
-        """The active workspace's pending rows among ``change_ids``, chunked."""
+        """The library's pending rows among ``change_ids``, chunked."""
         changes = []
         for chunk in self._chunks(change_ids):
             placeholders = ",".join("?" for _ in chunk)
@@ -215,9 +215,9 @@ class SyncRepository:
         with no backfill, so rows predating it fall back to the id and keep
         exactly the exposure they have always had.
 
-        ``change_ids`` and ``photos_here`` cover the active workspace only,
+        ``change_ids`` and ``photos_here`` cover the library only,
         matching what ``sync.sync_to_xmp`` will actually write: the queue is
-        workspace-scoped by design and the ordinary sync job respects that.
+        library-scoped by design and the ordinary sync job respects that.
 
         ``photos_elsewhere`` counts photos whose only queued edits belong to
         another workspace. The sidecar is global to the photo, so those edits
@@ -231,7 +231,7 @@ class SyncRepository:
         than the same photo carrying two workspaces' edits). The overlap is
         reported separately so the UI can still warn that the sibling's
         changes on those photos will remain unwritten after the pre-transfer
-        sync -- the sidecar is shared and only the active workspace's edits
+        sync -- the sidecar is shared and only the library's edits
         travel with it.
         """
         here_photos, here_changes, other_photos = set(), [], set()

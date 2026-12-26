@@ -528,10 +528,8 @@ def create_duplicates_blueprint(
         it restore prior results from ``job_history`` after navigating
         away instead of rescanning.
 
-        Library-wide on purpose: duplicate detection itself ignores
-        workspace scope (photos are global), so the result of any
-        completed scan is valid for any active workspace — even though
-        the row carries the triggering workspace's id.
+        Duplicate detection compares every catalog row. A completed scan
+        remains valid across changes to the current Library view.
 
         Groups whose photos no longer match the catalog (an extra copy
         deleted since, its id reused by a later import) are dropped before

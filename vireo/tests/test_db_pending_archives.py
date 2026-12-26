@@ -11,8 +11,9 @@ import inspect
 import sqlite3
 import textwrap
 
+import pytest
 from db import Database
-from repositories.pending_archives import PendingArchiveRepository
+from repositories.pending_archives import PendingArchiveRepository, pending_transfer_errors
 
 
 def _archive(db, archive_id, *, workspace_id=None, state="pending",
@@ -32,6 +33,18 @@ def _committed(db, archive_id):
         return conn.execute(
             "SELECT state, error FROM pending_archives WHERE id = ?", (archive_id,),
         ).fetchone()
+
+
+def test_transfer_guard_errors_use_library_terms(db):
+    missing = PendingArchiveRepository(db.conn, lambda: db.catalog_key + 1)
+    with pytest.raises(sqlite3.IntegrityError, match="library for this NAS transfer is unavailable"):
+        missing.register("missing", "/nas", "/staging", {})
+
+    _archive(db, "waiting")
+    with pytest.raises(sqlite3.IntegrityError, match="Send pending photos to the NAS before upgrading the library"):
+        with pending_transfer_errors():
+            db.conn.execute("DELETE FROM catalog_settings WHERE id=?", (db.catalog_key,))
+    assert db.pending_archives.get("waiting") is not None
 
 
 def test_open_with_review_collection(db):

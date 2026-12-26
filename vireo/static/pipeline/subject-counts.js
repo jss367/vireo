@@ -1,4 +1,4 @@
-// The "Workspace subject evidence" disclosure: its counts load each time it opens.
+// The "Library subject evidence" disclosure: its counts load each time it opens.
 // ES module.
 
 import { safeFetch } from './shared.js';

@@ -79,7 +79,7 @@ export function retryJobsPolling() {
   validateJobRows(data.active);
   if (data.workspace_names !== undefined && (!isJobsRecord(data.workspace_names) ||
       !Object.values(data.workspace_names).every(function(name) { return typeof name === 'string'; }))) {
-    throw new Error('Invalid workspace names');
+    throw new Error('Invalid library names');
   }
   if (data.keeping_awake !== undefined && typeof data.keeping_awake !== 'boolean') {
     throw new Error('Invalid keeping-awake status');

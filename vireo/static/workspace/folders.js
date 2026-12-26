@@ -1,9 +1,9 @@
 // The Folders section: the library's folders with their Work Locally
-// state and actions, removing a folder from the workspace, and the live
+// state and actions, removing a folder from the library, and the live
 // progress of a running local-folder job.
 // ES module.
 
-import { byId, fetchActiveWorkspace, state } from './state.js';
+import { byId, fetchCatalog, state } from './state.js';
 import { confirmInPage, escapeAttr, escapeHtml, localFolders, safeFetch } from './shared.js';
 
 const SMALL_BUTTON = 'padding:4px 9px;font-size:11px;';
@@ -52,7 +52,7 @@ function fileCountText(progress) {
  * The second line of a folder that has a local copy: its Local badge, then
  * the running job's progress or the Sync Back / Discard buttons.
  *
- * @param {WorkspaceFolder} f @param {WorkLocalFolder} local
+ * @param {LibraryFolder} f @param {WorkLocalFolder} local
  * @param {WorkLocalJob | null} localJob @param {string} blockedMessage
  */
 function localActionsHtml(f, local, localJob, blockedMessage) {
@@ -67,7 +67,7 @@ function localActionsHtml(f, local, localJob, blockedMessage) {
   return html + '</div>';
 }
 
-/** The Work Locally control on a folder's first line, by local state. @param {WorkspaceFolder} f @param {WorkLocalFolder | null} local @param {string} blockedMessage */
+/** The Work Locally control on a folder's first line, by local state. @param {LibraryFolder} f @param {WorkLocalFolder | null} local @param {string} blockedMessage */
 function localStateHtml(f, local, blockedMessage) {
   if (!local) return '';
   if (local.state === 'remote') return localActionButton('stage', f.id, 'Work Locally', blockedMessage);
@@ -79,8 +79,8 @@ function localStateHtml(f, local, blockedMessage) {
   return '';
 }
 
-/** @param {ActiveWorkspace} ws @param {WorkspaceFolder} f */
-function folderRowHtml(ws, f) {
+/** @param {LibraryFolder} f */
+function folderRowHtml(f) {
   var controller = localFolders();
   var local = controller ? controller.statusFor(f.id) : null;
   var localBlocked = controller && controller.blockingJobFor(f.id);
@@ -97,44 +97,61 @@ function folderRowHtml(ws, f) {
   html += '<span style="flex-shrink:0;color:var(--text-faint);font-size:12px;">' + n.toLocaleString() + ' photo' + (n === 1 ? '' : 's') + '</span>';
   html += '</label>';
   html += localStateHtml(f, local, blockedMessage);
-  html += '<button type="button" data-remove-folder="' + f.id + '" data-workspace-id="' + ws.id + '" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:16px;" title="Remove from library">&times;</button>';
+  html += '<button type="button" data-remove-folder="' + f.id + '" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:16px;" title="Remove from library">&times;</button>';
   html += '</div>';
   if (hasLocalActions && local) html += localActionsHtml(f, local, localJob, blockedMessage);
   return html + '</div>';
 }
 
+// Work Locally also refreshes these rows after loading its own status.
+let folderRequest = 0;
 export async function loadWsFolders() {
+  const seq = ++folderRequest;
+  const container = byId('wsFoldersContent');
   try {
-    var ws = await fetchActiveWorkspace();
-    var container = byId('wsFoldersContent');
+    const ws = await fetchCatalog();
+    if (seq !== folderRequest) return;
     state.foldersById = {};
-    if (!ws.folders || ws.folders.length === 0) {
-      container.innerHTML = '<span style="color:var(--text-ghost);font-size:13px;">No folders in this library.</span>';
+    if (!Array.isArray(ws?.folders)) throw new Error('Missing folder list');
+    if (!ws.folders.length) {
+      container.innerHTML = '<span style="color:var(--text-ghost);font-size:13px;">No folders linked for scanning or local copies. Photos imported separately can still appear in Browse.</span>';
       return;
     }
     var html = '';
     ws.folders.forEach(function(f) {
       state.foldersById[f.id] = f;
-      html += folderRowHtml(ws, f);
+      html += folderRowHtml(f);
     });
     container.innerHTML = html;
-  } catch(e) {}
+  } catch {
+    if (seq !== folderRequest) return;
+    state.foldersById = {};
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn btn-secondary';
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', loadWsFolders);
+    container.replaceChildren('Could not load linked folders. ', retry);
+  }
 }
 
-/** @param {number} wsId @param {number} folderId */
-async function removeFolderFromWs(wsId, folderId) {
-  var f = state.foldersById[folderId];
-  var path = f ? f.path : '';
-  var n = f ? (f.workspace_photo_count || 0) : 0;
+/** @param {number} folderId */
+async function removeFolderFromWs(folderId) {
+  const f = state.foldersById[folderId];
+  if (!f) return;
+  const path = f.path;
+  const n = f.workspace_photo_count || 0;
   if (!(await confirmInPage({
-    title: 'Remove this folder from this library?',
-    message: n + ' photo' + (n === 1 ? '' : 's') + ' in this folder will no longer appear in this library, ' +
-      'and predictions, collections, and pending changes referencing them will be hidden here too.\n\n' +
-      'Photos and the folder are not deleted. You can re-add the folder later to restore visibility.',
+    title: 'Remove this folder from the library?',
+    message: n.toLocaleString() + (n === 1 ? ' photo is' : ' photos are') + ' linked through this folder. ' +
+      'Removing the link hides photos that depend on it and their pending changes. ' +
+      'Photos kept separately in the Library stay visible in Browse.\n\n' +
+      'The files stay on disk. You can add the folder again later.',
     details: [path],
     confirmLabel: 'Remove folder',
     danger: true,
   }))) return;
+  if (state.foldersById[folderId]?.path !== path) return;
   try { await safeFetch('/api/catalog/folders/' + folderId, { method: 'DELETE' }); } catch(e) {}
   loadWsFolders();
 }
@@ -150,9 +167,7 @@ function runLocalAction(button) {
 }
 
 /**
- * One delegated listener per event on the folder list, which is re-rendered
- * on every load: the move checkboxes, the Work Locally and remove buttons,
- * and Move Selected.
+ * Delegate the Work Locally and remove buttons across folder list reloads.
  */
 export function bindFolderList() {
   var container = byId('wsFoldersContent');
@@ -160,7 +175,7 @@ export function bindFolderList() {
     var button = event.target instanceof Element ? event.target.closest('button') : null;
     if (!(button instanceof HTMLButtonElement) || button.disabled) return;
     if (button.dataset.localAction) runLocalAction(button);
-    else if (button.dataset.removeFolder) removeFolderFromWs(Number(button.dataset.workspaceId), Number(button.dataset.removeFolder));
+    else if (button.dataset.removeFolder) removeFolderFromWs(Number(button.dataset.removeFolder));
   });
 }
 

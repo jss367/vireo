@@ -59,7 +59,7 @@ var predictionSkipSequence = 0;
 /**
  * Filtered and sorted rows with their card index, shared by the calls of one
  * renderAll(). The heading, the tabs, Accept All and the grid each ask for
- * the visible rows; a whole-workspace queue takes about a second to filter,
+ * the visible rows; a whole-library queue takes about a second to filter,
  * sort and index, so one render does it once per status view.
  * @type {Map<string, {rows: ReviewPrediction[], index: Map<number, ReviewPrediction[]>}>|null}
  */
@@ -169,7 +169,7 @@ export function getVisibleItems(includeGroupMembers, includeAllStatuses) {
   return cards;
 }
 
-// The grid builds its cards in batches. A whole-workspace queue is about
+// The grid builds its cards in batches. A whole-library queue is about
 // 100,000 cards; building them all keeps the page blank for minutes and
 // repeats on every accept, because a decision re-renders the grid.
 var REVIEW_GRID_BATCH = 60;

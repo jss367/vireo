@@ -1,5 +1,5 @@
 // Duplicates page: one copy's card in a duplicate group, and the cards'
-// workspace-aware right-click menu. The card's Keep and Trash
+// library-aware right-click menu. The card's Keep and Trash
 // buttons carry data-dup-action attributes that events.js handles.
 
 import { state } from './state.js';
@@ -9,6 +9,16 @@ import {
   thumbnailUrl,
 } from './shared.js';
 
+/** @param {DuplicatePhoto} photo */
+export function libraryMembership(photo) {
+  if (!Array.isArray(photo.workspaces)) return '';
+  if (!photo.workspaces.length) return '<div class="workspaces">Outside the library</div>';
+  const label = Number.isSafeInteger(photo.id) && photo.id > 0
+    ? '<a href="/library?photo_id=' + photo.id + '" title="Open in Library">In the library</a>'
+    : 'In the library';
+  return '<div class="workspaces">' + label + '</div>';
+}
+
 /** @param {DuplicatePhoto} photo @param {boolean} isWinner @param {string} [reason] @param {boolean} [isResolvedLoser] @param {boolean} [winnerMissingProtect] @param {boolean} [winnerOfflineProtect] */
 export function renderCard(photo, isWinner, reason, isResolvedLoser, winnerMissingProtect, winnerOfflineProtect) {
   var cls = isWinner ? 'winner' : 'loser';
@@ -17,8 +27,8 @@ export function renderCard(photo, isWinner, reason, isResolvedLoser, winnerMissi
   var missing = photo.exists === false && !photo.volume_offline;
   if (missing) cls += ' missing';
   var badge = isWinner ? 'KEEP' : (isResolvedLoser ? 'REJECTED' : 'WILL REJECT');
-  // The scan is library-wide, so a copy may sit outside the active workspace,
-  // where /thumbnails/ 404s. /thumbnails/duplicate/ serves any group member.
+  // A catalog-wide scan can find copies outside the Library, where
+  // /thumbnails/ 404s. /thumbnails/duplicate/ serves any group member.
   var thumbUrl = photo.id != null
     ? thumbnailUrl(photo)
         .replace(/^\/thumbnails\//, '/thumbnails/duplicate/')
@@ -40,9 +50,7 @@ export function renderCard(photo, isWinner, reason, isResolvedLoser, winnerMissi
   if (missing) html += '<span class="missing-tag" title="File is no longer at this path on disk">Missing on disk</span>';
   html += '<div class="filename">' + escapeHtml(photo.filename || '') + '</div>';
   html += '<div class="path">' + escapeHtml(photo.path || '') + '</div>';
-  if (Array.isArray(photo.workspaces)) {
-    html += '<div class="workspaces">' + (photo.workspaces.length ? 'In the library' : 'Outside the library') + '</div>';
-  }
+  html += libraryMembership(photo);
   html += '<div class="meta">' + copyMetadata(photo) + '</div>';
   if (reason) html += '<div class="reason">' + escapeHtml(reason) + '</div>';
   // Overrides the decision: this copy becomes the kept one. Not offered for a
@@ -140,8 +148,9 @@ async function onDuplicateCardContextMenu(e) {
   var photoId = Number(card.dataset.photoId);
   if (!Number.isInteger(photoId) || photoId <= 0) return;
   e.preventDefault();
-  // Duplicate scans span workspaces. Probe the workspace-scoped endpoint
-  // on demand, keeping Reveal available even if the copy is out of scope.
+  // Duplicate scans span the catalog. Probe access for the shared editing
+  // commands on demand. Reveal remains available even for copies outside
+  // the Library.
   const reveal = () => revealDuplicatePhoto(photoId);
   let dismissed = false;
   openContextMenu(e, buildPhotoMenu([photoId], {reveal, closePreview, unavailableHint: 'Checking library access…'}),
@@ -150,7 +159,7 @@ async function onDuplicateCardContextMenu(e) {
   try {
     await safeFetch('/api/photos/' + photoId, {}, {toast: false});
   } catch {
-    unavailableHint = 'This copy could not be opened in the library';
+    unavailableHint = 'This copy could not be opened in the library editing tools';
   }
   if (dismissed) return;
   if (!card.isConnected) unavailableHint = 'This comparison has changed. Select the photo again.';

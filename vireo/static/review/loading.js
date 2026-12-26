@@ -14,7 +14,7 @@ import { state } from './state.js';
 }
 
 // With no collection, filter or photo chosen, the request returns every
-// prediction in the workspace, which takes from seconds to minutes on a large
+// prediction in the library, which takes from seconds to minutes on a large
 // catalog; a collection returns only its own.
 var REVIEW_WORKSPACE_LOAD_HINT = 'All collections loads every prediction in this library. '
   + 'A single collection loads faster.';
@@ -142,12 +142,12 @@ export async function loadPredictions() {
     }
     // Forward the active Review collection so rule/visual resolution and the
     // returned visual_info describe the collection-scoped queue (not the
-    // whole workspace). Without this, a visual clause with the collection
+    // whole library). Without this, a visual clause with the collection
     // holding no embeddings would still return ``status: ok`` from
     // out-of-collection photos, the client would intersect those away, and
     // the Review grid would empty out while the visual chip stayed on-screen
     // with no fallback warning. Also keeps the filter-bar total honest —
-    // it's the collection-scoped match count, not a workspace-wide proxy.
+    // it's the collection-scoped match count, not a library-wide proxy.
     if (state.currentCollection !== 'all') {
       var collId = parseInt(state.currentCollection, 10);
       if (!isNaN(collId)) params.set('collection_id', String(collId));

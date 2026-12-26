@@ -431,13 +431,13 @@ class CropRoutes:
 
         db = self._get_db()
         # verify_workspace: don't serve image bytes for photos hidden from
-        # the active workspace (mirrors serve_thumbnail).
+        # the library (mirrors serve_thumbnail).
         photo = db.photos.get(photo_id, verify_workspace=True)
         if not photo:
             return "Not found", 404
 
         # Get primary detection box — global detections table, threshold
-        # resolved from workspace-effective config in get_detections.
+        # resolved from effective library config in get_detections.
         requested_detection = request.args.get("detection_id")
         # An explicit detection_id may name a region the user rejected as
         # background (the subject panel shows its crop next to Restore) or

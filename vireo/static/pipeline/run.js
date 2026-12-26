@@ -15,7 +15,7 @@ import { state } from './state.js';
 
 // The Start button's click. While this tab's run is live
 // (state.pipelineRunning, from preparePipelineRun() until startPipeline()'s
-// finally block) the button reads "Stop Pipeline" and a click stops that run.
+// finally block) the button reads "Stop Process" and a click stops that run.
 export function onStartButtonClick() {
   return state.pipelineRunning ? stopPipeline() : startPipeline();
 }
@@ -32,7 +32,7 @@ function preparePipelineRun() {
   if (_prevNoteBanner) _prevNoteBanner.style.display = 'none';
 
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStartPipeline'));
-  btn.textContent = 'Stop Pipeline';
+  btn.textContent = 'Stop Process';
   updateStartButton();
 
   // Reset live pill state so "Done" / "Failed" from a previous run don't bleed
@@ -75,7 +75,7 @@ export async function startPipeline() {
       var actionStatus = /** @type {HTMLElement} */ (document.getElementById('pipelineActionStatus'));
       if (actionStatus) {
         actionStatus.textContent =
-          'Still computing the pipeline plan — try again in a moment.';
+          'Still checking the processing plan. Try again in a moment.';
         actionStatus.className = 'status-msg';
       }
       return;
@@ -88,8 +88,8 @@ export async function startPipeline() {
   /** @type {PipelineRequest} */ var body = {};
 
   if (state.sourceMode === 'folders') {
-    // Scope = selected workspace folders; the server expands each to
-    // its active-workspace subtree and pins the run to an ad-hoc
+    // Scope = selected library folders; the server expands each to
+    // its library subtree and pins the run to an ad-hoc
     // collection (import/process split PR 1).
     body.folder_ids = selectedFolderIds();
   } else {
@@ -124,13 +124,13 @@ export async function startPipeline() {
   // Only send ``eye_detect_override`` when the checkbox is CHECKED — an
   // explicit per-run opt-in that forces ``pipeline_cfg["eye_detect_enabled"]``
   // on for the run. An unchecked box is not an explicit eye-scoring
-  // opt-out: on a workspace with Settings ``eye_detect_enabled=true``, the
+  // opt-out: on a library with Settings ``eye_detect_enabled=true``, the
   // user may simply want to skip the (expensive) stage while still scoring
   // against existing ``eye_tenengrad``. Sending ``false`` here would
-  // silently disable eye-based scoring on such workspaces and produce
+  // silently disable eye-based scoring on such libraries and produce
   // different KEEP/REJECT results than the same server-side strategy /
   // API path would (which leaves the override ``None``). When unset, the
-  // backend falls back to workspace Settings.
+  // backend falls back to library Settings.
   if (eyeKeypointsEnabled) {
     body.eye_detect_override = true;
   }
@@ -172,7 +172,7 @@ export async function startPipeline() {
     }, { toast: false });
 
     if (!data || !data.job_id) {
-      /** @type {HTMLElement} */ (document.getElementById('statusSource')).textContent = (data && data.error) || 'Failed to start pipeline';
+      /** @type {HTMLElement} */ (document.getElementById('statusSource')).textContent = (data && data.error) || 'Could not start processing';
       return;
     }
     _currentPipelineJobId = data.job_id;
@@ -251,7 +251,7 @@ async function stopPipeline() {
     actionStatus.className = 'status-msg';
   }
   if (!_currentPipelineJobId) {
-    if (actionStatus) actionStatus.textContent = 'Waiting for pipeline job id before cancelling...';
+    if (actionStatus) actionStatus.textContent = 'Waiting for the job ID to cancel this run…';
     return;
   }
   try {
@@ -261,7 +261,7 @@ async function stopPipeline() {
     if (!resp.ok) {
       /** @type {{error?: string}} */ var data = {};
       try { data = await resp.json(); } catch(e) {}
-      throw new Error((data && data.error) || 'Unable to cancel pipeline');
+      throw new Error((data && data.error) || 'Could not stop processing');
     }
     btn.textContent = 'Stopping...';
     if (actionStatus) {
@@ -271,9 +271,9 @@ async function stopPipeline() {
     state.pipelineAbort = false;
     state.pipelineCancelling = false;
     btn.disabled = false;
-    btn.textContent = 'Stop Pipeline';
+    btn.textContent = 'Stop Process';
     if (actionStatus) {
-      actionStatus.textContent = e instanceof Error ? e.message : 'Unable to cancel pipeline';
+      actionStatus.textContent = e instanceof Error ? e.message : 'Could not stop processing';
       actionStatus.className = 'status-msg error';
     }
   }

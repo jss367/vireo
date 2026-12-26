@@ -543,7 +543,7 @@ class DuplicateChecker:
         Tokens are ('key', metadata_key) or ('hash', content_hash) — opaque
         to most callers, but ingest maps them to the destination folders
         holding the original so the post-import scan can link those
-        folders into the workspace. May raise OSError (unreadable file).
+        folders into the library. May raise OSError (unreadable file).
         """
         size = os.stat(str(source_file)).st_size
         if size == 0:

@@ -32,6 +32,33 @@ def cached_photo(live_server, tmp_path):
     return {"id": pid, "folder_id": folder_id, "source": source, "cached": Path(result["path"])}
 
 
+def test_storage_links_each_kind_of_local_original_to_its_controls(live_server, page, cached_photo):
+    root = Path(live_server["app"].config["THUMB_CACHE_DIR"]).parent
+    for kind in ("staging", "local-folders"):
+        folder = root / kind
+        folder.mkdir(exist_ok=True)
+        (folder / "original.jpg").write_bytes(b"original")
+
+    url = live_server["url"]
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card").first).to_be_visible()
+    page.goto(url + "/storage")
+    photos = page.locator("#driveUsage details").filter(has_text="Offline Originals")
+    photos.locator("summary").click()
+    photos.get_by_role("link", name="Review cached originals").click()
+    expect(page.locator("#releaseLocalOriginalsBtn")).to_be_in_viewport()
+    assert cached_photo["cached"].exists()
+    expect(page.locator(DIALOG)).to_have_count(0)
+    photos.get_by_role("button", name="Inspect local imports").click()
+    imports = page.locator("#storageBreakdown details").filter(has_text="Local import originals")
+    expect(imports.locator("summary")).to_be_focused()
+    expect(imports.locator("code")).to_be_visible()
+    photos.get_by_role("link", name="Manage local copies").click()
+    expect(page).to_have_url(url + "/library-tools#work-locally")
+    expect(page.locator("#work-locally")).to_be_visible()
+    expect(page.locator("#navLibrary")).to_be_visible()
+
+
 def test_storage_releases_all_cached_originals(live_server, page, cached_photo):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))

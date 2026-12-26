@@ -18,7 +18,7 @@ from datetime import datetime
 from config import DEFAULTS
 from retained_regions import clears_floor
 
-# The settings' own defaults, for callers that do not pass the workspace's.
+# The settings' own defaults, for callers that do not pass the library's.
 _DETECTOR_CONFIDENCE = DEFAULTS["detector_confidence"]
 _WEAK_CONFIDENCE = DEFAULTS["pipeline"]["weak_detection_confidence"]
 _BURST_TIME_GAP = DEFAULTS["pipeline"]["burst_time_gap"]
@@ -370,7 +370,7 @@ def rescue_scope_photo_ids(runs):
 def rescue_floor(feature, weak_confidence=_WEAK_CONFIDENCE):
     """The MegaDetector floor a rescued feature's subject box clears.
 
-    Ordinary weak rescue keeps the workspace's weak floor. A full-image
+    Ordinary weak rescue keeps the library's weak floor. A full-image
     dropout rescue bracketed a merely positive box, so its subject lookups
     and mask activation use ``FULL_IMAGE_RESCUE_WEAK_FLOOR``; at the weak
     floor that box is invisible and the frame can never be segmented.

@@ -143,7 +143,7 @@ def clear_pending(
     When ``clear_equivalent_flat_removals`` is true, a successfully
     applied flat keyword removal also clears equivalent rows from sibling
     workspaces. The sidecar is global to the photo even though the review
-    queue is workspace-scoped; leaving migration-generated duplicates in
+    queue is library-scoped; leaving migration-generated duplicates in
     sibling queues would let a later sync replay a stale removal after the
     user had re-added the keyword.
 

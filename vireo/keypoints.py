@@ -142,7 +142,7 @@ def _hf_download_keypoint_weights(model_name, progress_callback=None):
             raise RuntimeError(
                 f"Failed to download {model_name} weights: {e}. "
                 "Check your network connection and retry, or download manually "
-                "from the pipeline models page."
+                "from Settings → Identification → Manage models."
             ) from e
 
         if not (os.path.isfile(onnx_path) and os.path.isfile(config_path)):

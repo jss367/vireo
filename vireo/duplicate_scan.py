@@ -332,13 +332,11 @@ def _attach_edit_recipes(db, proposals):
 
 
 def attach_workspace_names(db, proposals):
-    """Set ``workspaces`` on every winner and loser to the names of the
-    workspaces that show that copy.
+    """Report Library membership for every winner and loser.
 
-    The scan is library-wide, so a group can pair a copy in the active
-    workspace with one only another workspace shows; the card says which.
-    Workspace membership changes after a scan, so a restored scan result
-    gets this recomputed rather than trusting the stored names.
+    The catalog can contain copies outside the Library. Recompute the
+    compatibility field ``workspaces``, including on restored scans, so the
+    cards reflect current membership.
     """
     entries = [
         entry
@@ -401,7 +399,7 @@ def catalog_cleanup_result(db):
     _attach_edit_recipes(db, proposals)
     attach_workspace_names(db, proposals)
     # Additional kept anchors are shown too, with the same thumbnail edits
-    # and workspace labels as the primary kept copy.
+    # and library membership labels as the primary kept copy.
     extras = [p for proposal in proposals for p in proposal["other_kept"]]
     extra_proposals = [{"winner": p} for p in extras]
     _attach_edit_recipes(db, extra_proposals)

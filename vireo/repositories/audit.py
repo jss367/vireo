@@ -1,21 +1,9 @@
-"""Persistence for library audits: audit-run records and hash integrity.
+"""Library audit results and photo integrity checks.
 
-``Database`` owns the active-workspace state; this repository owns the SQL.
-Methods that act on the active workspace (audit runs, the integrity
-queries) resolve it through ``workspace_id_fn`` (``Database._ws_id``) before
-running any SQL, so with no workspace active they raise ``RuntimeError``
-having touched nothing; building the repository never resolves it. The
-hash-check verdict write is catalog-wide, takes the photo id as an argument
-and never resolves a workspace. So are the repair helpers the audit module
-runs: removing confirmed orphan rows (through ``photo_row_deletion``, never
-committing; ``audit.remove_orphans`` commits), the cataloged names in one
-folder that ``import_untracked`` compares before and after its scan, and one
-photo's filename and folder path for the orphan recheck. The Camera Clocks
-check's read (``camera_clock_rows``) is workspace-scoped like the integrity
-queries.
-
-Callers reach it as ``db.audit`` (a fresh repository per access, see
-``Database.audit``); there are no forwarding wrappers on ``Database``.
+The legacy column ``workspace_id`` stores the fixed catalog key. Each check
+records one result for the library, independent of the current photo view.
+Camera Clocks and GPS Jumps share the stored metadata in ``camera_clock_rows``.
+Hash verdicts are written by photo ID. The calling service owns the transaction.
 """
 
 import json
@@ -44,8 +32,7 @@ class AuditRepository:
     def record_run(self, check_name: str, problem_count: int) -> None:
         """Record that an audit check ran now and what it found.
 
-        One row per (workspace, check); re-running a check overwrites its
-        previous row. The audit summary reads these to decide whether the
+        Each check replaces its previous result for this library. The audit summary reads these to decide whether the
         archive can honestly be called intact.
         """
         workspace_id = self.workspace_id_fn()
@@ -58,7 +45,7 @@ class AuditRepository:
         )
 
     def get_runs(self) -> dict[str, dict[str, Any]]:
-        """Return {check_name: {ran_at, problem_count}} for this workspace."""
+        """Return {check_name: {ran_at, problem_count}} for this library."""
         workspace_id = self.workspace_id_fn()
         rows = self.conn.execute(
             "SELECT check_name, ran_at, problem_count FROM audit_runs "
@@ -120,13 +107,13 @@ class AuditRepository:
         """Inspect active outputs against the same retained animal the reviewer sees.
 
         Treats a classification as evidence only when it is not rejected in
-        this workspace and carries the current labels fingerprint for its
+        this library and carries the current labels fingerprint for its
         (detection, classifier_model), matching the reads Highlights and
         product surfaces use. A legacy ``photos.quality_score`` without a
         ``photo_subject_state`` row is reported as stale too, so a migrated
         catalog with no provenance for its scores cannot look clean. The saved
         per-photo floor and model define the candidate set for projected
-        outputs, including weak rescues; legacy rows use the workspace floor.
+        outputs, including weak rescues; legacy rows use the library floor.
         A score is proven only by the selected region's matching measurement;
         selecting a primary alone does not measure a legacy score.
         """
@@ -194,7 +181,7 @@ class AuditRepository:
     # -- hash integrity ------------------------------------------------------
 
     def get_integrity_photos(self) -> list[dict[str, Any]]:
-        """Return workspace photos with the fields hash verification needs."""
+        """Return library photos with the fields hash verification needs."""
         workspace_id = self.workspace_id_fn()
         rows = self.conn.execute(
             """SELECT p.id, p.filename, p.file_hash, p.file_mtime,
@@ -210,7 +197,7 @@ class AuditRepository:
         return [dict(r) for r in rows]
 
     def get_integrity_flagged(self) -> list[dict[str, Any]]:
-        """Return workspace photos whose last hash check found a problem."""
+        """Return library photos whose last hash check found a problem."""
         workspace_id = self.workspace_id_fn()
         rows = self.conn.execute(
             """SELECT p.id AS photo_id, p.filename, p.hash_status,
@@ -227,7 +214,7 @@ class AuditRepository:
         return [dict(r) for r in rows]
 
     def get_integrity_stats(self) -> dict[str, int]:
-        """Return hash-verification coverage for the active workspace.
+        """Return hash-verification coverage for the library.
 
         ``unchecked`` is load-bearing for the summary banner: photos added
         after the last verify run have hash_checked_at NULL, so a green
@@ -296,7 +283,7 @@ class AuditRepository:
     # -- camera clocks ---------------------------------------------------------
 
     def camera_clock_rows(self, folder_id: int | None = None) -> list[sqlite3.Row]:
-        """Each workspace photo's clock evidence, read from its stored metadata.
+        """Each library photo's clock evidence, read from its stored metadata.
 
         One row per photo in a reachable folder whose metadata parses as JSON:
         ``id``, ``filename``, ``folder_id``, ``folder_path`` and the EXIF

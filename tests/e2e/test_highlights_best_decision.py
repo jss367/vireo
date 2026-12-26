@@ -387,3 +387,28 @@ def test_review_prepared_alternatives_and_promote_only_on_request(live_server, p
     row.locator(".prepared-photos").get_by_role("button", name="Make best of all time").last.click()
     expect(row.locator(".highlights-card").first).to_have_attribute("data-photo-id", str(hawks[2]))
     expect(row.locator(".bucket-decision")).to_contain_text("Best of all time")
+
+
+def test_review_that_waits_for_a_choice_explains_itself_without_rerunning(live_server, page):
+    hawks = _seed_hawks(live_server["db"], live_server["data"])
+    problem = "Your pick hawk.jpg did not pass Vireo's photo check: the animal shows too little fine detail."
+
+    def add_review(route):
+        data = route.fetch().json()
+        row = next(b for b in data["buckets"] if b["species"] == "Red-tailed Hawk")
+        row["preparation"] = {"state": "review", "retry": False, "primary": hawks[1], "inat": hawks[1],
+                              "problem": problem, "photos": [{"id": hawks[1], "filename": "hawk.jpg"}]}
+        route.fulfill(json=data)
+
+    jobs = []
+    page.route("**/api/highlights?*", add_review)
+    page.route("**/api/jobs/prepare-highlights?*", lambda route: jobs.append(route))
+    _goto_highlights(page, live_server["url"])
+    row = _hawk_row(page)
+    button = row.get_by_role("button", name="Needs review", exact=True)
+    expect(button).to_have_attribute("title", problem)
+    button.click()
+    expect(page.locator("#toastContainer")).to_contain_text(problem)
+    expect(row.locator(".prepared-photos")).to_contain_text(problem)
+    expect(row.locator(".prepared-preview")).to_have_count(1)
+    assert not jobs

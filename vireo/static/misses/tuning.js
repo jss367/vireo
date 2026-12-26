@@ -43,8 +43,8 @@ export function invalidateMissPreview() {
 
 function collectMissThresholds() {
   // No miss_enabled toggle on this page: omit it so preview/recompute (and
-  // save_defaults) preserve a workspace's effective value instead of silently
-  // re-enabling miss detection for workspaces that disabled it.
+  // save_defaults) preserve a library's effective value instead of silently
+  // re-enabling miss detection when the library has it turned off.
   /** @type {MissBody} */ var body = {};
   addChangedSliderValue(body, 'detector_confidence', 'missCfgDetectorFloor', 100);
   addChangedSliderValue(body, 'miss_det_confidence', 'missCfgNoSubject', 100);

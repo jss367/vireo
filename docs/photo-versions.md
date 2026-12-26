@@ -29,7 +29,7 @@ when starting the export. Metadata settings, including location, work as for
 the original. Direct iNaturalist submission uses the original photo; export a
 virtual copy first if you want to upload that rendition.
 
-Versions belong to the photo across workspaces. A bookmarked editor URL keeps
+All views of a photo share its versions. A bookmarked editor URL keeps
 the selected copy. If another editor changes a copy, a stale save is rejected
 so it cannot silently replace the newer settings.
 

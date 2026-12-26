@@ -124,7 +124,7 @@ def _parse_over(body: JsonDict) -> tuple[list[int] | None, str | None]:
 
 
 def _photos_error(db: Database, photo_ids: list[int]) -> tuple[str, int] | None:
-    """``(message, status)`` when a photo is unknown or outside the workspace."""
+    """``(message, status)`` when a photo is unknown or outside the library."""
     found = db.photos.existing_ids(photo_ids)
     missing = [pid for pid in photo_ids if pid not in found]
     if missing:

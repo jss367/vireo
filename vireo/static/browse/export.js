@@ -55,7 +55,7 @@ export function openExportModal(photoIds, previous) {
   const title = /** @type {HTMLElement} */ (document.getElementById('exportTitle'));
   title.textContent = previous ? 'Re-export · ' + (previous.version?.name || 'Current edit') : 'Export Photos';
   // Drop on-demand preview hydration from the previous open so a rename (or
-  // a photo that has since left the workspace) can't be previewed from a
+  // a photo that has since left the library) can't be previewed from a
   // stale cache. Requests still in flight are dropped with it: they carry
   // the superseded generation and are ignored on arrival, so this session
   // refetches instead of waiting on (and trusting) their payload. Reset both

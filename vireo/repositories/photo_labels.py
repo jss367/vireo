@@ -1,23 +1,16 @@
-"""Persistence for workspace-scoped photo color labels.
+"""Photo color labels and their descriptions in the library.
 
-Color labels and their per-color descriptions are scoped to the active
-workspace. ``Database`` builds the repository with ``self._ws_id`` uncalled,
-and every public method resolves it first, before validating its arguments
-or running any SQL, so with no workspace active each one raises
-``RuntimeError`` exactly where the old eager ``_ws_id()`` in the factory did
-(including the empty-input reads and writes). Descriptions ride in the
-workspace's ``config_overrides`` JSON blob (see ``get_descriptions`` /
-``set_description``); the read fails soft — bad JSON or a stale schema
+The catalog stores descriptions in ``catalog_settings.config_overrides``.
+For ``get_descriptions``, the read fails soft — bad JSON or a stale schema
 returns ``{}`` rather than raising — so a corrupt override never blocks
-labelling. The color-name whitelist and description length cap
+labeling. The color-name whitelist and description length cap
 (``VALID_COLOR_LABELS``, ``MAX_COLOR_LABEL_DESCRIPTION_LENGTH``) are module
 constants that ``Database`` re-exports so callers can validate before
 delegating.
 
 Callers reach it as ``db.photo_labels`` (a fresh repository per access, see
 ``Database.photo_labels``); there are no forwarding wrappers on
-``Database``. Every write commits. The workspace visibility filter that used
-to live here is ``db.photo_visibility.visible_photo_ids``.
+``Database``. Every write commits. Check library membership with ``db.photo_visibility.visible_photo_ids``.
 """
 
 import json
@@ -42,7 +35,7 @@ class PhotoLabelRepository:
         self.chunk_size = chunk_size
 
     def get(self, photo_id: int) -> str | None:
-        """The photo's color label in the active workspace, or None."""
+        """The photo's color label in the library, or None."""
         workspace_id = self.workspace_id_fn()
         row = self.conn.execute(
             "SELECT color FROM photo_color_labels "
@@ -52,7 +45,7 @@ class PhotoLabelRepository:
         return row["color"] if row else None
 
     def get_for_photos(self, photo_ids: Collection[int]) -> dict[int, str]:
-        """``{photo_id: color}`` for the labelled photos among these, in the active workspace."""
+        """``{photo_id: color}`` for the labeled photos among these, in the library."""
         workspace_id = self.workspace_id_fn()
         if not photo_ids:
             return {}
@@ -68,7 +61,7 @@ class PhotoLabelRepository:
         return labels
 
     def set(self, photo_id: int, color: str) -> None:
-        """Set a photo's color label in the active workspace (no commit)."""
+        """Set a photo's color label in the library (no commit)."""
         workspace_id = self.workspace_id_fn()
         if color not in VALID_COLOR_LABELS:
             raise ValueError(
@@ -81,7 +74,7 @@ class PhotoLabelRepository:
         )
 
     def remove(self, photo_id: int) -> None:
-        """Remove a photo's color label in the active workspace (no commit)."""
+        """Remove a photo's color label in the library (no commit)."""
         workspace_id = self.workspace_id_fn()
         self.conn.execute(
             "DELETE FROM photo_color_labels "
@@ -114,7 +107,7 @@ class PhotoLabelRepository:
             )
 
     def get_descriptions(self) -> dict[str, str]:
-        """Return the active workspace's valid, non-empty color descriptions."""
+        """Return the library's valid, non-empty color descriptions."""
         workspace_id = self.workspace_id_fn()
         row = self.conn.execute(
             "SELECT config_overrides FROM catalog_settings WHERE id = ?",
@@ -140,7 +133,7 @@ class PhotoLabelRepository:
         }
 
     def set_description(self, color: str, description: str) -> str:
-        """Set or clear one color's description in workspace config metadata."""
+        """Set or clear one color's description in library config metadata."""
         workspace_id = self.workspace_id_fn()
         if color not in VALID_COLOR_LABELS:
             raise ValueError(

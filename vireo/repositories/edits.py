@@ -1,8 +1,8 @@
 """Persistence for non-destructive edits: per-photo recipes and global presets.
 
-Neither table is workspace-scoped (a recipe belongs to its photo, a preset is
+Neither table is library-scoped (a recipe belongs to its photo, a preset is
 a look that is the same in every workspace), so the repository takes no
-workspace id. The optional active-workspace check on recipe writes stays on
+catalog key. The optional library check on recipe writes stays on
 ``Database``, which runs it before delegating here.
 
 Callers reach the batch recipe read, the edit-mask sweep's
@@ -145,7 +145,7 @@ class EditsRepository:
     def list_presets(self) -> list[dict[str, Any]]:
         """Return all edit presets, sorted case-insensitively by name.
 
-        Presets are global (not workspace-scoped): they capture a look, and a
+        Presets are global (not library-scoped): they capture a look, and a
         look is the same look in every workspace.
         """
         from edit_batch import decode_preset

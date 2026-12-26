@@ -290,11 +290,10 @@ class _HighlightsRelabel:
             )
 
     def _snapshot_representatives(self) -> None:
-        """Global species_representatives moves. Representatives are global
-        (no workspace column), so a photo can carry a
-        (species, photo_id) row picked from a different workspace with
-        no matching photo_preferences row in the active workspace. In
-        that case the preference-rename pass (``_snapshot_preferences``)
+        """Find species representatives without matching library preferences.
+
+        A catalog-wide ``species_representatives`` entry can exist without
+        a matching ``photo_preferences`` row. The preference-rename pass
         would miss it, and the retag would strand the representative under
         the old species name — leaving both species without a
         representative. Query species_representatives directly and enqueue
@@ -699,7 +698,7 @@ def create_highlights_blueprint(
         return photo_ids, None
 
     def _validate_highlight_photo_ids(db: Database, photo_ids: list[int]) -> tuple[str, int] | None:
-        """``(message, status)`` when a photo is unknown or outside the workspace."""
+        """``(message, status)`` when a photo is unknown or outside the library."""
         found_ids = db.photos.existing_ids(photo_ids)
         missing = [pid for pid in photo_ids if pid not in found_ids]
         if missing:
@@ -851,7 +850,7 @@ def create_highlights_blueprint(
         response. A hand click sends no source or reason; a headless reviewer
         that does has them recorded with the choice. A page showing one
         folder sends it, so the write claims only the highlights the user
-        could see there; with no scope it covers the whole workspace."""
+        could see there; with no scope it covers the whole library."""
         db = get_db()
         invalid = _validate_highlight_photo_ids(db, [parsed["photo_id"]])
         if invalid:
@@ -923,7 +922,7 @@ def create_highlights_blueprint(
         _suggest_edit(db, parsed["photo_id"])
         result = {"ok": True, **parsed, "over": choice["over"]}
         if body.get("year") is not None:
-            # Browse badges show the workspace leader, which can be a different photo.
+            # Browse badges show the library leader, which can be a different photo.
             leaders = db.species_curation.get_representative_lists(
                 species=parsed["species"], eligible_only=True,
             ).get(parsed["species"], [])
@@ -1102,7 +1101,7 @@ def create_highlights_blueprint(
         return next((b for b in ranked["buckets"] if b["species"] == species), None)
 
     def workspace_ranking(db: Database, query: HighlightsQuery) -> JsonDict:
-        """The workspace ranking with at least each section's first page."""
+        """The library ranking with at least each section's first page."""
         if highlight_rankings.storable(db, query):
             try:
                 return highlight_rankings.ranked_cards(
@@ -1115,7 +1114,7 @@ def create_highlights_blueprint(
     def workspace_section_page(
         db: Database, query: HighlightsQuery, species: str, section_key: str, offset: int, limit: int,
     ) -> JsonDict | None:
-        """One page of a row of the workspace ranking, None without one.
+        """One page of a row of the library ranking, None without one.
         The row is named as ``_requested_row`` reads it."""
         if highlight_rankings.storable(db, query):
             try:
@@ -1152,8 +1151,8 @@ def create_highlights_blueprint(
 
         if rankings is None or db.in_transaction or db._db_path == ":memory:":
             return compute()
-        # Workspace overrides are in SQLite. Global settings (including
-        # other workspaces' inherited detector floor) are outside it.
+        # Library overrides are in SQLite. Include global settings from
+        # outside the catalog in the cache key.
         key = (db.catalog_key, query, settings_source.get("keyword_case"),
                settings_source.get("detector_confidence"))
         return rankings.read(Path(db._db_path), key, compute)
@@ -1217,7 +1216,7 @@ def create_highlights_blueprint(
                         section = by_name[name]
                         count = section["photo_count"]
                         if len(section["photos"]) < count:
-                            # Only the stored workspace ranking pages rows at the database.
+                            # Only the stored library ranking pages rows at the database.
                             rows = db.highlight_rankings.rows(name)
                             if len(rows) != count or rows[:len(section["photos"])] != section["photos"]:
                                 continue
@@ -1461,7 +1460,7 @@ def create_highlights_blueprint(
             return json_error("photo_ids required")
         # A nested or non-int entry is stored verbatim and later makes the
         # collection's rules unresolvable (every read 400s), so validate the
-        # shape here, and keep ids to the photos this workspace can see.
+        # shape here, and keep ids to the photos the library can see.
         if any(isinstance(pid, bool) or not isinstance(pid, int) for pid in photo_ids):
             return json_error("photo_ids must be a list of integers")
         photo_ids = list(dict.fromkeys(photo_ids))

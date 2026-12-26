@@ -330,7 +330,7 @@ def create_models_blueprint(
             return json_error("model_id required")
 
         if model_id not in PIPELINE_MODELS:
-            return json_error(f"Unknown pipeline model: {model_id}")
+            return json_error(f"Unknown processing model: {model_id}")
 
         @cache_access
         def work(job: JobDict) -> JsonDict:
@@ -425,7 +425,7 @@ def create_models_blueprint(
             return json_error("model_id required")
         spec = PIPELINE_MODELS.get(model_id)
         if spec is None:
-            return json_error(f"Unknown pipeline model: {model_id}", status=404)
+            return json_error(f"Unknown processing model: {model_id}", status=404)
 
         try:
             acquired = DOWNLOAD_LOCK.acquire(blocking=False)

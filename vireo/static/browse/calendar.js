@@ -28,7 +28,7 @@ function buildCalendarParams() {
   params.set('year', String(state.calendarYear));
   if (state.activeFolderId) params.set('folder_id', String(state.activeFolderId));
   // Dashboard-scoped Browse composes the collection with active filters —
-  // without this the calendar shows counts from the whole workspace/folder
+  // without this the calendar shows counts from the whole library/folder
   // and a day-click applies a date chip based on photos not in the collection.
   if (state.activeCollectionId && state.dashboardCollectionScope) {
     params.set('collection_id', String(state.activeCollectionId));

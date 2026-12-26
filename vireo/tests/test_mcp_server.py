@@ -132,7 +132,7 @@ def test_species_tools_advertise_side_effects_to_clients(mcp):
     assert hints["destructiveHint"] is False
 
 
-def test_status_reports_version_workspace_and_count(mcp, monkeypatch):
+def test_status_reports_version_library_and_count(mcp, monkeypatch):
     server, db, _ = mcp
     # Status never names the catalog path, override or not.
     monkeypatch.delenv("VIREO_URL", raising=False)
@@ -1774,6 +1774,8 @@ def test_preview_process_lists_unfinished_imports_and_runs(mcp, process_model, m
     monkeypatch.setattr(transport, "get_json", lambda path, params=None: (
         {"active": jobs} if path == "/api/jobs" else get(path, params)))
     preview = call(server, "preview_process", process_id=_process_id(server), photo_ids=sorted(db.photos.get_ids()))
+    for job in preview["unfinished_jobs"]:
+        assert job["catalog_id"] == job["workspace_id"] == 1
     assert [(j["id"], j["scope"]) for j in preview["unfinished_jobs"]] == [("a", "Trip"), ("b", None)]
 
 
@@ -1975,6 +1977,8 @@ def test_list_folders_filters_on_path(mcp):
     january = call(server, "list_folders", query="JANUARY")
     assert [f["name"] for f in january["folders"]] == ["January"]
     assert set(january["folders"][0]) <= set(mcp_server._FOLDER_KEYS)
+    for folder in everything["folders"]:
+        assert folder["is_library_root"] == folder["is_workspace_root"]
 
 
 def test_list_collections_parses_rules(mcp):

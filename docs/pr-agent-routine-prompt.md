@@ -28,7 +28,7 @@ assuming a deployment model or accepting the badge the reviewer stamped on it:
   results, a mis-filed original, or a user-visible untruth stays P0/P1 in
   the queue workflow the app invites the user to walk away from. Only races
   that need an interleaving the app does not sanction — a job type
-  coordinated to run alone (its handler takes an exclusive workspace slot
+  coordinated to run alone (its handler takes an exclusive library reservation
   or asserts no peer is running), or a request no supported client makes —
   cap at P3. "Supported client" is the browser UI *and* the documented headless API
   (`docs/headless-api.md`): `/api/v1` is a semver-contracted surface for

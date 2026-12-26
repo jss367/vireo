@@ -9,11 +9,8 @@ This repository owns the SQL those steps read and write: the
 cache-entry retirement, the prediction-review replay, the relabel-curation
 restore and re-apply, and pruning.
 
-Methods that act on the active workspace's history use ``self.workspace_id``,
-which resolves ``workspace_id_fn`` (``Database._ws_id``) when read: each of
-them reads it before running any SQL, so with no workspace active they raise
-``RuntimeError`` having touched nothing. Building the repository never
-resolves it, and the id-keyed helpers never read it. The undo/redo cursor
+The catalog key scopes history queries. Individual edits have unique IDs.
+The undo/redo cursor
 reads skip ``non_undoable`` (``Database._NON_UNDOABLE``, read when the
 façade builds the repository). Where a moved body called another
 ``Database`` method mid-statement, the façade passes that method in as a
@@ -92,7 +89,7 @@ class EditHistoryRepository:
 
     @property
     def workspace_id(self) -> int:
-        """The active workspace id, resolved at each read (raises if none)."""
+        """The fixed catalog key for library queries."""
         return self.workspace_id_fn()
 
     @property
@@ -211,13 +208,12 @@ class EditHistoryRepository:
         return entries
 
     def recipe_history_for_photo(self, photo_id: int, limit: int) -> list[sqlite3.Row]:
-        """The active workspace's ``edit_recipe`` items for one photo, newest first.
+        """The library's ``edit_recipe`` items for one photo, newest first.
 
         Rows carry ``id``, ``description``, ``created_at``, ``undone`` (from
         the edit) and ``old_value``, ``new_value`` (from the photo's item),
         ordered by ``created_at`` then ``id`` descending, at most ``limit``.
-        Undone edits are included. Raises ``RuntimeError`` when no workspace
-        is active.
+        Undone edits are included.
         """
         return self.conn.execute(
             """SELECT eh.id, eh.description, eh.created_at, eh.undone,
@@ -281,7 +277,7 @@ class EditHistoryRepository:
         ).fetchone()
 
     def count_undoable(self) -> int:
-        """How many of the active workspace's edits undo can still reverse.
+        """How many of the library's edits undo can still reverse.
 
         Not undone, and not one of the ``non_undoable`` action types.
         """
@@ -395,7 +391,7 @@ class EditHistoryRepository:
         return (row["detection_id"], row["model"], row["labels_fingerprint"])
 
     def workspace_exists(self, workspace_id: int) -> bool:
-        """True while the workspace row is still present."""
+        """True while the library row is still present."""
         return self.conn.execute(
             'SELECT 1 FROM catalog_settings WHERE id = ?', (workspace_id,),
         ).fetchone() is not None
@@ -425,7 +421,7 @@ class EditHistoryRepository:
                    ORDER BY confidence DESC""",
                 scope,
             ).fetchall()
-            # Flip any accepted/rejected review rows in this workspace back
+            # Flip any accepted/rejected review rows in the library back
             # to 'alternative' -- scoped to the same fingerprint so other
             # label sets' statuses are preserved.
             self.conn.execute(
@@ -693,7 +689,7 @@ class EditHistoryRepository:
     # -- pruning --------------------------------------------------------------
 
     def prune(self, max_entries: int, *, max_payload_bytes: int | None = None) -> dict[str, int]:
-        """Delete this workspace's oldest done entries beyond ``max_entries``.
+        """Delete the library's oldest done entries beyond ``max_entries``.
 
         Undone entries awaiting redo are never pruned. Grouping snapshots
         beyond ``max_payload_bytes`` (newest kept first) are retired. Runs in

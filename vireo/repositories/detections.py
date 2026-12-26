@@ -6,7 +6,7 @@ The services keep everything workspace- or config-dependent:
 ``services/detection_store.py`` resolves the effective detector/classifier
 floors, asks the model-runs domain whether a detector run is pinned, and
 re-syncs the primary subject after id-based deletes; ``services/miss_flags.py``
-resolves the active workspace id and builds the filter-bar scope clause. This
+resolves the catalog key and builds the filter-bar scope clause. This
 repository owns the SQL those steps read and write, plus the one read of a
 detection's subject analysis (``detection_subjects.exposure_ev``) that the
 subject-crop preview applies; ``subjects`` still owns that table's writes.
@@ -29,7 +29,7 @@ steps above (``write_detection_batch``, ``get_detections``,
 
 ``misses`` derives and stores miss flags through the accessor too:
 ``workspace_miss_rows``, ``miss_detection_rows`` and ``write_miss_flags``
-(the caller resolves the workspace and commits).
+(the caller resolves the library and commits).
 """
 
 import sqlite3
@@ -203,7 +203,7 @@ class DetectionsRepository:
             if focus:
                 self.conn.execute("""INSERT INTO subject_focus(detection_id, af, sharp, continuity)
                     VALUES (?, ?, 0, 0) ON CONFLICT(detection_id) DO UPDATE SET af=excluded.af""",
-                    (det_id, focus.match(box)))
+                    (det_id, focus.evidence(box)))
             ids.append(det_id)
 
         self._retire_unproduced_rows(photo_id, detector_model, runtime_fingerprint, ids)
@@ -802,7 +802,7 @@ class DetectionsRepository:
         scope_clause: str,
         scope_params: Sequence[Any],
     ) -> list[dict[str, Any]]:
-        """Return the workspace's non-rejected photos matching ``where``, newest first."""
+        """Return the library's non-rejected photos matching ``where``, newest first."""
         params = [workspace_id]
         if since:
             where = f"({where}) AND p.miss_computed_at >= ?"

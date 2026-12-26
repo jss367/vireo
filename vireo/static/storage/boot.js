@@ -107,6 +107,25 @@ function delegateStorageClick(id, selector, action) {
   });
 }
 
+/** @param {HTMLElement} button */
+function openStorageReview(button) {
+  var category = encodeURIComponent(button.dataset.storageReview || '');
+  var breakdown = document.getElementById('storage-breakdown-' + category);
+  if (!(breakdown instanceof HTMLDetailsElement)) return;
+  var retained = document.getElementById('storage-retained-' + category);
+  var details = breakdown;
+  if (retained instanceof HTMLDetailsElement && retained.dataset.listedRoot === breakdown.dataset.categoryRoot &&
+      retained.dataset.listedBytes === breakdown.dataset.categoryBytes) {
+    details = retained;
+  }
+  details.open = true;
+  var summary = details.querySelector('summary');
+  if (summary) {
+    summary.focus({preventScroll: true});
+    summary.scrollIntoView({block: 'center'});
+  }
+}
+
 /** Buttons in rendered markup carry data attributes; these delegated listeners survive re-renders. */
 function bindStorageRenderedMarkup() {
   for (const id of ['storageLocations', 'storageBreakdown']) {
@@ -117,23 +136,9 @@ function bindStorageRenderedMarkup() {
   delegateStorageClick('storageBreakdown', '[data-storage-cleanup]', function(button) {
     if (button instanceof HTMLButtonElement) cleanupStorage(button);
   });
-  delegateStorageClick('storageGrid', '[data-storage-review]', function(button) {
-    var category = encodeURIComponent(button.dataset.storageReview || '');
-    var breakdown = document.getElementById('storage-breakdown-' + category);
-    if (!(breakdown instanceof HTMLDetailsElement)) return;
-    var retained = document.getElementById('storage-retained-' + category);
-    var details = breakdown;
-    if (retained instanceof HTMLDetailsElement && retained.dataset.listedRoot === breakdown.dataset.categoryRoot &&
-        retained.dataset.listedBytes === breakdown.dataset.categoryBytes) {
-      details = retained;
-    }
-    details.open = true;
-    var summary = details.querySelector('summary');
-    if (summary) {
-      summary.focus({preventScroll: true});
-      summary.scrollIntoView({block: 'center'});
-    }
-  });
+  for (const id of ['storageGrid', 'driveUsage']) {
+    delegateStorageClick(id, '[data-storage-review]', openStorageReview);
+  }
   delegateStorageClick('storageGrid', '[data-storage-manage]', function(button) {
     var target = button.dataset.storageManage || '';
     if (target === 'working-copy-limit') {

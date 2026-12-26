@@ -1,4 +1,4 @@
-"""Canonical, idempotent DDL for photo-specific workspace visibility."""
+"""Canonical, idempotent DDL for photo-specific library visibility."""
 
 def create_photo_visibility_schema(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS workspace_photos (

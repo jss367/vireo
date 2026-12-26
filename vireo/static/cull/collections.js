@@ -54,7 +54,7 @@ async function onCullCollectionChange() {
   state.selectedCollectionId = isFinite(parsed) ? parsed : null;
   // Re-run analysis whenever the scope changes so KEEP/REVIEW/REJECT
   // labels are computed against the selected collection's photos only.
-  // Filtering the existing workspace-wide results client-side would
+  // Filtering the existing library-wide results client-side would
   // leave the labels influenced by photos outside the collection.
   if (state.pipelineResults || state.cullSourceResults) {
     state.cullScopeFailed = true;
@@ -69,7 +69,7 @@ export async function loadPipelineSliderDefaults() {
     state.scoringDefaults = defaults.scoring;
     state.groupingDefaults = defaults.grouping;
   } catch(e) {
-    console.warn('Could not load pipeline config:', e);
+    console.warn('Could not load processing settings:', e);
     var fallback = VireoPipelineConfig.buildSliderDefaults();
     state.scoringDefaults = fallback.scoring;
     state.groupingDefaults = fallback.grouping;

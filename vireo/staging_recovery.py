@@ -148,7 +148,7 @@ def _resolve_entry(
         not os.path.basename(root).startswith("pipeline-")
         or os.path.dirname(root) != os.path.realpath(base)
     ):
-        raise ValueError("staging path is not a pipeline staging directory")
+        raise ValueError("This folder is not a staging directory for a Process run.")
     if not os.path.isdir(root):
         raise ValueError("staging path was not found")
     return _entry_for_pipeline_dir(root, pause_callback=pause_callback)

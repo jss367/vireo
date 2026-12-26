@@ -2,7 +2,7 @@
 
 A backup is a folder under ``<catalog dir>/backups/`` named for when it was
 made. It holds ``catalog.db``, a ``VACUUM INTO`` copy of the catalog that
-passed SQLite's ``quick_check``, the workspaces' pipeline and culling result
+passed SQLite's ``quick_check``, the library's pipeline and culling result
 files (they describe the catalog's photos, so a restored catalog needs the
 ones written alongside it), and ``backup.json`` saying what the copy holds.
 A backup is written into a ``.partial-`` folder and renamed into place, so a
@@ -298,13 +298,13 @@ def _describe_db(path: str, hooks: BackupHooks | None = None) -> JsonDict:
 
 
 def _copy_results(catalog_dir: str, dest: str) -> int:
-    """Copy the workspaces' result files into ``dest``; return how many."""
+    """Copy catalog result files into ``dest`` and return the count."""
     copied = 0
     for path, _kind, _workspace_id in result_files(catalog_dir):
         try:
             shutil.copy2(path, os.path.join(dest, os.path.basename(path)))
         except FileNotFoundError:
-            continue  # a workspace deleted while the backup ran
+            continue  # a result file was removed during backup
         copied += 1
     return copied
 

@@ -126,7 +126,7 @@ interface VireoPageHooks {
   loadMisses?(): unknown;
 
   // ---- Work Locally (vireo-work-locally.js) ----
-  /** Re-render the Workspace page's folder rows after a local-folder status load or job start. */
+  /** Refresh the folder rows in Library tools after a local-folder status load or job start. */
   loadWsFolders?(): unknown;
 
   // ---- The export modal (vireo-export-presets.js, vireo-export-collisions.js) ----

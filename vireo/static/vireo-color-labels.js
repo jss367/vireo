@@ -1,4 +1,4 @@
-/* Workspace-specific descriptions for the five photo color labels. */
+/* Library-specific descriptions for the five photo color labels. */
 (function () {
   'use strict';
 

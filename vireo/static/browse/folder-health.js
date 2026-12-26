@@ -34,7 +34,7 @@ function folderHealthTouchesActiveScope(/** @type {BrowseFolderHealthChange | un
   var wentMissing = detail && Array.isArray(detail.wentMissing) ? detail.wentMissing : [];
   var changedIds = restored.concat(wentMissing);
   // The null-baseline fallback intentionally carries no ids. Conservatively
-  // reload because the server only knows that this workspace changed.
+  // reload because the server only knows that the library changed.
   if (!changedIds.length) return true;
   return changedIds.some(function(/** @type {number} */ folderId) {
     return folderRowsContainScope(beforeRows, folderId, scopeId) ||
@@ -48,7 +48,7 @@ export async function refreshBrowseAfterFolderHealthChange(/** @type {BrowseFold
   // browseScopeGen here would make any in-flight sidebar click
   // (filterByFolder/filterByKeyword/filterByCollection) or the initial
   // collection deep-link replay look stale, and its own guard would then
-  // silently discard the requested scope — leaving Browse on the workspace
+  // silently discard the requested scope — leaving Browse on the library
   // grid instead of the user's newer selection.
   // folderHealthRefreshSeq below is the only counter this refresh needs.
 
@@ -67,7 +67,7 @@ export async function refreshBrowseAfterFolderHealthChange(/** @type {BrowseFold
 
   // Refresh the scope controls first. If the selected folder just went
   // offline it disappears from /api/folders; clear that stale scope before
-  // reloading the grid so Browse falls back to the available workspace.
+  // reloading the grid so Browse falls back to the available library.
   //
   // Pass ``shouldRender`` into each loader: without it, two overlapping
   // health events (a folder flapping, or the modal check racing the
@@ -112,7 +112,7 @@ export async function refreshBrowseAfterFolderHealthChange(/** @type {BrowseFold
 
   // A transition in an unrelated folder cannot change a leaf-folder result
   // set. Keep its selection, detail panel, and scroll position intact while
-  // still refreshing workspace-wide sidebar and summary counts.
+  // still refreshing library-wide sidebar and summary counts.
   if (!activeScopeWasAffected && pagination.ready) {
     refreshBrowseCounts();
     return;
@@ -173,7 +173,7 @@ function settleActiveFolderScope(
 async function reloadGridAfterFolderHealth(/** @type {() => boolean} */ isCurrent) {
   // Preserve the active collection: resetAndLoad's default is to clear
   // ``activeCollectionId`` for non-dashboard scopes, which would kick a user
-  // viewing a normal collection back to the unscoped workspace grid whenever
+  // viewing a normal collection back to the unscoped library grid whenever
   // folder health changes.
   var gridReloadStatus = await resetAndLoad({
     preserveCollection: true,

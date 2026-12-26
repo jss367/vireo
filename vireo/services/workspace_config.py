@@ -17,10 +17,8 @@ if TYPE_CHECKING:
 def browse_stack_settings(db: Database, global_config: JsonDict | None = None) -> BrowseStackConfig:
     """Resolve Browse's stack settings for the library.
 
-    Reads through ``get_effective_config`` so a per-workspace override of
-    ``browse_stack_time_gap`` / ``browse_stack_split_mode`` applies — a
-    workspace of 20fps flight sequences and one of hand-held portraits
-    want different gaps.
+    Apply library overrides for ``browse_stack_time_gap`` and
+    ``browse_stack_split_mode`` before normalizing the values.
     """
     if global_config is None:
         return normalize_browse_stack_config(None)

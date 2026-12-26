@@ -37,9 +37,9 @@ MAX_CHOICE_OVER = 500
 
 @dataclass(frozen=True)
 class PhotoScope:
-    """A set of photos in the active workspace: a folder subtree, a
+    """A set of photos in the library: a folder subtree, a
     collection and a universal-filter rule tree, each optional, combined
-    with AND. The empty scope is every photo the workspace can see."""
+    with AND. The empty scope is every photo the library can see."""
 
     folder_id: int | None = None
     collection_id: int | None = None
@@ -87,7 +87,7 @@ def contenders_in_scope(
 ) -> list[int]:
     """The species' highlights within ``scope``, newest selection first.
 
-    Only photos that are still eligible count: visible in the workspace, not
+    Only photos that are still eligible count: visible in the library, not
     rejected and still in the species' Highlights bucket. Raises
     ``ValueError`` on a malformed rule tree or an unknown collection.
     """

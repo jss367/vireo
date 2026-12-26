@@ -1,9 +1,9 @@
 """Persistence for the dashboard, coverage and pipeline-plan counters.
 
-Everything here is a read over the active workspace's photos, detections,
+Everything here is a read over the library's photos, detections,
 classifier runs, masks and caches. The composition lives in
 ``services/stage_counts.py`` and ``services/dashboard_stats.py``: they
-resolve the workspace-effective ``detector_confidence`` and
+resolve the effective library ``detector_confidence`` and
 ``preview_max_size`` through ``Database.get_effective_config``, build the
 photo scope (``scope_clause`` here, or the Dashboard's
 ``dashboard_scope_clause``, which reaches into the folder and collection
@@ -11,11 +11,9 @@ domains), and pass the resulting SQL fragment and parameters in. The query
 text is unchanged from ``db.py``; the large-library budgets in
 ``docs/ARCHITECTURE.md`` depend on it.
 
-The active workspace is resolved lazily through ``workspace_id_fn``
-(``Database._ws_id``): each workspace-scoped read resolves it before running
-any SQL and raises ``RuntimeError`` when none is set, while
-``stage_scope_ids`` and the readers taking an explicit ``workspace_id`` never
-resolve it. Callers reach the repository as ``db.stats`` (a fresh repository
+Library queries use the catalog key supplied by ``workspace_id_fn``.
+Some counters accept a key directly.
+Callers reach the repository as ``db.stats`` (a fresh repository
 per access, see ``Database.stats``); there are no forwarding wrappers on
 ``Database``.
 """
@@ -62,7 +60,7 @@ class StatsRepository:
     ) -> tuple[str, list[int]]:
         """Build a (clause, params) pair to scope a query to photo_ids.
 
-        Returns ('', []) when photo_ids is None (whole-workspace scope).
+        Returns ('', []) when photo_ids is None (whole-library scope).
         Returns (' AND p.id IN (NULL)', []) for an empty set, which is the
         intentional "no photos in scope" sentinel — callers asked for
         "this collection" and the collection resolved to zero photos.
@@ -86,7 +84,7 @@ class StatsRepository:
         return f" AND {table_alias}.id IN (SELECT id FROM scope_ids)", []
 
     def folder_linked(self, folder_id):
-        """Return whether ``folder_id`` is linked to the workspace."""
+        """Return whether ``folder_id`` is linked to the library."""
         linked = self.conn.execute(
             "SELECT 1 FROM workspace_visible_folders "
             "WHERE workspace_id = ? AND folder_id = ?",
@@ -95,7 +93,7 @@ class StatsRepository:
         return bool(linked)
 
     def get_coverage(self, min_conf, scope_sql, scope_params, select_fragment):
-        """Per-stage coverage counts over accessible workspace photos."""
+        """Per-stage coverage counts over accessible library photos."""
         ws = self.workspace_id_fn()
         photo_row = self.conn.execute(
             f"""SELECT
@@ -723,7 +721,7 @@ class StatsRepository:
         detection_predicate = self._mask_detection_predicate("d", rescue_floors)
         from repositories.subject_order import primary_order_sql
 
-        # Check the primary for this workspace and rescue floor. Merely
+        # Check the primary for the library and rescue floor. Merely
         # finding the old detection among today's candidates is insufficient.
         primary = detection_predicate.replace("d.", "d2.")
         answered = f"""{CURRENT_SEGMENTATION_MISS_SQL}
@@ -779,7 +777,7 @@ class StatsRepository:
         }
 
     def has_quality_input_recipe(self, scope_sql, scope_params):
-        """Whether any workspace photo in scope has a recipe-rendered quality
+        """Whether any library photo in scope has a recipe-rendered quality
         input, i.e. a prior run analysed it with RAW exposure correction."""
         return self.conn.execute(
             "SELECT 1 FROM photos p JOIN photo_workspace_visibility wf ON wf.photo_id=p.id "
@@ -1298,7 +1296,7 @@ class StatsRepository:
     ):
         """Prediction review status and classified-photo counts."""
 
-        # Review status lives in prediction_review (workspace-scoped).
+        # Review status lives in prediction_review (library-scoped).
         # Left-joining lets us count pending rows (those without a review row)
         # and bucket them into the pending column via COALESCE.
         #

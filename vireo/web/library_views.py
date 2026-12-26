@@ -159,7 +159,10 @@ def create_library_blueprint(
                 return jsonify(detail)
             if body.get("ids_only") is True:
                 if resolved.ranked is not None or "sort" in body or "group" in body or body.get("stacks"):
-                    return jsonify(ids=resolved.ordered_ids(body))
+                    result: JsonDict = {"ids": resolved.ordered_ids(body)}
+                    if resolved.coverage is not None:
+                        result["coverage"] = resolved.coverage
+                    return jsonify(result)
                 return jsonify(ids=db.library.identities(resolved.rel))
             if not body.get("preview"):
                 resolved.prepare_page()

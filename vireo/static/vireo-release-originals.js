@@ -1,4 +1,4 @@
-/* Shared by Browse and Storage: managed originals are shared across workspaces. */
+/* Browse and Storage use the same cache of managed originals. */
 window.VireoReleaseOriginals = (function() {
   var running = false;
   var confirming = false;

@@ -10,6 +10,17 @@ from scanner import ScanOptions
 from services import photo_ingest, workspace_folders
 
 
+def test_audit_page_explains_scope_before_running_checks(app_and_db):
+    app, _ = app_and_db
+    response = app.test_client().get("/audit")
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    intro, button, _ = page.partition('id="btnRunAll"')
+    assert button
+    assert "Checks run across your library" in intro
+    assert "view, filters, and selection" in intro
+
+
 def test_check_drift_detects_xmp_change(tmp_path):
     """check_drift detects when XMP was modified after scan."""
     from audit import check_drift
@@ -914,7 +925,7 @@ def test_verify_hashes_missing_file_updates_orphans_verdict(tmp_path):
 
 
 def test_build_summary_missing_folder_blocks_intact(tmp_path):
-    """A workspace folder marked missing must surface as a problem even
+    """A library folder marked missing must surface as a problem even
     when every recorded check is clean: the scoped queries all exclude
     missing folders, so without this the banner would show green over
     an entire offline folder of photos."""
@@ -953,10 +964,8 @@ def test_untracked_and_sidecar_endpoints_use_workspace_roots(
     tmp_path, monkeypatch,
 ):
     """/api/audit/untracked and /api/audit/sidecars derive their scan
-    roots server-side from the active workspace: a request with no
-    ``root`` params still scans everything, stray client params are
-    ignored, and the recorded audit run reflects the real workspace —
-    a client-scoped request can never certify a clean workspace check.
+    roots from the library folders. Ignore client-supplied roots so a
+    partial scan cannot mark the library as clean.
     """
     monkeypatch.setenv("HOME", str(tmp_path))
     import config as cfg
@@ -980,7 +989,7 @@ def test_untracked_and_sidecar_endpoints_use_workspace_roots(
     db = Database(db_path)
     scan(root, db)
 
-    # Material that only a real scan of the workspace root would find
+    # Material that only a real scan of the library root would find
     Image.new('RGB', (60, 60)).save(os.path.join(root, 'new.jpg'))
     write_sidecar(os.path.join(root, 'ghost.xmp'),
                   flat_keywords={'Gone'}, hierarchical_keywords=set())
@@ -992,7 +1001,7 @@ def test_untracked_and_sidecar_endpoints_use_workspace_roots(
     )
     client = app.test_client()
 
-    # No root params: the server derives the workspace roots itself.
+    # No root params: the server derives the library roots itself.
     resp = client.get("/api/audit/untracked")
     assert resp.status_code == 200
     untracked = resp.get_json()
@@ -1000,7 +1009,7 @@ def test_untracked_and_sidecar_endpoints_use_workspace_roots(
     assert untracked[0]['path'].endswith('new.jpg')
 
     # A stray client root pointing at an empty dir is ignored, not
-    # honored — the workspace root is still what gets scanned.
+    # honored — the library root is still what gets scanned.
     empty = str(tmp_path / "empty")
     os.makedirs(empty)
     resp = client.get("/api/audit/sidecars", query_string={"root": empty})

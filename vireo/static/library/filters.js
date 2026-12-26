@@ -7,6 +7,18 @@ function specificPhotos(count) {
   return count.toLocaleString() + (count === 1 ? ' specific photo' : ' specific photos');
 }
 
+// Highlights and Life List group photos by their species tags. A filter for
+// photos missing a species tag empties Life List and leaves Highlights only
+// the tags above or below species rank; one for photos missing a place tag
+// is a tagging chore, not a way to choose photos. Those tabs offer neither.
+const TAG_GROUPED_TOOLS = new Set(['highlights','life-list']);
+const MISSING_TAG_FIELDS = ['has_species','has_location_keyword'];
+
+/** @param {Rule} rule */
+function missingTag(rule) {
+  return MISSING_TAG_FIELDS.includes(rule.field) && rule.op === 'is' && [false,0,'0'].includes(rule.value);
+}
+
 // Rules the Library adds itself. The filter bar has no field for most of them,
 // so their words are written here. A rule made from a named row carries that
 // name in `label`; the stored value is an identity no user has seen.
@@ -34,6 +46,34 @@ function fieldWords(rule) {
   const value = rule.value === true ? 'yes' : rule.value === false ? 'no' : rule.value;
   return [name.charAt(0).toUpperCase() + name.slice(1), bar.opLabels()[rule.op] || rule.op,
     value == null ? '' : String(value)].filter(Boolean).join(' ');
+}
+
+// Offer the filters that mean something in this tab among the Filters
+// panel's quick filters. A filter already in force keeps its chip and its
+// button either way.
+/** @param {string} tool */
+export function showFilters(tool) {
+  bar.hideMissingShortcuts(TAG_GROUPED_TOOLS.has(tool) ? MISSING_TAG_FIELDS : []);
+}
+
+// The leaves every photo in the view must match. The bar stores a quick
+// filter as a one-rule "any" group, which requires its rule too.
+/** @param {Rule[]} rules @returns {Rule[]} */
+function required(rules) {
+  return rules.flatMap(rule => !Array.isArray(rule.rules) ? [rule]
+    : (rule.mode ?? 'all') === 'all' || (rule.mode === 'any' && rule.rules.length === 1)
+      ? required(rule.rules) : []);
+}
+
+// The sentence a tag-grouped tab shows while a "Missing species" filter
+// narrows every photo in the view, so an empty or thin page has its reason.
+/** @param {string} tool @param {Rule} view @returns {string} */
+export function missingTagNote(tool, view) {
+  if (!TAG_GROUPED_TOOLS.has(tool)) return '';
+  if (!required(fields(view)).some(rule => rule.field === 'has_species' && missingTag(rule))) return '';
+  return tool === 'life-list'
+    ? '“Missing species” is on. Life List counts only species-rank tags, which that filter excludes.'
+    : '“Missing species” is on, so only tags above or below species rank, such as a genus, appear here.';
 }
 
 /** @param {Rule} rule @returns {string} */

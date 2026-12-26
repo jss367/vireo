@@ -1,4 +1,4 @@
-// Workspace overrides and their debounced saves.
+// Library overrides and their debounced saves.
 // ES module.
 
 import {
@@ -9,7 +9,7 @@ import { renderOverrideLinks } from './page.js';
 import { safeFetch, showToast } from './shared.js';
 import { state } from './state.js';
 
-/* ---------- Workspace Config Overrides ---------- */
+/* ---------- Library Config Overrides ---------- */
 var _wsOverridesLoaded = false;
 export async function loadWsOverrides() {
   try {

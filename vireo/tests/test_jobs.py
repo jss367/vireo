@@ -279,7 +279,7 @@ def test_workspace_transfer_reservation_covers_pipeline_persistence(monkeypatch)
     thread.start()
     try:
         assert entered.wait(synchronization_timeout(10))
-        with pytest.raises(WorkspaceBusyError, match="a pipeline being added to the queue"):
+        with pytest.raises(WorkspaceBusyError, match="a Process run being added to the queue"):
             runner.start_singleton("send-to-nas", lambda job: None, singleton_key="archive",
                                    workspace_id=1, exclusive_workspace=True)
     finally:

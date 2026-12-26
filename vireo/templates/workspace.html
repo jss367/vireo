@@ -92,15 +92,16 @@
     <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
       Photos with at least one keyword of these types drop out of "Needs Identification" and are skipped by the classifier.
     </div>
-    <div id="subjectTypesContent" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+    <fieldset id="subjectTypesContent" disabled aria-label="Keyword types that count as identified" style="border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
       <label style="font-size:13px;cursor:pointer;"><input type="checkbox" data-subject-type="taxonomy" style="accent-color:var(--accent);margin-right:4px;">Taxonomy <span style="color:var(--text-dim);font-size:11px;">(species)</span></label>
       <label style="font-size:13px;cursor:pointer;"><input type="checkbox" data-subject-type="individual" style="accent-color:var(--accent);margin-right:4px;">Individual <span style="color:var(--text-dim);font-size:11px;">(people, pets)</span></label>
       <label style="font-size:13px;cursor:pointer;"><input type="checkbox" data-subject-type="location" style="accent-color:var(--accent);margin-right:4px;">Location</label>
       <label style="font-size:13px;cursor:pointer;"><input type="checkbox" data-subject-type="genre" style="accent-color:var(--accent);margin-right:4px;">Genre <span style="color:var(--text-dim);font-size:11px;">(landscape, sunset, …)</span></label>
       <label style="font-size:13px;cursor:pointer;"><input type="checkbox" data-subject-type="general" style="accent-color:var(--accent);margin-right:4px;">General</label>
       <button id="saveSubjectTypesBtn" style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:5px 12px;font-size:12px;cursor:pointer;font-weight:500;">Save</button>
-      <span id="subjectTypesStatus" style="font-size:12px;color:var(--text-dim);"></span>
-    </div>
+    </fieldset>
+    <span id="subjectTypesStatus" role="status" style="font-size:12px;color:var(--text-secondary);">Loading identification settings…</span>
+    <button type="button" class="btn btn-secondary" id="retrySubjectTypes" hidden>Retry</button>
   </div>
 
   <!-- Recent Jobs -->

@@ -255,7 +255,7 @@ FIND_HEAD = 'Find the head with view_photo(view="source") and pass its center_x 
 _COLLECTION_KEYS = ("id", "name", "photo_count", "available_photo_count",
                     "offline_photo_count", "has_visual", "can_add_photos")
 _FOLDER_KEYS = ("id", "name", "parent_id", "path", "photo_count", "status",
-                "is_workspace_root")
+                "is_library_root", "is_workspace_root")
 
 PREVIEW_SIZE = 1920
 # Most photos one contact sheet holds (``services.contact_sheet.MAX_SHEET_PHOTOS``;
@@ -800,7 +800,8 @@ def _register_catalog_tools(server, client):
     @server.tool()
     def list_folders(query: str | None = None) -> dict:
         """Folders in the library with their ids, paths and photo
-        counts. ``query`` keeps only folders whose path contains it
+        counts. ``is_library_root`` marks a folder added as a library root.
+        ``query`` keeps only folders whose path contains it
         (case-insensitive)."""
         rows = client.get_json("/api/folders")
         needle = (query or "").casefold()
@@ -808,6 +809,9 @@ def _register_catalog_tools(server, client):
             _pick(row, _FOLDER_KEYS) for row in rows
             if not needle or needle in (row.get("path") or "").casefold()
         ]
+        for folder in folders:
+            if "is_workspace_root" in folder:
+                folder["is_library_root"] = folder["is_workspace_root"]
         return {"folders": folders, "total": len(folders)}
 
     @server.tool()
@@ -1916,6 +1920,7 @@ def _unfinished_jobs(client):
     jobs = client.get_json("/api/jobs")["active"]
     return [
         {**_pick(job, ("id", "type", "status", "workspace_id")),
+         "catalog_id": job.get("workspace_id"),
          "scope": (job.get("config") or {}).get("collection_name")}
         for job in jobs
         if job.get("type") in _PROCESS_JOB_TYPES and job.get("status") not in TERMINAL_JOB_STATUSES
@@ -1986,8 +1991,8 @@ def _register_process_tools(server, client):
         library's latest review results, even for a few photos. ``reclassify``
         detects and classifies again instead of reusing earlier results; use it
         when the user asks, or when a run reports boxes that need it.
-        ``unfinished_jobs`` lists imports and runs already under way; do not
-        start a second run over the same photos.
+        ``unfinished_jobs`` lists imports and runs already under way with their
+        ``catalog_id``. Avoid starting a second run over the same photos.
 
         For automatic_frame_failure only, pass repair_frames mapping each failed
         photo ID to the reported source_generation. Use those photo_ids and

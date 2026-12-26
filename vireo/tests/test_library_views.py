@@ -861,6 +861,7 @@ def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared
     assert {row["id"] for row in data["photos"]} == {1, remote}
     assert data["coverage"]["indexed"] == 2
     assert data["coverage"]["candidates"] == 4
+    assert post(client, view=query, ids_only=True)["coverage"] == data["coverage"]
     assert data["visual_search"] is True
 
     # The older photo scores higher. A date sort would put it last.

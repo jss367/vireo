@@ -41,7 +41,7 @@ def selection_ids(body: object) -> list[int]:
 
 
 def _label_selection(db: Database) -> JsonDict:
-    """Describe workspace defaults separately from the stored prediction run."""
+    """Describe library defaults separately from the stored prediction run."""
     paths = workspace_config.classification_labels(db)
     saved = {meta["labels_file"]: meta for meta in get_saved_labels()}
     metas = ([saved.get(path, {"labels_file": path}) for path in paths]

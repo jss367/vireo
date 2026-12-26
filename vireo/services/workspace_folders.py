@@ -1,14 +1,9 @@
 """Manage linked library folders and their descendants.
 
-Every change to a workspace's folder set changes what the new-images walk
-counts, so each one invalidates ``Database``'s process cache for the
-workspaces it touched, through the façade's public invalidators and deferred
-to the outermost durable commit with ``db.after_commit`` so a concurrent
-new-images poll nested inside a larger transaction (``add_folder``,
-workspace creation) cannot snapshot the incremented generation, read the
-pre-commit folder links, and publish that stale result for the full TTL.
-Inside a caller's unit the link is a savepoint of it, and the invalidation
-waits for the caller's commit.
+Changes to library folders affect the count of new images. Defer cache
+invalidation with ``db.after_commit`` until the outer transaction commits.
+Otherwise a concurrent poll can read the old folder links and publish
+stale results for the new cache generation.
 
 The SQL is ``WorkspaceFolderRepository``'s (``db.workspace_folders``).
 """
@@ -30,9 +25,9 @@ if TYPE_CHECKING:
 def _link_folder_subtree(
         db: Database, workspace_id: int, folder_id: int, *, is_root: bool,
         restore_removed: bool) -> None:
-    """Link a folder + descendants to a workspace (no commit).
+    """Link a folder + descendants to the library (no commit).
 
-    Without ``restore_removed``, descendants the workspace explicitly
+    Without ``restore_removed``, descendants the library explicitly
     removed stay removed; the folder itself is always linked.
     """
     repo = db.workspace_folders
@@ -62,7 +57,7 @@ def add_workspace_folder(
     with db.transaction():
         _link_folder_subtree(
             db, workspace_id, folder_id, is_root=is_root, restore_removed=restore_removed)
-        # The folder's untracked files now count toward this workspace's
+        # The folder's untracked files now count toward the library's
         # new-images backlog. Drop any stale cached payload so the next read
         # recomputes against the updated folder set. Deferred to the
         # outermost commit so a nested savepoint release never bumps the
@@ -73,7 +68,7 @@ def add_workspace_folder(
 
 def add_workspace_folder_exact(
         db: Database, workspace_id: int, folder_id: int, *, is_root: bool = False) -> None:
-    """Link exactly one folder to a workspace, without its descendants.
+    """Link exactly one folder to the library, without its descendants.
 
     Scanner-owned restricted scopes use this when the caller has already
     selected the exact folders being touched. The regular
@@ -98,24 +93,24 @@ def remember_workspace_folder_removals(
 
 
 def remove_workspace_folder(db: Database, workspace_id: int, folder_id: int) -> None:
-    """Unlink a single folder from a workspace."""
+    """Unlink a single folder from the library."""
     # The removal record and the unlink land together.
     with db.transaction():
         remember_workspace_folder_removals(db, workspace_id, [folder_id])
         db.workspace_folders.remove(workspace_id, folder_id)
-        # The folder no longer contributes to this workspace's new-images
+        # The folder no longer contributes to the library's new-images
         # backlog. Drop the cached payload so the banner reflects the change.
         db.after_commit(lambda: db.invalidate_new_images_cache_for_workspace(workspace_id))
 
 
 def remove_workspace_folder_tree(db: Database, workspace_id: int, folder_id: int) -> None:
-    """Unlink a folder and its path descendants from a workspace."""
+    """Unlink a folder and its path descendants from the library."""
     folder_ids = db.folders.subtree_ids_by_path(folder_id)
     # The removal records and the unlinks land together.
     with db.transaction():
         remember_workspace_folder_removals(db, workspace_id, folder_ids, recursive=True)
         db.workspace_folders.remove_tree(workspace_id, folder_ids)
-        # The folder no longer contributes to this workspace's new-images
+        # The folder no longer contributes to the library's new-images
         # backlog. Drop the cached payload so the banner reflects the change.
         db.after_commit(lambda: db.invalidate_new_images_cache_for_workspace(workspace_id))
 
@@ -144,18 +139,18 @@ def materialize_workspace_descendants(db: Database, workspace_id: int) -> None:
 
 
 def get_workspace_folders(db: Database, workspace_id: int) -> list[sqlite3.Row]:
-    """Return all explicit folder links for a workspace.
+    """Return all explicit folder links for the library.
 
     Parent folders are recursive roots: if a linked folder has known
     descendants in ``folders``, keep those descendants linked internally so
-    existing workspace-scoped photo queries continue to work.
+    existing library-scoped photo queries continue to work.
     """
     materialize_workspace_descendants(db, workspace_id)
     return db.workspace_folders.list_folders(workspace_id)
 
 
 def get_workspace_root_folder_ids(db: Database, workspace_id: int | None = None) -> list[int]:
-    """Return just the ids of the workspace's user-facing roots.
+    """Return just the ids of the library's user-facing roots.
 
     ``get_workspace_folder_roots`` computes a per-root subtree photo
     count with a correlated prefix scan over ``photos`` — sub-second on
@@ -163,10 +158,7 @@ def get_workspace_root_folder_ids(db: Database, workspace_id: int | None = None)
     need to know *which* roots exist (the Work Locally blocker poll runs
     every 15s on Browse) must not pay for counts they discard.
 
-    Defaults to the active workspace (raising ``RuntimeError`` when none
-    is active, like every workspace-scoped accessor); an explicit
-    ``workspace_id`` is accepted for parity with
-    ``get_workspace_folder_roots``, whose callers already hold one.
+    Default to the catalog key, as in ``get_workspace_folder_roots``.
     """
     if workspace_id is None:
         workspace_id = db.catalog_key
@@ -180,36 +172,22 @@ def get_workspace_root_folder_ids(db: Database, workspace_id: int | None = None)
 
 
 def get_workspace_folder_roots(db: Database, workspace_id: int) -> list[sqlite3.Row]:
-    """Return user-facing workspace roots, hiding covered descendants.
+    """Return user-facing library roots, hiding covered descendants.
 
-    Each row carries ``workspace_photo_count``: the number of photos this
-    root contributes to the workspace, counting the whole subtree (the
-    root plus all of its descendant folders that are linked to this
-    workspace), not just photos sitting directly in the root. This matches
-    what the user actually sees in the workspace — visibility is scoped by
-    ``workspace_folders`` membership, so a descendant detached from the
-    workspace is correctly excluded. The ``folders.photo_count`` column is
-    a direct-only count and would read as a misleading "0 photos" for a
-    root whose images all live in subfolders.
-
-    Descendants whose ``folders.path`` has been rebased under
-    ``local-folders/`` by staging are matched via
-    ``local_folder_mappings.source_path`` too, otherwise the ancestor
-    workspace's root would underreport its photos while
-    ``workspace_folders`` still makes them visible.
+    ``workspace_photo_count`` includes all linked descendants. The direct
+    count in ``folders.photo_count`` would miss photos in subfolders. For
+    staged folders, also match ``local_folder_mappings.source_path`` so
+    rebasing paths under ``local-folders/`` preserves the original counts.
     """
     materialize_workspace_descendants(db, workspace_id)
     return db.workspace_folders.roots(workspace_id)
 
 
 def workspace_has_folder_link(db: Database, folder_id: int, workspace_id: int | None = None) -> bool:
-    """True iff the workspace has a real or inherited folder link.
+    """True iff the library has a real or inherited folder link.
 
-    Excludes ``workspace_photos`` grants, which only make a photo
-    visible, not the whole folder. Folder-wide mutations such as
-    ``/api/folders/<id>/relocate`` must gate on this view so a workspace
-    holding only a photo-specific grant for one photo cannot rewrite
-    paths for the hidden sibling photos owned by other workspaces.
+    An individual photo grant cannot authorize relocating the whole folder
+    and changing the paths of unrelated photos.
     """
     if workspace_id is None:
         workspace_id = db.catalog_key
@@ -219,16 +197,11 @@ def workspace_has_folder_link(db: Database, folder_id: int, workspace_id: int | 
 
 
 def get_audit_root_paths(db: Database, workspace_id: int | None = None) -> list[str]:
-    """Paths of the active workspace's audit scan roots.
+    """Paths of the library's audit scan roots.
 
-    Returns real ``workspace_folders`` roots only -- folders a workspace
-    reaches solely through a ``workspace_photos`` grant are excluded,
-    even when they would otherwise appear parentless in
-    ``folders.tree``. The audit treats the result as storage roots to
-    walk the filesystem under, and including a grant-only folder would
-    let ``/api/audit/untracked`` surface hidden sibling files that
-    ``/api/audit/import-untracked`` would then import under a real
-    workspace link.
+    Only linked folders can be scanned. An individual photo grant must
+    never expose its siblings to Untracked Files or allow a later import
+    of the whole folder.
     """
     if workspace_id is None:
         workspace_id = db.catalog_key
@@ -237,7 +210,7 @@ def get_audit_root_paths(db: Database, workspace_id: int | None = None) -> list[
 
 def get_workspace_extensions(db: Database) -> list[str]:
     """Return distinct lowercased file extensions for photos in the
-    active workspace, sorted alphabetically.
+    library, sorted alphabetically.
 
     Used by the smart-collection rule editor to populate the Extension
     value dropdown — a free-text input silently failed when users typed
@@ -261,10 +234,10 @@ def get_workspace_extensions(db: Database) -> list[str]:
 def add_folder(
         db: Database, path: str, name: str | None = None, parent_id: int | None = None, *,
         workspace_root: bool = True, link_to_workspace: bool = True) -> int:
-    """Insert a folder. Automatically links it to the active workspace.
+    """Insert a folder. Automatically links it to the library.
 
     ``workspace_root`` controls whether that automatic link is a
-    user-facing workspace root. Scanner-discovered descendants pass
+    user-facing library root. Scanner-discovered descendants pass
     ``False`` so recursive roots do not expand over time.
 
     ``link_to_workspace`` controls whether the auto-link happens at
@@ -273,14 +246,14 @@ def add_folder(
     roots: those parents only need to exist for ``folders.parent_id``
     integrity, and letting ``add_workspace_folder`` fire would
     subtree-cascade every pre-existing descendant of the destination
-    into the active workspace.
+    into the library.
 
     Returns the folder id.
     """
-    # The folder row and its workspace link land together.
+    # The folder row and its library link land together.
     with db.transaction():
         folder_id = db.folders.add(path, name, parent_id)
-        # Auto-link to active workspace
+        # Auto-link to library
         workspace_id = db.catalog_key
         if link_to_workspace and workspace_id is not None:
             add_workspace_folder(
@@ -314,21 +287,14 @@ def check_folder_health(db: Database, *, checkpoint: Callable[[], object] | None
 
 def workspace_unlinked_folder_count(db: Database, folder_paths: Iterable[str]) -> int:
     """Count distinct paths in ``folder_paths`` whose folders are not
-    linked to the active workspace.
+    linked to the library.
 
     A folder path is "unlinked" when either no row exists in ``folders``
     for that path or a row exists but no ``workspace_folders`` entry
-    connects it to the active workspace.
+    connects it to the library.
 
-    Used by the import-mode pipeline plan to decide whether a scan over
-    already-imported files would be a real no-op for the active
-    workspace. ``scanner.scan`` calls ``_ensure_folder`` (which calls
-    ``add_folder``) for each walked directory, and ``add_folder``
-    auto-links the folder to the active workspace via
-    ``workspace_folders``. So when the user re-imports files that were
-    indexed in a different workspace, scan still mutates state by
-    attaching folders to the active workspace — and the plan must
-    report that as ``will-run`` instead of claiming ``done-prior``.
+    The import plan reports work when a scan would link folders to the
+    library even if their photos already have catalog records.
     """
     if not folder_paths:
         return 0

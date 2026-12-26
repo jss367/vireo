@@ -143,7 +143,7 @@ def miss_config_from_effective(effective_config):
 
 
 def _effective_detector_confidence(db):
-    """Read the active workspace detector floor via the shared miss config."""
+    """Read the library detector floor via the shared miss config."""
     import config as cfg
 
     return miss_config_from_effective(
@@ -152,7 +152,7 @@ def _effective_detector_confidence(db):
 
 
 def _fetch_workspace_miss_rows(db, detector_confidence=None):
-    """Fetch all active-workspace photo rows needed to derive miss flags."""
+    """Fetch all library photo rows needed to derive miss flags."""
     if detector_confidence is None:
         detector_confidence = _effective_detector_confidence(db)
     ws_id = db.catalog_key
@@ -359,10 +359,10 @@ def compute_misses_for_workspace(
     db, pipeline_config, collection_id=None, exclude_photo_ids=None, now=None,
     detector_confidence=None, since=None, photo_ids=None, *, progress=None, before_commit=None,
 ):
-    """Compute and persist miss flags for photos in the active workspace.
+    """Compute and persist miss flags for photos in the library.
 
     Reads per-photo features from `photos` (restricted to folders linked to
-    the active workspace), groups by `burst_id`, calls classify_miss for
+    the library), groups by `burst_id`, calls classify_miss for
     each photo with its siblings as context, then writes the three flags
     and a timestamp in a single batch.
 
@@ -370,7 +370,7 @@ def compute_misses_for_workspace(
     singleton-specific thresholds inside classify_miss.
 
     When `collection_id` is given, only photos in that collection have
-    their flags and `miss_computed_at` rewritten. Other workspace photos
+    their flags and `miss_computed_at` rewritten. Other library photos
     still contribute burst-sibling context to the classifier, but are
     not touched — so a partial pipeline run does not stamp
     `miss_computed_at` on photos outside its scope, which would
@@ -396,15 +396,15 @@ def compute_misses_for_workspace(
         log.info("Miss detection disabled via miss_enabled=false")
         return 0
 
-    # Detections are global now; scope *photos* to the workspace via
+    # Detections are global now; scope *photos* to the library via
     # workspace_folders and filter detections at read time by the
-    # workspace-effective detector_confidence threshold. Photos whose
+    # effective library detector_confidence threshold. Photos whose
     # highest-confidence box is below threshold are legitimate no_subject
     # candidates.
     if detector_confidence is None:
         detector_confidence = _effective_detector_confidence(db)
     # max_prediction_conf is the highest current-label-set classifier confidence
-    # across all detections of the photo, ignoring the workspace detector_confidence
+    # across all detections of the photo, ignoring the library detector_confidence
     # cutoff. A classifier prediction at or above
     # `miss_classifier_override_conf` overrides the no_subject flag — the
     # canonical case is a hummingbird where megadetector returned a

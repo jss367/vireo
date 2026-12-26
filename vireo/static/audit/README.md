@@ -32,7 +32,7 @@ at a time. A Jobs link specifies the job ID. Otherwise each tab shows its
 latest saved report. A selection generation drops responses after a tab
 change. The job and report keys include the Library review token when
 present. A review uses the fixed collection, skips both folder walks, and
-never records workspace coverage.
+never records whole-library coverage.
 
 Every completed check refreshes the summary banner. Rendered rows carry
 `data-photo-id` (Drift also `data-direction`) or a row index `data-idx`
@@ -50,11 +50,21 @@ keeps the job ID in the URL. Opening a job follows the existing run and
 loads individual reports on demand. Jobs keeps the small counts and step
 statuses in history, with compressed reports beside the catalog.
 
+## What a check covers
+
+An Audit run covers either the whole library or one Library view's fixed
+review. Filters or selections changed after the review was taken do not
+change what it checks. Camera Clocks and GPS Jumps read stored metadata for
+photos in available folders and group the usable evidence by folder and
+camera. Untracked Files and Stray Sidecars scan library folder roots, so
+they run only for the whole library. Adding a single photo does not include
+its siblings in a folder scan.
+
 ## Bulk keyword repairs
 
-The saved Drift report carries the rows and a `review_token` for their
-differences. The table displays 100 rows at a time. Bulk actions cover
-the complete report in this scope.
+The saved Drift report carries the rows and a `review_token` for the catalog
+and their differences. The table displays 100 rows at a time. Bulk actions
+cover the complete report in this scope.
 `POST /api/audit/resolve-all` requires that token and a direction. A stale
 review returns HTTP 409 and the page scans again. Each repair rechecks
 its row inside the history transaction so a later change stops the run

@@ -427,7 +427,7 @@ function beginBrowseReload(/** @type {BrowseReloadOptions} */ options) {
     // Callers that need the current collection scope to survive a reset
     // (folder-health refresh) pass ``preserveCollection: true``. Without it
     // the default clear below would drop a normal (non-dashboard) collection
-    // and send the user back to the unscoped workspace grid.
+    // and send the user back to the unscoped library grid.
     preserveCollection: !!(options && options.preserveCollection),
     preserveScroll: !!(options && options.preserveScroll),
     // ``focusAnchor``: resolve the anchor's new position server-side instead of

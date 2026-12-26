@@ -34,6 +34,11 @@ Desktop, paste the JSON from the same Settings section into
 `GET /api/system/mcp-config` returns the command, the Claude Code one-liner
 and the Claude Desktop JSON for the running install.
 
+In `list_folders`, `is_library_root` marks folders added as library roots.
+In `preview_process`, each unfinished job includes its `catalog_id`.
+The corresponding `is_workspace_root` and `workspace_id` fields remain
+available for older clients. Changing Library views leaves these values unchanged.
+
 Import measurement tools include `start_import_review`, `report_import_review` and
 `get_import_review`. Use `get_import_review_queue` to resume a task and
 `retry_import_review_analysis` for explicitly selected recovery.
@@ -413,16 +418,19 @@ after saving. Keep original, analysis and archive verification separate.
 
 Use [`vireo.review_client`](../vireo/review_client.py) from the root of a Vireo checkout
 or an environment where the Vireo package is installed. Keep Vireo running. The client
-reads the port and token from the local `runtime.json` and checks the active
-workspace. Use `--runtime PATH` to select an instance explicitly.
+reads the port and token from the local `runtime.json` and checks the catalog key.
+Use `--runtime PATH` to select an instance explicitly. Set `$catalog_key` to the
+`id` returned by `GET /api/catalog`. The compatibility fields `workspace_id`,
+`expected_workspace_id`, and `observed_workspace_id` carry this same key.
+The client also accepts the older `--workspace` spelling of `--catalog-key`.
 
 Put the exact photo IDs returned by the import in a JSON array in
 `$run/ids.json`. Use an absolute path for the private run folder. The commands
 below read the catalog and write only local review files.
 
 ```sh
-python -m vireo.review_client start --run "$run" --workspace "$ws" --collection "$collection" --import-id "$job" --ids "$run/ids.json"
-python -m vireo.review_client reconcile --run "$run" --workspace "$ws" --collection "$collection" --import-id "$job" --ids "$run/ids.json"
+python -m vireo.review_client start --run "$run" --catalog-key "$catalog_key" --collection "$collection" --import-id "$job" --ids "$run/ids.json"
+python -m vireo.review_client reconcile --run "$run" --catalog-key "$catalog_key" --collection "$collection" --import-id "$job" --ids "$run/ids.json"
 ```
 
 Run `start` once. To resume, use the same arguments with `reconcile`. It
@@ -436,7 +444,7 @@ same run and inspect the photos before deciding what to save.
 ```python
 from vireo.review_client import Client, Deferred, Review
 
-api = Client(workspace_id)  # Pass runtime=path to select a specific runtime.json.
+api = Client(catalog_key)  # Pass runtime=path to select a specific runtime.json.
 run = Review(api, run_folder, import_job_id, collection_id, original_photo_ids)
 before, unavailable, guards = api.photos(target_ids, include=["subject"])
 ```
@@ -450,7 +458,7 @@ Supply JSON-serializable evidence. Check unavailable IDs before saving.
 
 The client rechecks the observation, sends the conditions described below
 and verifies the result. On `Deferred`, keep the decision pending. Once the
-original workspace is active again, use `run.reconcile()` to check for
+client reconnects to the original catalog, use `run.reconcile()` to check for
 conflicts. A lost reply can mean the edit committed. Never replay an
 uncertain write.
 
@@ -530,8 +538,8 @@ Never assume separate requests committed together.
 ### Selected analysis recovery
 
 Selected analysis recovery uses `POST /api/v1/photos/analysis-readiness` with
-`{"photo_ids": [1, 2]}` (1–200 positive integer IDs visible in the active
-workspace). Each photo reports current stage provenance, missing measurements,
+`{"photo_ids": [1, 2]}` (1–200 positive integer IDs visible in the
+library). Each photo reports current stage provenance, missing measurements,
 the required retry stages and the last persisted retry failure when available.
 A completed detector run without a qualifying animal remains REVIEW; it does
 not establish a failed detector run.
@@ -565,7 +573,7 @@ to pin the job to the box you reviewed. An outdated edit or remove returns HTTP 
 To record verified analysis-frame coordinates,
 fetch `GET /photos/<id>/preview?view=subject&size=1920`, draw on its returned
 image, and include its `X-Vireo-Subject-Frame` response header as `frame_token`
-with the box. The signed token is bound to the photo, workspace and actual
+with the box. The signed token is bound to the photo, catalog and actual
 original frame, expires after 30 minutes, and is invalidated by a server restart.
 The server checks the original again when saving and before analysis/cache reuse.
 Reload the frame if confirmation expires or the original changes. A static
@@ -616,7 +624,7 @@ labels=True)`, which returns the facts below and then the image.
 | `labels` | `0` leaves out the two lines under each cell (position, id and filename; then flag, rating and any note). The position number on each cell is always drawn. |
 
 A malformed list, more than 12 ids, or a bad `view`, `columns` or `labels`
-answers 400, and an id that is missing or outside the active workspace answers
+answers 400, and an id that is missing or outside the library answers
 403; neither draws a sheet.
 
 Every requested photo gets a cell. A photo whose image cannot be made (the
@@ -663,7 +671,7 @@ The response includes `review_reasons`. Inspect `subject_cut` and
 decide which animals belong in the photograph. With `nested_focus_box`,
 inspect `focus_candidate.box` too. Both boxes contain the camera focus
 point. The smaller region can be a partial animal or fall below the
-workspace threshold (`retained: false`). It is a hint for visual review.
+library threshold (`retained: false`). It is a hint for visual review.
 
 For one retained animal pass its `detection_id`. To try a corrected box,
 including several animals together, pass `subject_box` instead, a URL-encoded
@@ -723,7 +731,7 @@ is an integer of at least 2 and defaults to 120. Both seed endpoints return
 rank the entire burst, pass `burst_photo_count` as `max_photos`. A larger
 value stops at the ends of the burst.
 Each pack's `scoring.weights` and `scoring.rejection_thresholds` include the
-scorer defaults with effective workspace overrides and nested pipeline precedence.
+scorer defaults with effective library overrides and nested pipeline precedence.
 Each card's `focus_crop_scale` describes decoded-raster pixels; the response's
 `X-Vireo-Focus-Original-Scale` header gives the real ratio once the image is
 decoded. A crop centers on an eye only in a selected-subject comparison
@@ -756,7 +764,7 @@ recipe first. The endpoint does not perform that coordinate mapping, so use
 upright frame without the recipe.
 Subject crops first use the exact detection prompt of the current active mask,
 including a validated weak detection below the normal threshold; other weak
-boxes do not lower the workspace threshold.
+boxes do not lower the library threshold.
 
 The folder endpoint groups all visible photos in the folder before paging.
 With no parameters it returns all bursts and `ambiguous_burst_count`.
@@ -796,7 +804,7 @@ it for any scope: `folder_id` (a folder and its subfolders), `collection_id`,
 `rules` (a URL-encoded universal-filter rule tree, the same JSON a collection
 stores; `[{"field": "timestamp", "op": "between", "value": ["2025-01-01",
 "2025-12-31"]}]` is a year), any of them combined, or none for the whole
-workspace. `species` narrows it to one species, `per_species` (1–50, default 1)
+library. `species` narrows it to one species, `per_species` (1–50, default 1)
 lists that many photos of each, best first, and `include_unconfirmed=1` adds
 species held only by an unconfirmed prediction (left out otherwise and counted
 in `meta.unconfirmed_species_omitted`). Rejected photos are never listed.
@@ -956,7 +964,7 @@ time, flag, existing species, selected state, proposed `additions` and
 `removals`, and detection-scoped stored model evidence), `photo_count`, exact
 `photo_ids`, and `preview_token`. Each prediction identifies its model, label
 fingerprint, review status and whether its label set is historical. Subjects
-below the workspace detector threshold are marked. Stored evidence is never
+below the library detector threshold are marked. Stored evidence is never
 itself a confirmation.
 
 Apply by sending the same request without `preview`, with the returned
@@ -1120,8 +1128,8 @@ stay queued for a later XMP sync.
 
 During a NAS transfer, explicit-selection evidence reads remain available when
 `analyze` is omitted or `false`, as do per-photo GET evidence requests. Requests
-with `"analyze": true` still take a workspace reservation and return HTTP 409
-with code `workspace_busy` while the transfer holds the workspace. This keeps
+with `"analyze": true` still take a library reservation and return HTTP 409
+with code `workspace_busy` while the transfer holds the reservation. This keeps
 analysis and metadata changes from racing the transfer. Invalid `analyze`
 values do not bypass the reservation; outside a transfer they return HTTP 400.
 
@@ -1143,7 +1151,7 @@ reconcile the outcome. For a chained import, follow `result.process_job_id`
 to the processing job. Its `parent_job_id` identifies the import.
 
 Vireo keeps the last 100 finished operations in each of four groups per
-workspace. Imports and transfers, subject analysis and searches, other
+library. Imports and transfers, subject analysis and searches, other
 user jobs, and automatic maintenance each have their own allowance. The
 first job determines the group. An import, its processing job, and all
 linked transfers count as one operation. The whole chain stays available
@@ -1153,7 +1161,7 @@ while any step is queued or running.
 counts individual rows, including follow-ups (default 10, maximum 1,000).
 `X-Vireo-History-Has-More: 1` indicates older matching rows. For a link or
 current selection, `include_job_id` appends that one job if it falls outside
-the requested window and matches the same workspace and filters.
+the requested window and matches the same catalog and filters.
 
 Historical jobs are read-only. Older records can have null progress and only
 the error messages retained in the result. A 404 means there is no live job

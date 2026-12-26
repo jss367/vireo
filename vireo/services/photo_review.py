@@ -159,7 +159,7 @@ class PhotoReviewService:
         ``rejections`` maps a rejected photo to ``{"keeper_photo_id",
         "comparison"}``: the photo kept instead of it and the measurement that
         decided (``comparison`` may be None when none was shared). The keeper
-        must be a photo of the active workspace that is kept: flagged by this
+        must be a photo of the library that is kept: flagged by this
         Apply or not currently rejected, so a reject is never recorded against
         a photo that cannot justify it. The attribution then names it so the
         reject stays explainable and the orphan check can find it if the
