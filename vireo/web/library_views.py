@@ -28,6 +28,7 @@ from web.media_previews import _PreviewServer
 from web.media_thumbnails import _serve_photo_thumbnail
 
 if TYPE_CHECKING:
+    from db import Database
     from flask.typing import ResponseReturnValue
     from repositories.catalog_read_cache import CatalogReadCache
     from services.render_cache import RenderCache
@@ -124,6 +125,23 @@ def create_library_blueprint(
         location = request.args.get("type") == "location"
         return jsonify(get_db().library.keyword_choices(term, location) if term else [])
 
+    def photo_detail(db: Database, resolved: ResolvedView, pid: int) -> JsonDict:
+        detail = db.library.details(resolved.rel, pid)
+        if detail["status"] == "missing":
+            cached = {row["size"] for row in db.caches.preview_sizes(pid)}
+            detail["preview_sizes"] = sorted(cached & previews.allowed_preview_sizes())
+        else:
+            detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
+        detail["color_label"] = db.photo_labels.get(pid)
+        detail["inspection_read_only"] = pid in db.library.inspection_restrictions([pid])
+        detail["flag_note"] = flag_note(db, pid, detail["flag"])
+        detail["versions"] = [
+            {"id": v["id"], "name": v.get("name"), "kind": v["kind"]} for v in db.photo_versions.list(pid)
+        ]
+        detail["render_key"] = render_key_for_recipe(db.get_photo_edit_recipe(pid))
+        detail["highlights"] = library_highlights.viewer_choices(db, resolved.rel, pid)
+        return detail
+
     @bp.post("/api/library/resolve")
     def resolve_view() -> ResponseReturnValue:
         db = get_db()
@@ -167,22 +185,7 @@ def create_library_blueprint(
                 )
                 return jsonify(values=values)
             if "photo_id" in body:
-                pid = positive(body["photo_id"])
-                detail = db.library.details(resolved.rel, pid)
-                if detail["status"] == "missing":
-                    cached = {row["size"] for row in db.caches.preview_sizes(pid)}
-                    detail["preview_sizes"] = sorted(cached & previews.allowed_preview_sizes())
-                else:
-                    detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
-                detail["color_label"] = db.photo_labels.get(pid)
-                detail["inspection_read_only"] = pid in db.library.inspection_restrictions([pid])
-                detail["flag_note"] = flag_note(db, pid, detail["flag"])
-                detail["versions"] = [
-                    {"id": v["id"], "name": v.get("name"), "kind": v["kind"]} for v in db.photo_versions.list(pid)
-                ]
-                detail["render_key"] = render_key_for_recipe(db.get_photo_edit_recipe(pid))
-                detail["highlights"] = library_highlights.viewer_choices(db, resolved.rel, pid)
-                return jsonify(detail)
+                return jsonify(photo_detail(db, resolved, positive(body["photo_id"])))
             if body.get("ids_only") is True:
                 if resolved.ranked is not None or "sort" in body or "group" in body or body.get("stacks"):
                     result: JsonDict = {"ids": resolved.ordered_ids(body)}

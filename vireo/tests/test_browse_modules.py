@@ -2,7 +2,8 @@
 
 Browse is a module page (``frontend-module-pages.json``; the general contract
 is in ``test_module_pages.py``). Its markup carries no inline ``on*=``
-handlers: ``browse.html``, the ``_panorama_dialog.html`` it includes, and the
+handlers: ``browse.html``, the ``_panorama_dialog.html`` and
+``_photo_export_settings.html`` it includes, and the
 markup its modules render name each control's handlers in a
 ``data-browse-on="event:name"`` attribute that ``markup.js`` binds. These
 tests hold that table to the names the markup uses, and the comparison
@@ -32,6 +33,7 @@ def _used_names():
     texts = [
         (TEMPLATES / "browse.html").read_text(encoding="utf-8"),
         (TEMPLATES / "_panorama_dialog.html").read_text(encoding="utf-8"),
+        (TEMPLATES / "_photo_export_settings.html").read_text(encoding="utf-8"),
     ]
     texts += [path.read_text(encoding="utf-8") for path in sorted(BROWSE.glob("*.js"))]
     used = set()

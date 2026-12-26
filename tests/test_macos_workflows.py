@@ -72,7 +72,7 @@ def test_browse_fails_when_a_press_does_not_open_the_native_picker(desktop, chil
 @pytest.mark.parametrize("initial", [0, 1])
 def test_button_audit_requires_a_change_and_restores_the_initial_value(initial, monkeypatch):
     button = {"Value": initial}
-    accessibility = SimpleNamespace(attr=dict.get, press=lambda item: None)
+    accessibility = SimpleNamespace(attr=dict.get, descendants=None, press=lambda item: None)
     monkeypatch.setitem(sys.modules, "macos_accessibility", accessibility)
 
     def value(item, expected):
