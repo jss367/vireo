@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING
 from filter_fields import SUGGEST_FIELDS
 from flask import Blueprint, jsonify, request
 from library_view import LibraryView, positive
-from photo_payload import attach_location_statuses, attach_prediction_confidence, attach_species, render_key_for_recipe
+from photo_payload import (
+    attach_location_names,
+    attach_location_statuses,
+    attach_prediction_confidence,
+    attach_species,
+    render_key_for_recipe,
+)
 from preview_cache import lightbox_fit_preview_sizes
 from services import library_actions, library_highlights
 from services.library_views import ResolvedView, edit_saved
@@ -173,6 +179,8 @@ def create_library_blueprint(
                     fields = db.effective_config().get("browse_card_fields") or []
                     if "species" in fields:
                         attach_species(db, cards)
+                    if "location_name" in fields:
+                        attach_location_names(db, cards)
                     # Every card says whether it has coordinates: Show on map reads it
                     # whether or not the card field that displays it is on.
                     attach_location_statuses(db, cards)

@@ -47,6 +47,7 @@ from metadata_search import has_metadata_rule
 from photo_payload import (
     attach_detections,
     attach_edit_recipes,
+    attach_location_names,
     attach_location_statuses,
     attach_nested_edit_recipes,
     attach_prediction_confidence,
@@ -1140,6 +1141,7 @@ def create_photos_blueprint(
             if photo:
                 photos.append(dict(photo))
         attach_location_statuses(db, photos)
+        attach_location_names(db, photos)
         attach_species(db, photos)
         attach_species_representatives(db, photos)
         attach_detections(db, photos)

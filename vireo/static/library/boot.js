@@ -633,6 +633,14 @@ function cardInfo(row) {
   }
   const details = cardDetails(row,fields).filter(Boolean).join(' · ');
   if (details) info.append(node('span',details,'lv-card-details'));
+  const place = fields?.includes('location_name') && row.location_name;
+  if (place) {
+    const tag = node('span',place,'lv-card-place');
+    const pin = node('span','📍 ');
+    pin.setAttribute('aria-hidden','true');
+    tag.prepend(pin);
+    info.append(tag);
+  }
   const capture = row.timestamp && fields?.includes('capture_date') && window.VireoTime.captureDateTime(row.timestamp);
   if (capture) {
     const [day,...clock] = capture.split(' ');
@@ -641,7 +649,7 @@ function cardInfo(row) {
     if (clock.length) time.append(' ',node('span',clock.join(' ')));
     info.append(time);
   }
-  info.title = [label,rating && '★ ' + rating,details,capture].filter(Boolean).join(' · ');
+  info.title = [label,rating && '★ ' + rating,details,place,capture].filter(Boolean).join(' · ');
   return info;
 }
 

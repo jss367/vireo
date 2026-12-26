@@ -144,7 +144,7 @@ DEFAULTS = {
     # source reads "No coordinates" on every card of a catalog without GPS,
     # so it is opt-in.
     "browse_card_fields": [
-        "filename", "species", "capture_date", "rating", "flag", "sharpness"
+        "filename", "species", "location_name", "capture_date", "rating", "flag", "sharpness"
     ],
     # Buttons in the always-visible quick-filter row of the universal filter
     # bar, in render order. Each entry is {"id", "label", "group", "rules"}
