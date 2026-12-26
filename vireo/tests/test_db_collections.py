@@ -285,6 +285,29 @@ def test_boolean_is_not_flips_the_predicate(db, folder):
     assert _ids(db, [{"field": "has_gps", "op": "is not", "value": False}]) == [with_gps]
 
 
+def test_every_yes_or_no_field_reads_each_spelling_the_same_way(db, folder):
+    """One truth table for all of them: ``equals`` is ``is``, ``is not`` is
+    the opposite, and the four spellings of yes and of no are each one value."""
+    from filter_fields import FILTER_FIELDS
+
+    _photo(db, folder, "a.jpg", latitude=1.0, longitude=2.0)
+    _photo(db, folder, "b.jpg")
+    yes_no = [key for key, spec in FILTER_FIELDS.items() if spec["type"] == "boolean"]
+    assert len(yes_no) >= 10
+    for field in yes_no:
+        yes = _ids(db, [{"field": field, "op": "is", "value": 1}])
+        no = _ids(db, [{"field": field, "op": "is", "value": 0}])
+        assert sorted(yes + no) == sorted(_ids(db, [])) and not set(yes) & set(no), field
+        for values, same, opposite in (((True, 1, "1", "true"), yes, no), ((False, 0, "0", "false"), no, yes)):
+            for value in values:
+                assert _ids(db, [{"field": field, "op": "is", "value": value}]) == same, (field, value)
+                assert _ids(db, [{"field": field, "op": "equals", "value": value}]) == same, (field, value)
+                assert _ids(db, [{"field": field, "op": "is not", "value": value}]) == opposite, (field, value)
+                for op in ("in", "not_in"):
+                    with pytest.raises(ValueError):
+                        _ids(db, [{"field": field, "op": op, "value": [value]}])
+
+
 def test_case_sensitive_text_rules(db, folder):
     upper = _photo(db, folder, "Heron.JPG")
     lower = _photo(db, folder, "heron.jpg")

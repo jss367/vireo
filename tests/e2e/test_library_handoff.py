@@ -9,6 +9,8 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from e2e.library_filters import add_rating_filter
+
 # tool id -> (tab label, the tool's photo picker)
 WHOLE = {
     "review": ("Identify", "#collectionFilter"),
@@ -139,7 +141,7 @@ def test_review_set_buttons_open_each_tool_on_exactly_that_set(live_server, page
     page.goto(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(5)
     _leave_stale_browser_scope(page, db.catalog_key)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(page.locator(".lv-card")).to_have_count(1)
     sets = []
 
@@ -159,16 +161,16 @@ def test_review_set_buttons_open_each_tool_on_exactly_that_set(live_server, page
         # Library returns to the filtered view the review was started from.
         expect(page).to_have_url(url + "/library")
         expect(page.locator(".lv-card")).to_have_count(1)
-        expect(page.locator("#filterChips")).to_contain_text("Four stars and up")
+        expect(page.locator(".vf-chips")).to_contain_text("Rating is at least 4 stars")
         return row
 
     first = opens_a_set("Review this photo in " + label, new=1)
-    assert first["name"].startswith("Four stars and up · ")
+    assert first["name"].startswith("Rating is at least 4 stars · ")
     assert opens_a_set("Continue review of " + first["name"], new=0) == first
     second = opens_a_set("Start a new review of this photo", new=1)
     assert second["collection"] != first["collection"]
     picked = opens_a_set("Review the 1 selected photo in " + label, new=1)
-    assert picked["name"].startswith("1 photo from Four stars and up · ")
+    assert picked["name"].startswith("1 photo from Rating is at least 4 stars · ")
 
 
 @pytest.mark.parametrize("entry", ["tab", "address"])
@@ -178,7 +180,7 @@ def test_highlights_opens_on_the_view_and_library_returns_to_it(live_server, pag
     if entry == "tab":
         page.goto(url + "/library")
         expect(page.locator(".lv-card")).to_have_count(5)
-        page.locator("#viewFilter").select_option(label="Four stars and up")
+        add_rating_filter(page, 4)
         expect(page.locator(".lv-card")).to_have_count(1)
         page.get_by_test_id("nav-highlights").click()
         name, cards = "Filtered photos", 1
@@ -203,7 +205,7 @@ def test_highlights_opens_on_the_view_and_library_returns_to_it(live_server, pag
     expect(page).to_have_url(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(cards)
     if entry == "tab":
-        expect(page.locator("#filterChips")).to_contain_text("Four stars and up")
+        expect(page.locator(".vf-chips")).to_contain_text("Rating is at least 4 stars")
 
 
 def _in_library_mode(page):
@@ -330,7 +332,7 @@ def test_library_button_stays_while_a_review_set_changes_its_address(live_server
     page.set_default_timeout(6000)
     page.goto(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(page.locator(".lv-card")).to_have_count(1)
     _open_page(page, label)
     page.locator("#toolSummary").get_by_role("button", name="Review this photo in " + label).click()
@@ -344,7 +346,7 @@ def test_library_button_stays_while_a_review_set_changes_its_address(live_server
     page.locator("#navLibrary").click()
     expect(page).to_have_url(url + "/library")
     expect(page.locator(".lv-card")).to_have_count(1)
-    expect(page.locator("#filterChips")).to_contain_text("Four stars and up")
+    expect(page.locator(".vf-chips")).to_contain_text("Rating is at least 4 stars")
 
 
 def test_library_mode_ends_only_when_classic_navigation_is_asked_for(live_server, page):

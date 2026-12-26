@@ -51,9 +51,9 @@ export function deleteLabel(ids) {
 }
 
 /**
- * Why Show on map cannot work for these photos. Rows carry `location_status`
- * only while the card field is on, and an unexpanded stack lists its frames
- * by id alone, so a photo this cannot read keeps the command enabled.
+ * Why Show on map cannot work for these photos. Every loaded card carries
+ * `location_status`, whatever card fields are shown. An unexpanded stack lists
+ * its frames by id alone, so a photo this cannot read keeps the command enabled.
  * @param {number[]} ids @param {Data[]} rows the loaded cards
  */
 export function mapHint(ids, rows) {

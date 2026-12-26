@@ -183,7 +183,7 @@ def test_species_queue_compares_account_and_sends_selected_candidate(live_server
     page.route("**/api/inat/submit", submit)
     page.goto(f"{live_server['url']}/inaturalist")
     page.get_by_label("iNaturalist username").fill("birder")
-    page.get_by_role("button", name="Refresh").click()
+    page.get_by_role("button", name="Refresh observations").click()
     expect(page.locator("article")).to_have_count(1)
     expect(page.locator("article")).to_contain_text("House Finch")
     page.get_by_label("Show", exact=True).select_option(label="Already observed")
@@ -221,7 +221,7 @@ def test_submission_preserves_pending_account_switch(live_server, page):
     page.route("**/api/inat/account-species?login=second", lambda route: pending.append(route))
     page.goto(f"{live_server['url']}/inaturalist")
     login = page.get_by_label("iNaturalist username")
-    refresh = page.get_by_role("button", name="Refresh")
+    refresh = page.get_by_role("button", name="Refresh observations")
     login.fill("first")
     refresh.click()
     expect(page.locator("#summary")).to_contain_text("first ·")
@@ -260,7 +260,7 @@ def test_prepare_all_saves_recommendations_until_individual_review(live_server, 
     page.on("request", lambda r: requests.append(r.url) if "/api/inat/" in r.url else None)
     page.goto(f"{live_server['url']}/inaturalist")
     page.get_by_label("iNaturalist username").fill("birder")
-    page.get_by_role("button", name="Refresh").click()
+    page.get_by_role("button", name="Refresh observations").click()
     prepare = page.get_by_role("button", name="Prepare all")
     expect(page.locator("#inatBatchCounts")).to_contain_text("0 of 2 species ready")
     with page.expect_request("**/api/jobs/prepare-inat?*") as submitted:
@@ -298,7 +298,7 @@ def test_prepare_all_skips_ready_and_hidden_rows_and_preserves_manual_selection(
     page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "batch"}))
     page.goto(f"{live_server['url']}/inaturalist")
     page.get_by_label("iNaturalist username").fill("birder")
-    page.get_by_role("button", name="Refresh").click()
+    page.get_by_role("button", name="Refresh observations").click()
     retry = page.locator("article").filter(has_text="Retry species")
     retry.get_by_role("button", name="Next").click()
     expect(retry.locator(".info")).to_contain_text("alternate.jpg")
@@ -350,7 +350,7 @@ def test_new_places_reviews_two_views_as_one_observation(live_server, page):
     area.select_option("5")
     page.get_by_label("iNaturalist username").fill("birder")
     with page.expect_request("**/api/life-list?*") as photos:
-        page.get_by_role("button", name="Refresh").click()
+        page.get_by_role("button", name="Refresh observations").click()
     assert "location_id" not in photos.value.url
     expect(page.locator("article")).to_have_count(1)
     expect(page.locator("article h2")).to_have_text("New here")
@@ -398,7 +398,7 @@ def test_inat_species_preparation_reviews_the_actual_winner_before_upload(live_s
 
     page.route("**/api/inat/submit", submit)
     page.get_by_label("iNaturalist username").fill("birder")
-    page.get_by_role("button", name="Refresh").click()
+    page.get_by_role("button", name="Refresh observations").click()
     with page.expect_request("**/api/inat/prepare/2") as request:
         page.get_by_role("button", name="Prepare best photo").click()
     assert request.value.headers["x-vireo-publication"] == "choice"
@@ -673,7 +673,7 @@ def test_ready_species_compares_destinations_and_binds_the_chosen_edit(live_serv
     page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "review"}))
     page.goto(f"{live_server['url']}/inaturalist")
     page.get_by_label("iNaturalist username").fill("birder")
-    page.get_by_role("button", name="Refresh").click()
+    page.get_by_role("button", name="Refresh observations").click()
     panel = page.locator(".preparation")
     expect(panel).to_contain_text("Ready")
     expect(panel.locator(".choice[aria-pressed=true]")).to_contain_text("12:15")

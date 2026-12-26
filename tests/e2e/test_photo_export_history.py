@@ -5,6 +5,7 @@ import json
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.library_filters import add_filter
 from vireo.tests.wait import wait_for_job_via_runner
 
 
@@ -74,7 +75,7 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
 
     page.goto(f"{root}/library")
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.locator("#viewFilter").select_option(label="Exported")
+    add_filter(page, "Exported")
     expect(page.locator(".lv-card")).to_have_count(1)
     page.locator(".lv-card img").click()
     history.locator("summary").click()

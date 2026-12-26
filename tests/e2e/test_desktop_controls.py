@@ -34,6 +34,8 @@ def test_library_photo_menu_moves_grid_and_viewer(live_server, page):
     expect(viewer).to_have_attribute("data-photo-id", second)
     page.keyboard.press("Escape")
     page.locator("#actionMenu").click()
+    page.get_by_role("menuitem", name="Export…", exact=True).click()
+    expect(viewer).to_contain_text("Review targets")
     page.evaluate("handleNativeMenuCommand('review_next')")
     expect(viewer).to_be_visible()
     expect(viewer.locator(".lv-large")).to_have_count(0)

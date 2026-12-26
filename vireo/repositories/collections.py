@@ -3181,12 +3181,7 @@ class _RuleQueryBuilder:
         is actually shown. ``_species_keyword_from`` holds that
         eligibility rule.
         """
-        has_species_exists = f"EXISTS (SELECT 1 {_species_keyword_from()})"
-        if op in ("equals", "is") and _falsey(value):
-            return f"NOT {has_species_exists}", []
-        if op in ("equals", "is") and _truthy(value):
-            return has_species_exists, []
-        return None
+        return _boolean_predicate(f"EXISTS (SELECT 1 {_species_keyword_from()})", op, value)
 
     def _species_count_rule(self, field, op, value, rule):
         """Count distinct species the way the app presents them:
