@@ -195,8 +195,11 @@ def test_gps_review_compares_and_restores_in_a_fixed_review(live_server, page):
     expect(page.locator(".leaflet-overlay-pane path[stroke-dasharray]")).to_have_count(1)
     expect(page.locator(".sidebar-card")).to_have_count(1)
     expect(page.locator(".gps-legs")).to_contain_text("890 m in 1 s")
+    page.locator(".gps-pin.gps-suggested").click()
+    expect(page.locator(".popup-title")).to_have_text("hawk3.jpg")
+    expect(page.locator(".photo-popup img")).to_be_visible()
     page.locator(".sidebar-card").click()
-    expect(page.locator(".popup-title")).to_have_text("hawk2.jpg")
+    expect(page.locator(".popup-title")).to_have_text(["hawk2.jpg"])
     first = page.url
     page.get_by_role("button", name="Use suggested location").click()
     restore = page.get_by_role("button", name="Restore camera GPS")
@@ -224,4 +227,29 @@ def test_one_way_gps_jump_has_no_correction(live_server, page):
     expect(page.locator(".gps-pin")).to_have_count(2)
     expect(page.locator(".sidebar-card")).to_have_count(2)
     expect(page.locator("#gpsEvidence")).to_contain_text("no suggested correction")
+    expect(page.locator("#gpsAction")).to_be_hidden()
+
+
+def test_saved_gps_report_without_neighbors_stays_scoped_to_the_finding(live_server, page):
+    """Reports saved before the map link have just the two comparison positions."""
+    _use_leaflet(page)
+    ids = live_server["data"]["photos"][:3]
+    finding = dict(
+        kind="excursion", folder="/photos/park", folder_id=1, camera="Camera", ids=ids, key="older",
+        first="hawk1.jpg", last="hawk3.jpg", before="start.jpg", after="end.jpg", neighbor="start.jpg",
+        original={"latitude": 32.008, "longitude": -117}, suggested={"latitude": 32, "longitude": -117},
+        distance=890, seconds=12, back=820, return_seconds=50, reviewed=False, conflict=False,
+    )
+    page.route("**/api/audit/reports/older/gps", lambda route: route.fulfill(json=[finding]))
+    url = live_server["url"] + "/map?gps_job=older&jump="
+    page.goto(url + "0")
+    expect(page.locator(".gps-pin")).to_have_count(2)
+    expect(page.locator(".sidebar-card")).to_have_count(3)
+    expect(page.locator("#gpsEvidence")).to_contain_text("Run Check GPS jumps again")
+    expect(page.locator("#gpsEvidence details")).not_to_have_attribute("open", "")
+    page.locator("#gpsEvidence summary").click()
+    expect(page.locator("#gpsEvidence details")).to_contain_text("32.008000")
+    page.goto(url + "1")
+    expect(page.locator("#gpsMessage")).to_contain_text("unavailable")
+    expect(page.locator(".leaflet-marker-icon")).to_have_count(0)
     expect(page.locator("#gpsAction")).to_be_hidden()

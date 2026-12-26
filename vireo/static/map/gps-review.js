@@ -19,14 +19,21 @@ function same(a, b) {
   return a.latitude === b.latitude && a.longitude === b.longitude;
 }
 
-/** @param {GpsPoint} point @param {string} role @param {string} label @param {string} filename @param {boolean} [below] */
-function pin(point, role, label, filename, below = false) {
+/** @param {string} filename @param {number} [id] */
+function photoPopup(filename, id) {
+  if (!id) return escapeHtml(filename);
+  return '<div class="photo-popup"><img data-if-broken="collapse" alt="" src="' +
+    escapeAttr(photoThumbnailUrl({id})) + '"><div class="popup-title">' + escapeHtml(filename) + '</div></div>';
+}
+
+/** @param {GpsPoint} point @param {string} role @param {string} label @param {string} popup @param {boolean} [below] */
+function pin(point, role, label, popup, below = false) {
   const L = leaflet();
   const icon = L.divIcon({
     className: 'gps-pin gps-' + role + (below ? ' gps-below' : ''), html: '<span>' + escapeHtml(label) + '</span>',
     iconSize: [18, 18], iconAnchor: [9, 9], popupAnchor: [0, -10],
   });
-  return L.marker(position(point), {icon}).addTo(mapView()).bindPopup(escapeHtml(filename));
+  return L.marker(position(point), {icon}).addTo(mapView()).bindPopup(popup);
 }
 
 /** @param {GpsExcursion | GpsJump} f */
@@ -46,7 +53,10 @@ function plot(f) {
   map.addLayer(line);
   line.bindTooltip(escapeHtml(label), {permanent:true, direction:'center', className:'gps-legs'});
   if (f.kind === 'jump') {
-    return [pin(f.original, 'before', 'Before', f.before), pin(f.suggested, 'after', 'After', f.after)];
+    return [
+      pin(f.original, 'before', 'Before', photoPopup(f.before, f.ids?.[0])),
+      pin(f.suggested, 'after', 'After', photoPopup(f.after, f.ids?.[1])),
+    ];
   }
   // The suggestion is always one of the neighbors. Give it a blue rim
   // instead of hiding a second marker underneath the green point.
@@ -54,12 +64,15 @@ function plot(f) {
   const fromBefore = f.neighbor === f.before;
   const other = fromBefore ? f.after_point : f.before_point;
   const below = other ? f.suggested.latitude <= other.latitude : f.suggested.latitude < f.original.latitude;
+  const before = photoPopup(f.before, f.before_id);
+  const after = photoPopup(f.after, f.after_id);
   if (other && !both) {
-    pin(other, fromBefore ? 'after' : 'before', fromBefore ? 'After' : 'Before', fromBefore ? f.after : f.before, !below);
+    pin(other, fromBefore ? 'after' : 'before', fromBefore ? 'After' : 'Before', fromBefore ? after : before, !below);
   }
   const source = both ? 'Before & after' : fromBefore ? 'Before' : 'After';
-  pin(f.suggested, 'suggested', (f.reviewed ? 'In use' : 'Suggested') + ' · ' + source, f.neighbor, below);
-  return [pin(f.original, 'recorded', 'Recorded', f.first + ' – ' + f.last, f.original.latitude < f.suggested.latitude)];
+  const popup = both ? before + after : fromBefore ? before : after;
+  pin(f.suggested, 'suggested', (f.reviewed ? 'In use' : 'Suggested') + ' · ' + source, popup, below);
+  return [pin(f.original, 'recorded', 'Recorded', photoPopup(f.first, f.ids[0]), f.original.latitude < f.suggested.latitude)];
 }
 
 /** @param {GpsExcursion | GpsJump} f @param {L.Marker[]} markers */
@@ -73,9 +86,7 @@ function photos(f, markers) {
   renderSidebar(rows, photo => {
     setActiveCard(photo.id);
     const marker = markers[f.kind === 'jump' && photo.id === f.ids?.[1] ? 1 : 0];
-    marker?.bindPopup('<div class="photo-popup"><img data-if-broken="collapse" alt="" src="' +
-      escapeAttr(photoThumbnailUrl(photo)) + '"><div class="popup-title">' +
-      escapeHtml(photo.filename) + '</div></div>').openPopup();
+    marker?.bindPopup(photoPopup(photo.filename || '', photo.id)).openPopup();
   });
 }
 
@@ -130,7 +141,7 @@ async function checkCurrent(jobId, review) {
   if (index.active) throw new Error('An audit is running. Reopen GPS Jumps when it finishes.');
 }
 
-/** @param {string} url @param {object} body @returns {Promise<{job_id:string}>} */
+/** @template T @param {string} url @param {object} body @returns {Promise<T>} */
 function post(url, body) {
   return safeFetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}, {toast:false});
 }
@@ -151,7 +162,7 @@ async function enableCorrection(f, jobId, review) {
       await post('/api/audit/gps-jumps', {folder_id:f.folder_id, key:f.key, action:f.reviewed ? 'restore' : 'apply'});
       saved = true;
       message.textContent = 'Saved. Refreshing GPS Jumps…';
-      const started = await post('/api/jobs/audit', {check:'gps', review});
+      const started = /** @type {{job_id:string}} */ (await post('/api/jobs/audit', {check:'gps', review}));
       const job = await followOperation(started.job_id);
       if (job.status !== 'completed') throw failure(job);
       // Reports can change order. Only follow the same evidence into a new report.

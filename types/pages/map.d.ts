@@ -124,7 +124,7 @@ interface Window {
   VireoFilter?: MapFilterController;
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;
-  photoThumbnailUrl(photo: MapPhoto | null | undefined): string;
+  photoThumbnailUrl(photo: {id: number} | null | undefined): string;
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   showToast?(message: string, kind?: string): void;
 }

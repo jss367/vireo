@@ -74,6 +74,8 @@ def _finding(before: ClockFrame, run: list[ClockFrame], after: ClockFrame, folde
         key=key,
         ids=ids,
         filenames=[frame.filename for frame in run],
+        before_id=before.ref,
+        after_id=after.ref,
         before_point=anchor,
         after_point=end,
         folder=folder,

@@ -18,6 +18,7 @@ interface GpsCorrection {
 interface GpsExcursion extends GpsMove, GpsCorrection {
   kind: 'excursion'; neighbor: string; back: number; return_seconds: number;
   // Older reports only saved the neighboring position chosen for the correction.
+  before_id?: number; after_id?: number;
   filenames?: string[]; before_point?: GpsPoint; after_point?: GpsPoint;
 }
 interface SavedGpsCorrection extends GpsCorrection {kind: 'saved'}

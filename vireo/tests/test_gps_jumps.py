@@ -87,6 +87,7 @@ def test_short_excursion_too_fast_to_travel_is_flagged(app_and_db):
     assert findings[0]["ids"] == ids[1:4]
     assert 800 < findings[0]["distance"] < 860
     assert findings[0]["suggested"]["latitude"] == HOME[0]
+    assert [findings[0]["before_id"], findings[0]["after_id"]] == [ids[0], ids[-1]]
     assert findings[0]["before_point"] == findings[0]["suggested"]
     assert findings[0]["after_point"] == {"latitude": HOME[0] + 0.0006, "longitude": HOME[1]}
 
