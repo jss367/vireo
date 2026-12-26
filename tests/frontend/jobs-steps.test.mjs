@@ -101,3 +101,15 @@ test('classification distinguishes processed regions from projected work and leg
   assert.match(pane.innerHTML, /~160 regions left/);
   assert.match(pane.innerHTML, /ETA 1m 20s/);
 });
+
+test('a completed step with a summary no longer repeats its progress bar', () => {
+  const {context, pane, state} = harness();
+  const step = {status: 'completed', progress: {current: 12, total: 12}};
+  const finished = {...job('one', step), status: 'completed'};
+  state.historyJobs = [{...job('one', {...step, summary: '12 photos indexed'}), status: 'completed'}];
+  context.renderDetail(finished);
+  assert.match(pane.innerHTML, /12 photos indexed/);
+  assert.doesNotMatch(pane.innerHTML, /tree-step-bar|100%/);
+  context.renderDetail(job('one', {progress: {current: 3, total: 12}}));
+  assert.match(pane.innerHTML, /tree-step-bar/);
+});

@@ -994,7 +994,7 @@ def test_api_inat_export_partial_failure_fails_job_and_keeps_counts(
     assert result["errors"] == [{
         "photo_id": other, "filename": "heron.jpg", "error": "render failed",
     }]
-    assert job["summary"].startswith("1 exported, 1 error")
+    assert job["summary"] == "1 photo exported for iNaturalist, 1 error"
 
 
 @pytest.mark.parametrize("photo_id", [True, 1.9])

@@ -676,7 +676,17 @@ def create_inat_blueprint(
 
                 run = Publication(db, media_dir, db.effective_config(), cache_dir=config["THUMB_CACHE_DIR"],
                                   checkpoint=lambda: ctx.checkpoint(job), progress=progress)
-                return run.prepare_for_review(entry, life=True)
+                result = run.prepare_for_review(entry, life=True)
+                # A review reopened from Jobs must keep the same taxon and
+                # account check as the comparison that requested it.
+                login = data.get("login")
+                if (result["ok"] and entry.get("inat_id") and entry.get("scientific_name")
+                        and isinstance(login, str) and 0 < len(login) <= 100
+                        and all(c.isalnum() or c in "_-" for c in login)):
+                    result["comparison"] = {
+                        "login": login, "name": entry["scientific_name"], "id": entry["inat_id"],
+                    }
+                return result
 
         return ctx.start("prepare-inat", work, pausable=True)
 
