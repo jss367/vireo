@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 def test_issue_review_and_download(live_server, page):
     page.goto(live_server["url"] + "/browse")
     page.evaluate("window.openExternalWithRecovery = url => window.openedIssue = url")
+    page.locator("#helpToggle").click()
     page.locator("#reportToggle").click()
     description = page.get_by_label("Issue description")
     description.fill("A thumbnail is missing & #2?\n鳥 + 100%")
@@ -47,6 +48,7 @@ def test_issue_review_and_download(live_server, page):
 def test_long_draft_can_be_copied_in_full(live_server, page):
     page.goto(live_server["url"] + "/browse")
     page.evaluate("window.openExternalWithRecovery = url => window.openedIssue = url")
+    page.locator("#helpToggle").click()
     page.locator("#reportToggle").click()
     text = "鳥" * 300
     page.get_by_label("Issue description").fill(text)
@@ -59,6 +61,7 @@ def test_long_draft_can_be_copied_in_full(live_server, page):
 
 def test_download_does_not_require_a_public_draft(live_server, page):
     page.goto(live_server["url"] + "/browse")
+    page.locator("#helpToggle").click()
     page.locator("#reportToggle").click()
     with page.expect_download() as download:
         page.get_by_role("button", name="Download diagnostics").click()

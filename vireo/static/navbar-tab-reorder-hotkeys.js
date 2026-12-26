@@ -6,6 +6,7 @@ import { formatShortcut, parseShortcut } from './lightbox/keyboard.js';
 
 /* ---------- Pointer drag-reorder over the unified strip ---------- */
 /** @type {number | null} */ var _sheetEscToken = null;
+/** @type {Element | null} */ var _sheetReturnFocus = null;
 /** @type {(() => void) | null} */ export var _applyNavHotkeyHints = null;
 
 function strip() { return /** @type {HTMLElement} */ (document.getElementById('navTabStrip')); }
@@ -486,13 +487,25 @@ function renderSheet() {
   /** @type {HTMLElement} */ (document.getElementById('shortcutsSheetContent')).innerHTML = html;
 }
 
-export function openShortcutsSheet() {
+/** The sheet's controls a keyboard user can reach, in reading order. */
+function sheetControls() {
+  var sheet = /** @type {HTMLElement} */ (document.getElementById('shortcutsCheatSheet'));
+  return /** @type {HTMLElement[]} */ (Array.from(sheet.querySelectorAll('button, a[href]')));
+}
+
+// Focus goes to the sheet's close button and comes back when the sheet
+// closes: to the control that had it, or to ``returnFocusTo`` when the opener
+// is about to be hidden (the navbar's ? menu passes its ? button).
+/** @param {HTMLElement | null} [returnFocusTo] */
+export function openShortcutsSheet(returnFocusTo) {
   var alreadyOpen = !!_sheetEscToken;
   if (alreadyOpen) Keymap.popEsc(_sheetEscToken ?? -1);
   _sheetEscToken = Keymap.pushEsc(function() { closeShortcutsSheet(); });
+  if (!alreadyOpen) _sheetReturnFocus = returnFocusTo || document.activeElement;
   renderSheet();
   /** @type {HTMLElement} */ (document.getElementById('shortcutsCheatSheet')).classList.add('open');
   if (!alreadyOpen) Keymap.lockBodyScroll();
+  sheetControls()[0]?.focus();
 }
 
 export function closeShortcutsSheet() {
@@ -500,6 +513,27 @@ export function closeShortcutsSheet() {
   if (wasOpen) { Keymap.popEsc(_sheetEscToken ?? -1); _sheetEscToken = null; }
   /** @type {HTMLElement} */ (document.getElementById('shortcutsCheatSheet')).classList.remove('open');
   if (wasOpen) Keymap.unlockBodyScroll();
+  var back = _sheetReturnFocus;
+  _sheetReturnFocus = null;
+  if (wasOpen && back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus();
+}
+
+// A key pressed while the sheet is open. Tab and Shift+Tab move between the
+// sheet's controls, Enter and Space press the focused one, and every other key
+// is dropped so the page under the sheet does not act on it.
+/** @param {KeyboardEvent} e */
+function handleSheetKey(e) {
+  var controls = sheetControls();
+  var index = controls.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+  e.stopImmediatePropagation();
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    var step = e.shiftKey ? -1 : 1;
+    controls[index < 0 ? 0 : (index + step + controls.length) % controls.length]?.focus();
+    return;
+  }
+  if (index >= 0 && (e.key === 'Enter' || e.key === ' ')) return;
+  e.preventDefault();
 }
 
 // The '?' shortcuts sheet. Bound by navbar-boot.js after the command palette's
@@ -517,8 +551,7 @@ export function bindShortcutsSheetKeys() {
     // Esc is handled by the Keymap.pushEsc stack and must reach the dispatcher.
     if (/** @type {HTMLElement} */ (document.getElementById('shortcutsCheatSheet')).classList.contains('open')) {
       if (e.key === 'Escape') return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
+      handleSheetKey(e);
       return;
     }
     if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {

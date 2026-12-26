@@ -992,7 +992,7 @@ def test_status_bar_shows_stage_photos_overall_percent_and_errors(live_server, p
 
     summary = page.locator("#jobSummary")
     expect(summary).to_have_text(
-        "Pipeline — Extracting features (SAM2 + DINOv2) · This phase: 641/1,965 (33%)"
+        "Process photos — Extracting features (SAM2 + DINOv2) · This phase: 641/1,965 (33%)"
         " · Overall: 71% · 193 errors · 87 files/min"
     )
     expect(summary.locator(".job-summary-errors")).to_have_text("193 errors")

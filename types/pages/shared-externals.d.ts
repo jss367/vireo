@@ -3,3 +3,5 @@
 declare function loadWorkspaces(): Promise<void>;
 declare function isVireoDesktop(): boolean;
 declare function loadStoragePanel(): Promise<void>;
+// The navbar's on-screen name for a job type (navbar-globals.js), absent until its modules have run.
+interface Window { formatJobType?(type: string): string; }

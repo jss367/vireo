@@ -93,7 +93,7 @@ needs no rebinding:
 
 | Container | Attribute | Action |
 | --- | --- | --- |
-| `#themePicker` | `data-theme-id` | Switch the theme and redraw the picker |
+| `#themePicker` | `data-theme-id` | Switch the theme. The picker redraws on the navbar's `themechange` event, which the navbar's ? menu also fires |
 | `#cfgCardFieldsContainer` | a checkbox's `change` | Save the global form |
 | `#scanRootsContent` | `data-scan-root-index` | Remove that saved scan folder |
 | `#pipelineModelsContainer` | `data-pipeline-model-action`, `data-model-id`, `data-model-name` | Download or delete a processing model |

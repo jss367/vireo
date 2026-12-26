@@ -64,6 +64,7 @@
     "../vireo/static/navbar-notification-store.js",
     "../vireo/static/navbar-similar-photos.js",
     "../vireo/static/navbar-standing-notices.js",
+    "../vireo/static/navbar-help-menu.js",
     "../vireo/static/navbar-state.js",
     "../vireo/static/navbar-tab-reorder-hotkeys.js",
     "../vireo/static/navbar-page-search.js",
