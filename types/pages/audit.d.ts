@@ -10,13 +10,24 @@ interface AuditOrphan {photo_id: number; filename: string; folder_path: string}
 interface AuditFileEntry {path: string; folder: string}
 interface AuditFlaggedHash {photo_id: number; filename: string; folder_path: string; hash_status: string; hash_checked_at: string}
 interface AuditIntegrity {stats: {checked: number; total: number; unchecked: number}; flagged: AuditFlaggedHash[]}
+interface AuditClockPhoto {
+  id: number; filename: string; folder: string; captured: string;
+  proposed: {captured: string; offset: string | null} | null;
+  offset: string | null; zone: string | null; gps_zone: string | null; gps_offset: string | null;
+}
+interface AuditClockBreak {
+  kind: 'jump' | 'switch' | 'start' | 'end' | 'previous' | 'next';
+  before: AuditClockPhoto; after: AuditClockPhoto; order: string;
+}
 interface AuditClockFix {
+  recorded_zone?: string | null; target_zone?: string | null; keeps_instant?: boolean;
   dependent_fixes?: AuditClockFix[];
   expected_state: string; group: string; count: number; first: string; last: string; refs: number[];
   recorded_offset: string | null; target_offset: string | null; shift_minutes: number;
   label: string; explanation: string; recommended: boolean;
 }
 interface AuditClockFinding {
+  breaks?: AuditClockBreak[]; warnings?: string[];
   folder_id: number; folder_path: string; camera: string | null; summary: string;
   evidence: string[]; fixes: AuditClockFix[]; photo_count: number; jump_count: number;
 }
@@ -52,6 +63,8 @@ interface AuditVerifyJob {
 }
 interface Window {
   Vireo: VireoInPageDialogs;
+  photoThumbnailUrl(photo: {id: number}): string;
+  openLightbox(id: number, filename: string, photos: AuditClockPhoto[], options: {readOnly: boolean}): void;
   requestRemoval(url: string, init: RequestInit): Promise<{removed: number} | null>;
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;

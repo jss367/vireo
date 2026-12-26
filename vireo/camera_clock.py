@@ -140,6 +140,7 @@ class ClockFix:
     explanation: str
     recommended: bool = True
     dependent_fixes: list[ClockFix] = field(default_factory=list)
+    target_zone: str | None = None
 
     def label(self) -> str:
         target, recorded, shift = self.target_offset, self.recorded_offset, self.shift_minutes
@@ -169,6 +170,11 @@ class ClockFix:
             data["dependent_fixes"] = [f.to_json(include_refs) for f in self.dependent_fixes]
         if include_refs:
             data["refs"] = [f.ref for f in self.frames]
+            data["target_zone"] = self.target_zone
+            data["keeps_instant"] = (
+                self.target_offset is not None and self.recorded_offset is not None
+                and self.shift_minutes == self.target_offset - self.recorded_offset
+            )
         return data
 
 
@@ -182,6 +188,7 @@ class ClockProblem:
     fixes: list[ClockFix]
     photo_count: int
     jump_count: int = 0
+    warnings: list[str] = field(default_factory=list)
 
     def to_json(self, include_refs: bool = True) -> dict[str, Any]:
         return {
@@ -903,10 +910,13 @@ def _fixes(clock: _CameraClock, nearby_error: tuple[int, str] | None,
             elif clock.same_place(recorded):
                 fix = _restate_fix(clock, recorded, group)
                 found = [fix] if fix is not None else []
-            if len(parts) > 1 and zone is not None:
-                # Alternatives are grouped by this key; keep each zone's apart.
+            if zone is not None:
                 for fix in found:
-                    fix.group = f"{fix.group} in {zone[0]}"
+                    if fix.target_offset == zone[1]:
+                        fix.target_zone = zone[0]
+                    if len(parts) > 1:
+                        # Alternatives are grouped by this key; keep each zone's apart.
+                        fix.group = f"{fix.group} in {zone[0]}"
             fixes.extend(found)
     return fixes
 
@@ -1011,12 +1021,15 @@ def _summary(clock: _CameraClock, fixes: list[ClockFix]) -> str:
 
 def analyze_camera(frames: Sequence[ClockFrame], *, zone_lookup: ZoneLookup | None = None,
                    use_gps: bool = True,
+                   observed_zones: dict[Hashable, tuple[str, int]] | None = None,
                    nearby_error: tuple[int, str] | None = None) -> ClockProblem | None:
     """One camera's clock problems in these frames, or None if it looks right.
 
     ``nearby_error`` is this camera's clock error measured on another day
     (minutes, and how to name that day). It picks between readings when
-    these frames have too few GPS fixes of their own.
+    these frames have too few GPS fixes of their own. The audit collects
+    ``observed_zones`` even for healthy folders so photo comparisons use
+    the same GPS offsets, including corrections at daylight saving changes.
     """
     clock = _CameraClock(frames=list(frames))
     for sequence in shot_sequences(clock.frames):
@@ -1029,6 +1042,8 @@ def analyze_camera(frames: Sequence[ClockFrame], *, zone_lookup: ZoneLookup | No
         if use_gps:
             _measure_and_locate(clock, zone_lookup)
         fixes = _fixes(clock, nearby_error)
+    if observed_zones is not None:
+        observed_zones.update(clock.zones)
     if not fixes and not resets:
         # Every offset is right for where the photos were taken (or nothing
         # says otherwise), so a backward step in clock time was real travel.
@@ -1040,6 +1055,7 @@ def analyze_camera(frames: Sequence[ClockFrame], *, zone_lookup: ZoneLookup | No
         fixes=fixes,
         photo_count=len(clock.frames),
         jump_count=len(clock.jumps),
+        warnings=clock.correction_warnings,
     )
 
 

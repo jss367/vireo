@@ -10,6 +10,12 @@
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const timeAgo = window.timeAgo;
+export const photoThumbnailUrl = window.photoThumbnailUrl;
+
+/** @param {AuditClockPhoto} photo @param {AuditClockPhoto[]} pair */
+export function openClockPhoto(photo, pair) {
+  window.openLightbox(photo.id, photo.filename, pair, {readOnly:true});
+}
 
 /**
  * @template T

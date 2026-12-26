@@ -8,6 +8,7 @@ import { state } from './state.js';
 import { byId, errorMessage, showCheckResult } from './helpers.js';
 import { escapeHtml, estimateSuffix, safeFetch } from './shared.js';
 import { startAudit } from './jobs.js';
+import { clockPairs, duration, inspectPair, zoneLabel } from './clock-pairs.js';
 
 /** @param {AuditClockResult} report */
 export function showClockReport(report) {
@@ -16,13 +17,13 @@ export function showClockReport(report) {
   var findings = state.clockData.findings;
   byId('clockBadge').textContent = String(findings.length);
   renderClocks();
-  showCheckResult(status, findings.length, 'folder(s) with camera-clock problems',
+  showCheckResult(status, findings.length, findings.length === 1 ? 'camera clock to review' : 'camera clocks to review',
     'No camera-clock problems found');
 }
 
 /** @param {AuditClockFix} fix */
 function fixRange(fix) {
-  return fix.count === 1 ? fix.first : fix.first + '–' + fix.last;
+  return fix.count === 1 ? fix.first : fix.first + ' – ' + fix.last;
 }
 
 /** @param {AuditClockFix[]} fixes */
@@ -37,39 +38,84 @@ function groupFixes(fixes) {
   return groups;
 }
 
+/** @param {number} count */
+function photoCount(count) {
+  return count.toLocaleString() + (count === 1 ? ' photo' : ' photos');
+}
+
+/** @param {AuditClockFix} fix */
+function changeLabel(fix) {
+  if (fix.dependent_fixes?.length) {
+    const total = fix.dependent_fixes.reduce((n, step) => n + step.count, fix.count);
+    return 'Apply combined changes to ' + photoCount(total);
+  }
+  if (fix.recorded_offset && fix.target_offset) {
+    const sameZone = fix.recorded_zone === fix.target_zone;
+    return 'Change ' + photoCount(fix.count) + ' from ' + zoneLabel(sameZone ? null : fix.recorded_zone, fix.recorded_offset) +
+      ' to ' + zoneLabel(sameZone ? null : fix.target_zone, fix.target_offset);
+  }
+  return 'Move ' + photoCount(fix.count) + (fix.shift_minutes < 0 ? ' back ' : ' forward ') + duration(fix.shift_minutes);
+}
+
+/** @param {AuditClockFix} fix */
+function actionButtons(fix) {
+  return '<button type="button" class="btn btn-primary" data-action="apply">' + escapeHtml(changeLabel(fix)) + '…</button>' +
+    '<button type="button" class="btn btn-secondary" data-action="preview">Preview times</button>' +
+    '<span class="clock-fix-status"></span>';
+}
+
+/** @param {AuditClockFix} fix */
+function shiftLabel(fix) {
+  if (!fix.target_offset || !fix.recorded_offset || fix.dependent_fixes?.length || fix.keeps_instant == null) return fix.label;
+  const change = 'UTC' + fix.recorded_offset + ' → UTC' + fix.target_offset;
+  if (!fix.shift_minutes) return change + ' · Keep the displayed time';
+  const move = (fix.shift_minutes < 0 ? 'Move the clock back ' : 'Move the clock forward ') + duration(fix.shift_minutes);
+  return change + ' · ' + move + (fix.keeps_instant ? ' and keep the same moment of capture' : '');
+}
+
 /** @param {AuditClockFix} fix @param {number} findingIndex @param {number} fixIndex @param {boolean} pick */
 function fixHtml(fix, findingIndex, fixIndex, pick) {
+  const why = '<div class="clock-fix-why">' + escapeHtml(fix.explanation) + (fix.dependent_fixes || []).map(
+    step => '<br>' + escapeHtml(fixRange(step) + ' · ' + step.label)).join('') + '</div>';
   return '<div class="clock-fix" data-finding="' + findingIndex + '" data-fix="' + fixIndex + '">' +
-    '<div class="clock-fix-label">' + escapeHtml(fix.label) +
+    '<div class="clock-fix-label">' + escapeHtml(shiftLabel(fix)) +
     (pick && fix.recommended ? ' <span class="clock-suggested">Suggested</span>' : '') + '</div>' +
-    '<div class="clock-fix-why">' + escapeHtml(fix.explanation) + (fix.dependent_fixes || []).map(
-      step => '<br>' + escapeHtml(fixRange(step) + ': ' + step.label)).join('') + '</div>' +
-    '<div class="clock-fix-actions">' +
-      '<button type="button" class="btn btn-secondary" data-action="preview">Preview</button>' +
-      '<button type="button" class="btn btn-primary" data-action="apply">Apply…</button>' +
-      '<span class="clock-fix-status"></span>' +
-    '</div>' +
+    (pick || !fix.target_zone || fix.dependent_fixes?.length ? why :
+      '<details><summary>Why this correction?</summary>' + why + '</details>') +
+    '<div class="clock-fix-actions">' + actionButtons(fix) + '</div>' +
     '<div class="clock-fix-preview"></div>' +
   '</div>';
 }
 
+/** @param {AuditClockFinding} finding */
+function evidenceHtml(finding) {
+  const pairs = finding.breaks || [];
+  const list = '<ul class="clock-evidence">' + finding.evidence.map(line => '<li>' + escapeHtml(line) + '</li>').join('') + '</ul>';
+  if (!pairs.length || !finding.fixes.length || finding.warnings?.length) return list;
+  const orders = Array.from(new Set(pairs.map(pair => pair.order))).join(' or ');
+  return '<details class="clock-details"><summary>How Vireo checked the clock</summary>' +
+    '<p>Photos are in ' + escapeHtml(orders) + ' order. The camera records UTC offsets. ' +
+    'Place names come from matching GPS positions while the camera used that offset.</p>' + list + '</details>';
+}
+
 /** @param {AuditClockFinding} finding @param {number} findingIndex */
 function findingHtml(finding, findingIndex) {
-  var html = '<div class="clock-finding">' +
+  const pairs = finding.breaks || [];
+  let html = '<div class="clock-finding">' +
     '<div class="clock-folder">' + escapeHtml(finding.folder_path) + '</div>' +
     '<div class="clock-meta">' + escapeHtml(finding.camera || 'Unknown camera') + ' · ' +
-      finding.photo_count + ' photo(s)</div>' +
-    '<div class="clock-summary">' + escapeHtml(finding.summary) + '</div>' +
-    '<ul class="clock-evidence">' + finding.evidence.map(function(line) {
-      return '<li>' + escapeHtml(line) + '</li>';
-    }).join('') + '</ul>';
+      photoCount(finding.photo_count) + '</div>' +
+    (pairs.some(pair => pair.kind === 'jump' || pair.kind === 'switch') ? '' :
+      '<div class="clock-summary">' + escapeHtml(finding.summary) + '</div>') +
+    (pairs.length ? clockPairs(pairs, findingIndex) : '') +
+    (finding.breaks ? '' : '<div class="clock-note">Run Check Camera Clocks again to see photos at each clock change.</div>') +
+    evidenceHtml(finding);
   groupFixes(finding.fixes).forEach(function(entries) {
-    var first = /** @type {{fix: AuditClockFix}} */ (entries[0]).fix;
-    var pick = entries.length > 1;
+    const first = /** @type {{fix: AuditClockFix}} */ (entries[0]).fix;
+    const pick = entries.length > 1;
     html += '<div class="clock-fix-group"><div class="clock-fix-group-title">' +
-      first.count + ' photo(s), ' + escapeHtml(fixRange(first)) +
-      (first.recorded_offset ? ', recorded at ' + escapeHtml(first.recorded_offset) : '') +
-      (pick ? ' — Vireo cannot tell which reading is right; apply at most one:' : '') + '</div>';
+      photoCount(first.count) + ' · ' + escapeHtml(fixRange(first)) +
+      (pick ? ' · Choose one correction. Vireo cannot tell which reading is right.' : '') + '</div>';
     entries.forEach(function(entry) { html += fixHtml(entry.fix, findingIndex, entry.index, pick); });
     html += '</div>';
   });
@@ -145,26 +191,24 @@ async function previewStep(step) {
   return html;
 }
 
-/** Swap Apply… for an in-page confirmation (native dialogs do nothing in the desktop app). @param {HTMLElement} row */
+/** @param {HTMLElement} row */
 function confirmFix(row) {
-  var fix = fixFor(row);
-  var actions = /** @type {HTMLElement} */ (row.querySelector('.clock-fix-actions'));
-  var keep = /** @type {HTMLInputElement} */ (byId('clockKeepBackups')).checked;
+  const fix = fixFor(row);
+  const actions = /** @type {HTMLElement} */ (row.querySelector('.clock-fix-actions'));
+  const keep = /** @type {HTMLInputElement} */ (byId('clockKeepBackups')).checked;
   row.dataset.keepBackups = String(keep);
-  var count = (fix.dependent_fixes || []).reduce((n, step) => n + step.count, fix.count);
-  actions.innerHTML = '<span class="clock-confirm-text">Rewrite the capture time in ' + count +
-    ' original file(s)' + (keep ? ', keeping an ExifTool backup of each' : ' without backups') + '?</span>' +
-    '<button type="button" class="btn btn-primary" data-action="confirm">Rewrite</button>' +
+  const count = (fix.dependent_fixes || []).reduce((n, step) => n + step.count, fix.count);
+  actions.innerHTML = '<span class="clock-confirm-text">Rewrite the capture time in ' + count.toLocaleString() +
+    (count === 1 ? ' original file' : ' original files') +
+    (keep ? ', keeping an ExifTool backup of each' : ' without backups') + '?</span>' +
+    '<button type="button" class="btn btn-primary" data-action="confirm">' + escapeHtml(changeLabel(fix)) + '</button>' +
     '<button type="button" class="btn btn-secondary" data-action="cancel">Cancel</button>' +
     '<span class="clock-fix-status"></span>';
 }
 
-/** Put the row's Preview / Apply… buttons back. @param {HTMLElement} row */
+/** @param {HTMLElement} row */
 function resetActions(row) {
-  /** @type {HTMLElement} */ (row.querySelector('.clock-fix-actions')).innerHTML =
-    '<button type="button" class="btn btn-secondary" data-action="preview">Preview</button>' +
-    '<button type="button" class="btn btn-primary" data-action="apply">Apply…</button>' +
-    '<span class="clock-fix-status"></span>';
+  /** @type {HTMLElement} */ (row.querySelector('.clock-fix-actions')).innerHTML = actionButtons(fixFor(row));
 }
 
 /** Poll a capture-time job until it ends, showing progress. @param {string} jobId @param {HTMLElement} status */
@@ -213,8 +257,17 @@ async function applyFix(row) {
 
 /** The fix buttons, delegated because the list is re-rendered. */
 export function bindClockTable() {
-  byId('clockContent').addEventListener('click', function(event) {
-    var button = event.target instanceof Element ? event.target.closest('button[data-action]') : null;
+  const content = byId('clockContent');
+  content.addEventListener('error', function(event) {
+    const image = event.target;
+    if (image instanceof HTMLImageElement && image.closest('.clock-image')) image.replaceWith('Thumbnail unavailable');
+  }, true);
+  content.addEventListener('click', function(event) {
+    const button = event.target instanceof Element ? event.target.closest('button') : null;
+    if (button instanceof HTMLElement && button.dataset.pair !== undefined) {
+      inspectPair(button, state.clockData);
+      return;
+    }
     var row = button ? button.closest('.clock-fix') : null;
     if (!(button instanceof HTMLElement) || !(row instanceof HTMLElement)) return;
     var action = button.dataset.action;

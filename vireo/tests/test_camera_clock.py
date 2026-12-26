@@ -345,7 +345,10 @@ def test_reset_epoch_uses_its_own_clock_error_at_dst_boundary():
 
     before = frames_at(datetime(2026, 11, 1, 1, 50), 8, offset=-420, first_count=1, gps_error=0)
     after = frames_at(datetime(2026, 11, 1, 0, 50), 4, offset=-420, first_count=9, gps_error=-120)
-    problem = analyze_camera(before + after, zone_lookup=local_zone)
+    observed = {}
+    problem = analyze_camera(before + after, zone_lookup=local_zone, observed_zones=observed)
+    assert observed[before[-1].ref] == ("America/Los_Angeles", -420)
+    assert observed[after[0].ref] == ("America/Los_Angeles", -480)
     assert problem is not None
     [fix] = problem.fixes
     assert (fix.target_offset, fix.shift_minutes) == (-480, 60)

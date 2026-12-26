@@ -186,6 +186,8 @@ def test_camera_and_gps_reports_only_use_evidence_in_the_review(app_and_db, monk
     clock, = report("clocks")["findings"]
     assert clock["folder_id"] == clock_folder
     assert all(set(f["refs"]) <= set(clock_ids) for f in clock["fixes"])
+    [pair] = clock["breaks"]
+    assert (pair["before"]["id"], pair["after"]["id"]) == (clock_ids[11], clock_ids[12])
     # The separate correction job must also use the review's visibility.
     import capture_time
 

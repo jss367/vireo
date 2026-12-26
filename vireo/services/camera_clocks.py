@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TYPE_CHECKING
@@ -23,6 +23,7 @@ import camera_clock
 import time_zones
 from camera_clock import CLOCK_ERROR_MIN_MINUTES, ClockFrame
 from capture_time import capture_time_token
+from services.clock_review import add_clock_reviews
 
 if TYPE_CHECKING:
     import sqlite3
@@ -122,6 +123,7 @@ def check_camera_clocks(
     groups: dict[tuple[int, str | None], list[ClockFrame]] = defaultdict(list)
     folder_paths: dict[int, str] = {}
     states = {}
+    identified: set[str] = set()
     rows = db.audit.camera_clock_rows()
     for i, row in enumerate(rows):
         if progress:
@@ -130,6 +132,8 @@ def check_camera_clocks(
         frame = frame_from_row(row)
         if frame is None:
             continue
+        if frame.camera and row["serial"] not in (None, ""):
+            identified.add(frame.camera)
         groups[(row["folder_id"], frame.camera)].append(frame)
         folder_paths[row["folder_id"]] = row["folder_path"]
 
@@ -149,6 +153,7 @@ def check_camera_clocks(
 
     location = time_zones.available()
     zone_lookup = time_zones.local_zone if location else None
+    observed_zones: dict[Hashable, tuple[str, int]] = {}
     findings = []
     for i, ((folder_id, camera), frames) in enumerate(groups.items()):
         if progress:
@@ -156,7 +161,8 @@ def check_camera_clocks(
         nearby = None
         if camera is not None:
             nearby = _nearby_error(measured_by_camera.get(camera, []), folder_id, _main_day(frames))
-        problem = camera_clock.analyze_camera(frames, zone_lookup=zone_lookup, nearby_error=nearby)
+        problem = camera_clock.analyze_camera(frames, zone_lookup=zone_lookup, nearby_error=nearby,
+                                              observed_zones=observed_zones)
         if problem is None:
             continue
         payload = problem.to_json(include_refs=True)
@@ -166,8 +172,14 @@ def check_camera_clocks(
         findings.append({
             "folder_id": folder_id,
             "folder_path": folder_paths[folder_id],
+            "warnings": problem.warnings,
             **payload,
         })
+    del states
+    if findings:
+        if progress:
+            progress(0, len(findings), "", "Comparing photos at clock changes")
+        add_clock_reviews(findings, groups, folder_paths, identified, observed_zones)
     if progress:
         progress(len(groups), len(groups), "", "Checking camera clocks")
     findings.sort(key=lambda f: (str(f["folder_path"]), str(f["camera"] or "")))

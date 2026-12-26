@@ -175,6 +175,18 @@ stored metadata from available photos in the library, or in the fixed review
 when you open Audit from a filtered view or selection. Each check shows its
 findings before you apply a fix.
 
+In **Camera Clocks**, compare the last photo before a change with the first
+one after it. Click either photo to inspect the pair. When the camera kept
+the same setting across folders, the report can show where the proposed
+correction starts or ends and where the setting changed on the trip.
+Vireo uses a matching camera serial number and shutter counts to follow a
+camera across folders within the review. The camera records UTC offsets.
+A place name appears when GPS evidence supports it.
+
+Check the file range and choose **Preview times** to see sample changes.
+The correction button opens a confirmation before rewriting originals.
+**Keep ExifTool backup files** starts checked.
+
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.
 
