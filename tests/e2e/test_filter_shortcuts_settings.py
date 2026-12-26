@@ -204,7 +204,8 @@ def test_a_shortcut_narrows_an_exclusion_instead_of_replacing_it(live_server, pa
         "VireoFilter.loadExpression({mode: 'all', rules: ["
         "  {field: 'flag', op: 'not_in', value: ['rejected']}]})"
     )
-    expect(page.locator(".vf-chips")).to_contain_text("Flag is not one of Rejected")
+    # One excluded value is the clause the "Exclude rejected" button writes.
+    expect(page.locator(".vf-chips")).to_contain_text("Exclude rejected")
 
     page.locator('.vf-shortcuts [data-value="flagged"]').click()
     rules = page.evaluate("VireoFilter.getUserRules()")["rules"]
