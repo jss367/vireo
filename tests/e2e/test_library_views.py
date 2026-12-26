@@ -1004,6 +1004,21 @@ def test_review_tab_on_all_photos_opens_the_tool_and_library_returns_to_the_grid
     expect(page).to_have_url(url + "/jobs")
 
 
+def test_location_review_opened_from_all_photos_keeps_the_library_when_options_change(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(6000)
+    page.goto(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    _open_page(page, "Review Photo Locations")
+    expect(page).to_have_url(url + "/locations/review?scope=all&from=library")
+    page.locator("#locationReviewMode").select_option("time")
+    expect(page).to_have_url(url + "/locations/review?scope=all&mode=time&gap_minutes=60&from=library")
+    expect(page.locator("#navLibrary")).to_be_visible()
+    _return_to_library(page)
+    expect(page).to_have_url(url + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+
+
 def test_possible_misses_opened_on_the_whole_library_drops_its_saved_filters(live_server, page):
     url = live_server["url"]
     page.set_default_timeout(6000)

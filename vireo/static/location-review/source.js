@@ -96,6 +96,8 @@ export async function loadCollectionChoices() {
     return;
   }
   var params = new URLSearchParams();
+  // A review the Library opened keeps the Library's tabs and return button.
+  const openedFromLibrary = new URLSearchParams(location.search).get('from') === 'library';
   if (source && source.collection_id != null) {
     params.set('collection_id', String(source.collection_id));
     const current = new URLSearchParams(location.search);
@@ -118,6 +120,7 @@ export async function loadCollectionChoices() {
     params.set('minimum_distance_m', distance.value);
     params.set('include_reviewed', String(/** @type {HTMLInputElement} */ (document.getElementById('locationReviewIncludeKept')).checked));
   }
+  if (openedFromLibrary) params.set('from', 'library');
   window.location.href = '/locations/review?' + params.toString();
 }
 
