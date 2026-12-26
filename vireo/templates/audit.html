@@ -42,6 +42,19 @@
 .subject-cards figure { margin: 8px 0; }
 
 .audit-scope { margin-bottom: 16px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.audit-action {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  border-top: 1px solid var(--border-primary); padding: 16px 0;
+}
+.audit-action h3 { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 15px; }
+.audit-action h3 span { font-size: 13px; color: var(--accent); font-weight: 500; }
+.audit-action #integrityTime { color: var(--warning); }
+.audit-action p { margin-top: 4px; font-size: 13px; color: var(--text-secondary); }
+.audit-action small { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+.audit-action button { flex: none; min-width: 156px; padding-block: 9px; }
+@media (max-width: 600px) {
+  .audit-action { align-items: stretch; flex-direction: column; gap: 10px; }
+}
 .audit-activity { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px; }
 .audit-activity:has(#auditStatus:empty) { display: none; }
 #auditStatus { overflow-wrap: anywhere; }
@@ -131,12 +144,32 @@
     <div id="scopeNote" hidden>Untracked files and stray sidecars can only be checked across the
       <a href="/audit?library_scope=all">whole library</a>.</div>
   </div>
+  <div class="audit-action">
+    <div>
+      <h3>Photo checks <span id="photosTime">Typically minutes</span></h3>
+      <p id="photosDescription">Check for missing originals, XMP keyword differences, subject issues, camera clock errors and GPS jumps.
+        <span id="folderChecks">Also scan folders for untracked files and stray sidecars.</span></p>
+      <small id="photosLast"></small>
+    </div>
+    <button class="btn btn-primary" id="btnPhotos" data-check="photos" disabled type="button"
+            aria-describedby="photosTime photosDescription">Run photo checks</button>
+  </div>
+  <div class="audit-action">
+    <div>
+      <h3>File integrity <span id="integrityTime">May take hours</span></h3>
+      <p id="integrityDescription">Read <span id="originalSize">every original</span> to check for changes or corruption.
+        Keep drives connected. Timing depends on drive and network speed.</p>
+      <small id="integrityLast"></small>
+    </div>
+    <button class="btn btn-secondary" id="btnVerify" data-check="integrity" disabled type="button"
+            aria-describedby="integrityTime integrityDescription">Verify originals</button>
+  </div>
+
   <!-- Archive integrity summary -->
   <div class="summary-banner">
     <div class="summary-head">
       <span class="summary-light" id="summaryLight"></span>
       <span class="summary-title" id="summaryTitle">Loading&hellip;</span>
-      <button class="btn btn-primary" id="btnRunAll" data-check="all" disabled type="button" style="margin-left:auto;">Run All Checks</button>
     </div>
     <div class="summary-chips" id="summaryChips"></div>
     <div class="summary-note" id="summaryNote"></div>
@@ -245,7 +278,6 @@
   <div class="tab-panel" id="panel-integrity">
     <div class="section">
       <div class="action-bar">
-        <button class="btn btn-primary" id="btnVerify" data-check="integrity" disabled type="button">Verify File Hashes</button>
         <span class="status-msg" id="integrityStatus"></span>
       </div>
       <div class="integrity-stats" id="integrityStats"></div>

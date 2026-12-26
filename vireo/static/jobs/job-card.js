@@ -393,6 +393,6 @@ function auditLink(job) {
     params.set('library_review', cfg.review);
     params.set('collection_id', String(cfg.collection_id));
   }
-  const hash = cfg.check && cfg.check !== 'all' ? '#' + encodeURIComponent(cfg.check) : '';
+  const hash = cfg.check && !['all', 'photos'].includes(cfg.check) ? '#' + encodeURIComponent(cfg.check) : '';
   return '<a href="/audit?' + escapeAttr(params.toString() + hash) + '">Open audit results</a>';
 }

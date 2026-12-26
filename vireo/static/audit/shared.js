@@ -10,6 +10,12 @@
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const timeAgo = window.timeAgo;
+export const formatBytes = window.formatBytes;
+
+/** @param {number} seconds */
+export function estimatedDuration(seconds) {
+  return window.VireoEta.estimatedDuration(seconds);
+}
 
 /**
  * @template T

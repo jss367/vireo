@@ -215,16 +215,17 @@ function auditHarness(query = '') {
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('one job owns Run All, stays busy through the last check and loads the selected report', async () => {
+test('one job owns photo checks, stays busy through the last check and loads the selected report', async () => {
   const h = auditHarness('?library_review=birds');
   const init = h.context.bindAudit({drift:h.render, subjects:h.render});
   h.responses[0].resolve({review:'birds', reports:{}, name:'Birds'});
   await init;
-  const run = h.context.startAudit('all');
+  assert.equal(h.elements.folderChecks.hidden, true);
+  const run = h.context.startAudit('photos');
   await h.context.startAudit('subjects');
   assert.equal(h.requests.length, 2);
   assert.equal(h.requests[1].url, '/api/jobs/audit');
-  assert.deepEqual(JSON.parse(h.requests[1].init.body), {check:'all', review:'birds'});
+  assert.deepEqual(JSON.parse(h.requests[1].init.body), {check:'photos', review:'birds'});
   h.responses[1].resolve({job_id:'audit-1'});
   await tick();
   assert.equal(h.requests[2].url, '/api/jobs/audit-1');
@@ -245,6 +246,47 @@ test('one job owns Run All, stays busy through the last check and loads the sele
   h.responses[5].resolve({findings:[1]});
   await show;
   assert.deepEqual(h.reports[1], {findings:[1]});
+});
+
+test('verification opens its report even when it also updates missing originals', async () => {
+  const h = auditHarness();
+  const init = h.context.bindAudit({drift:h.render, integrity:h.render});
+  h.responses[0].resolve({review:null, reports:{}});
+  await init;
+  const run = h.context.startAudit('integrity');
+  assert.deepEqual(JSON.parse(h.requests[1].init.body), {check:'integrity', review:null});
+  h.responses[1].resolve({job_id:'verify'});
+  await tick();
+  h.responses[2].resolve({type:'audit', config:{}, status:'completed', result:{summary:'done'}});
+  await tick();
+  h.responses[3].resolve({review:null, reports:{
+    orphans:{job_id:'verify', problem_count:0}, integrity:{job_id:'verify', problem_count:1},
+  }});
+  await tick();
+  assert.equal(h.requests[4].url, '/api/audit/reports/verify/integrity');
+  h.responses[4].resolve({modified:1});
+  await run;
+  assert.deepEqual(h.reports, [{modified:1}]);
+});
+
+test('audit actions show independent timing, scope and completion dates', () => {
+  const elements = {};
+  const context = vm.createContext({
+    byId: id => elements[id] ??= {}, estimatedDuration: n => n + 's', formatBytes: n => n + ' B',
+  });
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/audit/summary.js', 'utf8')), context);
+  const summary = {actions:{photos:{}, integrity:{}}, integrity:{total:2, file_bytes:1000}};
+  context.renderActions(summary);
+  assert.equal(elements.photosTime.textContent, 'Typically minutes');
+  assert.equal(elements.integrityTime.textContent, 'May take hours');
+  assert.equal(elements.originalSize.textContent, '2 originals (1000 B)');
+  summary.actions.photos = {seconds:15, ran_at:'2026-01-02T12:00:00'};
+  summary.actions.integrity = {seconds:7200};
+  context.renderActions(summary);
+  assert.match(elements.photosTime.textContent, /15s/);
+  assert.match(elements.integrityTime.textContent, /7200s/);
+  assert.match(elements.photosLast.textContent, /Last completed/);
+  assert.match(elements.integrityLast.textContent, /No completed run/);
 });
 
 test('a reopened page joins a live audit, shows its progress and can retry after failure', async () => {
