@@ -196,3 +196,13 @@ test('publishing distinguishes candidate progress from photo export and shares t
   job.status = 'paused';
   assert.doesNotMatch(context.renderJobList([job]) + context.renderProgressMeta(job), /left in this phase/);
 });
+
+test('audit cards open the recorded check and its fixed Library review', () => {
+  const {context} = harness();
+  context.URLSearchParams = URLSearchParams;
+  const job = row({type:'audit', config:{check:'gps', review:'set+one', collection_id:43}});
+  const header = context.renderCardHeader(job, {}, false);
+  assert.ok(header.includes('href="/audit?job=job&amp;library_review=set%2Bone&amp;collection_id=43#gps"'));
+  const whole = context.renderCardHeader(row({type:'audit', config:{check:'all'}}), {}, false);
+  assert.ok(whole.includes('href="/audit?job=job"'));
+});

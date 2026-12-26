@@ -3,31 +3,19 @@
 // ES module.
 
 import { state } from './state.js';
-import { byId, paintFirst, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
-import { escapeHtml, safeFetch, showToast } from './shared.js';
-import { loadSummary } from './summary.js';
+import { byId, postAuditAction, showCheckResult } from './helpers.js';
+import { escapeHtml, showToast } from './shared.js';
+import { startAudit } from './jobs.js';
 
-export async function runUntrackedCheck() {
-  var status = byId('untrackedStatus');
-  var btn = /** @type {HTMLButtonElement} */ (byId('btnUntracked'));
-  btn.disabled = true;
-  status.textContent = 'Scanning folders for untracked files...';
-  status.style.color = '';
-  await paintFirst();
-  try {
-    // Scan roots are derived server-side from the active workspace so
-    // the recorded audit run always covers the whole workspace.
-    state.untrackedData = await safeFetch('/api/audit/untracked', {}, { toast: false });
-    byId('untrackedBadge').textContent = String(state.untrackedData.length);
-    renderUntracked();
-    showCheckResult(status, state.untrackedData.length, 'untracked file(s) found', 'No untracked files');
-    byId('sendToPipelineBtn').style.display =
-      state.untrackedData.length > 0 ? '' : 'none';
-  } catch(e) {
-    showCheckError(status, e);
-  }
-  btn.disabled = false;
-  loadSummary();
+/** @param {AuditFileEntry[]} report */
+export function showUntrackedReport(report) {
+  const status = byId('untrackedStatus');
+  state.untrackedData = report;
+  byId('untrackedBadge').textContent = String(state.untrackedData.length);
+  renderUntracked();
+  showCheckResult(status, state.untrackedData.length, 'untracked file(s) found', 'No untracked files');
+  byId('sendToPipelineBtn').style.display =
+    state.untrackedData.length > 0 ? '' : 'none';
 }
 
 function renderUntracked() {
@@ -50,7 +38,7 @@ function renderUntracked() {
 async function importPaths(paths) {
   var resp = await postAuditAction('/api/audit/import-untracked', {paths: paths});
   if (resp && resp.warning) showToast(resp.warning, 'warning');
-  runUntrackedCheck();
+  startAudit('untracked');
 }
 
 export async function importAllUntracked() {

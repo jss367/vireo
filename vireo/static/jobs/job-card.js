@@ -81,6 +81,7 @@ function renderCardHeader(job, options, isLive) {
   } else {
     html += '<span class="job-detail-status ' + job.status + '">' + job.status + '</span>';
   }
+  if (job.type === 'audit') html += auditLink(job);
   if (isLive) html += renderJobControls(job);
   html += '</div>';
   if (job.coverage_incomplete && job.summary && (job.steps?.length || job.tree?.length)) {
@@ -155,8 +156,10 @@ function scanEstimate(job, progress) {
 
 /** @param {JobsRow} job */
 function renderProgressMeta(job) {
+  if (job.type === 'audit' && !isLiveStatus(job.status)) return '';
   var visibleProgress = activeProgress(job.progress);
   if (!visibleProgress) return '';
+  if (job.type === 'audit') visibleProgress.label = job.progress?.phase || 'Current check';
   var estimate = scanEstimate(job, visibleProgress);
   if (estimate) return estimate;
   var html = '';
@@ -415,4 +418,16 @@ function jobElapsed(job, isLive) {
     parts.push('No progress was recorded before the restart.');
   }
   return parts.join(' ');
+}
+
+/** @param {JobsRow} job */
+function auditLink(job) {
+  const cfg = jobConfig(job);
+  const params = new URLSearchParams({job:job.id});
+  if (cfg.review) {
+    params.set('library_review', cfg.review);
+    params.set('collection_id', String(cfg.collection_id));
+  }
+  const hash = cfg.check && cfg.check !== 'all' ? '#' + encodeURIComponent(cfg.check) : '';
+  return '<a href="/audit?' + escapeAttr(params.toString() + hash) + '">Open audit results</a>';
 }

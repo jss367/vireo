@@ -1,18 +1,10 @@
 // The tabs and the archive-integrity summary banner: its traffic light,
-// headline, one chip per check, and Run All Checks.
+// headline, one chip per check, and saved results.
 // ES module.
 
 import { CHECK_LABELS } from './state.js';
-import { runSubjectCheck } from './subjects.js';
-import { runGpsCheck } from './gps.js';
 import { byId, errorMessage } from './helpers.js';
 import { safeFetch, timeAgo } from './shared.js';
-import { runDriftCheck } from './drift.js';
-import { runOrphanCheck } from './orphans.js';
-import { runUntrackedCheck } from './untracked.js';
-import { runSidecarCheck } from './sidecars.js';
-import { runClockCheck } from './clocks.js';
-import { runHashVerify } from './integrity.js';
 
 /** @param {string} name */
 export function switchTab(name) {
@@ -25,18 +17,25 @@ export function switchTab(name) {
   });
 }
 
+let summaryRequest = 0;
 export async function loadSummary() {
+  const seq = ++summaryRequest;
   try {
     var s = /** @type {AuditSummary} */ (await safeFetch('/api/audit/summary', {}, { toast: false }));
+    if (seq !== summaryRequest) return;
     renderSummary(s);
   } catch(e) {
+    if (seq !== summaryRequest) return;
     byId('summaryTitle').textContent = 'Could not load audit summary: ' + errorMessage(e);
   }
 }
 
 /** The banner headline for the summary's status. @param {AuditSummary} s */
 function summaryHeadline(s) {
-  if (s.status === 'intact') return 'Archive intact — all checks ran and found nothing';
+  if (s.status === 'intact') {
+    return new URLSearchParams(location.search).has('library_review') ?
+      'No issues found in this review' : 'Archive intact — all checks ran and found nothing';
+  }
   if (s.status === 'stale') {
     return 'Checks clean, but ' + s.integrity.unchecked + ' photo(s) have never been hash-verified';
   }
@@ -91,40 +90,14 @@ function renderSummary(s) {
 }
 
 /** The tab bar and the summary chips switch tabs; the chips are re-rendered, so that listener is delegated. */
-export function bindTabs() {
+/** @param {(name: string) => void} select */
+export function bindTabs(select) {
   document.querySelectorAll('.tabs .tab').forEach(function(node) {
     var tab = /** @type {HTMLElement} */ (node);
-    tab.addEventListener('click', function() { switchTab(tab.dataset.tab || ''); });
+    tab.addEventListener('click', function() { select(tab.dataset.tab || ''); });
   });
   byId('summaryChips').addEventListener('click', function(event) {
     var chip = event.target instanceof Element ? event.target.closest('.summary-chip') : null;
-    if (chip instanceof HTMLElement && chip.dataset.tab) switchTab(chip.dataset.tab);
+    if (chip instanceof HTMLElement && chip.dataset.tab) select(chip.dataset.tab);
   });
-}
-
-export async function runAllChecks() {
-  var btn = /** @type {HTMLButtonElement} */ (byId('btnRunAll'));
-  var note = byId('summaryNote');
-  btn.disabled = true;
-  try {
-    note.textContent = 'Running drift check…';
-    await runDriftCheck();
-    note.textContent = 'Running orphan check…';
-    await runOrphanCheck();
-    note.textContent = 'Running untracked check…';
-    await runUntrackedCheck();
-    note.textContent = 'Running sidecar check…';
-    await runSidecarCheck();
-    note.textContent = 'Checking subject evidence…';
-    await runSubjectCheck();
-    note.textContent = 'Checking camera clocks…';
-    await runClockCheck();
-    note.textContent = 'Checking GPS jumps…';
-    await runGpsCheck();
-    note.textContent = 'Verifying file hashes…';
-    await runHashVerify();
-  } finally {
-    btn.disabled = false;
-  }
-  await loadSummary();
 }

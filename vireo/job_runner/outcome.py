@@ -147,6 +147,8 @@ def build_summary(job, result=None):
     if result is None:
         result = job.get("result")
     steps = job.get("steps") or []
+    if job.get("type") == "audit" and isinstance(result, dict) and result.get("summary"):
+        return result["summary"]
     if job.get("type") == "pipeline" and job.get("status") == "completed":
         described = describe_result("pipeline", result, job.get("config"))
         if described.get("coverage_incomplete"):

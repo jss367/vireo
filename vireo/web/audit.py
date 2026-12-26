@@ -4,23 +4,23 @@ The ``/api/audit/*`` routes back the Audit page: metadata drift between the
 database and XMP sidecars, orphaned catalog rows, untracked files, stray
 sidecars, hash integrity, camera clocks that were wrong when photos were
 taken, and the actions that resolve each (a camera-clock fix runs through the
-capture-time job). Scans derive
-their roots server-side from the active workspace so a client can never
-scope a run that is then recorded as a clean workspace-wide check.
+capture-time job). Background jobs persist detailed reports scoped to
+a fixed review or the whole workspace. Only a workspace scan can certify
+the archive or walk folders for files outside the catalog.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 import os
+import zlib
 from typing import TYPE_CHECKING
 
 from app_paths import media_root
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 from metadata import scan_metadata_warning
 from services import workspace_folders
+from services.audit_jobs import drift_token
 from services.local_folder import (
     local_copy_scan_conflict,
     stage_boundary_lock,
@@ -32,7 +32,7 @@ from services.offline_removal import OfflineRemoval
 if TYPE_CHECKING:
     from db import Database
     from flask.typing import ResponseReturnValue
-    from services.service_types import JsonDict, JsonError
+    from services.service_types import JsonError
     from services.trash import TrashService
     from web.web_types import AppConfig, CleanupCachedFiles, GetDb, GetRunner, InvalidateMissingOriginals
 
@@ -40,12 +40,6 @@ log = logging.getLogger(__name__)
 
 # The Drift tab's bulk buttons, by the direction each one posts.
 _RESOLVE_ALL_BUTTONS = {"use_xmp": "Sync All from XMP", "use_db": "Sync All to XMP"}
-
-
-def _drift_token(db: Database, drifts: list[JsonDict]) -> str:
-    """Identify the reviewed workspace, photos, differences and allowed repairs."""
-    snapshot = [db.catalog_key, sorted(drifts, key=lambda row: row["photo_id"])]
-    return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
 
 
 def _resolve_all_skipped_warning(direction: str, skipped: int) -> str:
@@ -117,6 +111,52 @@ def create_audit_blueprint(
         except (ValueError, OSError):
             return False
 
+    @blueprint.before_request
+    def guard_review() -> ResponseReturnValue | None:
+        # Legacy synchronous scans always publish a full workspace verdict.
+        # Review callers can read their reports and use photo-level repairs.
+        if not request.headers.get("X-Vireo-Review"):
+            return None
+        if request.method in ("GET", "HEAD") and request.endpoint not in {
+            "audit.api_audit_summary", "audit.api_audit_integrity",
+            "audit.api_audit_reports", "audit.api_audit_report", "audit.api_subject_counts",
+        }:
+            return json_error("Use a background audit for a Library review.", 409)
+        if request.endpoint in {"audit.api_audit_import_untracked", "audit.api_audit_delete_sidecars"}:
+            return json_error("Folder checks require the whole workspace.", 409)
+        return None
+
+    @blueprint.get("/api/audit/reports")
+    def api_audit_reports() -> ResponseReturnValue:
+        """Reattach to a running job and discover reports without loading their rows."""
+        db = get_db()
+        review = request.headers.get("X-Vireo-Review")
+        job_id = request.args.get("job_id")
+        name = "Whole workspace"
+        if review:
+            target = db.library.review_target(review)
+            collection = db.collections.get(target[1]) if target else None
+            if not collection:
+                return json_error("Reopen this review in Library.", 409)
+            name = collection["name"]
+        active = next((j["id"] for j in get_runner().list_jobs()
+                       if j["type"] == "audit" and j["workspace_id"] == db.catalog_key
+                       and j["config"].get("review") == review
+                       and j["status"] in ("running", "pausing", "paused", "queued")), None)
+        reports = db.audit.reports(review, job_id)
+        if job_id:
+            latest = db.audit.reports(review)
+            for key, item in reports.items():
+                item["superseded"] = latest.get(key, {}).get("job_id") != job_id
+        return jsonify(reports=reports, active=active, name=name, review=review)
+
+    @blueprint.get("/api/audit/reports/<job_id>/<check>")
+    def api_audit_report(job_id: str, check: str) -> ResponseReturnValue:
+        payload = get_db().audit.report(request.headers.get("X-Vireo-Review"), job_id, check)
+        if payload is None:
+            return json_error("This report is unavailable. Run the check again.", 404)
+        return Response(zlib.decompress(payload), mimetype="application/json")
+
     @blueprint.route("/api/audit/subjects")
     def api_subject_audit() -> ResponseReturnValue:
         from services.subject_audit import subject_audit
@@ -144,7 +184,7 @@ def create_audit_blueprint(
         with db.transaction():
             db.audit.record_run("drift", len(drifts))
         if request.args.get("review") == "1":
-            return jsonify(rows=drifts, review_token=_drift_token(db, drifts))
+            return jsonify(rows=drifts, review_token=drift_token(db, drifts))
         return jsonify(drifts)
 
     @blueprint.route("/api/audit/orphans")
@@ -268,9 +308,13 @@ def create_audit_blueprint(
     def api_audit_accept_hash() -> ResponseReturnValue:
         db = get_db()
         body = request.get_json(silent=True) or {}
-        photo_ids = body.get("photo_ids", [])
+        photo_ids = body.get("photo_ids") if isinstance(body, dict) else None
         from audit import accept_current_hash
 
+        if not isinstance(photo_ids, list) or any(type(pid) is not int for pid in photo_ids):
+            return json_error("photo_ids must be a list of integers")
+        if set(photo_ids) - set(db.photo_visibility.visible_photo_ids(photo_ids)):
+            return json_error("Photo unavailable in this audit.", 404)
         accepted = accept_current_hash(db, photo_ids)
         return jsonify({"ok": True, "accepted": accepted})
 
@@ -279,7 +323,7 @@ def create_audit_blueprint(
         db = get_db()
         from audit import build_summary
 
-        return jsonify(build_summary(db))
+        return jsonify(build_summary(db, review=request.headers.get("X-Vireo-Review")))
 
     @blueprint.route("/api/audit/resolve", methods=["POST"])
     def api_audit_resolve() -> ResponseReturnValue:
@@ -334,7 +378,7 @@ def create_audit_blueprint(
         if not token:
             return json_error("Check for drift and review the differences before resolving them.", 409)
         drifts = check_drift(db)
-        if token != _drift_token(db, drifts):
+        if token != drift_token(db, drifts):
             return json_error("The differences changed. Review the new scan before resolving them.", 409)
         resolved = skipped = 0
         try:

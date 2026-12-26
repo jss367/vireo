@@ -41,7 +41,15 @@
 .subject-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 8px; }
 .subject-cards figure { margin: 8px 0; }
 
-.tabs { display: flex; gap: 0; margin-bottom: 24px; }
+.audit-scope { margin-bottom: 16px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.audit-activity { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px; }
+.audit-activity:has(#auditStatus:empty) { display: none; }
+#auditStatus { overflow-wrap: anywhere; }
+#auditJob { margin-left: auto; color: var(--accent); white-space: nowrap; }
+#auditProgress { width: 100%; height: 6px; accent-color: var(--accent); }
+#reportDate { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; }
+.tab-panel button[inert] { opacity: .55; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0; margin-bottom: 24px; }
 .tab {
   padding: 10px 20px; cursor: pointer; font-size: 13px; color: var(--text-muted);
   border-bottom: 2px solid transparent; transition: color 0.15s, border-color 0.15s;
@@ -116,15 +124,26 @@
 <div class="content">
   <h2 style="margin-bottom: 20px; font-size: 20px;">Audit</h2>
 
+  <div class="audit-scope">
+    <strong id="auditScope">Loading photos…</strong>
+    <a id="latestAudit" hidden>Open latest results</a>
+    <div id="scopeNote" hidden>Untracked files and stray sidecars can only be checked across the
+      <a href="/audit?library_scope=all">whole workspace</a>.</div>
+  </div>
   <!-- Archive integrity summary -->
   <div class="summary-banner">
     <div class="summary-head">
       <span class="summary-light" id="summaryLight"></span>
       <span class="summary-title" id="summaryTitle">Loading&hellip;</span>
-      <button class="btn btn-primary" id="btnRunAll" type="button" style="margin-left:auto;">Run All Checks</button>
+      <button class="btn btn-primary" id="btnRunAll" data-check="all" disabled type="button" style="margin-left:auto;">Run All Checks</button>
     </div>
     <div class="summary-chips" id="summaryChips"></div>
     <div class="summary-note" id="summaryNote"></div>
+    <div class="audit-activity">
+      <span id="auditStatus" role="status"></span>
+      <a id="auditJob" hidden>View in Jobs</a>
+    </div>
+    <progress id="auditProgress" aria-label="Current audit check" hidden></progress>
   </div>
 
   <div class="tabs">
@@ -138,11 +157,13 @@
     <div class="tab" data-tab="integrity">Integrity <span class="badge" id="integrityBadge">-</span></div>
   </div>
 
+  <div id="reportDate"></div>
+
   <!-- Drift Tab -->
   <div class="tab-panel active" id="panel-drift">
     <div class="section">
       <div class="action-bar">
-        <button class="btn btn-primary" id="btnDrift" type="button">Check for Drift</button>
+        <button class="btn btn-primary" id="btnDrift" data-check="drift" disabled type="button">Check for Drift</button>
         <button type="button" class="btn btn-secondary" id="btnSyncAllFromXmp" disabled>Sync All from XMP</button>
         <button type="button" class="btn btn-secondary" id="btnSyncAllToXmp" disabled>Sync All to XMP</button>
         <span class="status-msg" id="driftStatus"></span>
@@ -155,7 +176,7 @@
   <div class="tab-panel" id="panel-orphans">
     <div class="section">
       <div class="action-bar">
-        <button class="btn btn-primary" id="btnOrphans" type="button">Check for Orphans</button>
+        <button class="btn btn-primary" id="btnOrphans" data-check="orphans" disabled type="button">Check for Orphans</button>
         <button type="button" class="btn btn-danger" id="btnRemoveAllOrphans">Remove All Orphans</button>
         <span class="status-msg" id="orphanStatus"></span>
       </div>
@@ -167,7 +188,7 @@
   <div class="tab-panel" id="panel-untracked">
     <div class="section">
       <div class="action-bar">
-        <button class="btn btn-primary" id="btnUntracked" type="button">Check for Untracked</button>
+        <button class="btn btn-primary" id="btnUntracked" data-check="untracked" disabled type="button">Check for Untracked</button>
         <button type="button" class="btn btn-secondary" id="btnImportAllUntracked">Import All</button>
         <button class="btn btn-secondary" id="sendToPipelineBtn" type="button" style="display:none;">Send to Process</button>
         <span class="status-msg" id="untrackedStatus"></span>
@@ -180,7 +201,7 @@
   <div class="tab-panel" id="panel-sidecars">
     <div class="section">
       <div class="action-bar">
-        <button class="btn btn-primary" id="btnSidecars" type="button">Check for Stray Sidecars</button>
+        <button class="btn btn-primary" id="btnSidecars" data-check="sidecars" disabled type="button">Check for Stray Sidecars</button>
         <button type="button" class="btn btn-danger" id="btnDeleteAllSidecars">Move All Strays to Trash</button>
         <span class="status-msg" id="sidecarStatus"></span>
       </div>
@@ -190,7 +211,7 @@
 
   <div class="tab-panel" id="panel-gps">
     <div class="section">
-      <div class="action-bar"><button id="btnGps" type="button" class="btn btn-primary">Check GPS jumps</button>
+      <div class="action-bar"><button id="btnGps" data-check="gps" disabled type="button" class="btn btn-primary">Check GPS jumps</button>
         <span id="gpsStatus" class="status-msg"></span></div>
       <p>Check camera GPS positions that change faster than the camera could have traveled. A position at least 300 meters away that returns near the starting point within five minutes, at 144 km/h or more on either leg, can support a correction. A move of at least a kilometer with no return is listed above 1,260 km/h. Approved coordinates are stored in this catalog and used for photo exports.</p>
       <div id="gpsContent"></div>
@@ -201,7 +222,7 @@
   <div class="tab-panel" id="panel-clocks">
     <div class="section">
       <div class="action-bar">
-        <button class="btn btn-primary" id="btnClocks" type="button">Check Camera Clocks</button>
+        <button class="btn btn-primary" id="btnClocks" data-check="clocks" disabled type="button">Check Camera Clocks</button>
         <label class="clock-backups" title="ExifTool leaves a full copy of each rewritten file next to it, named *_original">
           <input type="checkbox" id="clockKeepBackups" checked> Keep ExifTool backup files
         </label>
@@ -213,7 +234,7 @@
 
   <div class="tab-panel" id="panel-subjects">
     <div class="section">
-      <button class="btn btn-primary" id="btnSubjects" type="button">Check Subject Evidence</button>
+      <button class="btn btn-primary" id="btnSubjects" data-check="subjects" disabled type="button">Check Subject Evidence</button>
       <p id="subjectStatus" role="status">Compare selected subjects with saved analysis and review the regions behind suggested species.</p>
       <div id="subjectContent"></div>
     </div>
@@ -223,7 +244,7 @@
   <div class="tab-panel" id="panel-integrity">
     <div class="section">
       <div class="action-bar">
-        <button class="btn btn-primary" id="btnVerify" type="button">Verify File Hashes</button>
+        <button class="btn btn-primary" id="btnVerify" data-check="integrity" disabled type="button">Verify File Hashes</button>
         <span class="status-msg" id="integrityStatus"></span>
       </div>
       <div class="integrity-stats" id="integrityStats"></div>

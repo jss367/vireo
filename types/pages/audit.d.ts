@@ -31,6 +31,15 @@ interface AuditCaptureTimeJob {
   result?: {updated: number; skipped: number; failed: number} | null;
 }
 interface AuditCheckRun {problem_count: number; ran_at: string}
+interface AuditReportIndex {
+  active: string | null; review: string | null; name: string;
+  reports: Record<string, {job_id:string; ran_at:string; problem_count:number; superseded?:boolean}>;
+}
+interface AuditRun {
+  type: string; status: string; config: {review?:string}; steps: {status:string}[];
+  errors?: string[]; result?: {summary:string};
+  progress?: VireoEtaProgress & {phase?:string; current?:number; total?:number; current_file?:string};
+}
 interface AuditSummary {
   status: string; problem_count: number; missing_folders: number; missing_folder_photos: number;
   integrity: {checked: number; total: number; unchecked: number};
