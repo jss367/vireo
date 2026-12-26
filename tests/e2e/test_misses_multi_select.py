@@ -311,7 +311,7 @@ def test_scope_recovery_stays_frozen_until_replacement_load(live_server, page):
           }));
         }
         if (value.includes('/api/misses/preview')) window.previewCalls++;
-        if (value.includes('/api/misses/recompute')) window.recomputeCalls++;
+        if (value.includes('/api/jobs/recompute-misses')) window.recomputeCalls++;
         return realFetch(url, options);
       };
     })()""")
@@ -416,16 +416,13 @@ def test_filter_change_ignores_older_recompute_response(live_server, page):
     pids = live_server["data"]["photos"]
     _seed_misses(db, pids, "no_subject")
 
-    page.goto(f"{url}/misses")
-    _expose_miss_modules(page)
-    expect(page.locator("[data-testid^='miss-card-no_subject-']")).to_have_count(5)
-    page.evaluate("""() => {
+    page.add_init_script("""(() => {
       window.missesFetchCalls = [];
       const realFetch = window.fetch.bind(window);
       let held = false;
       window.fetch = (url, options) => {
         window.missesFetchCalls.push(String(url));
-        if (!held && String(url).includes('/api/misses/recompute')) {
+        if (!held && String(url).includes('/api/jobs/recompute-misses')) {
           held = true;
           return new Promise(resolve => {
             window.releaseHeldRecompute = () => realFetch(url, options).then(resolve);
@@ -433,7 +430,10 @@ def test_filter_change_ignores_older_recompute_response(live_server, page):
         }
         return realFetch(url, options);
       };
-    }""")
+    })()""")
+    page.goto(f"{url}/misses")
+    _expose_miss_modules(page)
+    expect(page.locator("[data-testid^='miss-card-no_subject-']")).to_have_count(5)
     saved_threshold = page.locator("#missCfgNoSubject").evaluate("""el => {
       el.value = String(Number(el.value) + 1);
       return Number(el.value) / 100;
@@ -550,7 +550,7 @@ def test_initial_recompute_uses_url_filters_before_grid_loads(live_server, page)
             window.releaseInitialMissesLoad = () => realFetch(url, options).then(resolve);
           });
         }
-        if (String(url).includes('/api/misses/recompute')) {
+        if (String(url).includes('/api/jobs/recompute-misses')) {
           window.initialRecomputeBody = JSON.parse(options.body);
         }
         return realFetch(url, options);
