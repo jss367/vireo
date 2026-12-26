@@ -1119,6 +1119,12 @@ def unify(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE UNIQUE INDEX one_catalog ON catalog_settings((1))")
 
 
+def _add_location_accuracy(conn: sqlite3.Connection) -> None:
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(keywords)")}
+    if columns and "accuracy_m" not in columns:
+        conn.execute("ALTER TABLE keywords ADD COLUMN accuracy_m INTEGER")
+
+
 MIGRATIONS = (
     Migration(
         13, "companion_identities_file_mtime",
@@ -1249,7 +1255,8 @@ MIGRATIONS = (
     Migration(82, "photo_exports", create_photo_exports),
     Migration(83, "photo_metadata_index", create_photo_metadata_index),
     Migration(84, "library_review_sources", create_library_review_sources),
-    Migration(85, "audit_reports", create_audit_reports),
+    Migration(85, "location_accuracy", _add_location_accuracy),
+    Migration(86, "audit_reports", create_audit_reports),
 )
 
 

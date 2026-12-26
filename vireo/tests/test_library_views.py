@@ -1486,3 +1486,23 @@ def test_saving_a_view_says_whether_the_name_is_empty_or_too_long(shared, name, 
     )
     assert result.status_code == 400
     assert result.get_json()["error"] == message
+
+
+def test_keyword_manager_includes_independent_photos_and_excludes_hidden_siblings(shared):
+    client, db, _, photo, sibling = shared
+    place = db.get_or_create_text_location("Forest garden")
+    unseen = db.get_or_create_text_location("Outside library")
+    db.set_photo_location(photo, place)
+    db.set_photo_location(sibling, unseen)
+    db.commit()
+    _outside_photo_set(db, photo)
+    rows = {row["id"]: row for row in client.get("/api/keywords/identities?library=1").json}
+    assert rows[place]["direct_photo_count"] == rows[place]["members"][0]["photo_count"] == 1
+    assert unseen not in rows
+    assert place not in {row["id"] for row in client.get("/api/keywords/identities").json}
+    second = db.get_or_create_text_location("Garden")
+    db.set_photo_location(1, second)
+    db.commit()
+    selection = {"keyword_ids": [place, second], "target_id": place}
+    assert client.post("/api/keywords/merge-preview?library=1", json=selection).status_code == 200
+    assert client.post("/api/keywords/merge-preview", json=selection).status_code == 400

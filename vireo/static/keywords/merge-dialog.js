@@ -2,7 +2,7 @@
 // openMergeDialog, and the dialog's target, cancel, close and confirm handlers.
 
 import { state } from './state.js';
-import { loadKeywords } from './loading.js';
+import { loadKeywords, managerUrl } from './loading.js';
 import { loadLocationMatches } from './location-review.js';
 import { renderMergeFields, syncCoordinateInputs } from './merge-fields.js';
 import { keywordErrorMessage } from './merge-helpers.js';
@@ -29,7 +29,7 @@ export async function refreshMergePreview() {
   mergeError.hidden = true;
   if (state.mergeFieldsFor === null) mergePreview.textContent = 'Loading preview…';
   try {
-    const response = await fetch('/api/keywords/merge-preview', {
+    const response = await fetch(managerUrl('merge-preview'), {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({keyword_ids: state.mergeIds, target_id: targetId,
                             overrides: state.mergeOverrides})
@@ -104,7 +104,7 @@ export function bindMergeDialog() {
     mergeTarget.disabled = true;
     mergeError.hidden = true;
     try {
-      const response = await fetch('/api/keywords/merge', {
+      const response = await fetch(managerUrl('merge'), {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({keyword_ids: state.mergeIds, target_id: Number(mergeTarget.value),
                               preview_token: state.mergeToken, overrides: state.mergeOverrides})

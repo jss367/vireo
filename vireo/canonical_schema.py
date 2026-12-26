@@ -1347,6 +1347,7 @@ class CanonicalSchema:
                 taxon_id    INTEGER REFERENCES taxa(id),
                 source_taxon_id INTEGER,
                 place_id    TEXT,
+                accuracy_m  INTEGER,
                 UNIQUE(name, parent_id)
             );
 

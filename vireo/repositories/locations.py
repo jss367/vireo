@@ -490,7 +490,7 @@ class LocationRepository:
                 WITH selected(id) AS (VALUES {selected_values}),
                 ranked_locations AS (
                     SELECT pk_loc.photo_id, k_loc.name, k_loc.place_id,
-                           k_loc.latitude, k_loc.longitude,
+                           k_loc.latitude, k_loc.longitude, k_loc.accuracy_m,
                            ROW_NUMBER() OVER (
                              PARTITION BY pk_loc.photo_id
                              ORDER BY (k_loc.parent_id IS NULL) ASC, k_loc.id DESC
@@ -506,7 +506,7 @@ class LocationRepository:
                        COALESCE(g.latitude, p.latitude) AS photo_latitude,
                        COALESCE(g.longitude, p.longitude) AS photo_longitude,
                        g.photo_id AS reviewed_id,
-                       kl.latitude AS keyword_latitude,
+                       kl.accuracy_m, kl.latitude AS keyword_latitude,
                        kl.longitude AS keyword_longitude,
                        kl.name AS keyword_location_name,
                        kl.place_id AS place_id
@@ -542,6 +542,7 @@ class LocationRepository:
                         "latitude": row["keyword_latitude"],
                         "longitude": row["keyword_longitude"],
                         "source": "keyword",
+                        **({"accuracy_m": row["accuracy_m"]} if row["accuracy_m"] is not None else {}),
                         "keyword_location_name": row["keyword_location_name"],
                         "place_id": row["place_id"],
                     }
