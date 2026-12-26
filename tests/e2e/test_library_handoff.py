@@ -123,7 +123,7 @@ def test_all_photos_opens_each_tool_on_the_whole_library(live_server, page, tool
         _open_page(page, label)
     else:
         # A browser tab that has never opened the Library, with nothing stored.
-        page.goto(url + "/library?tool=" + tool)
+        page.goto(url + "/library?tool=" + tool, wait_until="commit")
     expect(page).to_have_url(url + path + "?" + named + "library_scope=all")
     _on_tool_page(page, tool, picker, whole, cards=5)
     expect(page).to_have_url(url + "/library")
@@ -187,7 +187,7 @@ def test_highlights_opens_on_the_view_and_library_returns_to_it(live_server, pag
         name, cards = "Filtered photos", 1
     else:
         # A browser tab that has never opened the Library, with nothing stored.
-        page.goto(url + "/library?tool=highlights")
+        page.goto(url + "/library?tool=highlights", wait_until="commit")
         name, cards = "All photos", 5
     for _ in range(2):
         expect(page).to_have_url(url + "/highlights")

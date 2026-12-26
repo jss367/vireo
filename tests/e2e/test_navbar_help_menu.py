@@ -161,6 +161,8 @@ def test_panel_toggles_say_what_they_open(live_server, page):
 
 @pytest.mark.parametrize("theme", THEMES)
 def test_icons_and_status_text_are_readable_in_every_theme(live_server, page, theme):
+    # Keep the idle text stable even when a folder check starts during page load.
+    page.route("**/api/jobs", lambda route: route.fulfill(json={"active": []}))
     page.goto(live_server["url"] + "/browse")
     # The icons fade between colors; read the color the theme settles on.
     page.add_style_tag(content="* { transition: none !important; }")

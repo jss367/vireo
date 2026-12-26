@@ -113,7 +113,7 @@ def test_compare_sort_persists_across_navigation(live_server, page):
     # The Library's ID Conflicts tab opens the tool on the collection that holds every photo.
     db = live_server["db"]
     everything = db.library.whole_collection(db.catalog_key)
-    page.goto(f"{url}/library?tool=id-conflicts")
+    page.goto(f"{url}/library?tool=id-conflicts", wait_until="commit")
     expect(page).to_have_url(f"{url}/id-conflicts?collection_id={everything}&library_scope=all")
     expect(page.locator("#collectionPicker")).to_have_value(str(everything))
 

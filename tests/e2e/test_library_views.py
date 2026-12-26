@@ -248,7 +248,7 @@ def test_highlights_tab_opens_the_highlights_page_on_the_tabs_photo_view(live_se
     expect(rows).to_have_count(everything)
     page.get_by_test_id("nav-browse").click()
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.goto(url + "/library?tool=highlights")
+    page.goto(url + "/library?tool=highlights", wait_until="commit")
     expect(page).to_have_url(url + "/highlights")
 
 
@@ -1022,7 +1022,7 @@ def test_review_tab_on_all_photos_opens_the_tool_and_library_returns_to_the_grid
     expect(page.locator(".lv-card")).to_have_count(5)
     # Arriving at the tab from another page opens the tool the same way, and Back leaves it.
     page.goto(url + "/jobs")
-    page.goto(url + "/library?tool=locations")
+    page.goto(url + "/library?tool=locations", wait_until="commit")
     expect(page).to_have_url(url + "/locations/review?scope=all&library_scope=all")
     page.go_back()
     expect(page).to_have_url(url + "/jobs")
