@@ -18,6 +18,7 @@
     "runtime_lock": ".vireo/runtime.lock",
     "gui_clients": ".vireo/gui-clients",
     "gui_clients_lock": ".vireo/gui-clients.lock",
+    "desktop_port": ".vireo/desktop-port",
     "hf_cache_lock": ".vireo/hf-cache-access.lock",
     "desktop_logs_macos": "Library/Logs/com.vireo.app",
     "log": ".vireo/vireo.log"
@@ -130,6 +131,10 @@
     "gui_clients_lock": {
       "root": "data",
       "path": "gui-clients.lock"
+    },
+    "desktop_port": {
+      "root": "data",
+      "path": "desktop-port"
     },
     "hf_cache_lock": {
       "root": "data",
