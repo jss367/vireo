@@ -46,6 +46,7 @@ from services.retained_cache import guarded_reader
 from species_identity import SpeciesResolver, resolved_prediction_taxonomy
 from web.background_jobs import make_background_job
 from web.inat_oauth import register_inat_oauth
+from web.location_edits import accuracy_error
 from web.operations import Operation, operation_job
 from web.operations import start as start_operation
 from web.request_args import MAX_SELECTION_PHOTOS
@@ -204,6 +205,8 @@ def _normalize_export_submissions(submissions: list[object]) -> tuple[list[JsonD
                 return [], "latitude and longitude must be finite numbers"
             if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
                 return [], "latitude or longitude is out of range"
+            if error := accuracy_error(normalized.get("positional_accuracy")):
+                return [], error
             normalized["latitude"] = latitude
             normalized["longitude"] = longitude
         normalized_submissions.append(normalized)
@@ -238,6 +241,8 @@ def _inat_export_metadata(item: JsonDict) -> JsonDict:
         ):
             metadata["latitude"] = latitude
             metadata["longitude"] = longitude
+            if item.get("positional_accuracy") is not None:
+                metadata["positional_accuracy"] = item["positional_accuracy"]
     if item.get("include_description", False):
         description = str(
             item.get("description") or ""
@@ -521,10 +526,23 @@ def _write_inat_upload_render(
             img.close()
 
 
+def _valid_observation_point(lat: object, lng: object) -> bool:
+    return (isinstance(lat, (float, int)) and isinstance(lng, (float, int))
+            and not isinstance(lat, bool) and not isinstance(lng, bool)
+            and -90 <= lat <= 90 and -180 <= lng <= 180)
+
+
+def _observation_accuracy_error(data: JsonDict) -> str | None:
+    radius = data.get("positional_accuracy")
+    if radius is not None and not _valid_observation_point(data.get("latitude"), data.get("longitude")):
+        return "Accuracy requires valid coordinates."
+    return accuracy_error(radius)
+
+
 def _observation_defaults(
     db: Database, photo: Row, photo_id: int, data: JsonDict, pred: Row | None,
-) -> tuple[str | None, str | None, float | None, float | None]:
-    """``(taxon, observed_on, photo_lat, photo_lng)`` for one observation.
+) -> tuple[str | None, str | None, float | None, float | None, int | None]:
+    """Return taxon, observed date, point and positional accuracy for an observation.
 
     ``data`` overrides the prediction's taxon and the capture date; the
     photo's effective location is returned for the caller to override.
@@ -541,7 +559,10 @@ def _observation_defaults(
     loc = photo_locations.get_effective_photo_location(db, photo_id)
     photo_lat = loc["latitude"] if loc else None
     photo_lng = loc["longitude"] if loc else None
-    return taxon, observed_on, photo_lat, photo_lng
+    # Explicit coordinates belong to the submitted observation. Never
+    # borrow a saved radius for a different point or an omitted location.
+    radius = data.get("positional_accuracy") if "latitude" in data else (loc or {}).get("accuracy_m")
+    return taxon, observed_on, photo_lat, photo_lng, radius
 
 
 class InatTokenGeneration:
@@ -776,6 +797,7 @@ def create_inat_blueprint(
             "timestamp": photo["timestamp"],
             "latitude": lat,
             "longitude": lng,
+            "positional_accuracy": (loc or {}).get("accuracy_m"),
             "filename": photo["filename"],
             # The view picker opens on this folder, around this photo.
             "folder_id": photo["folder_id"],
@@ -1186,13 +1208,13 @@ def create_inat_blueprint(
             return json_error("Review on iNaturalist supports one photo at a time.")
         # Never infer coordinates from the catalog or put protected GPS into
         # a URL. The form cannot inherit an obscured or private setting.
+        if invalid := _observation_accuracy_error(data):
+            return json_error(invalid, 400)
         lat, lng = data.get("latitude"), data.get("longitude")
         if lat is not None or lng is not None:
             if data.get("geoprivacy") != "open":
                 return json_error("Omit coordinates before reviewing a protected location on iNaturalist.")
-            if (not isinstance(lat, (float, int)) or not isinstance(lng, (float, int))
-                    or isinstance(lat, bool) or isinstance(lng, bool)
-                    or not -90 <= lat <= 90 or not -180 <= lng <= 180):
+            if not _valid_observation_point(lat, lng):
                 return json_error("Enter a valid latitude and longitude or clear both.")
 
         token = upload_token(cfg.load(), [data])
@@ -1214,6 +1236,7 @@ def create_inat_blueprint(
                 url = inat.upload_for_review(
                     token, path, taxon_id=data.get("taxon_id"), taxon_name=data.get("taxon_name"),
                     observed_on=data.get("observed_on"), latitude=lat, longitude=lng,
+                    positional_accuracy=data.get("positional_accuracy"),
                 )
             except inat.InatAuthError as exc:
                 oauth.invalidate(token)
@@ -1283,7 +1306,7 @@ def create_inat_blueprint(
         import inat
 
         user_cfg = cfg.load()
-        if error := _tag_error(data):
+        if error := _tag_error(data) or _observation_accuracy_error(data):
             return json_error(error)
         token = upload_token(user_cfg, [data])
         photo_id = data.get("photo_id")
@@ -1318,7 +1341,7 @@ def create_inat_blueprint(
             photo_id, min_detector_confidence=min_conf, location_pick=False,
         )
 
-        taxon, observed_on, photo_lat, photo_lng = _observation_defaults(
+        taxon, observed_on, photo_lat, photo_lng, radius = _observation_defaults(
             db, photo, photo_id, data, pred,
         )
         has_latitude = "latitude" in data
@@ -1343,6 +1366,7 @@ def create_inat_blueprint(
                 observed_on=observed_on,
                 latitude=lat,
                 longitude=lng,
+                positional_accuracy=radius,
                 description=data.get("description"),
                 tags=data.get("tags"),
                 geoprivacy=data.get("geoprivacy", "open"),
@@ -1394,7 +1418,7 @@ def create_inat_blueprint(
         """Submit one batch entry; the entry's result row."""
         # The entry's raw value: the photo lookup below rejects any non-id.
         photo_id: Any = sub.get("photo_id")
-        if error := _tag_error(sub):
+        if error := _tag_error(sub) or _observation_accuracy_error(sub):
             return {"photo_id": photo_id, "error": error}
         has_latitude = "latitude" in sub
         has_longitude = "longitude" in sub
@@ -1436,7 +1460,7 @@ def create_inat_blueprint(
             photo_id, min_detector_confidence=min_conf, location_pick=False,
         )
 
-        taxon, observed_on, photo_lat, photo_lng = _observation_defaults(
+        taxon, observed_on, photo_lat, photo_lng, radius = _observation_defaults(
             db, photo, photo_id, sub, pred,
         )
         if has_latitude:
@@ -1454,6 +1478,7 @@ def create_inat_blueprint(
                 observed_on=observed_on,
                 latitude=lat,
                 longitude=lng,
+                positional_accuracy=radius,
                 description=sub.get("description"),
                 tags=sub.get("tags"),
                 geoprivacy=sub.get("geoprivacy", "open"),

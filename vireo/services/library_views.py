@@ -230,6 +230,11 @@ class ResolvedView:
         targets = db.library.selection_targets(ids)
         labels = db.photo_labels.get_for_photos(ids)
         revision, keywords, unlocated = selection_keywords(db, ids)
+        places = [tag for tag in keywords if tag["type"] == "location"]
+        if places:
+            points = db.library.place_points([tag["id"] for tag in places])
+            for tag in places:
+                tag.update(points.get(tag["id"], {}))
         return dict(
             count=len(ids), editable=db.library.editable_targets(targets),
             photo=db.library.details(self.rel, ids[0]) if len(ids) == 1 else None,

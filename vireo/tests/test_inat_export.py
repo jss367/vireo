@@ -139,6 +139,7 @@ def test_write_inat_metadata_round_trips_selected_fields(tmp_path):
         "timestamp": "2026-08-18T14:03:22-07:00",
         "latitude": 47.61,
         "longitude": -122.33,
+        "positional_accuracy": 85,
     })
     result = subprocess.run(
         [
@@ -152,6 +153,7 @@ def test_write_inat_metadata_round_trips_selected_fields(tmp_path):
             "-EXIF:GPSLatitudeRef",
             "-EXIF:GPSLongitude",
             "-EXIF:GPSLongitudeRef",
+            "-EXIF:GPSHPositioningError",
             "--",
             str(path),
         ],
@@ -168,6 +170,7 @@ def test_write_inat_metadata_round_trips_selected_fields(tmp_path):
     assert metadata["GPSLatitudeRef"] == "N"
     assert metadata["GPSLongitude"] == pytest.approx(122.33)
     assert metadata["GPSLongitudeRef"] == "W"
+    assert metadata["GPSHPositioningError"] == 85
 
 
 def test_export_inat_photo_renders_separate_edited_jpeg(tmp_path):

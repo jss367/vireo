@@ -46,7 +46,7 @@
    "table",
    "keywords",
    "keywords",
-   "CREATE TABLE keywords (\n                id          INTEGER PRIMARY KEY,\n                name        TEXT,\n                parent_id   INTEGER REFERENCES keywords(id),\n                is_species  INTEGER DEFAULT 0,\n                type        TEXT NOT NULL DEFAULT 'general',\n                latitude    REAL,\n                longitude   REAL,\n                taxon_id    INTEGER REFERENCES taxa(id),\n                source_taxon_id INTEGER,\n                place_id    TEXT,\n                UNIQUE(name, parent_id)\n            )"
+   "CREATE TABLE keywords (\n                id          INTEGER PRIMARY KEY,\n                name        TEXT,\n                parent_id   INTEGER REFERENCES keywords(id),\n                is_species  INTEGER DEFAULT 0,\n                type        TEXT NOT NULL DEFAULT 'general',\n                latitude    REAL,\n                longitude   REAL,\n                taxon_id    INTEGER REFERENCES taxa(id),\n                source_taxon_id INTEGER,\n                place_id    TEXT,\n                accuracy_m  INTEGER,\n                UNIQUE(name, parent_id)\n            )"
   ],
   [
    "index",

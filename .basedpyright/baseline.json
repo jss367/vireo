@@ -62,32 +62,6 @@
                 }
             }
         ],
-        "./vireo/repositories/keyword_provenance.py": [
-            {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 13,
-                    "endColumn": 16,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 30,
-                    "endColumn": 33,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 47,
-                    "endColumn": 50,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./vireo/repositories/model_runs.py": [
             {
                 "code": "reportArgumentType",

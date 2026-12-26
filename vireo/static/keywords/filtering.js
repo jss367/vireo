@@ -14,7 +14,7 @@ export function getFiltered() {
   if (state.searchTerm) {
     const options = VireoTextSearch.readOptions('kwSearch');
     list = list.filter(k => VireoTextSearch.matchesFields(
-      [k.name].concat((k.paths || (k.path ? [k.path] : [])).map(path => path.join(' → '))).join('\n'), state.searchTerm, options));
+      [k.name, k.taxon_name || '', k.taxon_common_name || ''].concat((k.paths || (k.path ? [k.path] : [])).map(path => path.join(' → '))).join('\n'), state.searchTerm, options));
   }
   return list;
 }
