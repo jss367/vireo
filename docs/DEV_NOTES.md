@@ -38,6 +38,13 @@ so other credentials for that account carry the same authority.
   and `scripts/browser_smoke.sh` for that engine. The worker publishes only
   after both commands exit successfully without timing out.
 
+The worker handles one pull request at a time. Its `routing` status tells
+each job whether to wait for a result or run on GitHub immediately. A unit
+assignment includes the selection digest. A lint pass alone never claims
+another check. Jobs allow 30 seconds for discovery and count the worker's
+time budget from the routing decision, even when the runner starts late.
+Only the actual test result can replace a hosted check.
+
 When a job cannot verify a pass, it runs on GitHub. The final `test` job
 checks that each accepted status is still the latest success for its context.
 A replacement or missing status blocks the gate. A change after the gate

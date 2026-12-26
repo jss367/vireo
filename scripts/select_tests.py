@@ -76,6 +76,7 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime as _dt
+import hashlib
 import json
 import os
 import re
@@ -84,7 +85,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -423,7 +424,10 @@ class ImpactMap:
     @property
     def context_count(self) -> int:
         """Number of distinct tests in the map (setup/run/teardown collapsed)."""
-        return len({c.rsplit("|", 1)[0] for c in self._data.measured_contexts() if c})
+        return len(self.test_ids())
+
+    def test_ids(self) -> set[str]:
+        return {c.rsplit("|", 1)[0] for c in self._data.measured_contexts() if c}
 
 
 Span = tuple[int, int, int]  # (first decorator/def line, last line, first body line)
@@ -1145,6 +1149,18 @@ def _summary(sel: Selection, meta: dict, base: str, own_base: str | None = None)
     return "\n".join(lines)
 
 
+def shard_count(sel: Selection, impact: ImpactMap | None) -> int:
+    """Size the matrix without changing what pytest collects on either OS."""
+    if sel.mode == "none":
+        return 1
+    if sel.mode != "subset" or impact is None:
+        return 4
+    counts = Counter(test.partition("::")[0] for test in impact.test_ids())
+    # New files have no history. Reserve room for 100 tests per unknown file.
+    estimate = len(sel.effective_ids) + sum(counts.get(path, 100) for path in sel.files)
+    return 1 if estimate <= 250 else 2 if estimate <= 1000 else 4
+
+
 def cmd_select(args: argparse.Namespace) -> int:
     cwd = Path(args.repo).resolve()
     map_dir = cwd / args.map_dir
@@ -1166,6 +1182,12 @@ def cmd_select(args: argparse.Namespace) -> int:
 
     output = cwd / (args.output or f"{args.map_dir}/{SELECTION_FILE}")
     sel.write(output, base, head, own_base)
+    if args.github_output:
+        with Path(args.github_output).open("a", encoding="utf-8") as stream:
+            print(f"mode={sel.mode}", file=stream)
+            print(f"shards={shard_count(sel, impact)}", file=stream)
+            if sel.mode == "subset":
+                print(f"digest={hashlib.sha256(output.read_bytes()).hexdigest()}", file=stream)
     print(_summary(sel, meta, base, own_base), file=sys.stderr)
     if own_problem:
         print(own_problem, file=sys.stderr)
@@ -1229,6 +1251,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_select.add_argument("--output", help=f"selection file (default: <map-dir>/{SELECTION_FILE})")
     p_select.add_argument("--explain", action="store_true", help="print why each file selected what it did")
+    p_select.add_argument("--github-output", help="append selection mode, shard count and subset digest for CI")
     p_select.add_argument("--run", action="store_true", help="run pytest on the selection; extra args after --")
     p_select.add_argument("pytest_args", nargs=argparse.REMAINDER, help="arguments passed through to pytest")
     p_select.set_defaults(func=cmd_select)
