@@ -1,8 +1,10 @@
 """Keep frontend validation unconditional and enforce failures at the PR gate."""
 
 import itertools
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -45,7 +47,8 @@ def test_unneeded_jobs_are_skipped_before_runner_allocation(pr_jobs):
         assert pr_jobs[job]["if"] == f"needs.changes.outputs.{flag} == 'true'"
         assert flag in pr_jobs["changes"]["outputs"]
     assert set(pr_jobs["test"]["needs"]) == {"changes", "frontend", *FILTERS}
-    assert pr_jobs["test"]["if"] == "always()"
+    assert pr_jobs["test"]["if"].startswith("always() && !(")
+    assert pr_jobs["test"]["runs-on"] == "ubuntu-slim"
 
 
 @pytest.fixture
@@ -93,3 +96,97 @@ def test_gate_requires_an_explicit_false_to_accept_skips(run_gate, flag):
     assert run_gate({flag: "unknown"}).returncode == 1
     job = next(job for job, field in FILTERS.items() if field == flag)
     assert run_gate({flag: "false"}, **{job: "failure"}).returncode == 1
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Workflow conditions require Node.js")
+def test_only_proven_passes_can_bypass_the_runner(pr_jobs):
+    # Evaluate the actual expression over string inputs, including missing
+    # outputs. GitHub allows hyphens in identifiers and evaluates always().
+    script = r"""
+        const { condition, cases } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+        const expr = condition.replace(/needs\.([\w-]+)/g, 'needs["$1"]').replace("always()", "true");
+        const shouldRun = new Function("needs", "github", "return " + expr);
+        for (const { needs, attempt, expected } of cases) {
+            if (shouldRun(needs, {run_attempt: attempt}) !== expected) throw Error(JSON.stringify({needs, attempt}));
+        }
+    """
+    cases = []
+
+    def check(expected, flags=None, override=None, receipt=None, delegated=False, attempt="1"):
+        outputs = dict.fromkeys(FILTERS.values(), "true") | (flags or {})
+        outputs["verifier"] = "true" if delegated else ""
+        needs = {job: {"result": "success", "outputs": {}} for job in pr_jobs["test"]["needs"]}
+        needs["changes"]["outputs"] = outputs
+        for job, flag in FILTERS.items():
+            if outputs[flag] != "true":
+                needs[job]["result"] = "skipped"
+        if override:
+            needs[override[0]]["result"] = override[1]
+        if receipt:
+            needs[receipt[0]]["outputs"][receipt[1]] = "12345"
+        cases.append({"needs": needs, "expected": expected, "attempt": attempt})
+
+    for flags in itertools.product(["true", "false"], repeat=3):
+        selection: dict[str, str] = dict(zip(("python", "build", "native"), flags, strict=True))
+        check(False, selection)
+        for job in pr_jobs["test"]["needs"]:
+            for result in ("success", "failure", "skipped", "cancelled", ""):
+                should_succeed = job not in FILTERS or selection[FILTERS[job]] == "true"
+                expected = "success" if should_succeed else "skipped"
+                check(result != expected, selection, (job, result))
+    for flag in set(FILTERS.values()):
+        for unknown in ("", "unknown"):
+            check(True, {flag: unknown})
+    for job in ("lint", "typecheck", "unit", "e2e-smoke"):
+        for key in pr_jobs[job]["outputs"]:
+            receipt = (job, key)
+            check(True, receipt=receipt)
+            check(False, receipt=receipt, delegated=True)
+            check(True, receipt=receipt, delegated=True, attempt="2")
+            check(True, receipt=receipt, delegated=True, override=("frontend", "failure"))
+    subprocess.run(
+        ["node", "-e", script], input=json.dumps({"condition": pr_jobs["test"]["if"], "cases": cases}),
+        text=True, check=True, timeout=10,
+    )
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="GitHub Script requires Node.js")
+def test_delegation_requires_both_pinned_checks_and_a_fresh_head(pr_jobs):
+    script = r"""
+        const { script } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+        const classify = new (async () => {}).constructor("core", "context", "github", script);
+        const sha = "a".repeat(40);
+        const pr = { number: 2, head: {sha, repo: {full_name: "jss367/vireo"}}, labels: [], user: {login: "jss367"} };
+        const context = { repo: {}, sha: "b".repeat(40), issue: {number: 2}, payload: {pull_request: pr} };
+        const summary = { addHeading(){return this}, addList(){return this}, write(){} };
+        async function run({app="42", attempt="1", pinned=42, test=15368, prior=0, outage=false} = {}) {
+            process.env.VERIFIER_APP_ID = app;
+            process.env.GITHUB_RUN_ATTEMPT = attempt;
+            const outputs = {}, messages = [];
+            const core = {summary, setOutput: (k,v) => outputs[k]=v, info(){}, notice: m=>messages.push(m)};
+            const required_status_checks = { enforcement_level: "non_admins", checks: [
+                {context:"test", app_id:test}, {context:"Vireo verification", app_id:pinned},
+            ]};
+            const github = {paginate: async()=>[{filename:"vireo/foo.py"}], rest: {
+                pulls:{get: async()=>({data:pr})},
+                repos:{getBranch:async()=>{
+                    if (outage) throw Error();
+                    return {data:{protected:true,protection:{required_status_checks}}};
+                }},
+                checks:{listForRef:async({ref,app_id})=>{
+                    if (ref!==sha || app_id!==42) throw Error();
+                    return {data:{total_count:prior}};
+                }},
+            }};
+            await classify(core, context, github);
+            if (messages[0] !== "vireo-plan-v1 2 "+sha+" "+context.sha+" true false false") throw Error("plan");
+            return outputs.verifier === true;
+        }
+        (async()=>{
+            if (!await run()) throw Error("expected delegation");
+            for(const bad of [{app:""}, {app:"15368"}, {pinned:null}, {test:42}, {prior:1}, {attempt:"2"}, {outage:true}])
+                if (await run(bad)) throw Error(JSON.stringify(bad));
+        })().catch(e=>{console.error(e);process.exitCode=1});
+    """
+    classifier = next(step for step in pr_jobs["changes"]["steps"] if step.get("id") == "filter")
+    subprocess.run(["node", "-e", script], input=json.dumps(classifier["with"]), text=True, check=True, timeout=10)
