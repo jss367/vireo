@@ -140,8 +140,11 @@ DEFAULTS = {
     "subject_types": ["taxonomy", "individual", "genre"],
     # --- Display ---
     "time_format": "system",
+    # What a photographer recognizes a photo by comes first. The coordinate
+    # source reads "No coordinates" on every card of a catalog without GPS,
+    # so it is opt-in.
     "browse_card_fields": [
-        "filename", "location_status", "rating", "flag", "sharpness"
+        "filename", "species", "capture_date", "rating", "flag", "sharpness"
     ],
     # Buttons in the always-visible quick-filter row of the universal filter
     # bar, in render order. Each entry is {"id", "label", "group", "rules"}

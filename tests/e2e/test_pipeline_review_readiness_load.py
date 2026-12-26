@@ -123,3 +123,29 @@ def test_saved_photos_can_open_while_review_results_refresh(live_server, page):
     held[0].fulfill(json={"workspace_id": 1, "results": _saved_review(), "workspace_overrides": {}})
     expect(page.locator("#encountersContainer .photo-card")).to_have_count(4)
     expect(page.locator("#loadingPhotos")).to_be_hidden()
+
+
+def test_review_without_masks_names_what_is_missing_and_the_stage_to_run(live_server, page):
+    asked = _open_review(page, live_server, None)
+    page.wait_for_function("() => pipelineReviewState.pipelineReviewWorkspaceId === 1")
+
+    asked["readiness"][0].fulfill(json={"workspace_id": 1, "review_readiness": {
+        **READINESS, "state": "insufficient", "with_masks": 0, "masks_required": 1,
+        "eye_detect_enabled": False, "missing_required": ["masks"],
+    }})
+
+    expect(page.locator("#emptyStateHeading")).to_have_text("Review needs subject masks first")
+    body = page.locator("#emptyStateBody")
+    expect(body).to_contain_text("4 of 4 photos have no subject mask yet, and Review needs one on at least 1.")
+    expect(body).to_contain_text("On the Process page, check Extract Features and start the run.")
+    expect(page.locator("#readinessStages span")).to_have_text([
+        "Photos", "4 / 4",
+        "Species predictions (Classify)", "4 / 4",
+        "Subject masks (Extract Features)", "0 / 4",
+        "Similarity features (Extract Features)", "0 / 4",
+        "Eye positions (Eye Keypoints)", "Off",
+    ])
+    process = page.locator("#readinessActions").get_by_role("link", name="Open Process")
+    expect(process).to_have_attribute("href", "/pipeline")
+    # Drawn as a button: the accent fill has room around the words.
+    assert process.evaluate("link => getComputedStyle(link).paddingLeft") == "16px"
