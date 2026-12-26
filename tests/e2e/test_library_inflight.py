@@ -24,7 +24,7 @@ def test_review_survives_navigation_and_close(live_server, large_library, page, 
     expect(cards).to_have_count(80)
     page.keyboard.press("ControlOrMeta+a")
     expect(page.locator("#selectedCount")).to_have_text("167")
-    cards.nth(79).locator("button").click()
+    cards.nth(79).locator("button").dblclick()
     title = page.locator("#dialogBody h2")
     expect(title).to_have_text("bird082.jpg")
     held = []

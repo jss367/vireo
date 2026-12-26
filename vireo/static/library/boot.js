@@ -192,7 +192,7 @@ async function openSaved(id, push = true) {
   returnCard = null;
   gridActions = undefined;
   cancel = new AbortController();
-  el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
+  setViewInert(true);
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','filterChips']) el(key).replaceChildren();
   selected.clear();
   dialog.close();
@@ -252,14 +252,17 @@ function openLibraryTool(next) {
   if (opening) { void openSaved(opening); return; }
   if (scope) change();
 }
+/** @param {boolean} inert */
+function setViewInert(inert) {
+  for (const id of ['actionMenu','detailsView','clearSelection','saveView','viewAxes']) el(id).inert = inert;
+}
 function toolbar() {
   const classic = classicPath() === '/browse' ? 'Browse' : tools.get(tool);
   el('leaveLibrary').textContent = 'Classic ' + classic;
   el('leaveLibrary').title = 'Open the full tool with its original settings and photo selection';
   document.title = (tools.get(tool) || 'Browse') + ' · Vireo';
   const grid = reviewTools.has(tool) || ['browse','process','export'].includes(tool);
-  for (const id of ['viewGroup','viewSort','stackLabel']) el(id).hidden = !grid;
-  el('detailsView').hidden = !grid;
+  for (const id of ['viewGroup','viewSort','stackLabel','detailsView','clearSelection']) el(id).hidden = !grid;
   el('sizeLabel').hidden = ['dashboard','map','compare','inaturalist'].includes(tool);
   chips();
 }
@@ -863,6 +866,7 @@ function card(row) {
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
       });
     });
+    open.title = 'Click to select. Double-click or press Enter to open.';
     const tick = node('input');
     tick.type = 'checkbox';
     tick.setAttribute('aria-label','Select ' + row.filename);
@@ -886,12 +890,7 @@ function activePhotos() {
     return id && id === window.vireoLightboxSession.requestedPhotoId() ? [id] : [];
   }
   if (dialog.open) return dialog.dataset.photoId ? [Number(dialog.dataset.photoId)] : [];
-  if (selected.size) return [...selected];
-  const frame = document.activeElement?.closest('.lv-frame');
-  if (frame) return [Number(frame.getAttribute('data-photo'))];
-  const id = Number(document.activeElement?.closest('.lv-card')?.getAttribute('data-photo'));
-  const row = result.photos?.find(/** @param {Data} r */ r => r.id === id);
-  return row ? members(row) : [];
+  return gridActions?.targets() ?? [];
 }
 
 /** @param {number[]} ids */
@@ -1073,7 +1072,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
   el('coverage').textContent = 'Loading photos…';
-  el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
+  setViewInert(true);
   toolbar();
   try {
     let data = initial || await readPage(within ? {...scope,retain:within} : scope, page, anchor);
@@ -1111,7 +1110,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     reloadAxes();
     results.inert = false;
     results.setAttribute('aria-busy','false');
-    el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = false;
+    setViewInert(false);
     if (anchor && data.photos) {
       const target = data.photos.find(/** @param {Data} p */ p => p.id === anchor || p.members.includes(anchor));
       const card = target && results.querySelector('[data-photo="' + target.id + '"]');

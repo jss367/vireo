@@ -77,7 +77,7 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
     expect(page.locator(".lv-card")).to_have_count(5)
     add_filter(page, "Exported")
     expect(page.locator(".lv-card")).to_have_count(1)
-    page.locator(".lv-card img").click()
+    page.locator(".lv-card img").dblclick()
     history.locator("summary").click()
     expect(history.locator("article")).to_have_count(2)
     # The download goes through fetch (which carries any review scope header),

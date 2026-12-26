@@ -170,7 +170,7 @@ def test_viewer_crosses_a_pending_batch_boundary_once(live_server, page, large_l
     page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
     with page.expect_request("**/api/library/resolve"):
         _bottom(page)
-    cards.nth(79).locator("button").click()
+    cards.nth(79).locator("button").dblclick()
     name = page.locator("#dialogBody h2")
     expect(name).to_have_text("bird082.jpg")
     move = page.get_by_role("button", name="Next", exact=True)
@@ -245,7 +245,7 @@ def test_narrow_library_scroll_stops_at_stack_count(live_server, page, large_lib
     _bottom(page, "#library")
     expect(cards.last).to_be_in_viewport()
     expect(page.locator(".lv-stack summary")).to_have_text(["Show 8 frames"])
-    cards.last.locator("button").click()
+    cards.last.locator("button").dblclick()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
     expect(page.get_by_role("button", name="Next", exact=True)).to_have_count(0)
     assert requests == [1, 2]

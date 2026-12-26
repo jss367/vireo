@@ -99,8 +99,8 @@
 #library :is(.lv-card,.lv-frame)[data-color-label] > button { border-bottom:4px solid var(--lv-tint); }
 #library .lv-card:has(input:indeterminate) { box-shadow:0 0 0 2px var(--accent); }
 #library .lv-card:has(> input:checked) { background:color-mix(in srgb,var(--accent) 18%,var(--bg-secondary)); box-shadow:0 0 0 2px var(--accent); }
-#library .lv-card:focus-within { outline:2px solid var(--accent); outline-offset:3px; }
-#library .lv-card > button:first-child:focus-visible { outline:none; }
+#library :is(.lv-card,.lv-frame):has(> button:first-child:focus-visible) { outline:2px dashed var(--text-primary); outline-offset:3px; }
+#library :is(.lv-card,.lv-frame) > button:first-child:focus-visible { outline:none; }
 #library .lv-card button { width:100%; padding:0; border:0; background:none; text-align:left; }
 #library .lv-card img { display:block; aspect-ratio:1.4; width:100%; object-fit:contain; background:#111; }
 #library .lv-thumbnail { display:block; position:relative; }
@@ -112,7 +112,8 @@
 #library .lv-card small > span { overflow:hidden; text-overflow:ellipsis; }
 #library .lv-card time { white-space:normal; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 #library .lv-card time span { display:inline-block; }
-#library .lv-card input { position:absolute; top:7px; left:7px; width:17px; height:17px; accent-color:var(--accent); }
+#library .lv-card input { position:absolute; top:7px; left:7px; width:22px; height:22px; margin:0; cursor:pointer;
+  accent-color:var(--accent); filter:drop-shadow(0 1px 2px #0009); }
 #library h3 { grid-column:1/-1; margin:12px 0 3px; overflow-wrap:anywhere; }
 #library .lv-loading { justify-content:center; color:var(--text-secondary); }
 #library .lv-loading:not(:empty) { padding-block:10px; }

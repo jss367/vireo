@@ -19,6 +19,85 @@ def _open(live_server, page, count=5):
     return cards
 
 
+def test_click_selects_and_double_click_opens_without_losing_the_group(live_server, page):
+    cards = _open(live_server, page)
+    checked = page.locator(".lv-card input:checked")
+    viewer = page.locator("#viewDialog")
+    first = cards.first.locator("img")
+    first.click()
+    expect(cards.first.get_by_role("checkbox")).to_be_checked()
+    expect(page.locator("#selectedCount")).to_have_text("1")
+    expect(viewer).to_be_hidden()
+    cards.nth(2).locator("img").click(modifiers=["Shift"])
+    expect(checked).to_have_count(3)
+    first.click()
+    expect(checked).to_have_count(3)
+    expect(viewer).to_be_hidden()
+    cards.nth(1).locator("img").dblclick()
+    expect(viewer.locator("h2")).to_have_text("robin1.jpg")
+    page.keyboard.press("Escape")
+    expect(checked).to_have_count(3)
+    cards.last.locator("strong").click()
+    expect(checked).to_have_count(1)
+    expect(cards.last.get_by_role("checkbox")).to_be_checked()
+    expect(viewer).to_be_hidden()
+
+
+def test_deselect_one_or_clear_the_grid_without_opening_a_photo(live_server, page):
+    cards = _open(live_server, page)
+    clear = page.get_by_role("button", name="Clear selection", exact=True)
+    expect(clear).to_be_disabled()
+    first = cards.first.get_by_role("checkbox")
+    cards.first.locator("img").click()
+    cards.last.get_by_role("checkbox").check()
+    first.uncheck()
+    expect(cards.last.get_by_role("checkbox")).to_be_checked()
+    expect(page.locator("#selectedCount")).to_have_text("1")
+    expect(cards.first).to_have_css("outline-style", "none")
+    expect(cards.first).to_have_css("box-shadow", "none")
+    clear.click()
+    expect(page.locator(".lv-card input:checked")).to_have_count(0)
+    expect(clear).to_be_disabled()
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == []
+    # A gap between cards clears the group. Toolbar controls leave it alone.
+    cards.first.locator("img").click()
+    page.locator("#toggleInspector").click()
+    expect(first).to_be_checked()
+    page.locator("#closeInspector").click()
+    box = cards.first.bounding_box()
+    page.mouse.click(box["x"] + box["width"] + 4, box["y"] + 20)
+    expect(first).not_to_be_checked()
+    expect(page.locator("#selectedCount")).to_be_hidden()
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == []
+    expect(page.locator("#viewDialog")).to_be_hidden()
+
+
+def test_deselecting_the_last_photo_leaves_no_edit_target(live_server, page):
+    cards = _open(live_server, page)
+    plans = []
+    page.on("request", lambda req: plans.append(req.post_data_json) if req.url.endswith("/api/library/preview") else None)
+    photo = cards.first.locator("img")
+    tick = cards.first.get_by_role("checkbox")
+    photo.click()
+    for method in ("checkbox", "Escape", "Space", "modifier"):
+        expect(tick).to_be_checked()
+        if method == "checkbox":
+            tick.uncheck()
+        elif method == "modifier":
+            photo.click(modifiers=["ControlOrMeta"])
+        else:
+            page.keyboard.press(method)
+        expect(tick).not_to_be_checked()
+        assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == []
+        page.keyboard.press("5")
+        page.keyboard.press("Space")
+    # A subsequent intentional rating waits for any earlier shortcut writes.
+    expect(tick).to_be_checked()
+    page.keyboard.press("3")
+    expect(cards.first.locator("small")).to_contain_text("★ 3")
+    assert [plan["selection"] for plan in plans] == [[int(cards.first.get_attribute("data-photo"))]]
+
+
 def test_grid_keys_and_range_selection(live_server, page):
     cards = _open(live_server, page)
     keys = page.keyboard
@@ -55,7 +134,7 @@ def test_viewer_shows_the_next_thumbnail_while_details_are_pending(live_server, 
     cards = _open(live_server, page)
     thumbnail = cards.nth(1).locator("img")
     expect(thumbnail).to_have_js_property("naturalWidth", 100)
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     viewer = page.locator("#dialogBody")
     edit = viewer.get_by_role("button", name="Edit photo")
     expect(edit).to_be_visible()
@@ -90,7 +169,7 @@ def test_viewer_keeps_the_last_frame_until_an_uncached_thumbnail_arrives(live_se
     page.route(thumbnail, lambda route: route.abort(), times=1)
     cards = _open(live_server, page)
     expect(cards.nth(1)).to_contain_text("Thumbnail unavailable")
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     viewer = page.locator("#dialogBody")
     photo = viewer.locator(".lv-stage img")
     expect(photo).to_have_js_property("naturalWidth", 100)
@@ -133,7 +212,7 @@ def test_viewer_reviews_only_the_photo_on_screen_and_undo_keeps_it_open(live_ser
             if req.url.endswith("/api/library/preview") else None)
     keys.press("ControlOrMeta+a")
     expect(page.locator(".lv-card input:checked")).to_have_count(5)
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     pick = page.locator("#dialogBody .lv-pick")
     reject = page.locator("#dialogBody .lv-reject")
     expect(pick).to_have_count(1)
@@ -167,7 +246,7 @@ def test_viewer_review_row_writes_like_the_shortcuts_and_follows_undo(live_serve
     db = live_server["db"]
     pid = live_server["data"]["photos"][-1]
     cards = _open(live_server, page)
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     row = page.locator("#dialogBody .lv-review")
     pick = row.get_by_role("button", name="Pick", exact=True)
     reject = row.get_by_role("button", name="Reject", exact=True)
@@ -221,7 +300,7 @@ def test_viewer_review_row_is_disabled_with_its_reason_for_pending_archive(live_
     with db.transaction():
         db.pending_archives.register("move", "/safe", folder["path"], {})
     cards = _open(live_server, page)
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     row = page.locator("#dialogBody .lv-review")
     reason = "Finish local work or pending archive changes before editing this photo."
     expect(row.locator("small")).to_have_text("Read only. " + reason)
@@ -311,9 +390,14 @@ def test_stack_selection_and_individual_member_review(live_server, page):
     page.add_init_script("localStorage.setItem('vireo.library.viewStacks', 'true')")
     cards = _open(live_server, page, count=3)
     stack = cards.last
-    stack.locator("input").check()
-    expect(page.locator("#selectedCount")).to_have_text("3")
     stack.locator("img").click()
+    expect(stack.locator("input")).to_be_checked()
+    expect(page.locator("#viewDialog")).to_be_hidden()
+    expect(page.locator("#selectedCount")).to_have_text("3")
+    stack.locator("input").uncheck()
+    expect(page.locator("#selectedCount")).to_be_hidden()
+    stack.locator("input").check()
+    stack.locator("img").dblclick()
     page.get_by_role("button", name=f"#{ids[1]}", exact=True).click()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk2.jpg")
     page.keyboard.press("5")
@@ -323,14 +407,18 @@ def test_stack_selection_and_individual_member_review(live_server, page):
     expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
 
 
-def test_cancel_select_all_ignores_late_response(live_server, page):
+@pytest.mark.parametrize("cancel", ["escape", "button"])
+def test_cancel_select_all_ignores_late_response(live_server, page, cancel):
     cards = _open(live_server, page)
     held = []
     page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
     with page.expect_request("**/api/library/resolve"):
         page.keyboard.press("ControlOrMeta+a")
     expect(page.locator("#selectedCount")).to_have_text("Selecting…")
-    page.keyboard.press("Escape")
+    if cancel == "button":
+        page.get_by_role("button", name="Clear selection", exact=True).click()
+    else:
+        page.keyboard.press("Escape")
     expect(page.locator("#selectedCount")).to_be_hidden()
     cards.first.locator("input").check()
     with page.expect_response("**/api/library/resolve"):
@@ -398,7 +486,7 @@ def test_review_shortcut_stops_on_mismatched_targets(live_server, page):
     writes = []
     page.on("request", lambda req: writes.append(req.url) if "/api/batch/" in req.url else None)
     page.route("**/api/library/preview", lambda route: route.fulfill(json={"token": "stale", "count": 5}))
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     expect(page.locator("#dialogBody h2")).to_have_text("robin2.jpg")
     page.keyboard.press("5")
     expect(page.locator("#dialogError")).to_contain_text("Selection changed")

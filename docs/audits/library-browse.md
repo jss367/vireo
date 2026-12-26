@@ -19,7 +19,7 @@ The new page previously turned the entire search box into one literal metadata c
 
 ## Scope and limits
 
-This audit covers the photo workflows affected by the change in default page. Library retains its cross-folder navigation, saved views, snapshots, checked selections and single-click photo viewer. The detailed grid still offers advanced metadata tools, editing dialogs and the calendar. The independent **Classic Browse** entry still opens its own browsing state.
+This audit covers the photo workflows affected by the change in default page. Library retains its cross-folder navigation, saved views, snapshots and checked selections. Click a photo to select it and double-click to open the viewer. The detailed grid still offers advanced metadata tools, editing dialogs and the calendar. The independent **Classic Browse** entry still opens its own browsing state.
 
 The automated checks use isolated catalogs and Chromium. They cover the default entry point, the Library grid, the original Browse page and the transfer between them. They do not certify every native menu, model, storage device or platform. Ranking and burst review use the existing destination pages. The audit does not evaluate their scoring algorithms.
 
