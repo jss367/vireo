@@ -28,7 +28,7 @@ def _identity(path):
     info = os.lstat(path)
     if not stat.S_ISREG(info.st_mode) or not info.st_size:
         raise ValueError(f"Expected a nonempty regular file at {path}")
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def _digest(path):
@@ -158,6 +158,12 @@ def remove_verified_backups(files, cancel_check=None):
         for item in files:
             if cancel_check and cancel_check():
                 return 0, "Cleanup canceled"
+            item.check_paths()
+            # A writer can preserve size and mtime. Verify both copies before
+            # deleting the first backup, outside the catalog transaction.
+            if (_digest(item.original.path) != item.corrected_hash
+                    or _digest(item.original.backup) != item.original.digest):
+                raise ValueError(f"File contents changed after verification for {item.original.path}")
             item.check_paths()
         for item in files:
             if cancel_check and cancel_check():

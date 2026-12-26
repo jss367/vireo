@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -204,9 +205,16 @@ def test_every_online_companion_is_checked_and_recorded(batch, fail):
     )
 
 
-@pytest.mark.parametrize("condition", ["cancel", "new backup", "changed original", "permission error"])
+@pytest.mark.parametrize("condition", [
+    "cancel", "new backup", "changed original", "permission error",
+    "same-size backup edit", "same-size original edit",
+])
 def test_cleanup_stops_and_reports_unexpected_changes(batch, monkeypatch, condition):
     cancelled = False
+    if condition.startswith("same-size"):
+        # Exercise the digest check even on systems where ctime changes on write.
+        identity = verification._identity
+        monkeypatch.setattr(verification, "_identity", lambda path: identity(path)[:-1])
 
     def progress(i, total, filename):
         nonlocal cancelled
@@ -218,6 +226,16 @@ def test_cleanup_stops_and_reports_unexpected_changes(batch, monkeypatch, condit
                 backup(batch.paths[-1]).write_bytes(b"replaced by another program")
             elif condition == "changed original":
                 batch.paths[-1].write_bytes(b"external update")
+            elif condition.startswith("same-size"):
+                path = batch.paths[-1]
+                if condition == "same-size backup edit":
+                    path = backup(path)
+                info = path.stat()
+                with path.open("r+b") as stream:
+                    first = stream.read(1)
+                    stream.seek(0)
+                    stream.write(bytes([first[0] ^ 1]))
+                os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
             else:
                 def locked(path):
                     raise PermissionError("locked")
