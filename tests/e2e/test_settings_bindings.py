@@ -90,12 +90,19 @@ def test_section_header_opens_and_card_field_checkbox_saves(live_server, page):
     expect(header).to_have_attribute("aria-expanded", "false")
     header.click()
     expect(header).to_have_attribute("aria-expanded", "true")
-    box = page.locator("#cfgCardFieldsContainer input[type=checkbox]:not(:checked)").first
-    field = box.get_attribute("value")
+    place = page.get_by_role("checkbox", name=re.compile("^Place tag"))
+    expect(place).to_be_checked()
     with page.expect_response(lambda r: _is_config_post(r.request)) as saved:
-        box.check()
+        place.uncheck()
     assert saved.value.ok
-    assert field in page.request.get(live_server["url"] + "/api/config").json()["browse_card_fields"]
+    coordinates = page.get_by_role("checkbox", name=re.compile("^Coordinate source"))
+    expect(coordinates).not_to_be_checked()
+    with page.expect_response(lambda r: _is_config_post(r.request)) as saved:
+        coordinates.check()
+    assert saved.value.ok
+    fields = page.request.get(live_server["url"] + "/api/config").json()["browse_card_fields"]
+    assert "location_status" in fields
+    assert "location_name" not in fields
     header.click()
     expect(header).to_have_attribute("aria-expanded", "false")
 

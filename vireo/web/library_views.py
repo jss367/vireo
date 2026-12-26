@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING
 from filter_fields import SUGGEST_FIELDS
 from flask import Blueprint, jsonify, request
 from library_view import LibraryView, positive
-from photo_payload import attach_location_statuses, attach_prediction_confidence, attach_species, render_key_for_recipe
+from photo_payload import (
+    attach_location_names,
+    attach_location_statuses,
+    attach_prediction_confidence,
+    attach_species,
+    render_key_for_recipe,
+)
 from preview_cache import lightbox_fit_preview_sizes
 from services import library_actions, library_highlights
 from services.library_views import ResolvedView, edit_saved
@@ -70,6 +76,8 @@ def create_library_blueprint(
             thumb_default=settings.get("browse_thumb_default"),
             origins=db.library.origins(),
             saved=db.library.list_saved(),
+            tools_read_library=db.library.tools_read_library(db.catalog_key),
+            whole_collection=db.library.whole_collection(db.catalog_key),
         )
 
     @bp.post("/api/library/views")
@@ -141,6 +149,7 @@ def create_library_blueprint(
                 else:
                     detail["preview_sizes"] = lightbox_fit_preview_sizes(db.effective_config().get("preview_max_size"))
                 detail["color_label"] = db.photo_labels.get(pid)
+                detail["inspection_read_only"] = pid in db.library.inspection_restrictions([pid])
                 detail["flag_note"] = flag_note(db, pid, detail["flag"])
                 detail["versions"] = [
                     {"id": v["id"], "name": v.get("name"), "kind": v["kind"]} for v in db.photo_versions.list(pid)
@@ -161,6 +170,8 @@ def create_library_blueprint(
                     raise ValueError("Expected a list of selected photos")
                 result["retained"] = db.library.retained(resolved.rel, [positive(pid) for pid in retain])
             result["folder_health"] = get_folder_health_version(db)
+            if body.get("tool") == "review":
+                result["review"] = resolved.review()
             if not body.get("preview"):
                 result.update(resolved.page(body))
                 cards = result.get("photos") or result.get("groups") or []
@@ -168,8 +179,11 @@ def create_library_blueprint(
                     fields = db.effective_config().get("browse_card_fields") or []
                     if "species" in fields:
                         attach_species(db, cards)
-                    if "location_status" in fields:
-                        attach_location_statuses(db, cards)
+                    if "location_name" in fields:
+                        attach_location_names(db, cards)
+                    # Every card says whether it has coordinates: Show on map reads it
+                    # whether or not the card field that displays it is on.
+                    attach_location_statuses(db, cards)
                     if "prediction_confidence" in fields:
                         attach_prediction_confidence(db, cards)
                 if cards:

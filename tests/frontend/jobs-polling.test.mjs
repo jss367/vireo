@@ -29,7 +29,7 @@ function harness() {
   });
   // The page files are ES modules; their imports are the context's names
   // above, and state.js's `state` is the page state the tests read and set.
-  for (const name of ['state', 'polling']) {
+  for (const name of ['state', 'format', 'polling']) {
     vm.runInContext(moduleAsScript(readFileSync(`vireo/static/jobs/${name}.js`, 'utf8')), context);
   }
   const state = vm.runInContext('state', context);
@@ -311,4 +311,56 @@ test('Jobs startup leaves hidden tabs idle and slows polling after live jobs fin
   now += 2000;
   polls[0].fn();
   assert.deepEqual(calls, ['active', 'history', 'active', 'active']);
+});
+
+test('a selected job is redrawn with the full result when history follows completion', async () => {
+  const h = harness();
+  const finished = row('prepared', {status: 'completed', type: 'prepare-inat'});
+  Object.assign(h.state, {currentView: finished.id, selectedJobId: finished.id, selectedSource: 'active'});
+  const active = h.context.fetchJobs();
+  h.respond(0, payload([finished]));
+  assert.equal(await active, true);
+  const history = h.context.fetchHistory();
+  h.respond(1, [{...finished, result: {photo_id: 17}}]);
+  assert.equal(await history, true);
+  assert.deepEqual(h.renders, [['active', finished.id], ['active', finished.id]]);
+  assert.equal(h.state.historyJobs[0].result.photo_id, 17);
+});
+
+test('a selected observation in history is refreshed when the retained jobs arrive last', async () => {
+  const h = harness();
+  const finished = row('prepared', {status: 'completed', type: 'prepare-inat'});
+  const history = h.context.fetchHistory();
+  h.respond(0, [{...finished, result: {photo_id: 17}}]);
+  assert.equal(await history, true);
+  Object.assign(h.state, {currentView: finished.id, selectedJobId: finished.id, selectedSource: 'history'});
+  const active = h.context.fetchJobs();
+  h.respond(1, payload([finished]));
+  assert.equal(await active, true);
+  assert.deepEqual(h.renders, [['history', finished.id]]);
+  const unchanged = h.context.fetchJobs();
+  h.respond(2, payload([finished]));
+  assert.equal(await unchanged, true);
+  assert.equal(h.renders.length, 1);
+  const expired = h.context.fetchJobs();
+  h.respond(3, payload([]));
+  assert.equal(await expired, true);
+  assert.deepEqual(h.renders, [['history', finished.id], ['history', finished.id]]);
+});
+
+test('the completion stream replaces live progress with the final outcome before the next poll', () => {
+  const h = harness();
+  h.context.EventSource = class {
+    addEventListener(event, listener) { this[event] = listener; }
+    close() {}
+  };
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/jobs/selection.js', 'utf8')), h.context);
+  h.state.activeJobs = [row('one')];
+  h.context.selectJob('one', 'active');
+  const done = {status: 'completed', summary: '4 of 5 photos indexed', result_details: ['1 file unreadable'],
+    coverage_incomplete: true, steps: [{id: 'scan', status: 'completed'}]};
+  h.state.sseSource.complete({data: JSON.stringify(done)});
+  assert.deepEqual(JSON.parse(JSON.stringify(h.state.activeJobs[0])), row('one', done));
+  assert.deepEqual(h.renders, [['active', 'one'], ['active', 'one']]);
+  assert.equal(h.state.sseSource, null);
 });

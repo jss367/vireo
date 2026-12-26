@@ -911,3 +911,11 @@ def test_workspace_navigation_shortcut_moves_to_library_tools(tmp_path, monkeypa
     assert "workspace" not in navigation
     assert navigation["library_tools"] == "alt+w"
     assert set(navigation) == set(cfg.DEFAULTS["keyboard_shortcuts"]["navigation"])
+
+
+def test_default_card_fields_show_species_place_and_capture_time():
+    from config import DEFAULTS
+
+    fields = DEFAULTS["browse_card_fields"]
+    assert fields[:4] == ["filename", "species", "location_name", "capture_date"]
+    assert "location_status" not in fields

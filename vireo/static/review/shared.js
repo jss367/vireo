@@ -24,6 +24,7 @@ export { decisionButtons, frameTransform, gridWidth, usableEye } from '../burst-
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const VireoFilter = window.VireoFilter;
+export const libraryHandoff = window.libraryHandoff;
 export const VireoViewPreferences = window.VireoViewPreferences;
 export const VireoLoadingStatus = window.VireoLoadingStatus;
 export const loadingPhotos = window.loadingPhotos;

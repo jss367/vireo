@@ -46,7 +46,7 @@ def test_edit_crop_and_return_to_exact_library_photo(live_server, page, tmp_path
     card.get_by_role("checkbox").check()
     old_thumbnail = card.locator("img").get_attribute("data-thumbnail-src")
     assert old_thumbnail
-    card.locator("button").first.click()
+    card.locator("button").first.dblclick()
     panel = page.locator("#dialogBody")
     panel.get_by_role("button", name="Edit photo").click()
     expect(page).to_have_url(live_server["url"] + f"/edit/{pid}")
@@ -73,14 +73,14 @@ def test_edit_crop_and_return_to_exact_library_photo(live_server, page, tmp_path
     assert db.get_photo_edit_recipe(live_server["data"]["photos"][0]) is None
 
 
-def test_change_highlight_order_and_refresh_group(live_server, page, tmp_path):
+def test_change_highlight_order_and_remove_a_highlight(live_server, page, tmp_path):
     pid = _add_frame(live_server, tmp_path)
     db = live_server["db"]
     old = live_server["data"]["photos"][0]
     with db.transaction():
         species_choices.choose_best(db, "Red-tailed Hawk", old)
     page.goto(live_server["url"] + "/library")
-    page.locator(f'.lv-card[data-photo="{pid}"] button').first.click()
+    page.locator(f'.lv-card[data-photo="{pid}"] button').first.dblclick()
     controls = page.locator(".lv-highlights")
     controls.get_by_role("button", name="Add to Highlights").click()
     expect(controls).to_contain_text("Highlight 2 of 2")
@@ -88,6 +88,8 @@ def test_change_highlight_order_and_refresh_group(live_server, page, tmp_path):
     strip = controls.locator(".lv-highlight-strip button")
     expect(strip).to_have_count(2)
     expect(strip.first.locator("img")).to_have_attribute("data-thumbnail-src", re.compile(rf"/{old}/thumbnail"))
+    # Thumbnails load only near the visible part of the viewer.
+    strip.first.scroll_into_view_if_needed()
     expect(strip.first.locator("img")).to_have_attribute("src", re.compile(r"^blob:"))
     expect(strip.last).to_have_attribute("aria-current", "true")
     controls.get_by_role("button", name="Move up").click()
@@ -103,14 +105,12 @@ def test_change_highlight_order_and_refresh_group(live_server, page, tmp_path):
     expect(strip.last).to_have_attribute("aria-current", "true")
     expect(strip.first).to_be_visible()
     page.locator("#closeViewDialog").click()
-    page.goto(live_server["url"] + "/library?tool=highlights")
-    group = page.locator(".lv-card").filter(has_text="Red-tailed Hawk")
-    expect(group).to_have_attribute("data-photo", str(pid))
-    group.locator("button").first.click()
+    assert species_choices.ranked_in_scope(db, "Red-tailed Hawk") == [pid, old]
+    page.locator(f'.lv-card[data-photo="{pid}"] button').first.dblclick()
     controls.get_by_role("button", name="Remove from Highlights").click()
     expect(controls).to_contain_text("Removed from Highlights")
     page.locator("#closeViewDialog").click()
-    expect(group).to_have_attribute("data-photo", str(old))
+    assert species_choices.ranked_in_scope(db, "Red-tailed Hawk") == [old]
 
 
 def test_choose_an_editable_copy_but_keep_snapshots_read_only(live_server, page, tmp_path):
@@ -120,7 +120,7 @@ def test_choose_an_editable_copy_but_keep_snapshots_read_only(live_server, page,
         copy = db.photo_versions.create(pid, {}, "Closer")
         db.photo_versions.create(pid, {}, "Before", kind="snapshot")
     page.goto(live_server["url"] + "/library")
-    page.locator(f'.lv-card[data-photo="{pid}"] button').first.click()
+    page.locator(f'.lv-card[data-photo="{pid}"] button').first.dblclick()
     versions = page.locator("#dialogBody").get_by_role("combobox", name="Version")
     versions.select_option(label="Before")
     expect(page.get_by_role("button", name="Edit photo", exact=True)).to_be_disabled()
@@ -139,10 +139,10 @@ def test_choose_the_species_and_comparison_scope(live_server, page, tmp_path):
         species_choices.choose_best(db, "Red-tailed Hawk", old)
     page.goto(live_server["url"] + "/library")
     frame = page.locator(f'.lv-card[data-photo="{pid}"] button').first
-    frame.click()
+    frame.dblclick()
     page.get_by_role("button", name="Narrow to 2025-12-15").click()
     expect(page.locator(".lv-card")).to_have_count(1)
-    frame.click()
+    frame.dblclick()
     controls = page.locator(".lv-highlights")
     controls.get_by_role("combobox", name="Species").select_option(label="Red-tailed Hawk")
     compare = controls.get_by_role("combobox", name="Compare highlights in")
@@ -169,6 +169,3 @@ def test_choose_the_species_and_comparison_scope(live_server, page, tmp_path):
     expect(compare).to_have_value("library")
     page.keyboard.press("ControlOrMeta+Shift+z")
     expect(controls).to_contain_text("Highlight 1 of 2 · Best")
-    page.goto(live_server["url"] + "/library?tool=highlights")
-    page.locator(".lv-card").filter(has_text="Red-tailed Hawk").locator("button").first.click()
-    expect(controls.get_by_role("combobox", name="Species")).to_have_value("Red-tailed Hawk")

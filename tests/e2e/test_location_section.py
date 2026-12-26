@@ -14,6 +14,7 @@ data without a live API call.
 
 import json
 
+import config
 import pytest
 from playwright.sync_api import expect
 from services import gps_locations, photo_ingest, workspace_folders
@@ -136,10 +137,16 @@ def test_location_section_renders_empty(live_server, page):
     )
 
 
+def _show_coordinate_source_on_cards():
+    """The coordinate source is an opt-in card field, so these tests turn it on."""
+    config.save({**config.load(), "browse_card_fields": ["filename", "location_status", "rating", "flag"]})
+
+
 def test_browse_cards_and_inspector_distinguish_coordinate_sources(
     live_server, page
 ):
     """Cards and detail use three explicit, non-overlapping coordinate states."""
+    _show_coordinate_source_on_cards()
     db = live_server["db"]
     exif_id, assigned_id, none_id = live_server["data"]["photos"][:3]
     with db.conn:
@@ -185,6 +192,7 @@ def test_browse_cards_and_inspector_distinguish_coordinate_sources(
 
 def test_browse_coordinate_filter_deep_link(live_server, page):
     """Map links can open Browse already filtered to photos without coordinates."""
+    _show_coordinate_source_on_cards()
     db = live_server["db"]
     exif_id, reviewed_id = live_server["data"]["photos"][:2]
     with db.conn:
@@ -199,9 +207,9 @@ def test_browse_coordinate_filter_deep_link(live_server, page):
     page.goto(f"{live_server['url']}/browse?location_status=none")
     page.wait_for_function(
         "document.querySelector('.vf-chips') && "
-        "document.querySelector('.vf-chips').textContent.includes('Has GPS is No') && "
+        "document.querySelector('.vf-chips').textContent.includes('Missing GPS') && "
         "document.querySelector('.vf-chips').textContent.includes("
-        "'Has location keyword with coordinates is No')",
+        "'Has place tag with coordinates is No')",
         timeout=15000,
     )
     page.locator(".grid-card").first.wait_for(state="visible")
@@ -374,12 +382,17 @@ def test_clear_button_returns_to_empty(live_server, page):
     inp.press("Enter")
 
     expect(page.locator("#locationFilled")).to_be_visible()
+    expect(first.locator(".grid-card-place")).to_contain_text("test location")
 
     # Clear it.
     page.locator("#locationFilled .clear-location").click()
 
     expect(page.locator("#locationFilled")).to_be_hidden()
     expect(page.locator("#locationEmpty")).to_be_visible()
+    expect(first.locator(".grid-card-place")).to_have_count(0)
+
+    page.evaluate("() => doUndo()")
+    expect(first.locator(".grid-card-place")).to_contain_text("test location")
 
 
 def test_location_persists_across_reload(live_server, page):
@@ -406,6 +419,7 @@ def test_location_persists_across_reload(live_server, page):
     # photo is reopened.
     page.reload()
     page.locator(".grid-card").first.wait_for(state="visible")
+    expect(page.locator(".grid-card").first.locator(".grid-card-place")).to_contain_text("Persistent Place")
     page.locator(".grid-card").first.click()
 
     expect(page.locator("#locationFilled")).to_be_visible()

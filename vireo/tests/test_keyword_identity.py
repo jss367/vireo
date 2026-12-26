@@ -2708,3 +2708,18 @@ def test_location_merge_preserves_directly_tagged_ancestor(catalog, tmp_path, mo
     db.commit()
     assert sync_to_xmp(db)['failed'] == 0
     assert read_keywords(sidecar) == {'New County'}
+
+
+@pytest.mark.parametrize("move", [True, False])
+def test_saved_radius_follows_the_point_chosen_during_merge(catalog, move):
+    db, photos = catalog
+    source = db.get_or_create_text_location("Garden terrace")
+    target = db.get_or_create_text_location("Terrace")
+    db.keyword_tree.apply_update(source, {"latitude": 0, "longitude": -5, "accuracy_m": 50})
+    db.set_photo_location(photos[0], source)
+    db.set_photo_location(photos[1], target)
+    db.commit()
+    overrides = {"coordinates": {"latitude": 10, "longitude": 10}} if move else {}
+    preview = preview_keyword_merge(db, [source, target], target, overrides)
+    merge_keywords(db, [source, target], target, preview['preview_token'], overrides)
+    assert db.keyword_merges.identity_fields(target)["accuracy_m"] == (None if move else 50)

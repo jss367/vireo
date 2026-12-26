@@ -1,4 +1,5 @@
 import {dialog, el, failure, input, results} from './controls.js';
+import {showSelection} from './actions-menu.js';
 import {compare} from './selection.js';
 import {bindKeys, matches, plain, reviewKey} from './keyboard.js';
 import {firstVisibleCard, keepPosition} from './scroll.js';
@@ -17,6 +18,12 @@ export function focusCard(card) {
   card.scrollIntoView({block:'nearest'});
 }
 
+// Keep the position for Space and arrow navigation after deselection.
+// Only a focused photo button can act as an implicit target for edits.
+function focusCheckbox(card = document.activeElement?.closest('.lv-frame,.lv-card')) {
+  card?.querySelector('input')?.focus({preventScroll:true});
+}
+
 /** @param {Row} row @returns {number[]} */
 export function members(row) {
   return row.members?.length ? [row.id, ...row.members.filter(/** @param {number} id */ id => id !== row.id)] : [row.id];
@@ -27,6 +34,8 @@ export function checkCard(tick, row, selected) {
   const ids = members(row);
   tick.checked = ids.every(id => selected.has(id));
   tick.indeterminate = !tick.checked && ids.some(id => selected.has(id));
+  tick.title = (tick.checked ? 'Deselect ' : 'Select ') +
+    (ids.length > 1 ? 'all ' + ids.length.toLocaleString() + ' frames' : 'photo');
 }
 
 /** @param {Row[]} rows @param {Set<number>} selected @param {()=>void} changed */
@@ -50,7 +59,7 @@ function selection(rows, selected, changed) {
       if (tick) checkCard(tick, row, selected);
       for (const frame of cards.item(i)?.querySelectorAll('.lv-frame') || []) {
         const checkbox = frame.querySelector('input');
-        if (checkbox) checkbox.checked = selected.has(Number(frame.getAttribute('data-photo')));
+        if (checkbox) checkCard(checkbox, {id:Number(frame.getAttribute('data-photo'))}, selected);
       }
     });
     changed();
@@ -96,7 +105,7 @@ function selection(rows, selected, changed) {
     selecting = true;
     changed();
     menu.inert = true;
-    menu.textContent = 'Selecting photos…';
+    showSelection(selected.size, true);
     try {
       const ids = await read();
       if (seq !== revision || dialog.open) return;
@@ -114,7 +123,17 @@ function selection(rows, selected, changed) {
     anchor = row;
     base = undefined;
   }
-  return {toggle, range, clear, all, start, cancelAll, pending:() => selecting};
+  // Opening a photo in a checked group must keep the rest of the group.
+  /** @param {Row} row */
+  function activate(row) {
+    start(row);
+    const ids = members(row);
+    if (ids.every(id => selected.has(id))) return;
+    selected.clear();
+    for (const id of ids) selected.add(id);
+    paint();
+  }
+  return {activate, toggle, range, clear, all, start, cancelAll, pending:() => selecting};
 }
 
 // Follow rendered rows, including short rows on either side of a heading.
@@ -138,6 +157,44 @@ function adjacent(from, key) {
   return target;
 }
 
+/** @param {AbortSignal} signal @param {ReturnType<typeof selection>} select
+ *  @param {(target:Element|null)=>Row|undefined} item @param {Set<number>} selected */
+function bindPointer(signal, select, item, selected) {
+  /** @param {MouseEvent} event */
+  function pointer(event) {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest('.lv-stack') && !event.target.closest('.lv-frame')) return;
+    const card = event.target.closest('.lv-frame,.lv-card');
+    const row = item(card);
+    if (!row) return;
+    if (event.type === 'contextmenu') {
+      select.activate(row);
+      focusCard(card);
+      return;
+    }
+    const toggle = event.metaKey || event.ctrlKey || event.target instanceof HTMLInputElement;
+    // Let the button open on keyboard/assistive activation or the second
+    // click of a double-click. The first click selects immediately.
+    if (!toggle && !event.shiftKey && (event.detail === 0 || event.detail === 2)) {
+      select.start(row);
+      return;
+    }
+    event.stopPropagation();
+    if (event.shiftKey) select.range(row, item(document.activeElement) || row);
+    else if (toggle) select.toggle(row);
+    else select.activate(row);
+    // Scrolling a partially visible card here would move the second click.
+    if (selected.size) card?.querySelector('button')?.focus({preventScroll:true});
+    else focusCheckbox(card);
+  }
+  results.addEventListener('contextmenu', pointer, {capture:true, signal});
+  results.addEventListener('click', pointer, {capture:true, signal});
+  results.parentElement?.addEventListener('click', event => {
+    if (event.target === results || event.target === event.currentTarget) select.clear();
+  }, {signal});
+  el('clearSelection').addEventListener('click', select.clear, {signal});
+}
+
 /**
  * @param {{grid:Grid, rows:Row[], photos:boolean, signal:AbortSignal,
  *   selected:Set<number>, changed:()=>void, read:()=>Promise<number[]>,
@@ -153,34 +210,14 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     return id ? row?.frames?.find(/** @param {Row} frame */ frame => frame.id === Number(id)) : row;
   }
   const focused = () => document.activeElement?.closest('.lv-card') || null;
-  results.addEventListener('contextmenu', event => {
-    if (!photos || !(event.target instanceof Element)) return;
-    if (event.target.closest('.lv-stack') && !event.target.closest('.lv-frame')) return;
-    const card = event.target.closest('.lv-frame,.lv-card');
-    const row = item(card);
-    if (!row) return;
-    select.start(row);
-    if (!members(row).every(id => selected.has(id))) {
-      selected.clear();
-      select.toggle(row);
-    }
-    focusCard(card);
-  }, {capture:true, signal});
-  results.addEventListener('click', event => {
-    if (!photos || !(event.target instanceof Element)) return;
-    if (event.target.closest('.lv-stack') && !event.target.closest('.lv-frame')) return;
-    const card = event.target.closest('.lv-frame,.lv-card');
-    const row = item(card);
-    if (!row) return;
-    if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !(event.target instanceof HTMLInputElement)) {
-      select.start(row);
-      return;
-    }
-    event.stopPropagation();
-    if (event.shiftKey) select.range(row, rows[index(focused())] || row);
-    else select.toggle(row);
-    focusCard(card);
-  }, {capture:true, signal});
+  if (photos) bindPointer(signal, select, item, selected);
+
+  function targets() {
+    if (selected.size) return [...selected];
+    const button = document.activeElement?.closest('.lv-card > button:first-child,.lv-frame > button:first-child');
+    const row = photos && button && item(button);
+    return row ? members(row) : [];
+  }
 
   /** @param {string} key @param {boolean} [extend] */
   async function move(key, extend = false) {
@@ -201,6 +238,11 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
   }
 
   bindKeys(signal, false, event => {
+    if (plain(event) && event.key === 'Escape' && (selected.size || select.pending())) {
+      select.clear();
+      focusCheckbox();
+      return true;
+    }
     if (document.activeElement?.closest('.lv-stack') && !document.activeElement.closest('.lv-frame')) return false;
     const row = item(document.activeElement);
     if (photos && matches(event,'select_all')) {
@@ -212,18 +254,21 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
       return true;
     }
     const edit = photos && reviewKey(event);
-    if (edit && select.pending()) return true;
-    if (edit && (selected.size || row)) {
-      if (!event.repeat) review(selected.size ? [...selected] : row ? [...members(row)] : [],edit);
+    if (edit) {
+      if (select.pending()) return true;
+      const ids = targets();
+      if (!ids.length) return false;
+      if (!event.repeat) review(ids, edit);
       return true;
     }
     if (!plain(event)) return false;
     if (event.key.startsWith('Arrow')) void move(event.key, event.shiftKey).catch(failure);
-    else if (event.key === 'Escape' && (selected.size || select.pending())) select.clear();
     else if (event.shiftKey || !row) return false;
     else if (event.key === 'i' && photos) inspect(row.id);
-    else if (event.key === ' ' && photos) select.toggle(row);
-    else if (event.key === 'e' || event.key === 'f' ||
+    else if (event.key === ' ' && photos) {
+      select.toggle(row);
+      if (!selected.size) focusCheckbox();
+    } else if (event.key === 'e' || event.key === 'f' ||
              (event.key === 'Enter' && event.target instanceof HTMLInputElement)) {
       select.start(row);
       const frame = document.activeElement?.closest('.lv-frame');
@@ -232,7 +277,7 @@ export function bindGrid({grid, rows, photos, signal, selected, changed, read, o
     } else return false;
     return true;
   });
-  return {clear:select.clear, pending:select.pending, move};
+  return {clear:select.clear, pending:select.pending, move, targets};
 }
 
 const size = input('viewSize');

@@ -195,8 +195,8 @@ def open_browse(page, live_server):
 @pytest.mark.parametrize(
     "label, activation, overlay_id",
     [
-        ("Find Similar", "Enter", "similarOverlay"),
-        ("Inspect Pipeline", "Space", "pipelineOverlay"),
+        ("Find similar", "Enter", "similarOverlay"),
+        ("Show processing steps", "Space", "pipelineOverlay"),
     ],
 )
 def test_lightbox_context_tools_are_keyboard_accessible(
@@ -359,7 +359,7 @@ def test_edit_rules_context_menu_restores_focus_to_collection_row(live_server, p
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     expect(dialog.get_by_role("textbox", name="Collection name")).to_have_value("Right-click target")
     page.keyboard.press("Escape")
@@ -566,7 +566,7 @@ def test_context_menu_add_keyword_restores_focus_to_right_clicked_card(live_serv
     open_browse(page, live_server)
     card = page.locator(".grid-card").first
     card.click(button="right")
-    page.get_by_text("Add Keyword…", exact=True).click()
+    page.get_by_text("Add keyword…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Add keyword to 1 photos", exact=True)
     expect(dialog).to_be_visible()
     page.keyboard.press("Escape")
@@ -584,7 +584,7 @@ def test_batch_more_add_to_collection_restores_focus_to_more_button(live_server,
     open_browse(page, live_server)
     more = page.locator("#batchMoreBtn")
     more.click()
-    page.get_by_text("Add to Collection…", exact=True).click()
+    page.get_by_text("Add to collection…", exact=True).click()
     dialog = page.get_by_role("dialog", name="Add 1 photo(s) to collection", exact=True)
     expect(dialog).to_be_visible()
     page.keyboard.press("Escape")
@@ -646,7 +646,7 @@ def test_add_to_collection_dismisses_help_opened_during_pending_fetch(live_serve
 def test_add_to_collection_dismisses_report_opened_during_pending_fetch(live_server, page):
     # Codex P2: addToCollection awaits /api/collections before calling
     # batchCollectionDialog.open(), so during that window the navbar's
-    # Report Issue icon (⚠) still fires openReportModal — openReportModal
+    # Report an issue item (the ? menu) still fires openReportModal — openReportModal
     # has no managed-dialog guard. Once the fetch resolves and the dialog
     # becomes the top of the stack, updateBackground() marks the report
     # overlay inert but it stays visible at z-index 10000 (vs. the
@@ -709,7 +709,7 @@ def test_save_collection_refocuses_replacement_row_after_refresh(live_server, pa
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Edit focus target")
@@ -752,7 +752,7 @@ def test_save_collection_preserves_focus_moved_during_pending_refresh(live_serve
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Keep user focus")
@@ -882,7 +882,7 @@ def test_save_collection_restores_focus_after_superseding_render(live_server, pa
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Supersede target")
@@ -944,7 +944,7 @@ def test_save_collection_preserves_focus_moved_to_sibling_row_during_pending_ref
         f'#collectionList .tree-item[data-collection-id="{first_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Sibling source")
@@ -1008,7 +1008,7 @@ def test_save_collection_restores_focus_after_slow_superseding_render(live_serve
         f'#collectionList .tree-item[data-collection-id="{collection_id}"]'
     )
     row.click(button="right")
-    page.get_by_text("Edit Rules", exact=True).click()
+    page.get_by_text("Edit rules", exact=True).click()
     dialog = page.get_by_role("dialog", name="Edit Smart Collection", exact=True)
     name = dialog.get_by_role("textbox", name="Collection name", exact=True)
     expect(name).to_have_value("Slow supersede")

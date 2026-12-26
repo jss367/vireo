@@ -18,8 +18,25 @@ def test_defaults_reproduce_the_bar_the_app_shipped_with():
         "flag_picked", "flag_unflagged", "flag_rejected",
     ]
     assert [e["label"] for e in entries][:2] == [
-        "Missing species", "Missing location tag",
+        "Missing species", "Missing place tag",
     ]
+
+
+def test_stored_default_label_reads_with_the_current_wording():
+    """A list saved before the default was reworded shows the new default."""
+    def missing(field):
+        return {"field": field, "op": "is", "value": 0}
+
+    stored = [
+        {"id": "missing_location", "label": "Missing location tag",
+         "rules": missing("has_location_keyword")},
+        {"id": "mine", "label": "Missing location tag", "rules": missing("has_gps")},
+    ]
+    assert [e["label"] for e in fs.normalize(stored)] == [
+        "Missing place tag", "Missing location tag",
+    ]
+    stored[0]["label"] = "No town yet"
+    assert fs.normalize(stored)[0]["label"] == "No town yet"
 
 
 def test_kind_is_derived_from_the_rule_shape():

@@ -1089,6 +1089,27 @@ def test_category_search_navigation_and_library_link(live_server, page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+def test_only_a_setting_the_library_can_override_carries_a_scope_note(live_server, page):
+    """The library keeps its own overrides, so a setting that takes one links to it.
+
+    A setting with no override has no scope note, and no label or note
+    names the retired workspaces.
+    """
+    page.goto(live_server["url"] + "/settings")
+    _wait_for_settings_idle(page)
+    top_k = page.locator(".setting-row").filter(has=page.locator("#cfgTopK"))
+    expect(top_k.locator(".override-links a", has_text="Override for this library")).to_have_count(1)
+    per_page = page.locator(".setting-row").filter(has=page.locator("#cfgPhotosPerPage"))
+    expect(per_page).to_contain_text("Browse grid loads at a time as you scroll")
+    expect(per_page.locator(".override-links")).to_have_count(0)
+    expect(page.get_by_text("Applies to the library")).to_have_count(0)
+    wording = page.locator(
+        ".setting-label, .override-links, .scope-tab, #settingFilter, #allSettingsLegend"
+    ).evaluate_all("nodes => nodes.map(node => node.textContent).join('\\n')")
+    assert "Library overrides only" in wording
+    assert "workspace" not in wording.lower()
+
+
 def test_curated_save_preserves_stored_precision(live_server, page):
     url = live_server["url"]
     assert page.request.post(url + "/api/config", data={"detector_confidence": 0.405}).ok

@@ -713,7 +713,7 @@ body.sidebar-resizing {
 .grid-card-info {
   padding: 8px 10px;
 }
-.grid-card-name {
+.grid-card-name, .grid-card-place {
   font-size: 12px;
   color: var(--text-muted);
   overflow: hidden;
@@ -2198,7 +2198,7 @@ body.sidebar-resizing {
     <div class="selection-panel hidden" id="selectionPanel">
       <div class="selection-heading" id="selectionCount">0 photos selected</div>
       <div class="detail-section">
-        <button class="selection-action-btn" id="batchDevelopBtn" type="button" data-selection-action="edit">Edit Selected Photos…</button>
+        <button class="selection-action-btn" id="batchDevelopBtn" type="button" data-selection-action="edit">Edit selected photos…</button>
         <div class="selection-action-hint">Adjust the selection together or apply a saved preset.</div>
       </div>
       <div class="detail-section" id="pasteEditSection" hidden>
@@ -2326,10 +2326,10 @@ body.sidebar-resizing {
 
       <div class="detail-section single-only" style="display:flex;gap:8px;">
         <button data-browse-on="click:findSimilarToDetail" style="flex:1;background:var(--bg-tertiary);color:var(--info);border:1px solid var(--border-secondary);border-radius:4px;padding:8px;font-size:12px;cursor:pointer;">
-          Find Similar
+          Find similar
         </button>
         <button data-browse-on="click:openDetailPipeline" style="flex:1;background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--border-secondary);border-radius:4px;padding:8px;font-size:12px;cursor:pointer;">
-          Inspect Pipeline
+          Show processing steps
         </button>
       </div>
     </div>

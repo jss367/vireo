@@ -206,6 +206,17 @@ function readSnapshot() {
   } catch { /* A refresh restores an unavailable cache. */ }
 }
 
+/** Fill in the username saved in config.json when this browser has no observer cache. */
+async function restoreSavedLogin() {
+  try {
+    const config = /** @type {{inat_login?: unknown}} */ (await safeFetch('/api/config'));
+    const login = typeof config.inat_login === 'string' ? config.inat_login : '';
+    if (!login || input.value.trim() || !panel.isConnected || signal?.aborted) return;
+    input.value = login;
+    load(false);
+  } catch { /* The user can still type the username. */ }
+}
+
 function saveSnapshot() {
   try { localStorage.setItem(storageKey, JSON.stringify(snapshot)); } catch { /* Session still works. */ }
 }
@@ -283,7 +294,7 @@ function prepareBest(entry, login, scope) {
       /** @type {{job_id:string}} */
       const job = await safeFetch('/api/jobs/prepare-inat?' + scope, {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({species: entry.species, taxon_id: entry.taxon_id, photo_id: entry.best.id, library_source: source}),
+        body: JSON.stringify({species: entry.species, taxon_id: entry.taxon_id, photo_id: entry.best.id, login, library_source: source}),
       });
       window.safeEventSource('/api/jobs/' + encodeURIComponent(job.job_id) + '/stream', {
         onProgress: p => { prepare.textContent = 'Comparing photos · ' + p.current + ' of ' + p.total + estimateSuffix(p); },
@@ -556,6 +567,7 @@ export function showComparison(host, selection, lifetime, photos = '') {
     form.addEventListener('submit', event => { event.preventDefault(); load(true); });
     snapshot = readSnapshot();
     if (snapshot) input.value = snapshot.login;
+    else restoreSavedLogin();
   }
   const timer = signal && setInterval(() => {
     const refreshed = summary.querySelector('time');

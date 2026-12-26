@@ -22,6 +22,8 @@ import time
 import traceback
 from contextlib import contextmanager
 
+from job_type_names import job_type_name
+
 # These lines were logged by ``jobs.JobRunner``; keep the logger name the log
 # and its readers know them by.
 log = logging.getLogger("jobs")
@@ -49,18 +51,17 @@ def format_duration(seconds):
 
 
 def describe_job(job, *, elapsed=True):
-    """Name a job for a busy message, e.g. "the export job (running for 4 min)".
+    """Name a job for a busy message, e.g. the "Export photos" job (running for 4 min).
 
     With ``elapsed=False`` a running job is only "(running)", for text that
     is published once and must not go stale.
     """
-    kind = str(job.get("type") or "unknown").replace("-", " ").replace("_", " ")
-    kind = " ".join("NAS" if word.lower() == "nas" else word for word in kind.split())
+    kind = job_type_name(job.get("type") or "unknown")
     status = job.get("status") or "running"
     started = job.get("_start_time")
     if elapsed and status == "running" and isinstance(started, (int, float)):
         status = f"running for {format_duration(time.time() - started)}"
-    return f"the {kind} job ({status})"
+    return f'the "{kind}" job ({status})'
 
 
 def _join_blockers(items):
@@ -140,7 +141,7 @@ class WorkspaceReservations:
         a new transfer and a workspace deletion out while the request runs.
         """
         holder = {
-            "label": label or "a change in this workspace",
+            "label": label or "a change in this library",
             "started": time.monotonic(),
             "thread": threading.get_ident(),
         }
@@ -178,7 +179,8 @@ class WorkspaceReservations:
 
         While the transfer waits, ``job["waiting_on"]`` lists the jobs it waits
         for and ``on_blocked(phrase)`` is called, under the runner lock, each
-        time the phrase naming them changes ("the scan job (running)"), so the
+        time the phrase naming them changes (the "Scan folders for photos" job
+        (running)), so the
         user sees what holds the transfer back.
         """
         with self._pause_condition:
@@ -274,8 +276,8 @@ class WorkspaceReservations:
         if exclusive_holder is not None:
             self._raise_workspace_busy_locked(
                 workspace_id,
-                (f"Cannot complete {edit} while {{blockers}} holds this workspace. Try again when it finishes."
-                 if edit else "Wait for {blockers} to finish before starting another job or change in this workspace."),
+                (f"Cannot complete {edit} while {{blockers}} holds this library. Try again when it finishes."
+                 if edit else "Wait for {blockers} to finish before starting another job or change in this library."),
                 [], [exclusive_holder],
             )
         active = [j for j in self._jobs.values()
@@ -287,12 +289,12 @@ class WorkspaceReservations:
         if conflict is not None:
             transfer, tree = conflict
             if edit:
-                template = (f"Cannot complete {edit} while the NAS transfer ({{blockers}}) holds this workspace. "
+                template = (f"Cannot complete {edit} while the NAS transfer ({{blockers}}) holds this library. "
                             "Wait for it to finish so metadata synchronization and the file transfer stay consistent, "
                             "then try the edit again. No changes were saved.")
             elif tree is None:
                 template = ("Wait for the NAS transfer ({blockers}) to finish before starting "
-                            "another job in this workspace.")
+                            "another job in this library.")
             else:
                 # The folder is the user's to compare with what they chose;
                 # braces in it must survive the template formatting.
@@ -313,7 +315,7 @@ class WorkspaceReservations:
                 extra.append("a pipeline being added to the queue")
             self._raise_workspace_busy_locked(
                 workspace_id,
-                "This workspace is busy with {blockers}. Wait for {it} to finish, then try again.",
+                "This library is busy with {blockers}. Wait for {it} to finish, then try again.",
                 active, holders, extra,
             )
         return False

@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/pages/keywords.d.ts",
     "../vireo/static/export-history/panel.js",
     "../types/pages/library.d.ts",
     "../types/in-page-dialogs.d.ts",
@@ -9,6 +10,7 @@
     "../types/page-hooks.d.ts",
     "../vireo/static/vireo-date-order.js",
     "../vireo/static/vireo-preview-histogram.js",
+    "../vireo/static/library/actions-menu.js",
     "../vireo/static/library/boot.js",
     "../vireo/static/library/controls.js",
     "../vireo/static/library/filters.js",
@@ -20,6 +22,8 @@
     "../vireo/static/library/lightbox.js",
     "../vireo/static/library/map.js",
     "../vireo/static/library/photo-actions.js",
+    "../vireo/static/library/review-row.js",
+    "../vireo/static/library/review-start.js",
     "../vireo/static/library/scroll.js",
     "../vireo/static/library/selection.js",
     "../vireo/static/library/shared.js",

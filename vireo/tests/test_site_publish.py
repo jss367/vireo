@@ -1251,12 +1251,17 @@ def test_inat_preparation_stays_in_trip_and_reuses_exact_thumbnail_edit(tmp_path
     resp = client.post(url + "&date_to=2024-01-15", json=request)
     held = wait_for_job_via_client(client, resp.get_json()["job_id"])
     assert not held["result"]["ok"]
-    resp = client.post(url, json=request)
+    resp = client.post(url, json={**request, "login": "birder"})
     job = wait_for_job_via_client(client, resp.get_json()["job_id"])
     assert job["status"] == "completed", job
     selected = job["result"]
     assert selected["photo_id"] == pid and selected["preparation"]["compared"] == 2
     proof = selected["publication_token"]
+    assert "Northern Cardinal" in job["summary"]
+    assert job["result_details"][0].startswith("2 candidate photos checked")
+    assert proof not in job["summary"] and proof not in str(job["result_details"])
+    assert selected["comparison"]["login"] == "birder"
+    assert selected["comparison"]["name"] == "Cardinalis cardinalis"
     headers = {"X-Vireo-Publication": proof}
     prepared = client.get(f"/api/inat/prepare/{pid}", headers=headers).get_json()
     assert prepared["timestamp"] == "2024-01-16T10:00:00"

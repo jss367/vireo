@@ -1,24 +1,11 @@
+import {dateLabel} from './shared.js';
+
 /** @typedef {Record<string, any>} Rule */
 
-/** @type {[string, Rule][]} */
-const shortcuts = [
-  ['Picked', {field:'flag',op:'is',value:'flagged'}],
-  ['Exclude rejected', {field:'flag',op:'is not',value:'rejected'}],
-  ['Unrated', {field:'rating',op:'equals',value:0}],
-  ['Three stars and up', {field:'rating',op:'>=',value:3}],
-  ['Four stars and up', {field:'rating',op:'>=',value:4}],
-  ['Five stars', {field:'rating',op:'>=',value:5}],
-  ['With GPS', {field:'has_gps',op:'is',value:true}],
-  ['Missing GPS', {field:'has_gps',op:'is',value:false}],
-  ['With a place tag', {field:'has_location_keyword',op:'is',value:true}],
-  ['Missing place tag', {field:'has_location_keyword',op:'is',value:false}],
-  ['Exported', {field:'has_exports',op:'is',value:true}],
-  ['Not yet exported', {field:'has_exports',op:'is',value:false}],
-  ['Edited', {field:'has_edits',op:'is',value:true}],
-  ['Rejected', {field:'flag',op:'is',value:'rejected'}],
-  ['Missing species', {field:'has_species',op:'is',value:false}],
-  ['Not yet edited', {field:'has_edits',op:'is',value:false}],
-];
+/** @param {number} count */
+function specificPhotos(count) {
+  return count.toLocaleString() + (count === 1 ? ' specific photo' : ' specific photos');
+}
 
 // Highlights and Life List group photos by their species tags. A filter for
 // photos missing a species tag empties Life List and leaves Highlights only
@@ -32,34 +19,41 @@ function missingTag(rule) {
   return MISSING_TAG_FIELDS.includes(rule.field) && rule.op === 'is' && [false,0,'0'].includes(rule.value);
 }
 
-/** @type {HTMLSelectElement|undefined} */
-let menu;
+// Rules the Library adds itself. The filter bar has no field for most of them,
+// so their words are written here. A rule made from a named row carries that
+// name in `label`; the stored value is an identity no user has seen.
+/** @type {Record<string, (rule:Rule) => string|undefined>} */
+const leaves = {
+  top_predicted_species: rule => 'Top predicted species is ' + rule.value,
+  photo_ids: rule => specificPhotos(Array.isArray(rule.value) ? rule.value.length : 0),
+  metadata: rule => rule.op === 'contains' ? 'Exact text: ' + rule.value
+    : rule.op === 'not_contains' ? 'Without the text: ' + rule.value : undefined,
+  capture_period: rule => chipLabel('dates', {id:rule.value, op:rule.op}),
+  keyword_identity: rule => rule.label ? 'Keyword: ' + rule.label : 'Keyword filter',
+  species_branch: rule => chipLabel('species', {id:rule.value, op:rule.op}, rule.label),
+  place_branch: rule => chipLabel('places', {id:rule.value, op:rule.op}, rule.label),
+  direct_folder: rule => chipLabel('folders', {id:rule.value, op:rule.op}, rule.label),
+};
 
-/** @param {HTMLSelectElement} field @param {(rule:Rule)=>void} apply */
-export function initFilters(field,apply) {
-  menu = field;
-  showFilters('browse');
-  field.addEventListener('change',()=>{
-    if (!field.value) return;
-    const option = shortcuts[Number(field.value)];
-    field.value = '';
-    if (option) apply(option[1]);
-  });
+/** @param {Rule} rule */
+function fieldWords(rule) {
+  // The filter bar words a rule here as it words its own chips, so a rule
+  // reads the same inside the bar and outside it. For a field outside the
+  // bar's list it returns the raw field name, which is replaced below.
+  const text = bar.chipLabel(/** @type {FilterRule} */ (rule));
+  if (text && text.split(/[ :]/)[0] !== rule.field) return text;
+  const name = rule.field.replaceAll('_', ' ');
+  const value = rule.value === true ? 'yes' : rule.value === false ? 'no' : rule.value;
+  return [name.charAt(0).toUpperCase() + name.slice(1), bar.opLabels()[rule.op] || rule.op,
+    value == null ? '' : String(value)].filter(Boolean).join(' ');
 }
 
-// Offer the filters that mean something in this tab, in the Add filter menu
-// and in the filter bar's quick-filter buttons. A filter already in force
-// keeps its chip either way.
+// Offer the filters that mean something in this tab among the Filters
+// panel's quick filters. A filter already in force keeps its chip and its
+// button either way.
 /** @param {string} tool */
 export function showFilters(tool) {
-  const hide = TAG_GROUPED_TOOLS.has(tool);
-  if (menu) {
-    menu.querySelectorAll('option:not([value=""])').forEach(option => option.remove());
-    shortcuts.forEach(([label,rule],i)=>{
-      if (!(hide && missingTag(rule))) menu?.add(new Option(label,String(i)));
-    });
-  }
-  bar.hideMissingShortcuts(hide ? MISSING_TAG_FIELDS : []);
+  bar.hideMissingShortcuts(TAG_GROUPED_TOOLS.has(tool) ? MISSING_TAG_FIELDS : []);
 }
 
 // The leaves every photo in the view must match. The bar stores a quick
@@ -85,14 +79,35 @@ export function missingTagNote(tool, view) {
 /** @param {Rule} rule @returns {string} */
 export function describe(rule) {
   if (rule.rules) {
-    const mode = rule.mode === 'any' ? 'Any' : rule.mode === 'none' ? 'None' : 'All';
+    if (rule.rules.length === 1 && rule.mode !== 'none') return describe(rule.rules[0]);
+    const mode = rule.mode === 'any' ? 'Any of' : rule.mode === 'none' ? 'None of' : 'All of';
     return mode + ' (' + rule.rules.map(describe).join(', ') + ')';
   }
-  if (rule.field === 'top_predicted_species') return 'Top predicted species is ' + rule.value;
-  if (rule.field === 'photo_ids') return rule.value.length + ' specific photos';
-  if (rule.field === 'metadata' && rule.op === 'contains') return 'Exact text · ' + rule.value;
-  const preset = shortcuts.find(([,s])=>s.field === rule.field && s.op === rule.op && s.value === rule.value);
-  return preset?.[0] || [rule.field.replaceAll('_',' '),rule.op,String(rule.value)].filter(Boolean).join(' ');
+  return leaves[rule.field]?.(rule) || fieldWords(rule);
+}
+
+/** @type {Record<string, string>} */
+const sections = {species:'Species', places:'Place', dates:'Date', folders:'Folder', trips:'Trip',
+  imports:'Import', cameras:'Camera', lenses:'Lens'};
+
+/**
+ * The words on the chip for one sidebar choice. `label` is the chosen row's
+ * name, which is unknown until its section has loaded; a date names itself.
+ * @param {string} section @param {{id:unknown, op:string}} choice @param {string} [label]
+ */
+export function chipLabel(section, choice, label) {
+  const name = sections[section] || 'View';
+  if (section === 'dates') {
+    const text = dateLabel(/** @type {{id:string, op:string}} */ (choice));
+    if (choice.op === 'days') return 'Dates: ' + text;
+    if (choice.op === 'range') return 'Dates: ' + text.replace(/^(From|Through) /, word => word.toLowerCase());
+    return choice.id === 'none' ? text : 'Date: ' + text;
+  }
+  if (!label) return name + ' filter';
+  // "No place tag" and "No identification" already say what they filter.
+  if (choice.op === 'unassigned') return label;
+  if (section === 'folders' && Array.isArray(choice.id) && choice.id.length > 1) return 'Folders: ' + label;
+  return name + ': ' + label;
 }
 
 // A library view can also contain imported collection expressions and

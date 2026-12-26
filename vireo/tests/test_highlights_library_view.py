@@ -1,0 +1,121 @@
+"""The Highlights page reads the photos of a Library photo view.
+
+``/api/highlights`` and the highlight writes take ``library_view``: the view a
+browser tab holds in the Library. It becomes the rules the one ranking already
+takes, so a view and a folder holding the same photos lead with the same photo.
+"""
+
+import json
+
+import pytest
+from services import highlight_rankings, species_choices
+
+
+@pytest.fixture
+def library(app_and_db):
+    app, db = app_and_db
+    with db.transaction():
+        db.conn.execute("DELETE FROM photo_keywords")
+        db.conn.execute("INSERT INTO taxa(id,inat_id,name,rank) VALUES(901,801,'Red Finch','species')")
+        db.conn.execute("INSERT INTO keywords(id,name,type,taxon_id) VALUES(701,'Finch','taxonomy',901)")
+        db.conn.executemany("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,701)", [(1,), (2,), (3,)])
+        db.conn.execute("UPDATE photos SET flag='none', quality_score=CASE id WHEN 1 THEN 0.9 WHEN 2 THEN 0.5 ELSE 0.7 END")
+    view = {"version": 1, "catalog": db.library.catalog(), "source": {"kind": "library"}}
+    return app.test_client(), db, {"view": view, "catalog": db.library.catalog()}
+
+
+def _only(scope, ids):
+    return {**scope, "view": {**scope["view"], "rules": [{"field": "photo_ids", "value": ids}]}}
+
+
+def _highlights(client, scope=None, **args):
+    query = {"scope": "workspace", "view": "cards", **args}
+    if scope is not None:
+        query["library_view"] = json.dumps(scope)
+    return client.get("/api/highlights", query_string=query)
+
+
+def _finch(response):
+    assert response.status_code == 200, response.json
+    data = response.json
+    fields = data.get("card_fields")
+    bucket = next(b for b in data["buckets"] if b["species"] == "Finch")
+    if "card_rows" in bucket:
+        return [dict(zip(fields, row, strict=True))["id"] for row in bucket["card_rows"]]
+    return [photo["id"] for photo in bucket["photos"]]
+
+
+def test_all_photos_reads_the_stored_ranking(library, monkeypatch):
+    client, _, scope = library
+    plain = _highlights(client).json
+
+    def no_ranking(*_args, **_kwargs):
+        raise AssertionError("All photos ranked the library instead of reading the stored ranking")
+
+    import web.highlights as routes
+
+    monkeypatch.setattr(routes, "ranked_highlight_cards", no_ranking)
+    monkeypatch.setattr(highlight_rankings, "card_sections", no_ranking)
+    assert _highlights(client, scope).json == plain
+
+
+def test_a_filtered_view_ranks_only_its_photos(library):
+    client, _, scope = library
+    assert _finch(_highlights(client, scope)) == [1, 3, 2]
+    assert _finch(_highlights(client, _only(scope, [2, 3]))) == [3, 2]
+    page = client.get("/api/highlights/bucket", query_string={
+        "scope": "workspace", "view": "cards", "species": "Finch", "offset": 1, "limit": 5,
+        "library_view": json.dumps(_only(scope, [2, 3])),
+    })
+    assert [photo["id"] for photo in page.json["photos"]] == [2]
+
+
+def test_a_snapshot_view_ranks_its_saved_photos(library):
+    client, db, scope = library
+    saved = client.post("/api/library/views", json={
+        "action": "snapshot", "catalog": db.library.catalog(), "view": _only(scope, [2, 3])["view"], "name": "Trip",
+    }).json
+    assert _finch(_highlights(client, {"saved_id": saved["id"], "catalog": db.library.catalog()})) == [3, 2]
+
+
+def test_a_choice_made_in_a_view_orders_that_view_only(library):
+    client, db, scope = library
+    for pid in (1, 2, 3):
+        assert client.post("/api/species-highlights", json={"species": "Finch", "photo_id": pid}).status_code == 200
+    subset = _only(scope, [2, 3])
+    made = client.post("/api/photo-preferences", json={
+        "purpose": "species_representative", "species": "Finch", "photo_id": 3, "library_view": subset,
+    })
+    assert made.status_code == 200, made.json
+    assert species_choices.ranked_in_scope(db, "Finch") == [1, 3, 2]
+    assert _finch(_highlights(client, subset)) == [3, 2]
+    # The page's own rules narrow the view further: a comparison names its two photos.
+    pair = client.post("/api/photo-preferences", json={
+        "purpose": "species_representative", "species": "Finch", "photo_id": 2,
+        "library_view": scope, "rules": [{"field": "photo_ids", "value": [2, 3]}],
+    })
+    assert pair.status_code == 200, pair.json
+    assert species_choices.ranked_in_scope(db, "Finch") == [1, 2, 3]
+
+
+@pytest.mark.parametrize("patch, args", [
+    ({}, {"folder_id": "1"}),
+    ({}, {"year": "2024"}),
+    ({"catalog": "another"}, {}),
+    ({"view": {"version": 1, "source": {"kind": "nowhere"}}}, {}),
+    ({"saved_id": 987654}, {}),
+])
+def test_a_view_the_page_cannot_read_is_refused(library, patch, args):
+    client, _, scope = library
+    assert _highlights(client, {**scope, **patch}, **args).status_code == 400
+    assert client.get("/api/highlights", query_string={"library_view": "[1]"}).status_code == 400
+    assert client.get("/api/highlights", query_string={"library_view": "{"}).status_code == 400
+
+
+def test_a_text_search_in_the_view_narrows_the_ranking(library):
+    client, db, scope = library
+    name = db.conn.execute("SELECT filename FROM photos WHERE id=2").fetchone()[0]
+    search = {**scope, "view": {**scope["view"], "rules": [{"field": "metadata", "op": "contains", "value": name}]}}
+    resolved = client.post("/api/library/resolve", json={**search, "ids_only": True}).json["ids"]
+    assert 2 in resolved
+    assert _finch(_highlights(client, search)) == [pid for pid in (1, 3, 2) if pid in resolved]

@@ -44,10 +44,33 @@ export function burst(ids) {
   } catch (error) { failure(error); }
 }
 
+/** The delete command's label, shared by the photo menu and Actions.
+ * @param {number[]} ids */
+export function deleteLabel(ids) {
+  return ids.length === 1 ? 'Delete photo…' : 'Delete ' + ids.length.toLocaleString() + ' photos…';
+}
+
+/**
+ * Why Show on map cannot work for these photos. Every loaded card carries
+ * `location_status`, whatever card fields are shown. An unexpanded stack lists
+ * its frames by id alone, so a photo this cannot read keeps the command enabled.
+ * @param {number[]} ids @param {Data[]} rows the loaded cards
+ */
+export function mapHint(ids, rows) {
+  /** @type {Map<number,string|undefined>} */
+  const known = new Map();
+  for (const row of rows) {
+    known.set(row.id, row.location_status);
+    for (const frame of row.frames || []) known.set(frame.id, frame.location_status);
+  }
+  if (!ids.length || !ids.every(id => known.get(id) === 'none')) return undefined;
+  return ids.length === 1 ? 'This photo has no coordinates' : 'None of these photos has coordinates';
+}
+
 /** @param {MouseEvent} event @param {number[]} ids @param {Data} row
- * @param {{open:()=>void, map:()=>void, paste:()=>Promise<boolean>, details:(action?:string)=>void, exportPhotos:()=>void,
+ * @param {{open:()=>void, map:()=>void, mapHint?:string, paste:()=>Promise<boolean>, details:(action?:string)=>void, exportPhotos:()=>void,
  *   review:import('./keyboard.js').Review, narrow:()=>void}} handlers */
-export function photoMenu(event, ids, row, {open,map,paste,details,exportPhotos,review,narrow}) {
+export function photoMenu(event, ids, row, {open,map,mapHint,paste,details,exportPhotos,review,narrow}) {
   event.preventDefault();
   const menu = window.buildPhotoMenu(ids, {
     here:'browse', filename:row.filename,
@@ -61,18 +84,18 @@ export function photoMenu(event, ids, row, {open,map,paste,details,exportPhotos,
   const copied = window.vireoEditNav?.getCopiedRecipe();
   menu.push({separator:true},
     {label:'Details and metadata…',onClick:() => details()},
-    {label:'Show on map',onClick:map},
+    {label:'Show on map',disabled:!!mapHint,disabledHint:mapHint,onClick:map},
     {label:'Copy edit settings',onClick:() => copySettings(row).catch(failure)},
     {label:'Paste edit settings', disabled:pasting || !copied?.recipe,
       disabledHint:pasting ? 'Already pasting edit settings' : 'Copy edit settings from a photo first',
       onClick:() => paste().then(ok => ok ? pasteSettings(ids) : undefined).catch(failure)},
-    {label:'Prepare full-resolution previews and originals',onClick:() => details('prepare')},
+    {label:'Prepare full-resolution files',onClick:() => details('prepare')},
     {label:'Adjust capture time…',onClick:() => details('time')});
   if (row.members?.length > 1) menu.push({label:'Filter to this stack',onClick:narrow});
   if (ids.length > 1) menu.push({label:'Compare in pairs',onClick:() => compare(ids)},
     {label:'Review as a burst',onClick:() => burst(ids)});
-  menu.push({label:ids.length > 1 ? 'Rank these photos' : 'Rank related frames',onClick:() => rank(ids)});
-  menu.push({separator:true},{label:'Delete…',onClick:() => details('delete')});
+  menu.push({label:ids.length > 1 ? 'Rank these photos' : 'Rank this burst',onClick:() => rank(ids)});
+  menu.push({separator:true},{label:deleteLabel(ids),danger:true,onClick:() => details('delete')});
   window.openContextMenu(event,menu);
 }
 

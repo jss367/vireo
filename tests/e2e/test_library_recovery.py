@@ -8,6 +8,7 @@ from PIL import Image
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import DIALOG, accept_dialog, dismiss_dialog
+from e2e.library_filters import add_filter, add_rating_filter
 
 
 def _home(live_server, page, count=5):
@@ -30,7 +31,7 @@ def test_inspect_in_view_order_and_return_to_last_photo(live_server, page):
     _pictures(page)
     cards = _home(live_server, page)
     cards.first.locator("input").check()
-    cards.nth(2).locator("img").click()
+    cards.nth(2).locator("button").press("Enter")
     expect(page.locator(".lv-position")).to_have_text("3 / 5")
     page.keyboard.press("ArrowRight")
     expect(page.locator(".lv-position")).to_have_text("4 / 5")
@@ -61,8 +62,8 @@ def test_desktop_tool_switch_closes_the_previous_grid_inspector(live_server, pag
     expect(overlay).to_be_visible()
     expect(page.locator("#lightboxFilename")).to_have_text("robin2.jpg")
 
-    page.evaluate("handleNativeMenuCommand('navigate', '/highlights')")
-    expect(page.locator("#toolSummary")).to_contain_text("confirmed")
+    page.evaluate("handleNativeMenuCommand('navigate', '/keywords')")
+    expect(page.locator("#toolSummary")).to_contain_text("tags used in this view")
     expect(overlay).to_be_hidden()
     assert page.evaluate("vireoLightboxSession.requestedPhotoId()") is None
 
@@ -95,7 +96,7 @@ def test_retry_details_keeps_visible_thumbnail(live_server, page):
     cards = _home(live_server, page)
     expect(cards.first.locator("img")).to_have_js_property("naturalWidth", 100)
     page.route("**/api/library/resolve", lambda route: route.fulfill(status=503, json={"error": "Busy"}), times=1)
-    cards.first.locator("button").click()
+    cards.first.locator("button").dblclick()
     expect(page.locator("#dialogError")).to_contain_text("Busy")
     expect(page.locator(".lv-large")).to_have_js_property("naturalWidth", 100)
     page.get_by_role("button", name="Retry details").click()
@@ -117,7 +118,7 @@ def test_neighbor_preview_is_reused_once_ready(live_server, page, tmp_path):
     cards = _home(live_server, page)
     first, second = live_server["data"]["photos"][-1:-3:-1]
     with page.expect_response(f"**/{second}/preview?*"):
-        cards.first.locator("button").click()
+        cards.first.locator("button").dblclick()
     expect(page.locator(".lv-large")).to_have_js_property("naturalWidth", 800)
     page.keyboard.press("ArrowRight")
     expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
@@ -136,7 +137,7 @@ def test_right_click_changes_the_range_anchor_and_preserves_a_checked_batch(live
     cards.last.locator("img").click(modifiers=["Shift"])
     expect(page.locator(".lv-card input:checked")).to_have_count(3)
     cards.nth(3).locator("img").click(button="right")
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
+    expect(page.locator("#selectedCount")).to_have_text("3")
     page.keyboard.press("Escape")
     page.keyboard.press("6")
     expect(page.locator('.lv-card[data-color-label="red"]')).to_have_count(3)
@@ -158,7 +159,7 @@ def test_sort_and_filter_removal_keep_the_active_photo(live_server, page):
     expect(cards).to_have_count(5)
     expect(chosen.locator("button")).to_be_focused()
     expect(chosen.locator("input")).to_be_checked()
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 1 selected")
+    expect(page.locator("#selectedCount")).to_have_text("1")
 
 
 def test_sidebar_pointer_and_keyboard_resize_preserve_selection(live_server, page):
@@ -199,12 +200,12 @@ def test_expand_stack_review_a_member_and_keep_partial_selection(live_server, pa
     frame = frames.filter(has_text="hawk2.jpg")
     frame.locator("input").check()
     expect(stack.locator(":scope > input")).to_have_js_property("indeterminate", True)
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 1 selected")
+    expect(page.locator("#selectedCount")).to_have_text("1")
     expect(page.locator("#libraryInspector")).to_contain_text("hawk2.jpg")
-    frame.locator("img").click()
+    frame.locator("img").dblclick()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk2.jpg")
     page.keyboard.press("5")
-    expect(page.locator(".lv-marks")).to_have_text("★ 5")
+    expect(page.get_by_role("button", name="5 stars")).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("Escape")
     expect(frame.locator("button")).to_be_focused()
     expect(frame.locator("small")).to_contain_text("★ 5")
@@ -233,7 +234,7 @@ def test_clear_search_reveals_the_selected_frame_inside_its_stack(live_server, p
     frame = page.locator(f'.lv-frame[data-photo="{ids[0]}"]')
     expect(frame.locator("button")).to_be_focused()
     expect(frame.locator("input")).to_be_checked()
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 1 selected")
+    expect(page.locator("#selectedCount")).to_have_text("1")
     page.keyboard.press("f")
     expect(page.get_by_role("button", name="Exit fullscreen")).to_be_visible()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
@@ -257,7 +258,7 @@ def test_stack_expansion_rejects_a_late_response_after_collapse(live_server, pag
     held.pop().continue_()
     stack.locator(".lv-frame input").first.check()
     stack.locator(".lv-frame img").last.click(modifiers=["Shift"])
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
+    expect(page.locator("#selectedCount")).to_have_text("3")
     expect(stack.locator(":scope > input")).to_be_checked()
 
 
@@ -265,7 +266,7 @@ def test_folder_health_refreshes_offline_status_without_interrupting_viewer(live
     db = live_server["db"]
     cards = _home(live_server, page)
     cards.first.locator("input").check()
-    cards.last.locator("img").click()
+    cards.last.locator("button").press("Enter")
     expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
     with db.transaction():
         db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (live_server["data"]["folders"][1],))
@@ -281,11 +282,11 @@ def test_folder_health_refreshes_offline_status_without_interrupting_viewer(live
 
 def test_empty_reject_filter_can_be_cleared_and_missing_species_is_scoped(live_server, page):
     cards = _home(live_server, page)
-    page.locator("#viewFilter").select_option(label="Rejected")
+    add_filter(page, "Rejected")
     expect(page.locator(".lv-empty")).to_contain_text("No matching photos")
     page.locator(".lv-empty").get_by_role("button", name="Show all photos").click()
     expect(cards).to_have_count(5)
-    page.locator("#viewFilter").select_option(label="Missing species")
+    add_filter(page, "Missing species")
     expect(cards).to_have_count(3)
     expect(cards.locator("strong")).to_have_text(["robin2.jpg", "hawk3.jpg", "hawk2.jpg"])
 
@@ -328,17 +329,100 @@ def test_copy_saved_edits_from_clicked_photo_and_paste_only_to_checked_photos(li
         assert page.request.get(f"{url}/api/photos/{target}/edit-recipe").json()["recipe"]["adjustments"]["exposure"] == 1.5
 
 
-def test_map_action_uses_right_clicked_selection_and_explains_missing_gps(live_server, page):
+def test_map_action_uses_right_clicked_selection(live_server, page):
+    db = live_server["db"]
     cards = _home(live_server, page)
+    ids = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
+    db.conn.execute("UPDATE photos SET latitude = 1.5, longitude = 2.5 WHERE id = ?", (ids[1],))
+    db.conn.commit()
+    page.route("https://unpkg.com/**", lambda route: route.abort())
+    page.reload()
+    expect(cards).to_have_count(5)
     cards.first.locator("input").check()
     cards.last.locator("input").check()
-    ids = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
     cards.last.locator("img").click(button="right")
+    item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(item).to_have_attribute("aria-disabled", "false")
     with page.expect_request("**/api/library/resolve") as request:
-        page.locator(".vireo-ctx-menu").get_by_text("Show on map", exact=True).click()
+        item.click()
     assert request.value.post_data_json["view"]["rules"] == [{"field": "photo_ids", "value": ids}]
-    expect(page.locator("#viewResults")).to_contain_text("no coordinates")
+    expect(page.locator("#toolSummary")).to_contain_text("1 with coordinates")
     expect(page.locator("#coverage")).to_contain_text("2 photos")
+
+
+def test_map_action_is_off_when_no_chosen_photo_has_coordinates(live_server, page):
+    cards = _home(live_server, page)
+    cards.first.locator("img").click(button="right")
+    item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(item).to_have_attribute("aria-disabled", "true")
+    expect(item).to_have_attribute("title", "This photo has no coordinates")
+    item.click(force=True)
+    expect(page.locator(".vireo-ctx-menu")).to_be_visible()
+    page.keyboard.press("Escape")
+
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    cards.last.locator("img").click(button="right")
+    expect(item).to_have_attribute("title", "None of these photos has coordinates")
+    page.keyboard.press("Escape")
+    page.locator("#actionMenu").click()
+    action = page.locator("#actionItems").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(action).to_have_attribute("aria-disabled", "true")
+    expect(action).to_have_attribute("title", "None of these photos has coordinates")
+
+
+def test_map_action_knows_coordinates_without_the_location_card_field(live_server, page):
+    """The command reads each card's coordinates whether or not a card field shows them."""
+    config.save({**config.load(), "browse_card_fields": ["filename", "rating"]})
+    cards = _home(live_server, page)
+    expect(cards.first).not_to_contain_text("No coordinates")
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    cards.last.locator("img").click(button="right")
+    item = page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Show on map", exact=True)
+    expect(item).to_have_attribute("aria-disabled", "true")
+    expect(item).to_have_attribute("title", "None of these photos has coordinates")
+    page.keyboard.press("Escape")
+
+    ids = [int(card.get_attribute("data-photo")) for card in (cards.first, cards.last)]
+    live_server["db"].conn.execute("UPDATE photos SET latitude = 1.5, longitude = 2.5 WHERE id = ?", (ids[1],))
+    live_server["db"].conn.commit()
+    page.route("https://unpkg.com/**", lambda route: route.abort())
+    page.reload()
+    expect(cards).to_have_count(5)
+    cards.first.locator("input").check()
+    cards.last.locator("input").check()
+    cards.last.locator("img").click(button="right")
+    expect(item).to_have_attribute("aria-disabled", "false")
+    with page.expect_request("**/api/library/resolve"):
+        item.click()
+    expect(page.locator("#toolSummary")).to_contain_text("1 with coordinates")
+    expect(page.locator("#coverage")).to_contain_text("2 photos")
+
+
+def test_map_tool_explains_a_view_with_no_coordinates(live_server, page):
+    _home(live_server, page)
+    page.goto(live_server["url"] + "/library?tool=map")
+    expect(page.locator("#viewResults")).to_contain_text("These photos have no coordinates")
+
+
+def test_photo_menu_names_inspect_and_sets_delete_apart(live_server, page):
+    _pictures(page)
+    cards = _home(live_server, page)
+    cards.first.locator("img").click(button="right")
+    menu = page.locator(".vireo-ctx-menu")
+    labels = menu.locator(".vireo-ctx-item").all_text_contents()
+    # Sentence case: only the first word, page names and proper nouns are capitalized.
+    allowed = {"Browse", "Finder", "File", "Explorer", "JPEG", "iNaturalist", "Highlights", "RAW"}
+    for label in labels:
+        words = label.replace("…", "").split()
+        assert all(word[0].islower() or word in allowed or not word[0].isalpha() for word in words[1:]), label
+    delete = menu.get_by_role("menuitem", name="Delete photo…", exact=True)
+    expect(delete).to_have_class("vireo-ctx-item vireo-ctx-danger")
+    plain = menu.get_by_role("menuitem", name="Export…", exact=True)
+    assert delete.evaluate("el => getComputedStyle(el).color") != plain.evaluate("el => getComputedStyle(el).color")
+    menu.get_by_role("menuitem", name="Inspect", exact=True).click()
+    expect(page.locator("#lightboxOverlay")).to_be_visible()
 
 
 def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server, page):
@@ -346,7 +430,9 @@ def test_delete_handoff_confirms_exact_batch_and_cancel_keeps_photos(live_server
     cards.first.locator("input").check()
     cards.last.locator("input").check()
     page.locator("#actionMenu").click()
-    page.locator("#dialogBody").get_by_role("button", name="Delete…", exact=True).click()
+    delete = page.get_by_role("menuitem", name="Delete 2 photos…", exact=True)
+    expect(delete).to_have_class("vireo-ctx-item vireo-ctx-danger")
+    delete.click()
     modal = page.locator("#deleteModal")
     expect(modal).to_be_visible()
     expect(modal.locator("#deleteModalTitle")).to_contain_text("2 photos")
@@ -370,7 +456,7 @@ def test_prepare_full_resolution_handoff_receives_only_checked_frames(live_serve
 
     page.route("**/api/jobs/prepare-full-resolution", prepare)
     page.locator("#actionMenu").click()
-    page.locator("#dialogBody").get_by_text("Prepare full-resolution previews and originals").click()
+    page.get_by_role("menuitem", name="Prepare full-resolution files").click()
     question = page.locator(DIALOG)
     expect(question).to_be_visible()
     expect(question).to_contain_text("2 photos")
@@ -393,7 +479,7 @@ def test_prepare_refuses_a_recycled_photo_id_while_confirming(live_server, page)
     cards.last.locator("input").check()
     photo_id = int(cards.first.get_attribute("data-photo"))
     page.locator("#actionMenu").click()
-    page.locator("#dialogBody").get_by_text("Prepare full-resolution previews and originals").click()
+    page.get_by_role("menuitem", name="Prepare full-resolution files").click()
     expect(page.locator(DIALOG)).to_contain_text("2 photos")
 
     db = live_server["db"]
@@ -423,17 +509,17 @@ def test_histogram_follows_rendered_pixels_and_review_note_clears_on_reflag(live
     page.route("**/api/library/media/*/*/preview?*", lambda route: route.fulfill(path=preview))
     page.route("**/api/library/media/*/*/original", lambda route: route.fulfill(path=original))
     cards = _home(live_server, page)
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     note = page.locator(".lv-flag-note")
     expect(note).to_contain_text("Eye out of focus")
     page.locator(".lv-histogram summary").click()
     values = page.locator(".lv-histogram small")
     expect(values).to_contain_text("Near black ~100.0%")
-    page.get_by_role("button", name="Full resolution").click()
+    page.locator("#dialogBody").get_by_role("button", name="1:1", exact=True).click()
     expect(values).to_contain_text("Near channel limit ~100.0%")
     page.keyboard.press("p")
     expect(note).to_have_count(0)
-    expect(page.locator(".lv-marks")).to_contain_text("Pick")
+    expect(page.locator("#dialogBody .lv-pick")).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("ArrowRight")
     expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
     expect(values).to_be_hidden()
@@ -459,10 +545,13 @@ def test_review_targets_never_allow_a_partial_rating(live_server, page):
     cards.first.locator("input").check()
     cards.last.locator("input").check()
     page.route("**/api/library/preview", lambda route: route.fulfill(json={"count": 1, "offline": 0, "token": "stale"}))
+    writes = []
+    page.on("request", lambda req: writes.append(req.url) if "/api/batch/" in req.url else None)
     page.locator("#actionMenu").click()
-    page.locator("#dialogBody").get_by_text("Set rating…", exact=True).click()
-    expect(page.locator("#dialogError")).to_contain_text("Selection changed")
-    expect(page.locator("#dialogBody").get_by_text("Apply rating")).to_have_count(0)
+    with page.expect_response("**/api/library/preview"):
+        page.get_by_role("menuitem", name="Set rating to 3 ★", exact=True).click()
+    expect(page.locator("#viewError")).to_contain_text("Selection changed")
+    assert not writes
 
 
 def test_predicted_species_includes_untagged_matches_and_keeps_search(live_server, page):
@@ -590,7 +679,7 @@ def test_retry_sharper_preview_keeps_the_fallback_visible(live_server, page, tmp
     page.route(fitted, lambda route: route.abort(), times=1)
     page.route(f"**/api/library/media/*/{pid}/preview?size=1920", lambda route: route.fulfill(path=small))
     cards = _home(live_server, page)
-    cards.first.locator("button").click()
+    cards.first.locator("button").dblclick()
     photo = page.locator("#dialogBody img.lv-large")
     expect(photo).to_have_js_property("naturalWidth", 900)
     retry = page.get_by_role("button", name="Retry image")
@@ -613,6 +702,7 @@ def test_grid_inspector_fills_missing_locations_and_keeps_species(live_server, p
     expect(inspector).to_contain_text("Current view")
     expect(inspector).to_contain_text("Top species")
     expect(inspector).to_contain_text("Wetlands")
+    expect(cards.locator(".lv-card-place")).to_contain_text("Wetlands")
     cards.last.locator("input").check()
     expect(inspector).to_contain_text("hawk1.jpg")
     expect(inspector.get_by_label("Rating")).to_have_value("4")
@@ -635,6 +725,7 @@ def test_grid_inspector_fills_missing_locations_and_keeps_species(live_server, p
     inspector.get_by_role("button", name="Set on all").click()
     accept_dialog(page)
     expect(tags.filter(has_text="Wetlands")).to_contain_text("On all 2")
+    expect(cards.locator(".lv-card-place")).to_contain_text(["Wetlands", "Wetlands"])
     expect(tags.filter(has_text="Forest")).to_have_count(0)
     expect(page.locator(".lv-card input:checked")).to_have_count(2)
     assert page.url.endswith("/library")
@@ -737,7 +828,7 @@ def test_grid_inspector_selects_every_matching_frame_beyond_loaded_cards(live_se
     location.press("Enter")
     accept_dialog(page)
     expect(inspector.locator(".li-tag").filter(has_text="Marsh")).to_contain_text("On all 1349")
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 1349 selected")
+    expect(page.locator("#selectedCount")).to_have_text("1,349")
     cards.first.locator("button").press("ControlOrMeta+z")
     expect(wetlands).to_contain_text("On all 1349")
     cards.first.locator("button").press("ControlOrMeta+z")
@@ -765,7 +856,7 @@ def test_grid_inspector_cancels_pending_edit_when_selection_changes(live_server,
 
 def test_grid_inspector_rechecks_filtered_selection_after_each_edit(live_server, page):
     cards = _home(live_server, page)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     cards.first.locator("input").check()
     pane = page.locator("#libraryInspector")
@@ -774,4 +865,4 @@ def test_grid_inspector_rechecks_filtered_selection_after_each_edit(live_server,
     expect(cards).to_have_count(0)
     expect(pane).to_contain_text("Current view")
     expect(pane.get_by_label("Rating")).to_have_count(0)
-    expect(page.locator("#actionMenu")).to_have_text("Actions…")
+    expect(page.locator("#selectedCount")).to_be_hidden()

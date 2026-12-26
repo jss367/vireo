@@ -17,6 +17,7 @@ merges run inside the caller's ``db.transaction()``.
 """
 
 from repositories.keyword_identity_sql import identity_sql
+from repositories.photo_sql import keyword_photo_scope
 
 
 class KeywordMergeRepository:
@@ -75,13 +76,14 @@ class KeywordMergeRepository:
             f'SELECT k.id, {identity_sql()} AS identity FROM keywords k'
         ).fetchall()
 
-    def identity_photo_counts(self, workspace_id):
+    def identity_photo_counts(self, workspace_id, *, library=False):
         """Per identity, the photos ``workspace_id`` sees under any member's subtree.
 
         Rows carry ``identity``, ``photo_count`` (the union over every member's
         subtree, so overlapping photos count once) and ``direct_photo_count``
         (photos tagged with a member itself).
         """
+        scope, params = keyword_photo_scope(workspace_id, library=library)
         return self.conn.execute(
             f"""WITH RECURSIVE descendants(identity, id) AS (
             SELECT {identity_sql()}, k.id FROM keywords k
@@ -95,15 +97,14 @@ class KeywordMergeRepository:
         FROM descendants d JOIN photo_keywords pk ON pk.keyword_id = d.id
         JOIN keywords k ON k.id = pk.keyword_id
         JOIN photos p ON p.id = pk.photo_id
-        JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-        WHERE wf.workspace_id = ? GROUP BY d.identity""", (workspace_id,),
+        {scope} GROUP BY d.identity""", params,
         ).fetchall()
 
     def identity_fields(self, keyword_id):
         """The fields a merge's chooser can set, as the survivor holds them now."""
         return self.conn.execute(
             'SELECT name, parent_id, type, place_id, taxon_id, source_taxon_id, '
-            'latitude, longitude, is_species FROM keywords WHERE id = ?', (keyword_id,),
+            'latitude, longitude, accuracy_m, is_species FROM keywords WHERE id = ?', (keyword_id,),
         ).fetchone()
 
     def set_fields(self, keyword_id, changed):

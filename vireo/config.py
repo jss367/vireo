@@ -87,6 +87,8 @@ DEFAULTS = {
     "species_location_picks": True,
     "species_location_pick_min_score": 0.3,
     "inat_token": "",
+    # The last username whose observations loaded on the Species to upload page.
+    "inat_login": "",
     "hf_token": "",
     "google_maps_api_key": "",
     "google_maps_prefer_english": True,
@@ -140,8 +142,11 @@ DEFAULTS = {
     "subject_types": ["taxonomy", "individual", "genre"],
     # --- Display ---
     "time_format": "system",
+    # What a photographer recognizes a photo by comes first. The coordinate
+    # source reads "No coordinates" on every card of a catalog without GPS,
+    # so it is opt-in.
     "browse_card_fields": [
-        "filename", "location_status", "rating", "flag", "sharpness"
+        "filename", "species", "location_name", "capture_date", "rating", "flag", "sharpness"
     ],
     # Buttons in the always-visible quick-filter row of the universal filter
     # bar, in render order. Each entry is {"id", "label", "group", "rules"}

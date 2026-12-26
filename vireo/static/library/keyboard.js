@@ -3,7 +3,7 @@ import {binding, redo, request, undo} from './shared.js';
 
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{action:'rating'|'flag'|'color_label', value:number|string}} Edit */
-/** @typedef {(ids:number[], edit:Edit)=>void} Review */
+/** @typedef {(ids:number[], edit:Edit, options?:{toggle?:boolean})=>void} Review */
 
 /** @param {KeyboardEvent} event @param {string} name */
 export function matches(event, name) {
@@ -26,13 +26,6 @@ export function reviewKey(event) {
   for (const [key, value] of Object.entries({flag:'flagged', reject:'rejected', unflag:'none'})) {
     if (matches(event, key)) return {action:'flag', value};
   }
-}
-
-/** @param {Data} photo */
-export function marks(photo) {
-  return [Number(photo.rating) ? '★ ' + photo.rating : '',
-    photo.flag === 'flagged' ? 'Pick' : photo.flag === 'rejected' ? 'Rejected' : '',
-    photo.color_label ? photo.color_label + ' label' : ''].filter(Boolean).join(' · ');
 }
 
 // Snapshot both the IDs and the source at keydown. The empty selection used

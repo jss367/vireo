@@ -7,6 +7,9 @@ from typing import Any, NamedTuple
 from repositories.collections import CollectionRepository
 from repositories.keyword_identity_sql import identity_sql
 from repositories.photo_sql import (
+    LIBRARY_VISIBLE as _VISIBLE,
+)
+from repositories.photo_sql import (
     LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE,
     PHOTO_DATE_ASC_ORDER,
     PHOTO_DATE_DESC_ORDER,
@@ -15,9 +18,6 @@ from repositories.photo_sql import (
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
 
-# Separate indexed membership for whole folders and individual photos.
-_VISIBLE = """(p.folder_id IN (SELECT folder_id FROM library_folders)
-              OR p.id IN (SELECT photo_id FROM library_photos))"""
 _ONLINE = "f.status IN ('ok','partial')"
 _TAG_LABEL = "coalesce(t.common_name, t.name, k.name)"
 _TAG_TAXON = """LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
@@ -647,6 +647,14 @@ class LibraryRepository:
             rel.params,
         )]
 
+    def place_points(self, ids: list[int]) -> dict[int, dict]:
+        """Read only the saved pins for the places in the Inspector selection."""
+        return {row["id"]: dict(row) for row in self.conn.execute(
+            """SELECT id, place_id, latitude, longitude, accuracy_m FROM keywords
+               WHERE type='location' AND id IN (SELECT value FROM json_each(?))""",
+            (json.dumps(ids),),
+        )}
+
     def keyword_choices(self, term: str, location: bool) -> list[dict]:
         """Suggest saved tags without computing subtree counts for the entire catalog."""
         return [dict(row) for row in self.conn.execute(
@@ -770,17 +778,62 @@ class LibraryRepository:
         self.conn.executemany("INSERT INTO library_input VALUES (?,?)", ((pid, context) for pid in ids))
         self._project_input()
 
-    def save_review(self, collection, token, ids):
+    def save_review(self, collection, token, ids, source=None, created=None):
+        """Record a fixed review set, the view it covers (``source``) and when it was made."""
         self.conn.execute("INSERT INTO library_reviews VALUES (?,?)", (collection, token))
         self.conn.executemany("INSERT INTO library_review_members VALUES (?,?)",
                               ((collection, pid) for pid in ids))
+        if created is not None:
+            self.conn.execute("DELETE FROM library_review_sources WHERE token NOT IN (SELECT token FROM library_reviews)")
+            self.conn.execute("INSERT INTO library_review_sources VALUES (?,?,?)", (token, source, created))
+
+    # Count what the review tools will show: members that are still in the library.
+    _REVIEW_COLUMNS = """c.id AS collection, c.name, r.token AS review, c.import_recorded_at AS imported,
+            s.created, (SELECT COUNT(*) FROM library_review_members m JOIN photos p ON p.id=m.photo_id
+                WHERE m.collection_id=r.collection_id AND (p.folder_id IN (SELECT folder_id FROM library_folders)
+                    OR p.id IN (SELECT photo_id FROM library_photos))) AS count
+            FROM library_reviews r JOIN collections c ON c.id=r.collection_id
+            LEFT JOIN library_review_sources s ON s.token=r.token"""
 
     def reviews(self, owner):
-        return [dict(row) for row in self.conn.execute("""
-            SELECT c.id AS collection, c.name, r.token AS review, c.import_recorded_at AS imported
-            FROM library_reviews r JOIN collections c ON c.id=r.collection_id
-            WHERE c.workspace_id=? ORDER BY c.id DESC
-        """, (owner,))]
+        return [dict(row) for row in self.conn.execute(
+            f"SELECT {self._REVIEW_COLUMNS} WHERE c.workspace_id=? ORDER BY c.id DESC", (owner,))]
+
+    def review_of(self, owner, source):
+        """The newest fixed review set made from the whole of one view, if it still has photos."""
+        row = self.conn.execute(
+            f"""SELECT * FROM (SELECT {self._REVIEW_COLUMNS} WHERE c.workspace_id=? AND s.source=?)
+                WHERE count > 0 ORDER BY created DESC, collection DESC LIMIT 1""", (owner, source)).fetchone()
+        return dict(row) if row else None
+
+    def tools_read_library(self, owner):
+        """Whether the review tools, opened with no review set, read every library photo.
+
+        They read the catalog's folder and photo grants. A library folder or an
+        individually kept photo can lack one, and the tools then show fewer photos.
+        """
+        return not self.conn.execute("""
+            SELECT 1 FROM library_folders l WHERE NOT EXISTS (
+                SELECT 1 FROM main.workspace_folders w WHERE w.workspace_id=:owner AND w.folder_id=l.folder_id)
+            UNION ALL
+            SELECT 1 FROM library_photos l JOIN photos p ON p.id=l.photo_id WHERE NOT EXISTS (
+                SELECT 1 FROM main.workspace_photos w WHERE w.workspace_id=:owner AND w.photo_id=l.photo_id)
+              AND NOT EXISTS (
+                SELECT 1 FROM main.workspace_folders w WHERE w.workspace_id=:owner AND w.folder_id=p.folder_id)
+            LIMIT 1""", {"owner": owner}).fetchone()
+
+    def whole_collection(self, owner):
+        """The catalog's collection whose rules keep every photo, or None.
+
+        ID Conflicts reads one collection, so the Library hands it this one to
+        show the whole library. A renamed copy counts and an edited one does not.
+        """
+        row = self.conn.execute("""
+            SELECT id FROM collections
+            WHERE workspace_id=? AND visual_json IS NULL AND length(rules) < 64
+              AND json_valid(rules) AND json(rules)='[{"field":"all"}]'
+            ORDER BY id LIMIT 1""", (owner,)).fetchone()
+        return int(row[0]) if row else None
 
     def review_target(self, token):
         row = self.conn.execute("""

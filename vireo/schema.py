@@ -40,6 +40,7 @@ from canonical_schema import (
     create_import_review_checks,
     create_import_review_journal,
     create_import_reviews,
+    create_library_review_sources,
     create_library_sources,
     create_library_transition,
     create_library_views,
@@ -1117,6 +1118,12 @@ def unify(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE UNIQUE INDEX one_catalog ON catalog_settings((1))")
 
 
+def _add_location_accuracy(conn: sqlite3.Connection) -> None:
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(keywords)")}
+    if columns and "accuracy_m" not in columns:
+        conn.execute("ALTER TABLE keywords ADD COLUMN accuracy_m INTEGER")
+
+
 MIGRATIONS = (
     Migration(
         13, "companion_identities_file_mtime",
@@ -1246,6 +1253,8 @@ MIGRATIONS = (
     Migration(81, "library_review_scopes", _restore_library_scopes),
     Migration(82, "photo_exports", create_photo_exports),
     Migration(83, "photo_metadata_index", create_photo_metadata_index),
+    Migration(84, "library_review_sources", create_library_review_sources),
+    Migration(85, "location_accuracy", _add_location_accuracy),
 )
 
 

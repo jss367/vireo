@@ -681,6 +681,9 @@ def test_command_palette_prioritizes_tasks_and_exact_page_names(live_server, pag
         "geotag": "location_review", "folders": "library_tools", "classify": "pipeline",
         "Identify": "review", "Review": "pipeline_review", "Review queues": "pipeline_rapid_review",
         "Best Batch": "rank", "Website": "website", "ID Conflicts": "id_conflicts",
+        "Jobs": "jobs", "Logs": "logs",
+        "history": "show_history", "edits": "show_history", "undo": "show_history",
+        "recent actions": "show_history", "Show Edit History": "show_history",
     }.items():
         page.fill("#cmdPaletteInput", query)
         expect(selected).to_have_attribute("data-nav-id", result)
@@ -695,6 +698,37 @@ def _choose_task(page, query):
     page.keyboard.press("ControlOrMeta+K")
     page.fill("#cmdPaletteInput", query)
     page.keyboard.press("Enter")
+
+
+def test_palette_shows_bottom_panels_in_place(live_server, page):
+    url = live_server["url"] + "/browse"
+    page.goto(url)
+    page.locator(".grid-card").first.click()
+    selection = page.evaluate("Vireo.pageHook('getActiveSelection')()")
+    expect(page.locator("#bpArrow")).to_have_attribute("aria-expanded", "false")
+    with page.expect_response("**/api/edit-history?*"):
+        _choose_task(page, "history")
+    expect(page.locator("#bpHistory")).to_be_visible()
+
+    for query, pane in [("Show Jobs", "bpJobs"), ("Show Logs", "bpLogs"), ("logs panel", "bpLogs")]:
+        _choose_task(page, query)
+        expect(page.locator("#commandPalette")).to_be_hidden()
+        expect(page.locator("#bpArrow")).to_have_attribute("aria-expanded", "true")
+        expect(page.locator("#bottomPanel .bp-pane.active")).to_have_id(pane)
+    expect(page).to_have_url(url)
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == selection
+
+
+def test_palette_reveals_history_from_the_lightbox(live_server, page):
+    url = live_server["url"] + "/browse"
+    page.goto(url)
+    page.locator(".grid-card").first.click()
+    page.keyboard.press("Enter")
+    expect(page.locator("#lightboxOverlay")).to_be_visible()
+    _choose_task(page, "recent actions")
+    expect(page.locator("#lightboxOverlay")).to_be_hidden()
+    expect(page.locator("#bottomPanel.open #bpHistory")).to_be_visible()
+    expect(page).to_have_url(url)
 
 
 def test_palette_uses_current_photo_selection(live_server, page):
@@ -726,7 +760,7 @@ def test_palette_opens_specific_tools_without_starting_a_job(live_server, page):
 
 def test_best_batch_direct_visit_explains_how_to_start(live_server, page):
     page.goto(live_server["url"] + "/best-batch")
-    expect(page.locator("#bestStatus")).to_contain_text("Rank related frames")
+    expect(page.locator("#bestStatus")).to_contain_text("Rank this burst")
     expect(page.locator("#bestStatus")).to_contain_text("Rank these photos")
     expect(page.locator("#bestSubtitle")).to_contain_text("Rank similar frames")
 
@@ -754,7 +788,7 @@ def test_ranking_task_describes_one_seed_and_larger_selections(live_server, page
     page.goto(live_server["url"] + "/browse")
     cards = page.locator(".grid-card")
     cards.first.click()
-    for count, action in [(1, "Rank related frames"), (3, "Rank these photos")]:
+    for count, action in [(1, "Rank this burst"), (3, "Rank these photos")]:
         if count > 1:
             cards.nth(count - 1).click(modifiers=["Shift"])
             expect(page.locator("#compareBtn")).to_have_attribute("title", "Step through 3 selected photos in pairs")

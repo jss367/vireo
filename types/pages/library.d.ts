@@ -15,14 +15,21 @@ interface Window {
   _vireoNativeMenuPhotoIdsOverride?: number[] | null;
   vireoShortcutDefaults(context:string): Record<string,string>;
   matchesShortcut(event:KeyboardEvent, shortcut:string): boolean;
+  formatShortcut(shortcut:string): string;
   doUndo(): Promise<unknown>;
   doRedo(): Promise<unknown>;
   browseForFolder(input: HTMLInputElement, title: string): Promise<void>;
+  openHelpModal(category?: string): void;
   Vireo: VireoPageHookRegistry & VireoInPageDialogs & {api:{searchLaneHeaders(lane:string, sequence:number):Record<string,string>}};
   VireoViewPreferences: {
     read(key: string): string | null;
     write(key: string, value: string): void;
   };
+}
+
+/** The Actions menu adds a first line that names its targets. */
+interface LibraryMenuItem extends PhotoMenuItem {
+  heading?: string;
 }
 
 interface LibraryComparison {
@@ -33,7 +40,8 @@ interface LibraryComparison {
 }
 
 interface Window {
-  openContextMenu(event: MouseEvent, items: PhotoMenuItem[]): void;
+  openContextMenu(event: MouseEvent | {clientX: number; clientY: number; target: EventTarget}, items: LibraryMenuItem[],
+    options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
   VireoBrowseCompare: {
     create(options: {
       findPhoto(id: number): null;

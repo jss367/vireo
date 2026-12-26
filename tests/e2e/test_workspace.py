@@ -16,7 +16,7 @@ def _answer_in_page(page, answer="accept"):
 
 
 def test_work_locally_full_cycle(live_server, page, tmp_path):
-    """Stage a workspace locally, edit a file, and sync it back — driving
+    """Stage a library folder locally, edit a file, and sync it back — driving
     only the UI: buttons, confirm dialogs, and the live progress panel."""
     db = live_server["db"]
     source = tmp_path / "nas-src"
@@ -33,6 +33,8 @@ def test_work_locally_full_cycle(live_server, page, tmp_path):
 
     work_locally = page.locator(f'button[data-local-action="stage"][data-folder-id="{folder_id}"]')
     expect(work_locally).to_be_visible(timeout=5000)
+    expect(page.get_by_role("button", name="Work on all folders locally", exact=True)).to_be_visible()
+    assert "workspace" not in page.locator("#localWorkspaceContent").inner_text().lower()
     work_locally.click()
     modal = page.locator("#stageLocalFoldersModal")
     expect(modal).to_have_class("modal-overlay open")
@@ -289,7 +291,7 @@ def test_work_locally_explains_processing_blocker(live_server, page, tmp_path):
 
         panel = page.locator("#localWorkspaceContent")
         expect(panel).to_contain_text(
-            "Pipeline is running. Work Locally will be available when it finishes or is cancelled.",
+            "Process photos is running. Work Locally will be available when it finishes or is cancelled.",
             timeout=5000,
         )
         expect(panel.get_by_role("link", name="View Jobs")).to_be_visible()
@@ -344,7 +346,7 @@ def test_open_work_locally_dialog_disables_when_processing_starts(
         page.evaluate("() => window.vireoLocalFolders.load()")
         expect(copy_button).to_be_disabled()
         expect(modal.locator("#stageLocalFoldersError")).to_contain_text(
-            "Pipeline is running. Work Locally will be available when it finishes or is cancelled."
+            "Process photos is running. Work Locally will be available when it finishes or is cancelled."
         )
 
         release.set()

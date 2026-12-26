@@ -32,7 +32,7 @@ function harness(jobs) {
   const summary = summaryElement();
   const context = vm.createContext({
     activeJobs: jobs,
-    formatJobType: type => type === 'pipeline' ? 'Pipeline' : type,
+    formatJobType: type => type === 'pipeline' ? 'Process photos' : type,
     document: {
       getElementById: () => summary,
       createElement: () => ({className: '', style: {}, textContent: ''}),
@@ -75,7 +75,7 @@ test('a Process run shows its stage in photos and its overall progress as a perc
   const line = statusLine(processRun()).textContent;
   assert.equal(
     line,
-    'Pipeline — Extracting features (SAM2 + DINOv2) · This phase: 641/1,965 (33%) · Overall: 71% · 193 errors · 87 files/min',
+    'Process photos — Extracting features (SAM2 + DINOv2) · This phase: 641/1,965 (33%) · Overall: 71% · 193 errors · 87 files/min',
   );
   assert.doesNotMatch(line, /weighted|74\/104/);
 });
@@ -95,7 +95,7 @@ test('a run with no errors says nothing about errors', () => {
   assert.equal(summary.spans().length, 0);
   assert.equal(
     summary.textContent,
-    'Pipeline — Extracting features (SAM2 + DINOv2) · This phase: 641/1,965 (33%) · Overall: 71% · 87 files/min',
+    'Process photos — Extracting features (SAM2 + DINOv2) · This phase: 641/1,965 (33%) · Overall: 71% · 87 files/min',
   );
 });
 
@@ -121,7 +121,7 @@ test('a step that completed with gaps shows warnings, not errors', () => {
   const summary = statusLine(job);
   assert.equal(
     summary.textContent,
-    'Pipeline — Extracting features (SAM2 + DINOv2) · This phase: 641/1,965 (33%) · Overall: 71% · 3 warnings · 87 files/min',
+    'Process photos — Extracting features (SAM2 + DINOv2) · This phase: 641/1,965 (33%) · Overall: 71% · 3 warnings · 87 files/min',
   );
   const [warnings] = summary.spans();
   assert.equal(warnings.className, 'job-summary-warnings');
@@ -178,7 +178,7 @@ test('a Process run between stages shows only the overall percent', () => {
   job.steps[1].status = 'completed';
   job.steps[1].error_count = 0;
   job.progress.rate = null;
-  assert.equal(statusLine(job).textContent, 'Pipeline — Extracting features (SAM2 + DINOv2) · Overall: 71%');
+  assert.equal(statusLine(job).textContent, 'Process photos — Extracting features (SAM2 + DINOv2) · Overall: 71%');
 });
 
 test('a stage that has not counted its photos yet shows only the overall percent', () => {
@@ -194,7 +194,7 @@ test('classification counts the step of the model that is running', () => {
       step('classify:inat21', 'running', 120, 900),
     ],
   });
-  assert.equal(statusLine(job).textContent, 'Pipeline — Classifying with iNat21 · This phase: 120/900 (13%) · Overall: 38%');
+  assert.equal(statusLine(job).textContent, 'Process photos — Classifying with iNat21 · This phase: 120/900 (13%) · Overall: 38%');
 });
 
 test('a step id left over from an earlier stage is not counted as this stage', () => {
@@ -216,7 +216,7 @@ test('a sub-phase a Process stage reports itself wins over the step', () => {
     },
     steps: [step('model_loader', 'running', 100, 1419)],
   });
-  assert.equal(statusLine(job).textContent, 'Pipeline — Preparing species labels · This phase: 100/1,419 (7%) · Overall: 15%');
+  assert.equal(statusLine(job).textContent, 'Process photos — Preparing species labels · This phase: 100/1,419 (7%) · Overall: 15%');
 });
 
 test('other jobs keep real counts for the phase and the whole job', () => {

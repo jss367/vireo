@@ -34,6 +34,38 @@ def saved_reference(db: Database, body: JsonDict) -> JsonDict | None:
     return saved
 
 
+def _plain_rule(node: JsonDict) -> JsonDict:
+    """Write a rule group with its mode spelled out, so an absent mode equals "all"."""
+    if "rules" not in node:
+        return node
+    return {"mode": node.get("mode", "all"), "rules": [_plain_rule(child) for child in node["rules"]]}
+
+
+def review_source(view: LibraryView, saved_id: int | None) -> str:
+    """Identify the photos a fixed review set covers, so the same view can find its set again.
+
+    Only what selects photos goes into the key, and each part is written one
+    way. The catalog stamp is left out. An absent rule list, choice map, folder
+    exclusion or visual search equals an empty one, and a group that keeps
+    every rule equals the bare list of rules. A snapshot's members come from
+    its saved id, so the id is part of the key.
+    """
+    data = view.data
+    rules = data.get("rules") or []
+    root = _plain_rule({"rules": rules} if isinstance(rules, list) else rules)
+    choices = {
+        axis: {key: value for key, value in choice.items() if key != "exclude" or value}
+        for axis, choice in (data.get("choices") or {}).items()
+    }
+    scope = {
+        "source": data["source"],
+        "rules": root["rules"] if root.get("mode") == "all" else [root],
+        "choices": choices,
+        "visual": validate_visual_arg(data.get("visual")),
+    }
+    return digest(["review", scope, saved_id])
+
+
 def _view_rules(node: Any, catalog_key: int) -> Any:
     """Copy collection rules, dropping this catalog's key from navigation rules.
 
@@ -176,11 +208,18 @@ class ResolvedView:
             "latest_import": self.db.library.latest_import(),
             "coverage": self.coverage,
             "model": self.model["name"] if self.model else None,
+            # Only a model with a text encoder can rank photos by a description.
+            "visual_search": bool(self.model and self.model.get("model_type") != "timm"),
             "view": self.view.data,
             "default_sort": self.view.default_sort(),
             "fingerprint": digest(self.view.data),
             "saved": {k: saved[k] for k in ("id", "name", "revision", "snapshot")} if saved else None,
         }
+
+    def review(self) -> JsonDict | None:
+        """The newest fixed review set made from the whole of this view."""
+        source = review_source(self.view, self.saved["id"] if self.saved else None)
+        return self.db.library.review_of(self.db.catalog_key, source)
 
     def inspector(self, selection: object) -> JsonDict:
         if not isinstance(selection, list) or not selection:
@@ -191,6 +230,11 @@ class ResolvedView:
         targets = db.library.selection_targets(ids)
         labels = db.photo_labels.get_for_photos(ids)
         revision, keywords, unlocated = selection_keywords(db, ids)
+        places = [tag for tag in keywords if tag["type"] == "location"]
+        if places:
+            points = db.library.place_points([tag["id"] for tag in places])
+            for tag in places:
+                tag.update(points.get(tag["id"], {}))
         return dict(
             count=len(ids), editable=db.library.editable_targets(targets),
             photo=db.library.details(self.rel, ids[0]) if len(ids) == 1 else None,
@@ -341,7 +385,9 @@ class ResolvedView:
 
 
 def _name(value: Any) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > 120:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Enter a name")
+    if len(value) > 120:
         raise ValueError("Enter a name up to 120 characters")
     return value.strip()
 

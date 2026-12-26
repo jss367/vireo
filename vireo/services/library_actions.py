@@ -10,8 +10,8 @@ import sqlite3
 import time
 from typing import TYPE_CHECKING, Any
 
-from library_view import canonical, digest, positive
-from services.library_views import ResolvedView, saved_reference
+from library_view import LibraryView, canonical, digest, positive
+from services.library_views import ResolvedView, review_source, saved_reference
 
 if TYPE_CHECKING:
     from db import Database
@@ -66,6 +66,9 @@ def preview(db: Database, body: JsonDict, visual: VisualScope) -> JsonDict:
     definition: JsonDict = {"view": view.view.data}
     if view.saved:
         definition.update(saved_id=view.saved["id"], revision=view.saved["revision"])
+    if "selection" in body:
+        # A hand-picked subset is not the view, so it never stands in for it later.
+        definition["selection"] = True
     version = body.get("version_id")
     if version is not None:
         if action != "export" or len(ids) != 1 or not isinstance(version, str):
@@ -135,7 +138,11 @@ def materialize(db: Database, body: JsonDict) -> JsonDict:
         head, ids = verify(db, body.get("token"), action)
         key = db.collections.add(name.strip(), canonical([{"field": "photo_ids", "value": ids}]))
         review = secrets.token_urlsafe(24)
-        db.library.save_review(key, review, ids)
+        definition = json.loads(head["definition"])
+        source = None
+        if not definition.get("selection"):
+            source = review_source(LibraryView.parse(definition["view"]), definition.get("saved_id"))
+        db.library.save_review(key, review, ids, source, time.time())
         result = {"collection": key, "review": review}
         db.library.finish_manifest(head["token"])
     return result

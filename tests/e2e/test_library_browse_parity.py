@@ -1,8 +1,11 @@
 """Exercise the Browse controls on the Library landing page with real catalog queries."""
 
+import re
+
 from playwright.sync_api import expect
 from services import keyword_tagging
 
+from e2e.library_filters import add_rating_filter
 from e2e.stack_seed import seed_browse_stack
 
 
@@ -125,7 +128,7 @@ def test_details_grid_receives_only_the_selected_photos(live_server, page):
     cards.nth(2).locator("input").check()
     chosen = cards.evaluate_all("cards => [cards[0].dataset.photo, cards[2].dataset.photo]")
     cards.first.click(button="right")
-    page.locator(".vireo-ctx-menu").get_by_text("Add Keyword…", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Add keyword…", exact=True).click()
     expect(page.locator("#batchKeywordInput")).to_be_visible()
     expect(page.locator("#batchKeywordTitle")).to_contain_text("2 photos")
     expect(page.locator(".grid-card.selected")).to_have_count(2)
@@ -154,7 +157,7 @@ def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
     cards, _ = _open(live_server, page)
     cards.first.locator("input").check()
     cards.nth(2).locator("input").check()
-    clicked = _choose_compare_action(page, "Add Keyword…")
+    clicked = _choose_compare_action(page, "Add keyword…")
     expect(page.locator("#batchKeywordInput")).to_be_visible()
     expect(page.locator("#batchKeywordTitle")).to_contain_text("1 photos")
     expect(page.locator(".grid-card")).to_have_count(1)
@@ -162,7 +165,7 @@ def test_compare_menu_keyword_targets_only_the_clicked_photo(live_server, page):
     page.go_back()
     expect(page.locator(".lv-card input:checked")).to_have_count(2)
     page.locator("#actionMenu").click()
-    page.get_by_role("button", name="Add keyword…", exact=True).click()
+    page.get_by_role("menuitem", name="Add keyword…", exact=True).click()
     expect(page.locator("#batchKeywordTitle")).to_contain_text("2 photos")
     expect(page.locator(".grid-card")).to_have_count(2)
 
@@ -182,7 +185,7 @@ def test_compare_menu_rating_reconciles_the_filtered_library(live_server, page):
     expect(cards).to_have_count(2)
     cards.first.locator("button").focus()
     page.keyboard.press("ControlOrMeta+a")
-    lowered = _choose_compare_action(page, "Rate 1")
+    lowered = _choose_compare_action(page, "Rate 1 star")
     page.keyboard.press("Escape")
     expect(page.locator("#browseCompareOverlay")).to_be_hidden()
     expect(cards).to_have_count(1)
@@ -216,7 +219,7 @@ def test_details_grid_carries_active_filters_without_creating_a_collection(live_
     cards, search = _open(live_server, page)
     search.fill("red tailed hawk")
     expect(cards).to_have_count(3)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     page.locator("#detailsView").click()
     expect(page.locator(".grid-card")).to_have_count(1)
@@ -228,6 +231,9 @@ def test_details_grid_carries_active_filters_without_creating_a_collection(live_
 
 def test_library_honors_browse_card_and_thumbnail_settings(live_server, page):
     db = live_server["db"]
+    photo = live_server["data"]["photos"][0]
+    db.photo_review.set_flag(photo, "flagged")
+    db.set_photo_location(photo, db.get_or_create_text_location("Meadow Trail"))
     db.catalog_settings.update(db.catalog_key, config_overrides={
         "browse_thumb_default": 270,
         "browse_card_fields": ["species", "rating", "extension", "capture_date", "file_size"],
@@ -239,41 +245,81 @@ def test_library_honors_browse_card_and_thumbnail_settings(live_server, page):
     search.fill("hawk1")
     expect(cards).to_have_count(1)
     expect(cards).to_contain_text("Red-tailed Hawk")
+    expect(cards).not_to_contain_text("Meadow Trail")
     expect(cards).to_contain_text("JPG")
     expect(cards).to_contain_text("★ 4")
+    expect(cards.locator("small")).not_to_contain_text("Pick")
     expect(cards.locator("button")).to_have_accessible_name("hawk1.jpg")
+
+
+def test_grid_flags_show_saved_and_live_decisions_beside_the_rating(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        db.photo_review.set_flag(live_server["data"]["photos"][0], "flagged")
+    cards, _ = _open(live_server, page)
+    card = cards.filter(has_text="hawk1.jpg")
+    badge = card.locator(".lv-card-flag")
+    page.get_by_role("slider", name="Thumbnail size").press("Home")
+    page.evaluate("window.setTheme('vireo-gold')")
+    expect(badge).to_contain_text("Picked")
+    expect(badge).to_have_css("background-color", "rgb(46, 125, 50)")
+    expect(badge).to_have_css("color", "rgb(255, 255, 255)")
+    card.locator("button").press("x")
+    expect(badge).to_contain_text("Rejected")
+    expect(badge).to_have_css("background-color", "rgb(192, 57, 43)")
+    expect(card.locator(".lv-card-rating")).to_have_text("★ 4")
+    expect(card.locator("button")).to_have_accessible_name(re.compile("Rejected.*4 stars"))
+    expect(card.locator("small")).to_contain_text("Red-tailed Hawk")
+    page.evaluate("window.setTheme('vireo-dark')")
+    expect(badge).to_have_css("background-color", "rgb(231, 76, 60)")
+    expect(badge).to_have_css("color", "rgb(0, 0, 0)")
+    card.locator("button").press("u")
+    expect(badge).to_have_count(0)
+    expect(card.locator("small")).not_to_contain_text("Rejected")
+    expect(card.locator(".lv-card-rating")).to_have_text("★ 4")
 
 
 def test_capture_time_fits_narrow_cards_with_long_species_and_stacks(live_server, page):
     db = live_server["db"]
     ids = live_server["data"]["photos"][:3]
+    place = "Estuário das Garças & Lagoa Norte"
     with db.transaction():
+        db.set_photo_location(ids[0], db.get_or_create_text_location(place))
         species = db.keywords.add("Swallow-tailed hummingbird", is_species=True)
         keyword_tagging.tag_photo(db, ids[0], species)
     seed_browse_stack(db, ids)
     assert page.request.post(live_server["url"] + "/api/config", data={
-        "browse_card_fields": ["filename", "flag", "species", "capture_date"], "time_format": "12h",
+        "browse_card_fields": ["filename", "flag", "species", "location_name", "capture_date"], "time_format": "12h",
     }).ok
     cards, _ = _open(live_server, page)
     page.get_by_role("slider", name="Thumbnail size").press("Home")
 
     def check_time(card):
         info = card.locator("small")
+        expect(info.locator(".lv-card-flag")).to_contain_text("Picked")
+        expect(info.locator(".lv-card-rating")).to_have_count(0)
         expect(info).to_contain_text("Swallow-tailed hummingbird")
+        expect(info.locator(".lv-card-place")).to_contain_text(place)
+        expect(info).to_have_attribute("title", re.compile(place))
         expect(info.locator("time")).to_have_text("2024-03-10 08:00 AM")
         # Ellipsized text is still in the DOM. Check the rendered bounds too.
         assert info.evaluate("""info => {
-            const range = document.createRange();
-            range.selectNodeContents(info.querySelector('time'));
-            const text = range.getBoundingClientRect();
             const box = info.getBoundingClientRect();
-            return text.width > 0 && text.left >= box.left && text.right <= box.right &&
-                text.top >= box.top && text.bottom <= box.bottom;
+            const place = info.querySelector('.lv-card-place').getBoundingClientRect();
+            if (place.width <= 0 || place.right > box.right ||
+                place.top < info.querySelector('.lv-card-details').getBoundingClientRect().bottom ||
+                place.bottom > info.querySelector('time').getBoundingClientRect().top) return false;
+            return ['.lv-card-flag', 'time'].every(selector => {
+                const range = document.createRange();
+                range.selectNodeContents(info.querySelector(selector));
+                const text = range.getBoundingClientRect();
+                return text.width > 0 && text.left >= box.left && text.right <= box.right &&
+                    text.top >= box.top && text.bottom <= box.bottom;
+            });
         }""")
 
     photo = cards.filter(has_text="hawk1.jpg")
     photo.locator("button").press("p")
-    expect(photo.locator("small")).to_contain_text("Pick")
     check_time(photo)
     page.locator("#viewStacks").check()
     stack = cards.filter(has=page.locator(".lv-stack"))
@@ -311,7 +357,7 @@ def test_details_keeps_offline_cards_read_only_and_declines_partial_action(live_
     cards.filter(has_text="hawk1.jpg").locator("input").check()
     cards.filter(has_text="robin1.jpg").locator("input").check()
     page.locator("#actionMenu").click()
-    page.get_by_role("button", name="Add keyword…", exact=True).click()
+    page.get_by_role("menuitem", name="Add keyword…", exact=True).click()
     expect(page.locator(".grid-card")).to_have_count(2)
     expect(page.locator(".grid-card.offline")).to_have_count(1)
     expect(page.locator(".grid-card.selected")).to_have_count(0)
@@ -323,7 +369,7 @@ def test_library_hands_checked_photos_to_burst_review(live_server, page):
     cards.first.locator("input").check()
     cards.nth(2).locator("input").check()
     page.locator("#actionMenu").click()
-    page.get_by_role("button", name="Review as a burst").click()
+    page.get_by_role("menuitem", name="Review as a burst").click()
     expect(page.locator("#grmOverlay.open #grmTitle")).to_have_text("Review Selected Photos")
     expect(page.locator("#grmCount")).to_contain_text("unsorted")
 
@@ -338,7 +384,7 @@ def test_library_rank_command_preserves_selected_order(live_server, page):
     cards.nth(1).locator("input").check()
     page.locator("#actionMenu").click()
     with page.expect_request("**/api/photos/best-batch", timeout=5000) as request:
-        page.get_by_role("button", name="Rank these photos").click()
+        page.get_by_role("menuitem", name="Rank these photos").click()
     assert request.value.post_data_json["photo_ids"] == ids
 
 

@@ -37,7 +37,7 @@ menu or the **More** menu.
 
 - **Cache originals for offline use** copies the selected originals to
   Vireo’s cache.
-- **Prepare full-resolution previews and originals** also prepares the
+- **Prepare full-resolution files** also prepares the
   images the lightbox displays, including saved edits. Choose this before
   reviewing a set at full size without the source drive.
 - To work on an entire folder, right-click its row and choose **Work

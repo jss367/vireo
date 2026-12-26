@@ -1,25 +1,28 @@
-import {bindInspector} from './inspector.js';
+import {bindInspector,visualSearchStatus} from './inspector.js';
 import {disclosure} from './stacks.js';
-import {bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
+import {keywordManager,bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {mapView} from './map.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
-import {highlightControls,photoHeading} from './photo-actions.js';
-import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex,showFilters,missingTagNote} from './filters.js';
+import {highlightControls,photoFacts,photoFlagNote,photoHeading} from './photo-actions.js';
+import {describe,chipLabel,initBar,restoreBar,pausedBar,barIndex,showFilters,missingTagNote} from './filters.js';
+import {editLabel,openActions,showSelection} from './actions-menu.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
-import {burst,compare,photoMenu,rank} from './selection.js';
+import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
-import {canChangeHistory,marks,saveReview} from './keyboard.js';
+import {canChangeHistory,saveReview} from './keyboard.js';
+import {reviewRow,shownRow} from './review-row.js';
 import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
+import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
 /** @typedef {{view:View, saved_id?:number,revision?:number,collection_id?:number,}} Scope */
-const tools = new Map(Object.entries({browse:'Browse', highlights:'Highlights', map:'Map',
+const tools = new Map(Object.entries({browse:'Browse', map:'Map',
   dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Life List', cull:'By species', review:'Identify',
   inaturalist:'iNaturalist', locations:'Review Photo Locations', 'id-conflicts':'ID Conflicts',
   misses:'Possible misses', process:'Process', export:'Export'}));
@@ -29,6 +32,9 @@ function toolPath(name) { return name === 'locations' ? '/locations/review' : '/
 const url = new URL(location.href);
 const query = url.searchParams;
 let tool = query.get('tool') || 'browse';
+// Highlights has its own page, which reads this tab's view. Links that still
+// name it as a tool here choose the view first and then open that page.
+const openHighlights = tool === 'highlights' && !query.has('save');
 if (!tools.has(tool)) tool = 'browse';
 let lastTool = tool;
 let opening = 0;
@@ -46,6 +52,7 @@ const selected = new Set(/** @type {number[]} */ ([]));
 /** @type {Scope} */ let scope;
 /** @type {Map<string, string>} */ const labels = new Map();
 /** @type {() => void} */ let reloadAxes;
+// The user's way out of Library mode: classic navigation on the tool's own page.
 function openFullTool() {
   sessionStorage.removeItem('vireo.library.active');
   location.assign(classicPath());
@@ -58,11 +65,34 @@ function classicPath() {
 }
 el('leaveLibrary').addEventListener('click', openFullTool);
 
-/** @param {string} name @param {Data} row */
-function reviewUrl(name, row) {
+// Every way out of the Library to a tool page goes through leaveFor. It saves
+// Library mode and this tab's view first, so the tool keeps the Library's tabs
+// and Library returns to the view. The address then states the photos outright:
+// one fixed review set, or the whole library. libraryHandoff in
+// vireo-library-links.js reads it, and the tool leaves out any photo scope it
+// saved. Highlights reads the view just saved.
+/** @param {string} name @param {Data|null} set */
+function toolAddress(name, set) {
+  if (name === 'highlights') return '/highlights';
   // Older versions ignore the collection on /id-conflicts and open All Photos.
-  const path = name === 'id-conflicts' ? '/id-conflicts/review' : toolPath(name);
-  return path + '?collection_id=' + row.collection + '&library_review=' + encodeURIComponent(row.review);
+  if (set) return (name === 'id-conflicts' ? '/id-conflicts/review' : toolPath(name)) +
+    '?collection_id=' + set.collection + '&library_review=' + encodeURIComponent(set.review);
+  const named = name === 'locations' ? 'scope=all&' :
+    name === 'id-conflicts' ? 'collection_id=' + catalog.whole_collection + '&' : '';
+  return toolPath(name) + '?' + named + 'library_scope=all';
+}
+/**
+ * `gen` is the generation of the view the caller acted on. A caller that waited
+ * for the server passes the one it started with, and nothing happens when the
+ * user has since moved to another view or tool.
+ * @param {string} name @param {Data|null} [set] @param {{replace?:boolean, gen?:number}} [options]
+ */
+function leaveFor(name, set = null, {replace = false, gen = generation} = {}) {
+  if (gen !== generation) return false;
+  remember();
+  if (replace) location.replace(toolAddress(name, set));
+  else location.assign(toolAddress(name, set));
+  return true;
 }
 async function reopenReview() {
   const seq = panel('Reopen review');
@@ -71,10 +101,10 @@ async function reopenReview() {
   if (data.catalog !== catalog.catalog) throw new Error('Catalog changed. Reopen the library.');
   if (!data.reviews.length) modal.append(node('p','No fixed reviews in this library.'));
   for (const row of data.reviews) {
-    modal.append(node('h3',row.name));
+    modal.append(node('h3',row.name),node('p',reviewSetFacts(row)));
     const actions = node('div','','lv-tools');
     for (const path of ['browse',...reviewTools]) {
-      actions.append(button(tools.get(path) || path,()=>location.assign(reviewUrl(path, row))));
+      actions.append(button(tools.get(path) || path,()=>leaveFor(path, row)));
     }
     if (row.imported) for (const task of ['quality','species']) {
       actions.append(button(task === 'quality' ? 'Review quality' : 'Review species', async () => {
@@ -143,7 +173,7 @@ function restore(state) {
   scope = state.scope;
   restoreBar(scope.view,state.paused);
   savedCopy = state.savedCopy || '';
-  tool = state.tool;
+  tool = tools.has(state.tool) ? state.tool : 'browse';
   page = state.page || 1;
   labels.clear();
   for (const [k,v] of state.labels || []) labels.set(k,v);
@@ -153,6 +183,7 @@ async function openSaved(id, push = true) {
   if (push && grid) savePosition();
   const seq = ++generation;
   opening = id;
+  el('keywordManager').hidden = true;
   el('libraryFilters').inert = true;
   ready = false;
   updateInspector();
@@ -162,7 +193,7 @@ async function openSaved(id, push = true) {
   returnCard = null;
   gridActions = undefined;
   cancel = new AbortController();
-  el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
+  setViewInert(true);
   for (const key of ['coverage','toolSummary','earlierResults','laterResults','filterChips']) el(key).replaceChildren();
   selected.clear();
   dialog.close();
@@ -213,19 +244,27 @@ function change(push = true) {
 /** @param {string} next */
 function openLibraryTool(next) {
   if (tool === next || !tools.has(next) || dialog.open) return;
+  if (reviewTools.has(next) && scope && !opening) {
+    // Checked photos stay checked, so the review tab can offer just those.
+    if (selected.size) { tool = next; return relax(); }
+    if (wholeLibrary(next)) return void leaveFor(next);
+  }
   tool = next;
   if (opening) { void openSaved(opening); return; }
   if (scope) change();
 }
+/** @param {boolean} inert */
+function setViewInert(inert) {
+  for (const id of ['actionMenu','detailsView','clearSelection','saveView','viewAxes']) el(id).inert = inert;
+}
 function toolbar() {
   const classic = classicPath() === '/browse' ? 'Browse' : tools.get(tool);
-  el('leaveLibrary').textContent = 'Classic ' + classic;
+  el('leaveLibrary').hidden = tool === 'keywords';
+  el('leaveLibrary').textContent = tool === 'keywords' ? '' : 'Classic ' + classic;
   el('leaveLibrary').title = 'Open the full tool with its original settings and photo selection';
   document.title = (tools.get(tool) || 'Browse') + ' · Vireo';
   const grid = reviewTools.has(tool) || ['browse','process','export'].includes(tool);
-  for (const id of ['viewGroup','viewSort','stackLabel']) el(id).hidden = !grid;
-  el('detailsView').hidden = !grid;
-  el('refreshView').textContent = tool === 'inaturalist' ? 'Reload view' : 'Refresh';
+  for (const id of ['viewGroup','viewSort','stackLabel','detailsView','clearSelection']) el(id).hidden = !grid;
   el('sizeLabel').hidden = ['dashboard','map','compare','inaturalist'].includes(tool);
   showFilters(tool);
   chips();
@@ -241,6 +280,26 @@ function choose(axis, choice, label = '') {
 function hasFilters() {
   const {choices,rules,visual} = scope.view;
   return !!(Object.keys(choices).length || (Array.isArray(rules) ? rules.length : rules) || visual);
+}
+// True when the tab can open its tool with no review set on the photos of this view.
+/** @param {string} name */
+function wholeLibrary(name) {
+  if (!catalog.tools_read_library || scope.saved_id || scope.view.source.id || hasFilters()) return false;
+  // By species with no review set shows the analysis it last stored, and a
+  // Process run on one folder can have written that. It always gets a set.
+  if (name === 'cull') return false;
+  // ID Conflicts reads one collection, so it needs the one that holds every photo.
+  return name !== 'id-conflicts' || !!catalog.whole_collection;
+}
+// Names a review set after the photos it holds: the saved view, or the filters in use, worded as their chips are.
+function viewSummary() {
+  const {view, saved_id:id} = scope;
+  const saved = id && catalog.saved.find(/** @param {Data} row */ row => row.id === id)?.name;
+  if (saved) return saved + (savedCopy === JSON.stringify(view) ? '' : ' (modified)');
+  const rules = Array.isArray(view.rules) ? view.rules : view.rules ? [view.rules] : [];
+  return [catalog.origins.find(/** @param {Data} row */ row => row.id === view.source.id)?.name,
+    ...Object.entries(view.choices).map(([axis, choice]) => chipLabel(axis, choice, labels.get(axis))),
+    ...rules.map(describe), view.visual && 'Visually similar to “' + view.visual.prompt + '”'].filter(Boolean).join(', ') || 'All photos';
 }
 
 function syncView() {
@@ -260,8 +319,7 @@ function chips() {
   const bar = el('filterChips');
   bar.replaceChildren();
   for (const [axis, choice] of Object.entries(scope.view.choices)) {
-    const title = labels.get(axis) || String(choice.id);
-    bar.append(button(axis + ' · ' + title + ' ×', () => choose(axis, null)));
+    bar.append(button(chipLabel(axis, choice, labels.get(axis)) + ' ×', () => choose(axis, null)));
   }
   const rules = scope.view.rules;
   if (rules) {
@@ -290,7 +348,7 @@ function chips() {
     });
   }
   if (!window.VireoFilter.isReady() && scope.view.visual) {
-    bar.append(node('span', 'Visual · ' + scope.view.visual.prompt));
+    bar.append(node('span', 'Visually similar to “' + scope.view.visual.prompt + '”'));
   }
   if (scope.saved_id && savedCopy !== JSON.stringify(scope.view)) {
     const id = scope.saved_id;
@@ -307,11 +365,6 @@ function refine(rule) {
   const base = scope.view.rules;
   scope.view.rules = [...(Array.isArray(base) ? base : base ? [base] : []), rule];
 }
-initFilters(/** @type {HTMLSelectElement} */(el('viewFilter')),rule=>{
-  if (!ready) return;
-  refine(rule);
-  change();
-});
 // Until the user picks an order, each view uses its own: oldest first within
 // a date, trip or folder, newest first elsewhere. The server decides, since a
 // saved view's definition is unknown here until its first page arrives.
@@ -443,13 +496,34 @@ function field(label,input,action) {
 /** @param {number} n */
 function photoCount(n) { return n.toLocaleString() + (n === 1 ? ' photo' : ' photos'); }
 
+// The server refuses the same names. Checking here saves a failed request and
+// says which of the two is wrong.
+/** @param {string} name */
+function nameProblem(name) {
+  if (!name.trim()) return 'Enter a name for this view';
+  if (name.length > 120) return 'This name is ' + name.length + ' characters long. Use 120 or fewer.';
+  return '';
+}
 function saveView() {
   if (!ready) return;
   panel('Save view');
   const text = entry('View name', result.saved?.name || '');
   const actions = node('div','','lv-tools');
-  if (!result.saved?.snapshot) actions.append(button('Save new live view', () => edit('create',null,text.value),'lv-primary'));
-  actions.append(button('Save snapshot', () => edit('snapshot',null,text.value)));
+  /** @param {string} action */
+  const save = action => {
+    const problem = nameProblem(text.value);
+    if (!problem) return edit(action,null,text.value);
+    text.focus();
+    throw new Error(problem);
+  };
+  if (!result.saved?.snapshot) actions.append(button('Save new live view', () => save('create'),'lv-primary'));
+  actions.append(button('Save snapshot', () => save('snapshot')));
+  text.addEventListener('input', () => el('dialogError').replaceChildren());
+  text.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    actions.querySelector('button')?.click();
+  });
   if (result.saved && !result.saved.snapshot) actions.append(button('Update ' + result.saved.name, () => edit('update',null)));
   const constraints = Array.from(el('filterChips').querySelectorAll('button'))
     .map(b=>b.textContent || '').filter(s=>s.endsWith(' ×')).map(s=>s.slice(0,-2));
@@ -512,8 +586,6 @@ const locations = {reviewed_gps:'Reviewed GPS', exif:'EXIF GPS', assigned:'Assig
 function cardField(row, field) {
   switch (field) {
     case 'location_status': return locations[row.location_status];
-    case 'rating': return marks({rating:row.rating});
-    case 'flag': return marks({flag:row.flag});
     case 'sharpness': return row.sharpness != null && 'Sharpness ' + Math.round(row.sharpness);
     case 'species': return row.species?.join(', ');
     case 'dimensions': return row.width && row.height && row.width + ' × ' + row.height;
@@ -529,37 +601,68 @@ function cardField(row, field) {
   }
 }
 
+/** @param {Data} row @param {string[] | null} fields */
+function cardDetails(row, fields) {
+  const offline = row.folder_status === 'missing' && 'Offline';
+  const color = row.color_label && row.color_label + ' label';
+  if (fields) return [offline, row.inspection_read_only && 'Local work pending', color,
+    ...fields.map(field => cardField(row,field))];
+  const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
+  return [choice, offline, row.total && photoCount(row.total), row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), color];
+}
+
 /** @param {Data} row */
 function cardInfo(row) {
   const info = node('small');
-  if (row.filename && Array.isArray(catalog.card_fields)) {
-    const details = [row.folder_status === 'missing' && 'Offline', row.inspection_read_only && 'Local work pending',
-      row.color_label && row.color_label + ' label', ...catalog.card_fields.map((/** @type {string} */ field) => cardField(row,field))]
-      .filter(Boolean).join(' · ');
-    const capture = row.timestamp && catalog.card_fields.includes('capture_date') && window.VireoTime.captureDateTime(row.timestamp);
-    if (details) info.append(node('span',details));
-    if (capture) {
-      const [day,...clock] = capture.split(' ');
-      const time = node('time',day);
-      time.dateTime = row.timestamp;
-      if (clock.length) time.append(' ',node('span',clock.join(' ')));
-      info.append(time);
-    }
-    info.title = [details,capture].filter(Boolean).join(' · ');
-  } else {
-    const choice = row.highlight_count ? (row.tied ? 'Tied for best' : 'Highlight 1') : '';
-    info.title = info.textContent = [choice, row.folder_status === 'missing' ? 'Offline' : '', row.total ? photoCount(row.total) : '',
-      row.timestamp?.slice(0,10) || row.last_seen?.slice(0,10), marks(row)].filter(Boolean).join(' · ');
+  const fields = row.filename && Array.isArray(catalog.card_fields) ? catalog.card_fields : null;
+  // Keep the flag and rating visible even when a long species name gets cut off.
+  const flag = (!fields || fields.includes('flag')) && row.flag;
+  const picked = flag === 'flagged';
+  const label = picked ? 'Picked' : flag === 'rejected' ? 'Rejected' : '';
+  if (label) {
+    const badge = node('span',label,'lv-card-flag ' + (picked ? 'lv-pick' : 'lv-reject'));
+    const icon = node('span',picked ? '⚑' : '✕');
+    icon.setAttribute('aria-hidden','true');
+    badge.prepend(icon);
+    info.append(badge);
   }
+  const rating = (!fields || fields.includes('rating')) && Number(row.rating);
+  if (rating) {
+    const stars = node('span','','lv-card-rating');
+    stars.setAttribute('role','img');
+    stars.setAttribute('aria-label',rating === 1 ? '1 star' : rating + ' stars');
+    stars.append(node('span','★'),' ' + rating);
+    info.append(stars);
+  }
+  const details = cardDetails(row,fields).filter(Boolean).join(' · ');
+  if (details) info.append(node('span',details,'lv-card-details'));
+  const place = fields?.includes('location_name') && row.location_name;
+  if (place) {
+    const tag = node('span',place,'lv-card-place');
+    const pin = node('span','📍 ');
+    pin.setAttribute('aria-hidden','true');
+    tag.prepend(pin);
+    info.append(tag);
+  }
+  const capture = row.timestamp && fields?.includes('capture_date') && window.VireoTime.captureDateTime(row.timestamp);
+  if (capture) {
+    const [day,...clock] = capture.split(' ');
+    const time = node('time',day);
+    time.dateTime = row.timestamp;
+    if (clock.length) time.append(' ',node('span',clock.join(' ')));
+    info.append(time);
+  }
+  info.title = [label,rating && '★ ' + rating,details,place,capture].filter(Boolean).join(' · ');
   return info;
 }
 
 /** @type {import('./keyboard.js').Review} */
-function review(ids, edit) {
+function review(ids, edit, {toggle = true} = {}) {
   const signal = cancel.signal;
-  if (edit.action === 'color_label' && ids.length === 1 && edit.value) {
-    const displayed = (dialog.open && Number(dialog.dataset.photoId) === ids[0]
-      ? modal.querySelector('.lv-marks')?.getAttribute('data-color_label') : null)
+  // A shortcut for the color a single photo already shows clears it. Explicit
+  // menu commands pass toggle:false so they apply the color they name.
+  if (toggle && edit.action === 'color_label' && ids.length === 1 && edit.value) {
+    const displayed = shownRow(Number(ids[0]))?.marks().color_label
       ?? results.querySelector('[data-photo="' + ids[0] + '"]')?.getAttribute('data-color-label');
     if (displayed === edit.value) edit = {action:'color_label',value:''};
   }
@@ -582,11 +685,9 @@ function review(ids, edit) {
         card?.querySelector('small')?.replaceWith(cardInfo(row));
       });
     }
-    const label = modal.querySelector('.lv-marks');
-    if (label && targets.has(Number(dialog.dataset.photoId))) {
-      const current = /** @type {HTMLElement} */ (label);
-      current.dataset[edit.action] = String(edit.value);
-      current.textContent = marks(current.dataset);
+    const open = Number(dialog.dataset.photoId);
+    if (targets.has(open) && shownRow(open)) {
+      shownRow(open)?.saved(edit);
       if (edit.action === 'flag') modal.querySelector('.lv-flag-note')?.remove();
     }
     // Membership, leaders and order may have changed. Let an open viewer
@@ -659,11 +760,12 @@ async function detail(id, row={}, full=false) {
   if (current && result.photos) {
     const place = position(photos, result.card_total ?? result.total, size, current.id);
     if (place) buttons.prepend(node('span',place.position.toLocaleString() + ' / ' + place.total.toLocaleString(),'lv-position'));
-    if (current.id === id || member) buttons.append(button('Inspect', () => inspectPhoto(id), 'lv-inspect'));
+    if (current.id === id || member) view.status.before(button('Inspect', () => inspectPhoto(id), 'lv-inspect'));
   }
-  const status = node('span', '', 'lv-marks');
-  status.setAttribute('role','status');
-  buttons.append(status);
+  const marksRow = reviewRow(edit => review([id], edit));
+  buttons.after(marksRow.row);
+  // The grid row is current unless history changed behind the open viewer.
+  if (!dirty && result.photos && current?.id === id) marksRow.fill(current);
   const data = await request('library/resolve', {...scope, photo_id:id}, signal).catch(error => {
     // Without a grid thumbnail the failed request was our only source of pixels.
     if (!signal.aborted && dialog.open) {
@@ -676,16 +778,9 @@ async function detail(id, row={}, full=false) {
   if (!data || seq !== dialogGeneration || !dialog.open) return;
   view.resolve(data.filename, data.preview_sizes, data.status === 'missing', data.render_key);
   // A shortcut can finish before this detail request returns.
-  status.dataset.rating ??= data.rating;
-  if (data.flag_note && status.dataset.flag === undefined) {
-    const {source,reason,at} = data.flag_note;
-    const note = [source,reason,at?.slice(0,10)].filter(Boolean).join(' · ');
-    if (note) buttons.after(node('p',note,'lv-flag-note'));
-  }
-  status.dataset.flag ??= data.flag;
-  status.dataset.color_label ??= data.color_label || '';
-  status.textContent = marks(status.dataset);
-  for (const member of current?.members || []) buttons.append(button('#' + member, () => detail(member,current)));
+  const flagNote = marksRow.wrote('flag') ? '' : photoFlagNote(data);
+  marksRow.fill(data);
+  for (const member of current?.members || []) view.status.before(button('#' + member, () => detail(member,current)));
   const highlights = highlightControls(data, scope, highlightsChanged, media, detail, focus);
   const heading = photoHeading(data, photos.map(/** @param {Data} row */ row => row.id), selected,
     highlights.comparison, version => previewAction('export', [id], version));
@@ -698,9 +793,8 @@ async function detail(id, row={}, full=false) {
   }, {signal});
   view.title.replaceWith(heading);
   const narrow = node('div','','lv-tools');
-  buttons.after(highlights.panel,
-    node('p',[data.status === 'missing' ? 'Offline' : '', data.timestamp,data.camera_model,data.lens].filter(Boolean).join(' · ')),
-    node('p','Folder · ' + data.path), node('p','Tags · ' + (data.tags.map(/** @param {Data} t */ t=>t.name).join(', ') || 'None')), narrow);
+  marksRow.row.after(highlights.panel, photoFacts(data), narrow);
+  if (flagNote) marksRow.row.after(node('p',flagNote,'lv-flag-note'));
   narrow.append(button('Details and metadata…', () => openDetails([id])));
   narrowPhoto(narrow,data,id);
 }
@@ -725,7 +819,7 @@ function narrowPhoto(narrow,data,id) {
     tool = 'browse'; change();
   }));
   for (const tag of data.tags) narrow.append(button('Narrow to ' + tag.name,()=>{
-    refine({field:'keyword_identity',op:'equals',value:tag.identity});
+    refine({field:'keyword_identity',op:'equals',value:tag.identity,label:tag.name});
     tool = 'browse'; change();
   }));
   narrow.after(exportHistory(id, data.status === 'missing' ? undefined :
@@ -736,7 +830,7 @@ function narrowPhoto(narrow,data,id) {
 // A write can also finish after the dialog was closed.
 let refreshCovers = false;
 function highlightsChanged() {
-  if (tool !== 'highlights' && tool !== 'life-list') return;
+  if (tool !== 'life-list') return;
   refreshCovers = true;
   if (!dialog.open && ready) void load();
 }
@@ -749,6 +843,27 @@ function tint(card,row) {
   if (row.color_label) card.setAttribute('data-color-label',row.color_label);
   else card.removeAttribute('data-color-label');
 }
+
+/** @param {string} identity @param {string} label */
+function showKeywordPhotos(identity, label) {
+  refine({field:'keyword_identity', op:'equals', value:identity, label});
+  tool = 'browse';
+  change();
+}
+
+async function manageKeywords(name = '') {
+  const gen = generation;
+  const manager = await keywordManager();
+  if (gen !== generation || tool !== 'keywords') return;
+  const section = el('keywordManager');
+  section.hidden = false;
+  section.closest('main')?.scrollTo(0, 0);
+  await manager.showManager(name, showKeywordPhotos);
+}
+el('backToKeywords').addEventListener('click', async () => {
+  await load();
+  el('toolSummary').querySelector('button')?.focus();
+});
 
 /** @param {Data} row */
 function card(row) {
@@ -786,23 +901,27 @@ function card(row) {
       modal.append(strip);
     }));
   } else if (row.identity) {
-    div.append(button('View photos', () => {
-      if (tool === 'keywords') refine({field:'keyword_identity', op:'equals', value:row.identity});
-      else refine({field:'species_branch',op:'exact',value:row.identity,workspace_id:null});
+    const actions = node('div', '', 'lv-tag-actions');
+    actions.append(button('View photos', () => {
+      if (tool === 'keywords') return showKeywordPhotos(row.identity, row.label);
+      refine({field:'species_branch',op:'exact',value:row.identity,workspace_id:null,label:row.label});
       tool='browse';
       change();
     }));
+    if (tool === 'keywords') actions.append(button('Manage…', () => manageKeywords(row.label)));
+    div.append(actions);
   } else {
     div.addEventListener('contextmenu', event => {
       event.stopPropagation();
       const group = members(row);
       const ids = group.every(id => selected.has(id)) ? [...selected] : group;
       photoMenu(event, ids, row, {
-        open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
+        open:() => inspectPhoto(row.id), review, map:() => showOnMap(ids), mapHint:mapHint(ids,result.photos || []), paste:() => checkEdits(ids), exportPhotos:() => previewAction('export',ids),
         details:action => openDetails(ids, action),
         narrow:() => { refine({field:'photo_ids',value:group}); change(); },
       });
     });
+    open.title = 'Click to select. Double-click or press Enter to open.';
     const tick = node('input');
     tick.type = 'checkbox';
     tick.setAttribute('aria-label','Select ' + row.filename);
@@ -826,12 +945,7 @@ function activePhotos() {
     return id && id === window.vireoLightboxSession.requestedPhotoId() ? [id] : [];
   }
   if (dialog.open) return dialog.dataset.photoId ? [Number(dialog.dataset.photoId)] : [];
-  if (selected.size) return [...selected];
-  const frame = document.activeElement?.closest('.lv-frame');
-  if (frame) return [Number(frame.getAttribute('data-photo'))];
-  const id = Number(document.activeElement?.closest('.lv-card')?.getAttribute('data-photo'));
-  const row = result.photos?.find(/** @param {Data} r */ r => r.id === id);
-  return row ? members(row) : [];
+  return gridActions?.targets() ?? [];
 }
 
 /** @param {number[]} ids */
@@ -867,7 +981,44 @@ el('detailsView').addEventListener('click', () => openDetails([...selected]));
 
 function actionLabel() {
   updateInspector();
-  el('actionMenu').textContent = selected.size ? 'Actions · ' + selected.size + ' selected' : 'Actions…';
+  showSelection(selected.size);
+  if (ready && reviewTools.has(tool)) reviewSummary();
+}
+function reviewSummary() {
+  const name = tools.get(tool) || '';
+  el('toolSummary').replaceChildren(...reviewChoices({
+    tool:name, total:result.total, picked:selected.size, whole:wholeLibrary(tool), existing:result.review,
+    open:() => leaveFor(tool), start:startReview, resume:() => leaveFor(tool, result.review),
+  }));
+}
+// One click fixes the photos on screen as a review set and opens the tool on it.
+let startingReview = false;
+async function startReview() {
+  if (startingReview) return;
+  startingReview = true;
+  try { await fixReviewSet(); }
+  finally { startingReview = false; }
+}
+async function fixReviewSet() {
+  // The photos, the name and the tool all belong to the view on screen at the
+  // click. Every load of another view, filter or tool advances `generation`.
+  const gen = generation, target = tool, ids = [...selected];
+  const expected = ids.length || result.total;
+  const name = reviewSetName((ids.length ? photoCount(ids.length) + ' from ' : '') + viewSummary(), result.review?.name);
+  const data = await request('library/preview',{...scope,action:'collection',...(ids.length ? {selection:ids} : {})});
+  // The user moved on while the photos were being fixed, so nothing is made.
+  if (gen !== generation) return;
+  if (data.blocked) throw new Error('Finish local work or pending archive changes before reviewing these photos.');
+  if (!data.token || data.count !== expected) {
+    void load();
+    throw new Error('These photos changed. Check the grid, then start the review again.');
+  }
+  const created = await request('library/collections',{action:'collection',token:data.token,name});
+  if (leaveFor(target, created, {gen})) return;
+  // The set was saved after the user moved on. They stay where they are, and
+  // a review tab reloads so it offers to continue this set.
+  window.showToast?.('Saved the review set ' + name + '. Find it under Library tools → Reopen review.', 'info');
+  if (reviewTools.has(tool) && scope && !opening) void load(Number(anchorCard()?.dataset.photo || 0));
 }
 /** @param {string[]} headings @param {(string|number|HTMLElement)[][]} rows */
 function table(headings,rows) {
@@ -908,16 +1059,13 @@ function render(position) {
   }
   if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal,comparisonPhotos());
   if (tool === 'map') return mapView(result,detail,cancel.signal);
-  if (tool === 'highlights') status.textContent = total + (total === 1 ? ' confirmed tag group' : ' confirmed tag groups') +
-    ' · Chosen highlights first, then rating and quality in this view';
-  if (tool === 'keywords') status.textContent = total + ' tags used in this view';
+  if (tool === 'keywords') {
+    status.append(button('Manage keywords', () => manageKeywords(), 'lv-primary'),
+      '  ' + total.toLocaleString() + ' tags used in this view');
+  }
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
   const note = missingTagNote(tool, scope.view);
   if (note) status.append(node('p', note));
-  if (reviewTools.has(tool)) {
-    status.append(node('p','Choose photos for ' + tools.get(tool) + '. A fixed collection keeps this review set intact as your view changes.'),
-      button('Prepare collection…',()=>previewAction('collection')));
-  }
   if (tool === 'process' || tool === 'export') status.append(button(
     (tool === 'process' ? 'Preview process' : 'Preview export') + '…',()=>previewAction(tool),'lv-primary'));
   results.className = 'lv-grid';
@@ -968,6 +1116,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   const checkSelection = dirty && selected.size;
   const within = checkSelection && selected.size <= 1000 ? [...selected] : undefined;
   opening = 0;
+  el('keywordManager').hidden = true;
   cancel.abort();
   grid = undefined;
   dirty = false;
@@ -984,7 +1133,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   el('laterResults').replaceChildren();
   el('toolSummary').replaceChildren();
   el('coverage').textContent = 'Loading photos…';
-  el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = true;
+  setViewInert(true);
   toolbar();
   try {
     let data = initial || await readPage(within ? {...scope,retain:within} : scope, page, anchor);
@@ -1014,17 +1163,15 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
     el('libraryFilters').inert = false;
     window.VireoFilter.setResultTotal(data.total);
     window.VireoFilter.setVisualInfo(data.coverage);
-    const index = data.coverage ? data.coverage.indexed + ' of ' + data.coverage.candidates + ' indexed'
-      : data.model ? data.indexed.toLocaleString() + ' indexed' : 'Visual index unavailable';
     el('coverage').textContent = photoCount(data.total) + ' · ' + data.available.toLocaleString() + ' available · ' +
-      data.offline.toLocaleString() + ' offline · ' + index;
+      data.offline.toLocaleString() + ' offline · ' + visualSearchStatus(data).line;
     ready = true;
     el('reopenReview').removeAttribute('disabled');
     render(position);
     reloadAxes();
     results.inert = false;
     results.setAttribute('aria-busy','false');
-    el('actionMenu').inert = el('detailsView').inert = el('saveView').inert = el('viewAxes').inert = false;
+    setViewInert(false);
     if (anchor && data.photos) {
       const target = data.photos.find(/** @param {Data} p */ p => p.id === anchor || p.members.includes(anchor));
       const card = target && results.querySelector('[data-photo="' + target.id + '"]');
@@ -1063,8 +1210,8 @@ async function refresh() {
 el('refreshView').addEventListener('click', () => refresh().catch(failure));
 
 
-/** @param {string} action @param {number[]} [ids] @param {Data} [previous] */
-async function previewAction(action,ids=[...selected],version='',previous) {
+/** @param {string} action @param {number[]} [ids] @param {Data} [previous] @param {import('./keyboard.js').Edit} [edit] */
+async function previewAction(action,ids=[...selected],version='',previous,edit) {
   if (!ready) return;
   const seq = panel('Review targets');
   const data = await request('library/preview',{...scope,action,
@@ -1080,29 +1227,17 @@ async function previewAction(action,ids=[...selected],version='',previous) {
   if (!data.token || (ids.length && data.count + (job ? data.offline : 0) !== ids.length)) {
     throw new Error('Selection changed. Select the photos again.');
   }
-  if (action === 'rating' || action === 'flag' || action === 'color_label') {
-    const label = action === 'color_label' ? 'color label' : action;
-    const options = action === 'color_label' ? [['red','Red'],['yellow','Yellow'],['green','Green'],
-      ['blue','Blue'],['purple','Purple'],['','Clear color label']] : action === 'flag' ? [['flagged','Pick'],['rejected','Reject'],['none','Clear flag']] :
-      Array.from({length:6},(_,n)=>[String(n),n ? n + ' ★' : 'Clear rating']);
-    const field = select(label,options);
-    const submit = button('Apply ' + label,async () => {
-      submit.disabled = true;
-      try {
-        await request('batch/' + action,{library_manifest:data.token,[action]:action === 'rating' ? Number(field.value) : field.value || null});
-        if (seq === dialogGeneration && dialog.open) { selected.clear(); await load(); }
-        else metadataChanged();
-      } finally { submit.disabled = false; }
-    },'lv-primary');
-    modal.append(node('p','Shared photo metadata changes everywhere. Undo is recorded with these settings.'),field,submit);
-    return;
-  }
+  if (edit) return confirmEdit(seq,data,edit);
   if (!job) return createSet(data);
   if (action === 'process') {
     const processes = await request('processes');
     if (seq !== dialogGeneration) return;
     const field = select('Process',processes.map(/** @param {Data} p */ p => [p.id,p.name]));
-    if (!field.value) return modal.append(node('p','Save a process in Classic Process first.'));
+    if (!field.value) {
+      const link = node('a','Open Process');
+      link.href = '/pipeline?from=library';
+      return modal.append(node('p','No saved processes. Save one on the Process page, then preview again.'),link);
+    }
     return modal.append(field,button('Review plan', () => reviewJob(action,{
       library_manifest:data.token,process_id:Number(field.value)
     })));
@@ -1129,6 +1264,20 @@ async function previewAction(action,ids=[...selected],version='',previous) {
     return reviewJob(action,{...options(),preset_name:preset.value,library_manifest:data.token,destination:destination.value.trim()});
   }));
 }
+// An edit to the whole view or a large selection states its target count and
+// waits for this button. The manifest token fixes that set of photos.
+/** @param {number} seq @param {Data} data @param {import('./keyboard.js').Edit} edit */
+function confirmEdit(seq,data,{action,value}) {
+  const submit = button(editLabel({action,value}) + ' on ' + photoCount(data.count),async () => {
+    submit.disabled = true;
+    try {
+      await request('batch/' + action,{library_manifest:data.token,[action]:value === '' ? null : value});
+      if (seq === dialogGeneration && dialog.open) { selected.clear(); await load(); }
+      else metadataChanged();
+    } finally { submit.disabled = false; }
+  },'lv-primary');
+  modal.append(node('p','Shared photo metadata changes everywhere. Undo is recorded with these settings.'),submit);
+}
 /** @param {Data} data */
 function createSet(data) {
   const name = entry('Collection name',result.saved?.name || '');
@@ -1139,9 +1288,9 @@ function createSet(data) {
       if (!submit.isConnected || !dialog.open) return;
       panel('Created ' + name.value);
       if (reviewTools.has(tool)) {
-        modal.append(button('Open collection in ' + tools.get(tool),()=>location.assign(reviewUrl(tool, created)),'lv-primary'));
+        modal.append(button('Open collection in ' + tools.get(tool),()=>leaveFor(tool, created),'lv-primary'));
       }
-      modal.append(button('Open collection in Browse',()=>location.assign(reviewUrl('browse', created))));
+      modal.append(button('Open collection in Browse',()=>leaveFor('browse', created)));
     } finally { submit.disabled = false; }
   },'lv-primary');
   modal.append(node('p','Save these photos as a fixed collection. New matches stay out.'),name,submit);
@@ -1186,29 +1335,40 @@ function openLibraryExport() {
   modal.append(node('p', 'No photos selected. Select photos in Browse or preview the entire view.'));
   if (result.total) modal.append(button('Preview all ' + photoCount(result.total), () => previewAction('export')));
 }
+// A rating, flag or color chosen in the menu changes up to this many checked
+// photos at once. A larger selection, or the whole view, confirms its count first.
+const directEditLimit = 100;
+/** @param {import('./keyboard.js').Edit} edit */
+function menuEdit(edit) {
+  const ids = [...selected];
+  if (ids.length && ids.length <= directEditLimit) return review(ids,edit,{toggle:false});
+  return previewAction(edit.action,ids,'',undefined,edit);
+}
 el('actionMenu').addEventListener('click', () => {
   if (!ready) return;
-  panel(selected.size ? selected.size + ' selected' : 'All ' + photoCount(result.total) + ' in view');
-  const box = node('div','','lv-tools');
-  for (const [key,title] of Object.entries({export:'Export',process:'Process',rating:'Set rating',flag:'Set flag',color_label:'Set color label',collection:'Fixed collection'})) {
-    box.append(button(title + '…',()=>previewAction(key)));
-  }
   const ids = [...selected];
-  if (ids.length > 1) box.append(button('Compare in pairs',()=>compare(ids)),button('Review as a burst',()=>burst(ids)));
-  if (ids.length) box.append(button(ids.length > 1 ? 'Rank these photos' : 'Rank related frames',()=>rank(ids)),
-    button('Add keyword…',()=>openDetails(ids,'keyword')),button('Add to collection…',()=>openDetails(ids,'collection')),
-    button('Adjust capture time…',()=>openDetails(ids,'time')),button('Export settings…',()=>openDetails(ids,'export')),
-    button('Details and metadata…',()=>openDetails(ids)),button('Show on map',()=>showOnMap(ids)),
-    button('Edit selected photos…',()=>openDetails(ids,'edit')),
-    button('Prepare full-resolution previews and originals',()=>openDetails(ids,'prepare')),
-    button('Delete…',()=>openDetails(ids,'delete')));
-  if (selected.size) box.append(button('Clear selection',()=>{
-    if (gridActions) gridActions.clear();
-    else selected.clear();
-    actionLabel();
-    dialog.close();
-  }));
-  modal.append(box);
+  const hint = mapHint(ids,result.photos || []);
+  /** @type {[string, (() => unknown)?, {disabled?:boolean, disabledHint?:string, danger?:boolean}?][]} */
+  const commands = [['Export…',()=>previewAction('export')],['Process…',()=>previewAction('process')],
+    ['Fixed collection…',()=>previewAction('collection')]];
+  if (ids.length) commands.push(['']);
+  if (ids.length > 1) commands.push(['Compare in pairs',()=>compare(ids)],['Review as a burst',()=>burst(ids)]);
+  if (ids.length) commands.push([ids.length > 1 ? 'Rank these photos' : 'Rank this burst',()=>rank(ids)],
+    ['Add keyword…',()=>openDetails(ids,'keyword')],['Add to collection…',()=>openDetails(ids,'collection')],
+    ['Adjust capture time…',()=>openDetails(ids,'time')],['Export settings…',()=>openDetails(ids,'export')],
+    ['Details and metadata…',()=>openDetails(ids)],
+    // The same command as the photo menu, off for the same reason.
+    ['Show on map',()=>showOnMap(ids),{disabled:!!hint,disabledHint:hint}],
+    ['Edit selected photos…',()=>openDetails(ids,'edit')],
+    ['Prepare full-resolution files',()=>openDetails(ids,'prepare')],
+    [deleteLabel(ids),()=>openDetails(ids,'delete'),{danger:true}],[''],
+    ['Clear selection',()=>{
+      if (gridActions) gridActions.clear();
+      else selected.clear();
+      actionLabel();
+    }]);
+  openActions(ids.length ? ids.length === 1 ? '1 selected photo' : ids.length.toLocaleString() + ' selected photos'
+    : 'All ' + photoCount(result.total) + ' in view', menuEdit, commands);
 });
 
 async function loadFromHistory() {
@@ -1284,7 +1444,9 @@ async function start() {
   else if (query.has('photo_id')) return openLinkedPhoto(Number(query.get('photo_id')));
   else if (query.has('view')) {
     if (query.has('catalog') && query.get('catalog') !== catalog.catalog) throw new Error('View belongs to another catalog.');
-    return openSaved(Number(query.get('view')),false);
+    await openSaved(Number(query.get('view')),false);
+    if (openHighlights && scope?.saved_id) leaveFor('highlights', null, {replace:true});
+    return;
   } else if (query.get('source') === 'filters') {
     const raw = sessionStorage.getItem('vireo.library.transfer');
     sessionStorage.removeItem('vireo.library.transfer');
@@ -1299,6 +1461,10 @@ async function start() {
     tool = destination;
     page = 1;
   } else scope = {view:fresh()};
+  if (openHighlights) return leaveFor('highlights', null, {replace:true});
+  // A review tab reached from another page opens its tool on the whole library,
+  // as a click on that tab here does. An entry already in history shows the grid.
+  if (!history.state?.scope && reviewTools.has(tool) && wholeLibrary(tool)) return leaveFor(tool, null, {replace:true});
   await loadFromHistory();
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();
@@ -1337,7 +1503,7 @@ document.addEventListener('vireo:edit-history-changed', () => {
 // A load in flight may have read before this write; it reconciles when done.
 const metadataChanged = () => {
   dirty = true;
-  if (ready && !dialog.open) void reconcile();
+  if (ready && !dialog.open && el('keywordManager').hidden) void reconcile();
 };
 document.addEventListener('photo:metadatachanged', metadataChanged);
 for (const event of ['lightbox:flagchanged','lightbox:photodeleted','lightbox:renderchanged',

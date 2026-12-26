@@ -744,7 +744,7 @@ def test_the_columns_a_position_is_read_from_are_the_ones_the_triggers_watch(pic
         db.conn.set_authorizer(None)
     # Read to name or describe the position, never to decide where it is.
     described = {
-        "photos": {"id"}, "keywords": {"id", "name", "place_id"},
+        "photos": {"id"}, "keywords": {"id", "name", "place_id", "accuracy_m"},
         "reviewed_gps": {"evidence"}, "json_each": {"value", "key"},
     }
     unwatched = {}

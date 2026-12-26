@@ -2,6 +2,7 @@ import json
 import re
 import threading
 
+import config
 import pytest
 from playwright.sync_api import expect
 from services import keyword_tagging
@@ -1254,7 +1255,7 @@ def test_export_capture_preference_keeps_time_only(live_server, page):
 def test_more_menu_scrolls_within_short_viewport(live_server, page):
     """The unified action menu is tall; at Tauri's 600px minimum window
     height it must scroll within the viewport instead of rendering lower
-    actions (Prepare full-resolution previews and originals, Export, Delete) off-screen where they
+    actions (Prepare full-resolution files, Export, Delete) off-screen where they
     cannot be clicked.
     """
     page.set_viewport_size({"width": 1100, "height": 600})
@@ -1329,7 +1330,7 @@ def test_prepare_full_resolution_uses_active_browse_selection(live_server, page)
     selected_id = int(first.get_attribute("data-id"))
     first.click()
 
-    click_more_menu_item(page, "Prepare full-resolution previews and originals")
+    click_more_menu_item(page, "Prepare full-resolution files")
 
     page.wait_for_function(
         "() => pageModules.export._prepareFullResolutionJobId === null"
@@ -1362,7 +1363,7 @@ def test_prepare_full_resolution_surfaces_fatal_job_failure(live_server, page):
     page.goto(f"{live_server['url']}/browse")
     page.locator(".grid-card").first.wait_for(state="visible")
     page.locator(".grid-card").first.click()
-    click_more_menu_item(page, "Prepare full-resolution previews and originals")
+    click_more_menu_item(page, "Prepare full-resolution files")
 
     page.wait_for_function(
         "() => pageModules.export._prepareFullResolutionJobId === null"
@@ -1410,7 +1411,7 @@ def test_prepare_full_resolution_summarizes_result(
     page.goto(f"{live_server['url']}/browse")
     page.locator(".grid-card").first.wait_for(state="visible")
     page.locator(".grid-card").first.click()
-    click_more_menu_item(page, "Prepare full-resolution previews and originals")
+    click_more_menu_item(page, "Prepare full-resolution files")
 
     page.wait_for_function(
         "() => pageModules.export._prepareFullResolutionJobId === null"
@@ -1664,8 +1665,22 @@ def test_multiselect_keyword_picker_shows_and_applies_suggestion(live_server, pa
     )
 
 
-def test_species_badge_tracks_detail_keyword_edits_without_reload(live_server, page):
+@pytest.mark.parametrize(
+    ("card_fields", "badge_selector"),
+    [
+        # Species is a card field by default, so the name sits under the image.
+        (None, ".grid-card-info .species-badge"),
+        # Without the card field, the name is drawn over the image.
+        (["filename", "rating", "flag"], ".grid-card-img-wrap .species-badge"),
+    ],
+    ids=["species_card_field", "image_overlay"],
+)
+def test_species_badge_tracks_detail_keyword_edits_without_reload(
+    live_server, page, card_fields, badge_selector
+):
     """The grid's taxonomy badge must stay in sync with detail keyword edits."""
+    if card_fields is not None:
+        config.save({**config.load(), "browse_card_fields": card_fields})
     db = live_server["db"]
     source_id = live_server["data"]["photos"][0]
     target_id = live_server["data"]["photos"][1]
@@ -1679,7 +1694,7 @@ def test_species_badge_tracks_detail_keyword_edits_without_reload(live_server, p
 
     page.goto(f"{live_server['url']}/browse")
     card = page.locator(f'.grid-card[data-id="{target_id}"]')
-    expect(card.locator(".grid-card-img-wrap .species-badge")).to_have_text(
+    expect(card.locator(badge_selector)).to_have_text(
         old_name
     )
     card.click()
@@ -1693,7 +1708,7 @@ def test_species_badge_tracks_detail_keyword_edits_without_reload(live_server, p
     ):
         old_tag.locator(".remove-kw").click()
 
-    expect(card.locator(".grid-card-img-wrap .species-badge")).to_have_count(0)
+    expect(card.locator(badge_selector)).to_have_count(0)
     expect(old_tag).to_have_count(0)
 
     keyword_input = page.locator("#addKeywordInput")
@@ -1710,10 +1725,10 @@ def test_species_badge_tracks_detail_keyword_edits_without_reload(live_server, p
     ):
         suggestion.click()
 
-    expect(card.locator(".grid-card-img-wrap .species-badge")).to_have_text(
+    expect(card.locator(badge_selector)).to_have_text(
         new_name
     )
-    expect(card.locator(".grid-card-img-wrap .species-badge")).not_to_contain_text(
+    expect(card.locator(badge_selector)).not_to_contain_text(
         old_name
     )
 

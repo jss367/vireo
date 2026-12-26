@@ -49,6 +49,6 @@ def test_library_job_history_prefers_the_summary(app_and_db):
     page = page_with_scripts(app.test_client(), "/library-tools")
     history = page[page.index("async function loadHistory("):]
     history = history[:history.index("</script>")]
-    assert "if (r.summary)" in history
-    # The raw key dump (resultKeysText) is only the fallback.
-    assert history.index("result = r.summary") < history.index("resultKeysText(r.result)")
+    assert "r.summary || r.error" in history
+    assert "r.result" not in history
+    assert "resultKeysText" not in page

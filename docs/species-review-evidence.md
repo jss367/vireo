@@ -322,7 +322,7 @@ which region a photo is "of":
 4. With AF metadata, prefer a nearby region when the point misses. Without it, prefer the sharpest measured region when its mean squared gradient exceeds twice the runner-up's.
 5. Prefer a region overlapping the previous burst subject, then use species-label match and detector confidence.
 
-The Subjects panel and Pipeline inspector show the rule that separated the first two candidates.
+The Subjects panel and the Processing steps panel show the rule that separated the first two candidates.
 They also flag an uncovered AF center and a possible switch when the primary has little spatial
 overlap with the previous frame. Nikon files with AF coordinates get a targeted crop retry if
 the full-frame pass lacks a confident animal at the point. Reprocessing an older detector run
@@ -332,7 +332,7 @@ the detector. A change of primary invalidates measurements tied to its previous 
 Highlights opens the primary's species unless it is background-like. Another
 region suggests a second species only at or above
 `species_memberships.SECONDARY_SUBJECT_FLOOR` and only if it does not span
-the frame. The Pipeline inspector (Inspect Pipeline) draws every retained
+the frame. The Processing steps panel (**Show processing steps**) draws every retained
 region numbered, marks the subject, labels each prediction with its region,
 and says what Highlights did with each region and why.
 

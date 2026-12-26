@@ -2,7 +2,7 @@
 
 import { pruneStepViews, state } from './state.js';
 import { renderActiveOverview, renderDetail, renderHistoryDetail, renderHistoryOverview } from './detail.js';
-import { jobConfig } from './format.js';
+import { isLiveStatus, jobConfig } from './format.js';
 import { importChainProcessJobIds } from './import-retry.js';
 import { includeRoutineHistory, populateTypeFilter, selectedOriginFilter, updateList, updateRunningBadge } from './list.js';
 import { selectJob } from './selection.js';
@@ -236,6 +236,7 @@ function historyChanged(data) {
 
 /** @param {boolean=} background */ export function fetchJobs(background) {
   return fetchJobsSnapshot('active', '/api/jobs', validateActiveJobs, function(data) {
+    const previous = state.activeJobs;
     state.activeJobs = data.active || [];
     pruneStepViews();
     let refresh = historyChanged(data);
@@ -271,6 +272,14 @@ function historyChanged(data) {
       }
     } else if (state.currentView === 'active') {
       renderActiveOverview();
+    } else {
+      // The first poll can enable a signed review. A later one can retire
+      // it. Leave the user's focus alone when availability hasn't changed.
+      const changed = state.historyJobs.find(job => job.type === 'prepare-inat' &&
+        (state.currentView === 'history' || job.id === state.selectedJobId) &&
+        previous.some(row => row.id === job.id) !== !!stillActive[job.id]);
+      if (changed && state.currentView === 'history') renderHistoryOverview();
+      else if (changed) renderHistoryDetail(changed);
     }
     const history = state.jobsPollState.history;
     if (data.history_error != null && !history.pending) {
@@ -335,6 +344,10 @@ function historyChanged(data) {
       return;
     }
     if (state.currentView === 'history') renderHistoryOverview();
+    else if (state.selectedSource === 'active') {
+      const selected = state.activeJobs.find(job => job.id === state.selectedJobId);
+      if (selected && !isLiveStatus(selected.status)) renderDetail(selected);
+    }
     resolvePendingLinkedJob();
   }, background).finally(() => {
     if (refreshQueued && !state.jobsPollState.history.pending && !document.hidden) fetchHistory(false, true);

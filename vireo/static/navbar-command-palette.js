@@ -1,4 +1,4 @@
-import { handleNativeMenuCommand, nativeMenuActivePhotoIds, showToast } from './navbar-shared-helpers.js';
+import { handleNativeMenuCommand, nativeMenuActivePhotoIds, showBottomPanel, showToast } from './navbar-shared-helpers.js';
 import { createPageSearch } from './navbar-page-search.js';
 import { closeCommandPalette, revealCommandPalette } from './navbar-command-palette-open.js';
 import {
@@ -21,15 +21,23 @@ const pageTasks = {
 
 const videoTask = {id: 'videos', label: 'Manage videos', href: '/browse?panel=videos', aliases: ['video', 'videos', 'clips']};
 
-/** @type {NavPage[]} */
+/** @typedef {NavPage & {panel?: 'history' | 'jobs' | 'logs'}} PaletteItem */
+
+/** @type {PaletteItem[]} */
 const tasks = [
   videoTask,
+  {id: 'show_history', label: 'Show Edit History', href: '#bpHistory', panel: 'history',
+    description: 'Open in the bottom panel', aliases: ['history', 'edits', 'undo', 'recent actions']},
+  {id: 'show_jobs', label: 'Show Jobs', href: '#bpJobs', panel: 'jobs',
+    description: 'Open in the bottom panel', aliases: ['jobs panel']},
+  {id: 'show_logs', label: 'Show Logs', href: '#bpLogs', panel: 'logs',
+    description: 'Open in the bottom panel', aliases: ['logs panel']},
   {id: 'backups', label: 'Catalog backups', href: '/settings#catalogBackupsSection', aliases: ['backup', 'backups', 'restore catalog']},
   {id: 'sync', label: 'Review pending changes', href: '/browse?panel=sync', aliases: ['sync', 'sync metadata', 'metadata sync'],
     description: 'Preview changes before syncing metadata'},
   {id: 'export', label: 'Export photos', href: '/browse', aliases: ['export', 'export selected photos']},
   {id: 'compare', label: 'Compare in pairs', href: '/browse', aliases: ['compare', 'compare selected photos', 'compare frames', 'side by side']},
-  {id: 'rank', label: 'Rank these photos', href: '/browse', aliases: ['best batch', 'rank this batch', 'rank related frames', 'rank', 'rank selection', 'review ranked photos']},
+  {id: 'rank', label: 'Rank these photos', href: '/browse', aliases: ['best batch', 'rank this batch', 'rank this burst', 'rank related frames', 'rank', 'rank selection', 'review ranked photos']},
   {id: 'burst', label: 'Review as a burst', href: '/browse', aliases: ['review burst', 'burst review']},
 ];
 
@@ -53,7 +61,7 @@ function taskDescription(page) {
     return minimum === 2 ? 'Select at least two photos in Browse' : 'Select photos in Browse';
   }
   const scope = browseCount === 1 ? '1 photo' : browseCount.toLocaleString() + ' photos';
-  if (page.id === 'rank') return browseCount === 1 ? 'Best Batch · Find photos related to the selected photo' : 'Best Batch · ' + scope;
+  if (page.id === 'rank') return browseCount === 1 ? 'Best Batch · Rank the frames shot in sequence with the selected photo' : 'Best Batch · ' + scope;
   if (page.id === 'compare') return 'Step through the selection · ' + scope;
   return scope;
 }
@@ -112,7 +120,7 @@ function render(query) {
     row.className = 'cmd-palette-result' + (idx === selectedIndex ? ' selected' : '');
     if (p.id === cur) row.classList.add('is-current');
     row.dataset.navId = p.id;
-    row.appendChild(document.createTextNode(p.id === 'rank' && browseCount === 1 ? 'Rank related frames' : p.label));
+    row.appendChild(document.createTextNode(p.id === 'rank' && browseCount === 1 ? 'Rank this burst' : p.label));
     const description = taskDescription(p);
     if (description) {
       const detail = document.createElement('span');
@@ -136,9 +144,10 @@ export function manageVideos() {
   navigateTo(videoTask);
 }
 
-/** @param {NavPage} page */
+/** @param {PaletteItem} page */
 function navigateTo(page) {
   closeCommandPalette();
+  if (page.panel) return showBottomPanel(page.panel);
   // Resolve targets only after closing the palette. The same overlay guards
   // used by desktop commands protect a selection behind a preview or dialog.
   if (page.id === 'export' && (location.pathname === '/library' ||

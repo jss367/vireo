@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/static/vireo-base.css">
 <link rel="stylesheet" href="/static/vireo-folder-browser.css">
 <link rel="stylesheet" href="/static/vireo-library.css">
+<link rel="stylesheet" href="/static/vireo-keywords.css">
 <link rel="stylesheet" href="/static/vireo-export-history.css">
 <link rel="stylesheet" href="/static/vireo-inaturalist.css">
 </head>
@@ -26,40 +27,30 @@
     {% include '_library_sidebar.html' %}
     <details id="libraryMaintenance">
       <summary>Library tools</summary>
-      <div class="lv-tools">
-        <button type="button" id="reopenReview" disabled>Reopen review…</button>
-        <a href="/import">Import photos</a>
-        <a href="/storage">Storage</a>
-        <button type="button" id="leaveLibrary">Classic Browse</button>
-        <a href="/library-tools">Folders, local copies and history</a>
-      </div>
-      <div class="lv-tools">
-        <button data-navbar-on="click:openRescanModal">Rescan folders…</button>
-        <button data-navbar-on="click:manageVideos">Manage videos…</button>
-      </div>
-    </details>
-    <details>
-      <summary>About library views</summary>
-      <p>Switch views here or beside the Vireo logo. To return to All photos, click the active view in the sidebar again or click the × beside its name above the photos.</p>
-      <p>Choose a tab or open Pages to find more tools for this view. Use Actions to export a selection or the whole view.</p>
-      <p>Combine dates, places, folders and species across your library. Trips suggests periods with several capture days, allowing one day off. Choose one and save it to name your trip. Search inside a section to find a hidden parent. Save a live view to include future matches, or a snapshot to keep today’s membership.</p>
-      <p>All photos includes offline originals. Each photo appears once, even in overlapping folders. Imports shows recorded, fixed import collections. Cameras and Lenses use recorded equipment names. Grouping and sorting only affect this grid. </p>
+      <ul class="lv-menu">
+        <li><button type="button" id="reopenReview" disabled>Reopen review…</button></li>
+        <li><a href="/import">Import photos</a></li>
+        <li><a href="/storage">Storage</a></li>
+        <li><button type="button" id="leaveLibrary">Classic Browse</button></li>
+        <li><a href="/library-tools">Folders, local copies and history</a></li>
+        <li><button type="button" data-navbar-on="click:openRescanModal">Rescan folders…</button></li>
+        <li><button type="button" data-navbar-on="click:manageVideos">Manage videos…</button></li>
+      </ul>
     </details>
   </aside>
   <div id="libraryDivider" role="separator" aria-orientation="vertical" aria-label="Library sidebar width"
        aria-controls="librarySidebar" aria-valuemin="210" tabindex="0" title="Drag to resize. Double-click to reset."></div>
   <main>
     <div class="lv-title">
-      <span id="coverage" role="status"></span>
+      <span id="coverage" role="status" title="Visual search finds photos by a description you type. A photo is ready for it once the Classify stage in Process has run on that photo with the active model."></span>
       <label id="sizeLabel">Thumbnails <input type="range" aria-label="Thumbnail size" id="viewSize" min="120" max="400" step="10" value="190"></label>
-      <button id="refreshView">Refresh</button>
+      <button id="refreshView" title="Read this view again from the catalog, for example after another window or a job changed these photos">Refresh</button>
       <button id="saveView" class="lv-primary">Save view…</button>
     </div>
     <div id="libraryFilters" inert>
       {% include '_filterbar.html' %}
     </div>
     <div class="lv-search">
-      <select id="viewFilter" aria-label="Add filter"><option value="">Add filter…</option></select>
       <select id="viewSort" aria-label="Photo order">
         <option value="date_desc">Newest</option><option value="date">Oldest</option>
         <option value="rating">Rating</option><option value="quality">Quality</option>
@@ -71,7 +62,8 @@
       <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
       <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
       <button id="detailsView" title="Open the full Browse grid with metadata, keywords, collections, calendar and batch tools">Details…</button>
-      <button id="actionMenu">Actions…</button>
+      <button type="button" id="actionMenu" aria-haspopup="menu" aria-expanded="false">Actions <span aria-hidden="true">▾</span><span id="selectedCount" aria-hidden="true" hidden></span></button>
+      <button type="button" id="clearSelection" title="Clear selection (Esc)" disabled hidden>Clear selection</button>
       <button type="button" id="toggleInspector" aria-controls="libraryInspector" aria-expanded="false" hidden>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
           <rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M9.5 2v12"/>
@@ -88,6 +80,10 @@
     <div id="earlierResults" class="lv-loading" role="status"></div>
     <div id="viewResults" aria-live="polite"></div>
     <div id="laterResults" class="lv-loading" role="status"></div>
+    <section id="keywordManager" aria-label="Manage keywords" hidden>
+      <button type="button" id="backToKeywords">← Keywords in this view</button>
+      {% include '_keyword_manager.html' %}
+    </section>
   </main>
   <div id="inspectorDivider" role="separator" aria-orientation="vertical" aria-label="Inspector width"
        aria-controls="libraryInspector" aria-valuemin="270" tabindex="0" title="Drag to resize. Double-click to reset." hidden></div>
@@ -100,6 +96,7 @@
   </section>
   {% include '_library_dialog.html' %}
 </div>
+{% include '_keyword_dialogs.html' %}
 {% include '_folder_browser.html' %}
 <template id="inatTemplate">
   {% include '_inat_comparison.html' %}

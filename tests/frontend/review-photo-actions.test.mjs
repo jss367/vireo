@@ -132,7 +132,7 @@ test('history-busy rejection keeps the transport warning without adding another'
 });
 
 for (const failure of ['lookup', 'missing-path', 'blank-path', 'invalid-path', 'unavailable', 'denied']) {
-  test(`Copy Path reports ${failure} and allows retry`, async () => {
+  test(`Copy path reports ${failure} and allows retry`, async () => {
     const h = harness();
     const first = h.ctx.copyReviewPhotoPath(1);
     assert.equal(h.ctx.copyReviewPhotoPath(1), first);
@@ -158,7 +158,7 @@ for (const failure of ['lookup', 'missing-path', 'blank-path', 'invalid-path', '
   });
 }
 
-test('Copy Path waits for clipboard completion and preserves order between photos', async () => {
+test('Copy path waits for clipboard completion and preserves order between photos', async () => {
   const h = harness();
   let finishCopy;
   h.ctx.navigator.clipboard.writeText = path => new Promise(resolve => {
@@ -260,7 +260,7 @@ function lightboxHookHarness() {
     rating: items[0].chips[3].onClick,
     color: items.find(item => item.chips?.some(chip => chip.color === 'red'))?.chips[1].onClick,
     export: items.find(item => item.label === 'Export\u2026')?.onClick,
-    copy: items.find(item => item.label === 'Copy Path')?.onClick,
+    copy: items.find(item => item.label === 'Copy path')?.onClick,
   });
   return {ctx, calls, photo, spy, register, build, actions};
 }

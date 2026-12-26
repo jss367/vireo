@@ -35,6 +35,9 @@ import { escapeHtml } from './shared.js';
       osmLink(resolved.latitude, resolved.longitude,
               formatCoords(resolved.latitude, resolved.longitude)) + '</p>';
   }
+  if (resolved.accuracy_m != null) {
+    html += '<p>Accuracy radius of ' + resolved.accuracy_m.toLocaleString() + ' m</p>';
+  }
   if (data.children.length) {
     html += '<p>' + (data.children.length === 1
       ? '1 child keyword moves under it:'

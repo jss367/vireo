@@ -295,7 +295,7 @@ interface LightboxDetection { detector_model?: string; box_x: number | null; box
 interface LightboxCurationEntry { species: string; is_current_photo?: boolean; is_species_representative?: boolean; is_highlighted?: boolean }
 interface LightboxPhoto { life_list?: LightboxCurationEntry[]; highlight_list?: LightboxCurationEntry[]; species?: string | string[] }
 interface LightboxCurationOptions {getPhoto?: (id: number) => LightboxPhoto | null | undefined; photoById?: Record<string, LightboxPhoto>; showFetchFallback?: boolean}
-interface LightboxMenuItem {label?: string; title?: string; separator?: boolean; disabled?: boolean; disabledHint?: string | null; onClick?: () => unknown; chips?: LightboxMenuItem[]; color?: string | null; colorBaseTitle?: string}
+interface LightboxMenuItem {label?: string; title?: string; separator?: boolean; disabled?: boolean; disabledHint?: string | null; onClick?: () => unknown; chips?: LightboxMenuItem[]; color?: string | null; colorBaseTitle?: string; danger?: boolean}
 interface LightboxApi {
   buildSpeciesRepresentativeMenuItems(ids: number[], opts?: LightboxCurationOptions): LightboxMenuItem[];
   buildSpeciesHighlightMenuItems(ids: number[], opts?: LightboxCurationOptions): LightboxMenuItem[];
@@ -325,6 +325,7 @@ interface PublicationPreview {
   publication_warning?:string;
 }
 interface InatPreparedPhoto extends PublicationPreview {
+  positional_accuracy?: number | null;
   tag_options?: string[];
   oauth_login?: string;
   error?: string; mode?: string; scientific_name?: string; species?: string;
@@ -336,6 +337,7 @@ interface InatPreparedPhoto extends PublicationPreview {
   existing_observation_url?: string; upload_url?: string;
 }
 interface InatQueueItem extends PublicationPreview {
+  positional_accuracy?: number | null;
   cardIndex: number;
   tags: {name: string; included: boolean}[];
   oauth_login?: string;

@@ -1,12 +1,12 @@
 """E2E tests for the collection sidebar right-click context menu (Task 9).
 
 Menu items:
-- Filter by this Collection
+- Filter by this collection
 - separator
 - Rename
 - Duplicate
 - separator
-- Delete Collection
+- Delete collection
 """
 
 from playwright.sync_api import expect
@@ -41,10 +41,10 @@ def test_collection_right_click_shows_menu(live_server, page):
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
     for label in [
-        "Filter by this Collection",
+        "Filter by this collection",
         "Rename",
         "Duplicate",
-        "Delete Collection",
+        "Delete collection",
     ]:
         expect(
             menu.locator(".vireo-ctx-item", has_text=label)
@@ -52,7 +52,7 @@ def test_collection_right_click_shows_menu(live_server, page):
 
 
 def test_collection_filter_fires_filter(live_server, page):
-    """Clicking 'Filter by this Collection' opens its rules into the bar."""
+    """Clicking 'Filter by this collection' opens its rules into the bar."""
     import json as _json
     db = live_server["db"]
     db.collections.add(
@@ -71,7 +71,7 @@ def test_collection_filter_fires_filter(live_server, page):
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
     menu.locator(
-        ".vireo-ctx-item", has_text="Filter by this Collection"
+        ".vireo-ctx-item", has_text="Filter by this collection"
     ).click()
     expect(menu).to_be_hidden()
 
@@ -234,7 +234,7 @@ def test_collection_rename_fires_put(live_server, page):
 
 
 def test_collection_delete_fires_endpoint(live_server, page):
-    """Clicking 'Delete Collection' confirms and DELETEs."""
+    """Clicking 'Delete collection' confirms and DELETEs."""
     cid = _seed_collection(live_server, "Picks D")
     url = live_server["url"]
     page.goto(f"{url}/browse")
@@ -256,7 +256,7 @@ def test_collection_delete_fires_endpoint(live_server, page):
         and r.request.method == "DELETE"
         and r.status == 200
     ):
-        menu.locator(".vireo-ctx-item", has_text="Delete Collection").click()
+        menu.locator(".vireo-ctx-item", has_text="Delete collection").click()
 
     # List re-renders without the deleted collection.
     expect(

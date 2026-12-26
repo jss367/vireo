@@ -7,6 +7,7 @@ interface BrowsePhoto {
   width?: number | null; height?: number | null; extension?: string;
   companion_path?: string | null; file_size?: number; timestamp?: string | null;
   folder_id?: number; folder_status?: string; location_status?: 'reviewed_gps' | 'exif' | 'assigned' | 'none';
+  location_name?: string | null;
   sharpness?: number | null; quality_score?: number | null;
   prediction_confidence?: number | null; prediction_confidence_is_stack_lead?: boolean;
   species?: string[]; keywords?: BrowseKeyword[]; xmp_keywords?: string[];
@@ -213,7 +214,7 @@ declare var VireoExportCollisions: {reset(): void; schedule(): void; cancelPendi
 declare var VireoExportPresets: {migrateExportCaptureDateTimePreference(): void; selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord): void; markCustom(): void; subfolderName(): string};
 declare var VireoExportJob: {watch(id: string): void};
 declare var VireoFolderBrowser: new(options: {overlayId: string; defaultMode: string; modes: Record<string, {title: string; multiple: boolean; showCounts: boolean; startPath(): string; onSelect(path: string): void}>}) => {sequence: number; open(mode: string, options?: {skipInitialBrowse: boolean}): void};
-interface BrowseMenuItem {heading?: string; label?: string; title?: string; disabled?: boolean; disabledHint?: string; separator?: boolean; children?: BrowseMenuItem[]; chips?: BrowseMenuItem[]; onClick?: () => void; color?: string | null; colorBaseTitle?: string}
+interface BrowseMenuItem {heading?: string; label?: string; title?: string; disabled?: boolean; disabledHint?: string; separator?: boolean; children?: BrowseMenuItem[]; chips?: BrowseMenuItem[]; onClick?: () => void; color?: string | null; colorBaseTitle?: string; danger?: boolean}
 declare function openContextMenu(event: {clientX: number; clientY: number}, items: BrowseMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): void;
 declare function closeContextMenu(): void;
 declare function buildOpenInEditorMenuItems(ids: number[]): BrowseMenuItem[];

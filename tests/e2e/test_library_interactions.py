@@ -6,6 +6,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.library_filters import add_rating_filter
 from e2e.stack_seed import seed_browse_stack
 
 
@@ -16,6 +17,85 @@ def _open(live_server, page, count=5):
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(count)
     return cards
+
+
+def test_click_selects_and_double_click_opens_without_losing_the_group(live_server, page):
+    cards = _open(live_server, page)
+    checked = page.locator(".lv-card input:checked")
+    viewer = page.locator("#viewDialog")
+    first = cards.first.locator("img")
+    first.click()
+    expect(cards.first.get_by_role("checkbox")).to_be_checked()
+    expect(page.locator("#selectedCount")).to_have_text("1")
+    expect(viewer).to_be_hidden()
+    cards.nth(2).locator("img").click(modifiers=["Shift"])
+    expect(checked).to_have_count(3)
+    first.click()
+    expect(checked).to_have_count(3)
+    expect(viewer).to_be_hidden()
+    cards.nth(1).locator("img").dblclick()
+    expect(viewer.locator("h2")).to_have_text("robin1.jpg")
+    page.keyboard.press("Escape")
+    expect(checked).to_have_count(3)
+    cards.last.locator("strong").click()
+    expect(checked).to_have_count(1)
+    expect(cards.last.get_by_role("checkbox")).to_be_checked()
+    expect(viewer).to_be_hidden()
+
+
+def test_deselect_one_or_clear_the_grid_without_opening_a_photo(live_server, page):
+    cards = _open(live_server, page)
+    clear = page.get_by_role("button", name="Clear selection", exact=True)
+    expect(clear).to_be_disabled()
+    first = cards.first.get_by_role("checkbox")
+    cards.first.locator("img").click()
+    cards.last.get_by_role("checkbox").check()
+    first.uncheck()
+    expect(cards.last.get_by_role("checkbox")).to_be_checked()
+    expect(page.locator("#selectedCount")).to_have_text("1")
+    expect(cards.first).to_have_css("outline-style", "none")
+    expect(cards.first).to_have_css("box-shadow", "none")
+    clear.click()
+    expect(page.locator(".lv-card input:checked")).to_have_count(0)
+    expect(clear).to_be_disabled()
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == []
+    # A gap between cards clears the group. Toolbar controls leave it alone.
+    cards.first.locator("img").click()
+    page.locator("#toggleInspector").click()
+    expect(first).to_be_checked()
+    page.locator("#closeInspector").click()
+    box = cards.first.bounding_box()
+    page.mouse.click(box["x"] + box["width"] + 4, box["y"] + 20)
+    expect(first).not_to_be_checked()
+    expect(page.locator("#selectedCount")).to_be_hidden()
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == []
+    expect(page.locator("#viewDialog")).to_be_hidden()
+
+
+def test_deselecting_the_last_photo_leaves_no_edit_target(live_server, page):
+    cards = _open(live_server, page)
+    plans = []
+    page.on("request", lambda req: plans.append(req.post_data_json) if req.url.endswith("/api/library/preview") else None)
+    photo = cards.first.locator("img")
+    tick = cards.first.get_by_role("checkbox")
+    photo.click()
+    for method in ("checkbox", "Escape", "Space", "modifier"):
+        expect(tick).to_be_checked()
+        if method == "checkbox":
+            tick.uncheck()
+        elif method == "modifier":
+            photo.click(modifiers=["ControlOrMeta"])
+        else:
+            page.keyboard.press(method)
+        expect(tick).not_to_be_checked()
+        assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == []
+        page.keyboard.press("5")
+        page.keyboard.press("Space")
+    # A subsequent intentional rating waits for any earlier shortcut writes.
+    expect(tick).to_be_checked()
+    page.keyboard.press("3")
+    expect(cards.first.locator("small")).to_contain_text("★ 3")
+    assert [plan["selection"] for plan in plans] == [[int(cards.first.get_attribute("data-photo"))]]
 
 
 def test_grid_keys_and_range_selection(live_server, page):
@@ -39,7 +119,7 @@ def test_grid_keys_and_range_selection(live_server, page):
     expect(page.locator(".lv-card input:checked")).to_have_count(3)
     cards.first.locator("img").click(modifiers=["Meta"])
     cards.nth(1).locator("img").click(modifiers=["ControlOrMeta"])
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
+    expect(page.locator("#selectedCount")).to_have_text("3")
     expect(page.locator("#viewDialog")).not_to_be_visible()
     keys.press("Enter")
     expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
@@ -54,7 +134,7 @@ def test_viewer_shows_the_next_thumbnail_while_details_are_pending(live_server, 
     cards = _open(live_server, page)
     thumbnail = cards.nth(1).locator("img")
     expect(thumbnail).to_have_js_property("naturalWidth", 100)
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     viewer = page.locator("#dialogBody")
     edit = viewer.get_by_role("button", name="Edit photo")
     expect(edit).to_be_visible()
@@ -71,11 +151,11 @@ def test_viewer_shows_the_next_thumbnail_while_details_are_pending(live_server, 
     assert stage.bounding_box() == bounds
     expect(edit).to_have_count(0)
     page.keyboard.press("p")
-    expect(viewer.locator(".lv-marks")).to_have_text("Pick")
+    expect(viewer.locator(".lv-pick")).to_have_attribute("aria-pressed", "true")
     expect(cards.nth(1).locator("small")).to_contain_text("Pick")
     held.pop().continue_()
     expect(edit).to_be_visible()
-    expect(viewer.locator(".lv-marks")).to_have_text("Pick")
+    expect(viewer.locator(".lv-pick")).to_have_attribute("aria-pressed", "true")
     assert stage.bounding_box() == bounds
     page.keyboard.press("ArrowLeft")
     expect(viewer.locator("h2")).to_have_text("robin2.jpg")
@@ -89,7 +169,7 @@ def test_viewer_keeps_the_last_frame_until_an_uncached_thumbnail_arrives(live_se
     page.route(thumbnail, lambda route: route.abort(), times=1)
     cards = _open(live_server, page)
     expect(cards.nth(1)).to_contain_text("Thumbnail unavailable")
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     viewer = page.locator("#dialogBody")
     photo = viewer.locator(".lv-stage img")
     expect(photo).to_have_js_property("naturalWidth", 100)
@@ -117,7 +197,7 @@ def test_viewer_keeps_the_last_frame_until_an_uncached_thumbnail_arrives(live_se
     expect(viewer).to_have_js_property("inert", False)
     assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == [second]
     page.keyboard.press("p")
-    expect(viewer.locator(".lv-marks")).to_have_text("Pick")
+    expect(viewer.locator(".lv-pick")).to_have_attribute("aria-pressed", "true")
     db = live_server["db"]
     assert not db.conn.execute("SELECT id FROM photos WHERE rating=5").fetchall()
 
@@ -132,13 +212,14 @@ def test_viewer_reviews_only_the_photo_on_screen_and_undo_keeps_it_open(live_ser
             if req.url.endswith("/api/library/preview") else None)
     keys.press("ControlOrMeta+a")
     expect(page.locator(".lv-card input:checked")).to_have_count(5)
-    cards.first.locator("img").click()
-    marks = page.locator(".lv-marks")
-    expect(marks).to_have_count(1)
+    cards.first.locator("img").dblclick()
+    pick = page.locator("#dialogBody .lv-pick")
+    reject = page.locator("#dialogBody .lv-reject")
+    expect(pick).to_have_count(1)
     keys.press("5")
     keys.press("ArrowRight")
     keys.press("p")
-    expect(marks).to_have_text("Pick")
+    expect(pick).to_have_attribute("aria-pressed", "true")
     expect(cards.first.locator("small")).to_contain_text("★ 5")
     assert targets == [[ids[-1]], [ids[-2]]]
     assert [r[0] for r in db.conn.execute("SELECT id FROM photos WHERE rating=5")] == [ids[-1]]
@@ -151,13 +232,83 @@ def test_viewer_reviews_only_the_photo_on_screen_and_undo_keeps_it_open(live_ser
     assert not db.conn.execute("SELECT id FROM photos WHERE flag='flagged'").fetchall()
     keys.press("ControlOrMeta+Shift+z")
     held.pop().continue_()
-    expect(marks).to_have_text("Pick")
+    expect(pick).to_have_attribute("aria-pressed", "true")
     keys.press("x")
-    expect(marks).to_have_text("Rejected")
+    expect(reject).to_have_attribute("aria-pressed", "true")
+    expect(pick).to_have_attribute("aria-pressed", "false")
     keys.press("u")
-    expect(marks).to_have_text("")
+    expect(page.locator("#dialogBody .lv-review [aria-pressed=true]")).to_have_count(0)
     keys.press("Escape")
     expect(cards.nth(1).locator("button")).to_be_focused()
+
+
+def test_viewer_review_row_writes_like_the_shortcuts_and_follows_undo(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][-1]
+    cards = _open(live_server, page)
+    cards.first.locator("img").dblclick()
+    row = page.locator("#dialogBody .lv-review")
+    pick = row.get_by_role("button", name="Pick", exact=True)
+    reject = row.get_by_role("button", name="Reject", exact=True)
+    four = row.get_by_role("button", name="4 stars", exact=True)
+    green = row.get_by_role("button", name="Green label", exact=True)
+    expect(pick).to_be_enabled()
+    expect(pick).to_have_attribute("title", "Pick (P)")
+    expect(four).to_have_attribute("title", "4 stars (4)")
+    expect(row.locator("[aria-pressed=true]")).to_have_count(0)
+
+    pick.click()
+    expect(pick).to_have_attribute("aria-pressed", "true")
+    expect(pick).to_have_attribute("title", "Clear flag (U)")
+    expect(cards.first.locator("small")).to_contain_text("Pick")
+    four.click()
+    expect(four).to_have_attribute("aria-pressed", "true")
+    expect(row.locator(".lv-stars .lv-on")).to_have_count(4)
+    expect(cards.first.locator("small")).to_contain_text("★ 4")
+    green.click()
+    expect(green).to_have_attribute("aria-pressed", "true")
+    expect(cards.first).to_have_attribute("data-color-label", "green")
+    photo = db.photos.get(pid)
+    assert (photo["flag"], photo["rating"], db.photo_labels.get(pid)) == ("flagged", 4, "green")
+
+    # Each click was its own Undo step, and the row follows history.
+    page.keyboard.press("ControlOrMeta+z")
+    expect(green).to_have_attribute("aria-pressed", "false")
+    expect(four).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("x")
+    expect(reject).to_have_attribute("aria-pressed", "true")
+    expect(pick).to_have_attribute("aria-pressed", "false")
+
+    # Clicking the current value clears it.
+    reject.click()
+    expect(reject).to_have_attribute("aria-pressed", "false")
+    four.click()
+    expect(row.locator("[aria-pressed=true]")).to_have_count(0)
+    photo = db.photos.get(pid)
+    assert (photo["flag"], photo["rating"], db.photo_labels.get(pid)) == ("none", 0, None)
+
+    facts = page.locator("#dialogBody .lv-facts")
+    expect(facts.locator("dt")).to_have_text(["Captured", "Folder", "Tags"])
+    expect(facts.locator("dd").first).to_contain_text("2024-06-15 10:01:00")
+    expect(facts).not_to_contain_text("T10:01")
+
+
+def test_viewer_review_row_is_disabled_with_its_reason_for_pending_archive(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][-1]
+    folder = db.folders.get(db.photos.get(pid)["folder_id"])
+    with db.transaction():
+        db.pending_archives.register("move", "/safe", folder["path"], {})
+    cards = _open(live_server, page)
+    cards.first.locator("img").dblclick()
+    row = page.locator("#dialogBody .lv-review")
+    reason = "Finish local work or pending archive changes before editing this photo."
+    expect(row.locator("small")).to_have_text("Read only. " + reason)
+    expect(row.locator("button")).to_have_count(12)
+    expect(row.locator("button:disabled")).to_have_count(12)
+    expect(row.get_by_role("button", name="Pick", exact=True)).to_have_attribute("title", reason)
+    expect(page.get_by_role("button", name="Edit photo")).to_be_visible()
+    expect(row.locator("button:disabled")).to_have_count(12)
 
 
 def test_grid_shortcuts_require_a_target_and_respect_fields_and_custom_bindings(live_server, page):
@@ -186,7 +337,7 @@ def test_grid_shortcuts_require_a_target_and_respect_fields_and_custom_bindings(
     assert len(plans[0]["selection"]) == 2
     page.locator("#actionMenu").click()
     keys.press("3")
-    page.get_by_role("button", name="Clear selection").click()
+    page.get_by_role("menuitem", name="Clear selection").click()
     expect(page.locator(".lv-card input:checked")).to_have_count(0)
     cards.first.locator("button").focus()
     keys.press("3")
@@ -239,27 +390,36 @@ def test_stack_selection_and_individual_member_review(live_server, page):
     page.add_init_script("localStorage.setItem('vireo.library.viewStacks', 'true')")
     cards = _open(live_server, page, count=3)
     stack = cards.last
-    stack.locator("input").check()
-    expect(page.locator("#actionMenu")).to_have_text("Actions · 3 selected")
     stack.locator("img").click()
+    expect(stack.locator("input")).to_be_checked()
+    expect(page.locator("#viewDialog")).to_be_hidden()
+    expect(page.locator("#selectedCount")).to_have_text("3")
+    stack.locator("input").uncheck()
+    expect(page.locator("#selectedCount")).to_be_hidden()
+    stack.locator("input").check()
+    stack.locator("img").dblclick()
     page.get_by_role("button", name=f"#{ids[1]}", exact=True).click()
     expect(page.locator("#dialogBody h2")).to_have_text("hawk2.jpg")
     page.keyboard.press("5")
-    expect(page.locator(".lv-marks")).to_have_text("★ 5")
+    expect(page.get_by_role("button", name="5 stars")).to_have_attribute("aria-pressed", "true")
     assert [r[0] for r in live_server["db"].conn.execute("SELECT id FROM photos WHERE rating=5")] == [ids[1]]
     page.keyboard.press("ArrowLeft")
     expect(page.locator("#dialogBody h2")).to_have_text("robin1.jpg")
 
 
-def test_cancel_select_all_ignores_late_response(live_server, page):
+@pytest.mark.parametrize("cancel", ["escape", "button"])
+def test_cancel_select_all_ignores_late_response(live_server, page, cancel):
     cards = _open(live_server, page)
     held = []
     page.route("**/api/library/resolve", lambda route: held.append(route), times=1)
     with page.expect_request("**/api/library/resolve"):
         page.keyboard.press("ControlOrMeta+a")
-    expect(page.locator("#actionMenu")).to_have_text("Selecting photos…")
-    page.keyboard.press("Escape")
-    expect(page.locator("#actionMenu")).to_have_text("Actions…")
+    expect(page.locator("#selectedCount")).to_have_text("Selecting…")
+    if cancel == "button":
+        page.get_by_role("button", name="Clear selection", exact=True).click()
+    else:
+        page.keyboard.press("Escape")
+    expect(page.locator("#selectedCount")).to_be_hidden()
     cards.first.locator("input").check()
     with page.expect_response("**/api/library/resolve"):
         held.pop().continue_()
@@ -271,12 +431,12 @@ def test_cancel_select_all_ignores_late_response(live_server, page):
 
 def test_review_reconciles_filtered_selection_and_undo_restores_last_photo(live_server, page):
     cards = _open(live_server, page)
-    page.locator("#viewFilter").select_option(label="Four stars and up")
+    add_rating_filter(page, 4)
     expect(cards).to_have_count(1)
     cards.first.locator("input").check()
     page.keyboard.press("0")
     expect(page.locator("#viewResults")).to_contain_text("No matching photos")
-    expect(page.locator("#actionMenu")).to_have_text("Actions…")
+    expect(page.locator("#selectedCount")).to_be_hidden()
     page.keyboard.press("ControlOrMeta+z")
     expect(cards).to_have_count(1)
     expect(cards.first.locator("small")).to_contain_text("★ 4")
@@ -326,12 +486,12 @@ def test_review_shortcut_stops_on_mismatched_targets(live_server, page):
     writes = []
     page.on("request", lambda req: writes.append(req.url) if "/api/batch/" in req.url else None)
     page.route("**/api/library/preview", lambda route: route.fulfill(json={"token": "stale", "count": 5}))
-    cards.first.locator("img").click()
+    cards.first.locator("img").dblclick()
     expect(page.locator("#dialogBody h2")).to_have_text("robin2.jpg")
     page.keyboard.press("5")
     expect(page.locator("#dialogError")).to_contain_text("Selection changed")
     assert not writes
-    expect(page.locator(".lv-marks")).to_have_text("")
+    expect(page.locator("#dialogBody .lv-review [aria-pressed=true]")).to_have_count(0)
 
 
 def test_fullscreen_without_native_support_keeps_controls_and_keyboard(live_server, page):

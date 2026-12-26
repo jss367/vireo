@@ -2,7 +2,7 @@
    browse/README.md). */
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
-import { _noteColorLabelEdits, state } from './state.js';
+import { _noteColorLabelEdits, state, updateCardLocation } from './state.js';
 import {
   VireoDialog, closeCommandPalette, closeHelpModal, closeLightbox, closeReportModal,
   escapeAttr, escapeHtml, estimateSuffix, lightboxEscToken, safeEventSource, safeFetch,
@@ -217,6 +217,7 @@ export async function _refreshBrowseKeywordState(/** @type {readonly number[]} *
         var local = findBrowsePhoto(updated.id);
         if (!local) return;
         local.species = Array.isArray(updated.species) ? updated.species : [];
+        updateCardLocation(local, updated);
         local.life_list = Array.isArray(updated.life_list) ? updated.life_list : [];
         local.species_representatives = Array.isArray(updated.species_representatives)
           ? updated.species_representatives
@@ -602,7 +603,7 @@ export async function addToCollection(/** @type {Element | null | undefined} */ 
   bindBrowseMarkup(collectionList);
   /** @type {HTMLInputElement} */ (document.getElementById('batchCollectionNewName')).value = '';
   // While the /api/collections request was in flight, the help
-  // overlay (F1 / ? icon), the Report Issue overlay (⚠ nav icon), the
+  // overlay (F1 / the ? menu), the report form (the ? menu), the
   // command palette (Ctrl/Cmd+K), and the shared lightbox (grid dblclick)
   // all saw no managed dialog on the stack via hasActive() and could have
   // opened — F1 via openHelpModal's own guard, Ctrl/Cmd+K via
@@ -708,7 +709,7 @@ export function reviewLocationsForCollection(/** @type {number} */ collectionId,
   if (collectionMeta && collectionMeta.count_error) {
     showToast(
       (collectionMeta.name || 'This collection') +
-        " is unavailable — its rules could not be resolved. Right-click → Edit Rules to fix it.",
+        " is unavailable — its rules could not be resolved. Right-click → Edit rules to fix it.",
       'error'
     );
     return;

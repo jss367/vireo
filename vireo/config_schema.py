@@ -120,7 +120,7 @@ SCHEMA = {
     },
     "grouping_history_max_mb": {
         "type": "int", "min": 0, "max": 1048576, "category": "Behavior", "scope": "global",
-        "label": "Grouping undo snapshots per workspace (MB)",
+        "label": "Grouping undo snapshots (MB)",
         "desc": "Retires oldest completed grouping undo snapshots above this payload budget. Photo edits remain undoable. "
                 "Snapshots awaiting redo are protected and may exceed the limit. 0 retains only snapshots awaiting redo.",
     },
@@ -190,7 +190,7 @@ SCHEMA = {
         "type": "int", "min": 0, "max": 100000,
         "category": "Behavior", "scope": "global",
         "label": "Edit history limit",
-        "desc": "Maximum number of undo-able edits kept per workspace.",
+        "desc": "Maximum number of undo-able edits kept.",
     },
     "keyword_case": {
         # scope=global: Database.add_keyword reads cfg.get("keyword_case"), so
@@ -228,8 +228,8 @@ SCHEMA = {
             "such as United States|California|Kumeyaay Lake), so a catalog "
             "app reading the sidecar shows the location as a keyword. "
             "Turning this off queues "
-            "a location change for every located photo in the affected "
-            "workspace(s), so the next sync removes the keywords Vireo wrote."
+            "a location change for every located photo in the library, "
+            "so the next sync removes the keywords Vireo wrote."
         ),
     },
     "scan_workers": {
@@ -271,7 +271,8 @@ SCHEMA = {
         "type": "int", "min": 10, "max": 500,
         "category": "Display", "scope": "global",
         "label": "Photos per page",
-        "desc": "Page size in browse views.",
+        "desc": "How many photos the Browse grid loads at a time as you scroll. "
+                "The Library grid does not use this setting.",
     },
     "thumbnail_size": {
         "type": "int", "min": 100, "max": 1024,
@@ -295,7 +296,7 @@ SCHEMA = {
         "type": "list_string",
         "items_enum": [
             "filename", "location_status", "rating", "flag", "color_label",
-            "sharpness", "species", "dimensions", "file_size", "capture_date",
+            "sharpness", "species", "location_name", "dimensions", "file_size", "capture_date",
             "extension", "quality_score", "prediction_confidence",
         ],
         "category": "Display", "scope": "global",
@@ -430,6 +431,12 @@ SCHEMA = {
         "label": "iNaturalist token",
         "desc": "API token for iNaturalist (used for taxonomy / observations).",
     },
+    "inat_login": {
+        "type": "string",
+        "category": "Integrations", "scope": "global",
+        "label": "iNaturalist username",
+        "desc": "Filled in on Species to upload. Saved after its observations load.",
+    },
     "hf_token": {
         "type": "secret",
         "category": "Integrations", "scope": "global",
@@ -477,8 +484,8 @@ SCHEMA = {
         "category": "Pipeline", "scope": "workspace",
         "label": "Default process (after import)",
         "desc": (
-            "Which saved process runs automatically after an import on this "
-            "workspace. Manage processes on the Process page; “Import only” "
+            "Which saved process runs automatically after an import. "
+            "Manage processes on the Process page; “Import only” "
             "means no automatic processing."
         ),
     },

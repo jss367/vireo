@@ -159,7 +159,7 @@ def _collect_caches(plan: Plan) -> None:
 
 def _catalog_guard(db: Database, plan: Plan) -> None:
     if db.storage.has_pending_changes():
-        plan.blocked["catalog"] = "Sync pending metadata changes in all workspaces first."
+        plan.blocked["catalog"] = "Sync pending metadata changes first."
     elif (db.storage.local_copy_paths() or db.caches.offline_original_cached_count()
           or db.working_copies.count_with_working_copy()):
         plan.blocked["catalog"] = "Review working copies and offline originals in Storage first."

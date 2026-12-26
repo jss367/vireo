@@ -47,6 +47,7 @@ from metadata_search import has_metadata_rule
 from photo_payload import (
     attach_detections,
     attach_edit_recipes,
+    attach_location_names,
     attach_location_statuses,
     attach_nested_edit_recipes,
     attach_prediction_confidence,
@@ -1140,6 +1141,7 @@ def create_photos_blueprint(
             if photo:
                 photos.append(dict(photo))
         attach_location_statuses(db, photos)
+        attach_location_names(db, photos)
         attach_species(db, photos)
         attach_species_representatives(db, photos)
         attach_detections(db, photos)
@@ -1572,7 +1574,7 @@ def create_photos_blueprint(
             return json_error(str(exc), 400)
         expected = body.get("expected_workspace_id")
         if expected is not None and (type(expected) is not int or expected != db.catalog_key):
-            return json_error("Active workspace changed; preview the selection again", 409)
+            return json_error("The library changed; preview the selection again", 409)
         expected_primary = body.get("expected_primary_detection_id")
         if expected_primary is not None and (type(expected_primary) is not int or expected_primary <= 0):
             return json_error("expected_primary_detection_id must be a positive integer", 400)

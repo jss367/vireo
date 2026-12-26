@@ -8,7 +8,7 @@ interface JobHistoryRow {
   origin?: 'user' | 'system';
   reason?: string | null;
   type: string; status: string; started_at?: string | null; duration?: number | null;
-  summary?: string | null; result?: unknown; error_count?: number;
+  summary?: string | null; error?: string | null; coverage_incomplete?: boolean;
 }
 interface MoveFoldersResult {folders_moved: number; detections_moved: number; pending_changes_moved: number}
 interface Window {

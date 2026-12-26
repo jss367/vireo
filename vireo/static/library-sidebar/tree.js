@@ -1,27 +1,72 @@
-import {node,button} from './controls.js';
+import {node,button,failure} from './controls.js';
+import {hasDay} from './dates.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id:string|number|number[],exclude?:number[],op:string}} Choice */
+/** @typedef {'open'|'toggle'|'extend'|'exclude'} Action */
+/** @typedef {{axis:string, rows:Data[], opened:Set<string>, keyName:string, find:HTMLInputElement,
+ *   mode:HTMLSelectElement, list:HTMLElement, direct:HTMLInputElement, selected:Choice|undefined, empty:string,
+ *   choose:(axis:string,choice:Choice,label:string,action:Action)=>void}} Tree */
 
-/** @param {string} axis @param {Data[]} rows @param {Set<string>} opened @param {string} keyName
- * @param {HTMLInputElement} find @param {HTMLSelectElement} mode @param {HTMLElement} list @param {HTMLInputElement} direct
- * @param {Choice|undefined} selected @param {(axis:string,choice:Choice,label:string)=>void} choose */
-export function drawRows(axis,rows,opened,keyName,find,mode,list,direct,selected,choose,limit=250) {
+/** Which folders a choice includes and excludes, and which rows sit inside an included folder.
+ * @param {Choice|undefined} selected @param {Data[]} rows */
+function folderState(selected,rows) {
+  const ids = new Set(selected ? Array.isArray(selected.id) ? selected.id : [selected.id] : []);
+  const excluded = new Set(selected?.exclude || []);
+  const parents = new Map(rows.map(r => [r.id,r.tree_parent]));
+  /** @param {any} id */
+  const inside = id => {
+    let parent = parents.get(id);
+    for (let i=0; parent != null && i<100; i++) {
+      if (ids.has(parent)) return true;
+      parent = parents.get(parent);
+    }
+    return false;
+  };
+  return {ids,excluded,inside};
+}
+
+/** The name, state and exclude control of one folder row.
+ * @param {Tree} tree @param {Data} r @param {HTMLButtonElement} pick @param {HTMLElement} row
+ * @param {ReturnType<typeof folderState>} state @param {Choice} choice */
+function folderRow({axis,mode,direct,choose},r,pick,row,state,choice) {
+  const off = state.excluded.has(r.id);
+  // Tree and List show the name. The path is the tooltip, and Full paths prints it.
+  if (mode.value === 'full') pick.append(node('small',r.context));
+  else pick.title = r.context;
+  pick.setAttribute('aria-pressed',String(state.ids.has(r.id)));
+  if (off) {
+    row.classList.add('lv-excluded');
+    pick.append(node('small','Excluded'));
+  }
+  if (!off && (direct.checked || !state.inside(r.id))) return;
+  const omit = button('⊘',() => choose(axis,choice,r.label,'exclude'),'lv-omit');
+  omit.dataset.row = 'omit-' + r.id;
+  omit.setAttribute('aria-label','Exclude ' + r.label);
+  omit.setAttribute('aria-pressed',String(off));
+  omit.title = off ? 'Stop excluding this subfolder' : 'Exclude this subfolder';
+  row.append(omit);
+}
+
+/** @param {Tree} tree */
+export function drawRows(tree,limit=250) {
+  const {axis,rows,opened,keyName,find,mode,list,direct,selected,choose} = tree;
   const term = find.value.toLocaleLowerCase().trim();
-  const tree = mode.value !== 'list' && !term;
+  const nested = mode.value !== 'list' && !term;
   const parents = new Set(rows.map(r=>r.parent));
-  const compact = tree && axis === 'folders' && mode.value === 'tree';
+  const compact = nested && axis === 'folders' && mode.value === 'tree';
   const visible = new Map(/** @type {[any, Data[]][]} */ ([]));
+  const state = axis === 'folders' ? folderState(selected,rows) : null;
   const focus = document.activeElement;
   const id = focus instanceof HTMLElement && list.contains(focus) ? focus.dataset.row : null;
   const top = list.scrollTop;
   list.replaceChildren();
   for (const r of rows) {
-    if (tree && (!r.visible || compact && r.redundant)) continue;
-    if (!tree && !term && axis === 'folders' && !r.direct) continue;
-    if (!tree && !term && axis !== 'places' && parents.has(r.id)) continue;
+    if (nested && (!r.visible || compact && r.redundant)) continue;
+    if (!nested && !term && axis === 'folders' && !r.direct) continue;
+    if (!nested && !term && axis !== 'places' && parents.has(r.id)) continue;
     if (term && ![r.id,r.label,r.scientific,r.context,...(r.aliases || [])].some(
       word => String(word || '').toLocaleLowerCase().includes(term))) continue;
-    const parent = tree ? (compact ? r.compactParent : r.tree_parent) : null;
+    const parent = nested ? (compact ? r.compactParent : r.tree_parent) : null;
     const group = visible.get(parent) || [];
     group.push(r);
     visible.set(parent, group);
@@ -40,7 +85,7 @@ export function drawRows(axis,rows,opened,keyName,find,mode,list,direct,selected
         if (open) opened.delete(key);
         else opened.add(key);
         localStorage.setItem(keyName,JSON.stringify([...opened].slice(-150)));
-        drawRows(axis,rows,opened,keyName,find,mode,list,direct,selected,choose,limit);
+        drawRows(tree,limit);
       });
       toggle.dataset.row = 'expand-' + key;
       toggle.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + r.label);
@@ -48,27 +93,52 @@ export function drawRows(axis,rows,opened,keyName,find,mode,list,direct,selected
       row.append(toggle);
     }
     const value = r.op === 'only' ? key.replace(/:only$/, '') : r.id;
-    const pick = button(r.label, () => choose(axis, {id:value, op:axis === 'folders' && direct.checked ? 'exact' : r.op},
-      r.op === 'only' ? r.context + ' · ' + r.label : r.label), 'lv-grow');
+    const choice = {id:value, op:state && direct.checked ? 'exact' : r.op};
+    const label = r.op === 'only' ? r.context + ' · ' + r.label : r.label;
+    const pick = node('button', r.label, 'lv-grow');
+    pick.type = 'button';
+    // Command-click (Ctrl-click on Windows and Linux) adds a folder or a day to the combined set or
+    // removes it. Shift-click chooses a run of days.
+    const sets = !!state || axis === 'dates' && r.op === 'under';
+    pick.addEventListener('click', event => Promise.resolve().then(() =>
+      choose(axis,choice,label,!sets ? 'open' : event.shiftKey && !state ? 'extend' :
+        event.metaKey || event.ctrlKey ? 'toggle' : 'open')).catch(failure));
     pick.dataset.row = key;
-    if (r.context || r.scientific) pick.append(node('small', r.context || r.scientific));
-    pick.setAttribute('aria-pressed', String(Array.isArray(selected?.id) ? selected.id.includes(value) : selected?.id === value && (axis === 'folders' || selected?.op === r.op)));
-    if (axis === 'folders' && selected?.exclude?.includes(value)) pick.prepend('Excluded · ');
-    const count = axis === 'folders' && direct.checked ? r.direct : r.count;
-    pick.setAttribute('aria-label',[r.label,r.context,count + ' photos'].filter(Boolean).join(' · '));
-    row.append(pick, node('small', String(count)));
+    const count = state && direct.checked ? r.direct : r.count;
+    row.append(pick);
+    if (state) folderRow(tree,r,pick,row,state,choice);
+    else {
+      if (r.context || r.scientific) pick.append(node('small', r.context || r.scientific));
+      pick.setAttribute('aria-pressed', String(selected?.id === value && selected?.op === r.op ||
+        axis === 'dates' && hasDay(selected, String(value))));
+    }
+    const spoken = state ? [mode.value === 'full' && r.context, state.excluded.has(r.id) && 'Excluded'] : [r.context];
+    pick.setAttribute('aria-label',[r.label,...spoken,count + ' photos'].filter(Boolean).join(' · '));
+    row.append(node('small', String(count)));
     list.append(row);
     if (children && open) for (const child of children) draw(child, depth+1);
   }
   for (const row of visible.get(null) || []) draw(row, 0);
   if (remaining) list.append(button('Show more…', () => {
-    drawRows(axis,rows,opened,keyName,find,mode,list,direct,selected,choose,limit+250);
+    drawRows(tree,limit+250);
     const next = list.children[limit]?.querySelector('.lv-grow');
     if (next instanceof HTMLElement) next.focus();
   }));
-  if (!list.childElementCount) list.textContent = 'No matches';
+  if (!list.childElementCount) list.textContent = term ? 'No matches' : tree.empty;
   list.scrollTop = top;
   if (id) /** @type {HTMLButtonElement|null} */ (list.querySelector('button[data-row="' + CSS.escape(id) + '"]'))?.focus({preventScroll:true});
+}
+
+/** The sidebar is inert while a chosen row's photos load, which drops focus from that row.
+ * Returns the function that puts focus back on the row once the list is drawn again.
+ * @param {HTMLElement} list */
+export function holdFocus(list) {
+  const focus = document.activeElement;
+  const id = focus instanceof HTMLElement && list.contains(focus) ? focus.dataset.row : null;
+  return () => {
+    if (!id || document.activeElement !== document.body) return;
+    /** @type {HTMLButtonElement|null} */ (list.querySelector('button[data-row="' + CSS.escape(id) + '"]'))?.focus({preventScroll:true});
+  };
 }
 
 /** @param {KeyboardEvent} event */
@@ -78,6 +148,13 @@ export function moveFocus(event) {
   if (!(target instanceof HTMLButtonElement) || !(list instanceof HTMLElement)) return;
   const row = target.parentElement;
   if (!row) return;
+  // The keyboard form of Command-click and Shift-click. A browser may leave the modifier off the click
+  // it makes for Enter.
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || event.shiftKey) && target.classList.contains('lv-grow')) {
+    event.preventDefault();
+    target.dispatchEvent(new MouseEvent('click',{metaKey:event.metaKey,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey}));
+    return;
+  }
   const toggle = row.querySelector('button[aria-expanded]');
   const open = toggle?.getAttribute('aria-expanded') === 'true';
   if ((event.key === 'ArrowRight' && !open || event.key === 'ArrowLeft' && open) && toggle instanceof HTMLButtonElement) {

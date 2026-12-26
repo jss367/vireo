@@ -1,7 +1,7 @@
 /* Browse: detail-panel location editing (Google Places, keywords, EXIF suggestion). ES module (see
    browse/README.md). */
 import { selection } from './selection-state.js';
-import { state } from './state.js';
+import { state, updateCardLocation } from './state.js';
 import { VireoFilter, speciesNavigation, escapeHtml, googleMaps, safeFetch, setGoogleMapsCallback } from './shared.js';
 import { confirmBatchKeyword } from './batch-actions.js';
 import { _cfgPromise } from './config.js';
@@ -244,7 +244,7 @@ async function _afterLocationMutation(/** @type {number[]} */ photoIds, /** @typ
         }, {toast: false});
         (statusData.photos || []).forEach(function(/** @type {BrowsePhoto} */ updated) {
           var local = findBrowsePhoto(updated.id);
-          if (local) local.location_status = updated.location_status || 'none';
+          if (local) updateCardLocation(local, updated);
         });
       }
     } catch (e) {}

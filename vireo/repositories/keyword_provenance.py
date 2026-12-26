@@ -102,7 +102,7 @@ _MERGE_KEYWORD_ID_ACTIONS = (
 def _read_merge_rows(conn, src_id, dst_id):
     """Return the ``(src, dst)`` keyword rows the merge reads; either may be None."""
     src = conn.execute(
-        "SELECT name, type, is_species, latitude, longitude, taxon_id, "
+        "SELECT name, type, is_species, latitude, longitude, accuracy_m, taxon_id, "
         "source_taxon_id, place_id FROM keywords WHERE id = ?",
         (src_id,),
     ).fetchone()
@@ -130,13 +130,12 @@ def _transfer_place_id(conn, src, dst, src_id, dst_id):
     Google place at the wrong point (saved-suggestion ranking and map markers
     then use the stale location instead of the place's actual coordinates).
     """
-    place_id_transferred = (
+    if (
         src is not None
         and dst is not None
         and src["place_id"] is not None
         and dst["place_id"] is None
-    )
-    if place_id_transferred:
+    ):
         # The partial ``UNIQUE(place_id) WHERE place_id IS NOT NULL`` index
         # requires clearing the source first before moving the value.
         conn.execute(
@@ -144,9 +143,9 @@ def _transfer_place_id(conn, src, dst, src_id, dst_id):
             (src_id,),
         )
         conn.execute(
-            "UPDATE keywords SET place_id = ?, latitude = ?, longitude = ? "
+            "UPDATE keywords SET place_id = ?, latitude = ?, longitude = ?, accuracy_m = ? "
             "WHERE id = ?",
-            (src["place_id"], src["latitude"], src["longitude"], dst_id),
+            (src["place_id"], src["latitude"], src["longitude"], src["accuracy_m"], dst_id),
         )
 
 
@@ -200,12 +199,14 @@ def _fold_keyword_metadata(conn, src, dst, dst_id):
         conn.execute(
             """UPDATE keywords
                SET is_species        = 0,
+                   accuracy_m        = CASE WHEN latitude IS NULL AND longitude IS NULL
+                                            THEN ? ELSE accuracy_m END,
                    latitude          = COALESCE(latitude, ?),
                    longitude         = COALESCE(longitude, ?),
                    taxon_id          = NULL,
                    source_taxon_id   = NULL
                WHERE id = ?""",
-            (src["latitude"], src["longitude"], dst_id),
+            (src["accuracy_m"], src["latitude"], src["longitude"], dst_id),
         )
     else:
         # Fold ``source_taxon_id`` alongside ``taxon_id``: a
@@ -219,12 +220,14 @@ def _fold_keyword_metadata(conn, src, dst, dst_id):
         conn.execute(
             """UPDATE keywords
                SET is_species        = CASE WHEN ? = 1 THEN 1 ELSE is_species END,
+                   accuracy_m        = CASE WHEN latitude IS NULL AND longitude IS NULL
+                                            THEN ? ELSE accuracy_m END,
                    latitude          = COALESCE(latitude, ?),
                    longitude         = COALESCE(longitude, ?),
                    taxon_id          = COALESCE(taxon_id, ?),
                    source_taxon_id   = COALESCE(source_taxon_id, ?)
                WHERE id = ?""",
-            (src["is_species"], src["latitude"], src["longitude"],
+            (src["is_species"], src["accuracy_m"], src["latitude"], src["longitude"],
              src["taxon_id"], src["source_taxon_id"], dst_id),
         )
 
@@ -1546,7 +1549,7 @@ class KeywordProvenanceRepository:
         update_sql = (
             "UPDATE keywords SET "
             "  place_id = ?, "
-            "  latitude = ?, "
+            "  accuracy_m = NULL, latitude = ?, "
             "  longitude = ?, "
             "  name = ?, "
             "  parent_id = ? "
@@ -1660,7 +1663,7 @@ class KeywordProvenanceRepository:
                 )
             self.conn.execute(
                 "UPDATE keywords SET place_id = ?, type = 'location', "
-                "is_species = 0, taxon_id = NULL, latitude = ?, "
+                "is_species = 0, taxon_id = NULL, accuracy_m = NULL, latitude = ?, "
                 "longitude = ? WHERE id = ?",
                 (
                     place_id,
@@ -1709,7 +1712,7 @@ class KeywordProvenanceRepository:
                 )
             ):
                 self.conn.execute(
-                    "UPDATE keywords SET place_id = ?, latitude = ?, "
+                    "UPDATE keywords SET place_id = ?, accuracy_m = NULL, latitude = ?, "
                     "longitude = ? WHERE id = ?",
                     (place_id, latitude, longitude, clash["id"]),
                 )
@@ -1737,6 +1740,8 @@ class KeywordProvenanceRepository:
             "  type = 'location', "
             "  is_species = 0, "
             "  taxon_id = NULL, "
+            "  accuracy_m = CASE WHEN latitude IS excluded.latitude AND longitude IS excluded.longitude "
+            "                    THEN accuracy_m END, "
             "  latitude = excluded.latitude, "
             "  longitude = excluded.longitude "
             "RETURNING id"

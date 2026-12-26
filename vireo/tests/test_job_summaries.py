@@ -249,7 +249,7 @@ def test_non_model_downloads_keep_their_details():
     assert out["summary"] == "MegaDetector downloaded (233.4 MB)"
     assert out["details"] == ["Saved to /m/md_v6.onnx"]
 
-    # Unknown download-* types without a model id keep their fields as details.
+    # Unknown downloads may describe their size and location.
     out = describe_result("download-something",
                           {"status": "downloaded", "size": "12 MB", "path": "/x/y"})
     assert out["summary"] == "Download complete"
@@ -297,14 +297,100 @@ def test_verify_hashes_reports_every_problem_count():
     assert out["summary"] == "0 files checked"
 
 
-def test_generic_orders_nonzero_counts_before_zero_ones():
-    out = describe_result("some-audit", {
-        "checked": 100, "ok": 95, "baselined": 0, "modified": 0, "corrupt": 0,
-        "unreadable": 1, "missing": 1,
+def test_every_job_has_a_result_describer_or_writes_its_own_summary():
+    from job_summaries import _COVERAGE_DESCRIBERS, _DESCRIBERS
+    from job_type_names import JOB_TYPE_NAMES
+
+    authored = {
+        "browsing-cache-cleanup", "browsing-cache-review", "catalog-backup",
+        "catalog-backups", "catalog-restore-prepare", "highlight-ranking",
+        "preview-cache-maintenance", "send-to-nas", "thumb_path_backfill",
+        "thumbnail-camera-rendering",
+    }
+    assert JOB_TYPE_NAMES.keys() - _DESCRIBERS.keys() - _COVERAGE_DESCRIBERS.keys() == authored
+
+
+def test_worker_fields_are_private_by_default_across_all_job_types():
+    from job_type_names import JOB_TYPE_NAMES
+
+    private = {
+        "publication_token": "internal-example", "unexpected": "internal-example",
+        "another_notice": "internal-example", "trace": ["internal-example"],
+        "raw": {"secret": "internal-example"}, "internal_counter": 912345,
+    }
+    for kind in [*JOB_TYPE_NAMES, "download-something", "some-new-job"]:
+        result = describe_result(kind, private)
+        assert "internal" not in str(result).lower(), kind
+        assert "912" not in str(result), kind
+    assert not describe_result("some-new-job", private)["summary"]
+    assert not describe_result("some-new-job", private)["details"]
+
+
+def test_unrecognized_result_preserves_only_intentional_messages_and_exact_totals():
+    out = describe_result("some-bulk-job", {
+        "summary": "3 photos processed", "errors_total": 900,
+        "errors": ["Drive missing", {"filename": "x.jpg", "message": "Locked", "token": "private"}],
+        "notes": ["Try again after reconnecting."], "unfamiliar": ["private"],
     })
-    assert out["summary"] == "Checked: 100, Ok: 95, Unreadable: 1, Missing: 1"
-    # A boolean ok is still treated as bookkeeping.
-    assert describe_result("x", {"ok": True, "count": 2})["summary"] == "Count: 2"
+    assert out["summary"] == "3 photos processed"
+    assert out["details"] == ["900 errors (showing 2):", "Drive missing", "x.jpg: Locked",
+                              "1 note:", "Try again after reconnecting."]
+    out = describe_result("unknown", {"error": {"token": "private"}, "errors": [{"debug": "private"}]})
+    assert "private" not in str(out)
+    assert out["error"]
+
+
+def test_describer_exception_does_not_expose_worker_fields(monkeypatch):
+    from job_summaries import _DESCRIBERS
+
+    def broken(result, config):
+        raise ValueError("unsupported result")
+
+    monkeypatch.setitem(_DESCRIBERS, "scan", broken)
+    out = describe_result("scan", {"errors": ["Card offline"], "internal": "private"})
+    assert out["summary"] == "1 error"
+    assert out["details"] == ["1 error:", "Card offline"]
+
+
+def test_comparison_selects_destination_photo_and_distinguishes_choice_and_review():
+    result = {"ok": True, "photo_id": 2, "species": "Northern Cardinal", "publication_token": "private",
+              "preparation": {"compared": 12, "measurements_reused": 4},
+              "recommendation": {"state": "ready", "primary": 1, "inat": 2, "photos": [
+                  {"id": 1, "filename": "cover.jpg", "token": "private"},
+                  {"id": 2, "filename": "detail.jpg", "token": "private"}]}}
+    out = describe_result("prepare-inat", result)
+    assert out["summary"] == "Choose a photo for the observation · Northern Cardinal"
+    assert "12 candidate photos checked · Reused measurements for 4 photos" in out["details"]
+    assert "detail.jpg" in str(out) and "cover.jpg" not in str(out)
+    assert "didn’t post" in str(out) and "private" not in str(out)
+    out = describe_result("prepare-highlights", result)
+    assert "Highlight ready for review" in out["summary"]
+    assert "cover.jpg" in str(out) and "detail.jpg" not in str(out) and "private" not in str(out)
+    result["recommendation"]["primary"] = 2
+    assert describe_result("prepare-inat", result)["summary"] == "Observation ready for review · Northern Cardinal"
+    result["recommendation"]["state"] = "review"
+    assert "needs review" in describe_result("prepare-inat", result)["summary"]
+    out = describe_result("prepare-inat", {"ok": False, "errors": ["Choose a photo manually"]})
+    assert out["summary"] == "No photo prepared"
+    assert "Choose a photo manually" in out["details"]
+    batch = describe_result("prepare-inat", {"ready": 2, "needs_review": 1, "summary": "2 ready, 1 needs review"})
+    assert batch["summary"] == "2 ready, 1 needs review"
+    assert "didn’t post" in str(batch)
+
+
+def test_finished_jobs_describe_counts_and_actions_without_internal_fields():
+    cases = [
+        ("video-scan", {"indexed": 3, "warnings": ["Unreadable date"]}, "3 videos indexed · 1 warning"),
+        ("video-analysis", {"moments": 1, "samples": 11}, "1 possible sighting in 11 frames checked"),
+        ("video-proxy", {"ready": True}, "Playback copy ready"),
+        ("video-frame", {"photo_id": 8, "path": "/clip.jpg"}, "Video frame saved as a photo"),
+        ("edit-suggestions", {"ready": 4, "skipped": 2}, "4 suggested edits ready to review, 2 skipped"),
+        ("archive-analysis", {"plan_id": "private"}, "Move plan ready for review. No files moved."),
+        ("work-locally-folder-discard", {"folders": [{"discarded": True}]}, "1 local folder copy removed"),
+        ("import", {"imported": 5, "skipped": 4}, "5 photos imported from Lightroom, 4 skipped"),
+    ]
+    for kind, result, expected in cases:
+        assert describe_result(kind, result)["summary"] == expected
 
 
 def test_failure_records_keep_photo_ids_and_prefer_reasons():
@@ -446,33 +532,18 @@ def test_card_cleanup_delete_uses_exact_totals_for_sampled_lists():
     assert out["details"][2] == "Skipped (showing 500 of 990):"
     assert out["details"][-1] == "and 490 more"
 
-    # Unknown job types get the same exact-total treatment from the fallback.
-    out = describe_result("some-bulk-job", {"done": 3, "skipped": skipped[:2], "skipped_total": 900})
-    assert out["summary"] == "Done: 3, 900 skipped"
-    assert out["details"][0] == "900 skipped (showing 2):"
 
 
-def test_generic_hides_ids():
-    out = describe_result("import-in-place", {"discovered": 3, "indexed": 3,
-                                              "process_job_id": "pipeline-1"})
-    assert out["summary"] == "Discovered: 3, Indexed: 3"
-
-
-def test_generic_fallback_humanizes_unknown_shapes():
-    out = describe_result("some-new-job", {
-        "ok": True, "photos_indexed": 200, "skipped_files": ["a.jpg", "b.jpg"],
-        "nested": {"x": 1}, "label": "", "ratio": 0.5,
-    })
-    assert out["summary"] == "Photos indexed: 200, 2 skipped files, Ratio: 0.5"
-    assert out["details"] == ["2 skipped files:", "a.jpg", "b.jpg"]
-    assert "ok" not in out["summary"].lower().split(",")[0]
-
-    # Opaque records get counted, never dumped field by field.
+def test_import_and_local_copy_describe_their_work():
+    out = describe_result("import-in-place", {"discovered": 3, "indexed": 3, "process_job_id": "pipeline-1"})
+    assert out["summary"] == "3 photos indexed in place"
     out = describe_result("work-locally-folder-stage",
                           {"folders": [{"ok": True, "root_folder_id": 144, "files": 3275}]})
-    assert out["summary"] == "1 folder"
+    assert out["summary"] == "3,275 files copied for local work"
     assert out["details"] == []
 
+
+def test_known_single_step_results():
     assert describe_result("download-taxonomy", {"ok": True})["summary"] == "Taxonomy downloaded"
     assert describe_result("download-model", {"model_id": "bioclip-2", "weights_path": "hf-hub:x"})["summary"] == "Model bioclip-2 downloaded"
     assert describe_result("scan", {"photos_indexed": 1639})["summary"] == "1,639 photos indexed"
@@ -492,7 +563,7 @@ def test_failed_job_leads_with_error_and_keeps_partial_progress():
                                        "error": "[model_loader] Fatal: incomplete"})
     assert out["summary"] == "[model_loader] Fatal: incomplete"
     assert "Duration" not in " ".join(out["details"])
-    assert out["details"] == ["1 error", "1 error:", "[model_loader] Fatal: incomplete"]
+    assert out["details"] == []
 
 
 def test_failed_pipeline_history_leads_with_failure_even_for_existing_rows():
@@ -534,7 +605,7 @@ def test_completed_pipeline_history_summarizes_work_after_skipped_scan():
 
 def test_non_dict_results():
     assert describe_result("x", None) == {"summary": "", "details": [], "error": None}
-    assert describe_result("x", "done")["summary"] == "done"
+    assert describe_result("x", "opaque worker value")["summary"] == ""
     assert describe_result("x", 5)["summary"] == ""
 
 
@@ -552,6 +623,9 @@ def test_legacy_history_summaries_are_recomputed(tmp_path):
     runner = JobRunner(db=db)
 
     rows = [
+        ("token", "prepare-inat", '{"ok":true,"photo_id":12,"publication_token":"private"}',
+         '[]', "Publication token: private", "{}"),
+        ("unknown", "retired-job", '{"signature":"private"}', '[]', "Signature: private", "{}"),
         ("legacy", "batch-delete", '{"ok": true, "deleted": 28, "trashed": 28, "trash_failed": [], "failed_photo_ids": []}',
          '[]', "ok: True, deleted: 28, trashed: 28", '{"mode": "disk"}'),
         ("steps", "scan", '{"photos_indexed": 5}',
@@ -574,6 +648,10 @@ def test_legacy_history_summaries_are_recomputed(tmp_path):
     db.conn.commit()
 
     by_id = {r["id"]: r for r in runner.get_history(db, limit=10)}
+    assert by_id["token"]["summary"] == "Observation ready for review"
+    assert "private" not in str(by_id["token"]["result_details"])
+    assert "private" not in by_id["unknown"]["summary"]
+    assert by_id["token"]["result"]["publication_token"] == "private"
     assert by_id["legacy"]["summary"] == "28 photos removed from Vireo, 28 files moved to Trash"
     assert by_id["steps"]["summary"] == "142 folders"
     assert by_id["authored"]["summary"] == "Move failed — rsync timed out"
@@ -607,7 +685,7 @@ def test_failed_snapshot_with_partial_result_carries_fatal_error(tmp_path):
     assert snap["status"] == "failed"
     assert snap["error"] == "2/5 photos could not be cached: disk full"
     assert snap["summary"] == "2/5 photos could not be cached: disk full"
-    assert any("Cached: 3" in line for line in snap["result_details"])
+    assert any("3 originals copied for offline use" in line for line in snap["result_details"])
 
     row = runner.get_history(db, limit=1)[0]
     assert row["summary"] == snap["summary"]
@@ -872,3 +950,25 @@ def test_subject_retry_review_is_separate_from_failed_and_unattempted_photos():
                               "1 for manual review · 1 without results")
     assert "Photo 2: no qualifying subject" in out["details"]
     assert any("changed" in line for line in out["details"])
+
+
+def test_capped_failures_report_the_total_without_counting_the_sample_twice():
+    out = describe_result("export", {
+        "exported": 2, "errors": [f"{n}.jpg failed" for n in range(20)], "errors_total": 1100,
+    })
+    assert out["summary"] == "2 photos exported, 1,100 errors"
+    assert out["details"][0] == "1,100 errors (showing 10):"
+    assert out["details"][-1] == "9.jpg failed"
+    assert describe_result("unknown", {"errors_total": 25})["summary"] == "25 errors"
+
+
+def test_malformed_notices_never_become_raw_records():
+    private = {"token": "private"}
+    for kind, payload in [
+        ("classify", {"taxonomy_notice": private, "faint_notice": [private]}),
+        ("pipeline", {"stages": {"classify": {"faint_notice": private}}}),
+        ("release-local-originals", {"kept_reasons": [private]}),
+        ("export", {"destination": private}),
+        ("cull", {"keep_review_message": private}),
+    ]:
+        assert "private" not in str(describe_result(kind, payload)), kind

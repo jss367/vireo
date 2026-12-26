@@ -7,7 +7,7 @@
 #library [hidden] { display:none !important; }
 #library :is(main,aside) { min-width:0; overflow:auto; padding:16px 20px 48px; }
 #library aside { border-right:1px solid var(--border-secondary); padding:18px 14px 44px; background:var(--bg-secondary); scroll-padding-top:52px; }
-#library :is(select,button,input:not([type=checkbox])):not(:where(.vf-bar *, .website section *, .website header *)) { border:1px solid var(--border-secondary); color:inherit;
+#library :is(select,button,input:not([type=checkbox])):not(:where(.vf-bar *, .website section *, .website header *, #keywordManager *)) { border:1px solid var(--border-secondary); color:inherit;
   background:var(--bg-tertiary); border-radius:6px; font:inherit; padding:5px 9px; min-width:0; max-width:100%; }
 #library :is(button,select,summary) { cursor:pointer; }
 #library button:hover:not(:where(.vf-bar *)) { background:color-mix(in srgb,var(--accent) 14%,var(--bg-secondary)); border-color:var(--accent); }
@@ -50,7 +50,25 @@
 #library .lv-row button { border-color:transparent; text-align:left; background:transparent; padding:4px; overflow-wrap:anywhere; }
 #library .lv-grow small { display:block; }
 #library .lv-grow { flex:1; }
+/* Shift-click on a row chooses a run of rows and must not select their text. */
+#library .lv-list .lv-grow { -webkit-user-select:none; user-select:none; }
 #library .lv-row small { flex:none; font-variant-numeric:tabular-nums; }
+#library .lv-row .lv-help { flex:none; width:18px; height:18px; margin-left:6px; padding:0; border-radius:50%; border-color:var(--border-secondary);
+  color:var(--text-secondary); font-size:11px; line-height:1; text-align:center; }
+#library .lv-hint { display:block; margin:2px 0 4px; }
+#library .lv-chosen { margin:4px 0; }
+#library .lv-chosen button { padding:1px 6px; color:var(--accent); }
+/* A folder row's exclude control appears when the row is pointed at or holds focus, and stays while it is on. */
+#library .lv-row .lv-omit { flex:none; opacity:0; padding:0 5px; color:var(--text-secondary); font-size:15px; line-height:1.2; }
+#library .lv-row:is(:hover,:focus-within) .lv-omit { opacity:1; }
+#library .lv-row .lv-omit[aria-pressed=true] { opacity:1; color:var(--danger); border-color:transparent; background:transparent; }
+@media(hover:none) { #library .lv-row .lv-omit { opacity:1; } }
+#library .lv-excluded .lv-grow { color:var(--text-secondary); text-decoration:line-through; }
+#library .lv-excluded .lv-grow small { display:inline-block; width:100%; }
+#library .lv-menu { list-style:none; margin:0; padding:0 0 6px; }
+#library .lv-menu :is(a,button) { display:block; box-sizing:border-box; width:100%; padding:5px 6px; border:1px solid transparent; border-radius:6px;
+  color:inherit; background:transparent; font:inherit; text-align:left; text-decoration:none; }
+#library .lv-menu a:hover { background:color-mix(in srgb,var(--accent) 14%,var(--bg-secondary)); border-color:var(--accent); }
 #libraryFilters { margin-bottom:6px; }
 #libraryFilters .vf-search-suggest { position:static; margin-top:4px; box-shadow:none; }
 #libraryFilters .vf-primary { align-items:flex-start; }
@@ -81,20 +99,33 @@
 #library :is(.lv-card,.lv-frame)[data-color-label] > button { border-bottom:4px solid var(--lv-tint); }
 #library .lv-card:has(input:indeterminate) { box-shadow:0 0 0 2px var(--accent); }
 #library .lv-card:has(> input:checked) { background:color-mix(in srgb,var(--accent) 18%,var(--bg-secondary)); box-shadow:0 0 0 2px var(--accent); }
-#library .lv-card:focus-within { outline:2px solid var(--accent); outline-offset:3px; }
-#library .lv-card > button:first-child:focus-visible { outline:none; }
+#library :is(.lv-card,.lv-frame):has(> button:first-child:focus-visible) { outline:2px dashed var(--text-primary); outline-offset:3px; }
+#library :is(.lv-card,.lv-frame) > button:first-child:focus-visible { outline:none; }
 #library .lv-card button { width:100%; padding:0; border:0; background:none; text-align:left; }
+#library .lv-tag-actions { display:flex; flex-wrap:wrap; border-top:1px solid var(--border-primary); }
+#library .lv-tag-actions button { flex:1 0 auto; width:auto; text-align:center; color:var(--text-secondary); font-size:13px; padding:7px 10px; }
+#library .lv-tag-actions button:hover { color:var(--accent); background:var(--accent-dim); }
 #library .lv-card img { display:block; aspect-ratio:1.4; width:100%; object-fit:contain; background:#111; }
 #library .lv-thumbnail { display:block; position:relative; }
 #library .lv-thumbnail span { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;
   color:var(--text-secondary); background:var(--bg-tertiary); font-size:12px; }
 #library .lv-card :is(strong,small) { display:block; padding:5px 10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#library .lv-card small { padding-top:0; }
-#library .lv-card small:has(time) { display:flex; flex-wrap:wrap; justify-content:space-between; column-gap:1em; }
-#library .lv-card small > span { overflow:hidden; text-overflow:ellipsis; }
-#library .lv-card time { white-space:normal; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+#library .lv-card small { display:flex; align-items:center; flex-wrap:wrap; gap:2px 6px; }
+#library .lv-card strong + small { padding-top:0; }
+#library .lv-card small > span { line-height:1.65; }
+#library .lv-card-details, #library .lv-card-place { overflow:hidden; text-overflow:ellipsis; }
+#library .lv-card-place { flex-basis:100%; }
+#library .lv-card-flag { display:inline-flex; align-items:center; gap:3px; border-radius:4px; padding:0 5px; font-weight:600; }
+#library .lv-card-flag.lv-pick,
+#library .lv-flags .lv-pick[aria-pressed=true] { background:var(--success); color:var(--success-text); border-color:var(--success); }
+#library .lv-card-flag.lv-reject,
+#library .lv-flags .lv-reject[aria-pressed=true] { background:var(--danger); color:var(--danger-text); border-color:var(--danger); }
+#library .lv-card-rating { color:var(--text-primary); font-weight:600; }
+#library .lv-card-rating span { color:var(--warning); font-size:1.15em; line-height:1; }
+#library .lv-card time { flex-basis:100%; white-space:normal; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 #library .lv-card time span { display:inline-block; }
-#library .lv-card input { position:absolute; top:7px; left:7px; width:17px; height:17px; accent-color:var(--accent); }
+#library .lv-card input { position:absolute; top:7px; left:7px; width:22px; height:22px; margin:0; cursor:pointer;
+  accent-color:var(--accent); filter:drop-shadow(0 1px 2px #0009); }
 #library h3 { grid-column:1/-1; margin:12px 0 3px; overflow-wrap:anywhere; }
 #library .lv-loading { justify-content:center; color:var(--text-secondary); }
 #library .lv-loading:not(:empty) { padding-block:10px; }
@@ -152,9 +183,8 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library h2.lv-kicker { margin:20px 0 2px; }
 #transitionNotice { padding:10px 0; color:var(--text-secondary); }
 #library #previousTools .lv-tools { margin:10px 0; }
-#library #libraryMaintenance a, #library #previousTools a, #library .lv-empty a { color:var(--accent); }
+#library #previousTools a, #library .lv-empty a { color:var(--accent); }
 #library .lv-empty { grid-column:1/-1; padding:40px; text-align:center; }
-#libraryFolders { margin:12px 0; width:100%; }
 #library .lv-source { border-top:1px solid var(--border-secondary); margin:16px 0; padding-top:12px; overflow-wrap:anywhere; }
 #library .lv-path { display:block; text-align:left; overflow-wrap:anywhere; margin:6px 0; }
 #library dialog textarea { width:100%; resize:vertical; padding:8px; border:1px solid var(--border-secondary);
@@ -186,12 +216,28 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library .lv-stage img { display:block; pointer-events:none; }
 #library .lv-zoomed { cursor:grab; touch-action:none; }
 #library .lv-zoomed:active { cursor:grabbing; }
-#library .lv-marks { margin-left:auto; font-weight:600; color:var(--accent); }
+#library .lv-controls small:empty { display:none; }
+#library .lv-review { display:flex; align-items:center; flex-wrap:wrap; gap:8px 18px; margin:10px 0; }
+#library .lv-review > span { display:inline-flex; align-items:center; gap:6px; }
+#library .lv-review small { flex-basis:100%; }
+#library .lv-review small:empty { display:none; }
+#library .lv-review .lv-stars { gap:0; }
+#library .lv-review .lv-stars button { padding:0 2px; border:0; background:none; font-size:21px; line-height:1;
+  color:color-mix(in srgb,var(--text-secondary) 45%,transparent); }
+#library .lv-review .lv-stars button.lv-on { color:var(--accent); }
+#library .lv-review .lv-stars button:hover:not(:disabled) { color:var(--accent); }
+#library .lv-review .lv-labels button { width:20px; height:20px; padding:0; border-radius:50%;
+  border:2px solid transparent; background:var(--lv-tint); }
+#library .lv-review .lv-labels button[aria-pressed=true] {
+  box-shadow:0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary); }
+#library .lv-facts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 14px; margin:12px 0; }
+#library .lv-facts dt { color:var(--text-secondary); }
+#library .lv-facts dd { margin:0; overflow-wrap:anywhere; }
 #library dialog.lv-fullscreen { width:100vw; height:100dvh; max-width:none; max-height:none; padding:0;
   border:none; border-radius:0; background:#111; color:white; overflow:hidden; }
 #library .lv-fullscreen #viewSurface { height:100%; background:#111; }
 #library .lv-fullscreen #dialogBody { height:100%; display:flex; flex-direction:column; }
-#library .lv-fullscreen #dialogBody > :not(.lv-stage,.lv-controls,.lv-photo-title,h2) { display:none; }
+#library .lv-fullscreen #dialogBody > :not(.lv-stage,.lv-controls,.lv-review,.lv-photo-title,h2) { display:none; }
 #library .lv-fullscreen #closeViewDialog { position:absolute; top:6px; right:10px; z-index:1; }
 #library .lv-fullscreen .lv-photo-title { margin:8px 50px 8px 14px; }
 #library .lv-fullscreen h2 { margin:8px 50px 8px 14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -202,8 +248,12 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library .lv-fullscreen .lv-controls { margin:8px 12px; max-height:28vh; overflow:auto; }
 #library .lv-fullscreen button { color:var(--text-primary); }
 #library .lv-fullscreen #dialogError:not(:empty) { position:absolute; bottom:55px; left:12px; color:var(--text-primary); }
-#library .lv-fullscreen .lv-controls small { color:#ccc; }
+#library .lv-fullscreen .lv-review { margin:0 12px 8px; }
+#library .lv-fullscreen :is(.lv-controls,.lv-review) small { color:#ccc; }
 #library .lv-fullscreen .lv-controls button[aria-pressed=true] { background:var(--accent); color:#111; }
+#library .lv-fullscreen .lv-stars button { color:#777; }
+#library .lv-fullscreen .lv-stars button.lv-on { color:var(--accent); }
+#library .lv-fullscreen .lv-labels button[aria-pressed=true] { box-shadow:0 0 0 2px #111, 0 0 0 4px #fff; }
 
 #library .lv-card:has(.lv-stack) { display:flex; flex-direction:column; }
 #library .lv-card:has(.lv-stack[open]) { grid-column:1/-1; }
@@ -219,6 +269,13 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #library .lv-histogram canvas { display:block; width:min(320px,100%); background:#151719; border-radius:5px; }
 #library .lv-histogram small { display:block; margin-top:5px; }
 /* The inspector shares the grid's viewport, independent of its scroll position. */
+/* The selection count hangs on the button's corner, out of the row's flow, so
+   checking photos never changes the toolbar's width or height. */
+#library #actionMenu { position:relative; white-space:nowrap; }
+#selectedCount { position:absolute; top:-6px; right:-6px; padding:0 5px; border-radius:8px; pointer-events:none;
+  font-size:10.5px; line-height:15px; font-weight:700; font-variant-numeric:tabular-nums;
+  background:var(--accent); color:var(--accent-text,#111); }
+#library #actionMenu[aria-expanded=true] { color:var(--accent); border-color:var(--accent); }
 #library #toggleInspector { display:inline-flex; align-items:center; gap:6px; margin-left:auto; }
 #library #toggleInspector[aria-expanded=true] { color:var(--accent); border-color:var(--accent); }
 #inspectorDivider { cursor:col-resize; touch-action:none; user-select:none; }

@@ -5,6 +5,7 @@ import json
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.library_filters import add_filter
 from vireo.tests.wait import wait_for_job_via_runner
 
 
@@ -74,9 +75,9 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
 
     page.goto(f"{root}/library")
     expect(page.locator(".lv-card")).to_have_count(5)
-    page.locator("#viewFilter").select_option(label="Exported")
+    add_filter(page, "Exported")
     expect(page.locator(".lv-card")).to_have_count(1)
-    page.locator(".lv-card img").click()
+    page.locator(".lv-card img").dblclick()
     history.locator("summary").click()
     expect(history.locator("article")).to_have_count(2)
     # The download goes through fetch (which carries any review scope header),
@@ -124,13 +125,13 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
     page.route("**/exports/*/reveal", lambda route: route.fulfill(json={"ok": True}))
     card.click(button="right")
     expect(menu.get_by_text("Reveal in Finder", exact=True)).to_be_visible()
-    expect(menu.get_by_text("Reveal Latest JPEG Export in Finder")).to_be_visible()
+    expect(menu.get_by_text("Reveal latest JPEG export in Finder")).to_be_visible()
     with page.expect_request(f"{root}/api/files/reveal") as pair:
-        menu.get_by_text("Reveal Paired JPEG in Finder").click()
+        menu.get_by_text("Reveal paired JPEG in Finder").click()
     assert pair.value.post_data_json == {"photo_id": pid, "target": "paired_jpeg"}
     card.click(button="right")
     with page.expect_request(f"{root}/api/photos/{pid}/exports/{latest['id']}/reveal"):
-        menu.get_by_text("Reveal Latest JPEG Export in Finder").click()
+        menu.get_by_text("Reveal latest JPEG export in Finder").click()
     other = live_server["data"]["photos"][1]
     with page.expect_response(f"{root}/api/photos/{other}/reveal-targets"):
         page.locator(f'.grid-card[data-id="{other}"]').click(button="right")

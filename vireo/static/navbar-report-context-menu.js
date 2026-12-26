@@ -265,6 +265,15 @@ function _renderItem(item){
   if (item.chips) {
     const row = document.createElement('div');
     row.className = 'vireo-ctx-chips';
+    // A labeled row says what its glyphs set ("Rating", "Flag").
+    if (item.label) {
+      const name = document.createElement('span');
+      name.className = 'vireo-ctx-chips-label';
+      name.textContent = item.label;
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', item.label);
+      row.appendChild(name);
+    }
     item.chips.forEach(c => {
       const b = document.createElement('span');
       b.className = 'vireo-ctx-chip' + (c.active ? ' is-active' : '') +
@@ -277,9 +286,9 @@ function _renderItem(item){
       if (c.color) {
         b.dataset.color = c.color;
         if (!c.disabled) b.setAttribute('data-color-label-control', '');
-        b.dataset.colorLabelBaseTitle = c.colorBaseTitle || c.color;
-        b.dataset.colorLabelBaseAria =
-          (c.colorBaseTitle || c.color) + ' label';
+        // The base names the action a click takes, e.g. "Set red label".
+        b.dataset.colorLabelBaseTitle = b.dataset.colorLabelBaseAria =
+          c.colorBaseTitle || c.color + ' label';
         b.setAttribute('aria-label', b.dataset.colorLabelBaseAria);
       }
       if (!c.disabled) {
@@ -301,7 +310,8 @@ function _renderItem(item){
     return row;
   }
   const d = document.createElement('div');
-  d.className = 'vireo-ctx-item' + (item.disabled ? ' vireo-ctx-disabled' : '');
+  d.className = 'vireo-ctx-item' + (item.disabled ? ' vireo-ctx-disabled' : '') +
+    (item.danger ? ' vireo-ctx-danger' : '');
   d.textContent = item.label ?? '';
   prepareContextMenuItem(d, item.disabled);
   if (item.disabled && item.disabledHint) d.title = item.disabledHint;

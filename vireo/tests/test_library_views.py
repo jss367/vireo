@@ -39,6 +39,23 @@ def post(client, **opts):
     return result.get_json()
 
 
+def test_card_place_tags_are_independent_of_coordinates(shared):
+    client, db, _, _, _ = shared
+    with db.transaction():
+        db.set_photo_location(1, db.get_or_create_text_location("Meadow Trail"))
+        db.conn.execute("UPDATE photos SET latitude = 12, longitude = 34 WHERE id = 2")
+
+    cards = {p["id"]: p for p in post(client, view=view())["photos"]}
+    assert cards[1]["location_name"] == "Meadow Trail"
+    assert cards[1]["location_status"] == "none"
+    assert cards[2]["location_name"] is None
+    assert cards[2]["location_status"] == "exif"
+
+    assert client.post("/api/config", json={"browse_card_fields": ["location_status"]}).status_code == 200
+    cards = post(client, view=view())["photos"]
+    assert all("location_name" not in card for card in cards)
+
+
 def test_preparation_confirmation_requires_the_entire_visible_selection(shared):
     client, db, owner, photo, _ = shared
     ids = [1, photo]
@@ -676,6 +693,63 @@ def test_library_date_ranges_use_inclusive_camera_days_and_leave_other_dates_sel
         assert client.post("/api/library/resolve", json=dict(view=dates(invalid))).status_code == 400
 
 
+def test_library_day_sets_match_only_the_chosen_camera_days(shared):
+    client, db, _, remote, _ = shared
+    with db.transaction():
+        db.conn.executemany("UPDATE photos SET timestamp=? WHERE id=?", [
+            ("2026-12-06T00:10:00+12:00", 1), ("2026-12-07T23:59:59.999999-08:00", 2),
+            ("2026-12-08T09:00:00", 3), ("2026-12-10T09:00:00", remote),
+        ])
+
+    def days(chosen):
+        return view(choices={"dates": {"op": "days", "id": chosen}})
+
+    # Consecutive days join one span; the gap at Dec 9 keeps Dec 10 separate.
+    chosen = days("2026-12-06,2026-12-07,2026-12-10")
+    assert set(post(client, view=chosen, ids_only=True)["ids"]) == {1, 2, remote}
+    assert post(client, view=days("2026-12-08"), ids_only=True)["ids"] == [3]
+    assert set(post(client, view=days("2026-12-10,2026-12-06"), ids_only=True)["ids"]) == {1, remote}
+    nodes = client.post("/api/library/navigation", json=dict(view=chosen, section="dates")).get_json()["nodes"]
+    assert "2026-12-08" in {node["id"] for node in nodes}
+    for invalid in ("", "2026-12-06,", "2026-02-30", "20261206", "2026-12"):
+        assert client.post("/api/library/resolve", json=dict(view=days(invalid))).status_code == 400
+
+
+def test_library_day_sets_refuse_too_many_separate_runs(shared):
+    client, _, _, _, _ = shared
+
+    def status(years):
+        chosen = ",".join(f"{2000 + year}-01-01" for year in range(years))
+        return client.post("/api/library/resolve", json=dict(view=view(
+            choices={"dates": {"op": "days", "id": chosen}}))).status_code
+
+    assert (status(1000), status(1001)) == (200, 400)
+
+
+def test_library_day_sets_stay_within_sqlite_expression_depth():
+    import sqlite3
+
+    from repositories.navigation import _MAX_DAY_RUNS, date_condition
+
+    conn = sqlite3.connect(":memory:")
+    conn.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 1000)
+    conn.execute("CREATE TABLE photos (id INTEGER PRIMARY KEY, timestamp TEXT)")
+    conn.executemany("INSERT INTO photos (timestamp) VALUES (?)",
+                     [("2000-01-01T09:00:00",), ("2000-01-02T09:00:00",),
+                      (f"{1999 + _MAX_DAY_RUNS}-01-01T09:00:00",)])
+    chosen = ",".join(f"{2000 + year}-01-01" for year in range(_MAX_DAY_RUNS))
+    sql, params = date_condition("days", chosen)
+    rows = conn.execute(f"SELECT id FROM photos p WHERE {sql} ORDER BY id", params).fetchall()
+    assert rows == [(1,), (3,)]
+
+
+def test_library_day_sets_read_in_shooting_order():
+    from library_view import LibraryView
+
+    chosen = view(choices={"dates": {"op": "days", "id": "2026-12-06,2026-12-08"}})
+    assert LibraryView.parse(chosen).default_sort() == "date"
+
+
 def test_library_year_follows_camera_dates_and_preserves_page_ties(shared):
     client, db, _, remote, sibling = shared
     stamp = "2026-01-01T00:10:00+12:00"
@@ -787,6 +861,7 @@ def test_streamed_visual_scope_obeys_individual_grants_and_model_coverage(shared
     assert {row["id"] for row in data["photos"]} == {1, remote}
     assert data["coverage"]["indexed"] == 2
     assert data["coverage"]["candidates"] == 4
+    assert data["visual_search"] is True
 
     # The older photo scores higher. A date sort would put it last.
     with db.transaction():
@@ -1233,3 +1308,201 @@ def test_large_inspector_location_fill_checks_the_whole_selection_and_undoes_onc
     assert client.post("/api/undo").status_code == 200
     assert not db.photo_keywords.photo_ids_tagged_with(marsh, ids)
     assert db.photo_keywords.photo_ids_tagged_with(beach, ids) == {ids[0], ids[-1]}
+
+
+def _review_set(client, name, **target):
+    preview = client.post("/api/library/preview", json=dict(action="collection", **target))
+    assert preview.status_code == 200, preview.json
+    created = client.post(
+        "/api/library/collections", json=dict(action="collection", token=preview.json["token"], name=name)
+    )
+    assert created.status_code == 200, created.json
+    return created.json
+
+
+def test_a_view_finds_the_review_set_made_from_all_of_it(shared):
+    client, _, _, remote, _ = shared
+    dated = view(choices={"dates": {"op": "under", "id": "2026"}})
+    assert post(client, view=dated, tool="review")["review"] is None
+    assert "review" not in post(client, view=dated)
+
+    # A hand-picked subset is a review set of its own, never the view's.
+    _review_set(client, "Two frames", view=dated, selection=[remote])
+    assert post(client, view=dated, tool="review")["review"] is None
+
+    total = post(client, view=dated)["total"]
+    made = _review_set(client, "2026 · today", view=dated)
+    found = post(client, view=dated, tool="review")["review"]
+    assert (found["collection"], found["review"], found["name"]) == (made["collection"], made["review"], "2026 · today")
+    assert found["count"] == total
+    assert found["created"] > 0
+    assert post(client, view=view(), tool="review")["review"] is None
+
+    listed = {row["name"]: row for row in client.get("/api/library/views?reviews=1").json["reviews"]}
+    assert listed["2026 · today"]["count"] == total
+    assert listed["Two frames"]["count"] == 1
+    assert listed["Two frames"]["created"] > 0
+
+    # Starting again from the same view makes a second set, and the view offers the newer one.
+    again = _review_set(client, "2026 · later", view=dated)
+    assert post(client, view=dated, tool="review")["review"]["collection"] == again["collection"]
+
+
+def test_a_reopened_snapshot_finds_the_review_set_made_from_it(shared):
+    import json
+
+    client, db, _, _, _ = shared
+    catalog = client.get("/api/library/views").get_json()["catalog"]
+    live = client.post("/api/library/views", json={
+        "action": "create", "catalog": catalog, "name": "All", "view": view(),
+    }).get_json()
+    fixed = client.post("/api/library/views", json={
+        "action": "snapshot", "catalog": catalog, "name": "Fixed",
+        "saved_id": live["id"], "revision": 1,
+    }).get_json()
+    stored = json.loads(db.library.saved(fixed["id"])["definition"])
+    # Opening a saved view in the Library adds the catalog and empty choices.
+    made = _review_set(client, "Fixed · today", saved_id=fixed["id"],
+                       view={**stored, "catalog": catalog, "choices": {}})
+    found = post(client, saved_id=fixed["id"], tool="review")["review"]
+    assert found["collection"] == made["collection"]
+
+
+def test_a_deleted_review_set_is_no_longer_offered(shared):
+    client, db, _, _, _ = shared
+    made = _review_set(client, "Everything", view=view())
+    assert post(client, view=view(), tool="review")["review"]["collection"] == made["collection"]
+    with db.transaction():
+        db.conn.execute("DELETE FROM collections WHERE id=?", (made["collection"],))
+    assert post(client, view=view(), tool="review")["review"] is None
+    # The next saved set clears the record of the deleted one.
+    _review_set(client, "Everything again", view=view())
+    assert db.conn.execute("SELECT COUNT(*) FROM library_review_sources").fetchone()[0] == 1
+
+
+def test_catalog_reports_whether_review_tools_read_every_library_photo(shared):
+    client, db, _, remote, _ = shared
+    assert client.get("/api/library/views").json["tools_read_library"] is True
+    _outside_photo_set(db, remote)
+    assert client.get("/api/library/views").json["tools_read_library"] is False
+
+
+def test_a_view_finds_its_review_set_however_the_definition_is_written(shared):
+    client, db, _, _, _ = shared
+    catalog = client.get("/api/library/views").json["catalog"]
+
+    def save(action, name, definition):
+        made = client.post(
+            "/api/library/views", json=dict(action=action, catalog=catalog, name=name, view=definition)
+        )
+        assert made.status_code == 200, made.json
+        return made.json["id"]
+
+    def found(**target):
+        review = post(client, tool="review", **target)["review"]
+        return review and review["collection"]
+
+    def opened(definition):
+        """The view as the Library sends it once the saved view is open."""
+        return {**definition, "catalog": catalog, "choices": definition.get("choices", {})}
+
+    # A snapshot stores only its version and source. The first read sends the saved id alone.
+    snapshot = save("snapshot", "Frozen", view())
+    stored = post(client, saved_id=snapshot)["view"]
+    assert "choices" not in stored and "catalog" not in stored
+    made = _review_set(client, "Frozen · today", saved_id=snapshot, view=opened(stored))["collection"]
+    assert found(saved_id=snapshot) == made
+    assert found(saved_id=snapshot, view=opened(stored)) == made
+
+    # A live saved view, read by id and then sent back with the defaults filled in.
+    dated = {"dates": {"op": "under", "id": "2026"}}
+    live = save("create", "Dated", view(choices=dated))
+    made = _review_set(client, "Dated · today", saved_id=live)["collection"]
+    assert found(saved_id=live, view=opened(view(choices=dated))) == made
+    assert found(saved_id=live, view=view(choices=dated, rules=[], visual=None)) == made
+
+    # An unsaved filtered view: key order, the catalog stamp and empty defaults change nothing.
+    rule = {"field": "rating", "op": ">=", "value": 3}
+    made = _review_set(client, "Rated · today", view=view(rules=[rule]))["collection"]
+    reordered = {"rules": [dict(reversed(rule.items()))], "choices": {}, "catalog": catalog, **view()}
+    assert found(view=reordered) == made
+    assert found(view=view(rules={"mode": "all", "rules": [rule]})) == made
+    assert found(view=view(rules={"rules": [rule]})) == made
+    folder = db.conn.execute("SELECT folder_id FROM photos WHERE id=1").fetchone()[0]
+    made = _review_set(client, "Folder · today", view=view(choices={"folders": {"op": "under", "id": folder}}))
+    emptied = {"folders": {"op": "under", "id": folder, "exclude": []}}
+    assert found(view=view(choices=emptied)) == made["collection"]
+    # A different filter, or the same filter on another saved view, is another source.
+    assert found(view=view(rules=[{**rule, "value": 4}])) is None
+    assert found(view=view(rules={"mode": "any", "rules": [rule, {**rule, "value": 4}]})) is None
+    assert found(saved_id=live, view=view(choices=dated, rules=[rule])) is None
+
+
+def test_catalog_names_the_collection_that_holds_every_photo(shared):
+    client, db, owner, _, _ = shared
+    everything = db.conn.execute(
+        "SELECT id FROM collections WHERE workspace_id=? AND name='All Photos'", (owner,)
+    ).fetchone()[0]
+    assert client.get("/api/library/views").json["whole_collection"] == everything
+    # Its name is free to change. Rules that leave photos out no longer hold the library.
+    with db.transaction():
+        db.conn.execute("UPDATE collections SET name='Everything' WHERE id=?", (everything,))
+    assert client.get("/api/library/views").json["whole_collection"] == everything
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE collections SET rules=? WHERE id=?",
+            ('[{"field": "rating", "op": ">=", "value": 3}]', everything),
+        )
+    assert client.get("/api/library/views").json["whole_collection"] is None
+
+
+@pytest.mark.parametrize(
+    "model,expected",
+    [
+        (None, False),
+        ({"name": "demo", "model_str": "demo"}, True),
+        ({"name": "classifier", "model_type": "timm"}, False),
+    ],
+)
+def test_summary_says_whether_the_active_model_can_search_by_description(shared, monkeypatch, model, expected):
+    import models
+
+    client, *_ = shared
+    monkeypatch.setattr(models, "get_active_model", lambda: model)
+    data = post(client, view=view())
+    assert data["visual_search"] is expected
+    assert data["model"] == (model["name"] if model else None)
+
+
+@pytest.mark.parametrize(
+    "name,message",
+    [("", "Enter a name"), ("   ", "Enter a name"), ("x" * 121, "Enter a name up to 120 characters")],
+)
+def test_saving_a_view_says_whether_the_name_is_empty_or_too_long(shared, name, message):
+    client, db, *_ = shared
+    result = client.post(
+        "/api/library/views",
+        json={"action": "create", "catalog": db.library.catalog(), "name": name, "view": view()},
+    )
+    assert result.status_code == 400
+    assert result.get_json()["error"] == message
+
+
+def test_keyword_manager_includes_independent_photos_and_excludes_hidden_siblings(shared):
+    client, db, _, photo, sibling = shared
+    place = db.get_or_create_text_location("Forest garden")
+    unseen = db.get_or_create_text_location("Outside library")
+    db.set_photo_location(photo, place)
+    db.set_photo_location(sibling, unseen)
+    db.commit()
+    _outside_photo_set(db, photo)
+    rows = {row["id"]: row for row in client.get("/api/keywords/identities?library=1").json}
+    assert rows[place]["direct_photo_count"] == rows[place]["members"][0]["photo_count"] == 1
+    assert unseen not in rows
+    assert place not in {row["id"] for row in client.get("/api/keywords/identities").json}
+    second = db.get_or_create_text_location("Garden")
+    db.set_photo_location(1, second)
+    db.commit()
+    selection = {"keyword_ids": [place, second], "target_id": place}
+    assert client.post("/api/keywords/merge-preview?library=1", json=selection).status_code == 200
+    assert client.post("/api/keywords/merge-preview", json=selection).status_code == 400

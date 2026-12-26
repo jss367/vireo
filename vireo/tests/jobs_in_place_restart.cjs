@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
-const scripts = ['state.js', 'format.js', 'import-retry.js', 'lineage.js', 'job-card.js', 'actions.js'];
+const scripts = ['state.js', 'format.js', 'import-retry.js', 'lineage.js', 'outcome.js', 'job-card.js', 'actions.js'];
 let clickHandler;
 let fetchCount = 0;
 let resolveRequest;
@@ -27,7 +27,7 @@ const ctx = vm.createContext({
   escapeHtml: value => String(value == null ? '' : value)
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
   escapeAttr: value => String(value).replaceAll('"', '&quot;'),
-  formatJobType: () => 'Import In Place',
+  formatJobType: () => 'Import photos in place',
   renderMoveRoute: () => '', renderSourceCleanup: () => '',
   renderRichStep: () => '', renderStep: () => '', renderResultDetails: () => '',
   showToast: (...args) => toasts.push(args),

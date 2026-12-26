@@ -61,4 +61,4 @@ def audit_buttons(ui):
     press(ui.control("modeInPlace"))
     ui.wait("archive inputs hidden", lambda: not ui.find_id("destInput"))
     ui.click("Vireo", "AXLink")
-    ui.control("libraryFolders")
+    ui.control("libraryHelp")

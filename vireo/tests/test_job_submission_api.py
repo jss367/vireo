@@ -7,6 +7,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+from job_type_names import job_type_name
 from PIL import Image
 from services import photo_ingest
 from testing.waits import synchronization_timeout
@@ -87,6 +88,7 @@ def test_large_classify_job_gets_cpu_only_runtime_warning(
     job = _job_from_response(client, resp.get_json()["job_id"])
     warning = job["runtime_warning"]
     assert warning["title"] == "Using CPU only"
+    assert warning["message"] == f'This "{job_type_name("classify")}" job may be much slower than expected.'
     assert warning["onnxruntime_providers"] == ["CPUExecutionProvider"]
     assert "Available ONNX Runtime providers: CPUExecutionProvider" in warning["detail"]
 
@@ -503,3 +505,38 @@ def test_sync_job_publishes_checkpoint_and_outcome_counts(app_and_db, tmp_path, 
     pending = client.get('/api/sync/status').get_json()
     assert pending['pending_count'] == 1
     assert pending['active_job'] is None
+
+
+def test_stream_reports_same_outcome_for_live_and_late_subscribers(app_and_db, monkeypatch):
+    app, db = app_and_db
+    runner = app._job_runner
+    subscribed = threading.Event()
+    subscribe = runner.subscribe
+
+    def on_subscribe(job_id):
+        events = subscribe(job_id)
+        subscribed.set()
+        return events
+
+    def prepare(job):
+        assert subscribed.wait(synchronization_timeout(10))
+        return {"ok": True, "species": "Great Blue Heron", "photo_id": 17,
+                "preparation": {"compared": 3}, "publication_token": "private"}
+
+    monkeypatch.setattr(runner, "subscribe", on_subscribe)
+    job_id = runner.start("prepare-inat", prepare, workspace_id=db.catalog_key)
+
+    def stream_completion():
+        response = app.test_client().get(f"/api/jobs/{job_id}/stream")
+        assert response.status_code == 200
+        event = response.get_data(as_text=True).split("event: complete\ndata: ")[1]
+        return json.loads(event)
+
+    live = stream_completion()
+    completed = wait_for_job_via_runner(runner, job_id, wait_for_history=True)
+    for event in (live, stream_completion()):
+        assert event["summary"] == completed["summary"] == "Observation ready for review · Great Blue Heron"
+        assert event["result_details"] == completed["result_details"]
+        assert "3 candidate photos checked" in event["result_details"]
+        assert "private" not in str(event["result_details"])
+        assert event["result"]["publication_token"] == "private"

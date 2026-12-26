@@ -174,7 +174,7 @@ def test_shared_context_menu_scrolls_within_viewport(app_and_db):
     """The unified action menu can exceed the viewport height at Tauri's
     supported 600px minimum. Without a max-height + overflow-y fallback,
     openContextMenu's position clamp can only pin the top edge, leaving
-    lower entries (Prepare full-resolution previews and originals, Export, Delete) off-screen and
+    lower entries (Prepare full-resolution files, Export, Delete) off-screen and
     unclickable after their batch-bar shortcuts were removed."""
     app, _ = app_and_db
     client = app.test_client()
@@ -266,7 +266,7 @@ def test_help_static_assets_served(app_and_db):
     The shared navbar includes <script src="/static/help.js"> and
     <script src="/static/vendor/fuse.min.js">, and help.js fetches
     /static/help.json at runtime. If any of these 404, F1 and the
-    navbar ? icon silently do nothing.
+    Help item of the navbar's ? menu silently do nothing.
     """
     app, _ = app_and_db
     client = app.test_client()
@@ -687,7 +687,7 @@ def test_api_folder_get_returns_linked_folder(app_and_db):
 def test_api_folder_get_rejects_unlinked_folder(app_and_db):
     """GET /api/folders/<id> must 404 when folder is not linked to the active
     workspace — otherwise absolute paths leak across workspace boundaries via
-    the folder-tree Copy Path action.
+    the folder-tree Copy path action.
     """
     app, db = app_and_db
     db.commit()
@@ -5178,7 +5178,7 @@ def test_file_manager_labels_per_platform(monkeypatch):
 
     monkeypatch.setattr(pages_module.sys, "platform", "linux")
     linux = pages_module._file_manager_labels()
-    assert linux["reveal"] == "Reveal in File Manager"
+    assert linux["reveal"] == "Reveal in file manager"
     assert linux["editor_placeholder"].startswith("/")
     assert "Applications" not in linux["editor_placeholder"]
 
@@ -9997,7 +9997,7 @@ def test_scan_job_invalidates_missing_originals_cache(app_and_db, tmp_path):
 
     Regression: the scan work function only invalidated the cache when
     ``folders.check_health`` returned a nonzero change count. But a
-    normal scan (e.g. Browse's "Rescan this Folder" after the user
+    normal scan (e.g. Browse's "Rescan this folder" after the user
     restored an original) still commits photo rows and can make a
     ready missing-originals payload stale. Without a post-scan
     invalidation, ``GET /api/photos/missing`` would keep serving the

@@ -1057,7 +1057,7 @@ class CollectionRepository:
             include_offline_folders=include_offline_folders,
         )
         if parts is None:
-            raise ValueError("collection not found in active workspace")
+            raise ValueError("collection not found in the library")
         c_folder_join, c_join, c_where, c_params = parts
         sub = (
             f"SELECT DISTINCT p.id FROM photos p {c_folder_join} "
@@ -3181,12 +3181,7 @@ class _RuleQueryBuilder:
         is actually shown. ``_species_keyword_from`` holds that
         eligibility rule.
         """
-        has_species_exists = f"EXISTS (SELECT 1 {_species_keyword_from()})"
-        if op in ("equals", "is") and _falsey(value):
-            return f"NOT {has_species_exists}", []
-        if op in ("equals", "is") and _truthy(value):
-            return has_species_exists, []
-        return None
+        return _boolean_predicate(f"EXISTS (SELECT 1 {_species_keyword_from()})", op, value)
 
     def _species_count_rule(self, field, op, value, rule):
         """Count distinct species the way the app presents them:

@@ -26,14 +26,22 @@
   </div>
   <span class="nav-spacer"></span>
   <button type="button" class="nav-icon notification-toggle" id="notificationsToggle" aria-label="Notifications" aria-expanded="false" aria-controls="notificationHistory" title="Notifications">&#128276;<span id="notificationBadge" hidden></span></button>
-  <span class="nav-icon" title="Report Issue" id="reportToggle" data-navbar-on="click:openReportModal">&#9888;</span>
-  <span class="nav-icon" title="Help (F1)" id="helpToggle" data-navbar-on="click:openHelpModal">&#63;</span>
-  <span class="nav-icon" title="Toggle advanced mode" id="devModeToggle" style="opacity:0.4;" data-navbar-on="click:toggleAdvancedMode">&#9881;</span>
-  <span class="nav-icon" title="Toggle light/dark mode" id="themeToggle" data-navbar-on="click:toggleTheme">&#9788;</span>
-  <span class="nav-icon" title="Toggle panel" data-navbar-on="click:toggleBottomPanel">
+  <div class="nav-help">
+    <button type="button" class="nav-icon" id="helpToggle" aria-label="Help and options" title="Help and options" aria-haspopup="menu" aria-expanded="false" aria-controls="navHelpMenu">&#63;</button>
+    <div class="nav-help-menu" id="navHelpMenu" role="menu" aria-labelledby="helpToggle" hidden>
+      <button type="button" class="nav-help-item" role="menuitem" id="helpMenuHelp" data-navbar-on="click:openHelpModal"><span>Help</span> <kbd>F1</kbd></button>
+      <button type="button" class="nav-help-item" role="menuitem" id="helpMenuShortcuts" data-navbar-on="click:openShortcutsSheet"><span>Keyboard shortcuts</span> <kbd>?</kbd></button>
+      <button type="button" class="nav-help-item" role="menuitem" id="reportToggle" data-navbar-on="click:openReportModal"><span>Report an issue</span></button>
+      <button type="button" class="nav-help-item" role="menuitemcheckbox" aria-checked="false" id="devModeToggle" data-navbar-on="click:toggleAdvancedMode"><span>Advanced mode</span> <span class="nav-help-state" id="devModeState">Off</span></button>
+      <div class="nav-help-group" role="group" id="themeToggle" aria-labelledby="navThemeLabel">
+        <div class="nav-help-heading" id="navThemeLabel">Theme</div>
+      </div>
+    </div>
+  </div>
+  <button type="button" class="nav-icon" id="navPanelToggle" aria-label="Show jobs, history and logs" title="Show jobs, history and logs" aria-expanded="false" aria-controls="bottomPanel" data-navbar-on="click:toggleBottomPanel">
     &#9638;
     <span class="activity-dot" id="navActivityDot"></span>
-  </span>
+  </button>
 </nav>
 <section id="notificationHistory" class="notification-history" aria-label="Notifications" hidden>
   <div class="notification-toolbar"><strong>Notifications</strong><button type="button" id="notificationClose">Close</button></div>
@@ -271,7 +279,7 @@
 <!-- Shortcuts Cheat Sheet Overlay -->
 <div class="shortcuts-overlay" id="shortcutsCheatSheet" data-navbar-on="click:closeShortcutsSheetOnBackdrop">
   <div class="shortcuts-sheet">
-    <h3>Keyboard Shortcuts <button class="shortcuts-sheet-close" data-navbar-on="click:closeShortcutsSheet">&times;</button></h3>
+    <h3>Keyboard Shortcuts <button type="button" class="shortcuts-sheet-close" aria-label="Close keyboard shortcuts" data-navbar-on="click:closeShortcutsSheet">&times;</button></h3>
     <div id="shortcutsSheetContent"></div>
     <div class="sc-footer"><a href="/shortcuts">Edit shortcuts &rarr;</a></div>
   </div>
@@ -535,11 +543,11 @@
 </div>
 
 
-<!-- Pipeline Inspector -->
+<!-- Processing steps -->
 <div class="pipeline-overlay" id="pipelineOverlay">
   <div class="pipeline-panel" style="position:relative;">
-    <button class="pipeline-close" aria-label="Close Pipeline Inspector" data-navbar-on="click:closePipeline">&times;</button>
-    <h2>Pipeline Inspector</h2>
+    <button class="pipeline-close" aria-label="Close processing steps" data-navbar-on="click:closePipeline">&times;</button>
+    <h2>Processing steps</h2>
     <div id="pipelineContent">Loading...</div>
   </div>
 </div>
@@ -595,7 +603,7 @@
   </div>
 </div>
 <div class="bottom-toggle" id="bottomToggle">
-  <span class="toggle-arrow" id="bpArrow" data-navbar-on="click:toggleBottomPanel">&#9650;</span>
+  <button type="button" class="toggle-arrow" id="bpArrow" aria-label="Show jobs, history and logs" title="Show jobs, history and logs" aria-expanded="false" aria-controls="bottomPanel" data-navbar-on="click:toggleBottomPanel"><span aria-hidden="true">&#9650;</span></button>
   <span class="job-summary idle" id="jobSummary">No active jobs</span>
   <div class="history-controls" id="undoToast" role="group" aria-label="Edit history">
     <span class="history-description" id="undoMsg" role="status" aria-live="polite"></span>

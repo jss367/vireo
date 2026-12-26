@@ -40,11 +40,27 @@ def _visible_menu(page):
     return menu
 
 
+CHIP_NAMES = [
+    "Clear rating", "Rate 1 star", "Rate 2 stars", "Rate 3 stars", "Rate 4 stars", "Rate 5 stars",
+    "Clear color label", "Set red label", "Set yellow label", "Set green label", "Set blue label",
+    "Set purple label",
+]
+
+
 def _assert_shared(menu, here=None):
     expect(menu.locator(".vireo-ctx-chip")).to_have_count(15)
+    # A chip is one glyph, so its tooltip and accessible name carry the action.
+    chips = menu.locator(".vireo-ctx-chip").evaluate_all(
+        "chips => chips.map(chip => [chip.getAttribute('aria-label'), chip.title])")
+    assert [name for name, _ in chips[:12]] == CHIP_NAMES, chips
+    assert all(name and title for name, title in chips), chips
+    assert {name for name, _ in chips[12:]} in (
+        {"Save photo as pick", "Reject photo immediately", "Clear saved flag"},
+        {"Stage photo as pick", "Stage photo rejection", "Clear staged decision"},
+    ), chips
     labels = menu.locator(".vireo-ctx-item").all_text_contents()
-    for name in ("Open in Browse", "Open in Lightbox", "Edit Photo", "Find Similar", "Copy Path",
-                 "Add Keyword…", "Add to Collection…", "Export…", "Send to iNaturalist"):
+    for name in ("Open in Browse", "Inspect", "Edit photo", "Find similar", "Copy path",
+                 "Add keyword…", "Add to collection…", "Export…", "Send to iNaturalist"):
         assert labels.count(name) == (0 if name == here else 1), labels
     assert sum(label.startswith("Reveal in ") for label in labels) == 1
 
@@ -59,7 +75,7 @@ def _open_inat(page, url, pid):
     }))
     page.goto(f"{url}/inaturalist")
     page.get_by_label("iNaturalist username").fill("birder")
-    page.get_by_role("button", name="Refresh").click()
+    page.get_by_role("button", name="Refresh observations").click()
 
 
 @pytest.mark.parametrize(("path", "selector"), [
@@ -90,11 +106,11 @@ def test_photo_and_lightbox_actions_without_local_writers(live_server, page, pat
         menu.locator('[data-color="red"]').click()
     assert color.value.request.post_data_json == {"photo_ids": [pid], "color": "red"}
     assert color.value.json() == {"ok": True, "updated": 1}
-    _photo_menu(page, photo).get_by_text("Open in Lightbox", exact=True).click()
+    _photo_menu(page, photo).get_by_text("Inspect", exact=True).click()
     img = page.locator("#lightboxImg")
     expect(img).to_be_visible()
     menu = _menu(page, img)
-    _assert_shared(menu, here="Open in Lightbox")
+    _assert_shared(menu, here="Inspect")
     with page.expect_response("**/api/batch/rating") as rating:
         menu.get_by_role("menuitem", name="Rate 2").click()
     assert rating.value.request.post_data_json == {"photo_ids": [pid], "rating": 2}
@@ -102,8 +118,8 @@ def test_photo_and_lightbox_actions_without_local_writers(live_server, page, pat
 
 
 @pytest.mark.parametrize(("label", "dialog"), [
-    ("Add Keyword…", "#batchKeywordModal"),
-    ("Add to Collection…", "#batchCollectionModal"),
+    ("Add keyword…", "#batchKeywordModal"),
+    ("Add to collection…", "#batchCollectionModal"),
     ("Export…", "#exportOverlay"),
 ])
 @pytest.mark.parametrize("desktop", [False, True])
@@ -115,11 +131,11 @@ def test_review_opens_browse_dialog_for_clicked_photo(live_server, page, label, 
     _assert_shared(menu)
     pid = int(card.locator("img[data-photo-id]").first.get_attribute("data-photo-id"))
     if desktop:
-        menu.get_by_text("Open in Lightbox", exact=True).click()
+        menu.get_by_text("Inspect", exact=True).click()
         page.wait_for_function("nativeMenuActivePhotoIds().length === 1")
     with page.expect_popup() as popup:
         if desktop:
-            command = {"Add Keyword…": "photo_add_keyword", "Add to Collection…": "photo_add_collection",
+            command = {"Add keyword…": "photo_add_keyword", "Add to collection…": "photo_add_collection",
                        "Export…": "export_selected"}[label]
             page.evaluate("cmd => handleNativeMenuCommand(cmd)", command)
         else:
@@ -166,7 +182,7 @@ def test_cull_reject_stays_pending_and_blocks_desktop_navigation(live_server, pa
     _menu(page, card).get_by_role("menuitem", name="Stage photo rejection", exact=True).click()
     expect(card.locator(".cull-keeper")).to_contain_text("Will be rejected")
     menu = _menu(page, card)
-    for label in ("Open in Browse", "Edit Photo", "Export…"):
+    for label in ("Open in Browse", "Edit photo", "Export…"):
         expect(menu.get_by_text(label, exact=True)).to_have_attribute("aria-disabled", "true")
     assert live_server["db"].photos.get(2)["flag"] == "none"
 
@@ -258,7 +274,7 @@ def test_compare_menu_targets_one_side_without_changing_the_grid_selection(live_
     assert rating.value.request.post_data_json == {"photo_ids": [pid], "rating": 3}
     expect(page.locator("#browseCompareMetaB")).to_contain_text("3 stars")
     assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == selection
-    _menu(page, right).get_by_text("Add Keyword…", exact=True).click()
+    _menu(page, right).get_by_text("Add keyword…", exact=True).click()
     expect(page.locator("#browseCompareOverlay")).to_be_hidden()
     expect(page.locator("#batchKeywordModal")).to_be_visible()
     assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == [pid]
@@ -273,7 +289,7 @@ def test_cull_inspection_menu_is_clickable_above_the_modal(live_server, page):
     image = dialog.locator('.inspect-frame img[src*="/photos/2/"]')
     menu = _menu(page, image)
     _assert_shared(menu)
-    menu.get_by_text("Open in Lightbox", exact=True).click()
+    menu.get_by_text("Inspect", exact=True).click()
     expect(dialog).to_be_hidden()
     expect(page.locator("#lightboxImg")).to_be_visible()
 
@@ -284,7 +300,7 @@ def test_queue_menu_preserves_a_flag_changed_elsewhere(live_server, page, tmp_pa
     open_queue(page, live_server, collection)
     menu = _menu(page, page.locator("#rqFull"))
     if lightbox:
-        menu.get_by_text("Open in Lightbox", exact=True).click()
+        menu.get_by_text("Inspect", exact=True).click()
         expect(page.locator("#lightboxImg")).to_be_visible()
         menu = _menu(page, page.locator("#lightboxImg"))
     db = live_server["db"]

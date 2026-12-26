@@ -85,7 +85,7 @@ function buildBurstGroupContextMenu(photoId, filename) {
   ];
   return moves.concat(reviewPhotoItems(photoId, filename, editList), openInEditorMenuItems([photoId]), [
     {separator: true},
-    {label: 'Remove from Group', onClick: grmRemoveFromGroup},
+    {label: 'Remove from group', onClick: grmRemoveFromGroup},
   ]);
 }
 

@@ -33,6 +33,7 @@ LEGACY_PATHS = {
     "runtime_lock": ".vireo/runtime.lock",
     "gui_clients": ".vireo/gui-clients",
     "gui_clients_lock": ".vireo/gui-clients.lock",
+    "desktop_port": ".vireo/desktop-port",
     "hf_cache_lock": ".vireo/hf-cache-access.lock",
     "desktop_logs_macos": "Library/Logs/com.vireo.app",
 }

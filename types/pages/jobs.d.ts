@@ -38,7 +38,11 @@ interface JobsConfig {
   collection_name?: string; collection_id?: number | string;
 }
 interface JobsDestination { path?: string; relative_path?: string; photo_count?: number; moved?: number; already_in_place?: number; planned?: number }
+interface JobsComparison {login: string; name: string; id: number}
 interface JobsResult {
+  photo_id?: number; publication_token?: string; comparison?: JobsComparison;
+  recommendation?: {state?: string; primary?: number; inat?: number};
+  ready?: number;
   videos?: {errors: string[]};
   interrupted?: boolean; photo_ids?: number[]; carried_photo_ids?: number[]; recovered_photo_ids?: number[];
   photo_fingerprints?: Record<number,string>; carried_photo_fingerprints?: Record<number,string>;
@@ -73,6 +77,8 @@ interface JobsTakeover {tagsApplied:boolean;chained:boolean;by:string|null;bySta
 interface JobsSourceCleanup {checking?:boolean;state?:string;file_count?:number;xmp_count?:number;message?:string;error?:string|null;files?:{name:string;size:number}[];review_token?:string;confirmed?:boolean;busy?:boolean;directories?:string[];trashed?:number;failures?:{path:string;error:string}[]}
 // The shared globals the page's shared.js reads.
 interface Window {
+  photoThumbnailUrl(photo: {id: number}): string;
+  submitToInat(id: number, comparison: JobsComparison & {preparation: string}): Promise<unknown>;
   Vireo: VireoPageHookRegistry & {pollWhileVisible: VisiblePoll};
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;

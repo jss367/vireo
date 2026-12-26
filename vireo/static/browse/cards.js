@@ -79,6 +79,10 @@ function renderCardField(/** @type {string} */ field, /** @type {BrowsePhoto} */
       return '';
     case 'species':
       return renderSpeciesBadges(p.species, true);
+    case 'location_name':
+      if (!p.location_name) return '';
+      return '<div class="grid-card-place" title="' + escapeAttr(p.location_name) + '">' +
+        '<span aria-hidden="true">📍 </span>' + escapeHtml(p.location_name) + '</div>';
     case 'dimensions':
       if (p.width && p.height) return '<span style="font-size:10px;color:var(--text-ghost);">' + p.width + ' \u00d7 ' + p.height + '</span>';
       return '';
@@ -200,7 +204,7 @@ export function renderCardInfo(/** @type {BrowsePhoto} */ p) {
     infoHtml += renderCardField(field, p);
   });
   if (p.virtual_copy_count) {
-    infoHtml += '<div class="grid-card-meta" title="Right-click and choose View Versions">' +
+    infoHtml += '<div class="grid-card-meta" title="Right-click and choose View versions">' +
       p.virtual_copy_count + (p.virtual_copy_count === 1 ? ' virtual copy' : ' virtual copies') + '</div>';
   }
   return infoHtml;
