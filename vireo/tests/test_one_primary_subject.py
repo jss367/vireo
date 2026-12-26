@@ -226,6 +226,36 @@ def test_af_choice_and_miss_are_explained_in_both_views(app_and_db):
     assert payload(db, pid)["possible_missed_subject"]
 
 
+def test_a_box_covering_the_frame_gets_no_credit_for_the_af_point(db):
+    """Reproduces DSC_0986: a 0.28 box around the whole frame contains every AF
+    point, so it led a strong box on the bird and the bird was never measured."""
+    fid = _folder(db)
+    pid = db.conn.execute("INSERT INTO photos(folder_id,filename,exif_data) VALUES (?, 'f.NEF', ?)",
+                          (fid, _af_metadata(430, 540))).lastrowid
+    covering, bird = _regions(db, pid, ((0.001, 0.001, 0.994, 0.999), 0.28), ((0.45, 0.02, 0.25, 0.45), 0.6))
+    sync_primary(db, pid, min_conf=.2)
+    result = payload(db, pid)
+    assert (result["primary_detection_id"], result["primary_reason"]) == (bird, "Region fits within the frame")
+    # No retained box shows that the camera focused on an animal.
+    assert result["possible_missed_subject"]
+    assert not db.conn.execute("SELECT 1 FROM subject_focus WHERE detection_id=? AND af>0", (covering,)).fetchone()
+
+    # A focus match stored for the covering box still gives it no credit.
+    db.conn.execute("INSERT INTO subject_focus(detection_id,af,sharp,continuity) VALUES (?,4,0,0)", (covering,))
+    assert [d["id"] for d in detection_store.get_detections(db, pid)] == [bird, covering]
+
+
+def test_af_evidence_ignores_only_boxes_covering_both_dimensions():
+    from focus_point import FocusArea, FocusMatch
+
+    focus = FocusArea(.5, .5, .05, .05)
+    covering = {"x": 0., "y": 0., "w": .96, "h": .99}
+    strip = {"x": .4, "y": 0., "w": .3, "h": 1.}
+    assert focus.match(covering) == FocusMatch.CENTER
+    assert focus.evidence(covering) == FocusMatch.NONE
+    assert focus.evidence(strip) == FocusMatch.CENTER
+
+
 def test_sharpness_requires_a_clear_lead_over_the_other_box(db):
     fid = _folder(db)
     pid = db.conn.execute("INSERT INTO photos(folder_id,filename) VALUES (?, 'a.jpg')", (fid,)).lastrowid

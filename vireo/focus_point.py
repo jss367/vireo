@@ -6,6 +6,11 @@ from typing import NamedTuple
 
 from exif_orientation import exif_orientation
 
+#: A box at least this wide and this tall covers the whole frame, so it
+#: contains every AF point and says nothing about where the camera focused.
+#: The detector draws such boxes at low confidence around scenery.
+FRAME_COVERING_EXTENT = 0.95
+
 
 class FocusMatch(IntEnum):
     NONE = 0
@@ -21,6 +26,13 @@ class FocusArea(NamedTuple):
     width: float
     height: float
 
+    def evidence(self, box):
+        """How strongly the AF area points at ``box`` as the subject.
+
+        ``match``, except that a box covering the whole frame gets no credit.
+        """
+        return FocusMatch.NONE if covers_frame(box["w"], box["h"]) else self.match(box)
+
     def match(self, box):
         """Prefer containment, then overlap with the recorded AF area."""
         dx = max(box["x"] - self.x, self.x - box["x"] - box["w"], 0)
@@ -35,6 +47,11 @@ class FocusArea(NamedTuple):
         if distance <= 0.07:
             return FocusMatch.ADJACENT
         return FocusMatch.NEAR if distance <= 0.14 else FocusMatch.NONE
+
+
+def covers_frame(width, height):
+    """Whether a box of this normalized size covers the whole frame."""
+    return width >= FRAME_COVERING_EXTENT and height >= FRAME_COVERING_EXTENT
 
 
 def focus_point(metadata):

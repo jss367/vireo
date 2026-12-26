@@ -8,6 +8,7 @@ photo has a pending prediction.
 
 import pytest
 from playwright.sync_api import expect
+from services import workspace_folders
 
 from e2e.leaflet_stub import stub_leaflet
 from e2e.module_pages import import_page_modules
@@ -187,6 +188,59 @@ def test_duplicates_page_filters_members(live_server, page):
     # Clearing restores everything.
     page.click(".vf-clear")
     page.wait_for_selector(".dup-group", timeout=8000)
+
+
+def test_duplicate_search_includes_individually_imported_photos(live_server, page):
+    db = live_server["db"]
+    first, second = live_server["data"]["photos"][:2]
+    folder = db.photos.get(first)["folder_id"]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET file_hash='pair' WHERE id IN (?, ?)", (first, second))
+        db.library.retain_photos([first])
+    workspace_folders.remove_workspace_folder(db, db.catalog_key, folder)
+    assert db.library.contains(first) and not db.library.contains(second)
+
+    page.goto(live_server["url"] + "/duplicates")
+    page.locator("#scanBtn").click()
+    cards = page.locator(".dup-card")
+    expect(cards).to_have_count(2)
+    search = page.locator(".vf-search input")
+    search.fill("hawk1")
+    search.press("Enter")
+    expect(page.locator(f'.dup-card[data-photo-id="{first}"] .filter-match-badge')).to_be_visible()
+    expect(cards).to_have_count(2)
+    expect(page.locator(f'.dup-card[data-photo-id="{first}"] .workspaces')).to_have_text("In the library")
+    expect(page.locator(f'.dup-card[data-photo-id="{second}"] .workspaces')).to_have_text("Outside the library")
+    page.locator(".vf-mute").click()
+    expect(page.locator(".vf-paused-note")).to_contain_text("1 would match")
+    page.locator(".vf-mute").click()
+    search.fill("hawk2")
+    search.press("Enter")
+    expect(page.locator("#results")).to_contain_text("No duplicate groups match")
+
+    # A restored scan still honors a filter from a link.
+    page.goto(live_server["url"] + "/duplicates?rating_min=4")
+    expect(page.locator(f'.dup-card[data-photo-id="{first}"] .filter-match-badge')).to_be_visible()
+    expect(page.locator(f'.dup-card[data-photo-id="{second}"] .workspaces a')).to_have_count(0)
+    page.get_by_role("link", name="In the library", exact=True).click()
+    expect(page.locator("#dialogBody h2")).to_have_text("hawk1.jpg")
+
+
+def test_duplicate_filter_handoff_never_exposes_an_unfiltered_scan_on_error(live_server, page):
+    db = live_server["db"]
+    first, second = live_server["data"]["photos"][:2]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET file_hash='pair' WHERE id IN (?, ?)", (first, second))
+    url = live_server["url"] + "/duplicates"
+    page.goto(url)
+    page.locator("#scanBtn").click()
+    expect(page.locator(".dup-card")).to_have_count(2)
+    page.goto(url + "?filters=broken")
+    expect(page.locator("#restoredBanner")).to_be_visible()
+    expect(page.locator(".dup-card")).to_have_count(0)
+    expect(page.locator("#applyBtn")).to_be_hidden()
+    page.get_by_role("link", name="Reopen Duplicates").click()
+    expect(page.locator(".dup-card")).to_have_count(2)
 
 
 def test_handoff_carries_expression_to_map(live_server, page):

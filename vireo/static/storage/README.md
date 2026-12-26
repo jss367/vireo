@@ -23,7 +23,7 @@ estimates are separate from measured storage totals and reviewed cleanup.
 | `config.js` | Loading the cache settings and their debounced autosave (everything except the working-copy quota) |
 | `working-copy-limit.js` | The quota's explicit Apply flow: measuring usage, the reduction confirmation dialog, and committing (a server-side 409 reroutes into the dialog) |
 | `panel.js` | `loadStoragePanel`: totals, free space, locations, the working-copy status, the category cards and the auxiliary breakdown; Refresh, Open folder |
-| `drives.js` | Drive breakdown with expandable groups, paths and management links |
+| `drives.js` | Drive breakdown with actions for the files on each drive, including separate controls for cached originals, managed copies, and local imports |
 | `actions.js` | Review and clear browsing caches, show backup status, preview and apply storage policies |
 | `masks.js` | The Masks card and its Manage dialog |
 | `files-modal.js` | The Manage dialog for thumbnails, previews and label embeddings |

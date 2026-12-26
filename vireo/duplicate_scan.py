@@ -332,11 +332,11 @@ def _attach_edit_recipes(db, proposals):
 
 
 def attach_workspace_names(db, proposals):
-    """Report library membership for every winner and loser.
+    """Report Library membership for every winner and loser.
 
-    The catalog can contain copies outside the library. Recompute the
-    compatibility field ``workspaces`` when restoring a scan so the cards
-    reflect current membership.
+    The catalog can contain copies outside the Library. Recompute the
+    compatibility field ``workspaces``, including on restored scans, so the
+    cards reflect current membership.
     """
     entries = [
         entry

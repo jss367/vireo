@@ -8,6 +8,8 @@ import { loadSubjectTypes, saveSubjectTypes } from './subject-types.js';
 // status load and job start.
 registerPageHooks({ loadWsFolders: loadWsFolders });
 
+byId('retrySubjectTypes').addEventListener('click', loadSubjectTypes);
+byId('subjectTypesContent').addEventListener('change', () => { byId('subjectTypesStatus').textContent = ''; });
 byId('saveSubjectTypesBtn').addEventListener('click', function() { saveSubjectTypes(); });
 bindFolderList();
 bindLocalFolderJobProgress();
