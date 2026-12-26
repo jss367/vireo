@@ -12,11 +12,10 @@ contribute nothing to the selection so collection stays fast, and
 no longer exist (a PR renamed or deleted the test) simply match nothing,
 and an empty selection exits 0 instead of pytest's "no tests collected" 5.
 
-``--shard K/N`` keeps every Nth collected item starting at the Kth, applied
-after the selection, so N parallel CI jobs split one run between them.
-Collection order is deterministic, so every job (and every xdist worker in
-a job) computes the same slices; interleaving by position spreads each
-file's heavy tests across the shards. A shard left with nothing exits 0.
+``--shard K/N`` splits the selection into N jobs. By default it keeps
+every Nth item starting at the Kth. With ``--shard-times``, all jobs use
+the same timing snapshot to assign longer tests first. A shard left with
+nothing exits 0.
 
 Registered by the repository-root ``conftest.py`` so it applies to both
 ``tests/`` and ``vireo/tests/``.
@@ -24,6 +23,9 @@ Registered by the repository-root ``conftest.py`` so it applies to both
 
 from __future__ import annotations
 
+import json
+import zlib
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
@@ -54,6 +56,8 @@ class _Selection:
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--record-test-times", metavar="FILE", help="write per-test milliseconds after a passing run")
+    parser.addoption("--shard-times", metavar="FILE", help="balance shards using a shared test timing snapshot")
     parser.addoption(
         "--selected-tests",
         default=None,
@@ -78,7 +82,44 @@ def _parse_shard(value: str) -> tuple[int, int]:
     return index, total
 
 
+class _TestTimes:
+    """Only the controller writes. It receives reports from every xdist worker."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.seconds: dict[str, float] = defaultdict(float)
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        self.seconds[report.nodeid] += report.duration
+
+    def pytest_sessionfinish(self, exitstatus: int) -> None:
+        if exitstatus == pytest.ExitCode.OK and self.seconds:
+            times = {node: max(1, round(duration * 1000)) for node, duration in self.seconds.items()}
+            self.path.write_text(json.dumps(times, sort_keys=True), encoding="utf-8")
+
+
+def _timed_shards(path: Path, total: int, selection: _Selection | None) -> dict[str, int]:
+    """Use the shared inputs alone, so collection order cannot change a test's owner."""
+    try:
+        times = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(times, dict) or not times or not all(type(ms) is int and ms > 0 for ms in times.values()):
+            raise ValueError("expected positive integer milliseconds per test")
+    except (OSError, ValueError) as exc:
+        raise pytest.UsageError(f"Cannot read --shard-times {path}: {exc}") from exc
+    loads = [0] * total
+    owners = {}
+    eligible = (node for node in times if selection is None or selection.wants_item(node))
+    for node in sorted(eligible, key=lambda node: (-times[node], node)):
+        shard = loads.index(min(loads))
+        owners[node] = shard
+        loads[shard] += times[node]
+    return owners
+
+
 def pytest_configure(config: pytest.Config) -> None:
+    record = config.getoption("--record-test-times")
+    if record and not hasattr(config, "workerinput"):
+        config.pluginmanager.register(_TestTimes(Path(record)))
     path = config.getoption("--selected-tests")
     if path:
         config.stash[SELECTION_KEY] = _Selection(path)
@@ -120,9 +161,20 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     shard = config.stash.get(SHARD_KEY, None)
     if shard is not None:
         shard_index, shard_total = shard
-        _deselect(
-            config, items, lambda index, _item: index % shard_total == shard_index - 1,
-        )
+        path = config.getoption("--shard-times")
+        if path:
+            owners = _timed_shards(Path(path), shard_total, selection)
+
+            def assigned(_index, item):
+                # Stable across processes even for new and renamed tests.
+                owner = owners.get(item.nodeid)
+                if owner is None:
+                    owner = zlib.crc32(item.nodeid.encode()) % shard_total
+                return owner == shard_index - 1
+
+            _deselect(config, items, assigned)
+        else:
+            _deselect(config, items, lambda index, _item: index % shard_total == shard_index - 1)
 
 
 def pytest_report_header(config: pytest.Config) -> str | None:
