@@ -317,7 +317,7 @@ Highlights bucket rule all read that one order, so they never disagree about
 which region a photo is "of":
 
 1. A manual choice takes priority.
-2. Prefer an animal containing the camera's AF center, then one intersecting the recorded AF area.
+2. Prefer an animal containing the camera's AF center, then one intersecting the recorded AF area. A box that covers the whole frame (at least 95% of its width and height) contains every AF point, so the AF point gives it no credit in this step or in step 4.
 3. Prefer regions that fit within the frame and pass the background check.
 4. With AF metadata, prefer a nearby region when the point misses. Without it, prefer the sharpest measured region when its mean squared gradient exceeds twice the runner-up's.
 5. Prefer a region overlapping the previous burst subject, then use species-label match and detector confidence.

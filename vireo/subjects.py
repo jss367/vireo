@@ -237,7 +237,7 @@ def _refresh_focus(db, photo_id):
             sharp_id = measured[-1][1]
     rows = []
     for d in candidates:
-        af = point.match(_box(d)) if point else 0
+        af = point.evidence(_box(d)) if point else 0
         continuity = bool(previous and _burst_overlap(previous, d) >= BURST_SUBJECT_MIN_IOU)
         if af or sharp_id == d["id"] or continuity:
             rows.append((d["id"], af, sharp_id == d["id"], continuity))
@@ -246,7 +246,7 @@ def _refresh_focus(db, photo_id):
 
 def selection_evidence(db, photo_id, detections):
     point = db.subjects.focus_point(photo_id)
-    missed = bool(point and not any(point.match(_box(d)) == FocusMatch.CENTER for d in detections))
+    missed = bool(point and not any(point.evidence(_box(d)) == FocusMatch.CENTER for d in detections))
     previous = db.subjects.previous_burst_subject(photo_id, workspace_id=db.catalog_key)
     switched = bool(previous and detections and _burst_overlap(previous, detections[0]) < BURST_SUBJECT_MIN_IOU)
     reason = ""
