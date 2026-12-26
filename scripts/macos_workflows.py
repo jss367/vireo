@@ -1,9 +1,32 @@
 """End-to-end actions performed against a disposable Vireo catalog."""
 
+import re
+
 from macos_accessibility import attr, descendants, matches_path, press
 from PIL import Image
 
 CARD_PHOTO = "card.jpg"
+
+
+def card_marks(title):
+    """Read current badge labels and older, dot-separated card text."""
+    picked = bool(re.search(r"\bPicked\b|· Pick\b", title))
+    rating = re.search(r"\b([1-5]) stars?\b|★\s*([1-5])\b", title)
+    return picked, int(rating[1] or rating[2]) if rating else 0
+
+
+def viewer_rated(ui, rating):
+    """Wait for both marks before closing the viewer."""
+    pressed = set()
+    for item in descendants(ui.find_id("viewDialog")):
+        role = attr(item, "Role")
+        if role == "AXStaticText" and attr(item, "Value") == f"★ {rating} · Pick":
+            return True  # Nightly checks also exercise older published packages.
+        if role in ("AXButton", "AXCheckBox", "AXToggleButton") and (
+            attr(item, "Value") == 1 or attr(item, "Pressed") == 1
+        ):
+            pressed.update((attr(item, "Title"), attr(item, "Description")))
+    return {"Pick", f"{rating} stars"} <= pressed
 
 
 def import_card(ui, card, archive):
@@ -45,7 +68,7 @@ def filter_library(ui):
 
     ui.wait("both photos in the library", both)
     ui.click("⚑ Picked", "AXCheckBox")
-    ui.wait("only the flagged photo", lambda: len(rows := cards()) == 1 and "· Pick" in rows[0])
+    ui.wait("only the flagged photo", lambda: len(rows := cards()) == 1 and card_marks(rows[0])[0])
     ui.click("⚑ Picked", "AXCheckBox")
     ui.wait("cleared filter", both)
 
@@ -156,10 +179,10 @@ def reopen_grid(ui):
 
 def library_export(ui, root, *, disposable):
     photo_menu(ui, "Export…")
-    ui.browse("exportOverlay", root)
+    ui.pick(ui.control("browseExportDestination"), root, "Library export destination")
     ui.selected_path(ui.control("exportDest"), root)
     press(ui.control("closeViewDialog"))
-    ui.wait("export dialog to close", lambda: not ui.find_id("exportOverlay"))
+    ui.wait("export dialog to close", lambda: not ui.find_id("exportDest"))
     reopen_grid(ui)
     photo_menu(ui, "Send to iNaturalist")
     # This only opens the preparation dialog. Never submit an observation.
@@ -257,7 +280,7 @@ def prepare_restore(ui):
             (
                 e
                 for e in descendants(ui.find_id("viewResults"))
-                if attr(e, "Role") == "AXButton" and "★ 4 · Pick" in (attr(e, "Title") or "")
+                if attr(e, "Role") == "AXButton" and card_marks(attr(e, "Title") or "") == (True, 4)
             ),
             None,
         )
@@ -265,7 +288,7 @@ def prepare_restore(ui):
     press(ui.wait("four-star pick before restore", picked))
     ui.named("Edit photo")
     ui.shortcut(19)  # 2
-    ui.text("★ 2 · Pick", "viewDialog")
+    ui.wait("Pick and two stars in the viewer", lambda: viewer_rated(ui, 2))
     press(ui.control("closeViewDialog"))
     settings(ui, "Storage & Backups")
     press(ui.wait("manual Restore button", lambda: manual_backup_button(ui)))
@@ -284,8 +307,8 @@ def verify_restore(ui, filename):
         ]
         return (
             len(titles) == 2
-            and any(filename in t and "★ 4 · Pick" in t for t in titles)
-            and any(CARD_PHOTO in t and "★" not in t for t in titles)
+            and any(filename in t and card_marks(t) == (True, 4) for t in titles)
+            and any(CARD_PHOTO in t and card_marks(t)[1] == 0 for t in titles)
         )
 
     ui.wait("original ratings and both photos after restore", restored, timeout=45)
