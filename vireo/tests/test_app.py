@@ -266,7 +266,7 @@ def test_help_static_assets_served(app_and_db):
     The shared navbar includes <script src="/static/help.js"> and
     <script src="/static/vendor/fuse.min.js">, and help.js fetches
     /static/help.json at runtime. If any of these 404, F1 and the
-    navbar ? icon silently do nothing.
+    Help item of the navbar's ? menu silently do nothing.
     """
     app, _ = app_and_db
     client = app.test_client()

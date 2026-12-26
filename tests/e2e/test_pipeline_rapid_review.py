@@ -271,6 +271,36 @@ def test_rapid_review_continuous_navigation_and_flags_only_finish(live_server, p
     assert species_posts == []
 
 
+def test_open_help_menu_keeps_its_keys_from_the_burst(live_server, page):
+    """The navbar's ? menu owns the keyboard while it is open.
+
+    ArrowDown and ArrowUp are this page's next and previous burst, and ``p``
+    stages a pick. Walking the menu with them must leave the burst alone."""
+    _two_rapid_bursts(page)
+    _goto_rapid_review(page, live_server)
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    expect(page.locator("#filename")).to_have_text("bird1.jpg")
+
+    page.locator("#helpToggle").click()
+    menu = page.get_by_role("menu", name="Help and options", exact=True)
+    expect(menu.get_by_role("menuitem", name="Help F1", exact=True)).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(menu.get_by_role("menuitem", name="Keyboard shortcuts ?", exact=True)).to_be_focused()
+    page.keyboard.press("p")
+    page.keyboard.press("ArrowUp")
+    expect(menu.get_by_role("menuitem", name="Help F1", exact=True)).to_be_focused()
+    expect(page.locator("#burstTitle")).to_have_text("Encounter 1, Burst 1")
+    expect(page.locator("#filename")).to_have_text("bird1.jpg")
+    expect(page.locator("#pickCount")).to_have_text("0")
+
+    # Closed, the menu gives the keys back to the page.
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.press("ArrowDown")
+    expect(page.locator("#filename")).to_have_text("bird7.jpg")
+
+
 def test_rapid_review_compare_picks_keeps_hidden_decisions_when_saving(live_server, page):
     _two_rapid_bursts(page)
     _goto_rapid_review(page, live_server)

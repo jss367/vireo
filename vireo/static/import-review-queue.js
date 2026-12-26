@@ -42,6 +42,12 @@
     return element;
   }
 
+  // The navbar's on-screen name for a job type (navbar-shared-helpers.js).
+  /** @param {string} type */
+  function jobName(type) {
+    return typeof window.formatJobType === 'function' ? window.formatJobType(type) : type;
+  }
+
   /** @param {Queue} queue @param {Record<string,string>} [filter] */
   function url(queue, filter = {}) {
     return '/import/reviews/queue?' + new URLSearchParams({
@@ -64,7 +70,7 @@
     const details = add(parent, 'details');
     const r = queue.recovery;
     add(details, 'summary', 'Storage, verification and recovery · ' + r.active_jobs.length + ' active jobs');
-    for (const job of r.active_jobs) add(details, 'p', job.type + ' · ' + job.status);
+    for (const job of r.active_jobs) add(details, 'p', jobName(job.type) + ' · ' + job.status);
     for (const [name, data] of Object.entries(r.storage)) {
       add(details, 'small', name + (data ? ' · ' + window.formatBytes(data.free) + ' free' : ' · free space unknown'));
     }

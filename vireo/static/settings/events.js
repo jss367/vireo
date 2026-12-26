@@ -93,8 +93,9 @@ function bindSchemaRows() {
 export function bindSettingsRenderedMarkup() {
   delegate('themePicker', 'click', '[data-theme-id]', function(button) {
     setTheme(button.dataset.themeId || '');
-    loadThemePicker();
   });
+  // The navbar announces every theme change, from this picker or its ? menu.
+  window.addEventListener('themechange', function() { loadThemePicker(); });
   delegate('cfgCardFieldsContainer', 'change', 'input[type="checkbox"]', function() { saveConfig(); });
   delegate('scanRootsContent', 'click', '[data-scan-root-index]', function(button) {
     removeScanRoot(Number(button.dataset.scanRootIndex));

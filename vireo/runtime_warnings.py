@@ -10,6 +10,8 @@ and report-issue diagnostics.
 
 import logging
 
+from job_type_names import job_type_name
+
 log = logging.getLogger(__name__)
 
 
@@ -101,15 +103,12 @@ def build_cpu_runtime_warning(job_type, *, work_units=None, reason=None):
 
     providers = info["onnxruntime_providers"]
     provider_text = ", ".join(providers) if providers else "none detected"
-    label = " ".join(
-        "NAS" if word.lower() == "nas" else word.title()
-        for word in job_type.replace("-", " ").replace("_", " ").split()
-    )
+    label = job_type_name(job_type)
     warning = {
         "id": "cpu-only-ml",
         "kind": "cpu-only-ml",
         "title": "Using CPU only",
-        "message": f"This {label} job may be much slower than expected.",
+        "message": f'This "{label}" job may be much slower than expected.',
         "detail": f"Available ONNX Runtime providers: {provider_text}",
         "next_action": (
             "Install the CUDA/CoreML runtime, check accelerator "

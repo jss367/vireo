@@ -303,6 +303,8 @@ interface Window {
   Fuse?: typeof Fuse;
   VIREO_FILE_MANAGER_NAME?: string;
   VIREO_REVEAL_LABEL?: string;
+  /** Job type to on-screen name, from vireo/job_type_names.py. */
+  VIREO_JOB_TYPE_NAMES?: Record<string, string>;
   VireoTextSearch?: typeof VireoTextSearch;
 }
 // The navbar modules' exports, typed once here and referenced with
@@ -322,7 +324,7 @@ interface NavbarApi {
   pinTab(navId: string): Promise<NavTabState | void>;
   toggleOverflowMenu(event?: Event): void;
   _applyNavHotkeyHints?: () => void;
-  openShortcutsSheet(): void;
+  openShortcutsSheet(returnFocusTo?: HTMLElement | null): void;
   closeShortcutsSheet(): void;
   vireoEditNav: NavEditorNavigation;
   vireoWorkspaceSwitcher: WorkspaceSwitcher;
@@ -338,7 +340,6 @@ interface NavbarApi {
   lpApplyFilter(): void;
   getThemeList(): {id: string; name: string; icon?: string}[];
   setTheme(themeId: string): void;
-  toggleTheme(): void;
   isAdvancedMode(): boolean;
   toggleAdvancedMode(): void;
   dismissRuntimeWarning(): void;
@@ -370,7 +371,7 @@ declare function isAdvancedMode(): boolean;
 declare function closeContextMenu(): void;
 declare function openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
 declare function openHelpModal(category?: string): void;
-declare function openShortcutsSheet(): void;
+declare function openShortcutsSheet(returnFocusTo?: HTMLElement | null): void;
 declare function closeShortcutsSheet(): void;
 declare function switchBpTab(tab: string): void;
 declare function addLpLine(record: NavLogRecord, bulk?: boolean): void;

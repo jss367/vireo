@@ -22,6 +22,8 @@ import time
 import traceback
 from contextlib import contextmanager
 
+from job_type_names import job_type_name
+
 # These lines were logged by ``jobs.JobRunner``; keep the logger name the log
 # and its readers know them by.
 log = logging.getLogger("jobs")
@@ -49,18 +51,17 @@ def format_duration(seconds):
 
 
 def describe_job(job, *, elapsed=True):
-    """Name a job for a busy message, e.g. "the export job (running for 4 min)".
+    """Name a job for a busy message, e.g. the "Export photos" job (running for 4 min).
 
     With ``elapsed=False`` a running job is only "(running)", for text that
     is published once and must not go stale.
     """
-    kind = str(job.get("type") or "unknown").replace("-", " ").replace("_", " ")
-    kind = " ".join("NAS" if word.lower() == "nas" else word for word in kind.split())
+    kind = job_type_name(job.get("type") or "unknown")
     status = job.get("status") or "running"
     started = job.get("_start_time")
     if elapsed and status == "running" and isinstance(started, (int, float)):
         status = f"running for {format_duration(time.time() - started)}"
-    return f"the {kind} job ({status})"
+    return f'the "{kind}" job ({status})'
 
 
 def _join_blockers(items):
@@ -178,7 +179,8 @@ class WorkspaceReservations:
 
         While the transfer waits, ``job["waiting_on"]`` lists the jobs it waits
         for and ``on_blocked(phrase)`` is called, under the runner lock, each
-        time the phrase naming them changes ("the scan job (running)"), so the
+        time the phrase naming them changes (the "Scan folders for photos" job
+        (running)), so the
         user sees what holds the transfer back.
         """
         with self._pause_condition:
