@@ -97,7 +97,7 @@ def test_report_failure_releases_its_snapshot_without_ending_the_caller(db, monk
     if pending:
         db.conn.execute("UPDATE photos SET rating=5 WHERE id=?", (pid,))
 
-    def fail(_db):
+    def fail(_db, _progress):
         raise ValueError('synthetic report failure')
 
     monkeypatch.setattr(audit_service, '_review_buckets', fail)

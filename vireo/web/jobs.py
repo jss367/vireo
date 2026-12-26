@@ -16,6 +16,7 @@ import os
 import queue
 import time
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
@@ -413,6 +414,45 @@ def create_jobs_blueprint(
 
         return ctx.start("duplicate-scan", work, pausable=True)
 
+    @blueprint.post("/api/jobs/audit")
+    @background_job
+    def api_job_audit(ctx: JobLaunch) -> ResponseReturnValue:
+        """Launch one check or the complete plan for a fixed review or the catalog."""
+        from services.audit_jobs import AuditJob, plan
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or not isinstance(body.get("check"), str):
+            return json_error("Choose an audit check.")
+        if body.keys() - {"check", "review"}:
+            return json_error("Open a Library review to audit a subset of photos.")
+        review = request.headers.get("X-Vireo-Review")
+        if body.get("review") != review or review == "":
+            return json_error("The audit scope changed. Reopen it in Library.", 409)
+        try:
+            plan(body["check"], review)
+        except ValueError as exc:
+            return json_error(str(exc))
+        config = {"check": body["check"], "review": review}
+        if review:
+            db = get_db()
+            target = db.library.review_target(review)
+            collection = db.collections.get(target[1]) if target else None
+            if not collection:
+                return json_error("This review is unavailable. Reopen the view in Library.", 409)
+            config.update(collection_id=collection["id"], collection_name=collection["name"])
+
+        def work(job: JobDict) -> JsonDict:
+            with closing(ctx.thread_db()) as db:
+                return AuditJob(db, ctx.runner, job).run()
+
+        job_id, joined, existing = ctx.runner.start_singleton(
+            "audit", work, config=config, workspace_id=ctx.workspace_id,
+            singleton_key=f"{ctx.workspace_id}:{review or ''}", pausable=True,
+        )
+        if joined and existing and existing["config"]["check"] != config["check"]:
+            return json_error("An audit is running for these photos. See Jobs for progress.", 409)
+        return jsonify(job_id=job_id, joined=joined)
+
     @blueprint.post("/api/jobs/verify-hashes")
     @background_job
     def api_job_verify_hashes(ctx: JobLaunch) -> ResponseReturnValue:
@@ -424,6 +464,9 @@ def create_jobs_blueprint(
         land in photos.hash_status; the audit page reads them via
         /api/audit/integrity.
         """
+
+        if request.headers.get("X-Vireo-Review"):
+            return json_error("Use the Integrity check in Audit for a Library review.", 409)
 
         def work(job: JobDict) -> JsonDict:
             from audit import verify_hashes
@@ -496,10 +539,12 @@ def create_jobs_blueprint(
         except RuntimeError as exc:
             return json_error(str(exc), 409)
 
+        review = request.headers.get("X-Vireo-Review")
+
         def work(job: JobDict) -> JsonDict:
             from capture_time import adjust_capture_time
+            from services.audit_jobs import bind_review
 
-            thread_db = ctx.thread_db()
             job["_start_time"] = time.time()
             job["progress"]["total"] = len(photo_ids)
 
@@ -519,18 +564,20 @@ def create_jobs_blueprint(
                     },
                 )
 
-            with guard_capture_time(thread_db, photo_ids, expected):
-                return adjust_capture_time(
-                    thread_db,
-                    photo_ids,
-                    mode=mode,
-                    target_offset=target_offset,
-                    shift_minutes=shift_minutes,
-                    dependent_shifts=dependent_shifts,
-                    keep_backups=keep_backups,
-                    progress_callback=progress_cb,
-                    cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
-                )
+            with closing(ctx.thread_db()) as thread_db:
+                bind_review(thread_db, review)
+                with guard_capture_time(thread_db, photo_ids, expected):
+                    return adjust_capture_time(
+                        thread_db,
+                        photo_ids,
+                        mode=mode,
+                        target_offset=target_offset,
+                        shift_minutes=shift_minutes,
+                        dependent_shifts=dependent_shifts,
+                        keep_backups=keep_backups,
+                        progress_callback=progress_cb,
+                        cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
+                    )
 
         return ctx.start(
             "capture-time",

@@ -24,9 +24,9 @@ import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
 /** @typedef {{view:View, saved_id?:number,revision?:number,collection_id?:number,}} Scope */
 const tools = new Map(Object.entries({browse:'Browse', map:'Map',
   dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Life List', cull:'By species', review:'Identify',
-  inaturalist:'iNaturalist', locations:'Review Photo Locations', 'id-conflicts':'ID Conflicts',
+  inaturalist:'iNaturalist', locations:'Review Photo Locations', audit:'Audit', 'id-conflicts':'ID Conflicts',
   misses:'Possible misses', process:'Process', export:'Export'}));
-const reviewTools = new Set(['cull','review','locations','id-conflicts','misses']);
+const reviewTools = new Set(['cull','review','locations','id-conflicts','misses','audit']);
 /** @param {string} name */
 function toolPath(name) { return name === 'locations' ? '/locations/review' : '/' + name; }
 const url = new URL(location.href);

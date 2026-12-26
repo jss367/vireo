@@ -83,7 +83,7 @@ def auxiliary_paths(db_path: str, thumb_dir: str, config: Mapping[str, Any], db:
     ]
     paths += [default_path(name) for name in (
         "active_labels", "ssh", "tools", "runtime", "runtime_lock",
-        "gui_clients", "gui_clients_lock", "log",
+        "gui_clients", "gui_clients_lock", "desktop_port", "log",
     )]
     paths += [default_path("runtime") + ".tmp"]
     paths += [os.path.join(default_path("data"), name) for name in ("tol-artifacts", "encounter-evaluation")]

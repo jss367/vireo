@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 85
+SCHEMA_VERSION = 86
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -591,6 +591,22 @@ def create_photo_exports(conn):
         details TEXT NOT NULL
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_photo_exports_photo ON photo_exports(photo_id, exported_at DESC)")
+
+
+def create_audit_reports(conn):
+    """Completed checks, kept separate from frequently polled job summaries."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS audit_reports (
+        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,
+        review TEXT REFERENCES library_reviews(token) ON DELETE CASCADE,
+        job_id TEXT NOT NULL,
+        check_name TEXT NOT NULL,
+        ran_at TEXT NOT NULL,
+        problem_count INTEGER NOT NULL,
+        payload BLOB NOT NULL,
+        PRIMARY KEY(job_id, check_name)
+    )""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS audit_report_scope
+        ON audit_reports(workspace_id, review, ran_at DESC)""")
 
 
 def create_library_review_sources(conn):
@@ -1187,6 +1203,7 @@ def create_auxiliary_schema_objects(conn):
     create_photo_exports(conn)
     create_photo_metadata_index(conn)
     create_library_review_sources(conn)
+    create_audit_reports(conn)
     create_species_choices(conn)
     create_subject_candidates(conn)
     create_subject_focus(conn)

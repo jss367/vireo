@@ -3,28 +3,21 @@
 // ES module.
 
 import { state } from './state.js';
-import { byId, paintFirst, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
-import { escapeHtml, safeFetch } from './shared.js';
-import { loadSummary } from './summary.js';
+import { byId, postAuditAction, showCheckResult } from './helpers.js';
+import { escapeHtml } from './shared.js';
+import { startAudit } from './jobs.js';
 
-export async function runSidecarCheck() {
-  var status = byId('sidecarStatus');
-  var btn = /** @type {HTMLButtonElement} */ (byId('btnSidecars'));
-  btn.disabled = true;
-  status.textContent = 'Scanning folders for .xmp files with no photo...';
-  status.style.color = '';
-  await paintFirst();
-  try {
-    // Scan roots are derived server-side from the library folders.
-    state.sidecarData = await safeFetch('/api/audit/sidecars', {}, { toast: false });
-    byId('sidecarBadge').textContent = String(state.sidecarData.length);
-    renderSidecars();
-    showCheckResult(status, state.sidecarData.length, 'stray sidecar(s) found', 'No stray sidecars');
-  } catch(e) {
-    showCheckError(status, e);
-  }
-  btn.disabled = false;
-  loadSummary();
+/**
+ * Show a saved report. The worker scans the library folder roots it derives
+ * server-side.
+ * @param {AuditFileEntry[]} report
+ */
+export function showSidecarReport(report) {
+  const status = byId('sidecarStatus');
+  state.sidecarData = report;
+  byId('sidecarBadge').textContent = String(state.sidecarData.length);
+  renderSidecars();
+  showCheckResult(status, state.sidecarData.length, 'stray sidecar(s) found', 'No stray sidecars');
 }
 
 function renderSidecars() {
@@ -46,7 +39,7 @@ function renderSidecars() {
 /** @param {string[]} paths */
 async function deleteSidecars(paths) {
   await postAuditAction('/api/audit/delete-sidecars', {paths: paths});
-  runSidecarCheck();
+  startAudit('sidecars');
 }
 
 export async function deleteAllSidecars() {

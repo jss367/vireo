@@ -60,6 +60,49 @@ class AuditRepository:
             for r in rows
         }
 
+    def save_report(self, job_id: str, review: str | None, check: str, count: int, payload: bytes) -> None:
+        """Store one completed check. The runner replaces its history row at finish,
+        so a cascading reference to job_history would erase the new report.
+        """
+        ws = self.workspace_id_fn()
+        self.conn.execute("""
+            DELETE FROM audit_reports WHERE workspace_id=? AND job_id<>?
+                AND NOT EXISTS (SELECT 1 FROM job_history WHERE id=audit_reports.job_id)
+        """, (ws, job_id))
+        self.conn.execute("""
+            INSERT OR REPLACE INTO audit_reports(workspace_id, review, job_id, check_name, ran_at, problem_count, payload)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (ws, review, job_id, check, datetime.now().isoformat(), count, payload))
+
+    def reports(self, review: str | None, job_id: str | None = None) -> dict[str, dict[str, Any]]:
+        """The most recent completed result of each check in this scope."""
+        rows = self.conn.execute("""
+            SELECT job_id, check_name, ran_at, problem_count FROM audit_reports
+            WHERE workspace_id=? AND review IS ? AND (? IS NULL OR job_id=?)
+            ORDER BY ran_at DESC
+        """, (self.workspace_id_fn(), review, job_id, job_id))
+        results: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            results.setdefault(row["check_name"], dict(row))
+        return results
+
+    def report(self, review: str | None, job_id: str, check: str) -> bytes | None:
+        row = self.conn.execute("""
+            SELECT payload FROM audit_reports
+            WHERE workspace_id=? AND review IS ? AND job_id=? AND check_name=?
+        """, (self.workspace_id_fn(), review, job_id, check)).fetchone()
+        return row[0] if row else None
+
+    def file_rows(self) -> list[sqlite3.Row]:
+        """Only the fields needed for a file walk, without a Browse page limit."""
+        return self.conn.execute("""
+            SELECT p.id, p.filename, f.path AS folder_path
+            FROM photo_workspace_visibility v JOIN photos p ON p.id=v.photo_id
+            JOIN folders f ON f.id=p.folder_id
+            WHERE v.workspace_id=? AND f.status IN ('ok','partial')
+            ORDER BY p.folder_id, p.filename
+        """, (self.workspace_id_fn(),)).fetchall()
+
     def subject_findings(self, floor: float) -> list[dict[str, Any]]:
         """Inspect active outputs against the same retained animal the reviewer sees.
 

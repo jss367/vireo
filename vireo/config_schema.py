@@ -431,6 +431,12 @@ SCHEMA = {
         "label": "iNaturalist token",
         "desc": "API token for iNaturalist (used for taxonomy / observations).",
     },
+    "inat_login": {
+        "type": "string",
+        "category": "Integrations", "scope": "global",
+        "label": "iNaturalist username",
+        "desc": "Filled in on Species to upload. Saved after its observations load.",
+    },
     "hf_token": {
         "type": "secret",
         "category": "Integrations", "scope": "global",

@@ -26,7 +26,7 @@ from job_contract import ProgressInterval
 from photo_preparation import PreparationCache
 from PIL import Image
 from publication_edits import snapshot_current, tone_options, trusted_eye
-from publication_quality import Appearance, measure, native_focus, projected, projected_mask
+from publication_quality import Appearance, framed_subject, measure, native_focus, projected, projected_mask
 from publication_species import WebsiteSubjects
 from resource_ledger import ResourceWaitCancelled
 from services import detection_store, edit_suggestions
@@ -361,7 +361,7 @@ class Publication:
 
     def _best_render(self, candidate, photo, folder, saved, mask, owner=None):
         eye = trusted_eye(owner, mask, self.pipeline)
-        original, evidence = self._measure(photo, folder, candidate.box, saved, mask, eye)
+        original, evidence = self._measure(photo, folder, framed_subject(candidate.box, saved), saved, mask, eye)
         if not saved and evidence is not None:
             try:
                 plan = edit_suggestions.publication_plan(

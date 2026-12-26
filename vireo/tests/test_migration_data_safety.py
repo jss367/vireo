@@ -37,6 +37,8 @@ DECLARED_DELETES = {
         "library_previous_sites",
         "archive_items",
         "archive_plans",
+        # Created ahead of migration 86 by create_tables, so always empty here.
+        "audit_reports",
         "audit_runs",
         "catalog_settings",
         "collections",

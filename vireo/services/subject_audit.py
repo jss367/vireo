@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import config as cfg
@@ -14,11 +15,14 @@ if TYPE_CHECKING:
     from services.service_types import JsonDict
 
 
-def _review_buckets(db: Database) -> list[JsonDict]:
+def _review_buckets(db: Database, progress: Callable[[int, int, str], None] | None) -> list[JsonDict]:
     canonicalize = species_canonicalizer(db)
     counts = {}
     examples = {}
-    for photo in db.species_curation.get_highlights_candidates(None):
+    photos = db.species_curation.get_highlights_candidates(None)
+    for i, photo in enumerate(photos):
+        if progress:
+            progress(i, len(photos), photo["filename"])
         for member in photo_species_memberships(photo, canonicalize, 0.70):
             name = member.species
             counts[name] = counts.get(name, 0) + 1
@@ -30,6 +34,8 @@ def _review_buckets(db: Database) -> list[JsonDict]:
                        detection_id=None if member.whole_frame else prediction.get("detection_id"),
                        weak=weak, whole_frame=member.whole_frame)
             examples.setdefault(name, []).append(row)
+    if progress:
+        progress(len(photos), len(photos), "")
     return [dict(row, bucket_size=counts[name]) for name in sorted(examples)
             for row in examples[name] if counts[name] <= 2 or row["weak"]]
 
@@ -62,7 +68,7 @@ def subject_findings(db: Database) -> list[JsonDict]:
     return db.audit.subject_findings(floor)
 
 
-def subject_audit(db: Database) -> JsonDict:
+def subject_audit(db: Database, progress: Callable[[int, int, str], None] | None = None) -> JsonDict:
     # One catalog snapshot covers configuration, findings, review and references.
     # Join any caller-owned transaction; otherwise release this read before the
     # route opens its separate audit-run write transaction.
@@ -71,6 +77,6 @@ def subject_audit(db: Database) -> JsonDict:
         floor = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
         return {
             "findings": db.audit.subject_findings(floor),
-            "review": _review_buckets(db),
+            "review": _review_buckets(db, progress),
             "references": _references(db, floor),
         }

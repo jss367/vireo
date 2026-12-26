@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
-from collections.abc import Hashable, Iterator
+from collections.abc import Callable, Hashable, Iterator
 from itertools import groupby, pairwise
 from typing import TYPE_CHECKING
 
@@ -122,16 +122,24 @@ def _sequence_findings(sequence: list[ClockFrame], folder: str,
             )
 
 
-def check_gps_jumps(db: Database, folder_id: int | None = None) -> list[JsonDict]:
+def check_gps_jumps(
+    db: Database, folder_id: int | None = None, progress: Callable[[int, int, str, str], None] | None = None,
+) -> list[JsonDict]:
     groups = defaultdict(list)
     reviews = {}
-    for row in db.audit.camera_clock_rows(folder_id):
+    rows = db.audit.camera_clock_rows(folder_id)
+    for i, row in enumerate(rows):
+        if progress:
+            progress(i, len(rows), row["filename"], "Reading GPS positions")
         frame = frame_from_row(row)
         if frame and frame.camera:
             groups[row["folder_id"], row["folder_path"], frame.camera].append(frame)
             reviews[frame.ref] = row["gps_review"]
     findings = []
-    for (fid, folder, _camera), frames in groups.items():
+    del rows
+    for i, ((fid, folder, _camera), frames) in enumerate(groups.items()):
+        if progress:
+            progress(i, len(groups), folder, "Checking GPS jumps")
         for sequence in shot_sequences(frames):
             for finding in _sequence_findings(sequence, folder, reviews):
                 findings.append({**finding, "folder_id": fid})
@@ -156,4 +164,6 @@ def check_gps_jumps(db: Database, folder_id: int | None = None) -> list[JsonDict
                 suggested={"latitude": first["latitude"], "longitude": first["longitude"]},
             )
         )
+    if progress:
+        progress(len(groups), len(groups), "", "Checking GPS jumps")
     return findings
