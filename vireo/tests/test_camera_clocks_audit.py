@@ -394,3 +394,103 @@ def test_place_requires_agreeing_evidence(tagged_day, case, monkeypatch):
     else:
         monkeypatch.setattr(time_zones, "available", lambda: False)
     assert not check_camera_clocks(db)["findings"]
+
+
+def test_trip_boundaries_show_the_camera_setting_and_the_actual_edit_separately(app_and_db, monkeypatch):
+    from services import camera_clocks, photo_ingest, workspace_folders
+
+    _, db = app_and_db
+    abroad = workspace_folders.add_folder(db, "/trip/Brazil", name="Brazil")
+    home = workspace_folders.add_folder(db, "/trip/USA", name="USA")
+    monkeypatch.setattr(camera_clocks.time_zones, "available", lambda: True)
+    monkeypatch.setattr(camera_clocks.time_zones, "local_zone",
+                        lambda lat, lon, utc: ("America/Sao_Paulo", -180) if lon > -80 else ("America/Los_Angeles", -480))
+
+    def shot(folder, count, date, offset, longitude=None, serial="123"):
+        time = datetime.fromisoformat("2026-01-" + date)
+        pid = photo_ingest.add_photo(db, folder_id=folder, filename=f"DSC_{count:04d}.NEF", extension=".nef",
+                                     file_size=1, file_mtime=0, timestamp=time.isoformat())
+        exif = _exif(time, offset, count, None if longitude is None else 0, serial)
+        if longitude is not None:
+            exif["Composite"]["GPSLongitude"] = longitude
+        db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (json.dumps(exif), pid))
+        return pid
+
+    # Ingest and file times are both out of shot order. The setting is still
+    # Brazilian on the first two photos back home, which have no GPS.
+    right = shot(home, 108, "20T09:01:22", "-08:00", -117)
+    shot(home, 109, "20T09:02:00", "-08:00", -117)
+    shot(home, 110, "20T09:03:00", "-08:00", -117)
+    last = shot(home, 107, "20T13:52:19", "-03:00")
+    first = shot(home, 106, "20T13:25:11", "-03:00")
+    shot(abroad, 105, "18T15:00:00", "+03:00", serial="456")
+    prior = shot(abroad, 104, "15T13:39:27", "-03:00", -46)
+    entered = shot(abroad, 103, "06T16:55:17", "-03:00", -46)
+    left = shot(abroad, 102, "06T03:58:10", "-08:00", -117)
+    db.commit()
+
+    [finding] = camera_clocks.check_camera_clocks(db)["findings"]
+    assert finding["folder_id"] == home
+    assert [(b["kind"], b["before"]["id"], b["after"]["id"]) for b in finding["breaks"]] == [
+        ("jump", last, right), ("start", prior, first), ("previous", left, entered),
+    ]
+    jump, start, previous = finding["breaks"]
+    assert jump["order"] == "shutter count"
+    assert jump["before"]["gps_zone"] is None
+    assert jump["before"]["zone"] == "America/Sao_Paulo"
+    assert jump["before"]["proposed"] == {"captured": "2026-01-20T08:52:19", "offset": "-08:00"}
+    assert jump["after"]["proposed"] is None
+    assert jump["after"]["gps_zone"] == "America/Los_Angeles"
+    assert start["before"]["folder"] == "/trip/Brazil"
+    assert start["after"]["folder"] == "/trip/USA"
+    assert start["before"]["offset"] == start["after"]["offset"] == "-03:00"
+    assert start["before"]["proposed"] is None
+    assert previous["before"]["zone"] == "America/Los_Angeles"
+    [fix] = finding["fixes"]
+    assert fix["refs"] == [first, last]
+    assert (fix["recorded_zone"], fix["target_zone"]) == ("America/Sao_Paulo", "America/Los_Angeles")
+    assert fix["keeps_instant"] and fix["shift_minutes"] == -300
+
+    # GPS places the camera, but one fix is insufficient to choose a clock reading.
+    db.conn.execute("UPDATE photos SET exif_data=json_remove(exif_data, '$.Composite.GPSDateTime') "
+                    "WHERE folder_id=? AND id<>?", (home, right))
+    db.commit()
+    [uncertain] = camera_clocks.check_camera_clocks(db)["findings"]
+    assert {f["shift_minutes"] for f in uncertain["fixes"]} == {0, -300}
+    assert all(b[side]["proposed"] is None for b in uncertain["breaks"] for side in ("before", "after"))
+
+    # Model alone cannot identify a body across folders.
+    db.conn.execute("UPDATE photos SET exif_data=json_remove(exif_data, '$.MakerNotes.SerialNumber') "
+                    "WHERE folder_id IN (?, ?)", (home, abroad))
+    db.commit()
+    [local] = camera_clocks.check_camera_clocks(db)["findings"]
+    [only] = local["breaks"]
+    assert only["before"]["zone"] is None
+    assert only["after"]["zone"] == "America/Los_Angeles"
+    assert local["fixes"][0]["refs"] == [first, last]
+
+
+def test_all_repeated_offset_changes_and_reset_without_a_zone_in_file_number_order(monkeypatch):
+    from services import camera_clocks
+
+    monkeypatch.setattr(camera_clocks.time_zones, "available", lambda: False)
+
+    def row(number, prefix, clock, offset):
+        return dict(id=number, filename=f"{prefix}{number:04d}.NEF", make="Test", model="Body", serial=None,
+                    shutter_count=None, folder_path="/test", folder_id=1, timestamp=None, file_mtime=0,
+                    file_hash=None, clock_state="", clock_place=None, place_id=None, gps_review=None,
+                    exposure_time=None, f_number=None, iso=None, flash=None,
+                    date_time_original=f"2026:01:10 {clock}", gps_latitude=None,
+                    gps_longitude=None, gps_date_time=None, subsec=None, subsec_fallback=None,
+                    offset_original=offset, offset_time=None, offset_digitized=None)
+
+    rows = [row(9998, "DSC_", "09:00:00", "-08:00"), row(9999, "DSC_", "14:01:00", "-03:00"),
+            row(1, "DSC_", "09:02:00", "-08:00"), row(2, "DSC_", "14:03:00", "-03:00"),
+            row(3, "IMG_", "17:00:00", None), row(4, "IMG_", "15:00:00", None)]
+    db = SimpleNamespace(audit=SimpleNamespace(camera_clock_rows=lambda: rows))
+    [finding] = camera_clocks.check_camera_clocks(db)["findings"]
+    assert [(b["kind"], b["before"]["id"], b["after"]["id"]) for b in finding["breaks"]] == [
+        ("switch", 9998, 9999), ("jump", 9999, 1), ("switch", 1, 2), ("jump", 3, 4),
+    ]
+    assert all(b["order"] == "file number" and b["before"]["zone"] is None for b in finding["breaks"])
+    assert finding["breaks"][-1]["before"]["offset"] is None
