@@ -110,7 +110,8 @@
 #library .lv-card small { display:flex; align-items:center; flex-wrap:wrap; gap:2px 6px; }
 #library .lv-card strong + small { padding-top:0; }
 #library .lv-card small > span { line-height:1.65; }
-#library .lv-card-details { overflow:hidden; text-overflow:ellipsis; }
+#library .lv-card-details, #library .lv-card-place { overflow:hidden; text-overflow:ellipsis; }
+#library .lv-card-place { flex-basis:100%; }
 #library .lv-card-flag { display:inline-flex; align-items:center; gap:3px; border-radius:4px; padding:0 5px; font-weight:600; }
 #library .lv-card-flag.lv-pick,
 #library .lv-flags .lv-pick[aria-pressed=true] { background:var(--success); color:var(--success-text); border-color:var(--success); }

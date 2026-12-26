@@ -62,6 +62,16 @@ def attach_species(db, photo_dicts):
         p["species"] = species_map.get(p["id"], [])
     return photo_dicts
 
+
+def attach_location_names(db, photo_dicts):
+    """Use the same place tag as photo detail, including names without coordinates."""
+    places = db.locations.get_photo_leaves([photo["id"] for photo in photo_dicts])
+    for photo in photo_dicts:
+        place = places.get(photo["id"])
+        photo["location_name"] = place["name"] if place else None
+    return photo_dicts
+
+
 def attach_location_statuses(db, photo_dicts):
     """Attach the effective coordinate source used by Browse and Map UI."""
     if not photo_dicts:
@@ -240,6 +250,7 @@ def prepare_browse_photo_dicts(db, photos, stack_items=None):
                 else None
             )
     attach_location_statuses(db, photo_dicts)
+    attach_location_names(db, photo_dicts)
     attach_species(db, photo_dicts)
     attach_species_representatives(db, photo_dicts)
     attach_detections(db, photo_dicts)

@@ -4,6 +4,8 @@ Vireo opens in **All photos** after setup. Use the **Library sidebar** to open a
 
 Scroll through the grid to load more photos. Checked photos stay selected as you scroll. If loading fails, choose **Retry** to continue from the same place.
 
+By default, the grid shows the assigned place name below each thumbnail, even when the photo has no GPS coordinates. If you’ve customized your cards, turn on **Place tag** under **Settings → Browse Grid → Card overlay fields**. The separate **Coordinate source** option shows where the map coordinates came from or whether they’re missing.
+
 The grid follows the changes you make in this window. In Browse it also checks about every 20 seconds for new imports and for folders that went offline or came back. New imports wait while a photo is open or photos are checked, and a snapshot never adds them. Choose **Refresh** above the grid for everything else: ratings, flags, keywords or species changed in another window, by a Process run or by a connected agent, and photos imported while another tool is open.
 
 Choose **Reorder** beside **Browse by** to drag sections into place or use the up and down buttons. Choose **Done** to return to browsing. Vireo remembers the order on this device across Browse and Website. **Reset order** restores the defaults. If you mix sections from different groups, the group headings disappear.
