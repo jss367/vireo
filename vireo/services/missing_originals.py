@@ -1018,8 +1018,11 @@ class MissingOriginals:
                     self.invalidate()
                 return dict(changed=changed, noop=not changed, summary=f"{changed} folders changed availability")
 
+        # Keep the automatic pass off the "{catalog}:exclusive" key that the
+        # Missing Folders modal uses. Joining this job would get a 409 because it
+        # has no operation_key, and it never writes the modal's response report.
         job_id, _, _ = runner.start_singleton(
-            "folder-health", work, singleton_key=f"{catalog}:exclusive", workspace_id=catalog,
+            "folder-health", work, singleton_key=f"auto-{catalog}", workspace_id=catalog,
             lineage=JobLineage.system("Check whether photo folders are available"),
             counts_for_badge=False, blocks_local_transitions=False,
         )

@@ -137,6 +137,44 @@ def test_routine_health_checks_are_automatic_and_coalesced(client_with_photo):
     assert job["status"] == "completed"
 
 
+def test_modal_folder_check_runs_during_automatic_check(client_with_photo, monkeypatch):
+    from services import workspace_folders
+    from services.missing_originals import MissingOriginals
+    from testing.waits import synchronization_timeout
+
+    app, db, pid = client_with_photo
+    service = MissingOriginals(db_path=db._db_path, config=app.config, get_runner=lambda: app._job_runner)
+    client = app.test_client()
+    original = workspace_folders.check_folder_health
+    reached = threading.Event()
+    release = threading.Event()
+    calls = []
+    lock = threading.Lock()
+
+    def blocked(*args, **kwargs):
+        with lock:
+            calls.append(None)
+            first = len(calls) == 1
+        if first:
+            reached.set()
+            assert release.wait(synchronization_timeout(8))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(workspace_folders, "check_folder_health", blocked)
+    automatic = service.schedule_folder_health(db.catalog_key)
+    try:
+        assert reached.wait(synchronization_timeout(8))
+        reply = client.post("/api/jobs/folder-health", json={})
+        assert reply.status_code == 202, reply.get_json()
+        assert reply.json["job_id"] != automatic
+    finally:
+        release.set()
+    job = wait_for_job_via_client(client, reply.json["job_id"])
+    assert job["status"] == "completed", job
+    assert "missing" in report(client, job)
+    assert wait_for_job_via_client(client, automatic)["status"] == "completed"
+
+
 def test_cache_cleanup_cancel_stops_between_batches(client_with_photo, monkeypatch):
     from testing.waits import synchronization_timeout
     from web.operations import Operation
