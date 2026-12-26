@@ -745,8 +745,7 @@ def test_the_plan_names_the_borrowed_model_and_counts_its_photos(tmp_path, monke
 
     assert waiting["state"] == "will-run"
     assert waiting["summary"].endswith(
-        ". Will load BioCLIP-2 first to check 1 photo where the detector found "
-        "only a person or vehicle"
+        ". Will load BioCLIP-2 first to check person or vehicle regions on 1 photo"
     )
     assert waiting["detail"]["candidate_check"] == {
         "model": "BioCLIP-2", "photos": 1, "after_detection": False,
@@ -797,7 +796,7 @@ def test_the_plan_says_the_model_may_load_when_detection_has_photos_to_read(tmp_
     assert classify["state"] == "will-run"
     assert classify["summary"] == (
         "Will run — no detections cached yet (MegaDetector will run first). "
-        "Will load BioCLIP-2 if detection finds a photo with only a person or vehicle"
+        "Will load BioCLIP-2 if detection finds a person or vehicle region to check"
     )
 
 
@@ -813,7 +812,7 @@ def test_a_reclassify_detects_again_so_the_model_may_still_load(tmp_path, monkey
         "model": "BioCLIP-2", "photos": 0, "after_detection": True,
     }
     assert classify["summary"].endswith(
-        "Will load BioCLIP-2 if detection finds a photo with only a person or vehicle"
+        "Will load BioCLIP-2 if detection finds a person or vehicle region to check"
     )
 
 

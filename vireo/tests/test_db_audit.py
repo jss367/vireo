@@ -189,14 +189,14 @@ def test_get_integrity_flagged_filters_and_orders(db, library):
 
 def test_get_integrity_stats_empty_workspace(db):
     assert db.audit.get_integrity_stats() == {
-        "total": 0, "checked": 0, "unchecked": 0, "flagged": 0,
+        "total": 0, "file_bytes": 0, "checked": 0, "unchecked": 0, "flagged": 0,
     }
 
 
 def test_get_integrity_stats_counts(db, library):
     ids = library["ids"]
     assert db.audit.get_integrity_stats() == {
-        "total": 3, "checked": 0, "unchecked": 3, "flagged": 0,
+        "total": 3, "file_bytes": 300, "checked": 0, "unchecked": 3, "flagged": 0,
     }
     db.audit.update_photo_hash_check(ids["a_ok"], "ok")
     db.audit.update_photo_hash_check(ids["b_ok"], "corrupt")
@@ -204,7 +204,7 @@ def test_get_integrity_stats_counts(db, library):
     db.audit.update_photo_hash_check(ids["e_foreign"], "modified")
     db.commit()
     assert db.audit.get_integrity_stats() == {
-        "total": 3, "checked": 2, "unchecked": 1, "flagged": 1,
+        "total": 3, "file_bytes": 300, "checked": 2, "unchecked": 1, "flagged": 1,
     }
 
 

@@ -39,7 +39,7 @@ function renderIntegrity() {
 
   if (flagged.length === 0) {
     var msg = stats.checked === 0
-      ? 'No photos have been hash-verified yet. Click "Verify File Hashes" to re-hash every file and compare against the hash recorded at import.'
+      ? 'No photos have been hash-verified yet. Choose "Verify originals" above to compare files with their saved hashes.'
       : 'No integrity problems found in the last verification.';
     byId('integrityContent').innerHTML = '<div class="empty-msg">' + msg + '</div>';
     return;

@@ -958,7 +958,7 @@ class _ClassifyPass:
     # -- person/vehicle regions that hold an animal -------------------
 
     def _keep_recognized_candidates(self, spec: _SpecPass) -> CandidateOutcome:
-        """Check candidate regions on photos with no retained animal region.
+        """Check for animals missed or poorly localized by the detector.
 
         iNat21 checks the strongest faint animal region. Embedding models
         check when MegaDetector labels an animal "person" or "vehicle". A photo

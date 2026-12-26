@@ -39,7 +39,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from repositories.retained_regions import retained_region_sql
+from repositories.retained_regions import covers_whole_frame_sql, localized_focus_sql, retained_region_sql
 from sql_chunks import chunked
 
 # The detector's own category of a kept region ``d``, else its stored one.
@@ -107,30 +107,36 @@ _COLUMNS = (
     "background_score", "background_prompt", "faint_score", "faint_class", "promoted", "checked_at",
 )
 
-# Shared by ``pending`` and ``count``: the strongest retained non-animal
-# MegaDetector region of each photo that has no retained animal region.
-# Also examine a non-animal region with stronger AF evidence than every
-# retained animal. An off-center bystander must not hide that candidate.
+# A retained whole-frame animal can still name the scene but cannot locate
+# the subject. In that case neither check should spend its slot on another
+# whole-frame box. Keep the existing candidates elsewhere, even below floor.
+_WHOLE_ANIMAL = f"""w.category = 'animal' AND {covers_whole_frame_sql('w')}
+                    AND {retained_region_sql('w')}"""
+_LOCAL_CANDIDATE = f"""NOT ({covers_whole_frame_sql('d')} AND EXISTS (
+    SELECT 1 FROM detections w WHERE w.photo_id = d.photo_id AND {_WHOLE_ANIMAL}))"""
+_OTHER_ANIMAL = f"""a.photo_id = d.photo_id AND a.detector_model != 'full-image'
+                    AND a.category = 'animal' AND NOT {covers_whole_frame_sql('a')}
+                    AND {retained_region_sql('a')}"""
+
+# A person or vehicle can beat a localized animal only on strictly stronger focus.
+_CANDIDATE_FOCUS = localized_focus_sql("d", "COALESCE(f.af, 0)")
 _TOP_CANDIDATE_SQL = f"""
     SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
            d.detector_confidence, d.category, d.detector_model, d.kept_subject,
            ROW_NUMBER() OVER (
                PARTITION BY d.photo_id
-               ORDER BY COALESCE(f.af, 0) DESC, d.detector_confidence DESC, d.id ASC
+               ORDER BY {_CANDIDATE_FOCUS} DESC, d.detector_confidence DESC, d.id ASC
            ) AS rn
       FROM detections d LEFT JOIN subject_focus f ON f.detection_id=d.id
      WHERE d.detector_model = 'megadetector-v6'
        AND d.category != 'animal'
        AND {retained_region_sql('d')}
        AND d.photo_id IN ({{placeholders}})
+       AND {_LOCAL_CANDIDATE}
        AND NOT EXISTS (
-             SELECT 1 FROM detections a
-              WHERE a.photo_id = d.photo_id
-                AND a.detector_model != 'full-image'
-                AND a.category = 'animal'
+             SELECT 1 FROM detections a WHERE {_OTHER_ANIMAL}
                 AND COALESCE((SELECT af FROM subject_focus WHERE detection_id=a.id), 0)
-                    >= COALESCE(f.af, 0)
-                AND {retained_region_sql('a')}
+                    >= {_CANDIDATE_FOCUS}
            )
 """
 
@@ -145,17 +151,26 @@ _FAINT_SQL = f"""
     WHERE d.photo_id IN ({{placeholders}})
       AND d.detector_model = 'megadetector-v6' AND d.category = 'animal'
       AND d.subject_verdict IS NULL AND d.detector_confidence BETWEEN 0.10 AND 1
-      AND NOT EXISTS (
-          SELECT 1 FROM detections a WHERE a.photo_id = d.photo_id
-          AND a.detector_model != 'full-image' AND a.category = 'animal'
-          AND {retained_region_sql('a')}
-      )
+      AND {_LOCAL_CANDIDATE}
+      AND NOT EXISTS (SELECT 1 FROM detections a WHERE {_OTHER_ANIMAL})
 """
 
 
 class CandidateSubjectRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
+
+    def whole_frame_photo_ids(self, photo_ids: Iterable[int], min_conf: float) -> set[int]:
+        """Photos in this classify job with a retained whole-frame animal."""
+        ids: set[int] = set()
+        for chunk in chunked(list(photo_ids)):
+            placeholders = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT DISTINCT w.photo_id FROM detections w "
+                f"WHERE w.photo_id IN ({placeholders}) AND {_WHOLE_ANIMAL}", [*chunk, min_conf],
+            )
+            ids.update(row[0] for row in rows)
+        return ids
 
     def pending(
         self, photo_ids: Iterable[int], min_conf: float,
@@ -167,7 +182,7 @@ class CandidateSubjectRepository:
         examination.
 
         One row per photo (``id`` is the detection id), strongest region
-        first by ``detector_confidence DESC, id ASC``. ``recheck`` returns
+        first by focus, confidence and stable ID. ``recheck`` returns
         every candidate, examined or not, for a run that re-infers on purpose.
         """
         rows: list[sqlite3.Row] = []
@@ -178,7 +193,7 @@ class CandidateSubjectRepository:
                 "WHERE sc.detection_id = c.id AND sc.classifier_model = ? "
                 f"AND sc.labels_fingerprint = ? AND {DECIDED_SQL})"
             )
-            params: list[Any] = [min_conf, *chunk, min_conf]
+            params: list[Any] = [min_conf, *chunk, min_conf, min_conf]
             if not recheck:
                 params += [classifier_model, labels_fingerprint]
             rows.extend(self.conn.execute(
@@ -193,7 +208,7 @@ class CandidateSubjectRepository:
         self, photo_ids: Iterable[int], min_conf: float,
         *, examiner: tuple[str, str] | None = None,
     ) -> list[sqlite3.Row]:
-        """Strongest faint animal per subjectless photo, optionally only unchecked ones."""
+        """Strongest faint animal per photo without a localized subject, optionally only unchecked ones."""
         if min_conf <= 0.10:
             return []
         rows: list[sqlite3.Row] = []
@@ -208,7 +223,7 @@ class CandidateSubjectRepository:
                 f"""WITH c AS ({query})
                     SELECT c.* FROM c WHERE c.rn = 1 AND c.detector_confidence < 0.20
                     {pending} ORDER BY c.photo_id""",
-                [*chunk, min_conf, *(examiner or ())],
+                [*chunk, min_conf, min_conf, *(examiner or ())],
             ))
         return rows
 

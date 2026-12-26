@@ -17,7 +17,9 @@ sorted by capture time. Independent records let Vireo notice:
   measures how far the camera's clock was off. A phone-linked camera often
   reuses one fix for many frames, so each fix is judged by its earliest frame.
 * **Location.** The local offset at a frame's GPS position on that date (from
-  a ``zone_lookup``) is what the camera should have recorded.
+  a ``zone_lookup``) is what the camera should have recorded. For photos
+  without GPS, a specific tagged place can provide the zone. Daylight-like
+  exposures during local night prompt review but never generate a fix.
 
 Within each stretch between resets, frames with the same recorded and local
 offsets share a clock correction: set the offset to the local
@@ -38,11 +40,13 @@ import os
 import re
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from collections.abc import Callable, Hashable, Iterable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from itertools import pairwise, product
 from typing import Any
+
+from clock_context import ClockFrame, PlaceZone, ZoneLookup, check_locations
 
 # A backward step smaller than this is not reported: clock changes that move
 # photos out of order are time-zone changes (30 minutes or more) or resets.
@@ -65,36 +69,6 @@ DCF_NUMBER_SPAN = 9999
 # renamed files) carry no reliable shot order and are left out of it.
 _DCF_STEM_RE = re.compile(r"^([A-Za-z0-9_]{4})(\d{4})$")
 _OFFSET_RE = re.compile(r"^([+-])(\d{2}):(\d{2})$")
-
-# (latitude, longitude, approximate UTC) -> (zone name, offset minutes) or None.
-ZoneLookup = Callable[[float, float, datetime], "tuple[str, int] | None"]
-
-
-@dataclass(frozen=True)
-class ClockFrame:
-    """One photo's clock evidence.
-
-    ``ref`` identifies the photo to the caller (a photo id or a source path).
-    ``captured`` is the camera's clock time, naive. ``offset_minutes`` is the
-    UTC offset the camera recorded, if any. ``camera`` groups frames that share
-    one clock (a serial number when known). ``gps_utc`` is the GPS fix time.
-    """
-
-    ref: Hashable
-    filename: str
-    captured: datetime
-    offset_minutes: int | None = None
-    camera: str | None = None
-    shutter_count: int | None = None
-    gps_utc: datetime | None = None
-    latitude: float | None = None
-    longitude: float | None = None
-
-    def instant(self) -> datetime | None:
-        """The camera's own idea of UTC, or None without a recorded offset."""
-        if self.offset_minutes is None:
-            return None
-        return self.captured - timedelta(minutes=self.offset_minutes)
 
 
 @dataclass(frozen=True)
@@ -169,6 +143,11 @@ class ClockFix:
             data["dependent_fixes"] = [f.to_json(include_refs) for f in self.dependent_fixes]
         if include_refs:
             data["refs"] = [f.ref for f in self.frames]
+            if self.target_offset is not None:
+                before = self.frames[0].captured
+                after = before + timedelta(minutes=self.shift_minutes)
+                data["example"] = (f"{before:%Y-%m-%d %H:%M:%S} {format_offset(self.recorded_offset)} → "
+                                   f"{after:%Y-%m-%d %H:%M:%S} {format_offset(self.target_offset)}")
         return data
 
 
@@ -408,6 +387,9 @@ class _CameraClock:
     clock_error: int | None = None
     error_fixes: int = 0
     zones: dict[Hashable, tuple[str, int]] = field(default_factory=dict)
+    inferred: dict[Hashable, PlaceZone] = field(default_factory=dict)
+    light_warnings: list[str] = field(default_factory=list)
+    place_warnings: list[str] = field(default_factory=list)
     sequences: list[list[ClockFrame]] = field(default_factory=list)
     # One entry per stretch between clock resets, when there are resets:
     # (first frame, last frame, clock error or None, GPS fixes it rests on).
@@ -469,6 +451,9 @@ class _CameraClock:
         if use_gps:
             _measure_and_locate(part, zone_lookup)
             self.zones.update(part.zones)
+            self.inferred.update(part.inferred)
+            self.light_warnings.extend(part.light_warnings)
+            self.place_warnings.extend(part.place_warnings)
         return part
 
     def offset_groups(self) -> list[tuple[int, list[ClockFrame]]]:
@@ -535,6 +520,26 @@ class _CameraClock:
             by_zone[zone].append(frame)
         return [(frames, zone, None) for zone, frames in sorted(by_zone.items())]
 
+    def location_groups(self, offset: int, group: list[ClockFrame]
+                        ) -> list[tuple[list[ClockFrame], tuple[str, int] | None, int | None]]:
+        """Separate inferred locations before applying GPS proximity to the rest.
+
+        A tagged frame never lends its inferred zone to untagged neighbors.
+        """
+        places: dict[PlaceZone, list[ClockFrame]] = defaultdict(list)
+        rest = []
+        gps_zones = {self.zones[f.ref] for f in group if f.ref in self.zones}
+        for frame in group:
+            source = self.inferred.get(frame.ref)
+            # A matching tag does not split an existing GPS-backed clock shift.
+            if source is None or (source.zone[1] == offset and gps_zones == {source.zone}):
+                rest.append(frame)
+            else:
+                places[source].append(frame)
+        parts = self.zone_groups(offset, rest) if rest else []
+        parts.extend((frames, source.zone, None) for source, frames in places.items())
+        return parts
+
     def component_majority(self, offset: int) -> int:
         """The offset most frames in this same-place group recorded.
 
@@ -546,8 +551,15 @@ class _CameraClock:
         return max(members, key=lambda o: (len(self._groups[o]), order.get(o, -1)))
 
 
-def _zone_text(zone: tuple[str, int], borrowed_from: int | None) -> str:
-    """Why ``zone`` is the local time zone, ending in its offset."""
+def _zone_text(zone: tuple[str, int], borrowed_from: int | None, source: PlaceZone | None) -> str:
+    """Explain where the local zone came from without implying a photo has GPS."""
+    if source:
+        place = source.place.name
+        if source.gps_photos:
+            basis = f"GPS positions on {source.gps_photos:,} other photos tagged “{place}” on the same day"
+        else:
+            basis = f"the coordinates of the location tag “{place}”"
+        return f"{basis} indicate {format_offset(zone[1])} ({zone[0]})"
     if borrowed_from is None:
         return f"local time at their GPS position ({zone[0]}) was {format_offset(zone[1])}"
     return (f"the {format_offset(borrowed_from)} photos shot minutes apart have GPS positions in "
@@ -570,7 +582,8 @@ def _measured_fix(clock: _CameraClock, recorded: int, group: list[ClockFrame],
         return None
     parts = []
     if zone is not None and target != recorded:
-        parts.append(f"The camera recorded {format_offset(recorded)}, but {_zone_text(zone, borrowed)}.")
+        basis = _zone_text(zone, borrowed, clock.inferred.get(group[0].ref))
+        parts.append(f"The camera recorded {format_offset(recorded)}, but {basis}.")
     elif target != recorded:
         parts.append(f"The camera recorded {format_offset(recorded)} minutes from photos that recorded "
                      f"{format_offset(target)}, most of this camera's photos here. Vireo cannot tell the "
@@ -578,7 +591,9 @@ def _measured_fix(clock: _CameraClock, recorded: int, group: list[ClockFrame],
     if error:
         parts.append(f"GPS time shows its clock ran {format_minutes(error)} "
                      f"{'behind' if error < 0 else 'ahead'}.")
-    if shift:
+    if shift and not error and target != recorded:
+        parts.append(f"Moving the clock {_direction(shift)} {format_minutes(shift)} preserves the moment of capture.")
+    elif shift:
         parts.append(f"Moving the clock {_direction(shift)} {format_minutes(shift)} "
                      f"{'and setting the time zone to ' + str(format_offset(target)) + ' ' if target != recorded else ''}"
                      "makes both the clock time and the moment of capture right.")
@@ -597,7 +612,17 @@ def _unmeasured_fixes(clock: _CameraClock, recorded: int, group: list[ClockFrame
     """Both readings of a wrong time zone when GPS cannot say which is right."""
     target = zone[1]
     frames = clock.in_shot_order(group)
-    head = f"The camera recorded {format_offset(recorded)}, but {_zone_text(zone, borrowed)}."
+    basis = _zone_text(zone, borrowed, clock.inferred.get(group[0].ref))
+    head = f"The camera recorded {format_offset(recorded)}, but {basis}."
+    # When rapid switches already identify the majority setting, a matching
+    # place confirms it. Keeping the wall time would undo that shot order.
+    if frames[0].ref in clock.inferred and clock.component_majority(recorded) == target:
+        return [ClockFix(
+            frames=frames, group=str(format_offset(recorded)), recorded_offset=recorded,
+            target_offset=target, shift_minutes=target - recorded,
+            explanation=(f"{head} The camera switched settings too quickly for travel. "
+                         "Using the majority setting and preserving the moment of capture keeps shot order."),
+        )]
     options = [
         (0, f"{head} If the clock showed the right local time, only the time zone is wrong."),
         (target - recorded,
@@ -875,7 +900,7 @@ def _order_post_reset_options(options: list[ClockFix], jump: ClockJump, anchor_s
     for option in options:
         if option.shift_minutes < minimum:
             option = replace(option, shift_minutes=minimum, recommended=False, explanation=(
-                f"The local time zone at the GPS position is {format_offset(option.target_offset)}. "
+                f"The expected local offset is {format_offset(option.target_offset)}. "
                 f"This is the smallest whole-minute shift that puts {jump.after.filename} after "
                 f"{jump.before.filename} in corrected clock time. The actual gap is unknown.{anchor_note}"
             ))
@@ -889,8 +914,8 @@ def _fixes(clock: _CameraClock, nearby_error: tuple[int, str] | None,
            post_reset_bound: tuple[ClockJump, int] | None = None) -> list[ClockFix]:
     fixes: list[ClockFix] = []
     for recorded, offset_group in clock.offset_groups():
-        parts = clock.zone_groups(recorded, offset_group)
-        for group, zone, borrowed in parts:
+        parts = clock.location_groups(recorded, offset_group)
+        for index, (group, zone, borrowed) in enumerate(parts):
             found: list[ClockFix] = []
             if clock.clock_error is not None and (zone is not None or clock.clock_error):
                 fix = _measured_fix(clock, recorded, group, zone, borrowed)
@@ -903,10 +928,11 @@ def _fixes(clock: _CameraClock, nearby_error: tuple[int, str] | None,
             elif clock.same_place(recorded):
                 fix = _restate_fix(clock, recorded, group)
                 found = [fix] if fix is not None else []
-            if len(parts) > 1 and zone is not None:
-                # Alternatives are grouped by this key; keep each zone's apart.
+            if len(parts) > 1:
+                # Each set of photos has its own alternatives, even when two
+                # places share a zone or daylight saving changes the offset.
                 for fix in found:
-                    fix.group = f"{fix.group} in {zone[0]}"
+                    fix.group = f"{fix.group} part {index}"
             fixes.extend(found)
     return fixes
 
@@ -948,13 +974,16 @@ def _evidence(clock: _CameraClock) -> list[str]:
             f"{'behind' if clock.clock_error < 0 else 'ahead'} ({_plural(clock.error_fixes, 'GPS fix', 'GPS fixes')} "
             "agree; a fix reused for later frames is judged by its first frame)."
         )
-    elif clock.clock_error is None and clock.zones:
+    elif clock.clock_error == 0:
+        lines.append(f"The camera’s UTC time agrees with GPS within {CLOCK_ERROR_MIN_MINUTES} minutes "
+                     f"({clock.error_fixes} distinct fixes).")
+    elif clock.zones or clock.inferred:
         lines.append("Too few GPS fixes to measure the camera's clock against GPS time.")
     zone_counts = Counter(clock.zones.values())
-    if zone_counts:
-        (name, offset), _ = zone_counts.most_common(1)[0]
+    if len(zone_counts) == 1:
+        name, offset = next(iter(zone_counts))
         lines.append(f"Local time at the GPS position was {format_offset(offset)} ({name}).")
-    return [*lines, *clock.correction_warnings]
+    return [*lines, *clock.place_warnings, *clock.light_warnings, *clock.correction_warnings]
 
 
 def _epoch_error_lines(clock: _CameraClock) -> list[str]:
@@ -983,22 +1012,38 @@ def _measure_and_locate(clock: _CameraClock, zone_lookup: ZoneLookup | None) -> 
     _measure(clock)
     if zone_lookup is None:
         return
+    clock.zones, inferred, clock.light_warnings = check_locations(
+        clock.frames, zone_lookup, clock.clock_error or 0, GPS_MIN_FIXES,
+    )
+    uncertain: dict[tuple[PlaceZone, int], list[ClockFrame]] = defaultdict(list)
     for frame in clock.frames:
-        if frame.latitude is None or frame.longitude is None:
+        source = inferred.get(frame.ref)
+        if source is None:
             continue
-        utc = frame.captured - timedelta(minutes=(frame.offset_minutes or 0) + (clock.clock_error or 0))
-        zone = zone_lookup(frame.latitude, frame.longitude, utc)
-        if zone is not None:
-            clock.zones[frame.ref] = zone
+        if source.place.manual:
+            clock.inferred[frame.ref] = source
+        elif frame.offset_minutes is not None and source.zone[1] != frame.offset_minutes:
+            uncertain[source, frame.offset_minutes].append(frame)
+    for (source, recorded), group in uncertain.items():
+        clock.place_warnings.append(
+            f"{group[0].filename} ({_plural(len(group), 'photo')}) recorded {format_offset(recorded)}, "
+            f"but {_zone_text(source.zone, None, source)}. Verify the location tag before changing the time."
+        )
 
 
 def _summary(clock: _CameraClock, fixes: list[ClockFix]) -> str:
+    if not fixes and not clock.jumps:
+        if clock.place_warnings:
+            return "Check the location tag and recorded time zone"
+        return "Bright exposures at night — check the local capture time"
     error = clock.clock_error or 0
     zone_wrong = any(f.target_offset is not None and f.target_offset != f.recorded_offset for f in fixes)
     if clock.jumps:
         if all(j.kind == "zone" for j in clock.jumps):
             return "Photos are out of shot order because the camera's time-zone setting changed"
         return "Photos are out of shot order because the camera's clock was set back"
+    if any(f.target_offset is not None and f.frames[0].ref in clock.inferred for f in fixes):
+        return "Likely incorrect time zone for the tagged location"
     if clock.switches:
         return "The camera's time-zone setting changed while shooting"
     behind = "behind" if error < 0 else "ahead of"
@@ -1029,7 +1074,7 @@ def analyze_camera(frames: Sequence[ClockFrame], *, zone_lookup: ZoneLookup | No
         if use_gps:
             _measure_and_locate(clock, zone_lookup)
         fixes = _fixes(clock, nearby_error)
-    if not fixes and not resets:
+    if not fixes and not resets and not clock.light_warnings and not clock.place_warnings:
         # Every offset is right for where the photos were taken (or nothing
         # says otherwise), so a backward step in clock time was real travel.
         return None
