@@ -59,6 +59,7 @@ export function chipLabel(section, choice, label) {
   const name = sections[section] || 'View';
   if (section === 'dates') {
     const text = dateLabel(/** @type {{id:string, op:string}} */ (choice));
+    if (choice.op === 'days') return 'Dates: ' + text;
     if (choice.op === 'range') return 'Dates: ' + text.replace(/^(From|Through) /, word => word.toLowerCase());
     return choice.id === 'none' ? text : 'Date: ' + text;
   }

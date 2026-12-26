@@ -50,6 +50,8 @@
 #library .lv-row button { border-color:transparent; text-align:left; background:transparent; padding:4px; overflow-wrap:anywhere; }
 #library .lv-grow small { display:block; }
 #library .lv-grow { flex:1; }
+/* Shift-click on a row chooses a run of rows and must not select their text. */
+#library .lv-list .lv-grow { -webkit-user-select:none; user-select:none; }
 #library .lv-row small { flex:none; font-variant-numeric:tabular-nums; }
 #library .lv-row .lv-help { flex:none; width:18px; height:18px; margin-left:6px; padding:0; border-radius:50%; border-color:var(--border-secondary);
   color:var(--text-secondary); font-size:11px; line-height:1; text-align:center; }

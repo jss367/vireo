@@ -676,6 +676,63 @@ def test_library_date_ranges_use_inclusive_camera_days_and_leave_other_dates_sel
         assert client.post("/api/library/resolve", json=dict(view=dates(invalid))).status_code == 400
 
 
+def test_library_day_sets_match_only_the_chosen_camera_days(shared):
+    client, db, _, remote, _ = shared
+    with db.transaction():
+        db.conn.executemany("UPDATE photos SET timestamp=? WHERE id=?", [
+            ("2026-12-06T00:10:00+12:00", 1), ("2026-12-07T23:59:59.999999-08:00", 2),
+            ("2026-12-08T09:00:00", 3), ("2026-12-10T09:00:00", remote),
+        ])
+
+    def days(chosen):
+        return view(choices={"dates": {"op": "days", "id": chosen}})
+
+    # Consecutive days join one span; the gap at Dec 9 keeps Dec 10 separate.
+    chosen = days("2026-12-06,2026-12-07,2026-12-10")
+    assert set(post(client, view=chosen, ids_only=True)["ids"]) == {1, 2, remote}
+    assert post(client, view=days("2026-12-08"), ids_only=True)["ids"] == [3]
+    assert set(post(client, view=days("2026-12-10,2026-12-06"), ids_only=True)["ids"]) == {1, remote}
+    nodes = client.post("/api/library/navigation", json=dict(view=chosen, section="dates")).get_json()["nodes"]
+    assert "2026-12-08" in {node["id"] for node in nodes}
+    for invalid in ("", "2026-12-06,", "2026-02-30", "20261206", "2026-12"):
+        assert client.post("/api/library/resolve", json=dict(view=days(invalid))).status_code == 400
+
+
+def test_library_day_sets_refuse_too_many_separate_runs(shared):
+    client, _, _, _, _ = shared
+
+    def status(years):
+        chosen = ",".join(f"{2000 + year}-01-01" for year in range(years))
+        return client.post("/api/library/resolve", json=dict(view=view(
+            choices={"dates": {"op": "days", "id": chosen}}))).status_code
+
+    assert (status(1000), status(1001)) == (200, 400)
+
+
+def test_library_day_sets_stay_within_sqlite_expression_depth():
+    import sqlite3
+
+    from repositories.navigation import _MAX_DAY_RUNS, date_condition
+
+    conn = sqlite3.connect(":memory:")
+    conn.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 1000)
+    conn.execute("CREATE TABLE photos (id INTEGER PRIMARY KEY, timestamp TEXT)")
+    conn.executemany("INSERT INTO photos (timestamp) VALUES (?)",
+                     [("2000-01-01T09:00:00",), ("2000-01-02T09:00:00",),
+                      (f"{1999 + _MAX_DAY_RUNS}-01-01T09:00:00",)])
+    chosen = ",".join(f"{2000 + year}-01-01" for year in range(_MAX_DAY_RUNS))
+    sql, params = date_condition("days", chosen)
+    rows = conn.execute(f"SELECT id FROM photos p WHERE {sql} ORDER BY id", params).fetchall()
+    assert rows == [(1,), (3,)]
+
+
+def test_library_day_sets_read_in_shooting_order():
+    from library_view import LibraryView
+
+    chosen = view(choices={"dates": {"op": "days", "id": "2026-12-06,2026-12-08"}})
+    assert LibraryView.parse(chosen).default_sort() == "date"
+
+
 def test_library_year_follows_camera_dates_and_preserves_page_ties(shared):
     client, db, _, remote, sibling = shared
     stamp = "2026-01-01T00:10:00+12:00"
