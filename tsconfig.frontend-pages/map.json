@@ -7,6 +7,7 @@
     "../vireo/static/map/container-size.js",
     "../vireo/static/map/focus.js",
     "../vireo/static/map/format.js",
+    "../vireo/static/map/gps-review.js",
     "../vireo/static/map/images.js",
     "../vireo/static/map/leaflet-map.js",
     "../vireo/static/map/legend.js",

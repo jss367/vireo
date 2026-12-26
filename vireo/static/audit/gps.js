@@ -2,51 +2,19 @@
 import { byId, postAuditAction, showCheckResult } from './helpers.js';
 import { startAudit } from './jobs.js';
 
-/** @typedef {{kind:string, folder_id:number, key:string, ids:number[], folder:string, camera:string, first:string, last:string, before:string, after:string, distance:number, seconds:number, back:number, return_seconds:number, original:Point, suggested:Point, neighbor:string, reviewed:boolean, conflict:boolean}} Finding */
-/** @typedef {{latitude:number, longitude:number}} Point */
-
-/** @param {Point} p */
+/** @param {GpsPoint} p */
 function coordinates(p) {
   return p.latitude.toFixed(6) + ', ' + p.longitude.toFixed(6);
 }
 
-/** @param {Finding} f */
-function findingRow(f) {
-  const row = document.createElement('section');
-  row.className = 'clock-finding';
-  if (f.kind === 'jump') {
-    row.textContent = f.folder + ' · ' + f.camera + ' · ' + f.before + ' to ' + f.after +
-      ': ' + f.distance + ' m in ' + f.seconds + ' s (' + coordinates(f.original) + ' to ' +
-      coordinates(f.suggested) + '). Check these frames. There is no corroborated replacement point.';
-    return row;
-  }
-  const title = document.createElement('strong');
-  title.textContent = f.first + ' – ' + f.last + ' (' + f.ids.length + ' photos) · ' + (f.camera || f.folder);
-  const evidence = document.createElement('p');
-  evidence.textContent = f.folder + ' · From ' + f.before + ', moved ' + f.distance +
-    ' m in ' + f.seconds + ' s. Returned ' + f.back + ' m in ' + f.return_seconds + ' s by ' + f.after + '.';
-  const preview = document.createElement('p');
-  if (f.kind !== 'saved') preview.textContent = 'Recorded ' + coordinates(f.original) + ' · ' +
-    (f.reviewed ? 'Using ' : 'Suggested ') + coordinates(f.suggested) + ' from ' + f.neighbor;
-  if (f.kind === 'saved') {
-    evidence.textContent = 'The original sequence has changed.';
-    preview.textContent = 'Saved catalog correction: ' + coordinates(f.suggested);
-  }
-  const fromTrack = f.key?.startsWith('gpx:');
-  const manual = f.key?.startsWith('pin:');
-  if (manual) {
-    evidence.textContent = 'Manual map pin at ' + coordinates(f.suggested);
-    preview.textContent = 'Remove this pin from the listed photos or edit individual pins in Browse.';
-  }
-  if (fromTrack) {
-    evidence.textContent = 'These photos were geotagged from a GPX track.';
-    preview.textContent = 'Remove this import to restore their previous catalog locations.';
-  }
+/** @param {GpsCorrection} f */
+function repairButton(f) {
   const button = document.createElement('button');
+  button.type = 'button';
   button.className = 'btn';
   button.disabled = f.conflict;
-  button.textContent = f.conflict ? 'Conflicting GPS review' : manual ? 'Remove manual pin'
-    : fromTrack ? 'Remove GPX coordinates' : f.reviewed ? 'Restore camera GPS' : 'Use suggested coordinates';
+  button.textContent = f.conflict ? 'Conflicting GPS review' : f.key.startsWith('pin:') ? 'Remove manual pin'
+    : f.key.startsWith('gpx:') ? 'Remove GPX coordinates' : f.reviewed ? 'Restore camera GPS' : 'Use suggested location';
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
@@ -56,14 +24,59 @@ function findingRow(f) {
       button.disabled = f.conflict;
     }
   });
-  row.append(title, evidence, preview, button);
+  return button;
+}
+
+/** @param {SavedGpsCorrection} f */
+function savedDescription(f) {
+  if (f.key.startsWith('pin:')) return 'Manual map pin at ' + coordinates(f.suggested) +
+    '. Remove this pin from the listed photos or edit individual pins in Browse.';
+  if (f.key.startsWith('gpx:')) return 'These photos were geotagged from a GPX track. ' +
+    'Remove this import to restore their previous catalog locations.';
+  return 'The original sequence has changed. Saved catalog correction: ' + coordinates(f.suggested);
+}
+
+/** @param {GpsFinding} f @param {number} index @param {string} jobId */
+function findingRow(f, index, jobId) {
+  const row = document.createElement('section');
+  row.className = 'clock-finding';
+  const title = document.createElement('strong');
+  title.textContent = f.kind === 'jump' ? f.before + ' – ' + f.after + ' · ' + f.camera :
+    f.first + ' – ' + f.last + ' (' + f.ids.length + (f.ids.length === 1 ? ' photo' : ' photos') + ') · ' +
+      (f.kind === 'saved' ? f.folder : f.camera);
+  const evidence = document.createElement('p');
+  row.append(title, evidence);
+  if (f.kind === 'saved') {
+    evidence.textContent = savedDescription(f);
+    row.append(repairButton(f));
+    return row;
+  }
+  evidence.textContent = f.folder + ' · ' + f.distance + ' m in ' + f.seconds + ' s' +
+    (f.kind === 'jump' ? '. No return was recorded, so there is no suggested correction.' :
+      ' from ' + f.before + ', then ' + f.back + ' m back in ' + f.return_seconds + ' s by ' + f.after + '. ' +
+      (f.reviewed ? 'Using the location of ' : 'Suggested location from ') + f.neighbor + '.');
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'Coordinates';
+  details.append(summary, (f.kind === 'jump' ? 'Before ' : 'Recorded ') + coordinates(f.original) +
+    (f.kind === 'jump' ? ' · After ' : f.reviewed ? ' · Using ' : ' · Suggested ') + coordinates(f.suggested));
+  const url = new URL('/map', location.origin);
+  url.search = location.search;
+  url.searchParams.set('gps_job', jobId);
+  url.searchParams.set('jump', String(index));
+  const link = document.createElement('a');
+  link.className = 'btn btn-primary';
+  link.href = url.href;
+  link.textContent = 'Review on map';
+  row.append(details, link);
+  if (f.kind === 'excursion') row.append(repairButton(f));
   return row;
 }
 
-/** @param {Finding[]} findings */
-export function showGpsReport(findings) {
+/** @param {GpsFinding[]} findings @param {string} jobId */
+export function showGpsReport(findings, jobId) {
   const count = findings.filter(f => !f.reviewed).length;
   byId('gpsBadge').textContent = String(count);
-  byId('gpsContent').replaceChildren(...findings.map(findingRow));
-  showCheckResult(byId('gpsStatus'), count, 'sequence(s) to review', 'No unresolved GPS excursions found');
+  byId('gpsContent').replaceChildren(...findings.map((f, index) => findingRow(f, index, jobId)));
+  showCheckResult(byId('gpsStatus'), count, count === 1 ? 'sequence to review' : 'sequences to review', 'No unresolved GPS excursions found');
 }

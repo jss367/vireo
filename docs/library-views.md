@@ -190,6 +190,15 @@ can produce similar exposures, so daylight alone never results in a suggested
 time shift. When the clock error is uncertain, compare the options to keep
 the displayed clock time or preserve the moment of capture before applying a fix.
 
+In **GPS Jumps**, choose **Review on map** to compare the recorded position
+with the photos taken just before and after it. Select a pin to see a neighboring photo
+or a sidebar thumbnail to inspect an affected photo. Expand **Coordinates**
+for the exact values. If the camera returned
+near its starting point, Vireo may suggest a location from a neighboring
+photo. Choose **Use suggested location** to update the affected photos in the
+catalog, or **Restore camera GPS** to undo the correction. A jump without a
+return shows both positions for comparison only.
+
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.
 

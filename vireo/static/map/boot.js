@@ -5,6 +5,7 @@
 import { bindClusterPreview } from './cluster-preview.js';
 import { bindBrokenImages } from './images.js';
 import { createMap } from './leaflet-map.js';
+import { openGpsReview } from './gps-review.js';
 import { addLegend } from './legend.js';
 import { loadPhotos } from './loading.js';
 import { mapSelectionScopeLabel, readMapSelectionIds } from './selection.js';
@@ -20,19 +21,26 @@ function requestedPhotoIdFromUrl() {
   return isNaN(parsed) ? null : parsed;
 }
 
-state.requestedPhotoId = requestedPhotoIdFromUrl();
-state.selectionIds = readMapSelectionIds();
-
+const params = new URLSearchParams(location.search);
+const reviewing = params.has('gps_job');
+if (reviewing) document.body.classList.add('gps-review');
 createMap();
-addLegend();
 bindBrokenImages();
 bindSidebarScroll();
-bindClusterPreview();
+if (reviewing) {
+  void openGpsReview(params);
+} else {
+  state.requestedPhotoId = requestedPhotoIdFromUrl();
+  state.selectionIds = readMapSelectionIds();
+  addLegend();
+  bindClusterPreview();
+  document.addEventListener('DOMContentLoaded', startFilter);
+}
 
 /* ── Universal filter bar ── */
 // The first load waits for the filter bar to restore its rules, and runs
 // even when the bar fails to start.
-document.addEventListener('DOMContentLoaded', function() {
+function startFilter() {
   var filter = /** @type {MapFilterController} */ (filterBar());
   filter.init({
     page: 'map',
@@ -40,4 +48,4 @@ document.addEventListener('DOMContentLoaded', function() {
     scopeLabel: mapSelectionScopeLabel() || 'Map · Plottable locations',
     onChange: loadPhotos,
   }).then(loadPhotos).catch(function() { loadPhotos(); });
-});
+}

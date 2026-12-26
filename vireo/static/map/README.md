@@ -26,6 +26,7 @@ as deferred classic scripts, then one entry module:
 | `images.js` | The capturing `error` listener that hides thumbnails that fail to load |
 | `selection.js` | Selection mode (`?source=selection`): reading the Browse selection, its scope label, and the POST request for it |
 | `status.js` | `mapStatusHtml`: the status line's text for a `/api/photos/geo` response |
+| `gps-review.js` | GPS jump comparison and correction for a saved Audit finding |
 | `focus.js` | The notice for a `?photo_id=` deep link to a photo the map cannot place |
 | `loading.js` | `loadPhotos()`: the request, then markers, sidebar, legend and status line |
 | `boot.js` | The entry module: reads the URL, builds the map and legend, binds the listeners, and starts the filter bar |
@@ -58,17 +59,17 @@ element the page looks up exists. Importing a page module only declares
 functions and passive state; nothing touches Leaflet or the DOM until
 `boot.js` calls it.
 
-`boot.js` then, in order:
+`boot.js` creates the map and binds the broken-image and sidebar scroll
+listeners. A link from Audit (`?gps_job=…&jump=…`) opens the indexed finding
+in that saved GPS report, preserving the Library review. It bypasses the
+filter bar and library query. The saved camera positions stay visible after
+a correction. Only a current report can offer a repair. A repair starts a
+new GPS check and follows the same evidence key into the new report.
 
-1. reads `?photo_id=` into `state.requestedPhotoId` and the Browse selection
-   into `state.selectionIds` (a selection the URL asks for that is no longer
-   in `sessionStorage` shows a toast, and the map shows all photos),
-2. calls `createMap()` and `addLegend()`,
-3. binds the broken-image listener, the sidebar scroll listener and the
-   cluster preview's listeners,
-4. registers a `DOMContentLoaded` listener that starts the filter bar and
-   calls `loadPhotos()` when `VireoFilter.init()` settles, whether it resolved
-   or rejected.
+For regular map visits, startup reads the deep link or Browse selection,
+adds the legend and cluster previews, and registers a `DOMContentLoaded`
+listener to start the filter bar. It calls `loadPhotos()` when
+`VireoFilter.init()` settles, whether it resolved or rejected.
 
 `boot.js` runs before `DOMContentLoaded`, so that listener always fires. If
 the CDN does not deliver Leaflet, `leaflet()` throws `L is not defined` from

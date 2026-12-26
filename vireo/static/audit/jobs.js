@@ -15,7 +15,7 @@ let generation = 0;
 let reports = {};
 /** @type {Map<string,string>} */
 const displayed = new Map();
-/** @type {Record<string,(payload:any) => void>} */
+/** @type {Record<string,(payload:any, jobId:string) => void>} */
 let render = {};
 
 /** @param {boolean} value */
@@ -70,7 +70,7 @@ async function select(check) {
   try {
     const data = await safeFetch('/api/audit/reports/' + encodeURIComponent(report.job_id) + '/' + check, {}, {toast:false});
     if (generation !== seq) return;
-    render[check]?.(data);
+    render[check]?.(data, report.job_id);
     displayed.set(check, version);
     guardRepairs();
     note.textContent = saved;
