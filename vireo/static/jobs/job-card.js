@@ -227,7 +227,7 @@ function jobElapsed(job, isLive) {
       html += '<button class="btn-retry" data-restart-in-place="' + escapeAttr(job.id) + '"' +
         (restarting ? ' disabled aria-disabled="true"' : '') + '>' +
         (restarting ? 'Restarting…' : 'Restart import') + '</button>';
-      html += '<span style="margin-left:8px;">Rescans the original selection in the same workspace, ' +
+      html += '<span style="margin-left:8px;">Rescans the original selection, ' +
         'reusing unchanged catalog records. Progress starts over.</span>';
     }
     html += '</div>';

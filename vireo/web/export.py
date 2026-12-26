@@ -465,7 +465,7 @@ def create_export_blueprint(
         hidden = [pid for pid in photo_ids if pid not in visible_set]
         photo_ids = [pid for pid in photo_ids if pid in visible_set]
         if not photo_ids:
-            return json_error("no exportable photos in current workspace")
+            return json_error("no exportable photos in the library")
 
         try:
             version_options = export_version_options(db, photo_ids, body, media_root(config["THUMB_CACHE_DIR"]))
@@ -568,7 +568,7 @@ def create_export_blueprint(
         visible_set = set(db.photo_visibility.visible_photo_ids(photo_ids))
         photo_ids = [pid for pid in photo_ids if pid in visible_set]
         if not photo_ids:
-            return json_error("no exportable photos in current workspace")
+            return json_error("no exportable photos in the library")
         try:
             version_options = export_version_options(db, photo_ids, body, media_root(config["THUMB_CACHE_DIR"]))
             expected_content = _expected_content(body, photo_ids)

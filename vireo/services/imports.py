@@ -1270,9 +1270,8 @@ class ImportService:
             )
         if parent_workspace != active_ws:
             return None, None, None, None, ImportFailure(
-                "parent_import_job_id belongs to a different workspace "
-                "than the active one; switch workspaces or start a new "
-                "import instead of retrying"
+                "parent_import_job_id belongs to an earlier photo set, not "
+                "this library; start a new import instead of retrying"
             )
         return parent_config, parent_result, parent_workspace, parent_status, None
 

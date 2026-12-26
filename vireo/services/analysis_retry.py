@@ -57,7 +57,7 @@ def requested_ids(values: object) -> list[int]:
 def selected_ids(db: Database, values: object) -> list[int]:
     ids = requested_ids(values)
     if db.catalog_key is None:
-        raise ValueError("Choose an active workspace before retrying analysis")
+        raise ValueError("Open a library before retrying analysis")
     visible = db.pipeline_features.present_workspace_photo_ids(db.catalog_key, ids)
     if set(ids) != visible:
         raise ValueError("Every selected photo must be visible in the library")

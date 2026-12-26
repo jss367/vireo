@@ -637,7 +637,7 @@
     if (local < total) {
       html += '<button class="btn btn-secondary" data-local-folders-action="stage-all"' +
         (blocked ? ' disabled style="opacity:.5;"' : '') + '>' +
-        (local ? 'Make All Folders Local' : 'Work Entire Workspace Locally') + '</button>';
+        (local ? 'Make All Folders Local' : 'Work on all folders locally') + '</button>';
     }
     if (local) {
       html += '<button class="btn btn-secondary" data-local-folders-action="manage"' +
@@ -1134,7 +1134,7 @@
       body = {confirm_deletions: deleted > 0, confirmed_deletion_count: deleted};
     } else {
       if (!(await Vireo.confirm({
-        title: 'Discard the older local workspace?',
+        title: 'Discard the older local copy?',
         message: 'Files you created or changed in the local copy are deleted and cannot be recovered. Source storage will not be modified.',
         confirmLabel: 'Discard changes',
         danger: true

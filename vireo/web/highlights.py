@@ -701,7 +701,7 @@ def create_highlights_blueprint(
         outside = [pid for pid in photo_ids if not db.workspace_folders.photo_in_workspace(pid, db.catalog_key)]
         if outside:
             return (
-                f"Photo IDs do not belong to the active workspace: {outside}",
+                f"Photo IDs are not in the library: {outside}",
                 403,
             )
         return None
@@ -1437,7 +1437,7 @@ def create_highlights_blueprint(
         foreign = [pid for pid in photo_ids if pid not in visible_ids]
         if foreign:
             return json_error(
-                f"photo_ids not in the active workspace: {foreign}", 403
+                f"photo_ids not in the library: {foreign}", 403
             )
         if not name:
             return json_error("name required")

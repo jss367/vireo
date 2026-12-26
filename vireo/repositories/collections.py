@@ -1057,7 +1057,7 @@ class CollectionRepository:
             include_offline_folders=include_offline_folders,
         )
         if parts is None:
-            raise ValueError("collection not found in active workspace")
+            raise ValueError("collection not found in the library")
         c_folder_join, c_join, c_where, c_params = parts
         sub = (
             f"SELECT DISTINCT p.id FROM photos p {c_folder_join} "
