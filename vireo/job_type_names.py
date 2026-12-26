@@ -21,7 +21,6 @@ start has no entry here.
 from __future__ import annotations
 
 JOB_TYPE_NAMES: dict[str, str] = {
-    "audit": "Audit photos and files",
     "duplicate-cleanup": "Clean up duplicate photos",
     "assign-locations": "Assign photo locations",
     "inat-submit": "Submit iNaturalist observations",

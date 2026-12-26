@@ -104,6 +104,7 @@ GET          /api/inat/species-match
 GET          /api/inat/submissions
 GET          /api/jobs
 GET          /api/jobs/<job_id>
+GET          /api/jobs/<job_id>/reports/<name>
 GET          /api/jobs/<job_id>/stream
 GET          /api/jobs/history
 GET          /api/keywords
@@ -401,8 +402,10 @@ POST         /api/jobs/<job_id>/pause
 POST         /api/jobs/<job_id>/published-site
 POST         /api/jobs/<job_id>/resume
 POST         /api/jobs/<job_id>/reveal-export
+POST         /api/jobs/assign-locations
 POST         /api/jobs/audit
 POST         /api/jobs/batch-delete
+POST         /api/jobs/cache-export
 POST         /api/jobs/cancel-queued
 POST         /api/jobs/capture-time
 POST         /api/jobs/classify
@@ -410,6 +413,7 @@ POST         /api/jobs/cull
 POST         /api/jobs/download-hf-model
 POST         /api/jobs/download-model
 POST         /api/jobs/download-taxonomy
+POST         /api/jobs/duplicate-cleanup
 POST         /api/jobs/export
 POST         /api/jobs/export-site
 POST         /api/jobs/export-site/preflight
@@ -417,11 +421,14 @@ POST         /api/jobs/export/preflight
 POST         /api/jobs/extract-masks
 POST         /api/jobs/fetch-labels
 POST         /api/jobs/focus-stack
+POST         /api/jobs/folder-health
 POST         /api/jobs/hdr
 POST         /api/jobs/import
 POST         /api/jobs/import-in-place
 POST         /api/jobs/import-in-place/<job_id>/restart
 POST         /api/jobs/import-photos
+POST         /api/jobs/inat-submit
+POST         /api/jobs/library-discovery
 POST         /api/jobs/move-folder
 POST         /api/jobs/move-photos
 POST         /api/jobs/offline-cache
@@ -434,6 +441,7 @@ POST         /api/jobs/prepare-inat
 POST         /api/jobs/previews
 POST         /api/jobs/publish-site
 POST         /api/jobs/publish-site/preflight
+POST         /api/jobs/recompute-misses
 POST         /api/jobs/regroup
 POST         /api/jobs/release-local-originals
 POST         /api/jobs/repair-metadata
@@ -543,6 +551,7 @@ POST         /api/review/imports/activity
 POST         /api/review/imports/apply
 POST         /api/review/imports/proposals
 POST         /api/review/photos
+POST         /api/search/cancel
 POST         /api/selection/keyword-suggestions
 POST         /api/selection/prediction-suggestions
 POST         /api/selection/wildlife-state

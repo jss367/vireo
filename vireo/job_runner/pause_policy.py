@@ -35,7 +35,6 @@ SNAPSHOT_REASON = (
 )
 
 UNPAUSABLE_JOBS = {
-    "audit": "Cancel the audit to stop scanning. Finished checks stay available.",
     "duplicate-cleanup": "Cancel to stop after the current group or file batch.",
     "assign-locations": "Cancel to stop after the current group of photos.",
     "inat-submit": "Cancel to stop after the current observation.",

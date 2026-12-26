@@ -521,10 +521,11 @@ class SharedGuardTests(unittest.TestCase):
             return S(hf_cache=fake_service)
 
         ns = {"__builtins__": {**vars(builtins), "__import__": importer},
-              "request": S(get_json=lambda **_k: {"unused": True}),
               "json_error": lambda message, status=400: (message, status)}
         exec(compile(ast.Module(body=[route], type_ignores=[]), "<inert-storage-route>", "exec"), ns)
-        message, status = ns[route.name]()
+        # The undecorated route receives what ``cache_action`` hands it: the
+        # request's Database (unused here) and its JSON body.
+        message, status = ns[route.name](None, {"unused": True})
         self.assertEqual(status, 409)
         self.assertIn("cleanup refused", message)
         self.assertFalse(_fs.unlinked)
