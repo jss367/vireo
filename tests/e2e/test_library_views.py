@@ -1198,6 +1198,25 @@ def test_review_tab_drops_checked_photos_that_left_the_view(live_server, page):
     assert not db.library.reviews(db.catalog_key)
 
 
+def test_audit_review_can_retry_after_a_failed_start(live_server, page):
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    add_rating_filter(page, 4)
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _open_page(page, "Audit")
+    start = page.get_by_role("button", name="Review this photo in Audit")
+    page.route("**/api/library/preview", lambda route: route.fulfill(status=400, json={"error": "Try again"}), times=1)
+    start.click()
+    expect(page.locator("#viewError")).to_have_text("Try again")
+    expect(page.locator("#toolSummary").get_by_role("status")).to_have_count(0)
+    start.click()
+    expect(page.locator("#auditScope")).to_contain_text("Fixed review · Rating is at least 4 stars")
+    expect(page.get_by_role("button", name="Run All Photo Checks")).to_be_enabled()
+    db = live_server["db"]
+    review, = db.library.reviews(db.catalog_key)
+    assert review["count"] == 1
+
+
 @pytest.mark.parametrize("moved_during", ["preview", "collections"])
 def test_review_start_belongs_to_the_view_it_was_clicked_on(live_server, page, moved_during):
     url, db = live_server["url"], live_server["db"]
@@ -1213,6 +1232,11 @@ def test_review_start_belongs_to_the_view_it_was_clicked_on(live_server, page, m
     page.route(step, lambda route: route.continue_() if held else held.append(route))
     with page.expect_request(step):
         page.get_by_role("button", name="Review this photo in Identify").click()
+
+    summary = page.locator("#toolSummary")
+    phase = "Preparing" if moved_during == "preview" else "Saving the review of"
+    expect(summary.get_by_role("status")).to_contain_text(f"{phase} 1 photo for Identify…")
+    expect(summary.get_by_role("button")).to_have_count(0)
 
     # Meanwhile the user moves on to another view and another tool. The
     # Library sends one request at a time, so the new grid waits for the held one.
