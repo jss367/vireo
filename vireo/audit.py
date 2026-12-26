@@ -188,17 +188,18 @@ def check_drift(db, progress=None):
         unreadable sidecar's row. ``resolutions`` lists the directions
         ``resolve_drift`` can apply to the row.
     """
-    photos = db.photos.list_page(per_page=999999)
-    folders = {f["id"]: f["path"] for f in db.folders.tree()}
+    photos = db.audit.file_rows()
     drifts = []
 
-    for index, photo in enumerate(photos):
+    for i, photo in enumerate(photos):
         if progress:
-            progress(index, len(photos), photo["filename"])
-        drift = _photo_drift(db, photo, folders.get(photo["folder_id"], ""))
+            progress(i, len(photos), photo["filename"])
+        drift = _photo_drift(db, photo, photo["folder_path"])
         if drift is not None:
             drifts.append(drift)
 
+    if progress:
+        progress(len(photos), len(photos), "")
     log.info("Drift check: %d discrepancies found", len(drifts))
     return drifts
 
@@ -239,15 +240,18 @@ def check_untracked(db, root_paths, progress=None):
         list of {path, folder}
     """
     # Build set of known file paths
-    photos = db.photos.list_page(per_page=999999)
-    folders = {f["id"]: f["path"] for f in db.folders.tree()}
+    photos = db.audit.file_rows()
     known_paths = set()
-    for photo in photos:
-        folder_path = folders.get(photo["folder_id"], "")
-        known_paths.add(os.path.join(folder_path, photo["filename"]))
+    for i, photo in enumerate(photos):
+        if progress:
+            progress(i, len(photos), photo["filename"], "Indexing catalog paths")
+        known_paths.add(os.path.join(photo["folder_path"], photo["filename"]))
 
     untracked = []
+    scanned = 0
     for root in root_paths:
+        if progress:
+            progress(scanned, 0, root)
         # prune_scan_dirs filters only children; if the root is, or sits
         # inside, an excluded bundle (e.g. a stale folder row pointing at
         # ``.../Photos Library.photoslibrary/originals``), os.walk would
@@ -269,6 +273,9 @@ def check_untracked(db, root_paths, progress=None):
             if progress:
                 progress(0, 0, dirpath)
             for name in filenames:
+                if progress:
+                    progress(scanned, 0, name)
+                scanned += 1
                 if name.startswith(".") or os.path.splitext(name)[1].lower() not in SUPPORTED_EXTENSIONS:
                     continue
                 full = os.path.join(dirpath, name)
@@ -307,7 +314,10 @@ def check_stray_sidecars(root_paths, progress=None):
         list of {path, folder}
     """
     strays = []
+    scanned = 0
     for root in root_paths:
+        if progress:
+            progress(scanned, 0, root)
         # Reject excluded bundles before ``os.path.isdir`` — isdir follows
         # symlinks and stat's the target, which is enough to trip the macOS
         # TCC prompt for a directly selected bundle or a symlink to one.
@@ -323,6 +333,9 @@ def check_stray_sidecars(root_paths, progress=None):
             image_names = set()
             xmps = []
             for name in filenames:
+                if progress:
+                    progress(scanned, 0, name)
+                scanned += 1
                 if name.startswith("."):
                     continue
                 # safe_scan_walk classifies entries with follow_symlinks=False,
@@ -474,7 +487,8 @@ def _record_hash_verdict(db, photo, path, actual, stats):
         stats[status] += 1
 
 
-def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None, pause_callback=None, *, record_run=True):
+def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None, pause_callback=None, *,
+                  record=True, missing_cb=None):
     """Re-hash every workspace photo and compare against the stored SHA-256.
 
     Verdicts per photo (stored in photos.hash_status):
@@ -504,6 +518,8 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
         pause_requested: optional non-parking probe; a pending pause commits
             the current batch before pause_callback may park the worker
         pause_callback: optional safe checkpoint, called after that commit
+        record: publish workspace verdicts here unless the job stores them
+        missing_cb: receives missing originals for the matching Orphans report
 
     Returns stats dict: {checked, ok, baselined, modified, corrupt,
     unreadable, missing, cancelled}
@@ -533,6 +549,9 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
         path = os.path.join(photo["folder_path"], photo["filename"])
         if not os.path.exists(path):
             stats["missing"] += 1
+            if missing_cb:
+                missing_cb({"photo_id": photo["id"], "filename": photo["filename"],
+                            "folder_path": photo["folder_path"]})
             continue
 
         try:
@@ -557,7 +576,7 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
         pause_callback()
     if should_cancel and should_cancel():
         stats["cancelled"] = True
-    if not stats["cancelled"] and record_run:
+    if record and not stats["cancelled"]:
         _record_integrity_runs(db, stats)
 
     log.info(
@@ -630,7 +649,7 @@ def accept_current_hash(db, photo_ids):
     return accepted
 
 
-def build_summary(db):
+def build_summary(db, *, review=None):
     """Aggregate every audit check into one archive-integrity verdict.
 
     Statuses:
@@ -653,13 +672,14 @@ def build_summary(db):
     verdict is — the green light means "verified, at these times", never
     "no evidence of problems".
     """
-    runs = db.audit.get_runs()
+    runs = db.audit.reports(review) if review else db.audit.get_runs()
     stats = db.audit.get_integrity_stats()
     missing_folders = db.folders.missing()
 
     checks = {}
     for name in ("drift", "orphans", "untracked", "sidecars", "subjects", "clocks", "gps"):
-        checks[name] = runs.get(name)
+        if not review or name not in ("untracked", "sidecars"):
+            checks[name] = runs.get(name)
 
     integrity_run = runs.get("integrity")
     if integrity_run:

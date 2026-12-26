@@ -71,6 +71,17 @@ log = logging.getLogger(__name__)
 TOKEN_NEEDED = "inat_token_needed"
 
 
+def _remember_inat_login(login: str) -> None:
+    """Keep the username outside browser storage, which a new origin empties."""
+    import config as cfg
+
+    with settings_write_lock:
+        raw = read_raw_config_file()
+        if raw.get("inat_login") != login:
+            raw["inat_login"] = login
+            cfg.save(raw)
+
+
 def _prediction_scientific_name(db: Database, pred: Row) -> str | None:
     """The binomial an iNaturalist observation may carry for ``pred``.
 
@@ -645,9 +656,11 @@ def create_inat_blueprint(
                 return jsonify(inat.account_species(login, {
                     "lat": place["latitude"], "lng": place["longitude"], "radius": 10,
                 }))
-            return jsonify(inat.account_species(login))
+            observer = inat.account_species(login)
         except inat.InatApiError as exc:
             return json_error(str(exc), 502)
+        _remember_inat_login(observer["login"])
+        return jsonify(observer)
 
     @blueprint.post("/api/jobs/prepare-inat")
     @background_job

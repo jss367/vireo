@@ -106,7 +106,7 @@ def test_bulk_drift_requires_scan_and_explicit_direction(live_server, page, dire
         requests.append(route.request.post_data_json)
         route.fulfill(json={"ok": True, "resolved": 1, "skipped": 1})
 
-    page.route("**/api/audit/drift?review=1", lambda r: r.fulfill(json={"rows": rows, "review_token": "scan1"}))
+    page.route("**/api/audit/reports/*/drift", lambda r: r.fulfill(json={"rows": rows, "review_token": "scan1"}))
     page.route("**/api/audit/resolve-all", repair)
     page.goto(live_server["url"] + "/audit")
     button = page.locator("#btnSyncAllFromXmp" if direction == "use_xmp" else "#btnSyncAllToXmp")

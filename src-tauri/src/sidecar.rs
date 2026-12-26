@@ -223,6 +223,59 @@ fn find_free_port() -> std::io::Result<u16> {
     Ok(listener.local_addr()?.port())
 }
 
+// A backend that just quit can hold its port for a moment after it releases
+// the runtime lock, so a busy saved port gets a short grace period.
+const SAVED_PORT_WAIT_TIMEOUT: Duration = Duration::from_secs(2);
+
+fn desktop_port_path() -> Option<std::path::PathBuf> {
+    crate::app_paths::default_path("desktop_port")
+}
+
+fn read_saved_port(path: &std::path::Path) -> Option<u16> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.trim().parse::<u16>().ok().filter(|port| *port != 0)
+}
+
+fn port_is_free(port: u16) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+/// Choose the backend port, preferring the one the last launch used.
+///
+/// The webview keeps localStorage per origin, and the origin includes the
+/// port. Reusing the port keeps every page's saved state (the iNaturalist
+/// username, remembered tabs, filters) across restarts.
+fn choose_port(saved: Option<u16>, wait: Duration) -> std::io::Result<u16> {
+    if let Some(port) = saved {
+        let start = std::time::Instant::now();
+        loop {
+            if port_is_free(port) {
+                return Ok(port);
+            }
+            if start.elapsed() >= wait {
+                log::warn!(
+                    "Saved backend port {port} is in use; using another port for this launch, so pages start without their saved browser state"
+                );
+                break;
+            }
+            std::thread::sleep(RUNTIME_BOOT_WAIT_INTERVAL);
+        }
+    }
+    find_free_port()
+}
+
+/// The port to write after a launch: only a first choice, never a fallback
+/// taken while the saved port was busy.
+fn port_to_remember(saved: Option<u16>, port: u16) -> Option<u16> {
+    saved.is_none().then_some(port)
+}
+
+fn save_port(path: &std::path::Path, port: u16) {
+    if let Err(error) = std::fs::write(path, port.to_string()) {
+        log::warn!("Could not save backend port to {}: {error}", path.display());
+    }
+}
+
 /// Wait for the sidecar to respond to /api/health, racing against an
 /// early exit signaled through `early_exit`. The supervisor task fills
 /// this `Mutex` when it sees the structured `incompatible_database`
@@ -534,7 +587,11 @@ pub fn start_sidecar(app: &AppHandle, defaults: bool) -> Result<SidecarState, Si
         std::thread::sleep(RUNTIME_BOOT_WAIT_INTERVAL);
     }
 
-    let port = find_free_port().map_err(|error| {
+    // Temporary settings must not leave anything behind, and they get their
+    // own browser storage so the regular session's saved page state stays out.
+    let port_path = desktop_port_path().filter(|_| !defaults);
+    let saved_port = port_path.as_deref().and_then(read_saved_port);
+    let port = choose_port(saved_port, SAVED_PORT_WAIT_TIMEOUT).map_err(|error| {
         SidecarStartError::Generic(format!("Could not reserve a local port: {error}"))
     })?;
 
@@ -646,6 +703,11 @@ pub fn start_sidecar(app: &AppHandle, defaults: bool) -> Result<SidecarState, Si
         ));
     };
 
+    // A launch that fell back to another port keeps the saved one, so the
+    // browser state stored under it returns once that port is free again.
+    if let (Some(path), Some(port)) = (&port_path, port_to_remember(saved_port, port)) {
+        save_port(path, port);
+    }
     log::info!(
         "Startup: bundled server ready after {:.2}s",
         spawn_start.elapsed().as_secs_f64()
@@ -743,6 +805,46 @@ mod tests {
 
         let _ = std::fs::remove_file(path);
         let _ = std::fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn saved_port_is_reused_when_free() {
+        let port = find_free_port().unwrap();
+        assert_eq!(choose_port(Some(port), Duration::ZERO).unwrap(), port);
+    }
+
+    #[test]
+    fn busy_saved_port_falls_back_to_another_port_after_the_wait() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let busy = listener.local_addr().unwrap().port();
+        let start = std::time::Instant::now();
+        let port = choose_port(Some(busy), Duration::from_millis(300)).unwrap();
+        assert_ne!(port, busy);
+        assert!(start.elapsed() >= Duration::from_millis(300));
+    }
+
+    #[test]
+    fn a_fallback_port_never_replaces_the_saved_one() {
+        assert_eq!(port_to_remember(None, 51234), Some(51234));
+        assert_eq!(port_to_remember(Some(51234), 51234), None);
+        assert_eq!(port_to_remember(Some(51234), 60001), None);
+    }
+
+    #[test]
+    fn saved_port_round_trips_and_rejects_bad_contents() {
+        let dir = std::env::temp_dir().join(format!("vireo-port-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("desktop-port");
+        assert_eq!(read_saved_port(&path), None);
+        save_port(&path, 51234);
+        assert_eq!(read_saved_port(&path), Some(51234));
+        for bad in ["", "0", "70000", "not a port"] {
+            std::fs::write(&path, bad).unwrap();
+            assert_eq!(read_saved_port(&path), None, "{bad:?}");
+        }
+        std::fs::write(&path, "51234\n").unwrap();
+        assert_eq!(read_saved_port(&path), Some(51234));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

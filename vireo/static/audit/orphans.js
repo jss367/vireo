@@ -2,30 +2,18 @@
 // or all at once.
 // ES module.
 
-import { scan } from './jobs.js';
 import { state } from './state.js';
-import { byId, paintFirst, showCheckError, showCheckResult } from './helpers.js';
+import { byId, showCheckResult } from './helpers.js';
 import { escapeHtml, requestRemoval } from './shared.js';
-import { loadSummary } from './summary.js';
+import { startAudit } from './jobs.js';
 
-/** @param {string} [report] */
-export async function runOrphanCheck(report) {
-  var status = byId('orphanStatus');
-  var btn = /** @type {HTMLButtonElement} */ (byId('btnOrphans'));
-  btn.disabled = true;
-  status.textContent = 'Checking for database entries with missing files...';
-  status.style.color = '';
-  await paintFirst();
-  try {
-    state.orphanData = await scan('orphans', report);
-    byId('orphanBadge').textContent = String(state.orphanData.length);
-    renderOrphans();
-    showCheckResult(status, state.orphanData.length, 'orphan(s) found', 'No orphans — all entries have files');
-  } catch(e) {
-    showCheckError(status, e);
-  }
-  btn.disabled = false;
-  loadSummary();
+/** @param {AuditOrphan[]} report */
+export function showOrphanReport(report) {
+  const status = byId('orphanStatus');
+  state.orphanData = report;
+  byId('orphanBadge').textContent = String(state.orphanData.length);
+  renderOrphans();
+  showCheckResult(status, state.orphanData.length, 'orphan(s) found', 'No orphans — all entries have files');
 }
 
 function renderOrphans() {
@@ -49,7 +37,7 @@ async function removeOrphans(photoIds) {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({photo_ids: photoIds}),
     });
-    if (removed) runOrphanCheck();
+    if (removed) startAudit('orphans');
   } catch { /* requestRemoval shows the error. */ }
 }
 

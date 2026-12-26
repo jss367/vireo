@@ -1220,6 +1220,24 @@
   ],
   [
    "table",
+   "audit_reports",
+   "audit_reports",
+   "CREATE TABLE audit_reports (\n        workspace_id INTEGER NOT NULL REFERENCES catalog_settings(id) ON DELETE CASCADE,\n        review TEXT REFERENCES library_reviews(token) ON DELETE CASCADE,\n        job_id TEXT NOT NULL,\n        check_name TEXT NOT NULL,\n        ran_at TEXT NOT NULL,\n        problem_count INTEGER NOT NULL,\n        payload BLOB NOT NULL,\n        PRIMARY KEY(job_id, check_name)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_audit_reports_1",
+   "audit_reports",
+   null
+  ],
+  [
+   "index",
+   "audit_report_scope",
+   "audit_reports",
+   "CREATE INDEX audit_report_scope\n        ON audit_reports(workspace_id, review, ran_at DESC)"
+  ],
+  [
+   "table",
    "species_choices",
    "species_choices",
    "CREATE TABLE species_choices (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        species TEXT NOT NULL,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        source TEXT,\n        reason TEXT,\n        created_at TEXT NOT NULL DEFAULT (datetime('now'))\n    )"

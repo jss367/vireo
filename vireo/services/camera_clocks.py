@@ -110,7 +110,9 @@ def _nearby_error(measured: list[_FolderClock], folder_id: int, day: date) -> tu
     return best.error, f"{best.day.isoformat()} ({os.path.basename(best.folder_path) or best.folder_path})"
 
 
-def check_camera_clocks(db: Database, *, progress: Callable[..., None] | None = None) -> JsonDict:
+def check_camera_clocks(
+    db: Database, progress: Callable[[int, int, str, str], None] | None = None,
+) -> JsonDict:
     """Every camera-clock problem in the active workspace, one per folder and camera.
 
     Returns ``{"findings": [...], "location_available": bool}``. Each finding
@@ -121,9 +123,9 @@ def check_camera_clocks(db: Database, *, progress: Callable[..., None] | None = 
     folder_paths: dict[int, str] = {}
     states = {}
     rows = db.audit.camera_clock_rows()
-    for index, row in enumerate(rows):
+    for i, row in enumerate(rows):
         if progress:
-            progress(index, len(rows), row["filename"])
+            progress(i, len(rows), row["filename"], "Reading camera times")
         states[row["id"]] = (row["id"], row["timestamp"], row["file_mtime"], row["file_hash"], row["clock_state"])
         frame = frame_from_row(row)
         if frame is None:
@@ -132,9 +134,10 @@ def check_camera_clocks(db: Database, *, progress: Callable[..., None] | None = 
         folder_paths[row["folder_id"]] = row["folder_path"]
 
     measured_by_camera: dict[str | None, list[_FolderClock]] = defaultdict(list)
-    for index, ((folder_id, camera), frames) in enumerate(groups.items()):
+    del rows
+    for i, ((folder_id, camera), frames) in enumerate(groups.items()):
         if progress:
-            progress(index, len(groups), folder_paths[folder_id], "Estimating camera offsets")
+            progress(i, len(groups), folder_paths[folder_id], "Estimating camera offsets")
         estimate = camera_clock.estimate_clock_error(frames)
         if estimate is None or any(jump.kind == "reset" for run in camera_clock.shot_sequences(frames)
                                    for jump in camera_clock.find_jumps(run)):
@@ -147,9 +150,9 @@ def check_camera_clocks(db: Database, *, progress: Callable[..., None] | None = 
     location = time_zones.available()
     zone_lookup = time_zones.local_zone if location else None
     findings = []
-    for index, ((folder_id, camera), frames) in enumerate(groups.items()):
+    for i, ((folder_id, camera), frames) in enumerate(groups.items()):
         if progress:
-            progress(index, len(groups), folder_paths[folder_id], "Comparing camera clocks")
+            progress(i, len(groups), folder_paths[folder_id], "Checking camera clocks")
         nearby = None
         if camera is not None:
             nearby = _nearby_error(measured_by_camera.get(camera, []), folder_id, _main_day(frames))
@@ -165,5 +168,7 @@ def check_camera_clocks(db: Database, *, progress: Callable[..., None] | None = 
             "folder_path": folder_paths[folder_id],
             **payload,
         })
+    if progress:
+        progress(len(groups), len(groups), "", "Checking camera clocks")
     findings.sort(key=lambda f: (str(f["folder_path"]), str(f["camera"] or "")))
     return {"findings": findings, "location_available": location}

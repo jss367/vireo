@@ -64,15 +64,9 @@ export function reopenObservation(jobId) {
 }
 
 /** @param {JobsRow} job */
-export function auditLink(job) {
-  const review = job.config?.review;
-  const target = '/audit?job=' + encodeURIComponent(job.id) + (review ? '&library_review=' + encodeURIComponent(review) : '');
-  return '<a href="' + escapeAttr(target) + '">Open audit · ' + (review ? 'Library view' : 'Workspace') + '</a>';
-}
-
-/** @param {JobsRow} job */
 function operationActions(job) {
-  if (job.type === 'audit') return auditLink(job);
+  // The card header links an audit to its saved reports (auditLink in job-card.js).
+  if (job.type === 'audit') return '';
   const base = '/api/jobs/' + encodeURIComponent(job.id) + '/reports/';
   if (job.type === 'cache-export' && job.status === 'completed') {
     return '<a href="' + base + 'bundle" download>Download analysis results</a>';

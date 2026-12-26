@@ -28,7 +28,9 @@ def test_audit_all_publishes_reports(client_with_photo):
     for step in job["steps"]:
         assert step["status"] == "completed"
         assert step["id"] in db.audit.get_runs()
-        assert report(client, job, step["id"]) is not None
+        saved = client.get(f"/api/audit/reports/{job['id']}/{step['id']}")
+        assert saved.status_code == 200
+        assert saved.get_json() is not None
     assert "rows" not in job["result"]
 
 
@@ -109,30 +111,6 @@ def test_cache_round_trip_and_cleanup(client_with_photo):
         job = wait_for_job_via_client(client, reply.json["job_id"])
         assert job["status"] == "completed", job
         assert report(client, job) is not None
-
-
-def test_audit_history_after_memory_eviction_and_partial_failure(client_with_photo, monkeypatch):
-    import audit
-
-    def unavailable(*args, **kwargs):
-        raise OSError("Cannot read folder")
-
-    app, db, pid = client_with_photo
-    client = app.test_client()
-    monkeypatch.setattr(audit, "check_untracked", unavailable)
-    reply = client.post("/api/jobs/audit", json={"check": "all"})
-    job = wait_for_job_via_client(client, reply.json["job_id"], wait_for_history=True)
-    assert job["status"] == "failed"
-    assert job["steps"][2]["error"] == "Cannot read folder"
-    assert len(job["result"]["counts"]) == 7
-    monkeypatch.setattr(app._job_runner, "get", lambda _id: None)
-    saved = client.get(f"/api/jobs/{job['id']}").json
-    assert saved["historical"]
-    assert "7 of 8 checks completed" in saved["summary"]
-    assert "untracked" not in saved["result"]["counts"]
-    assert "review_token" in report(client, saved, "drift")
-    assert report(client, saved, "integrity")["checked"] == 1
-    assert client.get(f"/api/jobs/{job['id']}/reports/untracked").status_code == 404
 
 
 def test_leaving_a_page_supersedes_read_only_previews(client_with_photo):

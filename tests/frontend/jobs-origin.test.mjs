@@ -266,11 +266,12 @@ test('publishing distinguishes candidate progress from photo export and shares t
 
 test('audit links keep the fixed review while running and in history', () => {
   const {context} = harness();
+  context.URLSearchParams = URLSearchParams;
   for (const status of ['running', 'completed', 'cancelled']) {
-    const job = row({type:'audit', id:'audit-1-1', status, config:{review:'my photos'}});
+    const job = row({type:'audit', id:'audit-1-1', status, config:{check:'all', review:'my photos', collection_id:7}});
     const card = context.renderJobCard(job);
-    assert.match(card, /audit\?job=audit-1-1&amp;library_review=my%20photos/);
-    assert.match(card, /Open audit · Library view/);
+    assert.match(card, /audit\?job=audit-1-1&amp;library_review=my\+photos&amp;collection_id=7/);
+    assert.equal(card.match(/Open audit results/g).length, 1);
   }
 });
 
@@ -284,4 +285,14 @@ test('batch outcomes use the submitted observation ID and local report routes', 
   assert.doesNotMatch(card, /untrusted/);
   assert.match(card, /\/api\/jobs\/job\/reports\/response/);
   assert.match(context.renderJobCard(row({type:'cache-export'})), /\/reports\/bundle/);
+});
+
+test('audit cards open the recorded check and its fixed Library review', () => {
+  const {context} = harness();
+  context.URLSearchParams = URLSearchParams;
+  const job = row({type:'audit', config:{check:'gps', review:'set+one', collection_id:43}});
+  const header = context.renderCardHeader(job, {}, false);
+  assert.ok(header.includes('href="/audit?job=job&amp;library_review=set%2Bone&amp;collection_id=43#gps"'));
+  const whole = context.renderCardHeader(row({type:'audit', config:{check:'all'}}), {}, false);
+  assert.ok(whole.includes('href="/audit?job=job"'));
 });

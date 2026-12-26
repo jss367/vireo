@@ -2,31 +2,18 @@
 // a time or all at once.
 // ES module.
 
-import { scan } from './jobs.js';
 import { state } from './state.js';
-import { byId, paintFirst, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
+import { byId, postAuditAction, showCheckResult } from './helpers.js';
 import { escapeHtml } from './shared.js';
-import { loadSummary } from './summary.js';
+import { startAudit } from './jobs.js';
 
-/** @param {string} [report] */
-export async function runSidecarCheck(report) {
-  var status = byId('sidecarStatus');
-  var btn = /** @type {HTMLButtonElement} */ (byId('btnSidecars'));
-  btn.disabled = true;
-  status.textContent = 'Scanning folders for .xmp files with no photo...';
-  status.style.color = '';
-  await paintFirst();
-  try {
-    // Scan roots are derived server-side from the active workspace.
-    state.sidecarData = await scan('sidecars', report);
-    byId('sidecarBadge').textContent = String(state.sidecarData.length);
-    renderSidecars();
-    showCheckResult(status, state.sidecarData.length, 'stray sidecar(s) found', 'No stray sidecars');
-  } catch(e) {
-    showCheckError(status, e);
-  }
-  btn.disabled = false;
-  loadSummary();
+/** @param {AuditFileEntry[]} report */
+export function showSidecarReport(report) {
+  const status = byId('sidecarStatus');
+  state.sidecarData = report;
+  byId('sidecarBadge').textContent = String(state.sidecarData.length);
+  renderSidecars();
+  showCheckResult(status, state.sidecarData.length, 'stray sidecar(s) found', 'No stray sidecars');
 }
 
 function renderSidecars() {
@@ -48,7 +35,7 @@ function renderSidecars() {
 /** @param {string[]} paths */
 async function deleteSidecars(paths) {
   await postAuditAction('/api/audit/delete-sidecars', {paths: paths});
-  runSidecarCheck();
+  startAudit('sidecars');
 }
 
 export async function deleteAllSidecars() {

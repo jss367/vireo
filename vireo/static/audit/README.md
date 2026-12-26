@@ -12,9 +12,9 @@ conventions). The template loads one entry module after the shared navbar:
 | --- | --- |
 | `state.js` | The `state` object (each check's last results) and the check and hash-status labels |
 | `shared.js` | The boundary with shared code: `safeFetch`, `showToast`, the escape helpers |
-| `helpers.js` | `byId`, the status line's found/clean/error states, the paint-before-scan pause, and posting an audit action |
-| `jobs.js` | Starts or follows an audit and loads saved findings by check |
-| `summary.js` | The tabs, the summary banner and its chips, and Run All Checks |
+| `helpers.js` | `byId`, the status line's found/clean/error states, and posting an audit action |
+| `summary.js` | The tabs, the latest summary banner and its chips |
+| `jobs.js` | Launch, reattachment, progress, selection and loading saved reports for the active tab |
 | `drift.js` | Drift between the catalog and XMP sidecars, resolved per row or in bulk |
 | `orphans.js` | Catalog entries whose file is gone |
 | `untracked.js` | Files the catalog does not know: import, or send their folders to Process |
@@ -22,10 +22,19 @@ conventions). The template loads one entry module after the shared navbar:
 | `gps.js` | GPS excursions in shot order and reversible catalog coordinate corrections |
 | `clocks.js` | Camera Clocks: folders whose camera clock or time zone was wrong, with the evidence and per-group fixes run through the capture-time job (preview first, then an in-page confirmation) |
 | `subjects.js` | Subject evidence counts and paired frame and crop sheets for Highlights suggestions and reference photos |
-| `integrity.js` | The verify-hashes job, the flagged files, and Accept Current File |
-| `boot.js` | The entry module: binds the tabs and buttons that used to carry inline handlers and the delegated row buttons, then loads the summary and the Integrity tab |
+| `integrity.js` | Hash verification totals, current flagged files and Accept Current File |
+| `boot.js` | Binds actions, connects each report to its renderer, and loads the summary and Integrity tab |
 
-Every check refreshes the summary banner when it finishes. Rendered rows carry
+Each scan sends one `POST /api/jobs/audit` with the check name or `all`.
+The worker owns the plan. The page discovers the running job and completed
+reports through `GET /api/audit/reports` and reads details for one check
+at a time. A Jobs link specifies the job ID. Otherwise each tab shows its
+latest saved report. A selection generation drops responses after a tab
+change. The job and report keys include the Library review token when
+present. A review uses the fixed collection, skips both folder walks, and
+never records workspace coverage.
+
+Every completed check refreshes the summary banner. Rendered rows carry
 `data-photo-id` (Drift also `data-direction`) or a row index `data-idx`
 (Untracked, Sidecars: paths are looked up from state by index, never written
 into markup); one delegated listener per table reads them. Camera Clocks fix
@@ -43,9 +52,9 @@ statuses in history, with compressed reports beside the catalog.
 
 ## Bulk keyword repairs
 
-The Drift report contains the rows and a `review_token` for the photos
-and their differences. The ordinary
-drift endpoint still returns an array for the workspace switcher.
+The saved Drift report carries the rows and a `review_token` for their
+differences. The table displays 100 rows at a time. Bulk actions cover
+the complete report in this scope.
 `POST /api/audit/resolve-all` requires that token and a direction. A stale
 review returns HTTP 409 and the page scans again. Each repair rechecks
 its row inside the history transaction so a later change stops the run

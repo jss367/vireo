@@ -13,7 +13,7 @@ const libraryToolsByPath = new Map([
   ['/browse', 'browse'], ['/map', 'map'],
   ['/dashboard', 'dashboard'], ['/keywords', 'keywords'], ['/life-list', 'life-list'],
   ['/inaturalist', 'inaturalist'], ['/id-conflicts', 'id-conflicts'], ['/id-conflicts/review', 'id-conflicts'],
-  ['/audit', 'audit'], ['/locations/review', 'locations'], ['/misses', 'misses'],
+  ['/locations/review', 'locations'], ['/audit', 'audit'], ['/misses', 'misses'],
   ['/review', 'review'], ['/cull', 'cull'], ['/pipeline', 'process'],
 ]);
 

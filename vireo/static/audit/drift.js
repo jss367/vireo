@@ -2,11 +2,10 @@
 // per row or all at once in either direction.
 // ES module.
 
-import { scan } from './jobs.js';
 import { state } from './state.js';
-import { byId, paintFirst, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
+import { byId, postAuditAction, showCheckResult } from './helpers.js';
 import { confirmAction, escapeHtml, showToast } from './shared.js';
-import { loadSummary } from './summary.js';
+import { guardRepairs, startAudit } from './jobs.js';
 
 let reviewedToken = '';
 let repairing = false;
@@ -20,45 +19,27 @@ function setBulkControls() {
   }
 }
 
-/** @param {string} [report] */
-export async function runDriftCheck(report) {
-  var status = byId('driftStatus');
-  var btn = /** @type {HTMLButtonElement} */ (byId('btnDrift'));
-  if (btn.disabled || repairing) return;
-  btn.disabled = true;
-  reviewedToken = '';
+/** @param {{rows: AuditDrift[], review_token: string}} report */
+export function showDriftReport(report) {
+  const status = byId('driftStatus');
+  state.driftData = report.rows;
+  byId('driftBadge').textContent = String(state.driftData.length);
+  renderDrift();
+  reviewedToken = report.review_token;
+  showCheckResult(status, state.driftData.length, 'drift(s) found', 'No drift — everything in sync');
   setBulkControls();
-  byId('driftContent').replaceChildren();
-  status.textContent = 'Comparing catalog and XMP keywords…';
-  status.style.color = '';
-
-  // Let the UI update before the blocking fetch
-  await paintFirst();
-
-  try {
-    /** @type {{rows: AuditDrift[], review_token: string}} */
-    const preview = await scan('drift', report);
-    state.driftData = preview.rows;
-    byId('driftBadge').textContent = String(state.driftData.length);
-    renderDrift();
-    reviewedToken = preview.review_token;
-    setBulkControls();
-    showCheckResult(status, state.driftData.length, 'drift(s) found', 'No drift — everything in sync');
-  } catch(e) {
-    showCheckError(status, e);
-  }
-  btn.disabled = false;
-  loadSummary();
 }
 
-function renderDrift(page = 0) {
+/** Build one page of rows even when the report has tens of thousands. */
+function renderDrift(start = 0) {
+  const size = 100;
+  const content = byId('driftContent');
   if (state.driftData.length === 0) {
     byId('driftContent').innerHTML = '<div class="empty-msg">No drift detected. Database and XMP files are in sync.</div>';
     return;
   }
   var html = '<table class="audit-table"><thead><tr><th>File</th><th>Field</th><th>Database</th><th>XMP</th><th>Actions</th></tr></thead><tbody>';
-  const size = 200;
-  state.driftData.slice(page * size, (page + 1) * size).forEach(function(d) {
+  state.driftData.slice(start, start + size).forEach(function(d) {
     var dbVal = Array.isArray(d.db_value) ? d.db_value.join(', ') : d.db_value;
     var unreadable = d.direction === 'sidecar_unreadable' || d.xmp_problem === 'missing';
     // Vireo never saw an unreadable sidecar's keywords; say why instead.
@@ -70,19 +51,25 @@ function renderDrift(page = 0) {
       '<td>' + driftActions(d, unreadable) + '</td></tr>';
   });
   html += '</tbody></table>';
-  const content = byId('driftContent');
   content.innerHTML = html;
-  if (state.driftData.length > size) {
-    const pager = document.createElement('div');
-    const previous = document.createElement('button'), next = document.createElement('button');
-    previous.textContent = 'Previous'; next.textContent = 'Next';
-    previous.disabled = !page;
-    next.disabled = (page + 1) * size >= state.driftData.length;
-    previous.addEventListener('click', () => renderDrift(page - 1));
-    next.addEventListener('click', () => renderDrift(page + 1));
-    pager.append(previous, ' Page ' + (page + 1) + ' of ' + Math.ceil(state.driftData.length / size) + ' ', next);
-    content.prepend(pager);
+  const count = state.driftData.length;
+  if (count <= size) return;
+  const pages = document.createElement('div');
+  pages.className = 'action-bar';
+  for (const offset of [-size, size]) {
+    const button = document.createElement('button');
+    button.className = 'btn btn-secondary';
+    button.dataset.readOnly = '';
+    button.textContent = offset < 0 ? 'Previous' : 'Next';
+    button.disabled = start + offset < 0 || start + offset >= count;
+    button.addEventListener('click', () => {
+      renderDrift(start + offset);
+      guardRepairs();
+    });
+    pages.append(button);
   }
+  pages.append((start + 1) + '–' + Math.min(start + size, count) + ' of ' + count);
+  content.prepend(pages);
 }
 
 /** Only the resolutions the server says can apply to this row. @param {AuditDrift} d @param {boolean} unreadable */
@@ -105,7 +92,7 @@ async function resolveDrift(photoId, direction) {
   setBulkControls();
   await postAuditAction('/api/audit/resolve', {photo_id: photoId, direction: direction});
   repairing = false;
-  await runDriftCheck();
+  await startAudit('drift');
 }
 
 /** @param {string} direction */
@@ -135,7 +122,7 @@ export async function resolveAll(direction) {
       result.resolved + (result.resolved === 1 ? ' photo.' : ' photos.') + (result.warning ? ' ' + result.warning : ''), result.warning ? 'warning' : 'success');
   }
   repairing = false;
-  await runDriftCheck();
+  await startAudit('drift');
 }
 
 /** The rows' Use DB / Use XMP buttons, delegated because the table is re-rendered. */

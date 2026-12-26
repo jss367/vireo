@@ -122,22 +122,24 @@ def _sequence_findings(sequence: list[ClockFrame], folder: str,
             )
 
 
-def check_gps_jumps(db: Database, folder_id: int | None = None, *,
-                    progress: Callable[..., None] | None = None) -> list[JsonDict]:
+def check_gps_jumps(
+    db: Database, folder_id: int | None = None, progress: Callable[[int, int, str, str], None] | None = None,
+) -> list[JsonDict]:
     groups = defaultdict(list)
     reviews = {}
     rows = db.audit.camera_clock_rows(folder_id)
-    for index, row in enumerate(rows):
+    for i, row in enumerate(rows):
         if progress:
-            progress(index, len(rows), row["filename"])
+            progress(i, len(rows), row["filename"], "Reading GPS positions")
         frame = frame_from_row(row)
         if frame and frame.camera:
             groups[row["folder_id"], row["folder_path"], frame.camera].append(frame)
             reviews[frame.ref] = row["gps_review"]
     findings = []
-    for index, ((fid, folder, _camera), frames) in enumerate(groups.items()):
+    del rows
+    for i, ((fid, folder, _camera), frames) in enumerate(groups.items()):
         if progress:
-            progress(index, len(groups), folder, "Comparing GPS positions")
+            progress(i, len(groups), folder, "Checking GPS jumps")
         for sequence in shot_sequences(frames):
             for finding in _sequence_findings(sequence, folder, reviews):
                 findings.append({**finding, "folder_id": fid})
@@ -162,4 +164,6 @@ def check_gps_jumps(db: Database, folder_id: int | None = None, *,
                 suggested={"latitude": first["latitude"], "longitude": first["longitude"]},
             )
         )
+    if progress:
+        progress(len(groups), len(groups), "", "Checking GPS jumps")
     return findings

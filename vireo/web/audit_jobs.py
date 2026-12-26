@@ -73,7 +73,7 @@ def _scan(op: Operation, key: str, token: DriftToken) -> tuple[Any, int]:
     # verify_hashes commits a checked prefix before acknowledging cancellation.
     stats = audit.verify_hashes(
         db, progress_cb=lambda i, n, path: op.progress(CHECKS[key], i - 1, n, path, step=key),
-        should_cancel=lambda: op.runner.cancellation_requested(op.id), record_run=not op.review,
+        should_cancel=lambda: op.runner.cancellation_requested(op.id), record=not op.review,
     )
     return stats, sum(stats[k] for k in ("modified", "corrupt", "unreadable"))
 

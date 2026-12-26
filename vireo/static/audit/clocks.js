@@ -4,32 +4,20 @@
 // evidence for each, and fixes applied through the capture-time job.
 // ES module.
 
-import { scan } from './jobs.js';
 import { state } from './state.js';
-import { byId, errorMessage, paintFirst, showCheckError, showCheckResult } from './helpers.js';
+import { byId, errorMessage, showCheckResult } from './helpers.js';
 import { escapeHtml, estimateSuffix, safeFetch } from './shared.js';
-import { loadSummary } from './summary.js';
+import { startAudit } from './jobs.js';
 
-/** @param {string} [report] */
-export async function runClockCheck(report) {
-  var status = byId('clockStatus');
-  var btn = /** @type {HTMLButtonElement} */ (byId('btnClocks'));
-  btn.disabled = true;
-  status.textContent = 'Comparing capture times with shot order, GPS time and location...';
-  status.style.color = '';
-  await paintFirst();
-  try {
-    state.clockData = /** @type {AuditClockResult} */ (await scan('clocks', report));
-    var findings = state.clockData.findings;
-    byId('clockBadge').textContent = String(findings.length);
-    renderClocks();
-    showCheckResult(status, findings.length, 'folder(s) with camera-clock problems',
-      'No camera-clock problems found');
-  } catch(e) {
-    showCheckError(status, e);
-  }
-  btn.disabled = false;
-  loadSummary();
+/** @param {AuditClockResult} report */
+export function showClockReport(report) {
+  const status = byId('clockStatus');
+  state.clockData = report;
+  var findings = state.clockData.findings;
+  byId('clockBadge').textContent = String(findings.length);
+  renderClocks();
+  showCheckResult(status, findings.length, 'folder(s) with camera-clock problems',
+    'No camera-clock problems found');
 }
 
 /** @param {AuditClockFix} fix */
@@ -210,7 +198,7 @@ async function applyFix(row) {
     var r = job.result;
     if (job.status === 'completed' && r && !r.failed) {
       status.textContent = r.updated + ' rewritten, ' + r.skipped + ' already right. Checking again…';
-      await runClockCheck();
+      await startAudit('clocks');
       return;
     }
     status.textContent = r

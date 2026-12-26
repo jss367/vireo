@@ -74,6 +74,7 @@ JOB_TYPE_NAMES: dict[str, str] = {
     # Files and metadata
     "sync": "Write metadata to sidecar files",
     "capture-time": "Adjust capture times",
+    "audit": "Audit photos",
     "verify-hashes": "Verify photo file hashes",
     "duplicate-scan": "Find duplicate photos",
     "batch-delete": "Delete photos",

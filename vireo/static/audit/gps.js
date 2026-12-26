@@ -1,7 +1,6 @@
 // GPS jumps and reversible catalog corrections.
-import { scan } from './jobs.js';
-import { byId, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
-import { loadSummary } from './summary.js';
+import { byId, postAuditAction, showCheckResult } from './helpers.js';
+import { startAudit } from './jobs.js';
 
 /** @typedef {{kind:string, folder_id:number, key:string, ids:number[], folder:string, camera:string, first:string, last:string, before:string, after:string, distance:number, seconds:number, back:number, return_seconds:number, original:Point, suggested:Point, neighbor:string, reviewed:boolean, conflict:boolean}} Finding */
 /** @typedef {{latitude:number, longitude:number}} Point */
@@ -52,7 +51,7 @@ function findingRow(f) {
     button.disabled = true;
     try {
       await postAuditAction('/api/audit/gps-jumps', {key:f.key, folder_id:f.folder_id, action:f.reviewed ? 'restore' : 'apply'});
-      await runGpsCheck();
+      await startAudit('gps');
     } finally {
       button.disabled = f.conflict;
     }
@@ -61,18 +60,10 @@ function findingRow(f) {
   return row;
 }
 
-/** @param {string} [report] */
-export async function runGpsCheck(report) {
-  const status = byId('gpsStatus');
-  status.textContent = 'Checking GPS positions in shot order…';
-  try {
-    const findings = /** @type {Finding[]} */ (await scan('gps', report));
-    const count = findings.filter(f => !f.reviewed).length;
-    byId('gpsBadge').textContent = String(count);
-    byId('gpsContent').replaceChildren(...findings.map(findingRow));
-    showCheckResult(status, count, 'sequence(s) to review', 'No unresolved GPS excursions found');
-    await loadSummary();
-  } catch (e) {
-    showCheckError(status, e);
-  }
+/** @param {Finding[]} findings */
+export function showGpsReport(findings) {
+  const count = findings.filter(f => !f.reviewed).length;
+  byId('gpsBadge').textContent = String(count);
+  byId('gpsContent').replaceChildren(...findings.map(findingRow));
+  showCheckResult(byId('gpsStatus'), count, 'sequence(s) to review', 'No unresolved GPS excursions found');
 }

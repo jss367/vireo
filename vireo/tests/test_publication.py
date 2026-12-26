@@ -8,7 +8,7 @@ import pytest
 from edit_quality import measure_edit
 from PIL import Image
 from publication import Candidate, Publication, Version
-from publication_quality import Appearance, measure, native_focus, projected
+from publication_quality import Appearance, framed_subject, measure, native_focus, projected
 
 BOX = {"x": .4, "y": .4, "w": .2, "h": .2}
 
@@ -176,6 +176,34 @@ def test_projected_mask_meters_the_dark_bird_instead_of_bright_sand():
         box = projected(BOX, recipe)
         assert measure(photo, box).median > 200
         assert measure(photo, box, foreground=region).median == 20
+
+
+def test_saved_crop_frames_the_subject_when_the_box_spans_the_frame():
+    whole = {"x": .001, "y": .001, "w": .994, "h": .999}
+    recipe = {"crop": {"x": .42, "y": 0., "w": .525, "h": .525}}
+    with Image.new("RGB", (400, 400), "gray") as image:
+        # Projecting the whole-frame box reads as 72% of the subject cut away.
+        assert measure(image, projected(whole, recipe)).visible == pytest.approx(.276, abs=.01)
+        framed = projected(framed_subject(whole, recipe), recipe)
+        assert framed == pytest.approx({"x": 0., "y": 0., "w": 1., "h": 1.})
+        assert measure(image, framed).visible == 1
+    # A located subject, an unedited photo and a geometry edit keep the box.
+    assert framed_subject(BOX, recipe) == BOX
+    assert framed_subject(whole, None) == whole
+    assert framed_subject(whole, {**recipe, "rotation": 90}) == whole
+
+
+def test_saved_edit_measures_its_crop_when_the_box_spans_the_frame(monkeypatch):
+    run = _fake_run(monkeypatch)
+    whole = {"x": 0., "y": 0., "w": 1., "h": 1.}
+    saved = {"version": 1, "crop": {"x": .4, "y": 0., "w": .5, "h": .5}}
+    measured = Mock(return_value=(Appearance(.8, 500, 0, 1), None))
+    monkeypatch.setattr(run, "_measure", measured)
+    monkeypatch.setattr(publication, "trusted_eye", lambda *args: None)
+    candidate = Candidate({"id": 1}, .5, whole)
+    version = run._best_render(candidate, {"id": 1}, {}, saved, None)
+    assert measured.call_args.args[2] == saved["crop"]
+    assert version.recipe == saved and not version.automatic
 
 
 def _unprocessed(monkeypatch):

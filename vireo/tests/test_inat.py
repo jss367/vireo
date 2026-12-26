@@ -2023,6 +2023,28 @@ def test_nearby_species_query_uses_selected_workspace_location(app_and_db):
     assert (params["lat"], params["lng"], params["radius"], params["user_id"]) == (0, -2, 10, 42)
 
 
+def test_account_species_saves_the_loaded_username_in_config(app_and_db):
+    import config as cfg
+
+    app, _db, _pid = app_and_db
+    client = app.test_client()
+    cfg.save({"inat_token": "keep"})
+
+    def fetch(path, params=None):
+        if path == "users/Birder":
+            return {"results": [{"login": "birder", "id": 42}]}
+        if path.startswith("users/"):
+            return {"results": []}
+        return {"total_results": 0, "per_page": 500, "results": []}
+
+    with patch("inat._public_page", side_effect=fetch):
+        assert client.get("/api/inat/account-species", query_string={"login": "nobody"}).status_code != 200
+        assert "inat_login" not in cfg.read_raw_config_file()
+        assert client.get("/api/inat/account-species", query_string={"login": "Birder"}).status_code == 200
+    assert cfg.read_raw_config_file() == {"inat_token": "keep", "inat_login": "birder"}
+    assert client.get("/api/config").get_json()["inat_login"] == "birder"
+
+
 def test_multiple_views_render_an_unedited_offline_raw_as_jpeg(app_and_db):
     import config as cfg
 

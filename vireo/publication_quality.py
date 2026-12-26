@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from quality import compute_exposure_stats, compute_subject_detail
+from species_memberships import FRAME_SPANNING_EXTENT
 
 FULL = dict(x=0., y=0., w=1., h=1.)
 
@@ -39,6 +40,22 @@ def projected(box, recipe):
     crop = recipe.get("crop") or FULL
     return {axis: (box[axis] - crop[axis]) / crop[span] if axis != span else box[span] / crop[span]
             for axis, span in (("x", "w"), ("y", "h"), ("w", "w"), ("h", "h"))}
+
+
+def framed_subject(box, recipe):
+    """Use a saved crop as the subject when the detection covers the whole frame.
+
+    A box that spans the frame in both directions says nothing about where
+    the animal is, so projecting it into a crop reads as an animal mostly cut
+    away. Whoever cropped the photo framed the animal, so the crop is the
+    better evidence. Automatic crops never get this treatment: they were
+    planned from that same uninformative box.
+    """
+    crop = (recipe or {}).get("crop")
+    if (box and crop and box["w"] >= FRAME_SPANNING_EXTENT and box["h"] >= FRAME_SPANNING_EXTENT
+            and not any(recipe.get(key) for key in ("rotation", "flip", "straighten"))):
+        return {key: crop[key] for key in "xywh"}
+    return box
 
 
 def projected_mask(mask, recipe, size):

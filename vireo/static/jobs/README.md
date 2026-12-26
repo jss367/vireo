@@ -29,7 +29,7 @@ runs the selected process in the archive instead of staging.
 | `move-route.js` | The move-folder route: From/To paths, and the capture-date folder note built from the plan or the finished result |
 | `source-cleanup.js` | Original-folder cleanup after a date-organized move (`state.sourceCleanupReviews`), and the confirm checkbox listener |
 | `import-retry.js` | Import Retry, Resume and Restart: in-place restart eligibility and takeover, archive retry gates, `importResumeTakeover` (mirrors `import_resume_takeover` in `services/imports.py`), hints, and the retry request body |
-| `job-card.js` | The job card: header controls (pause/resume/cancel), meta, the retry/resume row, pause and interrupted banners, and finished results |
+| `job-card.js` | The job card: header controls (pause/resume/cancel), meta, the retry/resume row, pause and interrupted banners, the link to the original audit run and its photo scope, and finished results |
 | `outcome.js` | Finished summaries, details and links. Only display server-authored prose. A recent iNaturalist comparison can reopen the standard review dialog with the original account, species and signed suggestion. |
 | `steps.js` | A job's step tree: progress bars, throughput and ETA, current file, errors, repair lists, and recent files |
 | `polling.js` | `fetchJobs()` (`/api/jobs`) and `fetchHistory()` (`/api/jobs/history`) |

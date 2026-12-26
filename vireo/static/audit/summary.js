@@ -1,19 +1,10 @@
 // The tabs and the archive-integrity summary banner: its traffic light,
-// headline, one chip per check, and Run All Checks.
+// headline, one chip per check, and saved results.
 // ES module.
 
-import { auditJob, registerReports, reports, scoped } from './jobs.js';
 import { CHECK_LABELS } from './state.js';
-import { runSubjectCheck } from './subjects.js';
-import { runGpsCheck } from './gps.js';
 import { byId, errorMessage } from './helpers.js';
 import { safeFetch, timeAgo } from './shared.js';
-import { runDriftCheck } from './drift.js';
-import { runOrphanCheck } from './orphans.js';
-import { runUntrackedCheck } from './untracked.js';
-import { runSidecarCheck } from './sidecars.js';
-import { runClockCheck } from './clocks.js';
-import { runHashVerify } from './integrity.js';
 
 /** @param {string} name */
 export function switchTab(name) {
@@ -26,21 +17,25 @@ export function switchTab(name) {
   });
 }
 
+let summaryRequest = 0;
 export async function loadSummary() {
+  const seq = ++summaryRequest;
   try {
     var s = /** @type {AuditSummary} */ (await safeFetch('/api/audit/summary', {}, { toast: false }));
-    if (scoped) {
-      byId('summaryTitle').textContent = 'Library view · ' + /** @type {{count:number}} */ (/** @type {unknown} */ (s)).count.toLocaleString() + ' photos';
-      byId('summaryNote').textContent = 'Folder checks are excluded. Results apply only to this view.';
-    } else renderSummary(s);
+    if (seq !== summaryRequest) return;
+    renderSummary(s);
   } catch(e) {
+    if (seq !== summaryRequest) return;
     byId('summaryTitle').textContent = 'Could not load audit summary: ' + errorMessage(e);
   }
 }
 
 /** The banner headline for the summary's status. @param {AuditSummary} s */
 function summaryHeadline(s) {
-  if (s.status === 'intact') return 'Archive intact — all checks ran and found nothing';
+  if (s.status === 'intact') {
+    return new URLSearchParams(location.search).has('library_review') ?
+      'No issues found in this review' : 'Archive intact — all checks ran and found nothing';
+  }
   if (s.status === 'stale') {
     return 'Checks clean, but ' + s.integrity.unchecked + ' photo(s) have never been hash-verified';
   }
@@ -94,50 +89,15 @@ function renderSummary(s) {
   byId('summaryNote').textContent = notes.join(' · ');
 }
 
-/** @param {string} key */
-function openTab(key) {
-  const id = reports.get(key);
-  if (id) showReport(key,id);
-  else switchTab(key);
-}
-
 /** The tab bar and the summary chips switch tabs; the chips are re-rendered, so that listener is delegated. */
-export function bindTabs() {
+/** @param {(name: string) => void} select */
+export function bindTabs(select) {
   document.querySelectorAll('.tabs .tab').forEach(function(node) {
     var tab = /** @type {HTMLElement} */ (node);
-    tab.addEventListener('click', function() { openTab(tab.dataset.tab || ''); });
+    tab.addEventListener('click', function() { select(tab.dataset.tab || ''); });
   });
   byId('summaryChips').addEventListener('click', function(event) {
     var chip = event.target instanceof Element ? event.target.closest('.summary-chip') : null;
-    if (chip instanceof HTMLElement && chip.dataset.tab) openTab(chip.dataset.tab);
+    if (chip instanceof HTMLElement && chip.dataset.tab) select(chip.dataset.tab);
   });
-}
-
-/** @type {Record<string,(id?:string)=>Promise<void>>} */
-const checks = {drift:runDriftCheck, orphans:runOrphanCheck, untracked:runUntrackedCheck,
-  sidecars:runSidecarCheck, subjects:runSubjectCheck, clocks:runClockCheck, gps:runGpsCheck, integrity:runHashVerify};
-
-/** @param {string} key @param {string} id */
-function showReport(key,id) {
-  switchTab(key);
-  void checks[key]?.(id);
-}
-
-/** @param {string} [id] */
-export async function runAllChecks(id) {
-  const btn = /** @type {HTMLButtonElement} */ (byId('btnRunAll'));
-  btn.disabled = true;
-  try {
-    const job = await auditJob('all', id);
-    registerReports(job);
-    const available = Object.keys(job.result?.counts || {});
-    const key = location.hash.slice(1);
-    const first = available.includes(key) ? key : available[0];
-    if (first) showReport(first, job.id);
-  } catch (error) {
-    byId('auditActivity').textContent = error instanceof Error ? error.message : String(error);
-  } finally {
-    btn.disabled = false;
-  }
-  await loadSummary();
 }

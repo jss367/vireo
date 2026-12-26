@@ -154,6 +154,8 @@ def _row_summary(job, result, steps, described):
     """Use the same source for fresh results, checkpoints and older history."""
     if isinstance(result, dict) and result.get("interrupted") and job.get("summary"):
         return job["summary"]  # The startup sweep records how far the job got.
+    if job.get("type") == "audit" and isinstance(result, dict) and result.get("summary"):
+        return result["summary"]
     if job.get("status") == "completed" and described.get("coverage_incomplete"):
         return described["summary"]
     if summary := _pipeline_row_summary(job, result, steps):
