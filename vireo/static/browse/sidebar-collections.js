@@ -63,7 +63,7 @@ export function renderCollectionList(/** @type {BrowseCollection[]} */ collectio
     var itemClass = 'tree-item' + (unavailable ? ' unavailable' : '') +
       (c.id === highlightedCollectionId() ? ' active' : '');
     var titleAttr = unavailable
-      ? ' title="This collection\'s rules could not be resolved. Right-click → Edit Rules to fix it."'
+      ? ' title="This collection\'s rules could not be resolved. Right-click → Edit rules to fix it."'
       : '';
     var trailing = unavailable
       ? '<span class="collection-unavailable-badge">unavailable</span>'
@@ -200,7 +200,7 @@ export async function loadCollectionCounts() {
         if (isUnavailable) {
           el.setAttribute(
             'title',
-            "This collection's rules could not be resolved. Right-click → Edit Rules to fix it."
+            "This collection's rules could not be resolved. Right-click → Edit rules to fix it."
           );
         } else {
           el.removeAttribute('title');
@@ -457,7 +457,7 @@ export async function filterByCollection(/** @type {number} */ id, /** @type {{p
   if (collectionMeta && collectionMeta.count_error) {
     showToast(
       (collectionMeta.name || 'This collection') +
-        " is unavailable \u2014 its rules could not be resolved. Right-click \u2192 Edit Rules to fix it.",
+        " is unavailable \u2014 its rules could not be resolved. Right-click \u2192 Edit rules to fix it.",
       'error'
     );
     return;

@@ -102,7 +102,7 @@ export function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupR
   items = items.concat(openInEditorMenuItems(photoIds));
   if (inGroupReview && grmState && grmState.allowRemove !== false) {
     items.push({separator: true});
-    items.push({label: 'Remove from Group', onClick: function() { grmRemoveFromGroup(photoIds); }});
+    items.push({label: 'Remove from group', onClick: function() { grmRemoveFromGroup(photoIds); }});
   }
   return items;
 }

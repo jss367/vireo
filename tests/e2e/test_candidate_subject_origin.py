@@ -36,7 +36,7 @@ def test_candidate_origin_in_subjects_and_inspector(live_server, page, tmp_path)
     )
     expect(page.locator("#lightboxSubjectDetails")).to_contain_text("Wood Duck")
     page.locator("#lightboxImg").click(button="right")
-    page.locator(".vireo-ctx-item", has_text="Inspect Pipeline").click()
+    page.locator(".vireo-ctx-item", has_text="Show processing steps").click()
     expect(page.locator("#pipelineOverlay")).to_be_visible()
     expect(page.locator("#pipelineContent")).to_contain_text(
         "megadetector-v6 78% as person, kept: the classifier recognized an animal",

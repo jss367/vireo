@@ -33,7 +33,7 @@ def mount_review(live_server, page, surface="grid"):
         photo_id = int(card.locator("img[data-photo-id]").first.get_attribute("data-photo-id"))
     if surface == "lightbox":
         card.click(button="right")
-        page.locator(".vireo-ctx-item", has_text="Open in Lightbox").click()
+        page.locator(".vireo-ctx-item", has_text="Inspect").click()
         expect(page.locator("#lightboxOverlay")).to_be_visible()
         page.wait_for_function("!_lbVisualTransitionPending && vireoLightboxSession.displayedPhotoId() !== null")
         target = page.locator("#lightboxImg")
@@ -43,7 +43,7 @@ def mount_review(live_server, page, surface="grid"):
 
 def action_chip(page, target, field):
     _dispatch_contextmenu(target)
-    title = "Rate 3" if field == "rating" else "Reject photo immediately"
+    title = "Rate 3 stars" if field == "rating" else "Reject photo immediately"
     return page.locator(f'.vireo-ctx-chip[title="{title}"]')
 
 
@@ -98,7 +98,7 @@ def test_copy_path_reports_failure_and_confirms_only_after_clipboard_write(live_
         json={"error": "Photo unavailable"} if failure == "lookup" else {} if failure == "missing-path" else {"path": "/photos/hawk.jpg"},
     ))
     _dispatch_contextmenu(target)
-    page.locator(".vireo-ctx-item", has_text="Copy Path").click()
+    page.locator(".vireo-ctx-item", has_text="Copy path").click()
     error = page.locator('#toastContainer > [data-type="error"]')
     expect(error).to_have_count(1)
     expect(error).to_contain_text("Could not copy path")
@@ -111,7 +111,7 @@ def test_copy_path_reports_failure_and_confirms_only_after_clipboard_write(live_
       });
     }""")
     _dispatch_contextmenu(target)
-    page.locator(".vireo-ctx-item", has_text="Copy Path").click()
+    page.locator(".vireo-ctx-item", has_text="Copy path").click()
     page.wait_for_function("typeof finishCopy === 'function'")
     expect(page.locator('#toastContainer > [data-type="success"]')).to_have_count(0)
     page.evaluate("finishCopy()")

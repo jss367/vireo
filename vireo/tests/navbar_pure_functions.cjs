@@ -308,7 +308,7 @@ test('lightbox keyboard context-menu keys use the image position and focus the f
     /<img id="lightboxImg"[^>]*tabindex="0"[^>]*aria-haspopup="menu"/);
 });
 
-for (const [label, tool] of [['Find Similar', 'similar'], ['Inspect Pipeline', 'pipeline']]) {
+for (const [label, tool] of [['Find similar', 'similar'], ['Show processing steps', 'pipeline']]) {
   test(label + ' resolves the visible photo at click time before closing its session', () => {
     let displayed = 11;
     let requested = 11;

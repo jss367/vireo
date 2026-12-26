@@ -100,16 +100,16 @@ export function buildLightboxContextMenu(/** @type {number} */ pid, compact = fa
     similar: () => openTool(findSimilar, 'similarOverlay'),
   });
   return items.concat(
-    [{separator: true}, {label: 'Inspect Pipeline', onClick: () => openTool(openPipeline, 'pipelineOverlay')}],
+    [{separator: true}, {label: 'Show processing steps', onClick: () => openTool(openPipeline, 'pipelineOverlay')}],
     buildOpenInEditorMenuItems([pid]),
     speciesMenuItems(pid),
     [{separator: true}],
     compact ? [] : viewToggleMenuItems(readOnlyHint || null).concat([{separator: true}]),
-    [{label: 'Delete photo…', disabled: !!readOnlyHint, disabledHint: readOnlyHint, onClick: () => {
+    [{label: 'Delete photo…', danger: true, disabled: !!readOnlyHint, disabledHint: readOnlyHint, onClick: () => {
       // Browse holds a stack selection across the dialog only on confirmation.
       if (lightboxDelete()) closeLightbox();
     }}],
-    compact ? [] : [{label: 'Close Lightbox', onClick: () => closeLightbox()}]
+    compact ? [] : [{label: 'Close lightbox', onClick: () => closeLightbox()}]
   );
 }
 

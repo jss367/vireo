@@ -20,8 +20,8 @@ produce `Exports/2026-04-18/DSC_1234.jpg`. Vireo records that link in the
 catalog. The RAW file, its XMP sidecar and any camera JPEG pairing stay intact.
 
 - On Mac, right-click one photo and choose **Reveal in Finder** to select
-  the original. Vireo adds **Reveal Paired JPEG in Finder** for a RAW with a companion
-  and **Reveal Latest JPEG Export in Finder** for a photo with a recorded JPEG
+  the original. Vireo adds **Reveal paired JPEG in Finder** for a RAW with a companion
+  and **Reveal latest JPEG export in Finder** for a photo with a recorded JPEG
   export. Both commands can appear together. Use the history for earlier
   exports and other formats.
 - **Open** and the file manager action (**Reveal in Finder** on Mac) verify

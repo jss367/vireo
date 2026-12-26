@@ -62,10 +62,10 @@ def check_system_actions(ui, volume, original):
     expected = original.read_bytes()
     classic_browse(ui, original.name)
 
-    print("Check Copy Path on the disposable clipboard")
+    print("Check Copy path on the disposable clipboard")
     board = AppKit.NSPasteboard.generalPasteboard()
     before = board.changeCount()
-    photo_menu(ui, "Copy Path", original.name)
+    photo_menu(ui, "Copy path", original.name)
     ui.wait(
         "the generated path on the clipboard",
         lambda: board.changeCount() != before and board.stringForType_(AppKit.NSPasteboardTypeString) == str(original),
@@ -80,7 +80,7 @@ def check_system_actions(ui, volume, original):
     trashed = volume / ".Trashes" / str(os.getuid()) / original.name
     if trashed.exists() or not trashed.resolve().is_relative_to(volume):
         raise RuntimeError("Unexpected Trash destination")
-    photo_menu(ui, "Delete", original.name)
+    photo_menu(ui, "Delete photo…", original.name)
     ui.text("Delete photo?")
     disk = delete_option(ui, "Delete from disk")
     press(disk)
