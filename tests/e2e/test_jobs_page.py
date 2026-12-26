@@ -121,6 +121,8 @@ def test_finished_selected_job_in_both_snapshots_is_not_reported_excluded(live_s
     {"error": "Temporary storage is unavailable", "import_not_started": True, "ok": False},
 ])
 def test_import_failure_before_copy_offers_retry(live_server, page, result):
+    from job_runner.outcome import attach_result_text
+
     job = _move_folder_job(live_server, {})
     job.update(type="import", status="failed", progress={}, result=result, config={
         "sources": ["/Volumes/CARD/DCIM"], "destination": "/Volumes/Photos/Archive",
@@ -128,6 +130,7 @@ def test_import_failure_before_copy_offers_retry(live_server, page, result):
         "include_paths": ["/Volumes/CARD/DCIM/selected.jpg"],
         "previewed_count": 2, "checked_count": 1, "skip_duplicates": False,
     })
+    attach_result_text(job)
     captured = []
 
     def retry(route):

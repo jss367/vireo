@@ -383,6 +383,9 @@ def test_review_prepared_alternatives_and_promote_only_on_request(live_server, p
     row = _hawk_row(page)
     row.get_by_role("button", name="Review photos").click()
     expect(row.locator(".prepared-preview")).to_have_count(2)
+    # A redraw while reviewing must keep the alternatives available.
+    page.locator("#sortSelect").dispatch_event("change")
+    expect(row.locator(".prepared-preview")).to_have_count(2)
     expect(row.locator(".bucket-decision")).to_contain_text("nothing is highlighted")
     row.locator(".prepared-photos").get_by_role("button", name="Make best of all time").last.click()
     expect(row.locator(".highlights-card").first).to_have_attribute("data-photo-id", str(hawks[2]))

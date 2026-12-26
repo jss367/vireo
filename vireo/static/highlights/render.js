@@ -3,7 +3,7 @@
 // whole page.
 // ES module.
 
-import { preparationButton, preparePhotos } from './preparation.js';
+import { preparationButton, preparePhotos, restoreReview } from './preparation.js';
 import { updateComparisonCount } from './comparisons.js';
 import { escapeAttr, safeFetch } from './shared.js';
 import { applyUndecidedStatsFromPage, otherSections, sectionKey, setBucketRowParam } from './ordering.js';
@@ -531,6 +531,7 @@ export function render() {
       .map(function(section) { return section.photos; }));
   content.querySelectorAll('section.bucket').forEach(function(section, idx) {
     attachCardClicks(/** @type {HTMLElement} */ (section), rowPhotos[idx] || []);
+    if (buckets[idx]) restoreReview(section, buckets[idx]);
   });
   attachHighlightOrderButtons(content);
   bindBucketExpandButtons(content);
