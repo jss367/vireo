@@ -1,3 +1,4 @@
+/// <reference path="../gps-jumps.d.ts" />
 /// <reference path="../time.d.ts" />
 // The Map page (vireo/static/map/): the photos and counts /api/photos/geo
 // returns, the page's state object, the parts of Leaflet and
@@ -58,6 +59,7 @@ declare namespace L {
   interface TileLayer extends Layer {}
   interface Icon {}
   interface Marker extends Layer {
+    addTo(map: Map): this;
     bindPopup(html: string): this;
     openPopup(): this;
     getLatLng(): LatLng;
@@ -89,6 +91,10 @@ declare namespace L {
   interface ControlOptions { position: string }
   function map(containerId: string, options: Record<string, unknown>): Map;
   function tileLayer(url: string, options: {attribution: string; maxZoom: number}): TileLayer;
+  interface Polyline extends Layer {
+    bindTooltip(html: string, options: {permanent:boolean; direction:string; className:string}): this;
+  }
+  function polyline(points: LatLngTuple[][], options: {color:string; weight:number; dashArray:string}): Polyline;
   function markerClusterGroup(): MarkerClusterGroup;
   function marker(point: LatLngTuple, options: {icon: Icon}): Marker;
   function divIcon(options: {className: string; html: string; iconSize: LatLngTuple;
@@ -118,7 +124,7 @@ interface Window {
   VireoFilter?: MapFilterController;
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;
-  photoThumbnailUrl(photo: MapPhoto | null | undefined): string;
+  photoThumbnailUrl(photo: {id: number} | null | undefined): string;
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   showToast?(message: string, kind?: string): void;
 }

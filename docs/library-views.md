@@ -198,6 +198,15 @@ the displayed clock time or preserve the moment of capture before applying a fix
 
 When no other check finds a problem, Camera Clocks can also suggest a time zone for photos without GPS using other photos in the same folder from the same camera body and day. The photos must share a single manually assigned place, and at least three distinct GPS fixes must support the camera clock. Check that the photos were taken there before applying the suggestion. This changes the displayed local time and UTC offset together, preserves the instant of capture and adds no coordinates.
 
+In **GPS Jumps**, choose **Review on map** to compare the recorded position
+with the photos taken just before and after it. Select a pin to see a neighboring photo
+or a sidebar thumbnail to inspect an affected photo. Expand **Coordinates**
+for the exact values. If the camera returned
+near its starting point, Vireo may suggest a location from a neighboring
+photo. Choose **Use suggested location** to update the affected photos in the
+catalog, or **Restore camera GPS** to undo the correction. A jump without a
+return shows both positions for comparison only.
+
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.
 

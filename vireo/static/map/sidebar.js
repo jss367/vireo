@@ -11,6 +11,9 @@ import { escapeAttr, escapeHtml, photoThumbnailUrl } from './shared.js';
 import { getSpeciesColor } from './species.js';
 import { state } from './state.js';
 
+/** @type {(photo: MapPhoto) => void} */
+let onSelect = photo => openPhotoMarker(photo.id);
+
 var SIDEBAR_CARD_HEIGHT = 69;
 var SIDEBAR_OVERSCAN = 8;
 
@@ -81,7 +84,7 @@ function makeSidebarCard(p, index) {
       + '</div>';
 
     card.addEventListener('click', function() {
-      openPhotoMarker(p.id);
+      onSelect(p);
     });
 
     return card;
@@ -104,8 +107,9 @@ function renderSidebarWindow() {
   spacer.replaceChildren(fragment);
 }
 
-/** @param {MapPhoto[]} photos */
-export function renderSidebar(photos) {
+/** @param {MapPhoto[]} photos @param {(photo: MapPhoto) => void} [select] */
+export function renderSidebar(photos, select) {
+  onSelect = select || (photo => openPhotoMarker(photo.id));
   var list = /** @type {HTMLElement} */ (document.getElementById('sidebarList'));
   list.innerHTML = '';
   list.scrollTop = 0;
