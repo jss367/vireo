@@ -14,7 +14,7 @@ Drag the divider beside **Browse by** to resize the sidebar. You can also focus 
 
 Press **Command+F** or **Ctrl+F** and type in **Search photos**. Each word can match part of a name. For example, `swallow tailed humm` matches *Swallow-tailed Hummingbird* even when **Places → Brazil** is selected. Quotation marks require the phrase as written. You can combine terms with **AND**, **OR**, **NOT** and parentheses.
 
-Use **Keywords** to search keyword names only. Open **Filters** to choose a quick filter or combine conditions. The quick filters cover rating, color label, flag, GPS, place tags, species, exports and edits. Each filter you add appears as a chip under the search box. Click the chip’s **×** to remove it. **Pause** temporarily removes the filter bar’s conditions while keeping your sidebar choices and other refinements. Choosing a visual search suggestion ranks matches by similarity within each group.
+Use **Keywords** to search keyword names only. Open **Filters** to choose a quick filter or combine conditions. The quick filters cover rating, color label, flag, GPS, place tags, species, exports and edits. Two quick filters that cannot both be true, such as **With GPS** and **Missing GPS**, replace each other. Each filter you add appears as a chip under the search box. Click the chip’s **×** to remove it. **Pause** temporarily removes the filter bar’s conditions while keeping your sidebar choices and other refinements. Choosing a visual search suggestion ranks matches by similarity within each group.
 
 **Predicted species** shows each photo’s highest-ranked prediction, including photos without a confirmed species tag. Choose a prediction to narrow the current search. **Species** continues to show confirmed tags.
 
