@@ -6,6 +6,8 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.operation_jobs import complete_job
+
 
 def _selection_key(live_server):
     return f"vireoLocationReview:{live_server['db'].catalog_key}:test"
@@ -368,6 +370,37 @@ def test_location_review_assigns_a_custom_name_to_coordinate_group(
     ]
 
 
+def _control_assignment_jobs(page):
+    """Pause each status poll until the test supplies a cumulative committed count."""
+    page.evaluate("""() => {
+      const fetch = window.safeFetch;
+      window.__requestBodies = [];
+      window.__pending = [];
+      let committed = 0;
+      const path = '/api/jobs/assignment-test';
+      window.safeFetch = async (url, opts, options) => {
+        if (url === '/api/jobs/assign-locations') {
+          window.__requestBodies.push(JSON.parse(opts.body));
+          committed = 0;
+          return {job_id: 'assignment-test'};
+        }
+        if (url === path) {
+          const count = await new Promise(resolve => window.__pending.push(resolve));
+          if (count === 'reject') {
+            return {status: 'failed', summary: 'Interrupted assignment', result: {completed: committed}};
+          }
+          committed = count;
+          const done = count === window.__requestBodies.at(-1).photo_ids.length;
+          return {status: done ? 'completed' : 'running',
+                  result: {completed: count, response_status: done ? 200 : undefined}};
+        }
+        if (url === path + '/reports/response') return {completed: committed};
+        return fetch(url, opts, options);
+      };
+      window.__settle = count => window.__pending.shift()(count);
+    }""")
+
+
 def test_location_review_reports_and_resumes_batch_assignment_progress(
     live_server, page,
 ):
@@ -416,31 +449,11 @@ def test_location_review_reports_and_resumes_batch_assignment_progress(
 
     page.locator("#locationReviewSearch").fill("Large batch location")
     page.locator("#locationReviewCustom").click()
-    page.evaluate(
-        """() => {
-          window.__locationReviewOriginalSafeFetch = window.safeFetch;
-          window.__locationReviewAssignmentRequests = [];
-          window.__locationReviewAssignmentPending = [];
-          window.safeFetch = function(url, opts, options) {
-            if (url !== '/api/batch/location/text') {
-              return window.__locationReviewOriginalSafeFetch(url, opts, options);
-            }
-            window.__locationReviewAssignmentRequests.push(JSON.parse(opts.body));
-            return new Promise(function(resolve, reject) {
-              window.__locationReviewAssignmentPending.push({resolve: resolve, reject: reject});
-            });
-          };
-          window.__settleLocationAssignment = function(result) {
-            var pending = window.__locationReviewAssignmentPending.shift();
-            if (result === 'reject') pending.reject(new Error('Synthetic interruption'));
-            else pending.resolve({ok: true, updated: result});
-          };
-        }"""
-    )
+    _control_assignment_jobs(page)
 
     page.locator("#locationReviewAssign").click()
     page.wait_for_function(
-        "() => window.__locationReviewAssignmentRequests.length === 1"
+        "() => window.__pending.length === 1"
     )
     progress = page.locator("#locationReviewAssignmentProgress")
     progress_bar = page.locator("#locationReviewAssignmentTrack")
@@ -452,16 +465,16 @@ def test_location_review_reports_and_resumes_batch_assignment_progress(
     expect(progress_bar).to_have_attribute("aria-valuenow", "0")
     expect(page.locator("#locationReviewSkip")).to_be_disabled()
 
-    page.evaluate("window.__settleLocationAssignment(1000)")
+    page.evaluate("window.__settle(1000)")
     page.wait_for_function(
-        "() => window.__locationReviewAssignmentRequests.length === 2"
+        "() => window.__pending.length === 1"
     )
     expect(page.locator("#locationReviewAssignmentStatus")).to_have_text(
         "Assigning 1,000 of 2,501 photos · 40%"
     )
     expect(progress_bar).to_have_attribute("aria-valuenow", "1000")
 
-    page.evaluate("window.__settleLocationAssignment('reject')")
+    page.evaluate("window.__settle('reject')")
     expect(page.locator("#locationReviewAssign")).to_have_text(
         "Retry 1,501 remaining"
     )
@@ -476,25 +489,25 @@ def test_location_review_reports_and_resumes_batch_assignment_progress(
 
     page.locator("#locationReviewAssign").click()
     page.wait_for_function(
-        "() => window.__locationReviewAssignmentRequests.length === 3"
+        "() => window.__pending.length === 1"
     )
-    page.evaluate("window.__settleLocationAssignment(1000)")
+    page.evaluate("window.__settle(1000)")
     page.wait_for_function(
-        "() => window.__locationReviewAssignmentRequests.length === 4"
+        "() => window.__pending.length === 1"
     )
     expect(page.locator("#locationReviewAssignmentStatus")).to_have_text(
         "Assigning 2,000 of 2,501 photos · 80%"
     )
-    page.evaluate("window.__settleLocationAssignment(501)")
+    page.evaluate("window.__settle(1501)")
 
     expect(page.locator("#locationReviewEmptyTitle")).to_have_text(
         "All locations reviewed"
     )
-    requests = page.evaluate("window.__locationReviewAssignmentRequests")
+    requests = page.evaluate("window.__requestBodies")
     assert [len(request["photo_ids"]) for request in requests] == [
-        1000, 1000, 1000, 501,
+        2501, 1501,
     ]
-    assert requests[2]["photo_ids"] == synthetic_photo_ids[1000:2000]
+    assert requests[1]["photo_ids"] == synthetic_photo_ids[1000:]
 
 
 def test_location_review_locks_suggestion_mode_controls_during_assignment(
@@ -536,31 +549,11 @@ def test_location_review_locks_suggestion_mode_controls_during_assignment(
         "Assign “Assigned custom place”"
     )
 
-    page.evaluate(
-        """() => {
-          window.__locationReviewOriginalSafeFetch = window.safeFetch;
-          window.__locationReviewAssignmentPending = [];
-          window.safeFetch = function(url, opts, options) {
-            if (url !== '/api/batch/location/text') {
-              return window.__locationReviewOriginalSafeFetch(url, opts, options);
-            }
-            return new Promise(function(resolve, reject) {
-              window.__locationReviewAssignmentPending.push(
-                {resolve: resolve, reject: reject}
-              );
-            });
-          };
-          window.__settleLocationAssignment = function(result) {
-            var pending = window.__locationReviewAssignmentPending.shift();
-            if (result === 'reject') pending.reject(new Error('Synthetic interruption'));
-            else pending.resolve({ok: true, updated: result});
-          };
-        }"""
-    )
+    _control_assignment_jobs(page)
 
     page.locator("#locationReviewAssign").click()
     page.wait_for_function(
-        "() => window.__locationReviewAssignmentPending.length === 1"
+        "() => window.__pending.length === 1"
     )
     expect(recommended_button).to_be_disabled()
     expect(places_button).to_be_disabled()
@@ -570,7 +563,7 @@ def test_location_review_locks_suggestion_mode_controls_during_assignment(
     expect(places_button).to_have_attribute("aria-pressed", "false")
     expect(page.locator("#locationReviewAssign")).to_have_text("Assigning…")
 
-    page.evaluate("window.__settleLocationAssignment('reject')")
+    page.evaluate("window.__settle('reject')")
     expect(page.locator("#locationReviewAssign")).to_contain_text(
         "Retry “Assigned custom place”"
     )
@@ -644,25 +637,7 @@ def test_location_review_partial_assignment_locks_navigation_and_choice(
     # First, assign a keyword-like custom choice so we have something selected.
     page.locator("#locationReviewSearch").fill("First location")
     page.locator("#locationReviewCustom").click()
-    page.evaluate(
-        """() => {
-          window.__originalSafeFetch = window.safeFetch;
-          window.__pending = [];
-          window.safeFetch = function(url, opts, options) {
-            if (url !== '/api/batch/location/text') {
-              return window.__originalSafeFetch(url, opts, options);
-            }
-            return new Promise(function(resolve, reject) {
-              window.__pending.push({resolve: resolve, reject: reject});
-            });
-          };
-          window.__settle = function(result) {
-            var pending = window.__pending.shift();
-            if (result === 'reject') pending.reject(new Error('boom'));
-            else pending.resolve({ok: true, updated: result});
-          };
-        }"""
-    )
+    _control_assignment_jobs(page)
 
     page.locator("#locationReviewAssign").click()
     page.wait_for_function("() => window.__pending.length === 1")
@@ -758,23 +733,9 @@ def test_location_review_partial_assignment_blocks_photo_preview(
 
     page.locator("#locationReviewSearch").fill("Partial location")
     page.locator("#locationReviewCustom").click()
+    _control_assignment_jobs(page)
     page.evaluate(
         """() => {
-          window.__originalSafeFetch = window.safeFetch;
-          window.__pending = [];
-          window.safeFetch = function(url, opts, options) {
-            if (url !== '/api/batch/location/text') {
-              return window.__originalSafeFetch(url, opts, options);
-            }
-            return new Promise(function(resolve, reject) {
-              window.__pending.push({resolve: resolve, reject: reject});
-            });
-          };
-          window.__settle = function(result) {
-            var pending = window.__pending.shift();
-            if (result === 'reject') pending.reject(new Error('boom'));
-            else pending.resolve({ok: true, updated: result});
-          };
           window.__toasts = [];
           var originalToast = window.showToast;
           window.showToast = function(message, kind) {
@@ -878,25 +839,7 @@ def test_location_review_assignment_closes_lightbox_already_open(
     page.locator("#locationReviewSearch").fill("Pre-open lightbox")
     page.locator("#locationReviewCustom").click()
 
-    page.evaluate(
-        """() => {
-          window.__originalSafeFetch = window.safeFetch;
-          window.__pending = [];
-          window.safeFetch = function(url, opts, options) {
-            if (url !== '/api/batch/location/text') {
-              return window.__originalSafeFetch(url, opts, options);
-            }
-            return new Promise(function(resolve, reject) {
-              window.__pending.push({resolve: resolve, reject: reject});
-            });
-          };
-          window.__settle = function(result) {
-            var pending = window.__pending.shift();
-            if (result === 'reject') pending.reject(new Error('boom'));
-            else pending.resolve({ok: true, updated: result});
-          };
-        }"""
-    )
+    _control_assignment_jobs(page)
 
     # Open the lightbox BEFORE the assignment starts — the openPhotoPreview
     # guard permits this because nothing is in flight yet. Drive openLightbox
@@ -932,7 +875,7 @@ def test_location_review_assignment_closes_lightbox_already_open(
 
     page.evaluate("window.__settle(1000)")
     page.wait_for_function("() => window.__pending.length === 1")
-    page.evaluate("window.__settle(500)")
+    page.evaluate("window.__settle(1500)")
     expect(page.locator("#locationReviewEmptyTitle")).to_have_text(
         "All locations reviewed"
     )
@@ -999,38 +942,8 @@ def test_location_review_partial_assignment_survives_photodeleted_event(
 
     page.locator("#locationReviewSearch").fill("Defensive location")
     page.locator("#locationReviewCustom").click()
-    page.evaluate(
-        """() => {
-          window.__originalSafeFetch = window.safeFetch;
-          window.__pending = [];
-          window.safeFetch = function(url, opts, options) {
-            if (url !== '/api/batch/location/text') {
-              return window.__originalSafeFetch(url, opts, options);
-            }
-            return new Promise(function(resolve, reject) {
-              window.__pending.push({resolve: resolve, reject: reject});
-            });
-          };
-          window.__settle = function(result) {
-            var pending = window.__pending.shift();
-            if (result === 'reject') pending.reject(new Error('boom'));
-            else pending.resolve({ok: true, updated: result});
-          };
-        }"""
-    )
+    _control_assignment_jobs(page)
 
-    page.evaluate(
-        """() => {
-          window.__requestBodies = [];
-          var raw = window.safeFetch;
-          window.safeFetch = function(url, opts, options) {
-            if (url === '/api/batch/location/text') {
-              window.__requestBodies.push(JSON.parse(opts.body));
-            }
-            return raw(url, opts, options);
-          };
-        }"""
-    )
 
     page.locator("#locationReviewAssign").click()
     page.wait_for_function("() => window.__pending.length === 1")
@@ -1041,7 +954,7 @@ def test_location_review_partial_assignment_survives_photodeleted_event(
     expect(page.locator("#locationReviewAssign")).to_contain_text(
         "Retry 500 remaining"
     )
-    assert page.evaluate("window.__requestBodies.length") == 2
+    assert page.evaluate("window.__requestBodies.length") == 1
 
     # Synthesize a stray photodeleted event for a photo in the current group.
     page.evaluate(
@@ -1073,11 +986,11 @@ def test_location_review_partial_assignment_survives_photodeleted_event(
     request_lengths = page.evaluate(
         "window.__requestBodies.map(function(body) { return body.photo_ids.length; })"
     )
-    assert request_lengths == [1000, 500, 500], (
+    assert request_lengths == [1500, 500], (
         f"Retry should resume from offset 1000, got chunks {request_lengths}"
     )
-    third_chunk_ids = page.evaluate("window.__requestBodies[2].photo_ids")
-    assert third_chunk_ids == list(range(1001, 1501))
+    retry_ids = page.evaluate("window.__requestBodies[1].photo_ids")
+    assert retry_ids == list(range(1001, 1501))
 
 
 def test_location_review_partial_assignment_survives_completed_prefix_delete(
@@ -1135,27 +1048,7 @@ def test_location_review_partial_assignment_survives_completed_prefix_delete(
 
     page.locator("#locationReviewSearch").fill("Prefix delete location")
     page.locator("#locationReviewCustom").click()
-    page.evaluate(
-        """() => {
-          window.__originalSafeFetch = window.safeFetch;
-          window.__pending = [];
-          window.__requestBodies = [];
-          window.safeFetch = function(url, opts, options) {
-            if (url !== '/api/batch/location/text') {
-              return window.__originalSafeFetch(url, opts, options);
-            }
-            window.__requestBodies.push(JSON.parse(opts.body));
-            return new Promise(function(resolve, reject) {
-              window.__pending.push({resolve: resolve, reject: reject});
-            });
-          };
-          window.__settle = function(result) {
-            var pending = window.__pending.shift();
-            if (result === 'reject') pending.reject(new Error('boom'));
-            else pending.resolve({ok: true, updated: result});
-          };
-        }"""
-    )
+    _control_assignment_jobs(page)
 
     page.locator("#locationReviewAssign").click()
     page.wait_for_function("() => window.__pending.length === 1")
@@ -1166,7 +1059,7 @@ def test_location_review_partial_assignment_survives_completed_prefix_delete(
     expect(page.locator("#locationReviewAssign")).to_contain_text(
         "Retry 500 remaining"
     )
-    assert page.evaluate("window.__requestBodies.length") == 2
+    assert page.evaluate("window.__requestBodies.length") == 1
 
     # Simulate a photodeleted event for a photo in the already-committed
     # prefix (ID 500 was in the first chunk, indices 0..999). Before the
@@ -1193,11 +1086,11 @@ def test_location_review_partial_assignment_survives_completed_prefix_delete(
     request_lengths = page.evaluate(
         "window.__requestBodies.map(function(body) { return body.photo_ids.length; })"
     )
-    assert request_lengths == [1000, 500, 500], (
+    assert request_lengths == [1500, 500], (
         f"Retry should resume from offset 1000 with 500 IDs, got chunks {request_lengths}"
     )
-    third_chunk_ids = page.evaluate("window.__requestBodies[2].photo_ids")
-    assert third_chunk_ids == list(range(1001, 1501)), (
+    retry_ids = page.evaluate("window.__requestBodies[1].photo_ids")
+    assert retry_ids == list(range(1001, 1501)), (
         "Retry chunk must contain the original pending IDs (1001..1500) — "
         "the completed-prefix delete must not shift the snapshot."
     )
@@ -1259,27 +1152,7 @@ def test_location_review_partial_assignment_drops_deleted_pending_ids(
 
     page.locator("#locationReviewSearch").fill("Suffix delete location")
     page.locator("#locationReviewCustom").click()
-    page.evaluate(
-        """() => {
-          window.__originalSafeFetch = window.safeFetch;
-          window.__pending = [];
-          window.__requestBodies = [];
-          window.safeFetch = function(url, opts, options) {
-            if (url !== '/api/batch/location/text') {
-              return window.__originalSafeFetch(url, opts, options);
-            }
-            window.__requestBodies.push(JSON.parse(opts.body));
-            return new Promise(function(resolve, reject) {
-              window.__pending.push({resolve: resolve, reject: reject});
-            });
-          };
-          window.__settle = function(result) {
-            var pending = window.__pending.shift();
-            if (result === 'reject') pending.reject(new Error('boom'));
-            else pending.resolve({ok: true, updated: result});
-          };
-        }"""
-    )
+    _control_assignment_jobs(page)
 
     page.locator("#locationReviewAssign").click()
     page.wait_for_function("() => window.__pending.length === 1")
@@ -1290,7 +1163,7 @@ def test_location_review_partial_assignment_drops_deleted_pending_ids(
     expect(page.locator("#locationReviewAssign")).to_contain_text(
         "Retry 500 remaining"
     )
-    assert page.evaluate("window.__requestBodies.length") == 2
+    assert page.evaluate("window.__requestBodies.length") == 1
 
     # Simulate a photodeleted event for a photo in the still-unassigned
     # suffix (ID 1200 was in the pending chunk 1001..1500). Without the
@@ -1323,12 +1196,12 @@ def test_location_review_partial_assignment_drops_deleted_pending_ids(
     request_lengths = page.evaluate(
         "window.__requestBodies.map(function(body) { return body.photo_ids.length; })"
     )
-    assert request_lengths == [1000, 500, 499], (
+    assert request_lengths == [1500, 499], (
         f"Retry must skip the deleted pending ID, got chunks {request_lengths}"
     )
-    third_chunk_ids = page.evaluate("window.__requestBodies[2].photo_ids")
-    expected_third = [pid for pid in range(1001, 1501) if pid != 1200]
-    assert third_chunk_ids == expected_third, (
+    retry_ids = page.evaluate("window.__requestBodies[1].photo_ids")
+    expected_retry = [pid for pid in range(1001, 1501) if pid != 1200]
+    assert retry_ids == expected_retry, (
         "Retry chunk must exclude the deleted pending ID — the snapshot must "
         "reconcile with lightbox:photodeleted."
     )
@@ -1392,27 +1265,7 @@ def test_location_review_partial_assignment_advances_when_deletion_drains_suffix
 
     page.locator("#locationReviewSearch").fill("Drained suffix location")
     page.locator("#locationReviewCustom").click()
-    page.evaluate(
-        """() => {
-          window.__originalSafeFetch = window.safeFetch;
-          window.__pending = [];
-          window.__requestBodies = [];
-          window.safeFetch = function(url, opts, options) {
-            if (url !== '/api/batch/location/text') {
-              return window.__originalSafeFetch(url, opts, options);
-            }
-            window.__requestBodies.push(JSON.parse(opts.body));
-            return new Promise(function(resolve, reject) {
-              window.__pending.push({resolve: resolve, reject: reject});
-            });
-          };
-          window.__settle = function(result) {
-            var pending = window.__pending.shift();
-            if (result === 'reject') pending.reject(new Error('boom'));
-            else pending.resolve({ok: true, updated: result});
-          };
-        }"""
-    )
+    _control_assignment_jobs(page)
 
     page.locator("#locationReviewAssign").click()
     page.wait_for_function("() => window.__pending.length === 1")
@@ -1423,7 +1276,7 @@ def test_location_review_partial_assignment_advances_when_deletion_drains_suffix
     expect(page.locator("#locationReviewAssign")).to_contain_text(
         "Retry 1 remaining"
     )
-    assert page.evaluate("window.__requestBodies.length") == 2
+    assert page.evaluate("window.__requestBodies.length") == 1
 
     # Delete the sole remaining pending photo through the lightbox. After
     # reconciliation, photoIds == processedIds so pendingRemaining is 0.
@@ -1447,7 +1300,7 @@ def test_location_review_partial_assignment_advances_when_deletion_drains_suffix
     )
     # And no further batch requests should have been issued — the retry
     # button no longer exists once the empty state is shown.
-    assert page.evaluate("window.__requestBodies.length") == 2
+    assert page.evaluate("window.__requestBodies.length") == 1
 
 
 def test_location_review_missing_google_key_links_to_settings(live_server, page):
@@ -1787,7 +1640,7 @@ def test_location_review_photo_marker_opens_the_photo_preview(
 
     page.locator("#locationReviewSearch").fill("Remaining photo location")
     page.locator("#locationReviewCustom").click()
-    with page.expect_request("**/api/batch/location/text") as request_info:
+    with page.expect_request("**/api/jobs/assign-locations") as request_info:
         page.locator("#locationReviewAssign").click()
     assignment = request_info.value.post_data_json
     assert assignment["photo_ids"] == [photo_ids[1]]
@@ -2084,7 +1937,10 @@ def test_time_review_assigns_outings_without_inventing_gps(live_server, page):
     expect(page.locator("#locationReviewCaptured")).to_contain_text("2024")
     page.locator("#locationReviewSearch").fill("Morning at the park")
     page.locator("#locationReviewCustom").click()
-    with page.expect_response("**/api/batch/location/text") as saved:
+    with (
+        page.expect_response("**/api/jobs/*/reports/response"),
+        page.expect_response("**/api/jobs/assign-locations") as saved,
+    ):
         page.locator("#locationReviewAssign").click()
     assert saved.value.ok
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
@@ -2116,7 +1972,10 @@ def test_time_review_splits_and_reviews_individual_photos(live_server, page):
     expect(page.locator("#locationReviewRemaining")).to_have_text("4 in queue")
     page.locator("#locationReviewSearch").fill("Just this photo")
     page.locator("#locationReviewCustom").click()
-    with page.expect_response("**/api/batch/location/text") as saved:
+    with (
+        page.expect_response("**/api/jobs/*/reports/response"),
+        page.expect_response("**/api/jobs/assign-locations") as saved,
+    ):
         page.locator("#locationReviewAssign").click()
     assert saved.value.request.post_data_json["photo_ids"] == [photo_ids[0]]
     expect(page.locator(f'[data-photo-id="{photo_ids[2]}"]')).to_be_visible()
@@ -2144,10 +2003,13 @@ def test_time_review_reuses_saved_location_and_preserves_scope(live_server, page
     assert parse_qs(urlparse(page.url).query)["collection_id"] == [str(collection_id)]
     page.locator("#locationReviewSearch").fill("Lakeside")
     page.locator(".location-review-candidate", has_text="Lakeside Park").click()
-    with page.expect_response("**/api/batch/location") as saved:
+    with (
+        page.expect_response("**/api/jobs/*/reports/response"),
+        page.expect_response("**/api/jobs/assign-locations") as saved,
+    ):
         page.locator("#locationReviewAssign").click()
     assert saved.value.ok
-    assert saved.value.request.post_data_json == {"photo_ids": photo_ids[:3], "keyword_id": location_id}
+    assert saved.value.request.post_data_json == {"photo_ids": photo_ids[:3], "keyword_id": location_id, "text": False}
     expect(page.locator("#locationReviewEmptyTitle")).to_have_text("All locations reviewed")
     assert db.conn.execute("SELECT COUNT(*) FROM photo_keywords WHERE keyword_id = ?", (location_id,)).fetchone()[0] == 4
 
@@ -2167,12 +2029,9 @@ def test_time_review_samples_whole_group_and_locks_edits_during_retry(live_serve
 
     def assign(route):
         requests.append(route.request.post_data_json)
-        if len(requests) == 2:
-            route.fulfill(status=500, json={"error": "Interrupted assignment"})
-        else:
-            route.fulfill(json={"ok": True})
+        complete_job(route, {"completed": 1000 if len(requests) == 1 else 1})
 
-    page.route("**/api/batch/location/text", assign)
+    page.route("**/api/jobs/assign-locations", assign)
     page.goto(f"{live_server['url']}/locations/review?mode=time")
     expect(page.locator("#locationReviewThumbnails [data-photo-id]")).to_have_count(6)
     expect(page.locator('[data-photo-id="1"]')).to_be_visible()
@@ -2192,7 +2051,7 @@ def test_time_review_samples_whole_group_and_locks_edits_during_retry(live_serve
     expect(page.locator('[data-review-separately="37"]')).to_be_disabled()
     page.locator("#locationReviewAssign").click()
     expect(page.locator("#locationReviewEmptyTitle")).to_have_text("All locations reviewed")
-    assert [len(request["photo_ids"]) for request in requests] == [1000, 1, 1]
+    assert [len(request["photo_ids"]) for request in requests] == [1001, 1]
     assert requests[-1]["photo_ids"] == [1001]
     assert all("latitude" not in request and "longitude" not in request for request in requests)
 

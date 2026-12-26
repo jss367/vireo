@@ -5,6 +5,22 @@ import { bestPhotoLabel, highlightsScopeParams } from './scope.js';
 import { makeTopHighlight } from './species.js';
 import { state } from './state.js';
 
+// Background suggestion updates redraw the rows. Keep the panel open only
+// while the same recommendation is still attached to the row.
+/** @type {WeakSet<HighlightPreparation>} */
+const openReviews = new WeakSet();
+
+// A redraw can replace the button while the preference is being saved.
+/** @type {WeakMap<object, HTMLButtonElement>} */
+const pendingPromotions = new WeakMap();
+
+/** @param {Element} row @param {HighlightsBucket} bucket */
+export function restoreReview(row, bucket) {
+  if (!bucket.preparation || !openReviews.has(bucket.preparation)) return;
+  const button = row.querySelector('.prepare-photo');
+  if (button instanceof HTMLButtonElement) showPhotos(button, bucket);
+}
+
 /** A rerun cannot change a review that waits for the photographer. @param {HighlightPreparation | undefined} rec */
 function awaitsChoice(rec) {
   return rec?.state === 'review' && rec.retry === false;
@@ -41,7 +57,8 @@ function showPhotos(button, bucket) {
   if (!row || !rec?.photos?.length) return;
   const old = row.querySelector('.prepared-photos');
   button.setAttribute('aria-expanded', String(!old));
-  if (old) { old.remove(); return; }
+  if (old) { openReviews.delete(rec); old.remove(); return; }
+  openReviews.add(rec);
   const panel = document.createElement('div');
   panel.className = 'prepared-photos';
   const photos = rec.photos;
@@ -63,7 +80,21 @@ function showPhotos(button, bucket) {
     promote.type = 'button';
     promote.className = 'bucket-action';
     promote.textContent = bestPhotoLabel(true);
-    promote.addEventListener('click', () => makeTopHighlight(bucket.species, photo.id, promote));
+    if (pendingPromotions.has(photo)) {
+      promote.disabled = true;
+      pendingPromotions.set(photo, promote);
+    }
+    promote.addEventListener('click', async () => {
+      if (pendingPromotions.has(photo)) return;
+      pendingPromotions.set(photo, promote);
+      try {
+        await makeTopHighlight(bucket.species, photo.id, promote);
+      } finally {
+        const current = pendingPromotions.get(photo);
+        if (current) current.disabled = false;
+        pendingPromotions.delete(photo);
+      }
+    });
     card.append(promote);
     panel.append(card);
   }

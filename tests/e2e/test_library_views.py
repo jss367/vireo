@@ -1285,7 +1285,7 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     expect(page.locator(".lv-card")).to_have_count(5)
     bar = page.locator("#vireoFilterBar .vf-shortcuts")
     missing = bar.get_by_role("button", name="Missing species", exact=True)
-    place = bar.get_by_role("button", name="Missing location tag", exact=True)
+    place = bar.get_by_role("button", name="Missing place tag", exact=True)
     presets = page.locator("#vireoFilterBar .vf-preset-groups")
     missing_preset = presets.locator('[data-preset="Missing species"]')
     place_preset = presets.locator('[data-preset="Missing place tag"]')
