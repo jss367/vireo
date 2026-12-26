@@ -7,6 +7,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+from job_type_names import job_type_name
 from PIL import Image
 from services import photo_ingest
 from testing.waits import synchronization_timeout
@@ -87,6 +88,7 @@ def test_large_classify_job_gets_cpu_only_runtime_warning(
     job = _job_from_response(client, resp.get_json()["job_id"])
     warning = job["runtime_warning"]
     assert warning["title"] == "Using CPU only"
+    assert warning["message"] == f'This "{job_type_name("classify")}" job may be much slower than expected.'
     assert warning["onnxruntime_providers"] == ["CPUExecutionProvider"]
     assert "Available ONNX Runtime providers: CPUExecutionProvider" in warning["detail"]
 

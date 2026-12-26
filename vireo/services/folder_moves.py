@@ -31,6 +31,7 @@ from db import Database
 from job_contract import ProgressInterval
 from job_runner.lineage import JobLineage
 from job_runner.work_control import JobCancelled, JobNotStarted, SerializedWork, WorkControl
+from job_type_names import job_type_name
 from services.local_folder import (
     LOCAL_FOLDER_JOB_TYPES,
     local_root_for_folder,
@@ -290,7 +291,7 @@ class FolderMoves:
                     int(ws_row["workspace_id"]), db=guard_db)
                 if pending:
                     return (
-                        f"Wait for the {pending['type']} job to finish before moving this folder."
+                        f'Wait for the "{job_type_name(pending["type"])}" job to finish before moving this folder.'
                     )
         return None
 

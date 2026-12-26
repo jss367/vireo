@@ -43,6 +43,7 @@ function harness({sheet = false, lightbox = false} = {}) {
     }
     addEventListener() {}
     focus() {}
+    querySelectorAll() { return []; }
   }
   const elements = Object.fromEntries(['helpModal', 'helpSearchInput', 'helpResults',
     'shortcutsCheatSheet', 'lightboxOverlay', 'commandPalette'].map(id => [id, new Element()]));
@@ -72,6 +73,8 @@ function harness({sheet = false, lightbox = false} = {}) {
     if (src === '/static/navbar-boot.js') {
       vm.runInContext(moduleAsScript(read('vireo/static/shortcuts/labels.js')), ctx);
       vm.runInContext(functionSource('vireo/static/navbar-command-palette-open.js', 'bindCommandPaletteKeys')
+        + '\n' + functionSource('vireo/static/navbar-tab-reorder-hotkeys.js', 'sheetControls')
+        + '\n' + functionSource('vireo/static/navbar-tab-reorder-hotkeys.js', 'handleSheetKey')
         + '\n' + functionSource('vireo/static/navbar-tab-reorder-hotkeys.js', 'bindShortcutsSheetKeys')
         + '\n' + moduleAsScript(read('vireo/static/lightbox/keyboard.js')), ctx);
       for (const binder of binders) vm.runInContext(binder + '();', ctx);

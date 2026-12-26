@@ -9,6 +9,7 @@ import json
 import re
 
 from job_summaries import describe_result, error_text
+from job_type_names import job_type_name
 
 
 def apply_result_verdict(job, result):
@@ -165,13 +166,9 @@ def build_summary(job, result=None):
         if described["summary"]:
             return described["summary"]
 
-    # Final fallback: title-case the job type (e.g. "duplicate-scan" →
-    # "Duplicate Scan") so the summary line is presentable to the user.
-    pretty_type = " ".join(
-        "NAS" if w.lower() == "nas" else w.capitalize()
-        for w in job["type"].replace("_", " ").replace("-", " ").split()
-    )
-    return f"{pretty_type} {job['status']}"
+    # Final fallback: the job's on-screen name and how it ended
+    # ("Find duplicate photos: completed").
+    return f"{job_type_name(job['type'])}: {job['status']}"
 
 
 def attach_result_text(job):

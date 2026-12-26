@@ -646,7 +646,7 @@ def test_add_to_collection_dismisses_help_opened_during_pending_fetch(live_serve
 def test_add_to_collection_dismisses_report_opened_during_pending_fetch(live_server, page):
     # Codex P2: addToCollection awaits /api/collections before calling
     # batchCollectionDialog.open(), so during that window the navbar's
-    # Report Issue icon (⚠) still fires openReportModal — openReportModal
+    # Report an issue item (the ? menu) still fires openReportModal — openReportModal
     # has no managed-dialog guard. Once the fetch resolves and the dialog
     # becomes the top of the stack, updateBackground() marks the report
     # overlay inert but it stays visible at z-index 10000 (vs. the
