@@ -62,6 +62,19 @@ def test_names_are_plain_sentence_case_text():
     [
         ("new_images_walk", "Check folders for new photos"),
         ("duplicate-scan", "Find duplicate photos"),
+        # The types other tests look up through job_type_name, pinned here by literal name
+        # so a swapped pair of names in the table fails.
+        ("import", "Import photos"),
+        ("import-in-place", "Import photos in place"),
+        ("export", "Export photos"),
+        ("pipeline", "Process photos"),
+        ("scan", "Scan folders for photos"),
+        ("metadata-repair", "Reread missing photo metadata"),
+        ("video-frame", "Save a video frame as a photo"),
+        ("classify", "Identify species"),
+        ("batch-delete", "Delete photos"),
+        ("missing_originals_scan", "Check for missing originals"),
+        ("work-locally-stage", "Copy photos for local work"),
         ("download-bioclip-2", "Download a model (bioclip-2)"),
         ("retired_nas_job", "Retired NAS job"),
         ("download-", "Download"),
