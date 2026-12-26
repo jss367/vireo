@@ -99,7 +99,7 @@ function populateConfigForm(cfg) {
     /** @type {HTMLElement} */ (document.getElementById('cfgBrowseThumbVal')).textContent = String(bt + 'px');
     /** @type {HTMLInputElement} */ (document.getElementById('cfgOpenInBrowser')).checked = cfg.open_in_browser === true;
     // Load browse card fields
-    loadCardFieldCheckboxes(cfg.browse_card_fields || ["filename", "location_status", "rating", "flag", "sharpness"]);
+    loadCardFieldCheckboxes(cfg.browse_card_fields || ["filename", "species", "capture_date", "rating", "flag", "sharpness"]);
     // Load the filter bar's quick-filter buttons
     loadFilterShortcuts(cfg.filter_shortcuts);
     // Load detection settings

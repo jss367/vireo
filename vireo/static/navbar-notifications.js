@@ -27,7 +27,7 @@ function actionButton(label, action) {
 function appendExportReveal(element, jobId) {
   const problem = document.createElement('p');
   problem.setAttribute('role', 'alert');
-  const reveal = actionButton(window.VIREO_REVEAL_LABEL || 'Reveal in Folder', async () => {
+  const reveal = actionButton(window.VIREO_REVEAL_LABEL || 'Reveal in folder', async () => {
     reveal.disabled = true;
     problem.remove();
     try {

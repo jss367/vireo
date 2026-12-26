@@ -691,17 +691,17 @@ def test_photo_context_menu_exposes_review_and_organization_actions(
     expect(menu).to_be_visible()
     menu_text = menu.inner_text()
     for label in (
-        "Add to Collection",
-        "Add Keyword",
-        "Open in Lightbox",
+        "Add to collection",
+        "Add keyword",
+        "Inspect",
         "Open in Browse",
-        "Find Similar",
-        "Copy Path",
-        "Edit Photo",
+        "Find similar",
+        "Copy path",
+        "Edit photo",
         "Open in external editor",
     ):
         assert label in menu_text
-    expect(menu.locator('.vireo-ctx-chip[title="Rate 4"]')).to_have_count(1)
+    expect(menu.locator('.vireo-ctx-chip[title="Rate 4 stars"]')).to_have_count(1)
     expect(menu.locator('.vireo-ctx-chip[title="Save photo as pick"]')).to_have_count(1)
     expect(menu.locator('.vireo-ctx-chip[title="Reject photo immediately"]')).to_have_count(1)
     expect(menu.locator('.vireo-ctx-chip[title="Clear saved flag"]')).to_have_count(1)
@@ -762,7 +762,7 @@ def test_photo_context_menu_adds_photo_to_existing_collection(live_server, page)
     card = page.locator(".photo-card[data-photo-id]").first
     photo_id = int(card.get_attribute("data-photo-id"))
     card.click(button="right")
-    page.locator(".vireo-ctx-item", has_text="Add to Collection").click()
+    page.locator(".vireo-ctx-item", has_text="Add to collection").click()
 
     modal = page.locator("#pipelineCollectionModal")
     expect(modal).to_have_class(re.compile(r"\bopen\b"))
@@ -1215,7 +1215,7 @@ def test_photo_context_menu_updates_rating_and_adds_keyword(live_server, page):
     card = page.locator(".photo-card[data-photo-id]").first
     photo_id = int(card.get_attribute("data-photo-id"))
     card.click(button="right")
-    page.locator('.vireo-ctx-chip[title="Rate 4"]').click()
+    page.locator('.vireo-ctx-chip[title="Rate 4 stars"]').click()
 
     rating = db.conn.execute(
         "SELECT rating FROM photos WHERE id = ?", (photo_id,)
@@ -1223,7 +1223,7 @@ def test_photo_context_menu_updates_rating_and_adds_keyword(live_server, page):
     assert rating == 4
 
     card.click(button="right")
-    page.locator(".vireo-ctx-item", has_text="Add Keyword").click()
+    page.locator(".vireo-ctx-item", has_text="Add keyword").click()
     modal = page.locator("#pipelineKeywordModal")
     expect(modal).to_have_class(re.compile(r"\bopen\b"))
     modal.locator("#pipelineKeywordInput").fill("Process Review Shortlist")
@@ -1266,10 +1266,10 @@ def test_group_context_menu_preserves_selection_for_collection_action(
         "Move to Picks",
         "Move to Candidates",
         "Move to Rejects",
-        "Remove from Group",
+        "Remove from group",
     ):
         expect(menu.locator(".vireo-ctx-item", has_text=label)).to_be_visible()
-    menu.locator(".vireo-ctx-item", has_text="Add to Collection").click()
+    menu.locator(".vireo-ctx-item", has_text="Add to collection").click()
 
     modal = page.locator("#pipelineCollectionModal")
     expect(modal.locator("#pipelineCollectionTitle")).to_have_text(
@@ -1451,7 +1451,7 @@ def test_similar_result_lightbox_preserves_scoped_read_only_mode(live_server, pa
     page.locator(".similar-card").click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     expect(menu.locator('.vireo-ctx-chip[aria-disabled="true"]')).to_have_count(15)
-    menu.get_by_text("Open in Lightbox", exact=True).click()
+    menu.get_by_text("Inspect", exact=True).click()
     expect(page.locator("#similarOverlay")).to_be_hidden()
 
     expect(page.locator("#lightboxOverlay")).to_have_class(
@@ -2032,9 +2032,9 @@ def test_read_only_scope_blocks_collection_and_keyword_writes(live_server, page)
     page.locator(f'.photo-card[data-photo-id="{photo_id}"]').click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     for label in (
-        "Add to Collection",
-        "Add Keyword",
-        "Edit Photo",
+        "Add to collection",
+        "Add keyword",
+        "Edit photo",
         "Open in external editor",
     ):
         item = menu.locator(".vireo-ctx-item", has_text=label)
@@ -2439,7 +2439,7 @@ def test_tauri_disables_navigation_when_group_review_is_dirty(live_server, page)
     card = page.locator("#grmOverlay .grm-card[data-photo-id]").first
     card.click(button="right")
     menu = page.locator(".vireo-ctx-menu")
-    for label in ("Open in Browse", "Edit Photo"):
+    for label in ("Open in Browse", "Edit photo"):
         item = menu.locator(".vireo-ctx-item", has_text=label)
         expect(item).to_have_class(re.compile(r"\bvireo-ctx-disabled\b"))
         expect(item).to_have_attribute(
@@ -2492,7 +2492,7 @@ def test_tauri_edit_photo_allows_untouched_suggested_species(live_server, page):
     card = page.locator("#grmOverlay .grm-card[data-photo-id]").first
     photo_id = card.get_attribute("data-photo-id")
     card.click(button="right")
-    edit_item = page.locator(".vireo-ctx-item", has_text="Edit Photo")
+    edit_item = page.locator(".vireo-ctx-item", has_text="Edit photo")
     expect(edit_item).not_to_have_class(re.compile(r"\bvireo-ctx-disabled\b"))
     edit_item.click()
 
@@ -2540,7 +2540,7 @@ def test_tauri_browse_rechecks_dirty_state_after_menu_opens(live_server, page):
           ).find(item => item.label === 'Open in Browse');
           const editItem = pageModules.contextMenu.buildPipelinePhotoContextMenu(
             [photoId], photoId, true
-          ).find(item => item.label === 'Edit Photo');
+          ).find(item => item.label === 'Edit photo');
           const initiallyDisabled = {
             browse: !!browseItem.disabled,
             edit: !!editItem.disabled,
@@ -2578,7 +2578,7 @@ def test_tauri_treats_unseeded_group_touches_as_dirty(live_server, page):
     card = page.locator("#grmOverlay .grm-card[data-photo-id]").first
     card.click(button="right")
     menu = page.locator(".vireo-ctx-menu")
-    for label in ("Open in Browse", "Edit Photo"):
+    for label in ("Open in Browse", "Edit photo"):
         expect(menu.locator(".vireo-ctx-item", has_text=label)).to_have_class(
             re.compile(r"\bvireo-ctx-disabled\b")
         )

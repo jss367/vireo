@@ -198,7 +198,7 @@ def test_native_review_commands_require_a_target_and_honor_read_only(live_server
     _command(page, "photo_add_collection")
     expect(page.locator("#toastContainer")).to_contain_text("needs a selected photo")
     card.click(button="right")
-    page.locator(".vireo-ctx-item", has_text="Open in Lightbox").click()
+    page.locator(".vireo-ctx-item", has_text="Inspect").click()
     page.wait_for_function("nativeMenuActivePhotoIds().length === 1")
     page.evaluate("setLightboxReadOnlyMode(true, 'Review is read-only')")
     for cmd in ("photo_add_collection", "photo_add_keyword", "export_selected"):

@@ -42,7 +42,7 @@ def create_copy(page, name):
     pid = page.evaluate("() => editorState.photoId")
     page.goto(page.url.split("/edit/")[0] + "/browse")
     page.locator(f'.grid-card[data-id="{pid}"]').click(button="right")
-    page.locator(".vireo-ctx-menu").get_by_text("Create Virtual Copy", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Create virtual copy", exact=True).click()
     page.wait_for_function("() => typeof editorState !== 'undefined' && !editorState.loading && !!editorState.versionId")
     expect(page.locator("#editorVersionSelect option")).to_have_count(2)
     answer_dialogs(page, text=name, times=1)
@@ -197,7 +197,7 @@ def test_browse_can_create_a_copy_and_undo_returns_to_original(live_server, page
     pid = open_editor(live_server, page)
     page.goto(f"{live_server['url']}/browse")
     page.locator(f'.grid-card[data-id="{pid}"]').click(button="right")
-    page.locator(".vireo-ctx-menu").get_by_text("Create Virtual Copy", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Create virtual copy", exact=True).click()
     page.wait_for_function("() => typeof editorState !== 'undefined' && !editorState.loading && !!editorState.versionId")
     expect(page.locator("#editorVersionSelect option")).to_have_count(2)
     page.evaluate("doUndo()")
@@ -225,7 +225,7 @@ def test_rename_delete_and_undo_preserve_copy(live_server, page):
 
 def test_copy_selector_keeps_current_version_when_discard_is_canceled(live_server, page):
     open_editor(live_server, page)
-    expect(page.get_by_role("button", name="Create Virtual Copy", exact=True)).to_have_count(0)
+    expect(page.get_by_role("button", name="Create virtual copy", exact=True)).to_have_count(0)
     expect(page.locator("#editorVersions img")).to_have_count(0)
     expect(page.get_by_label("Snapshots", exact=True)).to_have_count(0)
     create_copy(page, "Color")

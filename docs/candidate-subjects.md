@@ -92,7 +92,7 @@ that path. BioCLIP can still check person and vehicle boxes. A BioCLIP-only
 Process run reports when it skips the faint animal check.
 
 Process previews how many photos have a box to check and reports how
-many it kept. The Subjects panel and Inspect Pipeline show the original
+many it kept. The Subjects panel and **Show processing steps** show the original
 detector confidence, the classifier's identification and its probability.
 **Not an animal** rejects the region. Undo restores it.
 
@@ -195,7 +195,7 @@ and whether a classifier examined it ("BioCLIP-2.5 recognized no animal" or
 animal subject:
 
 - It becomes a subject everywhere a classifier-kept region does, and the panel
-  and the pipeline inspector say "kept because you marked it as an animal"
+  and the Processing steps panel say "kept because you marked it as an animal"
   beside the detector's label.
 - It has no species, mask or quality yet. The panel says so, and the next
   Process run on the photo classifies, masks and scores it; the Process plan
@@ -253,7 +253,7 @@ rejecting a region takes its photo out of the filter.
 
 - The classify step's summary counts the regions kept in that run
   ("3 person/vehicle regions kept as subjects").
-- The lightbox Subjects panel and the pipeline inspector say when a subject is
+- The lightbox Subjects panel and the Processing steps panel say when a subject is
   a region the detector labeled person or vehicle, and whether the classifier
   or you kept it. Its detector percentage is the detector's confidence in that
   label, not in "animal".

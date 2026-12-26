@@ -34,7 +34,7 @@ def test_panorama_selection_folder_picker_and_real_stitch(live_server, page, tmp
     page.goto(f"{live_server['url']}/browse")
     cards = [page.locator(f'.grid-card[data-id="{pid}"]') for pid in ids]
     cards[0].click(button="right")
-    item = page.locator(".vireo-ctx-menu").get_by_text("Create Panorama…", exact=True)
+    item = page.locator(".vireo-ctx-menu").get_by_text("Create panorama…", exact=True)
     expect(item).to_have_count(0)
     page.keyboard.press("Escape")
     page.evaluate("pageModules.selection.clearSelection()")
@@ -42,7 +42,7 @@ def test_panorama_selection_folder_picker_and_real_stitch(live_server, page, tmp
         card.click(modifiers=["Meta"])
     page.locator("#batchMoreBtn").click()
     page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Composite images", exact=True).click()
-    page.locator(".vireo-ctx-menu").get_by_text("Create Panorama…", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Create panorama…", exact=True).click()
     expect(page.locator("#panoramaSelection")).to_have_text("2 photos selected")
 
     destination = page.locator("#panoramaDestination")
@@ -82,7 +82,7 @@ def test_panorama_api_failure_keeps_selection_and_allows_retry(live_server, page
         cards.nth(index).click(modifiers=["Meta"])
     page.locator("#batchMoreBtn").click()
     page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Composite images", exact=True).click()
-    page.locator(".vireo-ctx-menu").get_by_text("Create Panorama…", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Create panorama…", exact=True).click()
     page.route(
         "**/api/jobs/panorama",
         lambda route: route.fulfill(
@@ -155,7 +155,7 @@ def test_focus_stack_selection_and_real_merge(live_server, page, tmp_path):
         page.locator(f'.grid-card[data-id="{pid}"]').click(modifiers=["Meta"])
     page.locator("#batchMoreBtn").click()
     page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Composite images", exact=True).click()
-    page.locator(".vireo-ctx-menu").get_by_text("Stack Focus…", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Stack focus…", exact=True).click()
     expect(page.locator("#panoramaTitle")).to_have_text("Stack Focus")
     expect(page.locator("#panoramaSelection")).to_have_text("2 photos selected")
     expect(page.locator("#fullInputSize")).to_be_visible()
@@ -183,6 +183,6 @@ def test_focus_stack_selection_and_real_merge(live_server, page, tmp_path):
     page.locator("#panoramaOverlay").get_by_role("button", name="Close").click()
     page.locator("#batchMoreBtn").click()
     page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Composite images", exact=True).click()
-    page.locator(".vireo-ctx-menu").get_by_text("Create Panorama…", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_text("Create panorama…", exact=True).click()
     expect(page.locator("#panoramaInputSize")).to_be_visible()
     expect(page.locator("#fullInputSize")).to_be_hidden()

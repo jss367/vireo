@@ -4,12 +4,12 @@ Menu items:
 - Filter by this folder
 - separator
 - Reveal in Finder/Folder
-- Copy Path
+- Copy path
 - Show Associated Workspaces…
 - separator
 - Work Locally…
 - Move folder on disk…
-- Rescan this Folder
+- Rescan this folder
 - Remove from Library… (workspace roots only)
 
 "Expand All Children", "Collapse All Children", and hiding arbitrary inherited
@@ -38,10 +38,10 @@ def test_folder_tree_right_click_opens_menu(live_server, page):
     for label in [
         "Filter by this folder",
         "Reveal in",
-        "Copy Path",
+        "Copy path",
         "Work Locally…",
         "Move folder on disk…",
-        "Rescan this Folder",
+        "Rescan this folder",
         "Remove from Library…",
     ]:
         expect(
@@ -998,7 +998,7 @@ def test_partial_scan_badge_without_a_recorded_cause(live_server, page):
 
 
 def test_folder_tree_rescan_fires_endpoint(live_server, page):
-    """Clicking 'Rescan this Folder' POSTs and acknowledges the click."""
+    """Clicking 'Rescan this folder' POSTs and acknowledges the click."""
     url = live_server["url"]
     page.goto(f"{url}/browse")
 
@@ -1014,7 +1014,7 @@ def test_folder_tree_rescan_fires_endpoint(live_server, page):
     # is covered by vireo/tests/test_folder_rescan_api.py).
     with page.expect_response(lambda r: "/rescan" in r.url):
         menu.locator(
-            ".vireo-ctx-item", has_text="Rescan this Folder"
+            ".vireo-ctx-item", has_text="Rescan this folder"
         ).click()
     expect(page.locator("#toastContainer")).to_contain_text(
         "Starting folder rescan"
@@ -1046,7 +1046,7 @@ def test_folder_tree_reveal_fires_endpoint(live_server, page):
 
 
 def test_folder_tree_copy_path_fetches_folder(live_server, page):
-    """Clicking 'Copy Path' fetches GET /api/folders/<id> to resolve the path."""
+    """Clicking 'Copy path' fetches GET /api/folders/<id> to resolve the path."""
     url = live_server["url"]
     page.goto(f"{url}/browse")
 
@@ -1063,7 +1063,7 @@ def test_folder_tree_copy_path_fetches_folder(live_server, page):
     with page.expect_response(
         lambda r: r.url.endswith(f"/api/folders/{fid}") and r.status == 200
     ):
-        menu.locator(".vireo-ctx-item", has_text="Copy Path").click()
+        menu.locator(".vireo-ctx-item", has_text="Copy path").click()
 
 
 def test_folder_tree_right_click_does_not_trigger_filter(live_server, page):

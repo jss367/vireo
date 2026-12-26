@@ -236,7 +236,7 @@ function openPhotoEditor(/** @type {number} */ photoId) {
 /** @param {number[]} photoIds @param {boolean} one @param {string|undefined} hint */
 function photoVersionMenuItems(photoIds, one, hint) {
   return /** @type {BrowseMenuItem[]} */ ([
-    { label: 'Create Virtual Copy', disabled: !one, disabledHint: hint,
+    { label: 'Create virtual copy', disabled: !one, disabledHint: hint,
       onClick: async function() {
         var photoId = photoIds[0]; if (photoId == null) return;
         try {
@@ -259,7 +259,7 @@ function photoVersionMenuItems(photoIds, one, hint) {
           window.location.href = '/edit/' + photoId + '?version=' + encodeURIComponent(result.version.id);
         } catch (error) { showToast(error instanceof Error ? error.message : 'Could not create virtual copy', 'error'); }
       } },
-    { label: 'View Versions', disabled: !one, disabledHint: hint,
+    { label: 'View versions', disabled: !one, disabledHint: hint,
       onClick: function() { if (photoIds[0] != null) openPhotoEditor(photoIds[0]); } },
   ]);
 }
@@ -326,17 +326,17 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
       exportPhotos: () => openExportModal(photoIds),
     }),
     { separator: true },
-    { label: 'Filter to This Burst',
+    { label: 'Filter to this burst',
       disabled: !groupStack || groupStack.kind !== 'burst',
       disabledHint: 'Enable Stacks and choose a burst',
       onClick: function() { if (developmentSourceId != null) filterToBrowseGroup(developmentSourceId); } },
-    { label: 'Filter to This Duplicate Group',
+    { label: 'Filter to this duplicate group',
       disabled: !groupStack || groupStack.kind !== 'duplicate',
       disabledHint: 'Enable Stacks and choose a duplicate group',
       onClick: function() { if (developmentSourceId != null) filterToBrowseGroup(developmentSourceId); } },
     { label: 'Compare in pairs', disabled: photoIds.length < 2, disabledHint: 'Select at least two photos',
       onClick: function() { openBrowseCompare(); } },
-    { label: photoIds.length === 1 ? 'Rank related frames' : 'Rank these photos',
+    { label: photoIds.length === 1 ? 'Rank this burst' : 'Rank these photos',
       onClick: function() { openBestBatchForIds(photoIds, photoIds[0]); } },
     { label: 'Review as a burst', disabled: photoIds.length < 2, disabledHint: 'Select at least two photos',
       onClick: function() { openSelectedInBurstReview(); } },
@@ -369,7 +369,7 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
 function photoOutputMenuItems(photoIds, opener) {
   var selected = photoIds.length.toLocaleString() + (photoIds.length === 1 ? ' selected photo' : ' selected photos');
   return /** @type {BrowseMenuItem[]} */ ([
-    { label: 'Adjust Capture Time\u2026', onClick: function() { openCaptureTimeModal(); } },
+    { label: 'Adjust capture time\u2026', onClick: function() { openCaptureTimeModal(); } },
     { separator: true },
     { label: 'Locations', children: [
       { label: 'Show on map',
@@ -382,7 +382,7 @@ function photoOutputMenuItems(photoIds, opener) {
     ] },
     { label: 'Local storage', children: [
       { label: 'Cache originals for offline use', onClick: function() { makeAvailableOffline(photoIds); } },
-      { label: 'Prepare full-resolution previews and originals',
+      { label: 'Prepare full-resolution files',
         onClick: function() { prepareFullResolutionSelection(photoIds); } },
       { separator: true },
       { label: 'Release cached originals for ' + selected + '…', disabled: VireoReleaseOriginals.isRunning(),
@@ -394,15 +394,16 @@ function photoOutputMenuItems(photoIds, opener) {
       { label: 'Merge to HDR…', disabled: photoIds.length < 2 || photoIds.length > 12,
         disabledHint: 'Select 2–12 bracketed exposures',
         onClick: function() { openPanoramaModal(photoIds, 'hdr'); } },
-      { label: 'Stack Focus…', disabled: photoIds.length < 2 || photoIds.length > 300,
+      { label: 'Stack focus…', disabled: photoIds.length < 2 || photoIds.length > 300,
         disabledHint: 'Select 2–300 frames of one focus bracket',
         onClick: function() { openPanoramaModal(photoIds, 'stack'); } },
-      { label: 'Create Panorama\u2026', disabled: photoIds.length < 2 || photoIds.length > 12,
+      { label: 'Create panorama\u2026', disabled: photoIds.length < 2 || photoIds.length > 12,
         disabledHint: 'Select 2–12 overlapping photos',
         onClick: function() { openPanoramaModal(photoIds); } },
     ] },
     { separator: true },
-    { label: 'Delete', onClick: function() { batchDelete(); } },
+    { label: photoIds.length === 1 ? 'Delete photo…' : 'Delete ' + photoIds.length.toLocaleString() + ' photos…',
+      danger: true, onClick: function() { batchDelete(); } },
   ]);
 }
 
@@ -855,7 +856,7 @@ document.addEventListener('contextmenu', function(e) {
     { label: 'Filter by this folder', onClick: function() { filterByFolder(fid); } },
     { separator: true },
     { label: revealLabel(), onClick: function() { revealFolder(fid); } },
-    { label: 'Copy Path', onClick: function() { copyFolderPath(fid); } },
+    { label: 'Copy path', onClick: function() { copyFolderPath(fid); } },
     { separator: true },
     archiveFolderAction(fid) || localFolderAction(fid),
     { label: 'Release cached originals in this folder and subfolders…', disabled: VireoReleaseOriginals.isRunning(),
@@ -863,7 +864,7 @@ document.addEventListener('contextmenu', function(e) {
         VireoReleaseOriginals.release({folder_id: fid}, 'this folder and its subfolders');
       } },
     { label: 'Move folder on disk…', onClick: function() { moveFolder(fid); } },
-    { label: 'Rescan this Folder', onClick: function() { rescanFolder(fid); } },
+    { label: 'Rescan this folder', onClick: function() { rescanFolder(fid); } },
   ];
   if (ti.dataset.workspaceRoot === '1') {
     items.push({ separator: true });
@@ -960,7 +961,7 @@ document.addEventListener('contextmenu', function(e) {
   // can fix or discard the row.
   var items = [];
   if (!isUnavailable) {
-    items.push({ label: 'Filter by this Collection',
+    items.push({ label: 'Filter by this collection',
       onClick: function() { filterByCollection(cid); } });
     if (canReviewCollectionLocations(meta)) {
       items.push({ label: 'Name locations from GPS',
@@ -976,18 +977,18 @@ document.addEventListener('contextmenu', function(e) {
   // Escape or Cancel.
   var editReturnFocus = ti;
   var editActions = [
-    { label: 'Edit Rules',
+    { label: 'Edit rules',
       onClick: function() { editCollection(cid, editReturnFocus); } },
     { label: 'Rename',
       onClick: function() { renameCollection(cid, name); } },
     { label: 'Duplicate',
       onClick: function() { duplicateCollection(cid); } },
     { separator: true },
-    { label: 'Delete Collection',
+    { label: 'Delete collection',
       onClick: function() { deleteCollectionById(cid, name); } },
   ];
   // Only emit a leading separator when there are filter/review actions above it
-  // to divide from — for degraded rows the menu starts at Edit Rules.
+  // to divide from — for degraded rows the menu starts at Edit rules.
   if (items.length) items.push({ separator: true });
   items = items.concat(editActions);
   openContextMenu(e, items);
