@@ -49,6 +49,20 @@ function sidecar(data) {
   return section;
 }
 
+/** @param {Data[]} rows */
+function timeHistory(rows) {
+  if (!rows.length) return document.createDocumentFragment();
+  const section = node('div','','li-sidecar');
+  section.append(node('strong','Capture time history'));
+  for (const row of rows) {
+    const oldTime = row.before_time.replace('T',' ') + ' ' + (row.before_offset || '(no offset)');
+    const newTime = row.after_time.replace('T',' ') + ' ' + (row.after_offset || '(no offset)');
+    section.append(node('small',row.filename + ' · ' + new Date(row.changed_at).toLocaleString()),
+      node('small',oldTime + ' → ' + newTime));
+  }
+  return section;
+}
+
 /** @param {Data} groups */
 function searchGroups(groups) {
   const parent = node('div','','li-embedded');
@@ -94,7 +108,8 @@ export function embedded(photo,scope,signal) {
     content.textContent = 'Reading metadata…';
     try {
       const response = await request('library/inspector',{...scope,metadata_id:photo.id},signal);
-      if (!signal.aborted) content.replaceChildren(searchGroups(response.groups),sidecar(response));
+      if (!signal.aborted) content.replaceChildren(
+        timeHistory(response.capture_time_history || []),searchGroups(response.groups),sidecar(response));
     } catch (error) {
       if (signal.aborted) return;
       loaded = false;

@@ -198,19 +198,25 @@ class AuditRepository:
 
     # -- hash integrity ------------------------------------------------------
 
-    def get_integrity_photos(self) -> list[dict[str, Any]]:
-        """Return library photos with the fields hash verification needs."""
+    def get_integrity_photos(self, ids: Sequence[int] | None = None) -> list[dict[str, Any]]:
+        """Return the library snapshot or refresh one verification batch before committing."""
         workspace_id = self.workspace_id_fn()
+        condition = ""
+        if ids is not None:
+            if not ids:
+                return []
+            condition = " WHERE p.id IN (" + ",".join("?" for _ in ids) + ")"
         rows = self.conn.execute(
-            """SELECT p.id, p.filename, p.file_hash, p.file_mtime,
+            f"""SELECT p.id, p.filename, p.file_hash, p.file_mtime,
                       p.hash_status, p.hash_checked_at, f.path AS folder_path
                FROM photos p
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                     AND wf.workspace_id = ?
                JOIN folders f ON f.id = p.folder_id
                     AND f.status IN ('ok', 'partial')
+               {condition}
                ORDER BY p.id""",
-            (workspace_id,),
+            (workspace_id, *(ids or ())),
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -319,6 +325,7 @@ class AuditRepository:
         params = (workspace_id, folder_id) if folder_id is not None else (workspace_id,)
         return self.conn.execute(
             f"""SELECT p.id, p.filename, p.folder_id, f.path AS folder_path,
+                      place.id AS place_id, place.name AS place_name,
                       (SELECT evidence FROM reviewed_gps WHERE photo_id=p.id) AS gps_review,
                       p.timestamp, p.file_mtime, p.file_hash,
                       {CAPTURE_TIME_STATE_SQL} AS clock_state,
@@ -346,6 +353,11 @@ class AuditRepository:
                     AND wf.workspace_id = ?
                JOIN folders f ON f.id = p.folder_id
                     AND f.status IN ('ok', 'partial')
+               LEFT JOIN keywords place ON place.id = (
+                   SELECT CASE WHEN count(*)=1 AND min(pk.source)='manual' THEN min(k.id) END
+                   FROM photo_keywords pk JOIN keywords k ON k.id=pk.keyword_id
+                   WHERE pk.photo_id=p.id AND k.type='location'
+               )
                WHERE p.exif_data IS NOT NULL AND json_valid(p.exif_data)""" + folder_filter,
             params,
         ).fetchall()

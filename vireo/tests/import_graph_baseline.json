@@ -8,7 +8,6 @@
  "cycles": [
   [
    "bursts",
-   "capture_time",
    "classifier",
    "computation_cache",
    "config",

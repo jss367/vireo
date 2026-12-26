@@ -2257,9 +2257,10 @@ body.sidebar-resizing {
       Use manual time shift
     </label>
     <label class="capture-time-option">
-      <input type="checkbox" id="captureTimeKeepBackups" checked>
-      Keep ExifTool backup files
+      <input type="checkbox" id="captureTimeKeepBackups">
+      Keep backups after verification
     </label>
+    <div class="capture-time-hint">Vireo updates the originals. It removes temporary backups only after every file passes verification.</div>
     <div id="captureTimePreview" class="capture-time-preview"></div>
     <div class="modal-actions">
       <button data-browse-on="click:startCaptureTimeJob" class="modal-btn modal-btn-primary" id="captureTimeApplyBtn">Apply</button>

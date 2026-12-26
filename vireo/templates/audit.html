@@ -309,12 +309,12 @@
     <div class="section">
       <div class="action-bar">
         <button class="btn btn-primary" id="btnClocks" data-check="clocks" disabled type="button">Check Camera Clocks</button>
-        <label class="clock-backups" title="ExifTool leaves a full copy of each rewritten file next to it, named *_original">
-          <input type="checkbox" id="clockKeepBackups" checked> Keep ExifTool backup files
+        <label class="clock-backups" title="Vireo creates a backup beside each original and verifies all files before cleanup.">
+          <input type="checkbox" id="clockKeepBackups"> Keep backups after verification
         </label>
         <span class="status-msg" id="clockStatus"></span>
       </div>
-      <div id="clockContent"><div class="empty-msg">Check camera times against shot order, GPS and tagged locations. Vireo also flags repeated bright exposures at nighttime. Review the evidence and preview any correction before changing files.</div></div>
+      <div id="clockContent"><div class="empty-msg">Check camera times against shot order, GPS and tagged locations. A shared manual place tag can also reveal a possible time zone error on photos without GPS. Vireo also flags repeated bright exposures at nighttime. Review the evidence and preview any correction before changing files.</div></div>
     </div>
   </div>
 

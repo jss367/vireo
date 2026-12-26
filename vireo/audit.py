@@ -4,6 +4,7 @@ and silent file corruption (bit rot). The camera-clock check lives in
 
 import logging
 import os
+from contextlib import suppress
 
 from image_loader import (
     SUPPORTED_EXTENSIONS,
@@ -449,11 +450,15 @@ def _record_integrity_runs(db, stats):
         db.audit.record_run("orphans", stats["missing"])
 
 
-def _record_hash_verdict(db, photo, path, actual, stats):
+def _record_hash_verdict(db, photo, actual, disk_mtime, stats):
     """Store the verdict for a photo whose current content hash is ``actual``."""
     from scanner import EMPTY_FILE_SHA256
 
-    if not photo["file_hash"]:
+    stats["checked"] += 1
+    if actual is None:
+        db.audit.update_photo_hash_check(photo["id"], "unreadable")
+        stats["unreadable"] += 1
+    elif not photo["file_hash"]:
         # Zero-byte placeholders must NOT have the empty SHA baselined
         # back in: scanner.py deliberately clears file_hash for empty
         # files so they don't collide as exact duplicates of every
@@ -468,10 +473,6 @@ def _record_hash_verdict(db, photo, path, actual, stats):
         db.audit.update_photo_hash_check(photo["id"], "ok")
         stats["ok"] += 1
     else:
-        try:
-            disk_mtime = os.path.getmtime(path)
-        except OSError:
-            disk_mtime = None
         db_mtime = photo["file_mtime"]
         # 1s tolerance: FAT/exFAT mtimes have 2s resolution and copies
         # can round; a sub-second wobble is not evidence of an edit.
@@ -485,6 +486,62 @@ def _record_hash_verdict(db, photo, path, actual, stats):
             status = "corrupt"
         db.audit.update_photo_hash_check(photo["id"], status)
         stats[status] += 1
+
+
+def _read_hash(photo):
+    """Do every disk read outside the writer transaction, including network stats."""
+    from scanner import compute_file_hash
+
+    path = os.path.join(photo["folder_path"], photo["filename"])
+    try:
+        actual = compute_file_hash(path)
+    except OSError:
+        return photo, None, None
+    mtime = None
+    if actual != photo["file_hash"]:
+        with suppress(OSError):
+            mtime = os.path.getmtime(path)
+    return photo, actual, mtime
+
+
+def _commit_hash_checks(db, pending, stats, *, retrying=False):
+    """Return rows whose catalog baseline changed during the disk read."""
+    if not pending:
+        return []
+    retry = []
+    with db.transaction(immediate=True, retry_busy=True):
+        ids = [photo["id"] for photo, _, _ in pending]
+        current = {row["id"]: row for row in db.audit.get_integrity_photos(ids)}
+        for photo, actual, mtime in pending:
+            row = current.get(photo["id"])
+            if row is None:
+                continue
+            # If a correction committed after our read, the old digest
+            # cannot establish a verdict for the newly cataloged bytes.
+            if (row["filename"] != photo["filename"] or row["folder_path"] != photo["folder_path"]
+                    or (row["file_hash"] != photo["file_hash"] and row["file_hash"] != actual)):
+                if retrying:
+                    raise RuntimeError(f"{row['filename']} changed repeatedly during verification. Run it again.")
+                retry.append(row)
+                continue
+            _record_hash_verdict(db, row, actual, mtime, stats)
+    return retry
+
+
+def _flush_hash_checks(db, pending, stats, should_cancel, pause_requested, pause_callback):
+    retry = _commit_hash_checks(db, pending, stats)
+    pending.clear()
+    for row in retry:
+        if stats["cancelled"] or (should_cancel and should_cancel()):
+            stats["cancelled"] = True
+            return
+        if pause_requested and pause_requested() and pause_callback:
+            pause_callback()
+            if should_cancel and should_cancel():
+                stats["cancelled"] = True
+                return
+        # Retries are rare. Publish each verdict before the next checkpoint.
+        _commit_hash_checks(db, [_read_hash(row)], stats, retrying=True)
 
 
 def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None, pause_callback=None, *,
@@ -524,8 +581,7 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
     Returns stats dict: {checked, ok, baselined, modified, corrupt,
     unreadable, missing, cancelled}
     """
-    from scanner import compute_file_hash
-
+    pending = []
     photos = db.audit.get_integrity_photos()
     total = len(photos)
     stats = {
@@ -533,11 +589,15 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
         "corrupt": 0, "unreadable": 0, "missing": 0, "cancelled": False,
     }
 
+    def flush():
+        _flush_hash_checks(db, pending, stats, should_cancel, pause_requested, pause_callback)
+
     for i, photo in enumerate(photos):
-        # Commit the completed prefix before a cooperative pause. Otherwise
-        # the sleeping verifier retains SQLite's writer lock.
+        # Publish the completed prefix before parking.
         if pause_requested and pause_requested():
-            db.commit()
+            flush()
+            if stats["cancelled"]:
+                break
             if pause_callback:
                 pause_callback()
         if should_cancel and should_cancel():
@@ -554,21 +614,13 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
                             "folder_path": photo["folder_path"]})
             continue
 
-        try:
-            actual = compute_file_hash(path)
-        except OSError:
-            db.audit.update_photo_hash_check(photo["id"], "unreadable")
-            stats["checked"] += 1
-            stats["unreadable"] += 1
-            continue
+        pending.append(_read_hash(photo))
+        if len(pending) == 100:
+            flush()
+            if stats["cancelled"]:
+                break
 
-        stats["checked"] += 1
-        _record_hash_verdict(db, photo, path, actual, stats)
-
-        if (i + 1) % 100 == 0:
-            db.commit()
-
-    db.commit()
+    flush()
 
     # A cancelled run verified only a prefix of the library — recording it
     # would let the summary banner claim coverage that doesn't exist.

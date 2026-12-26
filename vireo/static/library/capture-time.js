@@ -43,11 +43,11 @@ export function captureTime(ids,signal,verify,started) {
   shift.type = 'number';
   const backup = node('input');
   backup.type = 'checkbox';
-  backup.checked = true;
+  backup.checked = false;
   const zone = label('UTC offset',offset);
   const minutes = label('Shift in minutes',shift);
   const keep = node('label');
-  keep.append(backup,' Keep backup copies of the originals');
+  keep.append(backup,' Keep backups after verification');
   const sample = node('div');
   const preview = button('Preview changes',review);
   let version = 0;
@@ -87,8 +87,8 @@ export function captureTime(ids,signal,verify,started) {
         }
       },'lv-primary');
       sample.append(node('p',data.shifts_vary ? 'Sample changes · clock shifts vary by photo' : 'Sample changes'),
-        examples(data),node('p',backup.checked ? 'This writes to the original files and keeps backups.' :
-          'This writes to the original files without creating backups.'),apply);
+        examples(data),node('p',backup.checked ? 'Vireo updates the original files, verifies the images and times, and keeps the backups.' :
+          'Vireo updates the originals and deletes the temporary backups only after the entire batch passes verification.'),apply);
     } catch (error) {
       if (current === version && !signal.aborted) failure(error);
     } finally { if (current === version) preview.disabled = false; }

@@ -6,7 +6,7 @@
 
 import { state } from './state.js';
 import { byId, errorMessage, showCheckResult } from './helpers.js';
-import { escapeHtml, estimateSuffix, safeFetch } from './shared.js';
+import { escapeHtml, estimateSuffix, safeFetch, showToast } from './shared.js';
 import { startAudit } from './jobs.js';
 import { clockPairs, duration, inspectPair, zoneLabel } from './clock-pairs.js';
 
@@ -205,7 +205,7 @@ function confirmFix(row) {
   const count = (fix.dependent_fixes || []).reduce((n, step) => n + step.count, fix.count);
   actions.innerHTML = '<span class="clock-confirm-text">Rewrite the capture time in ' + count.toLocaleString() +
     (count === 1 ? ' original file' : ' original files') +
-    (keep ? ', keeping an ExifTool backup of each' : ' without backups') + '?</span>' +
+    (keep ? ', keeping an ExifTool backup of each after verification' : ', removing temporary backups only after the entire batch passes verification') + '?</span>' +
     '<button type="button" class="btn btn-primary" data-action="confirm">' + escapeHtml(changeLabel(fix)) + '</button>' +
     '<button type="button" class="btn btn-secondary" data-action="cancel">Cancel</button>' +
     '<span class="clock-fix-status"></span>';
@@ -245,13 +245,20 @@ async function applyFix(row) {
     }, { toast: false }));
     var job = await waitForCaptureTimeJob(started.job_id, status);
     var r = job.result;
+    if (r?.cleanup_error) {
+      status.textContent = r.updated + ' updated. Backup cleanup stopped. ' + r.cleanup_error;
+      status.style.color = 'var(--danger)';
+      showToast(status.textContent, 'warning');
+      if (r.updated) await startAudit('clocks');
+      return;
+    }
     if (job.status === 'completed' && r && !r.failed) {
       status.textContent = r.updated + ' rewritten, ' + r.skipped + ' already right. Checking again…';
       await startAudit('clocks');
       return;
     }
     status.textContent = r
-      ? r.updated + ' rewritten, ' + r.failed + ' failed (see Jobs for which and why)'
+      ? r.updated + ' rewritten, ' + r.failed + ' failed. No backups removed. See Jobs for details.'
       : 'Capture-time job ' + job.status + (job.error ? ': ' + job.error : '');
     status.style.color = 'var(--danger)';
   } catch(e) {

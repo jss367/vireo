@@ -18,14 +18,14 @@ import os
 from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import camera_clock
 import time_zones
 from camera_clock import CLOCK_ERROR_MIN_MINUTES, ClockFrame
-from capture_time import capture_time_token
+from capture_time import capture_time_token, place_clock_token
 from clock_context import ClockPlace, bright_exposure
 from repositories.keyword_source import KEYWORD_SOURCE_MANUAL
 from services.clock_review import add_clock_reviews
@@ -96,6 +96,13 @@ def frame_from_row(row: sqlite3.Row) -> ClockFrame | None:
         return None
     shutter = _number(row["shutter_count"])
     latitude, longitude = _number(row["gps_latitude"]), _number(row["gps_longitude"])
+    place = _clock_place(row["clock_place"])
+    # An unpinned tag borrows GPS from other frames. Require the same
+    # identified camera body and independent, uncorrected location evidence.
+    if place and (place.latitude is None or place.longitude is None) and (
+        not place.manual or row["serial"] in (None, "") or row["gps_review"] is not None
+    ):
+        place = None
     return ClockFrame(
         ref=row["id"],
         filename=row["filename"],
@@ -106,7 +113,7 @@ def frame_from_row(row: sqlite3.Row) -> ClockFrame | None:
         gps_utc=_parse_exif_time(row["gps_date_time"]),
         latitude=latitude,
         longitude=longitude,
-        place=_clock_place(row["clock_place"]),
+        place=place,
         bright=bright_exposure(_number(row["exposure_time"]), _number(row["f_number"]),
                                _number(row["iso"]), row["flash"]),
     )
@@ -127,6 +134,83 @@ def _nearby_error(measured: list[_FolderClock], folder_id: int, day: date) -> tu
     return best.error, f"{best.day.isoformat()} ({os.path.basename(best.folder_path) or best.folder_path})"
 
 
+def _confirmed_zone(frames: list[ClockFrame]) -> tuple[str, int] | None:
+    zone = None
+    for frame in frames:
+        instant = frame.instant()
+        if frame.latitude is None or frame.longitude is None or instant is None:
+            return None
+        found = time_zones.local_zone(frame.latitude, frame.longitude, instant)
+        if found is None or found[1] != frame.offset_minutes or (zone and zone != found):
+            return None
+        zone = found
+    return zone
+
+
+def _place_problem(
+    frames: list[ClockFrame], tagged: dict[Hashable, sqlite3.Row],
+) -> camera_clock.ClockProblem | None:
+    """A second opinion only when the ordinary detector has no fix.
+
+    A manual place is evidence for a shared zone, never a GPS position.
+    Require independent fixes from this body on this day. Do not carry a
+    correction across a reset, a date boundary or a daylight saving switch.
+    """
+    outings: dict[tuple[date, int], list[ClockFrame]] = defaultdict(list)
+    for frame in frames:
+        row = tagged.get(frame.ref)
+        if row is not None and row["serial"] not in (None, "") and row["gps_review"] is None:
+            outings[frame.captured.date(), row["place_id"]].append(frame)
+
+    fixes = []
+    evidence = []
+    for (day, place_id), group in outings.items():
+        positioned = [f for f in group if f.latitude is not None and f.longitude is not None]
+        missing = [f for f in group if f.latitude is None and f.longitude is None and f.gps_utc is None]
+        if not missing or not positioned:
+            continue
+        estimate = camera_clock.estimate_clock_error(positioned)
+        if estimate is None or estimate[0] != 0:
+            continue
+        reference = positioned[0]
+        assert reference.latitude is not None and reference.longitude is not None
+        found = _confirmed_zone(positioned)
+        if found is None:
+            continue
+        zone, target = found
+        place = tagged[reference.ref]["place_name"]
+        candidates: dict[int, list[ClockFrame]] = defaultdict(list)
+        for frame in missing:
+            offset = frame.offset_minutes
+            instant = frame.instant()
+            if instant is None or offset is None or offset == target:
+                continue
+            if (instant + timedelta(minutes=target)).date() != day:
+                continue
+            if time_zones.local_zone(reference.latitude, reference.longitude, instant) == (zone, target):
+                candidates[offset].append(frame)
+        if candidates:
+            evidence.append(
+                f"On {day}, {estimate[1]} GPS fixes agree with this camera’s clock at "
+                f"{place} ({zone}, {camera_clock.format_offset(target)})."
+            )
+        for offset, photos in sorted(candidates.items()):
+            fixes.append(camera_clock.ClockFix(
+                frames=sorted(photos, key=lambda f: (f.captured, f.filename)),
+                group=f"{day}-{place_id}-{offset}", recorded_offset=offset, target_offset=target,
+                shift_minutes=target - offset,
+                explanation=f"These photos have no GPS but share the manual place tag “{place}”. "
+                            "Confirm they were taken there before changing the time zone. "
+                            "This keeps the moment of capture unchanged.",
+            ))
+    if not fixes:
+        return None
+    return camera_clock.ClockProblem(
+        camera=frames[0].camera, summary="Recorded time zone differs from other photos at the same place",
+        photo_count=len(frames), evidence=evidence, fixes=fixes,
+    )
+
+
 def check_camera_clocks(
     db: Database, progress: Callable[[int, int, str, str], None] | None = None,
 ) -> JsonDict:
@@ -139,13 +223,22 @@ def check_camera_clocks(
     groups: dict[tuple[int, str | None], list[ClockFrame]] = defaultdict(list)
     folder_paths: dict[int, str] = {}
     states = {}
+    tagged: dict[int, dict[Hashable, sqlite3.Row]] = defaultdict(dict)
     identified: set[str] = set()
     rows = db.audit.camera_clock_rows()
+    # Untagged frames can reveal a clock reset that rules out a place correction.
+    evidence_rows: dict[int, list[sqlite3.Row]] = {
+        row["folder_id"]: [] for row in rows if row["place_id"] is not None
+    }
     for i, row in enumerate(rows):
         if progress:
             progress(i, len(rows), row["filename"], "Reading camera times")
         states[row["id"]] = (row["id"], row["timestamp"], row["file_mtime"], row["file_hash"],
                              row["clock_state"], row["clock_place"])
+        if row["folder_id"] in evidence_rows:
+            evidence_rows[row["folder_id"]].append(row)
+        if row["place_id"] is not None:
+            tagged[row["folder_id"]][row["id"]] = row
         frame = frame_from_row(row)
         if frame is None:
             continue
@@ -180,10 +273,19 @@ def check_camera_clocks(
             nearby = _nearby_error(measured_by_camera.get(camera, []), folder_id, _main_day(frames))
         problem = camera_clock.analyze_camera(frames, zone_lookup=zone_lookup, nearby_error=nearby,
                                               observed_zones=observed_zones)
+        inferred = problem is None
+        if inferred and location and camera and folder_id in tagged:
+            problem = _place_problem(frames, tagged[folder_id])
         if problem is None:
             continue
         payload = problem.to_json(include_refs=True)
         for fix in payload["fixes"]:
+            # Ordinary analysis can also infer a zone from a shared place.
+            if inferred or (not fix.get("dependent_fixes") and any(
+                ref in tagged.get(folder_id, {}) for ref in fix["refs"]
+            )):
+                fix["expected_state"] = place_clock_token(folder_id, fix["refs"], evidence_rows[folder_id])
+                continue
             for step in [fix, *fix.get("dependent_fixes", [])]:
                 step["expected_state"] = capture_time_token(states[pid] for pid in step["refs"])
         findings.append({

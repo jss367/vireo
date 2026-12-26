@@ -771,7 +771,19 @@ def _capture_time(result: dict, config: dict) -> tuple[str, list[str]]:
         summary += ", capture times shifted per photo"
     if failed:
         summary += f", {failed:,} failed"
-    return summary, _list_details(result.get("failures"), "Failed:")
+    details = _list_details(result.get("failures"), "Failed:")
+    if "verified_files" in result:
+        details.append(_n(_int(result, "verified_files"), "file") + " verified")
+        if result.get("backups_removed"):
+            details.append(_n(_int(result, "backups_removed"), "temporary backup") + " removed")
+        if result.get("cleanup_error"):
+            summary += ", backup cleanup stopped"
+            details.append(str(result["cleanup_error"]))
+        elif failed:
+            details.append("No backups removed. Check the files ending in _original before retrying.")
+        elif result.get("backup_files"):
+            details.append("Backups kept beside the originals with the suffix _original.")
+    return summary, details
 
 
 def _download(result: dict, config: dict) -> tuple[str, list[str]]:

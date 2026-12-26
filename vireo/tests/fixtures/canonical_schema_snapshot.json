@@ -1238,6 +1238,18 @@
   ],
   [
    "table",
+   "capture_time_history",
+   "capture_time_history",
+   "CREATE TABLE capture_time_history (\n        id INTEGER PRIMARY KEY,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        changed_at TEXT NOT NULL,\n        filename TEXT NOT NULL,\n        before_time TEXT NOT NULL,\n        before_offset TEXT,\n        after_time TEXT NOT NULL,\n        after_offset TEXT,\n        before_hash TEXT NOT NULL,\n        after_hash TEXT NOT NULL\n    )"
+  ],
+  [
+   "index",
+   "capture_time_history_photo",
+   "capture_time_history",
+   "CREATE INDEX capture_time_history_photo\n        ON capture_time_history(photo_id, id DESC)"
+  ],
+  [
+   "table",
    "species_choices",
    "species_choices",
    "CREATE TABLE species_choices (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        species TEXT NOT NULL,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        source TEXT,\n        reason TEXT,\n        created_at TEXT NOT NULL DEFAULT (datetime('now'))\n    )"

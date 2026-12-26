@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 86
+SCHEMA_VERSION = 87
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -591,6 +591,24 @@ def create_photo_exports(conn):
         details TEXT NOT NULL
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_photo_exports_photo ON photo_exports(photo_id, exported_at DESC)")
+
+
+def create_capture_time_history(conn):
+    """A verified correction records the specific file, including a paired JPEG."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS capture_time_history (
+        id INTEGER PRIMARY KEY,
+        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+        changed_at TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        before_time TEXT NOT NULL,
+        before_offset TEXT,
+        after_time TEXT NOT NULL,
+        after_offset TEXT,
+        before_hash TEXT NOT NULL,
+        after_hash TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS capture_time_history_photo
+        ON capture_time_history(photo_id, id DESC)""")
 
 
 def create_audit_reports(conn):
@@ -1204,6 +1222,7 @@ def create_auxiliary_schema_objects(conn):
     create_photo_metadata_index(conn)
     create_library_review_sources(conn)
     create_audit_reports(conn)
+    create_capture_time_history(conn)
     create_species_choices(conn)
     create_subject_candidates(conn)
     create_subject_focus(conn)

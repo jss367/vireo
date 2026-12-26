@@ -91,13 +91,22 @@ def test_alias_move_and_cleanup_protect_winner_file(app_and_db, tmp_path, monkey
 
 
 def test_refresh_capture_metadata_updates_file_identity(db, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
     import capture_time
+    from scanner import compute_file_hash
+
     _, pid = seed(db, tmp_path / "photos")
     db.conn.execute("UPDATE photos SET file_hash='old-hash', file_size=1 WHERE id=?", (pid,))
     monkeypatch.setattr(capture_time, "extract_metadata", lambda paths: {paths[0]: {"EXIF": {"DateTimeOriginal": "2026:01:02 12:00:00"}}})
-    capture_time._refresh_photo_metadata(db, pid, str(tmp_path / "photos/bird.jpg"))
+    path = str(tmp_path / "photos/bird.jpg")
+    verified = SimpleNamespace(
+        original=SimpleNamespace(path=path), corrected_hash=compute_file_hash(path),
+        after_time="2026-01-02T12:00:00", after_offset=None, check_paths=lambda: None,
+    )
+    capture_time._refresh_photo_metadata(db, db.photos.capture_time_sources([pid])[0], verified, True)
     row = db.conn.execute("SELECT * FROM photos WHERE id=?", (pid,)).fetchone()
-    assert row["file_hash"] == __import__("scanner").compute_file_hash(str(tmp_path / "photos/bird.jpg"))
+    assert row["file_hash"] == compute_file_hash(path)
     assert row["file_size"] == (tmp_path / "photos/bird.jpg").stat().st_size
     assert row["timestamp"].startswith("2026-01-02")
 

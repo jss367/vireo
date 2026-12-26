@@ -6,13 +6,14 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 from contextlib import contextmanager
-from datetime import datetime, timedelta
-
+from datetime import UTC, datetime, timedelta
 from threading import Lock
 
-from metadata import extract_metadata
+import capture_time_verification as verification
+from metadata import _exiftool_command, extract_metadata
 try:
     from .proc import no_window_kwargs
 except ImportError:
@@ -33,7 +34,18 @@ def capture_time_token(states):
     return hashlib.sha256(encoded).hexdigest()
 
 
-def current_capture_time_token(db, ids):
+def place_clock_token(folder_id, ids, rows):
+    """Bind the reviewed set to its full folder of clock evidence."""
+    evidence = capture_time_token(tuple(row) for row in rows)
+    return f"place:{folder_id}:{evidence}:{capture_time_token(ids)}"
+
+
+def current_capture_time_token(db, ids, expected=None):
+    if expected and expected.startswith("place:"):
+        folder_id = int(expected.split(":", 2)[1])
+        if not 0 < folder_id < 2**63:
+            raise ValueError("Invalid clock evidence folder")
+        return place_clock_token(folder_id, ids, db.audit.camera_clock_rows(folder_id))
     return capture_time_token(db.photos.capture_time_states(ids))
 
 
@@ -44,6 +56,11 @@ def capture_time_plan(db, photo_ids, body):
         raise ValueError("dependent_shifts must be a list")
     if (dependents or "expected_state" in body) and not isinstance(body.get("expected_state"), str):
         raise ValueError("A reviewed capture-time correction requires an expected_state token")
+    expected = body.get("expected_state", "")
+    if expected.startswith("place:"):
+        if dependents or current_capture_time_token(db, photo_ids, expected) != expected:
+            raise RuntimeError("The place or clock evidence changed. Review the photos again.")
+        return photo_ids, {}, expected
     shifts = {}
     selected = set(photo_ids)
     groups = [(photo_ids, body.get("expected_state"))]
@@ -79,7 +96,7 @@ def guard_capture_time(db, ids, expected):
             raise ValueError("A capture-time correction is already running for these photos.")
         _active_corrections.update(keys)
     try:
-        if current_capture_time_token(db, ids) != expected:
+        if current_capture_time_token(db, ids, expected) != expected:
             raise ValueError("The capture-time evidence changed. Review the photos again.")
         yield
     finally:
@@ -334,39 +351,31 @@ def _timestamp_from_exif_group(exif_group):
         return None
 
 
-def _refresh_photo_metadata(db, photo_id, metadata_path, *, refresh_file_identity=True):
-    from scanner import compute_file_hash
-
-    # This is an intentional source edit, so establish the new integrity
-    # baseline even if ExifTool cannot read back the complete metadata.
-    if refresh_file_identity:
-        stat = os.stat(metadata_path)
-        file_hash = compute_file_hash(metadata_path) if stat.st_size else None
-        db.scanning.update_photo(
-            photo_id,
-            ["file_hash=?", "file_size=?", "file_mtime=?",
-             "hash_status=NULL", "hash_checked_at=NULL"],
-            (file_hash, stat.st_size, stat.st_mtime),
-        )
+def _refresh_photo_metadata(db, photo, verified, primary):
+    """Read the full metadata for the catalog only after checking image and time fields."""
+    metadata_path = verified.original.path
     metadata = extract_metadata([metadata_path]).get(metadata_path)
     if not metadata:
-        return
+        raise ValueError("Could not read the corrected metadata")
     exif = metadata.get("EXIF", {})
     timestamp = _timestamp_from_exif_group(exif)
+    offset = exif.get("OffsetTimeOriginal") or exif.get("OffsetTime") or exif.get("OffsetTimeDigitized")
+    verified.check_paths()
+    if (timestamp, offset) != (verified.after_time, verified.after_offset):
+        raise ValueError("Catalog metadata differs from the verified capture time")
+    updates = ["exif_data=?", "timestamp=?"]
+    params = [json.dumps(metadata), timestamp]
+    # An online companion can supply the time, never the missing RAW's identity.
+    if primary:
+        stat = os.stat(metadata_path)
+        updates.extend(["file_hash=?", "file_size=?", "file_mtime=?", "hash_status=NULL", "hash_checked_at=NULL"])
+        params.extend([verified.corrected_hash, stat.st_size, stat.st_mtime])
+    db.photos.update_capture_time(photo, updates, params)
 
-    updates = ["exif_data=?"]
-    params = [json.dumps(metadata)]
-    if timestamp is not None:
-        updates.append("timestamp=?")
-        params.append(timestamp)
-    db.scanning.update_photo(photo_id, updates, params)
 
-
-def _capture_time_command(exiftool, paths, photo_shift, target_offset_str, keep_backups):
-    """The ExifTool argv that shifts one photo's files and sets their offset."""
+def _capture_time_command(exiftool, paths, photo_shift, target_offset_str):
+    """Always request ExifTool's original. Cleanup follows verification and commit."""
     cmd = [exiftool]
-    if not keep_backups:
-        cmd.append("-overwrite_original")
     if photo_shift:
         cmd.append(_shift_arg(photo_shift))
     if target_offset_str:
@@ -382,12 +391,20 @@ def _capture_time_command(exiftool, paths, photo_shift, target_offset_str, keep_
     return cmd
 
 
-def _write_capture_time(db, cmd, photo, paths, catalog_paths):
-    """Run ExifTool on one photo's files and refresh its catalog metadata.
-
-    Raises ``RuntimeError`` when ExifTool reports a failed write; the caller
-    rolls back the catalog transaction on any exception.
-    """
+def _write_capture_time(db, cmd, photo, paths, catalog_paths, minutes, target):
+    """Keep originals recoverable even when only part of a pair was written."""
+    primary = paths[0] == catalog_paths[0]
+    # A shared shift preserves the instant only for files with the same
+    # starting offset. Check companions before ExifTool touches either file.
+    before = parse_offset_minutes(_capture_offset(photo))
+    preserve = target and before is not None and parse_offset_minutes(target) == before + minutes
+    sources = [
+        verification.preflight(cmd[0], path, photo["file_hash"], _capture_datetime(photo), _capture_offset(photo))
+        if path == catalog_paths[0] else verification.preflight(
+            cmd[0], path, expected_offset=_capture_offset(photo) if preserve else None
+        )
+        for path in paths
+    ]
     log.info(
         "Running ExifTool capture-time adjustment for photo %s on %d file(s)",
         photo["id"],
@@ -395,7 +412,7 @@ def _write_capture_time(db, cmd, photo, paths, catalog_paths):
     )
     log.debug("ExifTool command: %s", cmd)
     result = subprocess.run(
-        cmd,
+        [*_exiftool_command(cmd[0]), *cmd[1:]],
         capture_output=True,
         text=True,
         timeout=120,
@@ -409,25 +426,23 @@ def _write_capture_time(db, cmd, photo, paths, catalog_paths):
         # don't copy the read path's (0, 1) tolerance from
         # metadata.py, which only accepts 1 for partial batch output.
         raise RuntimeError((result.stderr or result.stdout or "ExifTool failed").strip())
-    # The primary may be offline while its companion is available.
-    # Companion EXIF can refresh capture metadata, never RAW identity.
-    _refresh_photo_metadata(
-        db, photo["id"], paths[0],
-        refresh_file_identity=paths[0] == catalog_paths[0],
-    )
-    # Invalidate only a companion that was actually edited. An offline
-    # companion still needs its saved identity for import deduplication.
-    if any(path in paths for path in catalog_paths[1:]):
-        db.companion_pairing.delete_identities(photo["id"])
-    db.commit()
-    log.debug("ExifTool stdout: %s", result.stdout.strip())
-    if result.stderr:
-        log.debug("ExifTool stderr: %s", result.stderr.strip())
+    checks = [verification.verify(cmd[0], source, minutes, target) for source in sources]
+    with db.transaction():
+        _refresh_photo_metadata(db, photo, checks[0], primary)
+        if any(path in paths for path in catalog_paths[1:]):
+            db.companion_pairing.delete_identities(photo["id"])
+        changed_at = datetime.now(UTC).isoformat()
+        for check in checks:
+            db.photos.record_capture_time(
+                photo["id"], changed_at, os.path.basename(check.original.path),
+                check.before_time, check.before_offset, check.after_time, check.after_offset,
+                check.original.digest, check.corrected_hash,
+            )
+    return checks
 
 
 def _capture_time_summary(
     written, skipped, failed, failures, shifts_used, target_offset_str,
-    keep_backups,
 ):
     """The job result of a capture-time adjustment run."""
     unanimous = bool(shifts_used) and all(s == shifts_used[0] for s in shifts_used)
@@ -447,19 +462,35 @@ def _capture_time_summary(
         "shift_minutes": summary_shift,
         "shifts_vary": not unanimous and len(shifts_used) > 1,
         "target_offset": target_offset_str,
-        "backup_files": bool(keep_backups),
     }
 
 
-def _selected_photos(db, photo_ids):
-    photos = []
-    for pid in photo_ids:
-        row = db.photos.get(pid, verify_workspace=True)
-        if row:
-            photos.append(row)
-    if not photos:
-        raise ValueError("no photos found")
+def _finish_backups(summary, verified, keep, cancelled, cancel_check, recovery_files):
+    summary["verified_files"] = len(verified)
+    removed = 0
+    if verified and not (keep or cancelled or summary["failed"]):
+        removed, error = verification.remove_verified_backups(verified, cancel_check)
+        if error:
+            summary["cleanup_error"] = error
+    summary["backups_removed"] = removed
+    summary["backup_files"] = removed < len(verified) or recovery_files
+    return summary
+
+
+def _selected_sources(db, photo_ids):
+    photos = db.photos.capture_time_sources(photo_ids)
+    if not photos or len(photos) != len(photo_ids) or len(set(photo_ids)) != len(photo_ids):
+        raise ValueError("Some selected photos are no longer available. Review the photos again.")
     return photos
+
+
+def _resolve_photo_shift(photo, dependent_shifts, mode, target_minutes, manual_shift, target_offset_str):
+    dependent_shift = (dependent_shifts or {}).get(photo["id"])
+    if dependent_shift is None:
+        return _photo_shift_minutes(mode, target_minutes, manual_shift, photo), target_offset_str
+    if isinstance(dependent_shift, int):
+        return dependent_shift, None
+    return dependent_shift
 
 
 def adjust_capture_time(
@@ -473,6 +504,7 @@ def adjust_capture_time(
     progress_callback=None,
     cancel_check=None,
     dependent_shifts=None,
+    review_interrupted=None,
 ):
     """Apply a capture-time correction to selected photos via ExifTool."""
     from metadata import find_exiftool
@@ -485,15 +517,22 @@ def adjust_capture_time(
         mode, target_offset, shift_minutes
     )
 
-    photos = _selected_photos(db, photo_ids)
+    photos = _selected_sources(db, photo_ids)
+    verified = []
 
     log.info("Starting capture-time adjustment for %d photo(s)", len(photos))
     written = skipped = failed = 0
+    recovery_files = False
     failures = []
     total = len(photos)
     shifts_used = []
     for index, photo in enumerate(photos, start=1):
         if cancel_check and cancel_check():
+            break
+        if review_interrupted and review_interrupted():
+            failed += total - index + 1
+            failures.append({"photo_id": photo["id"], "filename": photo["filename"],
+                             "error": "Clock correction paused. Review the remaining place evidence again."})
             break
         catalog_paths = _photo_paths(db, photo)
         paths = [p for p in catalog_paths if os.path.exists(p)]
@@ -505,14 +544,9 @@ def adjust_capture_time(
             continue
 
         try:
-            dependent_shift = (dependent_shifts or {}).get(photo["id"])
-            if dependent_shift is None:
-                output_offset = target_offset_str
-                photo_shift = _photo_shift_minutes(mode, target_minutes, manual_shift, photo)
-            elif isinstance(dependent_shift, int):
-                photo_shift, output_offset = dependent_shift, None
-            else:
-                photo_shift, output_offset = dependent_shift
+            photo_shift, output_offset = _resolve_photo_shift(
+                photo, dependent_shifts, mode, target_minutes, manual_shift, target_offset_str,
+            )
         except ValueError as exc:
             failed += 1
             failures.append(
@@ -533,32 +567,28 @@ def adjust_capture_time(
                 progress_callback(index, total, photo["filename"])
             continue
 
-        cmd = _capture_time_command(
-            exiftool, paths, photo_shift, output_offset, keep_backups,
-        )
-
+        cmd = _capture_time_command(exiftool, paths, photo_shift, output_offset)
         try:
-            _write_capture_time(db, cmd, photo, paths, catalog_paths)
+            verified.extend(_write_capture_time(db, cmd, photo, paths, catalog_paths, photo_shift, output_offset))
             written += 1
             shifts_used.append(photo_shift)
-        except (subprocess.TimeoutExpired, RuntimeError, OSError) as exc:
-            db.rollback()
+        except (subprocess.TimeoutExpired, RuntimeError, OSError, ValueError, sqlite3.Error) as exc:
             log.warning("Capture-time adjustment failed for photo %s: %s", photo["id"], exc)
             failed += 1
+            recovery_files |= any(os.path.lexists(p + "_original") for p in paths)
             failures.append({"photo_id": photo["id"], "filename": photo["filename"], "error": str(exc)})
         except Exception as exc:  # broad: per-photo boundary; an unexpected error fails only this photo and is listed
-            db.rollback()
             log.exception("Unexpected capture-time adjustment error for photo %s", photo["id"])
             failed += 1
+            recovery_files |= any(os.path.lexists(p + "_original") for p in paths)
             failures.append({"photo_id": photo["id"], "filename": photo["filename"], "error": str(exc)})
         if progress_callback:
             progress_callback(index, total, photo["filename"])
 
     # ExifTool has exited and the last catalog write is committed/rolled back.
     # Retain completed work if cancellation arrives while this checkpoint parks.
-    if cancel_check:
-        cancel_check()
-    return _capture_time_summary(
+    cancelled = bool(cancel_check and cancel_check()) or written + skipped + failed != total
+    summary = _capture_time_summary(
         written, skipped, failed, failures, shifts_used, target_offset_str,
-        keep_backups,
     )
+    return _finish_backups(summary, verified, keep_backups, cancelled, cancel_check, recovery_files)

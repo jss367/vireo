@@ -574,6 +574,8 @@ def create_jobs_blueprint(
                         target_offset=target_offset,
                         shift_minutes=shift_minutes,
                         dependent_shifts=dependent_shifts,
+                        review_interrupted=(lambda: ctx.runner.pause_elapsed_seconds(job["id"]) > 0)
+                        if expected.startswith("place:") else None,
                         keep_backups=keep_backups,
                         progress_callback=progress_cb,
                         cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
