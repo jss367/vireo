@@ -1,6 +1,6 @@
 // The Camera Clocks tab: folders whose camera clock was wrong when the photos
 // were taken (out of shot order, a time-zone setting changed mid-shoot, a
-// clock off from GPS time, or an offset wrong for the GPS position), the
+// clock off from GPS time, a location mismatch or unexpected lighting), the
 // evidence for each, and fixes applied through the capture-time job.
 // ES module.
 
@@ -16,7 +16,7 @@ export function showClockReport(report) {
   var findings = state.clockData.findings;
   byId('clockBadge').textContent = String(findings.length);
   renderClocks();
-  showCheckResult(status, findings.length, 'folder(s) with camera-clock problems',
+  showCheckResult(status, findings.length, findings.length === 1 ? 'camera clock to review' : 'camera clocks to review',
     'No camera-clock problems found');
 }
 
@@ -41,7 +41,9 @@ function groupFixes(fixes) {
 function fixHtml(fix, findingIndex, fixIndex, pick) {
   return '<div class="clock-fix" data-finding="' + findingIndex + '" data-fix="' + fixIndex + '">' +
     '<div class="clock-fix-label">' + escapeHtml(fix.label) +
-    (pick && fix.recommended ? ' <span class="clock-suggested">Suggested</span>' : '') + '</div>' +
+    ((pick || fix.example) && fix.recommended ? ' <span class="clock-suggested">Suggested</span>' : '') + '</div>' +
+    (fix.example ? '<div class="clock-example">' + escapeHtml(fix.first) + ' · ' +
+      escapeHtml(fix.example) + '</div>' : '') +
     '<div class="clock-fix-why">' + escapeHtml(fix.explanation) + (fix.dependent_fixes || []).map(
       step => '<br>' + escapeHtml(fixRange(step) + ': ' + step.label)).join('') + '</div>' +
     '<div class="clock-fix-actions">' +
@@ -58,18 +60,21 @@ function findingHtml(finding, findingIndex) {
   var html = '<div class="clock-finding">' +
     '<div class="clock-folder">' + escapeHtml(finding.folder_path) + '</div>' +
     '<div class="clock-meta">' + escapeHtml(finding.camera || 'Unknown camera') + ' · ' +
-      finding.photo_count + ' photo(s)</div>' +
+      finding.photo_count.toLocaleString() + (finding.photo_count === 1 ? ' photo checked' : ' photos checked') + '</div>' +
     '<div class="clock-summary">' + escapeHtml(finding.summary) + '</div>' +
     '<ul class="clock-evidence">' + finding.evidence.map(function(line) {
       return '<li>' + escapeHtml(line) + '</li>';
     }).join('') + '</ul>';
+  if (!finding.fixes.length) {
+    html += '<div class="clock-note">Review only. There is no suggested correction for these photos.</div>';
+  }
   groupFixes(finding.fixes).forEach(function(entries) {
     var first = /** @type {{fix: AuditClockFix}} */ (entries[0]).fix;
     var pick = entries.length > 1;
     html += '<div class="clock-fix-group"><div class="clock-fix-group-title">' +
-      first.count + ' photo(s), ' + escapeHtml(fixRange(first)) +
+      first.count.toLocaleString() + (first.count === 1 ? ' photo, ' : ' photos, ') + escapeHtml(fixRange(first)) +
       (first.recorded_offset ? ', recorded at ' + escapeHtml(first.recorded_offset) : '') +
-      (pick ? ' — Vireo cannot tell which reading is right; apply at most one:' : '') + '</div>';
+      (pick ? ' — Choose at most one correction.' : '') + '</div>';
     entries.forEach(function(entry) { html += fixHtml(entry.fix, findingIndex, entry.index, pick); });
     html += '</div>';
   });
@@ -80,11 +85,11 @@ function renderClocks() {
   var data = /** @type {AuditClockResult} */ (state.clockData);
   var content = byId('clockContent');
   var note = data.location_available ? '' :
-    '<div class="clock-note">Vireo cannot look up time zones from GPS positions on this ' +
-    'install, so it checked shot order and GPS time only.</div>';
+    '<div class="clock-note">Local time zone lookup is unavailable. Vireo checked shot order, ' +
+    'changes in the recorded offset and GPS time. It skipped location and daylight checks.</div>';
   if (data.findings.length === 0) {
-    content.innerHTML = note + '<div class="empty-msg">No camera-clock problems found. Capture ' +
-      'times follow shot order and agree with GPS time and location wherever photos have them.</div>';
+    content.innerHTML = note + '<div class="empty-msg">No camera-clock problems found in the available ' +
+      'metadata. Photos without a known location cannot be checked against local daylight.</div>';
     return;
   }
   content.innerHTML = note + data.findings.map(findingHtml).join('');

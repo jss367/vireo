@@ -109,6 +109,7 @@
   font-size: 11px; padding: 1px 7px; border-radius: 10px; margin-left: 6px;
   background: var(--bg-tertiary); color: var(--accent); font-weight: 500;
 }
+.clock-example { font-size: 13px; font-variant-numeric: tabular-nums; margin: 5px 0; overflow-wrap: anywhere; }
 .clock-fix-why { font-size: 12px; color: var(--text-secondary); margin-top: 3px; max-width: 760px; }
 .clock-fix-actions { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 .clock-fix-status, .clock-confirm-text { font-size: 12px; color: var(--text-muted); }
@@ -229,7 +230,7 @@
         </label>
         <span class="status-msg" id="clockStatus"></span>
       </div>
-      <div id="clockContent"><div class="empty-msg">Click "Check Camera Clocks" to find photos whose camera clock or time zone was wrong: capture times that run backwards in shot order, time-zone settings changed mid-shoot, and clocks that disagree with GPS time or with local time at the GPS position.</div></div>
+      <div id="clockContent"><div class="empty-msg">Check camera times against shot order, GPS and tagged locations. Vireo also flags repeated bright exposures at nighttime. Review the evidence and preview any correction before changing files.</div></div>
     </div>
   </div>
 

@@ -26,6 +26,7 @@ from repositories.photo_row_deletion import photo_row_deletion
 from repositories.photo_sql import (
     CAMERA_SERIAL_SQL,
     CAPTURE_TIME_STATE_SQL,
+    CLOCK_PLACE_SQL,
     EMPTY_ACTIVE_MASK_SQL,
     REVIEWED_GPS_EXISTS,
     location_keyword_exists_sql,
@@ -303,7 +304,7 @@ class PhotoRepository:
             placeholders = ",".join("?" for _ in chunk)
             rows = self.conn.execute(
                 "SELECT p.id, p.timestamp, p.file_mtime, p.file_hash, "
-                f"CASE WHEN json_valid(p.exif_data) THEN {CAPTURE_TIME_STATE_SQL} END FROM photos p "
+                f"CASE WHEN json_valid(p.exif_data) THEN {CAPTURE_TIME_STATE_SQL} END, {CLOCK_PLACE_SQL} FROM photos p "
                 f"JOIN photo_workspace_visibility wf ON wf.photo_id=p.id "
                 f"WHERE wf.workspace_id=? AND p.id IN ({placeholders})",
                 [self.workspace_id, *chunk],

@@ -175,6 +175,18 @@ stored metadata from available photos in the library, or in the fixed review
 when you open Audit from a filtered view or selection. Each check shows its
 findings before you apply a fix.
 
+Camera Clocks uses GPS on the photo first. For a photo without GPS, it can
+use the coordinates of a single location tag. When the tag has no coordinates,
+the check looks for at least three distinct GPS fixes on other photos with the
+same tag, camera, folder and date. Those positions must agree on the time zone.
+Only a manually assigned tag can support a correction based on the tag alone.
+
+Bright exposures without flash during local night can also prompt review.
+This check uses camera settings and the sun’s position. Artificial lighting
+can produce similar exposures, so daylight alone never results in a suggested
+time shift. When the clock error is uncertain, compare the options to keep
+the displayed clock time or preserve the moment of capture before applying a fix.
+
 To compare coordinates with assigned places for a view or selection, open
 **Review Photo Locations** in the Library and choose **GPS differs from assigned place**.
 

@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from repositories.photo_row_deletion import photo_row_deletion
-from repositories.photo_sql import CAMERA_SERIAL_SQL, CAPTURE_TIME_STATE_SQL
+from repositories.photo_sql import CAMERA_SERIAL_SQL, CAPTURE_TIME_STATE_SQL, CLOCK_PLACE_SQL
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
 from repositories.subject_order import primary_order_sql
@@ -289,8 +289,8 @@ class AuditRepository:
         ``id``, ``filename``, ``folder_id``, ``folder_path`` and the EXIF
         values the Camera Clocks check reads (capture time and its subseconds,
         recorded offsets, camera make, model and serial number, shutter count,
-        GPS time and position). Values are as ExifTool stored them; the caller
-        parses them. The serial coalesces every body-identity tag
+        GPS time and position, exposure settings), and a single location tag.
+        The caller parses the values stored by ExifTool. The serial coalesces every body-identity tag
         ``services/same_shot_duplicates.py`` recognizes in either group, so
         two bodies of the same model do not merge when their serial lives in
         ``BodySerialNumber`` or ``CameraSerialNumber``.
@@ -303,6 +303,11 @@ class AuditRepository:
                       (SELECT evidence FROM reviewed_gps WHERE photo_id=p.id) AS gps_review,
                       p.timestamp, p.file_mtime, p.file_hash,
                       {CAPTURE_TIME_STATE_SQL} AS clock_state,
+                      {CLOCK_PLACE_SQL} AS clock_place,
+                      json_extract(p.exif_data, '$.EXIF.ExposureTime') AS exposure_time,
+                      json_extract(p.exif_data, '$.EXIF.FNumber') AS f_number,
+                      json_extract(p.exif_data, '$.EXIF.ISO') AS iso,
+                      json_extract(p.exif_data, '$.EXIF.Flash') AS flash,
                       json_extract(p.exif_data, '$.EXIF.DateTimeOriginal') AS date_time_original,
                       json_extract(p.exif_data, '$.EXIF.CreateDate') AS create_date,
                       json_extract(p.exif_data, '$.EXIF.SubSecTimeOriginal') AS subsec,
