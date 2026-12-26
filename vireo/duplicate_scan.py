@@ -332,14 +332,7 @@ def _attach_edit_recipes(db, proposals):
 
 
 def attach_workspace_names(db, proposals):
-    """Set ``workspaces`` on every winner and loser to the names of the
-    workspaces that show that copy.
-
-    The scan is library-wide, so a group can pair a copy in the active
-    workspace with one only another workspace shows; the card says which.
-    Workspace membership changes after a scan, so a restored scan result
-    gets this recomputed rather than trusting the stored names.
-    """
+    """Refresh Library membership for each copy, including on restored scans."""
     entries = [
         entry
         for p in proposals

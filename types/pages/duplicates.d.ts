@@ -22,7 +22,7 @@ interface DuplicateScanComplete {status:string;result?:DuplicateScan;errors?:str
 interface DuplicateMember {path?:string;filename?:string;file_size?:number}
 interface DuplicateCategoryGroup {winner:DuplicateMember;other_kept?:DuplicateMember[];losers?:DuplicateMember[];empty_file_group?:boolean}
 interface DuplicateCategorySummary {id:string;label:string;groups:number;extras:number;bytes:number}
-interface DuplicateFilterController {init(options:{page:string;root:HTMLElement|null;scopeLabel:string;onChange:()=>unknown}):Promise<void>;getRules():unknown;getVisual?():unknown;hasFilters?():boolean;isMuted():boolean;setResultTotal?(total:number|null):void;setVisualInfo?(info:unknown):void}
+interface DuplicateFilterController {init(options:{page:string;root:HTMLElement|null;scopeLabel:string;viewScope:(rules:unknown,visual:unknown)=>object;skipRestore:boolean;onChange:()=>unknown}):Promise<void>;getRules():unknown;getVisual?():unknown;hasFilters?():boolean;isMuted():boolean;setResultTotal?(total:number|null):void;setVisualInfo?(info:unknown):void}
 interface Window {
   escapeHtml(value:unknown):string;
   formatBytes(value:number):string;

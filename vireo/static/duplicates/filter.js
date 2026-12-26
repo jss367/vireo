@@ -7,6 +7,11 @@ import { groupMatchesFilter } from './patterns.js';
 import { renderResults } from './results.js';
 import { safeFetch, showToast, VireoFilter } from './shared.js';
 
+/** @param {unknown} rules @param {unknown} visual */
+export function duplicateView(rules, visual) {
+  return {view: {version: 1, source: {kind: 'library'}, rules, visual}};
+}
+
 export async function refreshFilterMatches() {
   var myEpoch = ++state.filterEpoch;
   var settlePending = function() {};
@@ -20,18 +25,15 @@ export async function refreshFilterMatches() {
     var nextMatchedIds = null;
     if (hasFilters) {
       try {
-        /** @type {{rules: unknown, ids_only: boolean, visual?: unknown}} */
-        var body = { rules: VireoFilter.getRules(), ids_only: true };
-        var visual = VireoFilter.getVisual ? VireoFilter.getVisual() : null;
-        if (visual) body.visual = visual;
-        var data = /** @type {{ids?: number[], visual?: unknown}} */ (await safeFetch('/api/photos/query', {
+        const view = duplicateView(VireoFilter.getRules(), VireoFilter.getVisual?.());
+        const data = /** @type {{ids: number[], coverage?: unknown}} */ (await safeFetch('/api/library/resolve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+          body: JSON.stringify({...view, ids_only: true}),
         }, { toast: false }));
         if (myEpoch !== state.filterEpoch) return;  // superseded — drop
         nextMatchedIds = new Set(data.ids || []);
-        visualInfo = data.visual || null;
+        visualInfo = data.coverage || null;
       } catch (e) {
         if (myEpoch !== state.filterEpoch) return;  // superseded — drop
         // Failing the query (400 on a stale/deep-linked rule, transient
@@ -52,11 +54,8 @@ export async function refreshFilterMatches() {
     if (VireoFilter && VireoFilter.setResultTotal) {
       VireoFilter.setResultTotal(state.filterMatchedIds ? state.filterMatchedIds.size : null);
     }
-    // Surface the visual clause's status so the filter bar's visual chip
-    // can warn on fallback. Without this, a Duplicates filter with an
-    // unresolvable visual clause (no model / no embeddings / encoding
-    // failed) would show the chip while groups + bulk actions ran on the
-    // broadened metadata-only match set.
+    // The Library resolver returns coverage with visual matches and rejects
+    // unavailable searches rather than widening them to metadata-only matches.
     if (VireoFilter && VireoFilter.setVisualInfo) {
       VireoFilter.setVisualInfo(visualInfo);
     }

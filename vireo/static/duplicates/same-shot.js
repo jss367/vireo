@@ -1,6 +1,6 @@
 // Camera-exposure candidates never enter exact-byte proposals or cleanup actions.
 
-import { copyMetadata } from './card.js';
+import { copyMetadata, libraryMembership } from './card.js';
 import { duplicatesEl, state } from './state.js';
 import { escapeHtml, revealLabel, thumbnailUrl } from './shared.js';
 import { closeSameShotComparison, reviewControls } from './same-shot-review.js';
@@ -115,7 +115,6 @@ export function renderSameShotGroup(group) {
 export function renderSameShotCard(photo, decision) {
   var thumb = thumbnailUrl(photo)
     .replace(/^\/thumbnails\//, '/thumbnails/duplicate/');
-  var workspaces = photo.workspaces && photo.workspaces.length ? 'In the library' : 'Outside the library';
   return '<div class="dup-card" data-photo-id="' + photo.id + '">' +
     '<img class="thumb" loading="lazy" decoding="async" width="180" height="135" src="' + escapeHtml(thumb) +
     '" alt="' + escapeHtml(photo.filename || '') + '">' +
@@ -123,7 +122,7 @@ export function renderSameShotCard(photo, decision) {
     '<div class="filename">' + escapeHtml(photo.filename || '') + '</div>' +
     '<div class="same-shot-capture-time">Captured<br><b>' + escapeHtml((photo.timestamp || 'Unknown').replace('T', ' ')) + '</b></div>' +
     '<div class="path">' + escapeHtml(photo.path || '') + '</div>' +
-    '<div class="workspaces">' + escapeHtml(workspaces) + '</div>' +
+    libraryMembership(photo) +
     '<div class="meta">' + copyMetadata(photo) + '</div>' +
     '<button type="button" class="keep-btn" data-same-shot-reveal="' + photo.id + '">' +
     escapeHtml(revealLabel()) + '</button></div>';

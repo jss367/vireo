@@ -16,7 +16,7 @@ import {burst,compare,deleteLabel,mapHint,photoMenu,rank} from './selection.js';
 import {bindGrid,checkCard,focusCard,initSize,members} from './grid.js';
 import {canChangeHistory,saveReview} from './keyboard.js';
 import {reviewRow,shownRow} from './review-row.js';
-import {anchorCard, firstVisibleCard, resetScroll, savePosition, showGrid} from './scroll.js';
+import {anchorCard, firstVisibleCard, resetScroll, savePosition, saveViewHistory, showGrid} from './scroll.js';
 import {reviewChoices,reviewSetFacts,reviewSetName} from './review-start.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
@@ -156,10 +156,9 @@ function remember(push = false) {
     addr.searchParams.set('catalog', catalog.catalog);
   }
   if (tool !== 'browse') addr.searchParams.set('tool', tool);
-  if (push) history.pushState(state, '', addr);
   // A pending refresh can finish as the editor opens. Keep the return
   // key on this entry only, outside the remembered Library preferences.
-  else history.replaceState({...state, inatReview:history.state?.inatReview}, '', addr);
+  saveViewHistory(push ? state : {...state, inatReview:history.state?.inatReview}, addr, push);
   if (lastTool !== tool) {
     lastTool = tool;
     window.dispatchEvent(new Event('vireo:library-tool'));

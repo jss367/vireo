@@ -2950,6 +2950,7 @@
     state.onChange = options.onChange || null;
     state.getContextRules = options.getContextRules || null;
     state.getScope = options.getScope || null;
+    viewScope = options.viewScope;
     state.videoSpecies = options.videoSpecies;
     state.onCollectionSaved = options.onCollectionSaved || null;
     state.excludedValues = options.excludedValues || {};
@@ -2960,7 +2961,6 @@
   window.VireoFilter = {
     init(options) {
       configurePage(options);
-      viewScope = options.viewScope;
       rootEl = typeof options.root === 'string' ? /** @type {HTMLElement} */ (document.querySelector(options.root)) : options.root || null;
       if (!rootEl) return Promise.reject(new Error('VireoFilter: missing root element'));
       // The search box is already editable while its event handlers wait
@@ -2988,7 +2988,8 @@
       return Promise.all([loadRegistry(), loadShortcuts()]).then(() => {
         installEvents();
         searchInput.removeEventListener('input', rememberEarlySearch);
-        if (viewScope || options.skipRestore) {
+        // A page can query Library membership while keeping its own saved filters.
+        if (options.skipRestore ?? !!viewScope) {
           state.ready = true;
           render();
           return true;

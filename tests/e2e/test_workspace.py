@@ -363,6 +363,59 @@ def test_library_tools_only_shows_catalog_controls(live_server, page):
     expect(page.get_by_role("link", name="Manage library folders and automatic imports")).to_be_visible()
 
 
+def test_library_tools_waits_for_identification_settings_and_recovers_from_failure(live_server, page):
+    url = live_server["url"]
+    api = url + "/api/catalog/subject-types"
+    assert page.request.put(api, data={"types": ["individual"]}).ok
+    held = []
+    page.route("**/api/catalog/subject-types", lambda route: held.append(route), times=1)
+    with page.expect_request(api):
+        page.goto(url + "/library-tools")
+    save = page.locator("#saveSubjectTypesBtn")
+    individual = page.locator('[data-subject-type="individual"]')
+    expect(save).to_be_disabled()
+    expect(individual).to_be_disabled()
+    held[0].fulfill(status=503, json={"error": "Unavailable"})
+    expect(page.locator("#subjectTypesStatus")).to_contain_text("Could not load")
+    expect(individual).to_be_disabled()
+    page.get_by_role("button", name="Retry").click()
+    expect(individual).to_be_checked()
+    expect(save).to_be_enabled()
+    expect(page.locator("#retrySubjectTypes")).to_be_hidden()
+    page.locator('[data-subject-type="taxonomy"]').check()
+    with page.expect_response(lambda r: r.url == api and r.request.method == "PUT"):
+        save.click()
+    expect(page.locator("#subjectTypesStatus")).to_contain_text("Saved")
+    assert page.request.get(api).json()["types"] == ["individual", "taxonomy"]
+
+
+def test_library_tools_can_retry_a_failed_folder_list(live_server, page):
+    page.route("**/api/catalog", lambda route: route.fulfill(status=503, json={"error": "Unavailable"}))
+    page.goto(live_server["url"] + "/library-tools")
+    folders = page.locator("#wsFoldersContent")
+    expect(folders).to_contain_text("Could not load linked folders")
+    page.unroute("**/api/catalog")
+    folders.get_by_role("button", name="Retry").click()
+    expect(folders.locator("[data-remove-folder]")).to_have_count(len(live_server["data"]["folders"]))
+
+
+def test_library_tools_distinguishes_folder_links_from_independent_photos(live_server, page):
+    db = live_server["db"]
+    first = live_server["data"]["photos"][0]
+    with db.transaction():
+        db.library.retain_photos([first])
+    page.goto(live_server["url"] + "/library-tools")
+    for folder in live_server["data"]["folders"]:
+        page.locator(f'button[data-remove-folder="{folder}"]').click()
+        expect(page.locator(CONFIRM_DIALOG)).to_contain_text("separately")
+        _answer_in_page(page)
+    expect(page.locator("#wsFoldersContent")).to_contain_text("No folders linked")
+    expect(page.locator("#wsFoldersContent")).not_to_contain_text("No folders in this library")
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    expect(page.locator(".lv-card")).to_contain_text("hawk1.jpg")
+
+
 def test_local_copy_status_survives_reopening_library_tools(live_server, page, tmp_path):
     """Reopening the library keeps the managed copy visible and controllable."""
     db = live_server["db"]
