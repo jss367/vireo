@@ -1211,7 +1211,7 @@ def test_audit_review_can_retry_after_a_failed_start(live_server, page):
     expect(page.locator("#toolSummary").get_by_role("status")).to_have_count(0)
     start.click()
     expect(page.locator("#auditScope")).to_contain_text("Fixed review · Rating is at least 4 stars")
-    expect(page.get_by_role("button", name="Run All Photo Checks")).to_be_enabled()
+    expect(page.get_by_role("button", name="Run photo checks", exact=True)).to_be_enabled()
     db = live_server["db"]
     review, = db.library.reviews(db.catalog_key)
     assert review["count"] == 1
