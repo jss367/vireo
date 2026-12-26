@@ -449,7 +449,7 @@ def simulated_capture_verifier(monkeypatch):
             after_time=capture_time._timestamp_from_exif_group(tags), after_offset=tags.get("OffsetTimeOriginal"),
         )
 
-    monkeypatch.setattr(verification, "preflight", lambda exe, path, *args:
+    monkeypatch.setattr(verification, "preflight", lambda exe, path, *args, expected_offset=None:
                         verification.Original(path, verification._digest(path), {}))
     monkeypatch.setattr(verification, "verify", simulate)
     monkeypatch.setattr(verification, "remove_verified_backups", lambda files, cancel: (len(files), None))

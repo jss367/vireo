@@ -1141,3 +1141,41 @@ def test_remove_orphans_endpoint_unlinks_cached_thumbnail(
         "remove-orphans left a cached thumbnail behind; the next photo "
         "to inherit this rowid will be served the orphaned JPEG"
     )
+
+
+def test_hash_retry_commits_before_pause_and_stops_on_cancel(db, tmp_path, monkeypatch):
+    import audit
+    import scanner
+
+    fid = workspace_folders.add_folder(db, str(tmp_path), name="Trip")
+    paths = [tmp_path / f"{i}.jpg" for i in range(2)]
+    for path in paths:
+        path.write_bytes(b"original")
+        photo_ingest.add_photo(db, fid, path.name, ".jpg", path.stat().st_size, path.stat().st_mtime,
+                               file_hash=scanner.compute_file_hash(str(path)))
+    reads = []
+    compute = scanner.compute_file_hash
+
+    def read(path):
+        reads.append(path)
+        digest = compute(path)
+        if len(reads) == 2:
+            for edited in paths:
+                edited.write_bytes(b"corrected")
+            with db.transaction():
+                db.conn.execute("UPDATE photos SET file_hash=?", (compute(path),))
+        return digest
+
+    paused = []
+
+    def checkpoint():
+        if not paused:
+            assert not db.in_transaction
+            assert sum(r["hash_status"] == "ok" for r in db.audit.get_integrity_photos()) == 1
+            paused.append(True)
+
+    monkeypatch.setattr(scanner, "compute_file_hash", read)
+    result = audit.verify_hashes(db, should_cancel=lambda: bool(paused),
+                                 pause_requested=lambda: len(reads) == 3, pause_callback=checkpoint)
+    assert result["cancelled"] and result["checked"] == 1
+    assert len(reads) == 3

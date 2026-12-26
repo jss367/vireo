@@ -394,9 +394,15 @@ def _capture_time_command(exiftool, paths, photo_shift, target_offset_str):
 def _write_capture_time(db, cmd, photo, paths, catalog_paths, minutes, target):
     """Keep originals recoverable even when only part of a pair was written."""
     primary = paths[0] == catalog_paths[0]
+    # A shared shift preserves the instant only for files with the same
+    # starting offset. Check companions before ExifTool touches either file.
+    before = parse_offset_minutes(_capture_offset(photo))
+    preserve = target and before is not None and parse_offset_minutes(target) == before + minutes
     sources = [
         verification.preflight(cmd[0], path, photo["file_hash"], _capture_datetime(photo), _capture_offset(photo))
-        if path == catalog_paths[0] else verification.preflight(cmd[0], path)
+        if path == catalog_paths[0] else verification.preflight(
+            cmd[0], path, expected_offset=_capture_offset(photo) if preserve else None
+        )
         for path in paths
     ]
     log.info(
@@ -482,6 +488,7 @@ def adjust_capture_time(
     progress_callback=None,
     cancel_check=None,
     dependent_shifts=None,
+    review_interrupted=None,
 ):
     """Apply a capture-time correction to selected photos via ExifTool."""
     from metadata import find_exiftool
@@ -507,6 +514,11 @@ def adjust_capture_time(
     shifts_used = []
     for index, photo in enumerate(photos, start=1):
         if cancel_check and cancel_check():
+            break
+        if review_interrupted and review_interrupted():
+            failed += total - index + 1
+            failures.append({"photo_id": photo["id"], "filename": photo["filename"],
+                             "error": "Clock correction paused. Review the remaining place evidence again."})
             break
         catalog_paths = _photo_paths(db, photo)
         paths = [p for p in catalog_paths if os.path.exists(p)]

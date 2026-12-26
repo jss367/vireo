@@ -248,3 +248,24 @@ def test_cleanup_stops_and_reports_unexpected_changes(batch, monkeypatch, condit
     if not cancelled:
         assert result["cleanup_error"]
         assert "cleanup stopped" in describe_result("capture-time", result)["summary"]
+
+
+def test_shared_shift_refuses_a_companion_with_another_offset(batch):
+    pid = batch.ids[0]
+    companion = batch.paths[0].with_suffix(".jpg")
+    companion.write_bytes(b"companion bytes")
+    with batch.db.transaction():
+        batch.db.conn.execute("UPDATE photos SET companion_path=? WHERE id=?", (companion.name, pid))
+    batch.overrides[companion, False] = {"ExifIFD:OffsetTimeOriginal": "-06:00"}
+    result = capture_time.adjust_capture_time(
+        batch.db, [pid], mode="set_offset", target_offset="-03:00", shift_minutes=300, keep_backups=False,
+    )
+    assert result["failed"] == 1 and not batch.written
+    assert "differs from the preview" in result["failures"][0]["error"]
+
+
+def test_interrupted_place_review_keeps_completed_copy_and_skips_pending_writes(batch):
+    result = correct(batch.db, batch.ids, review_interrupted=lambda: bool(batch.written))
+    assert result["updated"] == result["failed"] == 1
+    assert len(batch.written) == 1 and backup(batch.written[0]).exists()
+    assert "Review" in result["failures"][0]["error"]

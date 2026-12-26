@@ -6,7 +6,7 @@
 
 import { state } from './state.js';
 import { byId, errorMessage, showCheckResult } from './helpers.js';
-import { escapeHtml, estimateSuffix, safeFetch } from './shared.js';
+import { escapeHtml, estimateSuffix, safeFetch, showToast } from './shared.js';
 import { startAudit } from './jobs.js';
 
 /** @param {AuditClockResult} report */
@@ -204,6 +204,8 @@ async function applyFix(row) {
     if (r?.cleanup_error) {
       status.textContent = r.updated + ' updated. Backup cleanup stopped. ' + r.cleanup_error;
       status.style.color = 'var(--danger)';
+      showToast(status.textContent, 'warning');
+      if (r.updated) await startAudit('clocks');
       return;
     }
     if (job.status === 'completed' && r && !r.failed) {

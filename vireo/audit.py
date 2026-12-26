@@ -504,30 +504,28 @@ def _read_hash(photo):
     return photo, actual, mtime
 
 
-def _flush_hash_checks(db, pending, stats):
-    """Use current baselines. An in-app edit can finish hours after the audit started."""
-    for attempt in range(2):
-        if not pending:
-            return
-        retry = []
-        with db.transaction(immediate=True, retry_busy=True):
-            ids = [photo["id"] for photo, _, _ in pending]
-            current = {row["id"]: row for row in db.audit.get_integrity_photos(ids)}
-            for photo, actual, mtime in pending:
-                row = current.get(photo["id"])
-                if row is None:
-                    continue
-                # If a correction committed after our read, the old digest
-                # cannot establish a verdict for the newly cataloged bytes.
-                if (row["filename"] != photo["filename"] or row["folder_path"] != photo["folder_path"]
-                        or (row["file_hash"] != photo["file_hash"] and row["file_hash"] != actual)):
-                    if attempt:
-                        raise RuntimeError(f"{row['filename']} changed repeatedly during verification. Run it again.")
-                    retry.append(row)
-                    continue
-                _record_hash_verdict(db, row, actual, mtime, stats)
-        pending.clear()
-        pending.extend(_read_hash(row) for row in retry)
+def _commit_hash_checks(db, pending, stats, *, retrying=False):
+    """Return rows whose catalog baseline changed during the disk read."""
+    if not pending:
+        return []
+    retry = []
+    with db.transaction(immediate=True, retry_busy=True):
+        ids = [photo["id"] for photo, _, _ in pending]
+        current = {row["id"]: row for row in db.audit.get_integrity_photos(ids)}
+        for photo, actual, mtime in pending:
+            row = current.get(photo["id"])
+            if row is None:
+                continue
+            # If a correction committed after our read, the old digest
+            # cannot establish a verdict for the newly cataloged bytes.
+            if (row["filename"] != photo["filename"] or row["folder_path"] != photo["folder_path"]
+                    or (row["file_hash"] != photo["file_hash"] and row["file_hash"] != actual)):
+                if retrying:
+                    raise RuntimeError(f"{row['filename']} changed repeatedly during verification. Run it again.")
+                retry.append(row)
+                continue
+            _record_hash_verdict(db, row, actual, mtime, stats)
+    return retry
 
 
 def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None, pause_callback=None, *,
@@ -575,10 +573,27 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
         "corrupt": 0, "unreadable": 0, "missing": 0, "cancelled": False,
     }
 
+    def flush():
+        retry = _commit_hash_checks(db, pending, stats)
+        pending.clear()
+        for row in retry:
+            if stats["cancelled"] or (should_cancel and should_cancel()):
+                stats["cancelled"] = True
+                return
+            if pause_requested and pause_requested() and pause_callback:
+                pause_callback()
+                if should_cancel and should_cancel():
+                    stats["cancelled"] = True
+                    return
+            # Retries are rare. Publish each verdict before the next checkpoint.
+            _commit_hash_checks(db, [_read_hash(row)], stats, retrying=True)
+
     for i, photo in enumerate(photos):
         # Publish the completed prefix before parking.
         if pause_requested and pause_requested():
-            _flush_hash_checks(db, pending, stats)
+            flush()
+            if stats["cancelled"]:
+                break
             if pause_callback:
                 pause_callback()
         if should_cancel and should_cancel():
@@ -597,9 +612,11 @@ def verify_hashes(db, progress_cb=None, should_cancel=None, pause_requested=None
 
         pending.append(_read_hash(photo))
         if len(pending) == 100:
-            _flush_hash_checks(db, pending, stats)
+            flush()
+            if stats["cancelled"]:
+                break
 
-    _flush_hash_checks(db, pending, stats)
+    flush()
 
     # A cancelled run verified only a prefix of the library — recording it
     # would let the summary banner claim coverage that doesn't exist.
