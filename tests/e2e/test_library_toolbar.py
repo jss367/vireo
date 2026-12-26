@@ -126,6 +126,40 @@ def test_actions_menu_names_its_targets_and_works_from_the_keyboard(live_server,
     expect(page.locator("#selectedCount")).to_have_text("1")
 
 
+def test_unrated_narrows_an_advanced_expression_instead_of_joining_it(live_server, page):
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    picked = {"mode": "any", "rules": [{"field": "flag", "op": "is", "value": "flagged"}]}
+    page.evaluate("rules => VireoFilter.loadExpression(rules)", picked)
+    page.locator(".vf-filters-btn").click()
+    unrated = page.locator("#vireoFilterPopover .vf-unrated")
+    unrated.click()
+    expect(unrated).to_have_attribute("aria-pressed", "true")
+    root = page.evaluate("VireoFilter.getRules()")
+    assert root["mode"] == "all"
+    assert {"field": "rating", "op": "is", "value": 0} in root["rules"]
+    assert picked in root["rules"]
+
+
+def test_menu_color_on_one_photo_with_that_color_keeps_it(live_server, page):
+    url = live_server["url"]
+    photo_id = live_server["data"]["photos"][0]
+    assert page.request.post(f"{url}/api/photos/{photo_id}/color_label", data={"color": "red"}).ok
+    cards = _open(live_server, page)
+    expect(cards).to_have_count(5)
+    card = page.locator(f'.lv-card[data-photo="{photo_id}"]')
+    expect(card).to_have_attribute("data-color-label", "red")
+    card.locator("input").check()
+    expect(page.locator("#selectedCount")).to_have_text("1")
+    page.locator("#actionMenu").click()
+    with page.expect_response("**/api/batch/color_label"):
+        page.get_by_role("menuitem", name="Set color label to red", exact=True).click()
+    expect(card).to_have_attribute("data-color-label", "red")
+    colors = live_server["db"].conn.execute(
+        "SELECT color FROM photo_color_labels WHERE photo_id=?", (photo_id,)).fetchall()
+    assert [c[0] for c in colors] == ["red"]
+
+
 def test_menu_edit_on_the_whole_view_or_a_large_selection_confirms_its_count(live_server, page):
     _add_photos(live_server, 120)
     cards = _open(live_server, page)

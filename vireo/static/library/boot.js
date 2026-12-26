@@ -550,9 +550,11 @@ function cardInfo(row) {
 }
 
 /** @type {import('./keyboard.js').Review} */
-function review(ids, edit) {
+function review(ids, edit, {toggle = true} = {}) {
   const signal = cancel.signal;
-  if (edit.action === 'color_label' && ids.length === 1 && edit.value) {
+  // A shortcut for the color a single photo already shows clears it. Explicit
+  // menu commands pass toggle:false so they apply the color they name.
+  if (toggle && edit.action === 'color_label' && ids.length === 1 && edit.value) {
     const displayed = shownRow(Number(ids[0]))?.marks().color_label
       ?? results.querySelector('[data-photo="' + ids[0] + '"]')?.getAttribute('data-color-label');
     if (displayed === edit.value) edit = {action:'color_label',value:''};
@@ -1173,7 +1175,7 @@ const directEditLimit = 100;
 /** @param {import('./keyboard.js').Edit} edit */
 function menuEdit(edit) {
   const ids = [...selected];
-  if (ids.length && ids.length <= directEditLimit) return review(ids,edit);
+  if (ids.length && ids.length <= directEditLimit) return review(ids,edit,{toggle:false});
   return previewAction(edit.action,ids,'',undefined,edit);
 }
 el('actionMenu').addEventListener('click', () => {

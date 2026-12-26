@@ -1457,9 +1457,15 @@
   }
 
   function toggleUnrated() {
-    const idx = state.root.rules.findIndex((n) => !isGroup(n) && n.field === 'rating');
+    // Under an OR/NOT root the rating leaves belong to the advanced
+    // expression, so the button is off and a click narrows that expression.
+    const advanced = state.root.mode !== 'all';
+    const idx = advanced ? -1 : state.root.rules.findIndex((n) => !isGroup(n) && n.field === 'rating');
     const clearing = idx >= 0 && sameNode(state.root.rules[idx], UNRATED);
     mutate(() => {
+      if (advanced) {
+        state.root = { mode: 'all', rules: state.root.rules.length ? [state.root] : [] };
+      }
       if (clearing) state.root.rules.splice(idx, 1);
       else if (idx >= 0) state.root.rules[idx] = clone(UNRATED);
       else state.root.rules.unshift(clone(UNRATED));
