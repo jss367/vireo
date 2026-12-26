@@ -236,4 +236,5 @@ class LibrarySources:
         if isinstance(job, ImportFailure):
             raise ValueError(job.message)
         self.previous.pop(key, None)
-        return dict(job=job, message=f"Queued {len(batch['files'])} photos. Follow progress in Jobs.")
+        return dict(job=job, count=len(batch["files"]),
+                    message=f"Queued {len(batch['files'])} photos. Follow progress in Jobs.")

@@ -245,3 +245,28 @@ def test_manual_and_automatic_discovery(app_and_db, tmp_path):
     automatic = wait_for_job_via_client(client, manager.schedule(db.catalog_key, threading.Event()))
     assert automatic["result"]["noop"], automatic
     assert automatic["origin"] != manual["origin"]
+
+
+def test_automatic_discovery_counts_a_queued_import_as_a_change(app_and_db, tmp_path):
+    import threading
+
+    app, db = app_and_db
+    root, client, call = _setup(app_and_db, tmp_path)
+    Image.new("RGB", (64, 64)).save(root / "new.jpg")
+    key = call("save", path=str(root), recursive=False, mode="auto").json["id"]
+    manager = app.extensions["library_sources"]
+    first = wait_for_job_via_client(client, manager.schedule(db.catalog_key, threading.Event()))
+    assert first["status"] == "completed", first
+    rev, when, files = manager.previous[key]
+    manager.previous[key] = (rev, when - 15, files)
+    queued = wait_for_job_via_client(client, manager.schedule(db.catalog_key, threading.Event()))
+    assert queued["status"] == "completed", queued
+    assert not queued["result"]["noop"], queued
+    assert "1 with new results" in queued["result"]["summary"], queued
+    source = db.library.source_by_id(key)
+    assert source["status"].startswith("Queued 1 photos"), source
+    imported = wait_for_job_via_client(client, source["job"])
+    assert imported["status"] == "completed", imported
+    again = wait_for_job_via_client(client, manager.schedule(db.catalog_key, threading.Event()))
+    assert again["result"]["noop"], again
+    assert "0 with new results" in again["result"]["summary"], again
