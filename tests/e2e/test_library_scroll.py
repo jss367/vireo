@@ -278,7 +278,7 @@ def test_tall_window_loads_all_visible_groups_even_with_the_same_cover(live_serv
     assert target.bounding_box()["y"] == pytest.approx(top, abs=1)
 
 
-def test_back_after_narrowing_restores_the_visible_row_between_batches(live_server, page, large_library):
+def test_back_after_filter_restores_the_visible_row_between_batches(live_server, page, large_library):
     page.goto(live_server["url"] + "/library")
     cards = page.locator(".lv-card")
     expect(cards).to_have_count(80)
@@ -287,7 +287,8 @@ def test_back_after_narrowing_restores_the_visible_row_between_batches(live_serv
     target = page.locator(f'.lv-card[data-photo="{large_library[-81]}"]')
     target.evaluate("el => el.scrollIntoView({block:'start'})")
     top = target.bounding_box()["y"]
-    # The sidebar scrolls by itself, so it narrows the view without moving the grid.
+    # A date in the sidebar filters the view. The sidebar scrolls by itself, so
+    # choosing one does not move the grid.
     page.locator("#viewAxes summary", has_text="Dates").click()
     page.locator('#viewAxes [data-row="2024"]').click()
     expect(cards).to_have_count(5)
