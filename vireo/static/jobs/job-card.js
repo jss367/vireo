@@ -83,8 +83,10 @@ function renderCardHeader(job, options, isLive) {
     const status = job.status === 'cancelled' ? 'Canceled' : job.status.charAt(0).toUpperCase() + job.status.slice(1);
     html += '<span class="job-detail-status ' + escapeAttr(job.status) + '">' + escapeHtml(status) + '</span>';
   }
-  if (job.type === 'audit') html += auditLink(job);
-  if (isLive) html += renderJobControls(job);
+  const controls = isLive ? renderJobControls(job) : '';
+  html += job.type === 'audit'
+    ? '<div class="job-audit-actions">' + auditLink(job) + controls + '</div>'
+    : controls;
   html += '</div>';
   if (isLive && (job.control_unavailable_reason || (!job.pausable && job.pause_unavailable_reason))) {
     html += '<div class="job-pause-banner">' + escapeHtml(job.control_unavailable_reason || job.pause_unavailable_reason) + '</div>';
@@ -394,5 +396,6 @@ function auditLink(job) {
     params.set('collection_id', String(cfg.collection_id));
   }
   const hash = cfg.check && cfg.check !== 'all' ? '#' + encodeURIComponent(cfg.check) : '';
-  return '<a href="/audit?' + escapeAttr(params.toString() + hash) + '">Open audit results</a>';
+  return '<a class="job-audit-link" href="/audit?' + escapeAttr(params.toString() + hash) + '">' +
+    'Open audit results <span aria-hidden="true">→</span></a>';
 }
