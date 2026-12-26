@@ -786,6 +786,33 @@ def test_inaturalist_follows_sidebar_and_discards_previous_comparison(live_serve
     assert sources[-1] == sources[1]
 
 
+def test_inaturalist_fills_in_the_username_saved_in_config(live_server, page):
+    """A new origin starts with empty localStorage, so config.json supplies the name."""
+    page.set_default_timeout(5000)
+
+    def config(route):
+        if route.request.method != "GET":
+            route.continue_()
+            return
+        route.fulfill(json={**route.fetch().json(), "inat_login": "birder"})
+
+    page.route("**/api/config", config)
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": [{
+        "species": "Red-tailed Hawk", "taxon_rank": "species", "taxon_id": 1, "inat_id": 10,
+        "photo_count": 1, "best": {"id": 1, "filename": "hawk1.jpg"},
+    }]}))
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    with page.expect_request("**/api/inat/account-species?*") as lookup:
+        _open_page(page, "iNaturalist")
+    assert "login=birder" in lookup.value.url
+    expect(page.get_by_label("iNaturalist username")).to_have_value("birder")
+    expect(page.locator("#queue article")).to_contain_text("hawk1.jpg")
+
+
 def _open_inat_comparison(live_server, page, *, unmatched=False):
     page.set_default_timeout(5000)
     page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
