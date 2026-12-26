@@ -125,11 +125,13 @@ def test_create_observation_success():
             observed_on="2024-06-01",
             latitude=38.9,
             longitude=-77.0,
+            positional_accuracy=30,
             description="Test obs",
             geoprivacy="open",
         )
         assert obs["id"] == 99999
         mock_post.assert_called_once()
+        assert mock_post.call_args.kwargs["json"]["observation"]["positional_accuracy"] == 30
 
 
 def test_create_observation_auth_error():
@@ -1030,6 +1032,7 @@ def test_api_inat_export_includes_zero_coordinates(app_and_db, tmp_path):
                 "photo_id": pid,
                 "latitude": 0.0,
                 "longitude": 0.0,
+                "positional_accuracy": 25,
                 "include_location": True,
             }],
         })
@@ -1043,6 +1046,7 @@ def test_api_inat_export_includes_zero_coordinates(app_and_db, tmp_path):
     metadata = export_photo.call_args.args[4]
     assert metadata["latitude"] == 0.0
     assert metadata["longitude"] == 0.0
+    assert metadata["positional_accuracy"] == 25
 
 
 @pytest.mark.parametrize(
@@ -2118,6 +2122,7 @@ def test_review_uploads_only_the_render_and_opens_unsaved_form(app_and_db, notes
         response = app.test_client().post("/api/inat/review", json={
             "photo_id": pid, "taxon_name": "Finch & friends", "observed_on": "2026-01-02",
             "latitude": 0, "longitude": -45.3, "geoprivacy": "open", "description": notes,
+            "positional_accuracy": 65,
         })
     assert response.status_code == 200, response.get_json()
     post.assert_called_once()
@@ -2126,6 +2131,7 @@ def test_review_uploads_only_the_render_and_opens_unsaved_form(app_and_db, notes
     assert parse_qs(url.query) == {
         "local_photo_id": ["87"], "taxon_name": ["Finch & friends"],
         "observed_on_string": ["2026-01-02"], "latitude": ["0"], "longitude": ["-45.3"],
+        "positional_accuracy": ["65"],
     }
     assert not db.inat.get_submissions([pid])
     with open(source, "rb") as original:
@@ -2179,3 +2185,44 @@ def test_review_without_a_saved_token_asks_for_one_before_upload(app_and_db):
     assert response.status_code == 400
     assert response.get_json()["code"] == "inat_token_needed"
     post.assert_not_called()
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_observation_accuracy_tracks_the_submitted_point(app_and_db, batch):
+    import config as cfg
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "test-token"})
+    kid = db.get_or_create_text_location("Garden terrace")
+    db.set_photo_location(pid, kid)
+    db.commit()
+    client = app.test_client()
+    assert client.put(f"/api/keywords/{kid}", json={
+        "latitude": 1, "longitude": 2, "accuracy_m": 60,
+    }).status_code == 200
+    for fields, expected in [
+        ({}, 60),
+        ({"latitude": 0, "longitude": 0, "positional_accuracy": 10}, 10),
+        ({"latitude": 8, "longitude": 9}, None),
+        ({"latitude": None, "longitude": None}, None),
+    ]:
+        item = {"photo_id": pid, **fields}
+        with patch("inat.submit_observation", return_value=(123, "https://www.inaturalist.org/observations/123")) as submit:
+            if batch:
+                result = client.post("/api/inat/submit-batch", json={"submissions": [item]})
+            else:
+                result = client.post("/api/inat/submit", json=item)
+        assert result.status_code == 200
+        assert submit.call_args.kwargs["positional_accuracy"] == expected
+
+
+@pytest.mark.parametrize("radius", [True, -1, "10", 1.5, 0, 20015088])
+def test_invalid_radius_never_reaches_inaturalist(app_and_db, radius):
+    import config as cfg
+    app, _, pid = app_and_db
+    cfg.save({"inat_token": "test-token"})
+    with patch("inat.submit_observation") as submit:
+        res = app.test_client().post("/api/inat/submit", json={
+            "photo_id": pid, "latitude": 1, "longitude": 0, "positional_accuracy": radius,
+        })
+        assert res.status_code == 400
+        submit.assert_not_called()

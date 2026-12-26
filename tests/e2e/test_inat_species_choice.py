@@ -1,5 +1,6 @@
 """The iNaturalist dialog for a photo that shows more than one species."""
 
+import pytest
 from playwright.sync_api import expect
 
 OPTIONS = [
@@ -952,3 +953,34 @@ def test_token_retry_sends_the_later_observation_after_an_earlier_success(live_s
     page.locator("#inatSubmitBtn").click()
     expect(page.locator("#inatStatus1")).to_contain_text("Submitted")
     assert [s["photo_id"] for s in submissions] == [1, 2, 2]
+
+
+@pytest.mark.parametrize("include_location", [True, False])
+def test_place_accuracy_is_editable_and_bound_to_the_outgoing_point(live_server, page, include_location):
+    data = {**_prepared("direct", OPTIONS), "positional_accuracy": 70}
+    page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=data))
+    page.route("**/api/inat/submit", lambda route: route.fulfill(
+        json={"observation_url": "https://www.inaturalist.org/observations/1"}))
+    page.goto(live_server["url"] + "/library")
+    page.evaluate("submitToInat(1)")
+    radius = page.locator("#inatRadius0")
+    expect(radius).to_have_value("70")
+    page.locator("#inatLat0").fill("0")
+    expect(radius).to_have_value("")
+    radius.fill("0")
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("#inatGeoHint0")).to_contain_text("whole number")
+    radius.fill("30")
+    include = page.locator("#inatIncludeLocation0")
+    include.uncheck()
+    expect(radius).to_be_disabled()
+    if include_location:
+        include.check()
+    with page.expect_request("**/api/inat/submit") as request:
+        page.locator("#inatSubmitBtn").click()
+    body = request.value.post_data_json
+    if include_location:
+        assert body["positional_accuracy"] == 30
+    else:
+        assert body["latitude"] is body["longitude"] is None
+        assert "positional_accuracy" not in body

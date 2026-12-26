@@ -1,7 +1,7 @@
 import {button, entry, node} from './controls.js';
-import {request} from './shared.js';
+import {placeEditor, request} from './shared.js';
 
-/** @typedef {{id:number, name:string, type:string, count:number, parent?:string}} Tag */
+/** @typedef {KeywordRecord & {type:string, count:number, parent?:string}} Tag */
 /** @typedef {{keywords:Tag[], count:number, unlocated:number}} Selection */
 /** @typedef {(action:string, body:Record<string,unknown>, confirmation?:VireoConfirmOptions)=>Promise<void>} Save */
 
@@ -21,6 +21,16 @@ function tagRow(data, save, tag) {
   row.append(label);
   const missing = data.count - tag.count;
   if (tag.type === 'location') {
+    const pinned = tag.latitude != null && tag.longitude != null;
+    if (tag.latitude != null && tag.longitude != null) {
+      label.append(node('small', 'Place pin · ' + tag.latitude.toFixed(5) + ', ' + tag.longitude.toFixed(5) +
+        (tag.accuracy_m ? ' · ±' + tag.accuracy_m.toLocaleString() + ' m' : '')));
+    }
+    const pin = button(pinned ? 'Edit place pin…' : 'Set place pin…', async () => {
+      const editor = await placeEditor();
+      if (row.isConnected) editor.editPoint(tag, () => document.dispatchEvent(new Event('photo:metadatachanged')));
+    });
+    label.append(pin);
     if (data.unlocated) {
       const fill = button('Fill ' + data.unlocated, () => save('location', {keyword_id:tag.id, only_unlocated:true}));
       fill.title = 'Assign ' + tag.name + ' only to photos with no location';

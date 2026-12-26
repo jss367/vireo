@@ -123,6 +123,21 @@ function insert(rows, batch, page, earlier, card) {
   }
 }
 
+/** @param {() => void} schedule @param {AbortSignal} signal @param {() => void} cancel */
+function watchGrid(schedule, signal, cancel) {
+  // In a narrow window the whole library scrolls, including the sidebar.
+  results.addEventListener('focusin',schedule,{signal});
+  main.addEventListener('scroll', schedule, {passive:true, signal});
+  library.addEventListener('scroll', schedule, {passive:true, signal});
+  const resize = new ResizeObserver(schedule);
+  resize.observe(library);
+  resize.observe(results);
+  signal.addEventListener('abort', () => {
+    resize.disconnect();
+    cancel();
+  }, {once:true});
+}
+
 /**
  * @param {{data:Row, page:number, size:number, signal:AbortSignal,
  *   card:(row:Row)=>HTMLElement, read:(page:number,anchor?:number)=>Promise<Row>,
@@ -188,6 +203,8 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
   const keepVisible = trackWidth();
   function check() {
     frame = 0;
+    // A hidden grid has zero height. It can't tell us to fetch another page.
+    if (!results.getClientRects().length) return;
     keepVisible();
     const bounds = library.getBoundingClientRect();
     const grid = results.getBoundingClientRect();
@@ -199,17 +216,7 @@ export function showGrid({data, page, size, signal, card, read, remember}) {
   function schedule() {
     if (!frame && !signal.aborted) frame = requestAnimationFrame(check);
   }
-  // In a narrow window the whole library scrolls, including the sidebar.
-  results.addEventListener('focusin',schedule,{signal});
-  main.addEventListener('scroll', schedule, {passive:true, signal});
-  library.addEventListener('scroll', schedule, {passive:true, signal});
-  const resize = new ResizeObserver(schedule);
-  resize.observe(library);
-  resize.observe(results);
-  signal.addEventListener('abort', () => {
-    resize.disconnect();
-    cancelAnimationFrame(frame);
-  }, {once:true});
+  watchGrid(schedule, signal, () => cancelAnimationFrame(frame));
   schedule();
   // The saved card can be on the last row of this batch. Scrolling clamps
   // at the current end until the adjacent batch arrives.

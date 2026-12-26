@@ -98,6 +98,9 @@ def _metadata_args(metadata: dict) -> list[str]:
             f"-EXIF:GPSLongitudeRef={'E' if longitude >= 0 else 'W'}",
         ])
 
+        if metadata.get("positional_accuracy") is not None:
+            args.append(f"-EXIF:GPSHPositioningError={metadata['positional_accuracy']}")
+
     description = str(metadata.get("description") or "").strip()
     if description:
         args.extend([

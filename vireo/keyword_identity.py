@@ -170,8 +170,8 @@ def validate_import_locations(db, photo_id, flat_keywords, hierarchical_keywords
         raise ValueError('Imported keywords resolve to different linked places; choose one location before importing.')
 
 
-def grouped_keywords(db):
-    rows = [dict(r) for r in db.keyword_tree.list_all()]
+def grouped_keywords(db, *, library=False):
+    rows = [dict(r) for r in db.keyword_tree.list_all(library=library)]
     identities = {r['id']: r['identity'] for r in db.keyword_merges.identities()}
     paths = keyword_paths(rows)
     groups = defaultdict(list)
@@ -182,7 +182,7 @@ def grouped_keywords(db):
     # Count the union of each member's subtree, preserving the management
     # page's existing parent counts without summing overlapping photos.
     counts = {r['identity']: r for r in db.keyword_merges.identity_photo_counts(
-        db.catalog_key,
+        db.catalog_key, library=library,
     )}
     aliases = defaultdict(list)
     for row in db.keyword_merges.alias_paths():
@@ -202,12 +202,12 @@ def grouped_keywords(db):
     return result
 
 
-def location_candidates(db):
+def location_candidates(db, *, library=False):
     """Preview global effects for visible leaf keywords, never infer a match."""
     rows = [dict(r) for r in db.keyword_merges.candidate_rows()]
     paths = keyword_paths(rows)
     by_id = {r['id']: r for r in rows}
-    visible = {r['id'] for r in db.keyword_tree.get_tree()}
+    visible = {r['id'] for r in db.keyword_tree.get_tree(library=library)}
     parents = {r['parent_id'] for r in rows}
     children = defaultdict(list)
     for row in rows:
@@ -248,12 +248,12 @@ def location_candidates(db):
     return result
 
 
-def reconcile_location(db, source_id, target_id):
+def reconcile_location(db, source_id, target_id, *, library=False):
     """Apply one reviewed pair atomically, retaining its import spelling/path."""
     with db.transaction():
         # Reserve the writer before validating a preview that may be stale.
         db.keyword_merges.reserve_writer()
-        candidate = next((c for c in location_candidates(db)
+        candidate = next((c for c in location_candidates(db, library=library)
                           if c['source_id'] == source_id and c['target_id'] == target_id), None)
         if candidate is None:
             raise ValueError('This location match is no longer available. Refresh the preview.')
@@ -921,7 +921,7 @@ def _describe_merged_children(db, plan, rows, paths, new_paths):
                             or new_paths.get(entry['into_id']))
 
 
-def preview_keyword_merge(db, keyword_ids, target_id, overrides=None):
+def preview_keyword_merge(db, keyword_ids, target_id, overrides=None, *, library=False):
     """Validate an explicit merge and describe its catalog-wide effects.
 
     The retained row's attributes are defaults, not fixed points: ``overrides``
@@ -933,7 +933,7 @@ def preview_keyword_merge(db, keyword_ids, target_id, overrides=None):
     """
     overrides = _validated_merge_overrides(keyword_ids, target_id, overrides)
     selected = set(keyword_ids)
-    visible = {r['id'] for r in db.keyword_tree.get_tree()}
+    visible = {r['id'] for r in db.keyword_tree.get_tree(library=library)}
     if not selected <= visible:
         raise ValueError('A selected keyword is no longer available in this library. Refresh the list.')
     rows = [dict(r) for r in db.keyword_merges.all_rows()]
@@ -963,6 +963,13 @@ def preview_keyword_merge(db, keyword_ids, target_id, overrides=None):
     resolved['is_species'] = 1 if is_species_keyword else 0
 
     notes = _settle_location_fields(resolved)
+    # Only carry a radius from a record at the chosen point. A newly typed
+    # point has unknown accuracy, even if the kept row had a radius.
+    resolved['accuracy_m'] = next((
+        r['accuracy_m'] for r in records
+        if resolved['type'] == 'location' and r['accuracy_m'] is not None
+        and r['latitude'] == resolved['latitude'] and r['longitude'] == resolved['longitude']
+    ), None)
 
     # Replay the write path's reparenting so the preview can name each
     # descendant's fate and the merge can queue its sidecar path rewrite.
@@ -1014,11 +1021,11 @@ def preview_keyword_merge(db, keyword_ids, target_id, overrides=None):
     return result
 
 
-def merge_keywords(db, keyword_ids, target_id, preview_token, overrides=None):
+def merge_keywords(db, keyword_ids, target_id, preview_token, overrides=None, *, library=False):
     """Merge a reviewed selection atomically, including pending sidecar edits."""
     with db.transaction():
         db.keyword_merges.reserve_writer()
-        preview = preview_keyword_merge(db, keyword_ids, target_id, overrides)
+        preview = preview_keyword_merge(db, keyword_ids, target_id, overrides, library=library)
         if preview['requires_choice']:
             raise ValueError('Choose which linked place or species the combined keyword keeps.')
         if preview_token != preview['preview_token']:
@@ -1172,7 +1179,7 @@ def _apply_merge_overrides(db, target_id, resolved):
     current = db.keyword_merges.identity_fields(target_id)
     changed = {field: resolved[field] for field in
                ('name', 'parent_id', 'type', 'place_id', 'taxon_id',
-                'source_taxon_id', 'latitude', 'longitude', 'is_species')
+                'source_taxon_id', 'latitude', 'longitude', 'accuracy_m', 'is_species')
                if resolved[field] != current[field]}
     if not changed:
         return

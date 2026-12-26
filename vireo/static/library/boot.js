@@ -1,6 +1,6 @@
 import {bindInspector,visualSearchStatus} from './inspector.js';
 import {disclosure} from './stacks.js';
-import {bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
+import {keywordManager,bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {mapView} from './map.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,panel,panelSignal,dialogGeneration} from './controls.js';
@@ -183,6 +183,7 @@ async function openSaved(id, push = true) {
   if (push && grid) savePosition();
   const seq = ++generation;
   opening = id;
+  el('keywordManager').hidden = true;
   el('libraryFilters').inert = true;
   ready = false;
   updateInspector();
@@ -258,7 +259,8 @@ function setViewInert(inert) {
 }
 function toolbar() {
   const classic = classicPath() === '/browse' ? 'Browse' : tools.get(tool);
-  el('leaveLibrary').textContent = 'Classic ' + classic;
+  el('leaveLibrary').hidden = tool === 'keywords';
+  el('leaveLibrary').textContent = tool === 'keywords' ? '' : 'Classic ' + classic;
   el('leaveLibrary').title = 'Open the full tool with its original settings and photo selection';
   document.title = (tools.get(tool) || 'Browse') + ' · Vireo';
   const grid = reviewTools.has(tool) || ['browse','process','export'].includes(tool);
@@ -813,6 +815,27 @@ function tint(card,row) {
   else card.removeAttribute('data-color-label');
 }
 
+/** @param {string} identity @param {string} label */
+function showKeywordPhotos(identity, label) {
+  refine({field:'keyword_identity', op:'equals', value:identity, label});
+  tool = 'browse';
+  change();
+}
+
+async function manageKeywords(name = '') {
+  const gen = generation;
+  const manager = await keywordManager();
+  if (gen !== generation || tool !== 'keywords') return;
+  const section = el('keywordManager');
+  section.hidden = false;
+  section.closest('main')?.scrollTo(0, 0);
+  await manager.showManager(name, showKeywordPhotos);
+}
+el('backToKeywords').addEventListener('click', async () => {
+  await load();
+  el('toolSummary').querySelector('button')?.focus();
+});
+
 /** @param {Data} row */
 function card(row) {
   const div = node('article','',row.cover ? 'lv-frame' : 'lv-card');
@@ -849,12 +872,15 @@ function card(row) {
       modal.append(strip);
     }));
   } else if (row.identity) {
-    div.append(button('View photos', () => {
-      if (tool === 'keywords') refine({field:'keyword_identity', op:'equals', value:row.identity, label:row.label});
-      else refine({field:'species_branch',op:'exact',value:row.identity,workspace_id:null,label:row.label});
+    const actions = node('div', '', 'lv-tag-actions');
+    actions.append(button('View photos', () => {
+      if (tool === 'keywords') return showKeywordPhotos(row.identity, row.label);
+      refine({field:'species_branch',op:'exact',value:row.identity,workspace_id:null,label:row.label});
       tool='browse';
       change();
     }));
+    if (tool === 'keywords') actions.append(button('Manage…', () => manageKeywords(row.label)));
+    div.append(actions);
   } else {
     div.addEventListener('contextmenu', event => {
       event.stopPropagation();
@@ -1004,7 +1030,10 @@ function render(position) {
   }
   if (tool === 'inaturalist') return showComparison(results,scope,cancel.signal,comparisonPhotos());
   if (tool === 'map') return mapView(result,detail,cancel.signal);
-  if (tool === 'keywords') status.textContent = total + ' tags used in this view';
+  if (tool === 'keywords') {
+    status.append(button('Manage keywords', () => manageKeywords(), 'lv-primary'),
+      '  ' + total.toLocaleString() + ' tags used in this view');
+  }
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
   if (tool === 'process' || tool === 'export') status.append(button(
     (tool === 'process' ? 'Preview process' : 'Preview export') + '…',()=>previewAction(tool),'lv-primary'));
@@ -1056,6 +1085,7 @@ async function load(anchor=0, initial=null, position=undefined, expand=false) {
   const checkSelection = dirty && selected.size;
   const within = checkSelection && selected.size <= 1000 ? [...selected] : undefined;
   opening = 0;
+  el('keywordManager').hidden = true;
   cancel.abort();
   grid = undefined;
   dirty = false;
@@ -1442,7 +1472,7 @@ document.addEventListener('vireo:edit-history-changed', () => {
 // A load in flight may have read before this write; it reconciles when done.
 const metadataChanged = () => {
   dirty = true;
-  if (ready && !dialog.open) void reconcile();
+  if (ready && !dialog.open && el('keywordManager').hidden) void reconcile();
 };
 document.addEventListener('photo:metadatachanged', metadataChanged);
 for (const event of ['lightbox:flagchanged','lightbox:photodeleted','lightbox:renderchanged',

@@ -15,12 +15,12 @@ lives with the other place routes in ``web/locations.py``.
 from __future__ import annotations
 
 import logging
-import math
 from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
 from services.maintenance_history import clean_keywords_with_history
-from services.pending_changes import queue_keyword_add, queue_keyword_remove
+from services.pending_changes import queue_keyword_add, queue_keyword_remove, queue_location_sync_if_enabled
+from web.location_edits import accuracy_error
 from web.settings import LOCATION_KEYWORDS_SETTING, workspace_effective_setting
 
 if TYPE_CHECKING:
@@ -61,7 +61,7 @@ def _keyword_update_fields(body: JsonDict) -> tuple[JsonDict, str | None]:
         value = fields[key]
         if (
             isinstance(value, bool) or not isinstance(value, int | float)
-            or not math.isfinite(value) or not -limit <= value <= limit
+            or not -limit <= value <= limit
         ):
             return fields, f"{key} must be a number from {-limit:g} to {limit:g} or null"
         fields[key] = float(value)
@@ -231,6 +231,44 @@ def _queue_location_path_changes(
                 )
 
 
+def _save_place_point(
+    db: Database, keyword_id: int, data: JsonDict, fields: JsonDict, json_error: JsonError,
+) -> ResponseReturnValue:
+    """Save one location atomically, including its pending sidecar changes."""
+    if set(fields) != set(_COORDINATE_LIMITS):
+        return json_error("Supply latitude and longitude together, separately from other edits.", 400)
+    radius = data.get("accuracy_m")
+    if invalid := accuracy_error(radius):
+        return json_error(invalid, 400)
+    if (fields["latitude"] is None) != (fields["longitude"] is None):
+        return json_error("Supply both coordinates or clear both.", 400)
+    if radius is not None and fields["latitude"] is None:
+        return json_error("Accuracy requires coordinates.", 400)
+    with db.transaction(immediate=True):
+        row = db.keyword_merges.identity_fields(keyword_id)
+        if row is None:
+            return json_error("Keyword not found.", 404)
+        if row["type"] != "location":
+            return json_error("Only location keywords have map pins.", 400)
+        if "expected" in data and data["expected"] != {
+            key: row[key] for key in ("name", "place_id", "latitude", "longitude", "accuracy_m")
+        }:
+            return json_error("This location changed. Reopen the keyword manager and try again.", 409)
+        moved = any(row[key] != value for key, value in fields.items())
+        affected = db.photo_keywords.photo_workspaces_tagged_with(keyword_id) if moved else []
+        ids = [photo["photo_id"] for photo in affected]
+        before = db.locations.get_effective(ids, verify_workspace=False)
+        db.keyword_tree.apply_update(keyword_id, {**fields, "accuracy_m": radius})
+        after = db.locations.get_effective(ids, verify_workspace=False)
+        # Leave unrelated sidecar work untouched when a camera, reviewed
+        # point or another tagged place still supplies the same location.
+        for photo in affected:
+            pid = photo["photo_id"]
+            if before.get(pid) != after.get(pid):
+                queue_location_sync_if_enabled(db, pid, workspace_id=photo["workspace_id"])
+    return jsonify({"ok": True, "keyword_id": keyword_id, "merged": False})
+
+
 def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
     """Build the keywords blueprint.
 
@@ -249,12 +287,12 @@ def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint
     @blueprint.route('/api/keywords/identities')
     def api_keyword_identities() -> ResponseReturnValue:
         from keyword_identity import grouped_keywords
-        return jsonify(grouped_keywords(get_db()))
+        return jsonify(grouped_keywords(get_db(), library=request.args.get("library") == "1"))
 
     @blueprint.route('/api/keywords/location-matches')
     def api_keyword_location_matches() -> ResponseReturnValue:
         from keyword_identity import location_candidates
-        return jsonify(location_candidates(get_db()))
+        return jsonify(location_candidates(get_db(), library=request.args.get("library") == "1"))
 
     @blueprint.route('/api/keywords/reconcile-location', methods=['POST'])
     def api_reconcile_keyword_location() -> ResponseReturnValue:
@@ -265,7 +303,9 @@ def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint
         ):
             return json_error('source_id and target_id must be integers', 400)
         try:
-            result = reconcile_location(get_db(), body['source_id'], body['target_id'])
+            result = reconcile_location(
+                get_db(), body['source_id'], body['target_id'], library=request.args.get("library") == "1",
+            )
         except ValueError as error:
             return json_error(str(error), 400)
         return jsonify(result)
@@ -282,10 +322,11 @@ def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint
             return json_error('Expected the merge settings as an object.', 400)
         try:
             args = (get_db(), body.get('keyword_ids'), body.get('target_id'))
+            library = request.args.get("library") == "1"
             if request.path.endswith('/merge-preview'):
-                result = preview_keyword_merge(*args, overrides)
+                result = preview_keyword_merge(*args, overrides, library=library)
             else:
-                result = merge_keywords(*args, body.get('preview_token'), overrides)
+                result = merge_keywords(*args, body.get('preview_token'), overrides, library=library)
         except ValueError as error:
             return json_error(str(error), 400)
         return jsonify(result)
@@ -337,9 +378,14 @@ def create_keywords_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint
     def api_update_keyword(keyword_id: int) -> ResponseReturnValue:
         db = get_db()
         body = request.get_json(silent=True) or {}
-        body, invalid = _keyword_update_fields(body)
+        if not isinstance(body, dict):
+            return json_error("Expected a keyword edit.", 400)
+        fields, invalid = _keyword_update_fields(body)
         if invalid is not None:
             return json_error(invalid, 400)
+        if "accuracy_m" in body:
+            return _save_place_point(db, keyword_id, body, fields, json_error)
+        body = fields
         # Capture old identity and tagged photos BEFORE the update: a rename
         # or retype can merge this row into a normalized same-slot peer, in
         # which case the original id and its photo_keywords rows are gone

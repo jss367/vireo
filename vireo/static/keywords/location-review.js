@@ -2,7 +2,7 @@
 // into its linked place.
 
 import { state } from './state.js';
-import { loadKeywords } from './loading.js';
+import { loadKeywords, managerUrl } from './loading.js';
 import { keywordErrorMessage } from './merge-helpers.js';
 import { escapeHtml, showToast } from './shared.js';
 
@@ -10,7 +10,7 @@ export async function loadLocationMatches() {
   const container = /** @type {HTMLElement} */ (document.getElementById('kwLocationMatches'));
   container.textContent = 'Loading matches…';
   try {
-    const response = await fetch('/api/keywords/location-matches');
+    const response = await fetch(managerUrl('location-matches'));
     if (!response.ok) throw new Error('Could not load location matches.');
     /** @type {KeywordLocationMatch[]} */ const matches = await response.json();
     container.innerHTML = matches.length ? matches.map(c =>
@@ -37,7 +37,7 @@ export function bindLocationReview() {
     if (!button) return;
     button.disabled = true;
     try {
-      const response = await fetch('/api/keywords/reconcile-location', {
+      const response = await fetch(managerUrl('reconcile-location'), {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({source_id: Number(button.dataset.source), target_id: Number(button.dataset.target)})
       });

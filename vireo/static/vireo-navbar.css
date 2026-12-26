@@ -1841,7 +1841,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .inat-scope { display: flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--text-secondary); font-size: 13px; }
 .inat-card-fields, .inat-quick { display: flex; flex-direction: column; min-width: 0; gap: 15px; }
 .inat-field-row, .inat-geo-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(146px, 38%); gap: 10px; }
-.inat-geo-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 10px 0 6px; }
+.inat-geo-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 10px 0 6px; }
 .inat-coordinates, .inat-handoff { padding-top: 14px; border-top: 1px solid var(--border-primary); }
 .inat-card-fields label, .inat-quick legend { display: block; color: var(--text-secondary); font-size: 13px; font-weight: 550; min-width: 0; }
 .inat-modal label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 7px; cursor: pointer; }

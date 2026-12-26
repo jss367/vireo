@@ -48,6 +48,7 @@ from typing import Any
 from keyword_normalization import normalize_keyword_display
 from repositories import chunks
 from repositories.identity_alternatives import retarget_candidate_names
+from repositories.photo_sql import keyword_photo_scope
 from repositories.species_curation import SpeciesCurationRepository
 from repositories.subject_observations import protect_confirmations
 
@@ -68,16 +69,16 @@ class KeywordTreeRepository:
 
     # -- tree and listing reads ----------------------------------------------
 
-    def get_tree(self) -> list[sqlite3.Row]:
+    def get_tree(self, *, library: bool = False) -> list[sqlite3.Row]:
         """Return keywords used by photos in the active workspace, plus ancestors."""
+        scope, params = keyword_photo_scope(self.workspace_id, library=library)
         return self.conn.execute(
-            """WITH RECURSIVE
+            f"""WITH RECURSIVE
                leaf_kw AS (
                    SELECT DISTINCT pk.keyword_id AS id
                    FROM photo_keywords pk
                    JOIN photos p ON p.id = pk.photo_id
-                   JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-                   WHERE wf.workspace_id = ?
+                   {scope}
                ),
                ancestors AS (
                    SELECT id FROM leaf_kw
@@ -91,11 +92,11 @@ class KeywordTreeRepository:
                FROM keywords k
                JOIN ancestors a ON a.id = k.id
                ORDER BY k.name""",
-            (self.workspace_id,),
+            params,
         ).fetchall()
 
 
-    def list_all(self) -> list[sqlite3.Row]:
+    def list_all(self, *, library: bool = False) -> list[sqlite3.Row]:
         """Return keywords used in the active workspace (plus ancestors) with photo counts, type, and taxon info.
 
         Both counts are grouped aggregates over one materialized pass of the
@@ -106,15 +107,14 @@ class KeywordTreeRepository:
         re-ran the link scan for every row: about 150 s on a 65k-photo
         workspace, which left the Keywords page empty.
         """
-        ws = self.workspace_id
+        scope, params = keyword_photo_scope(self.workspace_id, library=library)
         return self.conn.execute(
-            """WITH RECURSIVE
+            f"""WITH RECURSIVE
                ws_links AS MATERIALIZED (
                    SELECT pk.keyword_id, pk.photo_id
                    FROM photo_keywords pk
                    JOIN photos p ON p.id = pk.photo_id
-                   JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-                   WHERE wf.workspace_id = ?
+                   {scope}
                ),
                ws_kw AS (SELECT DISTINCT keyword_id AS id FROM ws_links),
                ancestors AS (
@@ -149,7 +149,7 @@ class KeywordTreeRepository:
                    GROUP BY keyword_id
                )
                SELECT k.id, k.name, k.parent_id, k.type, k.taxon_id,
-                      k.latitude, k.longitude, k.place_id,
+                      k.latitude, k.longitude, k.place_id, k.accuracy_m,
                       t.name AS taxon_name, t.common_name AS taxon_common_name,
                       COALESCE(sc.photo_count, 0) AS photo_count,
                       COALESCE(dc.direct_photo_count, 0) AS direct_photo_count
@@ -159,7 +159,7 @@ class KeywordTreeRepository:
                LEFT JOIN subtree_counts sc ON sc.id = k.id
                LEFT JOIN direct_counts dc ON dc.id = k.id
                ORDER BY k.name""",
-            (ws,),
+            params,
         ).fetchall()
 
 
@@ -285,6 +285,9 @@ class KeywordTreeRepository:
 
     def apply_update(self, keyword_id: int, updates: Mapping[str, Any]) -> None:
         """Write the resolved ``updates`` column map to one keyword (no commit)."""
+        if ("latitude" in updates or "longitude" in updates or updates.get("type", "location") != "location"):
+            # An unrelated coordinate replacement cannot inherit the old radius.
+            updates = {"accuracy_m": None, **updates}
         previous = self.rename_state(keyword_id) if 'name' in updates else None
         set_clause = ", ".join(f"{k} = ?" for k in updates)
         values = list(updates.values()) + [keyword_id]

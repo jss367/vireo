@@ -7,7 +7,7 @@
 #library [hidden] { display:none !important; }
 #library :is(main,aside) { min-width:0; overflow:auto; padding:16px 20px 48px; }
 #library aside { border-right:1px solid var(--border-secondary); padding:18px 14px 44px; background:var(--bg-secondary); scroll-padding-top:52px; }
-#library :is(select,button,input:not([type=checkbox])):not(:where(.vf-bar *, .website section *, .website header *)) { border:1px solid var(--border-secondary); color:inherit;
+#library :is(select,button,input:not([type=checkbox])):not(:where(.vf-bar *, .website section *, .website header *, #keywordManager *)) { border:1px solid var(--border-secondary); color:inherit;
   background:var(--bg-tertiary); border-radius:6px; font:inherit; padding:5px 9px; min-width:0; max-width:100%; }
 #library :is(button,select,summary) { cursor:pointer; }
 #library button:hover:not(:where(.vf-bar *)) { background:color-mix(in srgb,var(--accent) 14%,var(--bg-secondary)); border-color:var(--accent); }
@@ -102,6 +102,9 @@
 #library :is(.lv-card,.lv-frame):has(> button:first-child:focus-visible) { outline:2px dashed var(--text-primary); outline-offset:3px; }
 #library :is(.lv-card,.lv-frame) > button:first-child:focus-visible { outline:none; }
 #library .lv-card button { width:100%; padding:0; border:0; background:none; text-align:left; }
+#library .lv-tag-actions { display:flex; flex-wrap:wrap; border-top:1px solid var(--border-primary); }
+#library .lv-tag-actions button { flex:1 0 auto; width:auto; text-align:center; color:var(--text-secondary); font-size:13px; padding:7px 10px; }
+#library .lv-tag-actions button:hover { color:var(--accent); background:var(--accent-dim); }
 #library .lv-card img { display:block; aspect-ratio:1.4; width:100%; object-fit:contain; background:#111; }
 #library .lv-thumbnail { display:block; position:relative; }
 #library .lv-thumbnail span { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none;

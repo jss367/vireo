@@ -186,9 +186,19 @@ Cameras and lenses use recorded names. Imports shows recorded import collections
 
 In **Saved views**, use the menu beside a name to pin, duplicate, rename, group, delete or restore. Group names organize views without changing their membership.
 
+## Keywords and saved places
+
+**Keywords** shows tags used in the current photo view. Choose **View photos** on a tag to see the matching photos. **Manage…** opens the editor with that name in the search box. **Manage keywords** opens the full list. You can rename, retype, merge, delete or link tags there. These changes apply across the catalog, including photos outside the current view. Choose **← Keywords in this view** to return with your filters intact.
+
+To give a location a point without changing its name, choose **Set pin…** beside the location. You can also select a photo in **Browse** and choose **Set place pin…** beside its location in the Inspector. Click the map, drag the pin or paste latitude and longitude in decimal degrees. You can enter coordinates even if the map is unavailable.
+
+**Accuracy radius (m)** is optional. Use a distance in meters large enough to include where the subject could have been. Leave it blank if you don't know. The saved point supplies coordinates only when a photo has no higher-priority position, such as camera GPS or a reviewed pin. **Edit pin…** lets you change or remove it.
+
+When the photo uses the saved point, the iNaturalist submission form includes the radius. You can change it for that observation. Editing the coordinates clears the estimate. Turning off **Include coordinates** omits both the point and its radius. Review geoprivacy before sharing a private location.
+
 ## Tool limits and edits
 
-Life List shows your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. The Highlights page ranks every species in the view, including species that only have AI predictions, and leaves out rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the Library tools for catalog-wide keyword management.
+Life List shows your highest-ranked eligible highlight in each group. With no highlight in the view, the group uses rating, then quality. The Highlights page ranks every species in the view, including species that only have AI predictions, and leaves out rejected frames. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools.
 
 Use **Actions** on a selection, or on the whole matching set when nothing is selected. The menu’s first line says which. A checked stack includes its matching frames. A rating, flag or color label applies at once to a selection of up to 100 photos. For a larger selection or the whole view, review the count and confirm. Ratings, flags and color labels change shared photo metadata. The original settings context still holds undo history. Starting a review from a saved or filtered view fixes its photos as a review set. Later changes to a live view leave the review set intact. Vireo names the set after the view or its filters and the date, for example *Brazil 2026 · Dec 25, 2026*, and the review tool shows that name in its photo picker. When you choose a review tab on a view that already has a review set, **Continue review of** that set is the first choice, with the set's photo count and date. **Start a new review** makes another set from the photos in the view now. A review set keeps its photos when the view stops matching them, so **Continue review of** stays on the tab when the view has no photos left, and beside checked photos. **Start a new review** is offered only while the view has photos. **Library tools → Reopen review** lists every review set with its photo count and date. To name a set yourself, choose **Actions → Fixed collection**. A collection spanning several earlier photo sets only appears in pickers that can show all its photos. The separate **Review** tab opens encounter review with its own history.
 

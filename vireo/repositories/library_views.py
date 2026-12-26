@@ -7,6 +7,9 @@ from typing import Any, NamedTuple
 from repositories.collections import CollectionRepository
 from repositories.keyword_identity_sql import identity_sql
 from repositories.photo_sql import (
+    LIBRARY_VISIBLE as _VISIBLE,
+)
+from repositories.photo_sql import (
     LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE,
     PHOTO_DATE_ASC_ORDER,
     PHOTO_DATE_DESC_ORDER,
@@ -15,9 +18,6 @@ from repositories.photo_sql import (
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
 
-# Separate indexed membership for whole folders and individual photos.
-_VISIBLE = """(p.folder_id IN (SELECT folder_id FROM library_folders)
-              OR p.id IN (SELECT photo_id FROM library_photos))"""
 _ONLINE = "f.status IN ('ok','partial')"
 _TAG_LABEL = "coalesce(t.common_name, t.name, k.name)"
 _TAG_TAXON = """LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
@@ -646,6 +646,14 @@ class LibraryRepository:
                 SELECT name, type, total FROM ranked WHERE position <= 5 ORDER BY type, position""",
             rel.params,
         )]
+
+    def place_points(self, ids: list[int]) -> dict[int, dict]:
+        """Read only the saved pins for the places in the Inspector selection."""
+        return {row["id"]: dict(row) for row in self.conn.execute(
+            """SELECT id, place_id, latitude, longitude, accuracy_m FROM keywords
+               WHERE type='location' AND id IN (SELECT value FROM json_each(?))""",
+            (json.dumps(ids),),
+        )}
 
     def keyword_choices(self, term: str, location: bool) -> list[dict]:
         """Suggest saved tags without computing subtree counts for the entire catalog."""

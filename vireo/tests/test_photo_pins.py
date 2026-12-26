@@ -115,3 +115,57 @@ def test_invalid_pin_requests_do_not_write(pins):
     for lat, lng in [(90, -180), (-90, 180), (0, 0)]:
         point = {**review(client, ids), "latitude": lat, "longitude": lng}
         assert client.post(URL + "save", json=point).json == {"applied": len(ids)}
+
+
+def test_saved_place_pin_supplies_only_missing_gps_and_keeps_name(pins):
+    client, db, ids = pins
+    a, b, c = ids
+    kid = db.get_or_create_text_location("Garden terrace")
+    for pid in ids:
+        db.set_photo_location(pid, kid)
+    db.conn.execute("UPDATE photos SET latitude=5, longitude=12 WHERE id=?", (b,))
+    db.commit()
+    assert client.post(URL + "save", json=review(client, [c])).status_code == 200
+    previous = db.locations.get_effective(ids)
+    for pid in ids:
+        db.pending_changes.cancel(pid, "location")
+    db.commit()
+    body = {"latitude": 0, "longitude": 13, "accuracy_m": 80}
+    endpoint = f"/api/keywords/{kid}"
+    assert client.put(endpoint, json=body).status_code == 200
+    locations = db.locations.get_effective(ids)
+    queued = [row["photo_id"] for row in db.pending_changes.list_all() if row["change_type"] == "location"]
+    assert queued == [a]
+    assert locations[a]["source"] == "keyword"
+    assert locations[a]["keyword_location_name"] == "Garden terrace"
+    assert {key: locations[a][key] for key in body} == body
+    assert locations[b] == previous[b]
+    assert locations[c] == previous[c]
+    assert client.get(f"/api/inat/prepare/{a}").json["positional_accuracy"] == 80
+    for protected in (b, c):
+        assert client.get(f"/api/inat/prepare/{protected}").json["positional_accuracy"] is None
+    record = next(row for row in client.get("/api/keywords/identities").json if row["id"] == kid)
+    expected = {k: record[k] for k in ("name", "latitude", "longitude", "place_id", "accuracy_m")}
+    assert expected["accuracy_m"] == 80
+    edit = {**body, "accuracy_m": 70, "expected": expected}
+    assert client.put(endpoint, json=edit).status_code == 200
+    assert client.put(endpoint, json=edit).status_code == 409
+    assert client.put(endpoint, json=dict.fromkeys(body)).status_code == 200
+    assert db.locations.get_effective(ids) == previous
+
+
+def test_saved_pin_rejects_invalid_coordinates_accuracy_and_type(pins):
+    client, db, _ = pins
+    kid = db.get_or_create_text_location("Meadow")
+    general = db.keywords.add("Blue")
+    db.commit()
+    valid = {"latitude": 0, "longitude": 0, "accuracy_m": 1}
+    assert client.put(f"/api/keywords/{general}", json=valid).status_code == 400
+    for change in [
+        {"accuracy_m": True}, {"accuracy_m": 0}, {"accuracy_m": -1}, {"accuracy_m": 2.4},
+        {"accuracy_m": 20_015_088}, {"accuracy_m": "50"}, {"latitude": 91}, {"longitude": -181},
+        {"latitude": None}, {"latitude": None, "longitude": None}, {"type": "general"},
+    ]:
+        assert client.put(f"/api/keywords/{kid}", json={**valid, **change}).status_code == 400
+    row = db.keyword_merges.identity_fields(kid)
+    assert row["latitude"] is row["longitude"] is row["accuracy_m"] is None
