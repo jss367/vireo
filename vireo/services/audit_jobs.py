@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import time
 import zlib
 from typing import TYPE_CHECKING, Any
 
@@ -37,11 +38,35 @@ FOLDER_CHECKS = {"untracked", "sidecars"}
 
 def plan(check: str, review: str | None) -> list[str]:
     available = [key for key in audit.AUDIT_CHECKS if not review or key not in FOLDER_CHECKS]
+    if check == "photos":
+        return [key for key in available if key != "integrity"]
     if check == "all":
         return available
     if check not in available:
         raise ValueError("Choose a check available for these photos.")
     return [check]
+
+
+def action_summary(db: Database, review: str | None, stats: dict[str, int]) -> JsonDict:
+    """Scale measured active time by photos or bytes at the previous read speed.
+
+    Prefer this selection's rate. Another fixed review can supply a rate for
+    a new selection, but never its completion date or results. Whole-library
+    jobs include folder walks and are only comparable with each other.
+    """
+    actions: JsonDict = {"photos": {}, "integrity": {}}
+    for row in db.audit.action_history(review, plan("photos", review)[-1]):
+        key = "integrity" if row["check_name"] == "integrity" else "photos"
+        action = actions[key]
+        if row["same_scope"]:
+            action.setdefault("ran_at", row["ran_at"])
+        units, seconds = row["units"], row["seconds"]
+        if "seconds" in action or not isinstance(units, int) or not isinstance(seconds, (int, float)):
+            continue
+        amount = stats["file_bytes" if key == "integrity" else "total"]
+        if amount > 0 and units > 0 and seconds >= 1:
+            action["seconds"] = max(1, round(amount * seconds / units))
+    return actions
 
 
 def drift_token(db: Database, drifts: list[JsonDict]) -> str:
@@ -70,7 +95,9 @@ class AuditJob:
         self.runner = runner
         self.id = job["id"]
         self.review = job["config"].get("review")
-        self.checks = plan(job["config"]["check"], self.review)
+        self.action = job["config"]["check"]
+        self.checks = plan(self.action, self.review)
+        self.units = 0
         self.check = ""
         self.interval = ProgressInterval()
         self.last_progress: JsonDict = {}
@@ -97,11 +124,15 @@ class AuditJob:
             self.runner.push_event(self.id, "progress", self.last_progress)
 
     def _hashes(self) -> tuple[JsonDict, int]:
+        if self.action == "integrity":
+            self.units = self.db.audit.get_integrity_stats()["file_bytes"]
         stats = audit.verify_hashes(
             self.db, progress_cb=lambda i, n, f: self.progress(i - 1, n, f),
             should_cancel=self.cancelled, pause_requested=lambda: self.runner.pause_requested(self.id),
             pause_callback=self.checkpoint, record=False, missing_cb=self.missing.append,
         )
+        if stats["missing"] or stats["unreadable"]:
+            self.units = 0  # Skipped bytes would make the next estimate too optimistic.
         total = stats["checked"] + stats["missing"]
         self.progress(total, total, "")
         return stats, sum(stats[k] for k in ("modified", "corrupt", "unreadable"))
@@ -110,6 +141,7 @@ class AuditJob:
         db = self.db
         if self.check == "drift":
             rows = audit.check_drift(db, self.progress)
+            self.units = self.last_progress.get("total", 0)
             return {"rows": rows, "review_token": drift_token(db, rows)}, len(rows)
         if self.check == "orphans":
             rows = audit.check_orphans(
@@ -175,6 +207,8 @@ class AuditJob:
     def run(self) -> JsonDict:
         bind_review(self.db, self.review)
         self.runner.set_steps(self.id, [{"id": key, "label": LABELS[key]} for key in self.checks])
+        started = time.monotonic()
+        paused = self.runner.pause_elapsed_seconds(self.id)
         counts = {}
         for check in self.checks:
             self.check = check
@@ -190,4 +224,8 @@ class AuditJob:
             counts["orphans"] = len(self.missing)
         total = sum(counts.values())
         completed = LABELS[self.check] if len(self.checks) == 1 else f"{len(counts)} checks completed"
-        return {"counts": counts, "summary": f"{completed} · {total:,} finding" + ("" if total == 1 else "s")}
+        result: JsonDict = {"counts": counts, "summary": f"{completed} · {total:,} finding" + ("" if total == 1 else "s")}
+        if self.action in ("photos", "integrity") and self.units:
+            elapsed = time.monotonic() - started - (self.runner.pause_elapsed_seconds(self.id) - paused)
+            result["audit_timing"] = {"units": self.units, "seconds": elapsed}
+        return result

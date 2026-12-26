@@ -20,7 +20,7 @@ from app_paths import media_root
 from flask import Blueprint, Response, g, jsonify, request
 from metadata import scan_metadata_warning
 from services import workspace_folders
-from services.audit_jobs import drift_token
+from services.audit_jobs import action_summary, drift_token
 from services.local_folder import (
     local_copy_scan_conflict,
     stage_boundary_lock,
@@ -137,7 +137,7 @@ def create_audit_blueprint(
         db = get_db()
         review = request.headers.get("X-Vireo-Review")
         job_id = request.args.get("job_id")
-        name = "Whole workspace"
+        name = "Whole library"
         if review:
             target = db.library.review_target(review)
             collection = db.collections.get(target[1]) if target else None
@@ -328,7 +328,10 @@ def create_audit_blueprint(
         db = get_db()
         from audit import build_summary
 
-        return jsonify(build_summary(db, review=request.headers.get("X-Vireo-Review")))
+        review = request.headers.get("X-Vireo-Review")
+        summary = build_summary(db, review=review)
+        summary["actions"] = action_summary(db, review, summary["integrity"])
+        return jsonify(summary)
 
     @blueprint.route("/api/audit/resolve", methods=["POST"])
     def api_audit_resolve() -> ResponseReturnValue:

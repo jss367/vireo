@@ -86,6 +86,24 @@ class AuditRepository:
             results.setdefault(row["check_name"], dict(row))
         return results
 
+    def action_history(self, review: str | None, last_photo_check: str) -> list[sqlite3.Row]:
+        """Completion dates and measured rates, without fetching any report payloads.
+
+        Older combined jobs finished the photo checks before verifying files.
+        A single-check rerun must not advance the date of the whole group.
+        """
+        return self.conn.execute("""
+            SELECT r.review IS ? AS same_scope, r.ran_at, r.check_name,
+                   CASE WHEN json_valid(j.result) THEN json_extract(j.result, '$.audit_timing.units') END AS units,
+                   CASE WHEN json_valid(j.result) THEN json_extract(j.result, '$.audit_timing.seconds') END AS seconds
+            FROM audit_reports r JOIN job_history j ON j.id=r.job_id
+            WHERE r.workspace_id=? AND (r.review IS NULL) = (? IS NULL)
+              AND (r.check_name='integrity' OR
+                   (r.check_name=? AND CASE WHEN json_valid(j.config)
+                       THEN json_extract(j.config, '$.check') END IN ('photos','all')))
+            ORDER BY same_scope DESC, r.ran_at DESC
+        """, (review, self.workspace_id_fn(), review, last_photo_check)).fetchall()
+
     def report(self, review: str | None, job_id: str, check: str) -> bytes | None:
         row = self.conn.execute("""
             SELECT payload FROM audit_reports
@@ -222,7 +240,7 @@ class AuditRepository:
         """
         workspace_id = self.workspace_id_fn()
         row = self.conn.execute(
-            """SELECT COUNT(*) AS total,
+            """SELECT COUNT(*) AS total, SUM(p.file_size) AS file_bytes,
                       SUM(CASE WHEN p.hash_checked_at IS NOT NULL
                           THEN 1 ELSE 0 END) AS checked,
                       SUM(CASE WHEN p.hash_status IN
@@ -239,6 +257,7 @@ class AuditRepository:
         checked = row["checked"] or 0
         return {
             "total": total,
+            "file_bytes": row["file_bytes"] or 0,
             "checked": checked,
             "unchecked": total - checked,
             "flagged": row["flagged"] or 0,

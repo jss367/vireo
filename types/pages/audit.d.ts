@@ -41,8 +41,9 @@ interface AuditRun {
   progress?: VireoEtaProgress & {phase?:string; current?:number; total?:number; current_file?:string};
 }
 interface AuditSummary {
+  actions: Record<'photos' | 'integrity', {ran_at?: string; seconds?: number}>;
   status: string; problem_count: number; missing_folders: number; missing_folder_photos: number;
-  integrity: {checked: number; total: number; unchecked: number};
+  integrity: {checked: number; total: number; unchecked: number; file_bytes: number};
   checks: Record<string, AuditCheckRun | null>;
 }
 interface AuditVerifyJob {
@@ -55,6 +56,7 @@ interface Window {
   requestRemoval(url: string, init: RequestInit): Promise<{removed: number} | null>;
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;
+  formatBytes(n: number): string;
   timeAgo(iso: string | null | undefined): string;
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   showToast?(message: string, kind?: string): void;
