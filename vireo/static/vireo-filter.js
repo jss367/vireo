@@ -73,6 +73,7 @@
     advanced: false,
     ready: false,
     shortcuts: [],       // configured quick filters, rendered as the button row
+    hiddenMissingFields: [], // "missing tag" quick filters the open view cannot use
   });
 
   // Library owns the expression in each window's view and supplies the full
@@ -1378,6 +1379,13 @@
     }) && sanitizeExcludedValues(shortcut.rules) !== null;
   }
 
+  // A shortcut that asks for photos without a tag the open view is built
+  // from (Highlights and Life List group photos by their species tags).
+  function missingTagHidden(/** @type {FilterShortcut} */ shortcut) {
+    return allLeaves(shortcut.rules).some((leaf) => state.hiddenMissingFields.includes(leaf.field) &&
+      leaf.op === 'is' && [0, false, '0'].includes(/** @type {FilterScalar} */ (leaf.value)));
+  }
+
   function renderShortcutHint() {
     const hint = /** @type {HTMLElement} */ ($('.vf-missing-hint'));
     // Buttons in one group OR together; say so whenever more than one of
@@ -1403,8 +1411,10 @@
     /** @type {HTMLElement[]} */ ($$('.vf-shortcuts [data-shortcut]')).forEach((btn) => {
       const shortcut = shortcutById(btn.dataset.shortcut);
       if (!shortcut) { btn.hidden = true; return; }
-      btn.hidden = !shortcutAvailable(shortcut);
       const active = shortcutActive(shortcut);
+      // A button the view has no use for stays visible while it is on, so
+      // the filter in force keeps the control that turns it off.
+      btn.hidden = !shortcutAvailable(shortcut) || (missingTagHidden(shortcut) && !active);
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
@@ -3024,6 +3034,10 @@
     setScopeLabel(label) {
       state.scopeLabel = label;
       if (state.ready) renderChips();
+    },
+    hideMissingShortcuts(fields) {
+      state.hiddenMissingFields = fields.slice();
+      if (state.ready) renderQuick();
     },
     setResultTotal(total) {
       state.resultTotal = total;

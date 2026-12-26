@@ -7,7 +7,7 @@ import {el,input,node,button,select,entry,dialog,modal,results,errorBox,failure,
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {exportHistory,nativeMenuPhotoIdsOverride,request,setNativeMenuPhotoIdsOverride} from './shared.js';
 import {highlightControls,photoHeading} from './photo-actions.js';
-import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex} from './filters.js';
+import {initFilters,describe,initBar,restoreBar,pausedBar,barIndex,showFilters,missingTagNote} from './filters.js';
 import {inspecting,listPosition,openInspector,options,position,removePhoto} from './lightbox.js';
 import {showPhoto} from './viewer.js';
 import {leaveFullscreen} from './inspect.js';
@@ -227,6 +227,7 @@ function toolbar() {
   el('detailsView').hidden = !grid;
   el('refreshView').textContent = tool === 'inaturalist' ? 'Reload view' : 'Refresh';
   el('sizeLabel').hidden = ['dashboard','map','compare','inaturalist'].includes(tool);
+  showFilters(tool);
   chips();
 }
 /** @param {string} axis @param {Choice|null} choice */
@@ -911,6 +912,8 @@ function render(position) {
     ' · Chosen highlights first, then rating and quality in this view';
   if (tool === 'keywords') status.textContent = total + ' tags used in this view';
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
+  const note = missingTagNote(tool, scope.view);
+  if (note) status.append(node('p', note));
   if (reviewTools.has(tool)) {
     status.append(node('p','Choose photos for ' + tools.get(tool) + '. A fixed collection keeps this review set intact as your view changes.'),
       button('Prepare collection…',()=>previewAction('collection')));

@@ -908,3 +908,39 @@ def test_inaturalist_compares_only_species_in_the_selected_date(live_server, pag
     expect(headings).to_have_text(["American Robin"])
     page.locator("#navPhotoView").select_option(label="All photos")
     expect(headings).to_have_text(["American Robin", "Red-tailed Hawk"])
+
+
+def test_highlights_hides_missing_tag_filters_until_one_is_on(live_server, page):
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library?source=library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    bar = page.locator("#vireoFilterBar .vf-shortcuts")
+    missing = bar.get_by_role("button", name="Missing species", exact=True)
+    place = bar.get_by_role("button", name="Missing location tag", exact=True)
+    summary = page.locator("#toolSummary")
+    expect(missing).to_be_enabled()
+    expect(place).to_be_visible()
+
+    page.get_by_test_id("nav-highlights").click()
+    expect(summary).to_contain_text("confirmed")
+    expect(missing).to_be_hidden()
+    expect(place).to_be_hidden()
+    expect(bar.get_by_role("button", name="⚑ Picked")).to_be_visible()
+    options = page.locator("#viewFilter option").all_text_contents()
+    assert "Missing species" not in options and "Missing place tag" not in options
+    assert "Five stars" in options
+
+    page.get_by_test_id("nav-browse").click()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    assert "Missing species" in page.locator("#viewFilter option").all_text_contents()
+    missing.click()
+    expect(missing).to_have_attribute("aria-pressed", "true")
+
+    # A filter already on keeps its button and says what it does here.
+    page.get_by_test_id("nav-highlights").click()
+    expect(summary).to_contain_text("“Missing species” is on")
+    expect(missing).to_have_attribute("aria-pressed", "true")
+    missing.click()
+    expect(missing).to_be_hidden()
+    expect(summary).to_contain_text("confirmed")
+    expect(summary).not_to_contain_text("Missing species")
