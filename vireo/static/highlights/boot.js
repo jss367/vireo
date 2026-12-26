@@ -9,6 +9,7 @@ import { bindComparisons } from './comparisons.js';
 import { onHighlightFlagChanged } from './flag-changes.js';
 import { hideHighlightUndo, undoLastHighlightReject, updateHighlightsLightboxControls } from './lightbox.js';
 import { debounceLoad, highlightsAfterHistoryChange, loadHighlights, updateAdvancedHighlightsOptions } from './loading.js';
+import { bindLibraryView, readsLibraryView } from './library-view.js';
 import { highlightSpeciesScope } from './scope.js';
 import { render } from './render.js';
 import { closeSaveModal, doSave, refreshSaveTarget, showSaveModal } from './save.js';
@@ -174,12 +175,22 @@ VireoViewPreferences.restoreAll(highlightsEl('controlsBar'));
 highlightsEl('perRowValue').textContent =
   /** @type {HTMLInputElement} */ (highlightsEl('perRowSlider')).value;
 document.addEventListener('DOMContentLoaded', function() { updateAdvancedHighlightsOptions(); });
+/** The photos changed under the page: drop the rows on screen and load the new ones. */
+function scopeChanged() {
+  state.currentData = null;
+  highlightsEl('content').replaceChildren();
+  resetExpansionAndReload();
+}
+
 document.addEventListener('DOMContentLoaded', async function() {
+  if (readsLibraryView()) {
+    // The photo view picker chooses the photos, so the page's own folder,
+    // year and species controls stay hidden and unmounted.
+    bindLibraryView(scopeChanged).catch(function() {});
+    loadHighlights();
+    return;
+  }
   if (speciesNavigation.selection()) await speciesNavigation.verify();
-  speciesNavigation.mount(highlightSpeciesScope, () => {
-    state.currentData = null;
-    highlightsEl('content').replaceChildren();
-    resetExpansionAndReload();
-  });
+  speciesNavigation.mount(highlightSpeciesScope, scopeChanged);
   loadHighlights();
 });

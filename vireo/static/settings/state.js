@@ -44,7 +44,7 @@ export const state = {
   // when the form matches the baseline.
   failures: {},
   // The active workspace's name, for messages and override links.
-  workspaceName: 'Workspace',
+  workspaceName: 'Library',
 
   // Source of truth for the external-editor list. Populated by loadConfig()
   // and read back on save through collectExternalEditors().

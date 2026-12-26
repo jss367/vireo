@@ -267,12 +267,14 @@ export function renderOverrideLinks() {
       const spec = cache.schema[key];
       if (!spec) continue;
       if (spec.scope === 'global' || document.getElementById('wsOverride_'+key)) {
-        const note = document.createElement('span');
         const override = cache.values.workspace[key];
+        // A setting with no library override has nothing to tell apart here.
+        if (override === undefined && spec.scope === 'global') continue;
+        const note = document.createElement('span');
         const formatted = typeof override === 'number' && key !== 'grouping_window_seconds'
           ? Number((override*100).toFixed(2))+'%' : String(override)+' seconds';
         note.textContent = override !== undefined ? state.workspaceName+' uses '+formatted+' · The control above sets the app default.'
-          : spec.scope === 'global' ? 'Applies to the library' : state.workspaceName+' uses the app default';
+          : state.workspaceName+' uses the app default';
         links.append(note);
         continue;
       }

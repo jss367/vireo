@@ -7,6 +7,7 @@ import { hideHighlightUndo, updateHighlightsLightboxControls } from './lightbox.
 import { otherSections } from './ordering.js';
 import { removeRejectedPhotoFromModel } from './rejects.js';
 import { render } from './render.js';
+import { libraryViewName, readsLibraryView } from './library-view.js';
 import { highlightsScopeParams, initialFolder } from './scope.js';
 import { WORKSPACE_SCOPE, state } from './state.js';
 
@@ -43,8 +44,12 @@ function populateScopePicker(folderSelect, folderRows, collectionRows, keepScope
 
 // Every species in the workspace is ranked for this request, which takes
 // seconds on a large catalog; one folder or collection is a fraction of it.
-var WORKSPACE_LOAD_HINT = 'Vireo is ranking the photos of every species in this library. '
-  + 'A folder or collection loads faster.';
+var WORKSPACE_LOAD_HINT = 'Vireo is ranking the photos of every species in this library. ';
+
+function workspaceLoadHint() {
+  return WORKSPACE_LOAD_HINT + (readsLibraryView() ? 'A smaller photo view loads faster.'
+    : 'A folder or collection loads faster.');
+}
 
 /** @type {VireoLoadingStatusHandle | null} */
 var loadStatus = null;
@@ -93,7 +98,7 @@ export async function loadHighlights(refreshCollections = false) {
   var scope = params.toString();
   params.set('preparation', '1');
   highlightsLoadStatus().start('Loading highlights…', {
-    hint: params.get('scope') === 'workspace' ? WORKSPACE_LOAD_HINT : '',
+    hint: params.get('scope') === 'workspace' && !params.has('library_view') ? workspaceLoadHint() : '',
   });
   var folderSelect = /** @type {HTMLSelectElement} */ (document.getElementById('folderSelect'));
   if (!folderSelect.options.length || refreshCollections) params.set('include_collections', '1');
@@ -178,6 +183,7 @@ export async function loadHighlights(refreshCollections = false) {
     : '';
 
   if (params.has('year')) state.currentScopeName += ' · ' + params.get('year');
+  if (readsLibraryView()) state.currentScopeName = libraryViewName();
   highlightsLoadStatus().done();
   render();
 }

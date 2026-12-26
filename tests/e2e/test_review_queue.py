@@ -89,7 +89,7 @@ def test_identify_opened_by_the_library_shows_every_photo_it_was_handed(page, li
             'all', 'all', None]
 
     # The whole library: the collection, score and filter left from the last visit are not applied.
-    page.goto(url + '/review?from=library')
+    page.goto(url + '/review?library_scope=all')
     shows_everything(5 + 4)
     expect(page.locator('#collectionFilter')).to_have_value('all')
 

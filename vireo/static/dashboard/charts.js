@@ -12,7 +12,7 @@ function classificationHint(total) {
     return total ? 'See Classification under Needs Attention for this scope.' : 'No photos match this scope.';
   }
   return total ? 'Run classification in <a href="/pipeline?dashboard_stage=classify">Process</a>.'
-    : '<a href="/import">Import photos</a> or manage folders in <a href="/library-tools">Workspace</a>.';
+    : '<a href="/import">Import photos</a> or manage folders in <a href="/library-tools">Library tools</a>.';
 }
 
 /** @param {DashboardStats} data */

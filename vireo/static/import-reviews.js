@@ -203,7 +203,7 @@
     if (before) params.set('before', before);
     /** @type {{runs:Run[], next_before:number|null}} */
     const data = await api.json('/api/review/imports?' + params);
-    status.textContent = 'Reported work in ' + workspace.name + '. Compare imports with the same tasks and similar completion. Refresh to see new reports.';
+    status.textContent = 'Reported work in this library. Compare imports with the same tasks and similar completion. Refresh to see new reports.';
     if (!data.runs.length) {
       const empty = document.getElementById('empty-history');
       if (empty instanceof HTMLTemplateElement) parent.append(empty.content.cloneNode(true));

@@ -95,7 +95,7 @@ import while it is being evaluated. Boot then:
    `bindMissKeyboard()`, `bindMissLifeListEvents()`,
    `bindMissLightboxFlagEvents()`,
 4. runs `installMissSliderHandlers()` and the `VireoFilter.init()` chain.
-   A `from=library` link opens the page on every possible miss in the
+   A `library_scope=all` link from the Library opens the page on every possible miss in the
    library, so the filter bar starts empty (`startEmpty`) instead of
    restoring the saved filters.
 

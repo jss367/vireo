@@ -28,7 +28,7 @@ class Refused(Deferred):
         super().__init__(f"Vireo refused the request ({status}, {code})")
 
 
-PAUSED = "Review paused because Vireo switched to another workspace."
+PAUSED = "Review paused because the library changed."
 HISTORY = "Import history unavailable"
 BASE = [
     "id",

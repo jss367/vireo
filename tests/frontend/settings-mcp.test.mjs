@@ -63,7 +63,7 @@ test('a successful server check identifies the catalog and asks for client verif
   assert.equal(h.elements.mcpCheckButton.disabled, false);
   const text = h.elements.mcpCheckResult.textContent;
   assert.match(text, /assistant connection started and read this catalog/);
-  assert.match(text, /Workspace: Birds \(id 7\)/);
+  assert(!/workspace/i.test(text));
   assert.match(text, /Photos: 12/);
   assert.match(text, /\/My Photos\/Birds/);
   assert.match(text, /ask it to call Vireo’s vireo_status tool/);

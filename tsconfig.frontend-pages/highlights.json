@@ -12,6 +12,7 @@
     "../vireo/static/highlights/cards.js",
     "../vireo/static/highlights/comparisons.js",
     "../vireo/static/highlights/flag-changes.js",
+    "../vireo/static/highlights/library-view.js",
     "../vireo/static/highlights/lightbox.js",
     "../vireo/static/highlights/loading.js",
     "../vireo/static/highlights/ordering.js",

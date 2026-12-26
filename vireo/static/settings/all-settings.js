@@ -198,7 +198,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
       dotTitle = 'Set for this library';
     } else if (globalOnly) {
       dotClass = hasGlobal ? 'dot-global' : 'dot-default';
-      dotTitle = hasGlobal ? 'Global setting (not workspace-overridable)' : 'Global default';
+      dotTitle = hasGlobal ? 'Global setting (no library override)' : 'Global default';
     } else {
       dotClass = 'dot-default';
       dotTitle = hasGlobal ? 'Inheriting global value' : 'Using default';

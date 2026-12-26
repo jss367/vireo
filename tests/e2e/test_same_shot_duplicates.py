@@ -68,7 +68,7 @@ def test_same_shot_review_has_no_cleanup_actions_and_respects_filters(live_serve
     expect(section).to_contain_text("2023-01-01 01:02:03")
     expect(section).to_contain_text("2026-04-03 01:02:03")
     expect(section).to_contain_text("Corrected capture date")
-    expect(section.locator(".dup-card")).to_contain_text(["In Library", "In Library"])
+    expect(section.locator(".dup-card")).to_contain_text(["In the library", "In the library"])
     expect(section.locator("input, .trash-btn")).to_have_count(0)
     expect(page.locator("#applyBar")).to_be_hidden()
     for image in section.locator("img").all():
