@@ -252,7 +252,7 @@ pub fn spawn_update_check(app: &AppHandle, user_initiated: bool) {
     }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        let result = match pending {
+        let up_to_date_channel = match pending {
             Some(pending) => {
                 prompt_off_async(&handle, move |app| {
                     if let Err(error) = decide_restart(app, pending, false, was_waiting) {
@@ -260,11 +260,11 @@ pub fn spawn_update_check(app: &AppHandle, user_initiated: bool) {
                     }
                 })
                 .await;
-                Ok(true)
+                Ok(None)
             }
             // The boxed error is not Send, and the prompt below is awaited.
             None => match download_update(&handle).await.map_err(|e| e.to_string()) {
-                Ok(Some(pending)) => {
+                Ok((_, Some(pending))) => {
                     let user_visible = state().user_visible;
                     if user_visible {
                         prompt_off_async(&handle, move |app| {
@@ -280,9 +280,9 @@ pub fn spawn_update_check(app: &AppHandle, user_initiated: bool) {
                         );
                         keep_ready(&handle, pending);
                     }
-                    Ok(true)
+                    Ok(None)
                 }
-                Ok(None) => Ok(false),
+                Ok((channel, None)) => Ok(Some(channel)),
                 Err(error) => Err(error),
             },
         };
@@ -297,14 +297,11 @@ pub fn spawn_update_check(app: &AppHandle, user_initiated: bool) {
             set_update_menu_text(&handle, text);
         }
         let visible = state().finish();
-        match result {
-            Ok(false) if visible => {
+        match up_to_date_channel {
+            Ok(Some(channel)) if visible => {
                 handle
                     .dialog()
-                    .message(format!(
-                        "No newer version is available on your update channel. You’re running Vireo v{}.",
-                        env!("CARGO_PKG_VERSION")
-                    ))
+                    .message(up_to_date_message(channel))
                     .title("Up to Date")
                     .kind(MessageDialogKind::Info)
                     .show(|_| {});
@@ -336,8 +333,8 @@ async fn prompt_off_async(app: &AppHandle, decide: impl FnOnce(&AppHandle) + Sen
 
 async fn download_update(
     app: &AppHandle,
-) -> Result<Option<PendingUpdate>, Box<dyn std::error::Error>> {
-    let updater = update_channel::updater(app, Duration::from_secs(30))?;
+) -> Result<(Channel, Option<PendingUpdate>), Box<dyn std::error::Error>> {
+    let (channel, updater) = update_channel::updater(app, Duration::from_secs(30))?;
     let update = match updater.check().await {
         Ok(u) => u,
         // A missing platform key in the manifest means the release pipeline
@@ -362,7 +359,7 @@ async fn download_update(
         if let Some(dir) = &cache_dir {
             prune_packages(dir, None);
         }
-        return Ok(None);
+        return Ok((channel, None));
     };
 
     let version = update.version.clone();
@@ -375,7 +372,7 @@ async fn download_update(
             match update.verify(&bytes) {
                 Ok(()) => {
                     log::info!("Using update v{version} downloaded earlier");
-                    return Ok(Some(PendingUpdate { update, bytes }));
+                    return Ok((channel, Some(PendingUpdate { update, bytes })));
                 }
                 Err(error) => {
                     log::warn!("Discarding saved update v{version}: {error}");
@@ -431,7 +428,7 @@ async fn download_update(
             log::warn!("Could not save update v{version} for later: {error}");
         }
     }
-    Ok(Some(PendingUpdate { update, bytes }))
+    Ok((channel, Some(PendingUpdate { update, bytes })))
 }
 
 /// Restart for `pending`, which the caller has taken out of the state while
@@ -692,7 +689,7 @@ pub fn restart_to_update(app: &AppHandle) -> Result<(), String> {
 /// A deferred download can outlive a withdrawal or a channel change in
 /// another window. Check again on every install path, including quit.
 fn still_offered(app: &AppHandle, pending: &PendingUpdate) -> Result<bool, String> {
-    let updater =
+    let (_, updater) =
         update_channel::updater(app, Duration::from_secs(4)).map_err(|e| e.to_string())?;
     let current = tauri::async_runtime::block_on(updater.check()).map_err(|e| e.to_string())?;
     Ok(current.is_some_and(|u| {
@@ -1270,6 +1267,14 @@ fn shared_note(shared: bool) -> &'static str {
     }
 }
 
+fn up_to_date_message(channel: Channel) -> String {
+    format!(
+        "No newer version is available on your update channel ({}). You’re running Vireo v{}.",
+        channel.label(),
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 fn ready_message(version: &str, readiness: Option<&Readiness>, shared: bool) -> String {
     let note = match readiness {
         Some(readiness) => paused_note(&readiness.paused),
@@ -1467,6 +1472,19 @@ mod tests {
             id: id.into(),
             name: name.into(),
             status: status.into(),
+        }
+    }
+
+    #[test]
+    fn up_to_date_message_names_the_checked_channel_and_running_version() {
+        for (channel, label) in [
+            (Channel::Stable, "Stable"),
+            (Channel::Beta, "Beta"),
+            (Channel::Alpha, "Alpha"),
+        ] {
+            let message = up_to_date_message(channel);
+            assert!(message.contains(&format!("({label})")));
+            assert!(message.contains(concat!("Vireo v", env!("CARGO_PKG_VERSION"))));
         }
     }
 
