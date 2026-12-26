@@ -1324,6 +1324,37 @@ def _review_set(client, name, **target):
     return created.json
 
 
+def test_review_setup_uses_catalog_state_without_probing_originals(shared, monkeypatch):
+    from unittest.mock import Mock
+
+    from services import library_actions
+
+    client, db, _, remote, _ = shared
+    storage = Mock(path=library_actions.os.path)
+    storage.stat.return_value = Mock(st_size=1, st_mtime_ns=2, st_ino=3)
+    monkeypatch.setattr(library_actions, "os", storage)
+    made = _review_set(client, "All photos", view=view())
+    assert db.library.review_members(made["collection"]) == [1, 2, 3, remote]
+    storage.stat.assert_not_called()
+
+    # Actions that use originals must still detect an on-disk change.
+    token = client.post("/api/library/preview", json=dict(action="export", view=view(), selection=[1])).json["token"]
+    storage.stat.assert_called_once()
+    storage.stat.return_value = Mock(st_size=10, st_mtime_ns=20, st_ino=30)
+    with pytest.raises(ValueError, match="changed"):
+        library_actions.verify(db, token, "export")
+
+
+def test_review_rechecks_catalog_changes_before_saving(shared):
+    client, db, _, _, _ = shared
+    token = client.post("/api/library/preview", json=dict(action="collection", view=view())).json["token"]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET file_size = 678 WHERE id=2")
+    result = client.post("/api/library/collections", json=dict(action="collection", token=token, name="All photos"))
+    assert result.status_code == 400 and "changed" in result.json["error"]
+    assert not db.library.reviews(db.catalog_key)
+
+
 def test_a_view_finds_the_review_set_made_from_all_of_it(shared):
     client, _, _, remote, _ = shared
     dated = view(choices={"dates": {"op": "under", "id": "2026"}})

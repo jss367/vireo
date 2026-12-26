@@ -4,6 +4,11 @@
 // as a named review set first, so the photos under review stay the same while
 // the view goes on changing.
 import {button,node} from './controls.js';
+import {VireoLoadingStatus} from './shared.js';
+
+export const reviewStatus = node('div');
+reviewStatus.setAttribute('role', 'status');
+export const reviewProgress = VireoLoadingStatus.create(reviewStatus);
 
 /** @typedef {{collection:number, review:string, name:string, count:number, created:number|null}} ReviewSet */
 

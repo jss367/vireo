@@ -362,7 +362,10 @@ class Checks(unittest.TestCase):
             events.append("merge")
             raise RuntimeError("invented merge failure")
 
+        metadata = {}
         fake = types.SimpleNamespace(
+            meta=types.SimpleNamespace(get=metadata.get, set=metadata.__setitem__),
+            subjects=types.SimpleNamespace(restore_frame_focus=lambda: events.append("focus")),
             repair_stale_folder_parents=lambda: events.append("folders"),
             repair_misclassified_location_ancestors=lambda: events.append("locations") or 0,
             merge_taxonomy_root_twins=fail,
@@ -378,6 +381,12 @@ class Checks(unittest.TestCase):
         with self.assertLogs("invented", level="ERROR") as logged:
             task.run_catalog_repairs()
         self.assertIn("Could not merge top-level species keyword twins", logged.output[0])
+        self.assertEqual(events, ["folders", "focus", "locations", "merge", "defaults", "prune"])
+        self.assertEqual(metadata["frame_focus_restored"], "1")
+
+        events.clear()
+        with self.assertLogs("invented", level="ERROR"):
+            task.run_catalog_repairs()
         self.assertEqual(events, ["folders", "locations", "merge", "defaults", "prune"])
 
     def test_species_name_add_must_not_rewrite_placed_genus_identity(self):
