@@ -564,6 +564,21 @@ class LibraryRepository:
             total = rows[0]["groups_total"] if rows else 0
         return {"groups": [dict(r, groups_total=total) for r in rows], "card_total": total}
 
+    def cover_scores(self, ids: set[int]) -> dict[int, tuple[int, float]]:
+        """Compare only photos already resolved into the same visible checklist."""
+        return {pid: (rating or 0, quality or 0.0) for pid, rating, quality in self.conn.execute(
+            """SELECT id, rating, quality_score FROM photos
+               WHERE id IN (SELECT value FROM json_each(?))""", [json.dumps(list(ids))],
+        )}
+
+    def publishable_sightings(self, rel: Relation) -> Relation:
+        """Keep unavailable sightings in the checklist but never suggest them for upload."""
+        return Relation(
+            f"""SELECT s.id FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
+                JOIN folders f ON f.id=p.folder_id WHERE {_ONLINE} AND p.flag IS NOT 'rejected'""",
+            rel.params,
+        )
+
     def checklist_members(self, rel):
         """One row per species and photo, even when several aliases match."""
         return self.conn.execute(

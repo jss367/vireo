@@ -68,12 +68,12 @@ class Plan:
         counts = Counter(f["state"] for f in self.files)
         # Never return local staging paths, preview tokens or credentials.
         data = dict(account=self.email, album=self.album, new=counts["new"], changed=counts["changed"],
-                    sent=counts["sent"], uncertain=counts["uncertain"], skipped=self.skipped,
+                    sent=counts["sent"], removed=counts["removed"], uncertain=counts["uncertain"], skipped=self.skipped,
                     metadata=export_metadata_selection(self.options["metadata_fields"])["description"],
                     gps=sum(f["has_coordinates"] for f in self.files) if "location" in self.options["metadata_fields"] else 0,
                     quality=self.options["quality"], max_size=self.options["max_size"],
                     automatic=len(self.options.get("automatic_ids", [])))
-        samples: dict[str, list[str]] = {state: [] for state in ("new", "changed", "uncertain", "sent")}
+        samples: dict[str, list[str]] = {state: [] for state in ("new", "changed", "uncertain", "sent", "removed")}
         gps = dict.fromkeys(samples, 0)
         for item in self.files:
             bucket = samples[item["state"]]
@@ -113,6 +113,8 @@ def prepare(db: Database, google: GooglePhotos, media: str, request: JsonDict) -
         entry["key"] = digest([entry["content_key"], options["quality"], options["max_size"],
                                sorted(options["metadata_fields"]), body.get("version_id")])
         entry["state"] = state(previous.get(pid, []), entry["key"])
+        if "comparison" in body:
+            entry["history"] = digest(previous.get(pid, []))
     return Plan(db.library.catalog(), account["connection"], account["profile"], account["email"],
                 title, options, files, len(ids) - len(files))
 
@@ -216,7 +218,7 @@ class _Queue:
 
 def deliver(db: Database, google: GooglePhotos, plan: Plan, *, changed: bool, checkpoint: Callable[[], None],
             progress: Callable[[int, int, str], None], eligible: Callable[[int], bool] | None = None,
-            retry_uncertain: bool = False, paused: Callable[[], bool] | None = None) -> JsonDict:
+            retry_uncertain: bool = False, restore: bool = False, paused: Callable[[], bool] | None = None) -> JsonDict:
     """Serialize album creation and recheck history after waiting for another upload.
 
     ``paused`` reports a pending pause. The delivery slot is released while
@@ -229,6 +231,8 @@ def deliver(db: Database, google: GooglePhotos, plan: Plan, *, changed: bool, ch
     with queue.hold():
         queue.wait()
         allowed = {"new", "changed"} if changed else {"new"}
+        if restore:
+            allowed.add("removed")
         if retry_uncertain:
             allowed.add("uncertain")
         targets = [f for f in plan.files if f["state"] in allowed]
@@ -248,7 +252,10 @@ def deliver(db: Database, google: GooglePhotos, plan: Plan, *, changed: bool, ch
             """Another upload may have run while this job was parked without the slot."""
             if seen != queue.pauses:
                 refresh()
-            return state(previous.get(entry["photo_id"], []), entry["key"]) == entry["state"]
+            history = previous.get(entry["photo_id"], [])
+            if "history" in entry:
+                return digest(history) == entry["history"]
+            return state(history, entry["key"]) == entry["state"]
 
         refresh()
         album_id = None

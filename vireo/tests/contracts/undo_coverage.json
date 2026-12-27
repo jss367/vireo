@@ -176,6 +176,7 @@
       "POST /api/collections/preview",
       "POST /api/edit-suggestions/status",
       "POST /api/folders/check-health",
+      "POST /api/google-photos/compare",
       "POST /api/google-photos/oauth/start",
       "POST /api/google-photos/preview",
       "POST /api/import/check-duplicates",

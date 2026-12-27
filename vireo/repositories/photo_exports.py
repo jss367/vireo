@@ -121,3 +121,16 @@ class PhotoExportsRepository:
         for pid, status, raw in rows:
             result.setdefault(pid, []).append({"status": status, **json.loads(raw)})
         return result
+
+    def album_receipts(self, profile: str, album_id: str, media_ids: set[str] | None) -> list[dict[str, Any]]:
+        """Live membership follows media IDs, including photos moved from another album."""
+        rows = self.conn.execute(
+            """SELECT photo_id, status, json_extract(details, '$.media_id') AS media_id
+               FROM publications WHERE destination='Google Photos'
+               AND json_extract(details, '$.profile')=?
+               AND ((json_extract(details, '$.album_id')=? AND status IN ('unconfirmed','uploaded'))
+                    OR (status='uploaded' AND json_extract(details, '$.media_id') IN
+                        (SELECT value FROM json_each(?))))""",
+            (profile, album_id, json.dumps(list(media_ids or ()))),
+        )
+        return [dict(row) for row in rows]

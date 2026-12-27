@@ -83,10 +83,16 @@ async function refresh() {
   field('Status').textContent = data.connected ? 'Connected as ' + data.account : '';
   field('Connect').hidden = data.connected;
   field('Connected').hidden = !data.connected;
-  if (data.connected) showRules(data);
+  if (data.connected) {
+    showRules(data);
+    field('Access').hidden = data.album_access;
+    field('AccessInfo').textContent = data.album_access ?
+      'Species comparisons check current membership in albums created by Vireo.' :
+      'Comparisons use upload history. Allow Vireo to read photos and albums created by this app to check which photos are still in an album. Sign in again with the same account to keep your rules.';
+  }
 }
 
-async function connect() {
+async function desktopClient() {
   const file = field('Client').files?.[0];
   if (!file || file.size > 65536) throw new Error('Choose the downloaded Desktop client JSON file.');
   let installed;
@@ -96,10 +102,15 @@ async function connect() {
     throw new Error('Choose a valid Desktop client JSON file.');
   }
   if (!installed) throw new Error('Choose credentials for a Desktop app.');
+  return {client_id:installed.client_id, client_secret:installed.client_secret};
+}
+
+async function connect(upgrade = false) {
+  const options = upgrade ? {album_access:true, connection:field('Add').dataset.connection} : await desktopClient();
   const controller = new AbortController();
-  field('Start').disabled = true;
+  field('Start').disabled = field('Access').disabled = field('Disconnect').disabled = true;
   try {
-    const start = await post('oauth/start',{client_id:installed.client_id, client_secret:installed.client_secret});
+    const start = await post('oauth/start',options);
     field('Status').textContent = 'Approve access in your browser and return here within five minutes.';
     let canceled = false;
     field('Cancel').hidden = false;
@@ -121,12 +132,13 @@ async function connect() {
     }
   } finally {
     controller.abort();
-    field('Start').disabled = false;
+    field('Start').disabled = field('Access').disabled = field('Disconnect').disabled = false;
     field('Cancel').hidden = true;
   }
 }
 
 export function setupGooglePhotos() {
+  field('Access').addEventListener('click', () => connect(true).catch(error => { field('Status').textContent = error.message; }));
   field('Start').addEventListener('click', () => connect().catch(report));
   field('Add').addEventListener('click', () => reviewRule(field('Add').dataset.connection || '').catch(report));
   field('Disconnect').addEventListener('click', async () => {

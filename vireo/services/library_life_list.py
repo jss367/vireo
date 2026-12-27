@@ -27,6 +27,13 @@ def _names(db: Database, rows: list[JsonDict], names: str) -> None:
         row["label"] = row.get(field) or row["label"]
 
 
+def checklist_groups(db: Database, rel: Relation, *, order: str, names: str) -> list[JsonDict]:
+    """The entire confirmed checklist, including species without an available cover."""
+    groups = db.library.summary_groups(rel, "life-list", -1, 0, "", life_order=order)["groups"]
+    _names(db, groups, names)
+    return groups
+
+
 def page(db: Database, rel: Relation, body: JsonDict, size: int, number: int) -> JsonDict:
     """Chronological and count sorts must apply before pagination, including saved views."""
     order = body.get("life_order", "name")

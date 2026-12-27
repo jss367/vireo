@@ -36,3 +36,13 @@
   gap:8px; border:1px solid var(--border-secondary); padding:12px; border-radius:6px;
 }
 #viewDialog .lv-life-fields[hidden] { display:none; }
+
+#library .lv-album img {
+  width:56px; height:44px; margin-right:10px; vertical-align:middle;
+  object-fit:contain; border-radius:4px; background:var(--bg-secondary);
+}
+#library .lv-album tr:has(td input:checked) { background:color-mix(in srgb,var(--accent) 6%,transparent); }
+#library .lv-album input[type=checkbox] { accent-color:var(--accent); }
+#libraryExportEditor.lv-album-export .export-settings-group:has(#exportDest) > :has(~ label[for=exportTemplate]) {
+  display:none !important;
+}
