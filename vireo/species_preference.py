@@ -192,6 +192,25 @@ def choice_note(
         if note.get("species") != species:
             continue
         if note.get("source") or note.get("reason"):
-            return note
+            # Display the reason, but remember when a later hand selection
+            # has confirmed or reordered an earlier automatic choice.
+            return {**note, "reaffirmed": True} if newest else note
         newest = newest or note
     return newest
+
+
+def suggested_highlight(decision: Mapping[str, Any] | None) -> int | None:
+    """Only reopen a lone, explicitly machine-attributed Highlight.
+
+    A decision describes the leader alone. Preserve ordered sets, ties,
+    legacy choices and unknown sources, which may reflect the user's work.
+    """
+    if not decision or decision.get("kind") != "highlight" or decision.get("reaffirmed"):
+        return None
+    pid = decision.get("photo_id")
+    if decision.get("contender_ids", [pid]) != [pid] or decision.get("tied_photo_ids"):
+        return None
+    source = (decision.get("source") or "").strip().casefold()
+    if source.split("-", 1)[0] in {"claude", "codex", "gpt", "gemini"}:
+        return pid
+    return None

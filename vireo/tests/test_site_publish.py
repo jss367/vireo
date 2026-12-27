@@ -1823,6 +1823,9 @@ def test_crop_rule_rechecks_only_affected_challenger_and_reuses_other_species(tm
     import publication
     import site_selections
 
+    # Exercise the historical render-only migration in isolation. Later
+    # ranking changes intentionally invalidate both sides of this migration.
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 4)
     client, db, alternate, rows = _inat_batch(tmp_path, monkeypatch)
     crop = dict(x=.25, y=.25, w=.5, h=.5)
     whole = dict(x=0., y=0., w=1., h=1.)
@@ -1900,13 +1903,12 @@ def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monke
 
     client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
     with monkeypatch.context() as old:
-        old.setattr(site_selections, "_SELECTION_VERSION", 3)
+        old.setattr(site_selections, "_SELECTION_VERSION", 4)
         assert _prepare_cardinal(client, taxon)["photo_id"] == pid
 
+    assert "selection rules" in _cardinal_status(client)["reason"]
+    assert _prepare_cardinal(client, taxon)["photo_id"] == pid
     assert _cardinal_status(client)["state"] == "ready"
-    with monkeypatch.context() as changed:
-        changed.setattr(site_selections, "_SELECTION_VERSION", 5)
-        assert "selection rules" in _cardinal_status(client)["reason"]
     with monkeypatch.context() as changed:
         changed.setattr(site_selections, "EDIT_MATH_VERSION", -1)
         assert "settings" in _cardinal_status(client)["reason"]

@@ -649,6 +649,8 @@ def best_decision(top, ranking, note, fallback_kind=None):
             decision["tied_photo_ids"] = list(ranking.leaders)
         for key in ("source", "reason", "chosen_at"):
             decision[key] = (note or {}).get(key)
+        if (note or {}).get("reaffirmed"):
+            decision["reaffirmed"] = True
     elif fallback_kind is not None:
         decision["kind"] = fallback_kind
     elif not _species_is_subject(top):

@@ -18,7 +18,9 @@ class Evidence:
     highlights: float
     glare: float
     background_edges: float
-    white: float
+    flat_white: float
+    bright_background: float
+    bright_subject: float
     area: float
 
 
@@ -109,6 +111,11 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
     # credit for making the sky gray or for crossing a clipping threshold.
     glare = np.clip((y[bg] - 238) / 17, 0, 1).mean() if bg.any() else 0.0
     edges = np.minimum(structure[bg], 12).mean() if bg.any() else 0.0
+    # Protect only contiguous, nearly blank whites. Textured grass and
+    # reflections near the top of the tone curve can still have detail.
+    flat_white = cv2.erode(y, np.ones((5, 5), "uint8")) >= 250
+    # A gradual shoulder also catches washed-out patches below clipping.
+    bright = np.clip((y - 225) / 20, 0, 1)
     return Evidence(
         float(middle),
         float(high - low),
@@ -119,7 +126,9 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
         float(np.mean(subject > 245)),
         float(glare),
         float(edges),
-        float(np.mean(y > 230)),
+        float(flat_white[bg].mean()) if bg.any() else 0.0,
+        float(bright[bg].mean()) if bg.any() else 0.0,
+        float(bright[core].mean()),
         float(foreground.mean()),
     )
 
@@ -132,8 +141,10 @@ def score_edit(source: Evidence, render: Evidence) -> EditScore:
     """Score preservation against the original. Sharpening earns no extra detail credit."""
     # A broad acceptable range keeps a black animal dark and white plumage
     # light. Resist moving a well-exposed subject to rescue its surroundings.
-    distance = max(0.0, 85 - render.middle, render.middle - 175)
-    drift = max(0.0, abs(render.middle - min(175, max(85, source.middle))) - 12)
+    # A dark coat with open shadows need not be lifted to a midtone.
+    floor = 60 if source.shadows < 0.01 else 85
+    distance = max(0.0, floor - render.middle, render.middle - 175)
+    drift = max(0.0, abs(render.middle - min(175, max(floor, source.middle))) - 12)
     light = _unit(1 - distance / 85 - drift / 100)
     texture = (render.texture + 1) / (source.texture + 1)
     span = (render.span + 8) / (source.span + 8)
@@ -142,7 +153,11 @@ def score_edit(source: Evidence, render: Evidence) -> EditScore:
     background = 1 - 0.75 * glare - 0.25 * _unit(render.background_edges / 4)
     endpoints = _unit(1 - 3 * (render.shadows + render.highlights))
     # Losing flat whites to a gray wash is not highlight recovery.
-    endpoints = _unit(endpoints - 3 * max(0.0, source.white * 0.8 - render.white))
+    gray = max(0.0, source.flat_white * 0.8 - render.bright_background)
+    # A bright patch on a midtone subject can lose feather detail well
+    # before it clips. Taper this preference away for white plumage.
+    patch = max(0.0, render.bright_subject - 0.04) * _unit((200 - source.middle) / 25)
+    endpoints = _unit(endpoints - 3 * gray - 1.5 * patch)
     cast = max(abs(a - b) for a, b in zip(source.color, render.color, strict=True))
     natural = _unit(1 - 3 * cast - max(0.0, 0.85 - span, span - 1.20))
     artifacts = _unit(1 - max(0.0, texture - 1.25) - max(0.0, render.noise - source.noise - 0.5) / 4)

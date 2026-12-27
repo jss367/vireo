@@ -15,6 +15,7 @@ from artifact_flight import atomic_write_bytes
 from edit_recipe import normalize_recipe
 from publication_quality import framed_subject
 from site_selections import _digest, _settings, catalog_inputs
+from species_preference import suggested_highlight
 from sql_chunks import chunked
 
 log = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ def _ranking(entry, photos):
     decision = entry.get("best_decision") or {}
     # Compact cards omit false flags. Life List and Highlights can order
     # the same candidates differently (e.g. one frame per burst first).
-    return _digest((decision.get("tied_photo_ids") or [],
+    return _digest((suggested_highlight(decision), decision.get("tied_photo_ids") or [],
                     sorted((p["id"], p.get("highlight_score"), p.get("highlight_rank"),
                             p.get("flag") or "none", p.get("species_presence") or "subject",
                             bool(p.get("scored_on_other_subject"))) for p in photos)))

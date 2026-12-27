@@ -336,3 +336,86 @@ def test_identification_alternative_requires_material_final_score_gain(monkeypat
     entry["photos"][0]["is_highlighted"] = True
     assert run.choose(entry)[0]["id"] == 1
     assert not run.alternatives
+
+
+def test_lone_machine_highlight_competes_with_larger_subjects_from_other_days(monkeypatch):
+    entry = _entry(*range(1, 13))
+    entry["best_decision"] = {"kind": "highlight", "source": "claude-model", "photo_id": 1, "contender_ids": [1]}
+    entry["photos"][0]["is_highlighted"] = True
+    for i, photo in enumerate(entry["photos"]):
+        photo["timestamp"] = f"2020-01-01T12:00:{i:02d}"
+    entry["photos"][-1]["timestamp"] = "2020-01-02T12:00:00"
+    scores = dict.fromkeys(range(1, 13), .8)
+    scores.update({1: .45, 11: .77, 12: .55})
+    run = _fake_run(monkeypatch, scores=scores)
+    rows = run.db.photos.review_rows(scores)
+    for pid, row in rows.items():
+        row["subject_detail_px"] = 1600 if pid == 11 else 550
+    monkeypatch.setattr(run.db.photos, "review_rows", lambda ids: rows)
+    render = Mock(side_effect=lambda c: _render(.7))
+    monkeypatch.setattr(run, "_version", render)
+    assert run.choose(entry) == [entry["photos"][10]]
+    assert render.call_count == 6
+    assert {1, 11, 12} <= {call.args[0].pid for call in render.call_args_list}
+    assert entry["photos"][0]["is_highlighted"]
+    assert run.choose(entry, cover=1) == [entry["photos"][0]]
+
+
+@pytest.mark.parametrize("source", [None, "user", "manual", "unknown", "claudia"])
+def test_manual_and_unattributed_highlights_stay_pinned(monkeypatch, source):
+    run = _fake_run(monkeypatch, scores={1: .50, 2: .95})
+    monkeypatch.setattr(run, "_version", lambda c: _render(c.priority))
+    entry = _entry(1, 2)
+    entry["photos"][0]["is_highlighted"] = True
+    entry["best_decision"] = {"kind": "highlight", "source": source, "photo_id": 1}
+    assert run.choose(entry) == [entry["photos"][0]]
+    assert run.checked == 1
+
+
+def test_manual_confirmation_and_ordered_highlights_override_a_prior_suggestion(monkeypatch):
+    from highlights_payload import best_decision
+    from photo_preparation import _ranking
+    from species_preference import Preferences, choice_note
+
+    entry = _entry(1, 2)
+    photo = entry["photos"][0]
+    photo["is_highlighted"] = True
+    notes = {1: [dict(species="Blue Jay", source="codex", reason="profile")]}
+    run = _fake_run(monkeypatch, scores={1: .5, 2: .95})
+    monkeypatch.setattr(run, "_version", lambda c: _render(c.priority))
+
+    def decision():
+        return best_decision(photo, Preferences().rank([1]), choice_note(notes, "Blue Jay", 1))
+
+    entry["best_decision"] = decision()
+    stamp = _ranking(entry, entry["photos"])
+    assert run.choose(entry)[0]["id"] == 2
+    entry["best_decision"]["contender_ids"] = [1, 2]
+    assert run.choose(entry) == [photo]
+    notes[1].append(dict(species="Blue Jay"))
+    entry["best_decision"] = decision()
+    assert entry["best_decision"]["reason"] == "profile"
+    assert stamp != _ranking(entry, entry["photos"])
+    assert run.choose(entry) == [photo]
+
+
+@pytest.mark.parametrize("pixels,reasons", [(340, []), (850, ["low subject detail"])])
+def test_warn_about_weak_winner_without_dropping_the_species(monkeypatch, pixels, reasons):
+    run = _fake_run(monkeypatch, scores={1: .5})
+    rows = run.db.photos.review_rows([1])
+    rows[1]["subject_detail_px"] = pixels
+    monkeypatch.setattr(run.db.photos, "review_rows", lambda ids: rows)
+    monkeypatch.setattr(run, "_version", lambda c: _render(.7))
+    entry = _entry(1)
+    entry["photos"][0]["reasons"] = reasons
+    assert run.choose(entry) == entry["photos"]
+    assert len(run.review) == 1 and "1.jpg" in run.review[0]
+
+
+def test_missing_native_focus_does_not_beat_a_clearer_subject_by_skipping_the_check(monkeypatch):
+    run = _fake_run(monkeypatch, scores={1: .78, 2: .76})
+    monkeypatch.setattr(run, "_version", lambda c: _render(c.priority))
+    monkeypatch.setattr(run, "_focus", lambda c, taxon: .65 if c.pid == 2 else None)
+    assert run.choose(_entry(1, 2))[0]["id"] == 2
+    monkeypatch.setattr(run, "_focus", lambda c, taxon: 0. if c.pid == 2 else None)
+    assert run.choose(_entry(1, 2))[0]["id"] == 1
