@@ -3,9 +3,16 @@
 import {button, dialog, el, failure, input, modal, node, panel, panelSignal} from './controls.js';
 import {configureExport, exportBody, prepareExport, renderExportPlan} from './export-settings.js';
 import {configureProcess, processBody, renderProcessPlan} from './process-settings.js';
-import {request} from './shared.js';
+import {bindGoogleUpload, request} from './shared.js';
 
 /** @typedef {Record<string,any>} Data */
+
+function submitted(title = 'Job submitted') {
+  panel(title);
+  const link = node('a','Follow progress in Jobs');
+  link.href = '/jobs';
+  modal.append(link);
+}
 
 // Saving an export preset, editing extraction defaults or deleting the
 // default process can invalidate the settings pinned in a preview. Recheck
@@ -64,6 +71,16 @@ export async function jobSettings(action,data,previous,targets) {
   if (signal.aborted || !dialog.open) return;
   modal.append(editor);
   const manifest = targetManifest(editor,data,targets,signal);
+  if (!process) bindGoogleUpload(async () => {
+    /** @type {Data} */
+    const body = {...exportBody(data.count),library_manifest:await manifest()};
+    const prepared = await prepareExport(body,loading,signal);
+    if (prepared) body.preparationNotes = [
+      prepared.automatic + ' automatic edits · ' + prepared.skipped + ' photos omitted after comparison.',
+      ...prepared.review,
+    ];
+    return body;
+  }, () => submitted('Google Photos upload submitted'),signal);
   check.addEventListener('click',async () => {
     if (editor.inert || editor.hidden || signal.aborted) return;
     el('dialogError').replaceChildren();
@@ -99,10 +116,7 @@ export async function jobSettings(action,data,previous,targets) {
         try {
           await request('jobs/' + (process ? 'pipeline' : 'export'),body);
           if (signal.aborted || !dialog.open) return;
-          panel('Job submitted');
-          const link = node('a','Follow progress in Jobs');
-          link.href = '/jobs';
-          modal.append(link);
+          submitted('Job submitted');
         } catch (error) {
           if (!signal.aborted) failure(error);
           back.disabled = false;

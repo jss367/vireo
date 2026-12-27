@@ -19,6 +19,16 @@
   }
   .btn-sm:hover { background: var(--border-secondary); }
   .btn-sm:disabled { opacity: 0.4; cursor: not-allowed; }
+  #google-photos { font-size: 13px; line-height: 1.5; }
+  #google-photos a { color: var(--accent); }
+  #google-photos p { margin: 8px 0; color: var(--text-secondary); }
+  #google-photos summary { cursor: pointer; }
+  #google-photos h3 { font-size: 14px; margin: 18px 0 6px; }
+  .gp-fields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .gp-fields input, .gp-fields select { width: 100%; display: block; box-sizing: border-box; margin-top: 4px;
+    color: inherit; background: var(--bg-input); padding: 6px; border: 1px solid var(--border-secondary); border-radius: 5px; }
+  #gpRules > div { display: flex; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border-secondary); }
+  #gpRules span { flex: 1; overflow-wrap: anywhere; }
   #inat-account a { color: var(--accent); }
   #inat-account .btn-sm { margin-left: 0; }
   #inatAppSetup { margin: 8px 0; font-size: 12px; line-height: 1.6; }
@@ -910,6 +920,7 @@
     </div>
   </div>
 
+  {% include "_google_photos.html" %}
   <div class="section" id="inat-account">
     <div class="section-title">iNaturalist</div>
     <p style="font-size:12px;color:var(--text-dim);">

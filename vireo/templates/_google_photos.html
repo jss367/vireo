@@ -1,0 +1,36 @@
+  <div class="section" id="google-photos">
+    <div class="section-title">Google Photos</div>
+    <p id="gpStatus" role="status"></p>
+    <div id="gpConnect" hidden>
+      <details>
+        <summary>Set up a Google Desktop client</summary>
+        <p>In <a href="https://console.cloud.google.com/apis/library/photoslibrary.googleapis.com" target="_blank"
+              rel="noopener" data-settings-on="click:openExternalLink">Google Cloud</a>, enable the Photos Library API,
+          configure the consent screen and add your email as a test user if required. Create a Desktop app OAuth client
+          and download its JSON file. Use the same client when reconnecting to keep access to your Vireo albums.</p>
+      </details>
+      <p>Vireo uses your email to show which account receives your photos. It can create albums and upload JPEGs
+        with the metadata you select. Automatic uploads are off until you enable a rule. Access credentials stay
+        in your system credential store.</p>
+      <label>Desktop client JSON <input type="file" id="gpClient" accept=".json,application/json"></label>
+      <button class="btn-sm" type="button" id="gpStart">Connect Google Photos</button>
+      <button class="btn-sm" type="button" id="gpCancel" hidden>Cancel sign-in</button>
+    </div>
+    <div id="gpConnected" hidden>
+      <button class="btn-sm" type="button" id="gpDisconnect">Disconnect</button>
+      <h3>Automatic uploads</h3>
+      <div id="gpRules"></div>
+      <p>Vireo checks for new matches every minute while it’s open. A photo must match twice.
+        Removing it from the selection leaves uploaded copies in Google Photos. Review later edits manually in Export.</p>
+      <div class="gp-fields">
+        <label>Source<select id="gpSource"></select></label>
+        <label>JPEG preset<select id="gpPreset"></select></label>
+        <label>Album<input type="text" id="gpAlbum" list="gpAlbums" maxlength="500" placeholder="Library only"></label>
+        <datalist id="gpAlbums"></datalist>
+      </div>
+      <p>Use a Vireo album or type a new name. The rule keeps a copy of the preset’s JPEG and metadata settings.</p>
+      <label><input type="checkbox" id="gpExisting"> Include current matches</label>
+      <button class="btn-sm" type="button" id="gpAdd">Review rule…</button>
+      <p id="gpHelp" role="status"></p>
+    </div>
+  </div>

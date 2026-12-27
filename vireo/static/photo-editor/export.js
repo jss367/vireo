@@ -1,3 +1,4 @@
+import {bindPhotoExport} from './shared.js';
 // The Export dialog: presets, filename preview, preflight, and starting the job.
 // ES module.
 
@@ -110,6 +111,10 @@ export async function reviewExport(previous) {
   const title = /** @type {HTMLElement} */ (document.getElementById('exportTitle'));
   title.textContent = previous ? 'Re-export · ' + (previous.version?.name || 'Current edit') : 'Export Photo';
   VireoExportPresets.modalOpened(previous);
+  bindPhotoExport(buildExportPreflightRequest, () => {
+    closeExportModal();
+    showToast('Google Photos upload started. Follow progress in Jobs.', 'info');
+  });
   updateExportPreview();
 }
 

@@ -21,6 +21,7 @@ Vireo runs on Apple Silicon Macs, 64-bit Windows 11 PCs, and x86-64 Linux PCs ru
 - **Automated triage pipeline** — Groups photos into encounters and bursts, scores quality (sharpness, exposure, composition, noise), and labels each photo KEEP/REVIEW/REJECT
 - **Selectable subjects** — Each retained animal gets a suggested crop, species predictions, a quality score, and an exposure suggestion. Vireo chooses the best-quality subject; choose another in the lightbox without changing your saved edits.
 - **Subject-aware quality scoring** — Uses SAM2 segmentation masks and DINOv2 embeddings to evaluate the actual subject, not just the frame
+- **[Google Photos](docs/google-photos.md)** — Upload selected JPEGs, choose one photo per confirmed species for a trip album, or automatically send new favorites. Requires a Google Desktop OAuth client.
 - **iNaturalist integration** — Taxonomy lookup and direct observation uploads
 - **[Library views](docs/library-views.md)** — Explore one library by date, place, species or physical folder. Save a live view or a fixed snapshot without moving originals.
 - **Browse, review, and cull** — Filter, search, rate, keyword, and flag photos in a responsive web UI

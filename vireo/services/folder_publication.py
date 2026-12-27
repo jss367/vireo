@@ -29,17 +29,31 @@ def _groups(cache_dir: str, db: Database, ids: list[int]) -> list[list[int]]:
 
 def prepare(
     db: Database, media: str, cache_dir: str, ids: list[int], best: bool, checkpoint: Callable[[], None],
-    progress: Callable[[int, int, int, str], None],
+    progress: Callable[[int, int, int, str], None], *, species: bool = False,
 ) -> JsonDict:
     """Keep all frames on ties or insufficient evidence, including ungrouped photos."""
     run = Publication(db, media, db.effective_config(), checkpoint=checkpoint, progress=progress)
     run.candidate_total = len(ids)
-    groups = _groups(cache_dir, db, ids) if best else [[pid] for pid in ids]
+    groups = [] if species else _groups(cache_dir, db, ids) if best else [[pid] for pid in ids]
     rows = db.photos.review_rows(ids)
     saved = db.edits.get_photo_recipes(ids)
     if len(rows) != len(ids):
         raise ValueError("The selection changed. Preview the export again.")
-    chosen = set()
+    chosen: set[int] = set()
+    if species:
+        from highlights_payload import build_life_list_payload
+        from publication import WebsiteSubjects
+
+        entries = build_life_list_payload(db, photos_per_species=None, include_lineage=True)["species"]
+        run.candidate_total = sum(len(entry["photos"]) for entry in entries)
+        subjects = WebsiteSubjects(db, checkpoint)
+        for entry in entries:
+            checkpoint()
+            winners = run.choose(entry, limit=1, life=True, subjects=subjects)
+            if winners:
+                chosen.add(winners[0]["id"])
+        if not chosen or not chosen.issubset(ids):
+            raise ValueError("No confirmed species could be prepared. Check the selection and species in Highlights.")
     for group in groups:
         checkpoint()
         if len(group) > 1:

@@ -1193,6 +1193,48 @@ def _competing_frames(tmp_path, monkeypatch):
     return app.test_client(), db, pid, taxon, original
 
 
+def test_publish_species_to_google_keeps_prepared_winner_and_location(tmp_path, monkeypatch):
+    from metadata import exiftool_available, extract_metadata
+
+    if not exiftool_available():
+        pytest.skip("ExifTool required for writing metadata")
+    client, db, pid, _, source = _competing_frames(tmp_path, monkeypatch)
+    before = source.read_bytes()
+    google = client.application.extensions["publishing_schedule"].google
+    google.save(dict(connection="test", profile="profile", email="owner@example.org", albums={}, rules=[]))
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET latitude=-22.91234,longitude=-43.12345 WHERE id=?", (pid,))
+    sent = tmp_path / "published.jpg"
+    monkeypatch.setattr(google, "token", lambda connection: "access")
+    monkeypatch.setattr(google, "album", lambda connection, title: "album")
+    monkeypatch.setattr(google, "create", lambda *args: "remote")
+
+    def capture(connection, path):
+        sent.write_bytes(path.read_bytes())
+        return "upload"
+
+    monkeypatch.setattr(google, "upload", capture)
+    manifest = client.post("/api/library/preview", json={
+        "view": {"version": 1, "source": {"kind": "library"}}, "action": "export", "selection": [1, pid],
+    }).json
+    body = {"library_manifest": manifest["token"], "album": "Brazil", "quality": 92, "metadata_fields": ["location"]}
+    start = client.post("/api/jobs/prepare-export", json={**body, "mode": "species"})
+    prepared = wait_for_job_via_client(client, start.json["job_id"])
+    assert prepared["status"] == "completed", prepared
+    body["prepared_views"] = prepared["result"]["selected"]
+    assert list(body["prepared_views"]) == [str(pid)]
+    review = client.post("/api/google-photos/preview", json=body).json
+    assert review["new"] == review["automatic"] == review["gps"] == 1, review
+    job = client.post("/api/jobs/google-photos", json={**body, "revision": review["revision"]})
+    result = wait_for_job_via_client(client, job.json["job_id"])
+    assert result["status"] == "completed", result
+    with Image.open(sent) as image:
+        assert 640 < image.width < 3600
+    assert extract_metadata([str(sent)])[str(sent)]["Composite"]["GPSPosition"] == "-22.91234 -43.12345"
+    assert db.get_photo_edit_recipe(pid) is None and source.read_bytes() == before
+    db.close()
+
+
 @pytest.mark.parametrize("retry", [False, True])
 def test_automatic_site_compares_unscored_original_and_publishes_transient_crop(tmp_path, monkeypatch, retry):
     import detector

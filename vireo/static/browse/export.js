@@ -1,3 +1,4 @@
+import {bindPhotoExport} from './shared.js';
 /* Browse: export modal, offline copies, full-resolution preparation. ES module (see
    browse/README.md). */
 import {
@@ -85,6 +86,10 @@ export function openExportModal(photoIds, previous) {
   // Re-applies the last-used preset (saved or built-in) over the defaults
   // and view preferences restored above; async but near-instant locally.
   VireoExportPresets.modalOpened(previous);
+  bindPhotoExport(buildExportPreflightRequest, () => {
+    closeExportModal();
+    showToast('Google Photos upload started. Follow progress in Jobs.', 'info');
+  });
   updateExportPreview();
 }
 

@@ -107,3 +107,17 @@ class PhotoExportsRepository:
                               "created_at": obs["submitted_at"].replace(" ", "T") + "Z",
                               "details": {"observation_id": obs["observation_id"]}})
         return sorted(items, key=lambda item: item["created_at"], reverse=True)
+
+    def deliveries(self, destination: str, profile: str, album: str, ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+        """Only this account and album can satisfy a subsequent delivery."""
+        rows = self.conn.execute(
+            """SELECT photo_id, status, details FROM publications
+               WHERE destination=? AND photo_id IN (SELECT value FROM json_each(?))
+               AND json_extract(details, '$.profile')=? AND json_extract(details, '$.album')=?
+               AND status IN ('uploaded', 'unconfirmed') ORDER BY created_at DESC""",
+            (destination, json.dumps(ids), profile, album),
+        )
+        result: dict[int, list[dict[str, Any]]] = {}
+        for pid, status, raw in rows:
+            result.setdefault(pid, []).append({"status": status, **json.loads(raw)})
+        return result

@@ -39,6 +39,7 @@ SHARED_TOOLS = {
     "life-export": ({"library", "life-list"}, {"columns.js"}),
     "photo-pins": ({"library", "browse"}, {"editor.js"}),
     "process-settings": ({"library", "pipeline"}, {"fields.js"}),
+    "google-photos": ({"library", "browse", "photo-editor"}, {"upload.js"}),
     "export-history": ({"library", "browse", "photo-editor"}, {"panel.js"}),
     "inat-comparison": ({"inaturalist", "library"}, {"queue.js"}),
     "library-sidebar": ({"library", "website"}, {"sidebar.js", "controls.js", "sources.js", "shared.js"}),

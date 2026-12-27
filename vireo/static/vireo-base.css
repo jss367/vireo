@@ -164,3 +164,35 @@ body {
   color: var(--accent);
   border-color: var(--accent);
 }
+
+/* Review a Google Photos delivery above the current export form. */
+.gp-export {
+  width: min(420px, 90vw);
+  max-height: 85vh;
+  box-sizing: border-box;
+  border: 1px solid var(--border-secondary);
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  padding: 22px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.gp-export::backdrop { background: rgb(0 0 0 / 52%); }
+.gp-export h2 { margin: 0 0 14px; font-size: 18px; }
+.gp-export p { color: var(--text-secondary); margin: 8px 0; }
+.gp-export a { color: var(--accent); margin-left: 12px; }
+.gp-export footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+.gp-export button, .gp-export input[type=text] {
+  color: inherit;
+  font: inherit;
+  padding: 6px 12px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 6px;
+}
+.gp-export input[type=text] { display: block; margin-top: 4px; width: 100%; box-sizing: border-box; }
+.gp-export button { cursor: pointer; }
+.gp-export button.gp-send { background: var(--accent); color: var(--bg-primary); font-weight: 600; }
+.gp-export button:disabled { opacity: .6; cursor: default; }

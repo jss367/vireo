@@ -122,7 +122,7 @@ function record(base, row, repeat, refresh) {
 }
 
 /** @typedef {{status:string, destination:string, created_at:string, details:{
- * folder?:string, recipe?:unknown, observation_id?:number, views?:{filename:string, status:string}[], image?:string, automatic?:boolean}}} Publication */
+ * album?:string, filename?:string, folder?:string, recipe?:unknown, observation_id?:number, views?:{filename:string, status:string}[], image?:string, automatic?:boolean}}} Publication */
 /** @param {Publication} row */
 function publication(row) {
   const item = node('article');
@@ -138,6 +138,10 @@ function publication(row) {
   label.className = 'eh-path';
   item.append(label, node('time',window.VireoTime.dateTime(new Date(row.created_at))));
   if ('recipe' in details) item.append(details.automatic ? ' · Automatic edit' : details.recipe ? ' · Saved edit' : ' · Original');
+  if (row.destination === 'Google Photos') {
+    item.append(node('div', (details.album || 'Library only') + ' · ' + details.filename));
+    if (row.status === 'unconfirmed') item.append(node('strong','Check Google Photos before retrying.'));
+  }
   const folder = details.folder;
   if (site && folder && details.image) {
     const settings = node('button','Review current site settings…');

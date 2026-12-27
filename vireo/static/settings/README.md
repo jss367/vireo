@@ -26,6 +26,7 @@ general; this file covers what is specific to Settings.
 | `quick-filters.js` | Filter-shortcut editing, validation, and serialization |
 | `remote-targets.js` | Remote destination editor, folder browser, and connection checks |
 | `nas-setup.js` | Network-attached storage setup wizard |
+| `google-photos.js` | Google Photos sign-in, account status, and automatic upload rules |
 | `config.js` | Curated form loading/saving, secret-field tracking, and pipeline defaults |
 | `uninstall.js` | Desktop cleanup preview, storage selection and quit confirmation |
 | `system-tools.js` | System information, platform support, metadata tools, raw rendering tools, and the MCP connection snippets |

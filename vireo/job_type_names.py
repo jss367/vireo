@@ -24,6 +24,7 @@ JOB_TYPE_NAMES: dict[str, str] = {
     "duplicate-cleanup": "Clean up duplicate photos",
     "assign-locations": "Assign photo locations",
     "prepare-export": "Prepare photos for export",
+    "google-photos": "Upload to Google Photos",
     "inat-submit": "Submit iNaturalist observations",
     "recompute-misses": "Recompute possible misses",
     "cache-cleanup": "Clear cached files",

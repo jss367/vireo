@@ -260,3 +260,5 @@ export function buildPhotoMenu(ids, options) {
 export {exportHistory} from '../export-history/panel.js';
 
 export const {postOperation} = window.vireoOperations;
+
+export {bindPhotoExport} from '../google-photos/upload.js';

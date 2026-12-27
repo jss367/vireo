@@ -1,6 +1,6 @@
 # Privacy Policy
 
-*Effective date: December 19, 2026*
+*Effective date: December 26, 2026*
 
 Vireo analyzes wildlife photos on your computer. This policy explains what the app stores there and when it contacts other services.
 
@@ -27,6 +27,8 @@ Vireo contacts external services in the following ways:
 
 - **iNaturalist Open Data / AWS** — Vireo downloads public taxonomy and species list data. No personal data is sent.
 
+- **Google Photos** — If you connect an account, Vireo requests your Google account identifier and email to identify the destination and renews access when needed. When you confirm an upload or enable an automatic rule, Vireo sends Google the JPEGs, filenames, selected metadata including any requested GPS coordinates, and the album name or identifier when applicable. Anyone with access to an album may see new photos. See [Google’s privacy policy](https://policies.google.com/privacy).
+
 - **Google Maps Platform** — Only if you configure a Google Maps API key, Vireo uses Google's Geocoding, Maps JavaScript, and Places APIs. It can turn photo coordinates into place names, provide location autocomplete, and show nearby parks, landmarks, and administrative areas while you review photo locations. These features send the relevant photo coordinates, search text, and selected place details to Google. If you do not provide a key, these Google-powered features are inactive.
 
 - **Map tile providers** — When you open the Map page, or review photo locations without a Google Maps key, Vireo loads the Leaflet library from `unpkg.com` and downloads map tiles from third-party providers (OpenStreetMap, Esri/ArcGIS World Imagery, OpenTopoMap). The map auto-fits to your photos' coordinate markers, so the resulting tile requests can reveal the regions of the world where your geotagged photos are located. The marker positions themselves are computed and rendered locally; only the tile-coordinate requests reach those providers.
@@ -46,6 +48,8 @@ Installer files are hosted by GitHub. GitHub provides the Vireo project with an 
 ## Credentials
 
 When you connect iNaturalist through your browser, Vireo stores the OAuth access token in your operating system’s credential store and keeps the short-lived upload token in memory. Vireo saves your username, the public application ID, and a reference to the credential in `inat-oauth.json` in its data folder. You can remove the local authorization in **Settings → Integrations → iNaturalist**.
+
+For [Google Photos](google-photos.md), Vireo stores the Desktop client credentials and refresh token in your operating system’s credential store. The access token stays in memory. Vireo saves your email, account reference, album references, and rules in `google-photos.json` in its data folder. The catalog records upload history. Disconnecting removes the local credential, email, and rules. Album references, history, and photos already in Google Photos remain.
 
 Manually entered API tokens and keys for iNaturalist, HuggingFace, and Google Maps are stored in plaintext in `config.json` in Vireo’s data folder. Vireo sends each credential only to the service it belongs to. Protect this file as you would any file containing credentials.
 

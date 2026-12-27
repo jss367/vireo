@@ -44,6 +44,8 @@ catalog. The RAW file, its XMP sidecar and any camera JPEG pairing stay intact.
   file private and back up the catalog. Removing a photo from the catalog
   removes its history and leaves the exported files on disk.
 
+[Google Photos uploads](google-photos.md) appear in publication history. Temporary JPEGs used for these uploads do not count as local file exports.
+
 History starts with successful photo exports made after the upgrade. It survives
 job cleanup. Vireo does not scan for older exports or record temporary files
 made for iNaturalist or website publishing.
