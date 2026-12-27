@@ -1000,3 +1000,32 @@ def test_shared_middle_photo_cannot_join_comparisons_across_species(trips):
     assert result["superseded"] == []
     assert len(db.species_choices.comparisons("Bald Eagle")) == 2
     assert len(db.species_choices.comparisons("Golden Eagle")) == 1
+
+
+@pytest.mark.parametrize("source", ["claude-fable-5-2", "gpt-6.3-astra", "Codex"])
+def test_only_current_machine_choices_can_be_reconsidered(trips, source):
+    _, db, _, photos = trips
+
+    def decisions():
+        life = build_life_list_payload(db)["species"]
+        highlights = build_highlights_payload(db, HighlightsQuery(scope="workspace"))["buckets"]
+        return [entry["best_decision"] for entry in [*life, *highlights] if entry["species"] == "Bald Eagle"]
+
+    with db.transaction():
+        choose_best(db, "Bald Eagle", photos["a1"], source=source, reason="Clear eye")
+    assert [d["agent_selected"] for d in decisions()] == [True, True]
+    with db.transaction():
+        choose_best(db, "Bald Eagle", photos["a1"])
+    # The older explanation remains visible even though the user chose it again.
+    for decision in decisions():
+        assert decision["source"] == source
+        assert not decision.get("agent_selected")
+
+
+def test_unknown_sources_and_mixed_highlights_stay_pinned(trips):
+    _, db, _, photos = trips
+    with db.transaction():
+        choose_best(db, "Bald Eagle", photos["a1"], source="Claudius", reason="GPT suggested this")
+        choose_best(db, "Bald Eagle", photos["a2"], source="gpt-6")
+    eagle = next(e for e in build_life_list_payload(db)["species"] if e["species"] == "Bald Eagle")
+    assert not eagle["best_decision"].get("agent_selected")

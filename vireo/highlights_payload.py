@@ -609,6 +609,18 @@ def _bucket_unanalyzed_count(photos):
     return tail
 
 
+def _mark_automatic_highlights(decision, notes, species):
+    """A displayed explanation can predate a manual confirmation or reorder."""
+    if not decision or decision["kind"] != "highlight":
+        return
+    for pid in decision["contender_ids"]:
+        latest = next((n for n in reversed(notes.get(pid, ())) if n["species"] == species), None)
+        source = ((latest or {}).get("source") or "").strip()
+        if not re.fullmatch(r"(?:claude|codex|(?:codex )?gpt|chatgpt|gemini)(?:-[\w.]+)*", source, re.I):
+            return
+    decision["agent_selected"] = True
+
+
 def best_decision(top, ranking, note, fallback_kind=None):
     """Why ``top`` is the photo shown first for its species in this set.
 
@@ -779,6 +791,7 @@ def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=Tr
         bucket["best_decision"] = best_decision(
             top, ranking, choice_note(notes, species, top.get("id")),
         )
+        _mark_automatic_highlights(bucket["best_decision"], notes, species)
         _link_reason_photos(bucket["best_decision"], photos)
 
 
@@ -2031,6 +2044,7 @@ def _compact_life_list_photo(photo):
         "flag": photo.get("flag") or "none",
         "quality_score": photo.get("quality_score"),
         "highlight_score": photo.get("highlight_score"),
+        **({"eye_reliable": True} if photo.get("eye_reliable") else {}),
         "reasons": photo.get("reasons") or [],
         "is_species_representative": bool(
             photo.get("is_species_representative")
@@ -2099,6 +2113,7 @@ def _rank_confirmed_entry(entry, representative_ids, choices):
         best_timestamp=best_photo.get("timestamp"), best_quality=best_photo.get("quality_score"),
         first_seen=min((p["timestamp"] for p in photos if p.get("timestamp")), default=None),
     )
+    _mark_automatic_highlights(entry["best_decision"], notes, species)
 
 
 def ranked_confirmed_species(db, rows, *, candidates=None, class_by_taxon=None, search=None):

@@ -12,6 +12,7 @@ class HighlightMap:
     """Compare corresponding patches at one framing, even across RAW and camera preview sizes."""
 
     level: np.ndarray
+    chroma: np.ndarray
     detail: np.ndarray
     background: np.ndarray
 
@@ -24,11 +25,14 @@ class HighlightMap:
     def grayed_whites(self, render):
         # A blank white sky turned gray is a loss. Restoring texture to a
         # bright patch, or darkening bright grass that had detail, is not.
+        # Bright green grass can have the luminance of snow. Fade the
+        # penalty as the patch acquires color, retaining lightly tinted sky.
+        neutral = np.clip((55.0 - self.chroma) / 30, 0, 1)
         white = (self.level > 238) & self._flat()
         # Ease into the penalty so a one-level change at the edge of
         # display white cannot decide the edit of a sky-dominated frame.
         gray = np.clip((230 - render.level) / 30, 0, 1)
-        return float(np.mean(gray * (white & render._flat())))
+        return float(np.mean(gray * neutral * (white & render._flat())))
 
     def washed_out(self, render):
         # Check detail in the patches pushed near white, before hard clipping.
@@ -39,12 +43,12 @@ class HighlightMap:
                 and render.detail[brightened].mean() < 0.8 * self.detail[brightened].mean())
 
 
-def _highlight_map(y, structure, background):
+def _highlight_map(y, pixels, structure, background):
     # About 8 pixels per patch on the long edge of a publication preview.
     def patches(values):
         return cv2.resize(values, (128, 128), interpolation=cv2.INTER_AREA)
 
-    return HighlightMap(patches(y), patches(np.minimum(structure, 12)),
+    return HighlightMap(patches(y), np.ptp(patches(pixels), axis=2), patches(np.minimum(structure, 12)),
                         patches(background.astype(np.float32)) > 0.9)
 
 
@@ -61,6 +65,7 @@ class Evidence:
     background_edges: float
     patches: HighlightMap = field(repr=False, compare=False)
     area: float
+    bright_subject: float
 
 
 @dataclass(frozen=True)
@@ -160,8 +165,9 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
         float(np.mean(subject > 245)),
         float(glare),
         float(edges),
-        _highlight_map(y, structure, bg),
+        _highlight_map(y, pixels, structure, bg),
         float(foreground.mean()),
+        float(np.clip((subject - 225) / 20, 0, 1).mean()),
     )
 
 
@@ -178,8 +184,11 @@ def score_edit(source: Evidence, render: Evidence) -> EditScore:
     floor = 85
     if source.shadows < 0.02 and source.span >= 32 and source.texture >= 2:
         floor = min(85, max(60, source.middle + tolerance))
-    distance = max(0.0, floor - render.middle, render.middle - 175)
-    drift = max(0.0, abs(render.middle - min(175, max(floor, source.middle))) - tolerance)
+    # White plumage with intact gradation should stay light. Broad clipping
+    # instead calls for a comparison against the ordinary midtone range.
+    ceiling = source.middle if source.middle > 175 and source.highlights < .02 and source.span < 70 else 175
+    distance = max(0.0, floor - render.middle, render.middle - ceiling)
+    drift = max(0.0, abs(render.middle - min(ceiling, max(floor, source.middle))) - tolerance)
     light = _unit(1 - distance / 85 - drift / 100)
     texture = (render.texture + 1) / (source.texture + 1)
     span = (render.span + 8) / (source.span + 8)
@@ -187,7 +196,9 @@ def score_edit(source: Evidence, render: Evidence) -> EditScore:
     glare = _unit(render.glare * 2)
     background = 1 - 0.75 * glare - 0.25 * _unit(render.background_edges / 4)
     endpoints = _unit(1 - 3 * (render.shadows + render.highlights))
-    endpoints = _unit(endpoints - 3 * source.patches.grayed_whites(render.patches))
+    # Bright patches on a midtone animal can lose detail before clipping.
+    patch = max(0., render.bright_subject - .04) * _unit((200 - source.middle) / 25)
+    endpoints = _unit(endpoints - 3 * source.patches.grayed_whites(render.patches) - 1.5 * patch)
     cast = max(abs(a - b) for a, b in zip(source.color, render.color, strict=True))
     natural = _unit(1 - 3 * cast - max(0.0, 0.85 - span, span - 1.20))
     artifacts = _unit(1 - max(0.0, texture - 1.25) - max(0.0, render.noise - source.noise - 0.5) / 4)

@@ -1897,6 +1897,20 @@ def test_crop_change_does_not_trust_a_measurement_replaced_by_another_trip():
     assert not _saved_crop_change(None, None)
 
 
+@pytest.mark.parametrize("version", [5, 6])
+def test_ranking_change_invalidates_older_publication_results(tmp_path, monkeypatch, version):
+    import site_selections
+
+    client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    with monkeypatch.context() as old:
+        old.setattr(site_selections, "_SELECTION_VERSION", version)
+        assert _prepare_cardinal(client, taxon)["photo_id"] == pid
+    assert "selection rules" in _cardinal_status(client)["reason"]
+    assert _prepare_cardinal(client, taxon)["photo_id"] == pid
+    assert _cardinal_status(client)["state"] == "ready"
+    db.close()
+
+
 def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monkeypatch):
     import site_selections
 
@@ -1918,7 +1932,8 @@ def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monke
     db.close()
 
 
-def test_exposure_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("version", "reason"), [(4, "exposure"), (5, "background noise")])
+def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch, version, reason):
     import publication
     import site_selections
 
@@ -1926,9 +1941,12 @@ def test_exposure_change_rechecks_automatic_choices_and_preserves_saved_edits(tm
     with db.transaction():
         db.set_photo_edit_recipe(1, {"rotation": 90})
     with monkeypatch.context() as old:
-        old.setattr(site_selections, "_SELECTION_VERSION", 4)
+        old.setattr(site_selections, "_SELECTION_VERSION", version)
         assert _automatic_publish(client, tmp_path / "before")["status"] == "completed"
-    assert "exposure" in _cardinal_status(client)["reason"]
+    # Exercise the two render-only upgrades. Later ranking changes also
+    # invalidate comparisons with saved edits.
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 6)
+    assert reason in _cardinal_status(client)["reason"]
     rendered = []
     original = publication.Publication._best_render
 
