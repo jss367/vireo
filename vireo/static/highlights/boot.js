@@ -5,6 +5,7 @@
 // ES module.
 
 import { speciesNavigation, VireoTextSearch, VireoViewPreferences, registerPageHooks } from './shared.js';
+import { bindSpeciesViews, describeLimit } from './views.js';
 import { bindComparisons } from './comparisons.js';
 import { onHighlightFlagChanged } from './flag-changes.js';
 import { hideHighlightUndo, undoLastHighlightReject, updateHighlightsLightboxControls } from './lightbox.js';
@@ -132,10 +133,11 @@ function bindHighlightsControls() {
     if (speciesNavigation.selection()?.dates) return speciesNavigation.setDate(null);
     resetExpansionAndReload();
   });
-  highlightsEl('confirmationFilter').addEventListener('change', resetExpansionAndReload);
-  highlightsEl('highlightSelectionFilter').addEventListener('change', resetExpansionAndReload);
-  highlightsEl('perRowSlider').addEventListener('input', function(event) {
-    highlightsEl('perRowValue').textContent = controlValue(event);
+
+  highlightsEl('perRowSlider').addEventListener('input', function() {
+    describeLimit();
+    state.expandedBuckets.clear();
+    state.unidentifiedExpanded = false;
     if (state.currentData) render();
   });
   highlightsEl('sortSelect').addEventListener('change', function() {
@@ -172,8 +174,7 @@ bindSuggestionImageFallback(highlightsEl('content'));
 document.addEventListener('keydown', onSuggestionReviewKey, true);
 
 VireoViewPreferences.restoreAll(highlightsEl('controlsBar'));
-highlightsEl('perRowValue').textContent =
-  /** @type {HTMLInputElement} */ (highlightsEl('perRowSlider')).value;
+bindSpeciesViews(resetExpansionAndReload);
 document.addEventListener('DOMContentLoaded', function() { updateAdvancedHighlightsOptions(); });
 /** The photos changed under the page: drop the rows on screen and load the new ones. */
 function scopeChanged() {

@@ -64,8 +64,8 @@ export var NAV_ALL_PAGES = [
    keywords: 'cull review compare favorites keepers'},
   {id: 'misses', label: 'Possible misses', href: '/misses',
    keywords: 'misses detection review queue'},
-  {id: 'highlights',      label: 'Highlights',      href: '/highlights'},
-  {id: 'life_list',       label: 'Life List',       href: '/life-list'},
+  {id: 'highlights',      label: 'Species',      href: '/highlights',
+   keywords: 'life list highlights checklist explorer portfolio'},
   {id: 'website',         label: 'Website',         href: '/website',
    keywords: 'publish export site photos'},
   {id: 'inaturalist',    label: 'iNaturalist',    href: '/inaturalist'},
@@ -119,8 +119,10 @@ export function currentPageId() {
   const p = window.location.pathname;
   if (p === '/library') {
     const tool = new URLSearchParams(window.location.search).get('tool') || 'browse';
+    if (tool === 'life-list' || tool === 'highlights') return 'highlights';
     return ALL_PAGES.find(page => window.libraryToolForPath(page.href) === tool)?.id || 'browse';
   }
+  if (p === '/life-list') return 'highlights';
   if (p.startsWith('/pipeline/rapid-review')) return 'pipeline_rapid_review';
   if (p.startsWith('/pipeline/review')) return 'pipeline_review';
   if (p.startsWith('/locations/review')) return 'location_review';

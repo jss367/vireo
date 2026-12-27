@@ -15,8 +15,8 @@ import uuid
 
 from config import config_value
 from edit_recipe import recipe_to_json
+from export_metadata import SPECIES_FIELDS, filename_species, species_for_export, species_keywords, timestamp_parts
 from export_metadata import export_metadata_args as _export_metadata_args
-from export_metadata import timestamp_parts
 from image_edits import apply_recipe_to_loaded_image
 from image_loader import RAW_DECODE_CAMERA_RENDERED, RAW_DECODE_LINEAR, RAW_EXTENSIONS, load_image
 from proc import no_window_kwargs
@@ -52,6 +52,8 @@ _OUTPUT_FORMATS = {
 }
 EXPORT_METADATA_FIELDS = frozenset({
     "species",
+    "common_name",
+    "scientific_name",
     "capture_date",
     "capture_time",
     "rating",
@@ -202,7 +204,8 @@ def export_metadata_selection(fields):
     """Describe the explicit selection, including an intentional empty one."""
     fields = normalize_metadata_fields(fields)
     labels = {
-        "species": "Species keywords", "capture_date": "Capture date",
+        "species": "Species keywords", "common_name": "Common names",
+        "scientific_name": "Scientific names", "capture_date": "Capture date",
         "capture_time": "Capture time", "rating": "Rating",
         "location": "Location (GPS)", "camera": "Camera & exposure", "export_id": "Export ID",
     }
@@ -253,13 +256,17 @@ class _ExportMetadataReport:
                 if report is not None:
                     report["export_id"] = "generated"
                 continue
-            without_field = _export_metadata_args(
-                [other for other in fields if other != field], photo, species, camera, location,
-                source_metadata=source_metadata,
-            )
-            # Count assignments enabled jointly by date and time, even when
-            # standalone IPTC time is unavailable without a UTC offset.
-            if assignments.difference(without_field):
+            if field in SPECIES_FIELDS:
+                # A common name and a catalog tag can share one keyword.
+                present = any(species_keywords(species, field))
+            else:
+                without_field = _export_metadata_args(
+                    [other for other in fields if other != field], photo, species, camera, location,
+                    source_metadata=source_metadata,
+                )
+                # Date and time can enable an assignment together.
+                present = bool(assignments.difference(without_field))
+            if present:
                 available.append(field)
             else:
                 counts = self.summary["categories"][field]
@@ -428,7 +435,7 @@ def normalize_export_preset_settings(settings):
     }
 
 
-def resolve_template(template, photo, species=None, seq=1):
+def resolve_template(template, photo, species=None, seq=1, *, scientific_name=None):
     """Resolve a naming template against photo metadata.
 
     Args:
@@ -436,6 +443,7 @@ def resolve_template(template, photo, species=None, seq=1):
         photo: dict with filename, timestamp, rating, folder_name
         species: species name string or None (falls back to "unknown")
         seq: sequence number (1-based)
+        scientific_name: linked name for the same species, if available
 
     Returns:
         Resolved path string (may contain '/' for subdirectories)
@@ -457,16 +465,15 @@ def resolve_template(template, photo, species=None, seq=1):
         "date": date_part,
         "datetime": f"{date_part}_{time_part}",
         "species": sanitize_filename(species_name),
+        "scientific_name": sanitize_filename(scientific_name or "unknown"),
         "rating": str(photo.get("rating") or 0),
         "seq": f"{seq:04d}",
         "folder": sanitize_filename(photo.get("folder_name") or ""),
     }
 
-    result = template
-    for key, value in replacements.items():
-        result = result.replace("{" + key + "}", value)
-
-    return result
+    # A filename or catalog tag can itself contain braces. Expand only
+    # tokens the photographer actually put in the template.
+    return re.sub(r"\{([a-z_]+)\}", lambda m: replacements.get(m[1], m[0]), template)
 
 
 def _select_pinned_export_source(
@@ -704,7 +711,7 @@ def export_photos(db, vireo_dir, photo_ids, destination=None, options=None,
                 working copies (default 4096); decides whether the
                 working copy can satisfy the requested max_size.
             metadata_fields: list of metadata names to embed in each rendered
-                file. Supported values are species, capture_date,
+                file. Supported values are species, common_name, scientific_name, capture_date,
                 capture_time, rating, location, camera, and export_id. The default is an
                 empty list, preserving the existing metadata-free export.
             expected_content: dict -- photo id to the ``(path, content_key)``
@@ -744,7 +751,7 @@ def export_photos(db, vireo_dir, photo_ids, destination=None, options=None,
 
 
 def _export_requested_path(photo, folder_path, photo_destination, template,
-                          output_ext, species, seq_counters):
+                          output_ext, species_list, seq_counters):
     """Allocate a sequence and return a contained output path, or None."""
     photo_info = {
         "filename": photo["filename"],
@@ -752,14 +759,16 @@ def _export_requested_path(photo, folder_path, photo_destination, template,
         "rating": photo["rating"],
         "folder_name": os.path.basename(folder_path),
     }
+    subject = filename_species(species_list, scientific="{scientific_name}" in template)
+    names = dict(species=subject.get("name"), scientific_name=subject.get("scientific_name"))
     subdir_key = (
         photo_destination,
-        os.path.dirname(resolve_template(template, photo_info, species=species, seq=0)),
+        os.path.dirname(resolve_template(template, photo_info, seq=0, **names)),
     )
     seq_counters.setdefault(subdir_key, 0)
     seq_counters[subdir_key] += 1
     rel_path = resolve_template(
-        template, photo_info, species=species, seq=seq_counters[subdir_key],
+        template, photo_info, seq=seq_counters[subdir_key], **names,
     )
     # Strip leading slashes/dots, then check the resolved path as templates
     # and directory symlinks must both stay within the destination.
@@ -842,7 +851,7 @@ def describe_export_files(db, files, metadata_fields, recipe_overrides=None):
     ids = [entry["photo_id"] for entry in files]
     fields = normalize_metadata_fields(metadata_fields)
     photos = db.photos.get_by_ids(ids)
-    species = db.photo_species.get_species_for_photos(ids)
+    species = species_for_export(db, ids)
     exif = _get_photo_exif_data(db, ids)
     camera = _get_photo_camera_data(db, ids) if "camera" in fields else {}
     locations = _export_location_map(db, ids)
@@ -963,8 +972,7 @@ class _PhotoExportBatch:
             _export_location_map(db, self.photo_ids) if "location" in self.metadata_fields else {}
         )
 
-        # Get species keywords for all photos in one query
-        self.species_map = db.photo_species.get_species_for_photos(self.photo_ids)
+        self.species_map = species_for_export(db, self.photo_ids)
         self.edit_recipes = db.edits.get_photo_recipes(self.photo_ids)
         self.edit_recipes.update(self.recipe_overrides)
 
@@ -1121,7 +1129,7 @@ class _PhotoExportBatch:
                     raise FileNotFoundError("source file missing")
             requested_out_path = _export_requested_path(
                 photo, folder_path, photo_destination, self.template, self.output_ext,
-                species_list[0] if species_list else None, self.seq_counters,
+                species_list, self.seq_counters,
             )
             if requested_out_path is None:
                 raise ValueError("unsafe output path rejected")
@@ -1878,7 +1886,7 @@ def _preview_requested_path(photo, folder_path, source_path, destination, subfol
     photo_destination = os.path.normpath(os.path.join(base, subfolder) if subfolder else base)
     path = _export_requested_path(
         photo, folder_path, photo_destination, template, output_ext,
-        species_list[0] if species_list else None, seq_counters,
+        species_list, seq_counters,
     )
     return (path, base, None) if path is not None else (None, None, "unsafe output path")
 
@@ -1912,7 +1920,7 @@ def preview_export(db, photo_ids, destination=None, options=None):
 
     photos_map = db.photos.get_by_ids(photo_ids)
     folders = db.workspace_folders.visible_folder_paths(db.catalog_key)
-    species_map = db.photo_species.get_species_for_photos(photo_ids)
+    species_map = species_for_export(db, photo_ids)
     exif_data_map = _get_photo_exif_data(db, photo_ids)
     edit_recipes = db.edits.get_photo_recipes(photo_ids)
     edit_recipes.update(options.get("recipe_overrides") or {})

@@ -535,6 +535,109 @@ def test_insertion_at_eof_falls_back_to_full_suite(repo):
     assert "structurally ambiguous" in sel.full_reason
 
 
+def test_helper_extraction_keeps_tests_of_values_cached_by_other_modules(repo):
+    # The consumer calls alpha during collection. Its test only reads the
+    # cached result, so even every per-test context for app.py would miss it.
+    _write(repo, "vireo/consumer.py", "from vireo.app import alpha\nCACHED = alpha(1)\n")
+    _write(repo, "tests/test_consumer.py", "from vireo.consumer import CACHED\ndef test_value(): assert CACHED == 2\n")
+    base = _commit(repo, "cache the provider result during import")
+    source = APP_SRC.replace("return x + 1", "return _increment(x)")
+    _write(repo, "vireo/app.py", source + "\n\ndef _increment(x):\n    return x + 2\n")
+    head = _commit(repo, "extract private helper and change the cached result")
+    impact = select_tests.ImpactMap(repo / select_tests.MAP_DIR / select_tests.MAP_DB)
+    assert impact.tests_for_lines("vireo/app.py", None)
+    assert select_tests.select(base, head, impact, cwd=repo).mode == "full"
+
+
+@pytest.mark.parametrize("extra", [
+    "def public(x): return x",
+    "def __getattr__(name): return None",
+    "def _helper(x=register()): return x",
+    "def _helper(*, x=register()): return x",
+    "@register\ndef _helper(): pass",
+    "def _helper(x: int): return x",
+    "def _helper(): pass\n_helper()",
+    "def _helper(): pass\nimport sys",
+    "def _helper(): pass\nLIMIT = 4",
+    "def _helper(): pass\ndef _helper(): pass",
+    "def _helper(: pass",
+])
+def test_import_time_or_uncertain_additions_still_run_everything(repo, extra):
+    _write(repo, "vireo/app.py", APP_SRC + "\n\n" + extra + "\n")
+    _commit(repo, "extend module")
+    assert _select(repo).mode == "full"
+
+
+def test_optional_import_of_new_helper_forces_full_suite(repo):
+    _write(repo, "vireo/consumer.py", "import app\nfeature = getattr(app, '_feature', None)\n")
+    base = _commit(repo, "optional feature lookup")
+    _write(repo, "vireo/app.py", APP_SRC + "\n\ndef _feature(): pass\n")
+    head = _commit(repo, "add feature")
+    impact = select_tests.ImpactMap(repo / select_tests.MAP_DIR / select_tests.MAP_DB)
+    assert select_tests.select(base, head, impact, cwd=repo).mode == "full"
+
+
+@pytest.mark.parametrize("suffix", [
+    "CACHE = alpha(0)\n",
+    "def build():\n    def route(): pass\n    return route\n",
+])
+def test_new_helper_does_not_hide_import_time_calls_or_nested_changes(repo, suffix):
+    original = APP_SRC + "\n" + suffix
+    _write(repo, "vireo/app.py", original)
+    base = _commit(repo, "module with registration")
+    updated = original.replace("x + 1", "_inc(x)").replace("def route(): pass", "def another(): pass")
+    _write(repo, "vireo/app.py", updated + "\ndef _inc(x): return x + 2\n")
+    head = _commit(repo, "add helper alongside another structural change")
+    impact = select_tests.ImpactMap(repo / select_tests.MAP_DIR / select_tests.MAP_DB)
+    assert select_tests.select(base, head, impact, cwd=repo).mode == "full"
+
+
+def test_structural_change_stops_before_expensive_coverage_searches(repo, monkeypatch):
+    _write(repo, "vireo/templates/browse.html", "updated")
+    _write(repo, "vireo/app.py", "import math\n" + APP_SRC)
+    _commit(repo, "add import and edit template")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("full run already required")
+
+    monkeypatch.setattr(select_tests, "_add_mention_selections", unexpected)
+    assert _select(repo).mode == "full"
+
+
+@pytest.mark.parametrize("extension", ["mjs", "cjs"])
+def test_frontend_entry_points_retain_python_selection_and_direct_references(repo, extension):
+    path = f"tests/frontend/review.test.{extension}"
+    scripts = {
+        "check:frontend": "npm run lint:frontend && npm run test:frontend-checks",
+        "test:frontend-checks": f"node --test tests/frontend/other.test.mjs {path}",
+    }
+    _write(repo, "package.json", json.dumps({"scripts": scripts}))
+    _write(repo, path, "import 'node:test';\n")
+    _write(repo, "vireo/app.py", APP_SRC.replace("return x + 1", "return x + 2"))
+    _commit(repo, "edit registered browser test and Python")
+    sel = _select(repo)
+    assert sel.mode == "subset"
+    assert sel.ids == {"vireo/tests/test_app.py::test_alpha"}
+
+    _write(repo, "tests/test_frontend.py", f"PATH = '{path}'\n")
+    _commit(repo, "reference from Python")
+    assert "tests/test_frontend.py" in _select(repo, own_base="HEAD~2").files
+
+
+@pytest.mark.parametrize(("path", "command", "check"), [
+    ("tests/frontend/other.test.mjs", "node --test tests/frontend/review.test.mjs", "npm run test:frontend-checks"),
+    ("tests/frontend/review.test.mjs", "echo node --test tests/frontend/review.test.mjs", "npm run test:frontend-checks"),
+    ("tests/frontend/review.test.mjs", "node --test tests/frontend/review.test.mjs", "npm run lint:frontend"),
+    ("tests/frontend/helper.mjs", "node --test tests/frontend/helper.mjs", "npm run test:frontend-checks"),
+])
+def test_unverified_frontend_files_keep_the_full_fallback(repo, path, command, check):
+    scripts = {"check:frontend": check, "test:frontend-checks": command}
+    _write(repo, "package.json", json.dumps({"scripts": scripts}))
+    _write(repo, path, "import 'node:test';\n")
+    _commit(repo, "edit unknown test asset")
+    assert _select(repo).mode == "full"
+
+
 def test_test_asset_runs_the_tests_that_name_it(repo):
     _write(repo, "vireo/tests/contracts/routes.txt", "GET /\nGET /new\n")
     _commit(repo, "update contract")

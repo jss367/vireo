@@ -210,6 +210,31 @@ var VireoExportPresets = (function() {
     $('exportQualityVal').textContent = $('exportQuality').value;
   }
 
+  /** Match resolve_template in export.py for the first photo in a batch.
+   * @param {string} template
+   * @param {{id:number,filename:string,timestamp?:string|null,rating?:number|null,folder_name?:string,
+   *   species?:string[],export_taxon?:{name:string|null,scientific_name:string|null}}} photo
+   */
+  function previewName(template, photo) {
+    const timestamp = photo.timestamp || '';
+    const date = timestamp ? timestamp.slice(0, 10) : 'unknown-date';
+    const time = timestamp.length >= 19 ? timestamp.slice(11, 19).replace(/:/g, '') : '000000';
+    const species = template.includes('{scientific_name}') ? photo.export_taxon?.name : photo.species?.[0];
+    const unsafe = /[<>:"/|?*\\]/g;
+    /** @type {Record<string,string>} */
+    const values = {
+      original: (photo.filename || 'photo-' + photo.id).replace(/\.[^.]+$/, ''),
+      date,
+      datetime: date + '_' + time,
+      species: (species || 'unknown').replace(unsafe, '_'),
+      scientific_name: (photo.export_taxon?.scientific_name || 'unknown').replace(unsafe, '_'),
+      rating: String(photo.rating || 0),
+      seq: '0001',
+      folder: (photo.folder_name || '').replace(unsafe, '_'),
+    };
+    return template.replace(/\{([a-z_]+)\}/g, (token, key) => Object.hasOwn(values, key) ? values[key] || '' : token);
+  }
+
   /** @returns {SavedExportSettings} */
   function collectSettings() {
     var resizeValue = $('exportResize').value;
@@ -658,6 +683,8 @@ var VireoExportPresets = (function() {
       ['exportSubfolderName', 'subfolderName'],
       ['exportRevealAfter', 'revealAfter'],
       ['exportMetadataSpecies', 'metadata.species'],
+      ['exportMetadataCommonName', 'metadata.commonName'],
+      ['exportMetadataScientificName', 'metadata.scientificName'],
       ['exportMetadataRating', 'metadata.rating'],
       ['exportMetadataLocation', 'metadata.location'],
       ['exportMetadataCamera', 'metadata.camera'],
@@ -694,7 +721,7 @@ var VireoExportPresets = (function() {
     if (value.max_size !== null && (typeof value.max_size !== 'number' ||
         !Number.isInteger(value.max_size) || value.max_size <= 0)) return false;
     // Match export.py's EXPORT_METADATA_FIELDS before changing any controls.
-    var metadataFields = ['species', 'capture_date', 'capture_time', 'rating', 'location', 'camera', 'export_id'];
+    var metadataFields = ['species', 'common_name', 'scientific_name', 'capture_date', 'capture_time', 'rating', 'location', 'camera', 'export_id'];
     return Array.isArray(value.metadata_fields) && value.metadata_fields.every(function(field) {
       return typeof field === 'string' && metadataFields.indexOf(field) !== -1;
     });
@@ -863,6 +890,7 @@ var VireoExportPresets = (function() {
   return {
     applyBuiltin: applyBuiltin,
     collectSettings: collectSettings,
+    previewName: previewName,
     applySettings: applySettings,
     modalOpened: modalOpened,
     selectedSavedName: selectedSavedName,

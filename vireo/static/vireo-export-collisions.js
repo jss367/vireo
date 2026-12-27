@@ -56,7 +56,8 @@ var VireoExportCollisions = (function() {
     var el = $('exportMetadataSummary');
     if (!el) return;
     /** @type {Record<string, string>} */
-    var labels = {species: 'Species keywords', capture_date: 'Capture date',
+    var labels = {species: 'Species keywords', common_name: 'Common names',
+      scientific_name: 'Scientific names', capture_date: 'Capture date',
       capture_time: 'Capture time', rating: 'Rating', location: 'Location (GPS)',
       camera: 'Camera & exposure', export_id: 'Export ID'};
     var fields = (body && body.metadata_fields) || [];

@@ -51,7 +51,8 @@ var VireoExportJob = (function() {
     if (!metadata) return '';
     if (metadata.metadata_free) return '. Metadata: none selected (metadata-free export)';
     /** @type {Record<string, string>} */
-    var labels = {species: 'Species keywords', capture_date: 'Capture date',
+    var labels = {species: 'Species keywords', common_name: 'Common names',
+      scientific_name: 'Scientific names', capture_date: 'Capture date',
       capture_time: 'Capture time', rating: 'Rating', location: 'Location (GPS)',
       camera: 'Camera & exposure', export_id: 'Export ID'};
     return '. Metadata (photo counts): ' + Object.entries(metadata.categories).map(function(entry) {
@@ -129,7 +130,8 @@ var VireoExportJob = (function() {
   /** @param {ExportJobResult} result */
   function metadataWarning(result) {
     /** @type {Record<string, string>} */
-    var labels = {species: 'Species keywords', capture_date: 'Capture date',
+    var labels = {species: 'Species keywords', common_name: 'Common names',
+      scientific_name: 'Scientific names', capture_date: 'Capture date',
       capture_time: 'Capture time', rating: 'Rating', location: 'GPS location', camera: 'Camera metadata', export_id: 'Export ID'};
     var missing = Object.entries(result.metadata?.categories || {}).filter(function(entry) {
       return entry[1].unavailable || entry[1].failed || entry[1].not_attempted;

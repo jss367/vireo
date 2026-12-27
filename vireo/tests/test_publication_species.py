@@ -207,3 +207,15 @@ def test_family_label_cannot_borrow_an_unrelated_species_photo(db, frame, monkey
     run, entries = _prepare(db, monkeypatch, [entry])
     assert not entries
     assert "Thrushes" in run.review[0] and "species tag" in run.review[0]
+
+
+def test_automatic_highlight_still_needs_to_show_the_named_species(db, frame, monkeypatch):
+    photo, [det] = frame("bird.jpg", "Canada Goose")
+    db.predictions.add(det, "Mallard", .99, "one")
+    db.predictions.add(det, "Mallard", .95, "two")
+    photo.update(is_highlighted=True, highlight_rank=1)
+    decision = {"kind": "highlight", "agent_selected": True}
+    entry = {"species": "Canada Goose", "photos": [photo], "best_decision": decision}
+    run, published = _prepare(db, monkeypatch, [entry])
+    assert not published
+    assert any("No clear replacement" in note for note in run.review)

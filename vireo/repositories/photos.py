@@ -386,8 +386,8 @@ class PhotoRepository:
             rows = self.conn.execute(
                 f"""SELECT p.id, f.path AS folder_path, p.filename, p.file_hash, p.timestamp,
                            p.working_copy_path, p.companion_path, p.exif_data, p.lens, p.focal_length,
-                           p.aperture, p.flag, p.rating, p.quality_score, p.subject_sharpness,
-                           p.sharpness, p.subject_size, p.eye_x, p.eye_y, p.eye_conf, p.eye_kp_fingerprint,
+                           p.aperture, p.flag, p.rating, p.width, p.height, p.quality_score, p.subject_sharpness,
+                           p.sharpness, p.subject_size, p.subject_detail_px, p.eye_x, p.eye_y, p.eye_conf, p.eye_kp_fingerprint,
                            p.mask_path, pm.path AS active_path, pm.detector_model,
                            pm.prompt_x, pm.prompt_y, pm.prompt_w, pm.prompt_h,
                            e.recipe_json, s.revision, s.status, s.fingerprint, s.adjustments
@@ -412,7 +412,8 @@ class PhotoRepository:
                            p.file_size, p.file_mtime, p.timestamp, p.file_hash,
                            p.working_copy_path, p.flag, p.rating, p.latitude, p.longitude,
                            g.latitude AS reviewed_latitude, g.longitude AS reviewed_longitude,
-                           p.sharpness, p.subject_sharpness, p.subject_size, p.quality_score
+                           p.width, p.height, p.sharpness, p.subject_sharpness, p.subject_size,
+                           p.subject_detail_px, p.quality_score
                     FROM photos p JOIN folders f ON f.id=p.folder_id
                     JOIN photo_workspace_visibility v ON v.photo_id=p.id
                     LEFT JOIN reviewed_gps g ON g.photo_id=p.id

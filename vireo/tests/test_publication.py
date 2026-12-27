@@ -130,6 +130,25 @@ def test_new_crop_must_keep_subject_and_avoid_new_clipping(monkeypatch):
     assert run._compare_edits(*args) == tone
 
 
+def test_cropped_tone_cannot_spend_the_clipping_removed_by_the_crop(monkeypatch):
+    run = _fake_run(monkeypatch)
+    with Image.new("RGB", (400, 300), "gray") as image:
+        evidence = measure_edit(image, BOX)
+    original = Appearance(.6, 500, 0, 1, frame_clipping=.4)
+    clean = replace(original, frame_clipping=.01)
+    tone = {"adjustments": {"exposure": .5}}
+    crop = {"x": .25, "y": .25, "w": .5, "h": .5}
+    # Cropping removes a white border. Adding the tone to that crop
+    # clips the remaining background despite improving the subject.
+    dim = replace(evidence, middle=30, shadows=.2)
+    monkeypatch.setattr(run, "_measure", Mock(side_effect=[
+        (original, replace(evidence, middle=70)),
+        (clean, dim),
+        (replace(clean, frame_clipping=.2), replace(evidence, middle=85, area=.25)),
+    ]))
+    assert run._compare_edits({}, {}, BOX, original, dim, [tone], crop, None, None) == tone
+
+
 def test_native_focus_respects_eye_setting_confidence_and_region(monkeypatch):
     import keypoints
 
@@ -336,3 +355,101 @@ def test_identification_alternative_requires_material_final_score_gain(monkeypat
     entry["photos"][0]["is_highlighted"] = True
     assert run.choose(entry)[0]["id"] == 1
     assert not run.alternatives
+
+
+def test_machine_highlight_competes_across_bursts_and_keeps_close_calls(monkeypatch):
+    scores = {i: .80 for i in range(10)}
+    scores.update({0: .48, 8: .73, 9: .25})
+    entry = _entry(*scores)
+    for photo in entry["photos"]:
+        photo["quality_score"] = scores[photo["id"]]
+    entry["photos"][0].update(is_highlighted=True, highlight_rank=1)
+    entry["best_decision"] = {"kind": "highlight", "agent_selected": True}
+    run = _fake_run(monkeypatch, scores=scores)
+    rows = run.db.photos.review_rows
+    run.db.photos.review_rows = lambda ids: {
+        i: dict(row, width=8000 if i >= 8 else 3000, height=6000 if i >= 8 else 2000)
+        for i, row in rows(ids).items()
+    }
+    # The more detailed subject is buried behind a run of higher scores.
+    rendered = {0: .45, 8: .76}
+    compare = Mock(side_effect=lambda c: _render(rendered.get(c.pid, .77)))
+    monkeypatch.setattr(run, "_version", compare)
+    assert run.choose(entry)[0]["id"] == 8
+    assert compare.call_count == 6
+    assert {0, 1, 8} <= {call.args[0].pid for call in compare.call_args_list}
+
+    # Score and native focus by themselves cannot displace a comparable pose.
+    rendered[0] = .74
+    assert run.choose(entry)[0]["id"] == 0
+    assert run.choose(entry, cover=9)[0]["id"] == 9
+    rendered[0] = .45
+    entry["best_decision"].pop("agent_selected")
+    assert run.choose(entry)[0]["id"] == 0
+
+
+@pytest.mark.parametrize("challenger", [.5, .50005])
+def test_machine_highlight_settles_its_own_tie_only(monkeypatch, challenger):
+    scores = {1: .5, 2: challenger, 3: challenger}
+    run = _fake_run(monkeypatch, scores=scores)
+    entry = _entry(*scores)
+    for photo in entry["photos"]:
+        photo["quality_score"] = scores[photo["id"]]
+    entry["photos"][0].update(is_highlighted=True, highlight_rank=1)
+    entry["best_decision"] = {"kind": "highlight", "agent_selected": True}
+    monkeypatch.setattr(run, "_version", lambda c: _render(c.priority))
+
+    assert run.choose(entry) == entry["photos"][:1]
+    assert not run.tied and not run.review
+    # The remaining slot is disputed, but the retained first photo is safe.
+    assert run.choose(entry, limit=2) == entry["photos"][:1]
+    assert run.tied
+
+    # Two equally strong replacements still require review.
+    scores[2] = scores[3] = .9
+    assert not run.choose(entry)
+    assert run.tied
+
+
+def test_agent_highlight_does_not_hide_an_unprocessed_collection(monkeypatch):
+    run = _fake_run(monkeypatch)
+    entry = _entry(1, 2)
+    entry["photos"][0].update(is_highlighted=True, highlight_rank=1)
+    entry["best_decision"] = {"kind": "highlight", "agent_selected": True}
+    monkeypatch.setattr(publication, "_probe", lambda row, *args, **kwargs: (row["id"] / 2, BOX, False))
+    monkeypatch.setattr(run, "_version", lambda c: _render(c.priority))
+    assert run.choose(entry)[0]["id"] == 2
+
+
+def test_machine_pick_requires_evidence_and_considers_the_next_challenger():
+    leader = Candidate({"id": 1, "highlight_rank": 1, "flag": "flagged"}, .5, BOX, score=.5, appearance_score=.5)
+    hidden = Candidate({"id": 2}, .9, BOX, score=.9, appearance_score=.9)
+    clear = Candidate({"id": 3, "eye_reliable": True}, .8, BOX, score=.8, appearance_score=.8)
+    ranked = [hidden, clear, leader]
+    publication._prefer_highlight(ranked)
+    assert ranked == [clear, leader, hidden]
+    leader.photo["edit_recipe"] = {"crop": BOX}
+    publication._prefer_highlight(ranked)
+    assert ranked[0] is leader
+
+
+@pytest.mark.parametrize("pixels,reasons", [(340, []), (850, ["low subject detail"])])
+def test_warn_about_weak_winner_without_dropping_the_species(monkeypatch, pixels, reasons):
+    run = _fake_run(monkeypatch, scores={1: .5})
+    rows = run.db.photos.review_rows([1])
+    rows[1]["subject_detail_px"] = pixels
+    monkeypatch.setattr(run.db.photos, "review_rows", lambda ids: rows)
+    monkeypatch.setattr(run, "_version", lambda c: _render(.7))
+    entry = _entry(1)
+    entry["photos"][0]["reasons"] = reasons
+    assert run.choose(entry) == entry["photos"]
+    assert len(run.review) == 1 and "1.jpg" in run.review[0]
+
+
+def test_missing_native_focus_does_not_beat_a_clearer_subject_by_skipping_the_check(monkeypatch):
+    run = _fake_run(monkeypatch, scores={1: .78, 2: .76})
+    monkeypatch.setattr(run, "_version", lambda c: _render(c.priority))
+    monkeypatch.setattr(run, "_focus", lambda c, taxon: .65 if c.pid == 2 else None)
+    assert run.choose(_entry(1, 2))[0]["id"] == 2
+    monkeypatch.setattr(run, "_focus", lambda c, taxon: 0. if c.pid == 2 else None)
+    assert run.choose(_entry(1, 2))[0]["id"] == 1

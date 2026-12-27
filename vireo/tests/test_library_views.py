@@ -791,14 +791,16 @@ def test_library_group_pages_match_filtered_results_for_aliases_and_hidden_photo
     # Matching every ID goes through the general, filtered query.
     manual = view(rules=[{"field": "photo_ids", "value": [1, 2, 3, remote, sibling]}])
     expected = post(client, tool=tool, view=manual)["groups"]
-    assert [(g["label"], g["total"], g["id"]) for g in expected] == [("Gold Finch", 1, 2), ("Red Finch", 2, remote)]
+    # Both sightings count. Species covers prefer an available photo over an offline file.
+    winner = remote if tool == "keywords" else 1
+    assert [(g["label"], g["total"], g["id"]) for g in expected] == [("Gold Finch", 1, 2), ("Red Finch", 2, winner)]
     for page in (1, 2):
         actual = post(client, tool=tool, view=view(), size=1, page=page)
         assert actual["card_total"] == 2
         assert actual["groups"] == [expected[page - 1]]
     match = post(client, tool=tool, view=view(), term="ReD")
     assert match["card_total"] == 1
-    assert match["groups"][0]["folder_status"] == "missing"
+    assert match["groups"][0]["folder_status"] == ("missing" if tool == "keywords" else "ok")
     assert post(client, tool=tool, view=view(), term="hidden")["groups"] == []
 
 
@@ -1648,4 +1650,29 @@ def test_folder_comparison_keeps_every_frame_when_one_cannot_be_measured(app_and
 
     assert selected() == {"1", "2"}
     unreadable.clear()
+    assert selected() == {"1"}
+
+
+def test_folder_comparison_keeps_every_frame_when_one_was_not_measured(app_and_db, monkeypatch, tmp_path):
+    from services import folder_publication
+
+    _, db = app_and_db
+    monkeypatch.setattr(folder_publication, "_groups", lambda *args: [[1, 2]])
+
+    missing = ["Animal detector not installed"]
+
+    def compare(self, entry):
+        for reason in missing:
+            self.unmeasured[reason] += 1
+        return entry["photos"][:1]
+
+    monkeypatch.setattr(folder_publication.Publication, "choose", compare)
+
+    def selected():
+        result = folder_publication.prepare(db, str(tmp_path), str(tmp_path), [1, 2], True,
+                                            lambda: None, lambda *args: None)
+        return set(result["selected"])
+
+    assert selected() == {"1", "2"}
+    missing.clear()
     assert selected() == {"1"}
