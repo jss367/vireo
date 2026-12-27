@@ -321,7 +321,7 @@ def test_every_job_has_a_result_describer_or_writes_its_own_summary():
         "browsing-cache-cleanup", "browsing-cache-review", "catalog-backup",
         "catalog-backups", "catalog-restore-prepare", "highlight-ranking",
         "preview-cache-maintenance", "send-to-nas", "thumb_path_backfill",
-        "thumbnail-camera-rendering",
+        "thumbnail-camera-rendering", "google-photos",
     }
     assert JOB_TYPE_NAMES.keys() - _DESCRIBERS.keys() - _COVERAGE_DESCRIBERS.keys() == authored
 
