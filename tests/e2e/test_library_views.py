@@ -16,6 +16,13 @@ def _open_page(page, label):
     expect(page.locator("#navOverflowMenu")).to_be_hidden()
 
 
+def _open_species_checklist(page):
+    _open_page(page, "Species")
+    # The buttons work once the page's modules have run, which fills this line.
+    expect(page.locator("#meta")).to_contain_text("species")
+    page.locator("#speciesChecklist").click()
+
+
 def _return_to_library(page):
     # The tab strip renders after the navbar has bound its buttons.
     expect(page.locator(".nav-tab.active")).to_have_count(1)
@@ -1330,8 +1337,7 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     expect(missing_preset).not_to_have_attribute("hidden", "")
     expect(place_preset).not_to_have_attribute("hidden", "")
 
-    _open_page(page, "Species")
-    page.locator("#speciesChecklist").click()
+    _open_species_checklist(page)
     expect(summary).to_contain_text("confirmed species")
     expect(missing).to_be_hidden()
     expect(place).to_be_hidden()
@@ -1347,8 +1353,7 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     expect(missing).to_have_attribute("aria-pressed", "true")
 
     # A filter already on keeps its button and says what it does here.
-    _open_page(page, "Species")
-    page.locator("#speciesChecklist").click()
+    _open_species_checklist(page)
     expect(summary).to_contain_text("“Missing species” is on")
     expect(missing).to_have_attribute("aria-pressed", "true")
     missing.click()
