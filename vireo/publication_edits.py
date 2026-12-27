@@ -85,7 +85,7 @@ def finish_background(recipe, photo, folder, directory, owner, mask, checkpoint)
             if image.size != size or image.info.get("vireo_aligned_rendition") == "embedded-preview":
                 return recipe
             checkpoint()
-            amount = background_amount(image, windows, recipe, photo)
+            amount = background_amount(image, windows, recipe, photo, mask=mask, checkpoint=checkpoint)
         if amount:
             local = recipe.get("local") or {"mask": _snapshot(directory, photo["id"], owner, size)}
             return normalize_recipe({**recipe, "local": {**local, "background_denoise": amount}})

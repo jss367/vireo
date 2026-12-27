@@ -183,6 +183,22 @@ def _diagonal_sigma(patch, gap):
     return np.median(np.abs(centered), axis=(0, 1)) / 0.67449
 
 
+def _noise_patches(rgb):
+    """Read the same grid from an existing guide or a render being sampled."""
+    array = isinstance(rgb, np.ndarray)
+    width, height = rgb.shape[1::-1] if array else rgb.size
+    for y in np.unique(np.linspace(0, max(0, height - 64), min(8, max(1, height // 32))).astype(int)):
+        for x in np.unique(np.linspace(0, max(0, width - 64), min(8, max(1, width // 32))).astype(int)):
+            if array:
+                yield np.ascontiguousarray(rgb[y:y + 64, x:x + 64])
+            else:
+                # A trial needs the full crop's coefficients but only a few
+                # of its pixels. Avoid quantizing another full RAW frame.
+                rect = (x, y, min(width, x + 64), min(height, y + 64))
+                with rgb.crop(rect) as tile, tile.convert("RGB") as guide:
+                    yield np.asarray(guide)
+
+
 def _estimate_noise(rgb):
     """Robust channel noise estimates from bounded, native-pixel patches.
 
@@ -193,16 +209,14 @@ def _estimate_noise(rgb):
     """
     import cv2
 
-    height, width = rgb.shape[:2]
     estimates = []
-    for y in np.unique(np.linspace(0, max(0, height - 64), min(8, max(1, height // 32))).astype(int)):
-        for x in np.unique(np.linspace(0, max(0, width - 64), min(8, max(1, width // 32))).astype(int)):
-            patch = cv2.cvtColor(np.ascontiguousarray(rgb[y:y + 64, x:x + 64]), cv2.COLOR_RGB2YCrCb).astype(np.float32)
-            if min(patch.shape[:2]) < 10 or not 8 < np.median(patch[..., 0]) < 247:
-                continue
-            fine = _diagonal_sigma(patch, 1)
-            wide = _diagonal_sigma(patch, 5)
-            estimates.append(np.minimum(wide, fine * [2.8, 5, 5]))
+    for pixels in _noise_patches(rgb):
+        patch = cv2.cvtColor(pixels, cv2.COLOR_RGB2YCrCb).astype(np.float32)
+        if min(patch.shape[:2]) < 10 or not 8 < np.median(patch[..., 0]) < 247:
+            continue
+        fine = _diagonal_sigma(patch, 1)
+        wide = _diagonal_sigma(patch, 5)
+        estimates.append(np.minimum(wide, fine * [2.8, 5, 5]))
     if not estimates:
         return np.zeros(3, dtype=np.float32)
     return np.median(estimates, axis=0).astype(np.float32)
@@ -224,8 +238,12 @@ def _filter_strength(rgb, profile, scale):
     return np.clip(measured * np.array([0.85, 1.6, 1.6], dtype=np.float32), 0, 35)
 
 
-def apply_camera_denoise(img, amount, *, profile=None, scale=1.0):
-    """Blend one non-local means correction at scalar or per-pixel strength."""
+def apply_camera_denoise(img, amount, *, profile=None, scale=1.0, strength_source=None):
+    """Blend one non-local means correction at scalar or per-pixel strength.
+
+    When filtering sample windows, pass their full render as strength_source
+    so the filter uses the same noise estimate as a full-frame pass.
+    """
     spatial = isinstance(amount, np.ndarray)
     if (amount.max() if spatial else amount) <= 0:
         return img
@@ -237,7 +255,7 @@ def apply_camera_denoise(img, amount, *, profile=None, scale=1.0):
     # and transfer only the guide's noise correction, so denoising does not
     # quantize the developed RAW image or its subsequent 16-bit TIFF export.
     src = np.asarray(img.convert("RGBA" if has_alpha else "RGB"))
-    strength = _filter_strength(src[..., :3], profile, scale)
+    strength = _filter_strength(src[..., :3] if strength_source is None else strength_source, profile, scale)
     if float(np.max(strength)) < 0.5:
         return img
     # Both the search radius and patch radius contribute to the halo.

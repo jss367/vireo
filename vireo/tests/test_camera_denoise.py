@@ -7,6 +7,7 @@ import camera_denoise as denoise
 import numpy as np
 import pytest
 from edit_recipe import RecipeError, normalize_recipe
+from float_image import FloatImage
 from image_edits import apply_recipe_to_loaded_image
 from PIL import Image
 
@@ -143,6 +144,23 @@ def test_alpha_and_tiles_are_exact(monkeypatch):
     tiled = np.asarray(denoise.apply_camera_denoise(img, 80))
     np.testing.assert_array_equal(whole, tiled)
     np.testing.assert_array_equal(tiled[..., 3], rgba[..., 3])
+
+
+@pytest.mark.parametrize("floating", [False, True])
+def test_native_window_uses_whole_render_filter_coefficients(floating):
+    rng = np.random.default_rng(2)
+    rgb = rng.normal(120, 12, (240, 320, 3)).astype(np.float32)
+    rgb[64:160, 96:192] = rng.normal(120, 4, (96, 96, 3))
+    image = (FloatImage(rgb / 255, encoding="srgb") if floating
+             else Image.fromarray(rgb.astype(np.uint8)))
+    settings = dict(amount=73, profile=denoise.resolve_profile(_photo(900)), scale=.9999)
+    with image.crop((96, 64, 192, 160)) as window:
+        with denoise.apply_camera_denoise(image, **settings) as whole:
+            expected = np.asarray(whole)[80:144, 112:176].copy()
+        with denoise.apply_camera_denoise(window, **settings) as separate:
+            assert not np.array_equal(expected, np.asarray(separate)[16:-16, 16:-16])
+        with denoise.apply_camera_denoise(window, strength_source=image, **settings) as trial:
+            np.testing.assert_array_equal(expected, np.asarray(trial)[16:-16, 16:-16])
 
 
 @pytest.mark.parametrize('size', [(1, 1), (1, 20), (20, 1), (2, 2)])

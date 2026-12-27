@@ -2,8 +2,10 @@
 
 import numpy as np
 import pytest
+from background_denoise import apply_background_denoise, protection_weight
 from export import load_export_image
 from float_image import FloatImage
+from image_edits import apply_recipe_to_loaded_image
 from PIL import Image
 from publication_detail import background_amount, background_windows
 from publication_edits import finish_background
@@ -26,6 +28,25 @@ def test_native_noise_controls_strength_at_the_same_iso():
     x = np.indices((600, 900))[1]
     foliage = Image.fromarray(np.where(x % 20 < 10, 50, 190).astype("uint8"))
     assert not background_amount(foliage, windows, recipe, camera)
+
+
+def test_noisy_samples_cannot_approve_a_filter_that_leaves_the_render_unchanged():
+    mask = Image.new("L", (1800, 1200))
+    mask.paste(255, (700, 475, 1100, 725))
+    recipe = {"adjustments": {"exposure": .25}}
+    windows = background_windows(mask.size, recipe, mask)
+    # Noise is confined to the sampled background. The denoiser estimates
+    # negligible noise from its own grid across the whole frame.
+    rng = np.random.default_rng(42)
+    pixels = np.full((1200, 1800, 3), 110, dtype=np.uint8)
+    for x, y, right, bottom in windows:
+        pixels[y:bottom, x:right] = rng.normal(110, 10, (bottom - y, right - x, 3))
+    image = Image.fromarray(pixels)
+    with apply_recipe_to_loaded_image(image, recipe) as rendered:
+        weight = protection_weight(mask, 1)
+        with apply_background_denoise(rendered, weight, 85, 1, {}) as smoothed:
+            np.testing.assert_array_equal(rendered, smoothed)
+    assert not background_amount(image, windows, recipe, {})
 
 
 def test_linear_raw_is_checked_after_lifting_shadows_and_requires_a_real_improvement(monkeypatch):
