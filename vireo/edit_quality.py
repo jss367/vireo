@@ -12,6 +12,7 @@ class HighlightMap:
     """Compare corresponding patches at one framing, even across RAW and camera preview sizes."""
 
     level: np.ndarray
+    chroma: np.ndarray
     detail: np.ndarray
     background: np.ndarray
 
@@ -24,11 +25,14 @@ class HighlightMap:
     def grayed_whites(self, render):
         # A blank white sky turned gray is a loss. Restoring texture to a
         # bright patch, or darkening bright grass that had detail, is not.
+        # Bright green grass can have the luminance of snow. Fade the
+        # penalty as the patch acquires color, retaining lightly tinted sky.
+        neutral = np.clip((55.0 - self.chroma) / 30, 0, 1)
         white = (self.level > 238) & self._flat()
         # Ease into the penalty so a one-level change at the edge of
         # display white cannot decide the edit of a sky-dominated frame.
         gray = np.clip((230 - render.level) / 30, 0, 1)
-        return float(np.mean(gray * (white & render._flat())))
+        return float(np.mean(gray * neutral * (white & render._flat())))
 
     def washed_out(self, render):
         # Check detail in the patches pushed near white, before hard clipping.
@@ -39,12 +43,12 @@ class HighlightMap:
                 and render.detail[brightened].mean() < 0.8 * self.detail[brightened].mean())
 
 
-def _highlight_map(y, structure, background):
+def _highlight_map(y, pixels, structure, background):
     # About 8 pixels per patch on the long edge of a publication preview.
     def patches(values):
         return cv2.resize(values, (128, 128), interpolation=cv2.INTER_AREA)
 
-    return HighlightMap(patches(y), patches(np.minimum(structure, 12)),
+    return HighlightMap(patches(y), np.ptp(patches(pixels), axis=2), patches(np.minimum(structure, 12)),
                         patches(background.astype(np.float32)) > 0.9)
 
 
@@ -160,7 +164,7 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
         float(np.mean(subject > 245)),
         float(glare),
         float(edges),
-        _highlight_map(y, structure, bg),
+        _highlight_map(y, pixels, structure, bg),
         float(foreground.mean()),
     )
 

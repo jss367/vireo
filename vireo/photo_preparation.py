@@ -69,10 +69,18 @@ def _exposure_change(render, recipe):
     return None
 
 
+def _background_change(render, recipe):
+    # The new color check can favor an edit even when the old comparison
+    # kept the original. Smoothing is only considered after that comparison.
+    if not recipe:
+        return "Vireo needs to recheck bright colors and background noise in automatic edits."
+    return None
+
+
 # Only list changes confined to the render step. Each check must cover
 # every challenger, including photos that lost or failed the quality check.
 # A gap (ranking, sampling or any unclassified change) stops reuse entirely.
-_RENDER_CHANGES = {4: _saved_crop_change, 5: _exposure_change}
+_RENDER_CHANGES = {4: _saved_crop_change, 5: _exposure_change, 6: _background_change}
 
 
 def _compatible_settings(settings):
