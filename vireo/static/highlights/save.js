@@ -91,8 +91,8 @@ export async function exportSpeciesPhotos() {
   const seq = state.highlightsLoadSeq;
   const changed = () => showToast('The photo selection changed. Review Species and try again.', 'error');
   if (!data?.catalog || scope !== state.loadedHighlightsScope) return changed();
-  const buckets = data.buckets || [];
-  const rows = [...buckets, ...otherSections(data)];
+  const others = otherSections(data);
+  const rows = [...(data.buckets || []), ...others];
   // A loaded prefix can end in burst mates while eligible photos remain on
   // later pages. Load those rows until they hold the requested count.
   if (limit !== 21) {
@@ -100,7 +100,7 @@ export async function exportSpeciesPhotos() {
     try {
       for (const row of rows) {
         while (row.has_more && collapsedRowPhotos(row.photos, limit).length < limit) {
-          if (!await loadMoreSection(row, !buckets.includes(row))) return changed();
+          if (!await loadMoreSection(row, others.includes(row))) return changed();
         }
       }
     } catch {

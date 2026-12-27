@@ -1673,8 +1673,8 @@ def _rank_species_view(db, query, candidates, include_score_parts):
     return buckets, other if query.include_unidentified else []
 
 
-def attach_species_taxonomy(db, buckets):
-    """Annotate only the requested species, never guess between homonyms."""
+def _bucket_taxon_ids(db, buckets):
+    """Keep known identities and resolve only unambiguous names."""
     aliases = _LifeListIdentities(db).aliases
     ids = {}
     for bucket in buckets:
@@ -1683,10 +1683,14 @@ def attach_species_taxonomy(db, buckets):
             kind, key = next(iter(keys))
             if kind == "taxon":
                 ids[bucket["species"]] = key
-    taxa = {b.get("taxon_id") or ids.get(b["species"]) for b in buckets}
-    lines = db.species_curation.get_taxon_lineages(taxa)
-    for bucket in buckets:
-        line = lines.get(bucket.get("taxon_id") or ids.get(bucket["species"]), {})
+    return [b.get("taxon_id") or ids.get(b["species"]) for b in buckets]
+
+
+def attach_species_taxonomy(db, buckets):
+    identifiers = _bucket_taxon_ids(db, buckets)
+    lines = db.species_curation.get_taxon_lineages(set(identifiers))
+    for bucket, tid in zip(buckets, identifiers, strict=True):
+        line = lines.get(tid, {})
         bucket["taxonomy"] = [line.get(rank, {}).get("name") or "~" for rank in ("class", "order", "family", "genus")]
 
 
@@ -2408,11 +2412,11 @@ def species_site_payloads(db, options):
     # evidence and the local paths behind a photo belong to the catalog.
     gallery = {
         "buckets": [{
-            "species": b["species"], "taxon_id": b.get("taxon_id"),
+            "species": b["species"], "taxon_id": tid,
             "is_accepted": all(p["has_accepted_species"] for p in b["photos"]),
             "photos": [_compact_life_list_photo(p) for p in b["photos"]],
             "photo_count": len(b["photos"]), "loaded_count": len(b["photos"]), "has_more": False,
-        } for b in buckets],
+        } for b, tid in zip(buckets, _bucket_taxon_ids(db, buckets), strict=True)],
         "unidentified": {"photo_count": len(other), "photos": [_compact_life_list_photo(p) for p in other],
                          "loaded_count": len(other), "has_more": False},
         "meta": {"limit_per_bucket": count, "selection": preset},
