@@ -27,6 +27,7 @@ const progress = /** @type {HTMLElement} */ (panel.querySelector('#inatBatchProg
 let reviewJump = -1;
 /** @type {QueueEntry[]} */ let shown = [];
 /** @type {number | null} */ let batchGeneration = null;
+let showBatchResult = false;
 const storageKey = 'vireo.inaturalist.observer';
 /** @type {Observer | undefined} */ let snapshot;
 /** @type {QueueEntry[] | undefined} */ let entries;
@@ -99,10 +100,23 @@ function jumpToReview() {
   /** @type {HTMLElement | null | undefined} */ (row?.querySelector('.preparation'))?.focus({preventScroll: true});
 }
 
+/** Include reviews skipped by Prepare all and follow later choices in the same view.
+ * @param {number} ready @param {QueueEntry[]} reviews */
+function batchResult(ready, reviews) {
+  const [first] = reviews;
+  if (first && reviews.length === 1) {
+    return (first.common_name || first.species) + ' needs your attention. Select “Needs review” to see why.';
+  }
+  if (reviews.length) return reviews.length + ' species need your attention. Select “Needs review” to check each one.';
+  if (ready < shown.length) return 'Some comparisons are still pending. Select “Prepare all” to finish them.';
+  return 'Preparation complete. Review each observation before sending.';
+}
+
 function updateBatch() {
   batch.hidden = !shown.length;
   const ready = shown.filter(e => e.preparation?.state === 'ready').length;
-  const review = shown.filter(e => e.preparation?.state === 'review').length;
+  const reviews = shown.filter(e => e.preparation?.state === 'review');
+  const review = reviews.length;
   const changed = shown.filter(e => e.preparation?.state === 'changed' || e.preparation?.state === 'new').length;
   counts.replaceChildren(ready + ' of ' + shown.length + ' species ready');
   if (review) {
@@ -117,6 +131,8 @@ function updateBatch() {
   prepareAll.disabled = batchGeneration !== null || shown.every(e => e.preparation?.state === 'ready' || awaitsChoice(e));
   if (batchGeneration !== null && batchGeneration !== generation) {
     progress.textContent = 'Preparation is running for an earlier selection. See Jobs for progress.';
+  } else if (showBatchResult) {
+    progress.textContent = batchResult(ready, reviews);
   }
 }
 
@@ -151,14 +167,17 @@ prepareAll.addEventListener('click', async () => {
   const scope = tripParams();
   const active = () => current === generation && panel.isConnected && String(scope) === String(tripParams());
   batchGeneration = current;
+  showBatchResult = false;
   updateBatch();
   progress.textContent = 'Finding photos for ' + pending.length + ' species…';
 
-  /** @param {string} message */
+  /** @param {string} [message] */
   function finish(message) {
     batchGeneration = null;
+    if (!active()) message = '';
+    showBatchResult = message === undefined;
+    progress.textContent = message ?? '';
     updateBatch();
-    progress.textContent = active() ? message : '';
   }
   try {
     const entries = pending.map(e => ({species: e.species, taxon_id: e.taxon_id, photo_id: e.best.id}));
@@ -188,7 +207,7 @@ prepareAll.addEventListener('click', async () => {
           return;
         }
         if (done.status === 'cancelled') finish('Preparation canceled. Completed comparisons are saved.');
-        else if (done.status === 'completed') finish('Preparation complete. Review each observation before sending.');
+        else if (done.status === 'completed') finish();
         else finish((done.result?.summary || done.errors?.[0] || done.error || 'Preparation stopped.') + ' Check Jobs for details.');
       },
       quietError: true,
@@ -530,6 +549,7 @@ function render() {
 
 function clearBatch() {
   shown = [];
+  showBatchResult = false;
   batch.hidden = true;
   progress.textContent = '';
 }
