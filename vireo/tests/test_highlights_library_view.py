@@ -70,6 +70,19 @@ def test_a_filtered_view_ranks_only_its_photos(library):
     assert [photo["id"] for photo in page.json["photos"]] == [2]
 
 
+def test_a_view_of_one_folder_ranks_that_folder_and_its_subfolders(library):
+    client, db, scope = library
+    parent, child = (db.conn.execute("SELECT folder_id FROM photos WHERE id=?", (pid,)).fetchone()[0] for pid in (1, 2))
+    assert db.conn.execute("SELECT parent_id FROM folders WHERE id=?", (child,)).fetchone()[0] == parent
+
+    def folder(folder_id, op):
+        return {**scope, "view": {**scope["view"], "choices": {"folders": {"id": folder_id, "op": op}}}}
+
+    assert _finch(_highlights(client, folder(parent, "under"))) == [1, 3, 2]
+    assert _finch(_highlights(client, folder(child, "under"))) == [2]
+    assert _finch(_highlights(client, folder(parent, "exact"))) == [1, 3]
+
+
 def test_a_snapshot_view_ranks_its_saved_photos(library):
     client, db, scope = library
     saved = client.post("/api/library/views", json={

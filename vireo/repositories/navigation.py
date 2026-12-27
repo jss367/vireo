@@ -131,6 +131,13 @@ def _days_condition(value):
 
 
 def folder_condition(op, value):
+    """Match photos in the chosen folders, or with ``under`` in their subfolders too.
+
+    ``value`` is a list of folder ids or one bare id, which is how a view
+    holds a single chosen folder.
+    """
+    if op == "under" and type(value) is int:
+        value = [value]
     if isinstance(value, list) and value and all(type(i) is int and 0 < i < 2**63 for i in value):
         if op == "exact":
             return "p.folder_id IN (SELECT value FROM json_each(?))", [json.dumps(value)]
