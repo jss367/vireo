@@ -28,9 +28,10 @@ def test_worker_request_follows_selection_and_uses_the_same_merge_as_lint(workfl
 def test_only_four_shard_plans_share_slots_across_prs(workflow):
     unit = workflow["jobs"]["unit"]
     assert unit["concurrency"] == {
-        "group": "pr-unit-${{ matrix.os }}-${{ matrix.shard }}-${{ needs.changes.outputs.shards == '4' && 'large' || github.run_id }}",
+        "group": "pr-unit-${{ matrix.os }}-${{ matrix.shard }}-${{ needs.changes.outputs.shards == '4' && (needs.changes.outputs.large_queue || 'large') || github.run_id }}",
         "queue": "max",
     }
+    assert workflow["jobs"]["changes"]["outputs"]["large_queue"] == "${{ steps.filter.outputs.large_queue }}"
     assert workflow["concurrency"]["cancel-in-progress"] is True
     assert "github.event.pull_request.number" in workflow["concurrency"]["group"]
     assert "concurrency" not in workflow["jobs"]["test"]

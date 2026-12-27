@@ -6,7 +6,15 @@ browser suite.
 
 ## Impact-selected runs
 
-The full unit suite is ~16k tests. `scripts/select_tests.py` maps `git diff` onto a per-test coverage map recorded on `main` and runs only the tests that executed the changed functions (whole file for changed test files; templates/static/data resolved through the Python lines that reference them), plus `ALWAYS_RUN_TESTS` (the comment-hygiene ratchet, which reads comments that coverage cannot see). Module-level, structurally ambiguous, and harness changes fall back to the full suite because import-time dependencies cannot be represented safely by line coverage. Only the change's own files are classified: the diff runs from the map's commit so hunk lines match the map, but a file only `main` changed since that map (CI passes the PR base sha as `--own-base`; locally it is the merge-base with `origin/main`) is set aside and left to `main`'s post-merge full run, so a `pyproject.toml` change on `main` does not force the full suite on every open PR before the next map lands. A file both changed is still diffed from the map commit.
+The full unit suite contains over 20,000 tests. `scripts/select_tests.py` compares the change with a per-test coverage map from `main`. It selects tests that exercised the changed functions, tests that inspect the source, and whole files for changed unit tests. It follows template and static asset references through Python. The comment check runs on every subset because coverage cannot see comments.
+
+The selector first checks for changes that require the full suite. Imports, constants, class definitions, test infrastructure and ambiguous edits can affect tests at collection time. When a change requires a full run, the selector stops before looking up individual tests.
+
+Extracting a private helper still requires the full suite. A different module may cache a function's result while pytest collects tests, before per-test coverage starts. The selector can skip an ambiguous comment or blank line insertion when the Python syntax tree stays identical.
+
+Standalone JavaScript tests listed in the required frontend command run there. The selector still includes Python tests that reference those files. Unrecognized fixtures and scripts keep the full fallback.
+
+The diff starts at the map commit so line numbers match coverage. A second diff from the PR base identifies files the change touched. Files changed only by `main` since the map are covered by the post-merge run. For a file both branches changed, the selector keeps the entire diff from the map commit.
 
 ```bash
 python scripts/select_tests.py fetch-map            # newest map from the "Full tests" workflow (needs gh)
@@ -18,7 +26,7 @@ For a pull request, the `changes` job selects tests once and uploads `test-selec
 
 Each platform uses one shard for up to 250 estimated tests, two for 251 through 1,000, and four for larger selections and full runs. The estimate counts individual tests plus the last known number of tests in each whole file, allowing 100 for a new file. This changes only how pytest splits the work with `--shard K/N`. Every selected whole file still runs in full, including cases specific to Windows.
 
-Four-shard runs share one slot per platform and shard number across pull requests. A second large run can start each shard as soon as the corresponding slot frees up. This caps large PR unit jobs at four on Linux and four on Windows. Smaller runs and the final verification job stay outside those queues. Pushing a new commit still cancels the previous run for that PR.
+Four-shard runs share two slots per platform and shard number. Even and odd workflow run numbers use separate queues, so consecutive large runs can overlap. A rerun keeps its queue. Two large runs assigned to the same queue still wait for each other, even if the other queue is idle. Up to eight large unit jobs can run on Linux and eight on Windows, subject to runner availability. Smaller selections and final verification stay independent. Pushing a new commit cancels the previous run for that PR.
 
 The hosted unit, browser, type checking, native filter and performance jobs use `uv pip install` with the Python selected by `actions/setup-python`. The full suite on pushes to `main` saves a dependency cache per platform, Python version and `pyproject.toml`. PRs restore that cache and fetch any missing dependencies. The initial test tools installed before the model download bypass the cache and project configuration.
 
@@ -50,7 +58,10 @@ apply this policy automatically.
 
 The hosted Linux Chromium and WebKit jobs and the Windows Chromium job run
 browser journeys with two pytest workers per runner. Linux runs photo
-comparisons serially first. To reproduce a parallel run locally, use
+comparisons serially first. The hosted Windows browser job expands the
+dynamic IPv4 TCP range to ports 16384–65535 on its temporary runner. This
+gives Chromium more ports for short-lived connections to local test servers.
+To reproduce a parallel run locally, use
 `PYTEST_ADDOPTS='-n 2' bash scripts/browser_smoke.sh chromium` or substitute `webkit`.
 
 `tests/e2e` is excluded from the default `addopts`, so the browser suite only runs
