@@ -108,8 +108,9 @@ def _local_recipe(photo, directory, owner, original, tone, reduction):
     feather = round(max(1.0, min(80.0, short * 0.02, max(size) * 0.01)), 2)
     global_tone: dict = {"blacks": max(-20, tone.get("blacks", 0))}
     subject = {"contrast": 10.0, "highlights": -10.0}
-    if original.middle < 85:
-        subject.update(exposure=min(0.7, (85 - original.middle) / 80), shadows=30)
+    target = 75 if original.shadows < 0.01 else 85
+    if original.middle < target:
+        subject.update(exposure=min(0.7, (target - original.middle) / 80), shadows=30)
     background = {}
     if original.glare > 0.03:
         # A display-rendered JPEG often has no highlight headroom. Follow
@@ -135,6 +136,16 @@ def _local_recipe(photo, directory, owner, original, tone, reduction):
     }
 
 
+def highlight_recovery(plan, original):
+    """Try protecting bright feather or fur detail independently of the scene fit."""
+    if plan.subject is None or original.middle >= 200 or original.bright_subject <= 0.04:
+        return None
+    detail = plan.balanced.get("adjustments", {})
+    recovery = {k: v for k, v in detail.items() if k in ("noise_reduction", "denoise_mode")}
+    recovery.update(highlights=-34, exposure=-0.12, shadows=5, contrast=3, texture=8, sharpen=22)
+    return normalize_recipe({"adjustments": recovery})
+
+
 def tone_options(plan, original, photo, directory, owner):
     """Try each tone once at the same framing. Evaluate cropping separately."""
     adjustments = plan.balanced.get("adjustments", {})
@@ -144,6 +155,12 @@ def tone_options(plan, original, photo, directory, owner):
     options = [{"adjustments": adjustments}, {"adjustments": {**gentle, **detail}}]
     if plan.subject is not None:
         options.append({"adjustments": {**plan.subject, **detail}})
+        # A bright camera preview can conceal detail well below the sensor
+        # ceiling. Bracket the fitted tone only on a confirmed linear decode.
+        if plan.linear and original.glare > 0.20 and original.middle > 175:
+            for exposure in (-0.6, -1.2):
+                if exposure < plan.subject.get("exposure", 0):
+                    options.append({"adjustments": {**plan.subject, **detail, "exposure": exposure}})
         options.append(
             {
                 "adjustments": {
@@ -156,7 +173,12 @@ def tone_options(plan, original, photo, directory, owner):
             }
         )
     reduction = detail.get("noise_reduction", 0)
-    if (
+    # A small, dark silhouette has little texture to lift. Even a slight
+    # preview-to-RAW offset makes a strong local lift outline the wings.
+    silhouette = original.middle < 40 and original.span < 48 and original.area < .10
+    if silhouette:
+        options.append({"adjustments": {**detail, "shadows": 45, "highlights": -10}})
+    elif (
         plan.use_mask
         and owner
         and 0.005 < original.area < 0.95

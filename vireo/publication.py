@@ -20,20 +20,24 @@ from config import DEFAULTS, config_value
 from edit_quality import measure_edit, score_edit
 from edit_suggestion_rules import describe_adjustments
 from export import load_export_image
+from highlights_payload import LOW_DETAIL_REASON
 from image_loader import RAW_DECODE_ALIGNED, load_image
 from itsdangerous import BadData, URLSafeTimedSerializer
 from job_contract import ProgressInterval
 from photo_preparation import PreparationCache
 from PIL import Image
-from publication_edits import finish_background, snapshot_current, tone_options, trusted_eye
+from publication_edits import finish_background, highlight_recovery, snapshot_current, tone_options, trusted_eye
 from publication_quality import Appearance, framed_subject, measure, native_focus, projected, projected_mask
 from publication_species import WebsiteSubjects
 from resource_ledger import ResourceWaitCancelled
+from scoring import DETAIL_SCALE_PX
 from services import detection_store, edit_suggestions
 from services.subject_masks import load_active_mask
 from site_selections import SiteSelections, selection_key
 
 log = logging.getLogger(__name__)
+# Above a 1,600 × 1,600 subject box, prefer composition and focus over more pixels.
+_SUBJECT_PIXEL_TARGET = 1600**2
 _PROBE_SIZE = 960
 _RENDER_SIZE = 1024
 # Avoid an automatic change for a rounding difference or a near tie.
@@ -87,6 +91,8 @@ class Candidate:
     score: float = 0
     identification_score: float = 0
     source: str | None = None
+    subject_pixels: float | None = None
+    appearance_score: float = 0
 
     @property
     def pid(self):
@@ -135,15 +141,39 @@ def _probe(row, boxes, *, floor, identification, retry=None):
         return result.score, boxes[0], can_crop
 
 
-def _shortlist(candidates, limit):
+def _subject_pixels(row, box):
+    """Estimate the native pixels in the subject box, independent of orientation."""
+    if not box or box["w"] * box["h"] >= 1:
+        return None
+    if not row.get("width") or not row.get("height"):
+        # For older rows the measured long edge is all we know.
+        span = row.get("subject_detail_px")
+        return span * span if span and span > 0 else None
+    return max(0, box["w"] * box["h"] * row["width"] * row["height"])
+
+
+def _shortlist(candidates, limit, *, reconsider=False):
     """Include the leader, edited challengers and different moments before near duplicates."""
     ordered = sorted(candidates, key=lambda c: -c.priority)
+    leaders = ordered[:2]
+    if reconsider and ordered:
+        # The highest scores can all be from one distant burst. Reserve a
+        # place for a well-rated subject with more usable source pixels.
+        strong = (c for c in ordered if c.priority >= ordered[0].priority - .10)
+        closest = max(strong, key=lambda c: min(c.subject_pixels or 0, _SUBJECT_PIXEL_TARGET))
+        incumbents = [c for c in candidates if c.photo.get("is_highlighted")]
+        picks = [c for c in ordered if c.photo.get("flag") == "flagged"]
+        leaders = [*incumbents[:1], ordered[0], closest, *picks[:1], *incumbents[1:2]]
+    days = {}
     moments = {}
+    precision = 16 if reconsider else 19  # successive minutes vs. seconds
     for candidate in ordered:
         time = candidate.photo.get("timestamp")
-        moments.setdefault(time[:19] if time else candidate.pid, candidate)
+        if reconsider and time:
+            days.setdefault(time[:10], candidate)
+        moments.setdefault(time[:precision] if time else candidate.pid, candidate)
     edited = [c for c in ordered if c.photo.get("edit_recipe")]
-    pool = [*ordered[:2], *edited[:2], *moments.values(), *ordered]
+    pool = [*leaders, *days.values(), *edited[:2], *moments.values(), *ordered]
     unique = {}
     for candidate in pool:
         unique.setdefault(candidate.pid, candidate)
@@ -152,12 +182,60 @@ def _shortlist(candidates, limit):
     return list(unique.values())
 
 
+def _prefer_highlight(ranked):
+    """Defer to an earlier assessment of pose and expression in close calls.
+
+    Require a material gain in both the overall rank and the original
+    rendering. Native focus alone can reward sharp foliage in front of a
+    hidden face. Preserve actual scores and the order of all other choices.
+    """
+    leader = next((c for c in ranked if c.photo.get("highlight_rank") == 1), None)
+    if not leader or ranked[0] is leader:
+        return
+
+    def improves(challenger):
+        # A Pick carries more weight than a machine highlight alone. Use
+        # the same stored eye check as Highlights for unpicked challengers.
+        if (leader.photo.get("flag") == "flagged" and challenger.photo.get("flag") != "flagged"
+                and not challenger.photo.get("eye_reliable")):
+            return False
+        return (not leader.photo.get("edit_recipe")
+                and (not leader.box or bool(challenger.box))
+                and challenger.score >= leader.score + .10
+                and challenger.appearance_score >= leader.appearance_score + .06)
+
+    # Stable partition: a weakly supported first challenger should not hide
+    # a stronger case immediately behind it.
+    ranked.sort(key=lambda c: 0 if improves(c) else 1 if c is leader else 2)
+
+
+def _automatic_photos(entry, selected, cover):
+    automatic = (entry.get("best_decision") or {}).get("agent_selected")
+    return [p for p in selected if p["id"] != cover and (automatic or not p.get("is_highlighted"))]
+
+
 def _tiers(photos, decision, cover):
-    """Honor a chosen cover and settled highlights. Compare only peers within a tier."""
+    """Pin covers and manual choices. Compare automated highlights with challengers."""
     pinned = [p for p in photos if p["id"] == cover]
     if pinned:
         yield pinned, True
     remaining = [p for p in photos if p["id"] != cover]
+    if (decision or {}).get("agent_selected"):
+        # Don't probe every unprocessed original when we already have a
+        # scored field. Keep edits, picks and previous highlights in play.
+        ready, unscored = [], []
+        for p in remaining:
+            known = (p.get("is_highlighted") or p.get("quality_score") is not None
+                     or p.get("edit_recipe") or p.get("flag") == "flagged")
+            (ready if known else unscored).append(p)
+        if unscored and all(p.get("is_highlighted") for p in ready):
+            yield remaining, False
+            return
+        if ready:
+            yield ready, False
+        if unscored:
+            yield unscored, False
+        return
     tied = set((decision or {}).get("tied_photo_ids", []))
     if tied:
         yield [p for p in remaining if p["id"] in tied], False
@@ -318,7 +396,8 @@ class Publication:
                 elif not (chosen or photo.get("edit_recipe")):
                     continue
             source = os.path.join(row["folder_path"], row["filename"]) if detected or len(boxes) == 1 else None
-            result.append(Candidate(photo, score, box, detected, source=source))
+            result.append(Candidate(photo, score, box, detected, source=source,
+                                    subject_pixels=_subject_pixels(row, box) if source else None))
         return result
 
     def _measure(self, photo, folder, box, recipe, mask=None, eye=None):
@@ -389,7 +468,8 @@ class Publication:
                 if plan:
                     options = tone_options(plan, evidence, photo, self.media_dir, owner)
                     winner = self._compare_edits(photo, folder, candidate.box, original, evidence,
-                                                 options, plan.balanced.get("crop"), mask, eye)
+                                                 options, plan.balanced.get("crop"), mask, eye,
+                                                 recovery=highlight_recovery(plan, evidence))
                     if winner:
                         if plan.use_mask and owner and mask is not None:
                             winner = finish_background(winner, photo, folder, self.media_dir, owner, mask,
@@ -402,8 +482,8 @@ class Publication:
                 self.review.append(f"{photo['filename']} — automatic edit unavailable")
         return Version(original, saved, False)
 
-    def _compare_edits(self, photo, folder, box, original, evidence, options, crop, mask, eye):
-        """Compare tones at one scale, then try the crop alone and with the best tone."""
+    def _compare_edits(self, photo, folder, box, original, evidence, options, crop, mask, eye, *, recovery=None):
+        """Compare tones, then check the crop alone, with the leading tone and with highlight recovery."""
         best = None
         minimum = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
         threshold = minimum
@@ -416,8 +496,7 @@ class Publication:
             if reference is None:
                 # Cropping changes detail scale and the fraction of white sky.
                 # Keep the original subject's brightness, color and contrast.
-                reference = replace(evidence, texture=rendered.texture, noise=rendered.noise,
-                                    patches=rendered.patches, glare=rendered.glare)
+                reference = replace(rendered, middle=evidence.middle, span=evidence.span, color=evidence.color)
             if (appearance.usable and appearance.visible >= .995
                     and appearance.clipping <= min(original.clipping, baseline.clipping) + .01
                     and appearance.frame_clipping <= min(original.frame_clipping, baseline.frame_clipping) + .02
@@ -434,6 +513,8 @@ class Publication:
 
         for recipe in options:
             consider(recipe, evidence)
+        if recovery and recovery not in options:
+            consider(recovery, evidence)
         if crop:
             # Magnification changes texture and grain. Judge a cropped edit
             # against the same crop without tone or sharpening adjustments.
@@ -441,6 +522,8 @@ class Publication:
             cropped = consider({"version": 1, "crop": crop}, None)
             if tone and cropped is not None:
                 consider({**tone, "crop": crop}, *cropped)
+            if recovery and recovery != tone and cropped is not None:
+                consider({**recovery, "crop": crop}, *cropped)
         return best
 
     def _focus(self, candidate, taxon_class):
@@ -467,10 +550,22 @@ class Publication:
             self.unreliable.add(candidate.pid)
             return None
 
-    def _rank(self, photos, limit, chosen, taxon_class):
+    def _compare_focus(self, ready, taxon_class):
+        # Keep every finalist on the same scale. Without an unambiguous
+        # subject, skipping this weight would effectively give the photo
+        # its full appearance score for focus. Use the midpoint instead.
+        measured = {c.pid: focus for c in ready if (focus := self._focus(c, taxon_class)) is not None}
+        if not measured:
+            return
+        for candidate in ready:
+            focus = measured.get(candidate.pid, .5)
+            candidate.score = .78 * candidate.score + .22 * focus
+            candidate.identification_score = .78 * candidate.identification_score + .22 * focus
+
+    def _rank(self, photos, limit, chosen, taxon_class, reconsider=False):
         candidates = self._candidates(photos, chosen)
         ready = []
-        finalists = _shortlist(candidates, limit)
+        finalists = _shortlist(candidates, limit, reconsider=reconsider)
         compared = {c.pid for c in finalists}
         fallback = sorted((c for c in candidates if c.pid not in compared), key=lambda c: -c.priority)
         for candidate in [*finalists, *fallback]:
@@ -494,38 +589,55 @@ class Publication:
                 continue
             # Rank the original or the photographer's saved edit. An automatic
             # tone or sharpening pass must never promote a different frame.
-            candidate.score = .75 * version.appearance.score + .25 * candidate.priority
+            candidate.appearance_score = version.appearance.score
+            candidate.score = .75 * candidate.appearance_score + .25 * candidate.priority
             identification = version.appearance.identification_score
             if identification is None:
                 identification = version.appearance.score
             candidate.identification_score = .75 * identification + .25 * candidate.priority
-            if len(candidates) > 1:
-                focus = self._focus(candidate, taxon_class)
-                if focus is not None:
-                    candidate.score = .78 * candidate.score + .22 * focus
-                    candidate.identification_score = .78 * candidate.identification_score + .22 * focus
             ready.append(candidate)
+        if len(ready) > 1:
+            self._compare_focus(ready, taxon_class)
+            if reconsider:
+                # Reward usable subject resolution once, on the same scale
+                # for every finalist, without disturbing identification scores.
+                for candidate in ready:
+                    if candidate.subject_pixels is not None:
+                        candidate.score -= .10 * max(0., 1 - candidate.subject_pixels / _SUBJECT_PIXEL_TARGET)
         ready.sort(key=lambda c: -c.score)
+        if reconsider:
+            _prefer_highlight(ready)
         if ready:
             primary = ready[0]
             alternate = max(ready, key=lambda c: c.identification_score)
             gain = alternate.identification_score - primary.identification_score
             if gain >= _IDENTIFICATION_MARGIN:
                 self.alternatives[primary.pid] = (alternate.pid, round(100 * gain, 1))
-        if len(ready) > limit and abs(ready[limit-1].score - ready[limit].score) < .0001:
+
+        def tied_at(index):
+            left, right = ready[index - 1], ready[index]
+            # The earlier Highlight settles its own close call, even when
+            # more than one remaining slot is tied at the cutoff.
+            if reconsider and left.photo.get("highlight_rank") == 1:
+                return False
+            return abs(left.score - right.score) < .0001
+
+        if len(ready) > limit and tied_at(limit):
             self.review.append(f"{ready[limit-1].photo['filename']} — indistinguishable finalists")
             self.tied = True
             end = limit - 1
-            while end and abs(ready[end - 1].score - ready[end].score) < .0001:
+            while end and tied_at(end):
                 end -= 1
             return ready[:end], True
         return ready[:limit], False
 
     def _select(self, entry, limit, cover):
         selected = []
-        for tier, chosen in _tiers(entry["photos"], entry.get("best_decision"), cover):
+        decision = entry.get("best_decision") or {}
+        for tier, chosen in _tiers(entry["photos"], decision, cover):
             taxon_class = (entry.get("taxonomic_class") or {}).get("name")
-            ranked, tied = self._rank(tier, limit - len(selected), chosen, taxon_class)
+            ranked, tied = self._rank(tier, limit - len(selected), chosen, taxon_class,
+                                      bool(decision.get("agent_selected")) and not chosen)
             selected.extend(c.photo for c in ranked)
             if tied or len(selected) == limit or (chosen and not ranked):
                 break
@@ -570,7 +682,7 @@ class Publication:
         return selected
 
     def _verify_site(self, subjects, entry, selected, cover, life):
-        ids = [p["id"] for p in selected if p["id"] != cover and not p.get("is_highlighted")]
+        ids = [p["id"] for p in _automatic_photos(entry, selected, cover)]
         if not ids or not entry.get("species"):
             return selected
         checks = subjects.check(entry, ids, self.overrides(ids))
@@ -637,9 +749,23 @@ class Publication:
             selected.append(selected.pop(0))
         if self.prepared and not cover and not self._reused_ids:
             self._recommend(entry, selected, subjects)
+        self._review_detail(entry, selected, cover)
         if selected and selected[0]["id"] != photos[0]["id"]:
             self.changed.append(f"{name} — {photos[0]['filename']} → {selected[0]['filename']}")
         return selected
+
+    def _review_detail(self, entry, selected, cover):
+        # Report even on cache hits, after any species-verification swaps.
+        automatic = _automatic_photos(entry, selected, cover)
+        if not automatic:
+            return
+        rows = self.db.photos.review_rows([p["id"] for p in automatic])
+        for photo in automatic:
+            pixels = rows.get(photo["id"], {}).get("subject_detail_px")
+            if LOW_DETAIL_REASON in (photo.get("reasons") or []):
+                self.review.append(f"{photo['filename']} — check the animal for low subject detail")
+            elif pixels and 0 < pixels < DETAIL_SCALE_PX:
+                self.review.append(f"{photo['filename']} — the animal spans only {pixels:.0f} source pixels")
 
     def _recommend(self, entry, selected, subjects):
         if not selected:

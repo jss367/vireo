@@ -66,9 +66,14 @@ def test_small_subject_gets_protected_after_crop_and_summary_matches(tmp_path, m
     from services.edit_suggestions import PublicationPlan
 
     image = _grainy_frame(12)
+    # Give the dark subject real structure so the normal tone comparison
+    # and crop safety checks run before measuring the chosen background.
+    x = np.indices((90, 120))[1]
+    pattern = Image.fromarray((38 + 20 * np.sin(x / 3)).astype("uint8"))
+    image.paste(pattern, (390, 255))
     mask = Image.new("L", (2400, 1800))
     mask.paste(255, (1140, 855, 1260, 945))
-    original = Image.new("RGB", mask.size, "gray")
+    original = Image.new("RGB", mask.size, (249, 249, 249))
     original.paste(image, (750, 600))
     original.save(tmp_path / "frame.png")
     mask.save(tmp_path / "mask.png")
@@ -83,7 +88,6 @@ def test_small_subject_gets_protected_after_crop_and_summary_matches(tmp_path, m
     candidate = Candidate(photo, 1., dict(x=.475, y=.475, w=.05, h=.05))
     plan = PublicationPlan(base, None, True)
     monkeypatch.setattr("publication.edit_suggestions.publication_plan", lambda *a, **kw: plan)
-    monkeypatch.setattr(run, "_compare_edits", lambda *a: base)
     version = run._best_render(candidate, photo, folder, None, mask, owner)
     assert version.automatic
     result = version.recipe
