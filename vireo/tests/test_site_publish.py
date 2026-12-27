@@ -1920,12 +1920,32 @@ def test_inat_reconsiders_automated_highlight_until_user_confirms_it(tmp_path, m
     db.close()
 
 
+def test_new_selection_rules_reconsider_ai_highlight_prepared_by_previous_version(tmp_path, monkeypatch):
+    import site_selections
+    from services.species_choices import choose_best
+
+    client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    with db.transaction():
+        choose_best(db, "Northern Cardinal", 1, source="claude")
+    with monkeypatch.context() as old:
+        old.setattr(site_selections, "_SELECTION_VERSION", 5)
+        _prepare_cardinal(client, taxon)
+    # Reconsidering AI Highlights is a ranking change, not a render-only one.
+    status = _cardinal_status(client)
+    assert status["state"] == "changed" and "selection rules" in status["reason"]
+    result = _prepare_cardinal(client, taxon)
+    assert result["preparation"]["compared"] > 0
+    assert result["photo_id"] == pid
+    assert _cardinal_status(client)["state"] == "ready"
+    db.close()
+
+
 def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monkeypatch):
     import site_selections
 
     client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
     with monkeypatch.context() as old:
-        old.setattr(site_selections, "_SELECTION_VERSION", 4)
+        old.setattr(site_selections, "_SELECTION_VERSION", 5)
         assert _prepare_cardinal(client, taxon)["photo_id"] == pid
     assert "selection rules" in _cardinal_status(client)["reason"]
     assert _prepare_cardinal(client, taxon)["photo_id"] == pid
@@ -1949,6 +1969,8 @@ def test_exposure_change_rechecks_automatic_choices_and_preserves_saved_edits(tm
     import publication
     import site_selections
 
+    # Exercise the historical, render-only change from 4 to 5 in isolation.
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 5)
     client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
     with db.transaction():
         db.set_photo_edit_recipe(1, {"rotation": 90})
