@@ -61,8 +61,10 @@ def prepare(
         checkpoint()
         if len(group) > 1:
             photos = [dict(rows[pid], edit_recipe=saved.get(pid)) for pid in group]
+            # A frame that could not be measured was never compared, so keep them all.
+            unmeasured = run.unmeasured.total()
             winners = run.choose({"photos": photos})
-            if winners and run.unreliable.isdisjoint(group):
+            if winners and run.unreliable.isdisjoint(group) and run.unmeasured.total() == unmeasured:
                 chosen.add(winners[0]["id"])
             else:
                 chosen.update(group)

@@ -13,8 +13,8 @@ from edit_quality import measure_edit, score_edit
 from export import load_export_image
 from PIL import Image
 from publication import Publication, resolve_preview
-from publication_edits import tone_options, trusted_eye
-from publication_quality import measure
+from publication_edits import highlight_recovery, tone_options, trusted_eye
+from publication_quality import Appearance, measure
 from publication_species import WebsiteSubjects
 from services import edit_suggestions, keyword_tagging
 from services.edit_suggestions import PublicationPlan
@@ -58,6 +58,101 @@ def test_softer_sky_can_win_but_gray_whites_and_lost_fur_cannot():
         replace(source, highlights=0.2),
     ):
         assert score_edit(source, degraded).total < base
+
+
+def _bird_on_grass(bird, ground, contrast):
+    y, x = np.indices((512, 768))
+    mask = ((x - 384) / 120) ** 2 + ((y - 256) / 160) ** 2 < 1
+    feathers = bird + 22 * np.sin(x / 3) + 8 * np.cos(y / 7)
+    grass = ground + contrast * np.sin((x + y) / 3)
+    pixels = np.where(mask, feathers, grass).clip(0, 255).astype("uint8")
+    with Image.fromarray(pixels) as image:
+        return measure_edit(image, BOX, mask)
+
+
+def test_recover_textured_highlights_without_graying_blank_sky():
+    bright = _bird_on_grass(68, 239, 13)
+    recovered = _bird_on_grass(68, 195, 24)
+    sky = _bird_on_grass(68, 255, 0)
+    gray = _bird_on_grass(68, 190, 0)
+    assert score_edit(bright, recovered).endpoints == 1
+    assert score_edit(sky, recovered).endpoints == 1
+    assert score_edit(sky, gray).endpoints < 0.1
+    assert score_edit(bright, recovered).total > score_edit(bright, bright).total
+
+
+def test_bright_grass_is_distinct_from_snow_and_pale_sky_at_similar_brightness():
+    def patches(color):
+        with Image.new("RGB", (512, 384), color) as image:
+            return measure_edit(image, BOX).patches
+
+    grass = patches((232, 255, 183))
+    snow = patches((240, 240, 240))
+    sky = patches((230, 241, 253))
+    assert np.allclose(grass.level, snow.level, atol=1)
+    assert not grass.grayed_whites(patches((190, 213, 150)))
+    for white in (sky, snow):
+        assert white.grayed_whites(patches((200, 200, 200))) > .9
+
+
+def test_near_white_sky_has_a_gradual_penalty_and_cannot_hide_behind_new_whites():
+    sky = _bird_on_grass(68, 245, 0)
+    soft = _bird_on_grass(68, 229, 0)
+    gray = _bird_on_grass(68, 219, 0)
+    assert 0 < sky.patches.grayed_whites(soft.patches) < 0.05
+    assert sky.patches.grayed_whites(gray.patches) > 0.2
+    # The same amount of white in another part of the frame cannot
+    # compensate for graying the original sky.
+    pixels = np.full((256, 512), 180, dtype=np.uint8)
+    pixels[:, :256] = 255
+    with Image.fromarray(pixels) as left, Image.fromarray(np.fliplr(pixels)) as right:
+        assert measure_edit(left, BOX).patches.grayed_whites(measure_edit(right, BOX).patches) > 0.45
+
+
+def test_washout_veto_requires_both_brightening_and_lost_background_detail(monkeypatch):
+    source = _bird_on_grass(43, 203, 20)
+    washed = _bird_on_grass(85, 239, 5)
+    assert source.patches.washed_out(washed.patches)
+    assert not source.patches.washed_out(_bird_on_grass(85, 239, 20).patches)
+    assert not source.patches.washed_out(_bird_on_grass(85, 205, 5).patches)
+    assert not _bird_on_grass(43, 200, 0).patches.washed_out(washed.patches)
+
+    # The candidate can win on subject brightness without clipping a
+    # single pixel. The comparison must still refuse the loss of detail.
+    assert score_edit(source, washed).total > score_edit(source, source).total
+    run = Publication(None, "", {})
+    appearance = Appearance(.6, 500, 0, 1)
+    monkeypatch.setattr(run, "_measure", lambda *args: (appearance, washed))
+    tone = {"adjustments": {"exposure": 0.7}}
+    assert run._compare_edits({}, {}, BOX, appearance, source, [tone], None, None, None) is None
+
+
+def test_dark_feathers_allow_a_modest_lift_but_crushed_shadows_need_more():
+    dark = _bird_on_grass(60, 215, 25)
+    lifted = replace(dark, middle=72)
+    brighter = replace(dark, middle=95)
+    assert score_edit(dark, lifted).exposure > score_edit(dark, brighter).exposure
+    blocked = replace(dark, shadows=0.15)
+    assert score_edit(blocked, lifted).exposure < score_edit(blocked, brighter).exposure
+
+
+@pytest.mark.parametrize("local_first", [True, False])
+def test_backlit_local_preference_only_breaks_close_ties(monkeypatch, local_first):
+    run = Publication(None, "", {})
+    source = _bird_on_grass(68, 239, 13)
+    appearance = Appearance(.6, 500, 0, 1)
+    global_edit = {"adjustments": {"exposure": 0.3}}
+    local_edit = {"local": {"regions": []}}
+    options = [local_edit, global_edit] if local_first else [global_edit, local_edit]
+    winner = replace(source, middle=80, glare=0.)
+
+    def compare(local, whole):
+        monkeypatch.setattr(run, "_measure", lambda p, f, b, r, *args: (appearance, local if "local" in r else whole))
+        return run._compare_edits({}, {}, BOX, appearance, source, options, None, None, None)
+
+    assert compare(replace(winner, glare=0.01), winner) == local_edit
+    assert compare(replace(winner, glare=0.1), winner) == global_edit
+    assert compare(replace(source, glare=source.glare - 0.001), source) is None
 
 
 def test_reliable_eye_controls_clarity_only_on_the_active_animal():
@@ -285,3 +380,95 @@ def test_small_gain_keeps_original_and_cancellation_propagates(backlit, monkeypa
     with pytest.raises(InterruptedError):
         run.choose({"species": "Blue Jay", "photos": [{"id": pid, "filename": "test.jpg"}]})
     assert not run.versions
+
+
+def test_small_silhouettes_get_an_unmasked_shadow_option(backlit):
+    _, db, pid, directory, _ = backlit
+    photo = db.photos.get(pid)
+    owner = dict(db.masks_features.active_prompt_detection(pid, include_eye_source=True))
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        dark = replace(measure_edit(image, BOX, mask), middle=22, span=27, area=.03)
+    plan = PublicationPlan({"adjustments": {"shadows": 90}}, {"exposure": 1}, True)
+    choices = tone_options(plan, dark, photo, directory, owner)
+    assert not any("local" in c for c in choices)
+    assert any(c["adjustments"].get("shadows") == 45 for c in choices)
+
+
+def test_bright_subject_patch_gets_a_recovery_trial_on_the_final_crop(monkeypatch):
+    run = Publication(None, "/cache", {})
+    pixels, mask = _scene()
+    pixels[mask & (np.indices(mask.shape)[0] < 185)] = 242
+    with Image.fromarray(pixels) as image:
+        before = measure_edit(image, BOX, mask)
+        appearance = measure(image, BOX, foreground=mask)
+    assert before.highlights == 0 and before.bright_subject > 0.08
+    plan = PublicationPlan({"adjustments": {"exposure": 1.2, "whites": 40}}, {}, True)
+    recovery = highlight_recovery(plan, before)
+    assert recovery["adjustments"]["highlights"] < 0 and recovery["adjustments"]["exposure"] < 0
+    assert "whites" not in recovery["adjustments"]
+    assert not highlight_recovery(plan, replace(before, middle=210))
+    assert not highlight_recovery(plan, replace(before, bright_subject=0))
+    assert not highlight_recovery(replace(plan, subject=None), before)
+    crop = dict(x=0.1, y=0.1, w=0.8, h=0.8)
+
+    def render(photo, folder, box, recipe, mask, eye):
+        # The full-frame recovery loses detail. On the crop, compare
+        # against the cropped texture, not the original detail scale.
+        rendered = replace(before, texture=before.texture * 0.5)
+        if recipe.get("adjustments"):
+            rendered = replace(rendered, bright_subject=0.01)
+        return appearance, rendered
+
+    monkeypatch.setattr(run, "_measure", render)
+    winner = run._compare_edits({}, {}, BOX, appearance, before, [], crop, mask, None, recovery=recovery)
+    assert winner == {**recovery, "crop": crop}
+
+
+def test_local_lift_is_gentler_on_dark_feathers_that_still_have_shadow_detail(backlit):
+    _, db, pid, directory, _ = backlit
+    photo = db.photos.get(pid)
+    owner = dict(db.masks_features.active_prompt_detection(pid, include_eye_source=True))
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        source = measure_edit(image, BOX, mask)
+    plan = PublicationPlan({"adjustments": {"highlights": -50}}, {}, True)
+
+    def lift(shadows):
+        original = replace(source, middle=67, shadows=shadows)
+        options = tone_options(plan, original, photo, directory, owner)
+        local = next(option["local"] for option in options if "local" in option)
+        regions = {r["region"]: r["adjustments"] for r in local["regions"]}
+        assert regions["background"]["highlights"] == -50
+        return regions["subject"]["exposure"]
+
+    assert 0 < lift(0.0) < lift(0.1)
+
+
+def test_white_plumage_retains_its_tone_unless_clipped():
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        white = replace(measure_edit(image, BOX, mask), middle=224, span=40, highlights=0.01)
+    gray = replace(white, middle=172)
+    assert score_edit(white, white).exposure > score_edit(white, gray).exposure
+    blown = replace(white, highlights=0.3)
+    assert score_edit(blown, gray).total > score_edit(blown, blown).total
+
+
+def test_deeper_exposure_bracket_requires_a_bright_subject_and_linear_raw():
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        source = replace(measure_edit(image, BOX, mask), middle=199, glare=0.78)
+    plan = PublicationPlan({"adjustments": {"exposure": -0.2}}, {"exposure": -0.2}, False, linear=True)
+
+    def exposures(plan, source):
+        return {option["adjustments"].get("exposure") for option in tone_options(plan, source, {}, "", None)}
+
+    assert {-0.6, -1.2} <= exposures(plan, source)
+    for other, scene in (
+        (replace(plan, linear=False), source),
+        (plan, replace(source, middle=90)),
+        (plan, replace(source, glare=0.01)),
+    ):
+        assert -0.6 not in exposures(other, scene)
+        assert -1.2 not in exposures(other, scene)

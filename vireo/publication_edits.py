@@ -3,12 +3,15 @@
 import hashlib
 import logging
 import math
+import os
 
 import local_masks
 from auto_tone import gentle_adjustments
 from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
 from config import config_value
 from edit_recipe import normalize_recipe
+from image_loader import RAW_DECODE_LINEAR, load_image
+from publication_detail import background_amount, background_windows
 from render_source import recipe_source_dimensions
 
 log = logging.getLogger(__name__)
@@ -64,6 +67,35 @@ def snapshot_current(db, pid, recipe, directory):
         return False
 
 
+def finish_background(recipe, photo, folder, directory, owner, mask, checkpoint):
+    """Refine only a winning automatic edit with a verified single subject."""
+    try:
+        size = recipe_source_dimensions(photo)
+        windows = background_windows(size, recipe, mask)
+        if len(windows) < 3:
+            return recipe
+        checkpoint()
+        path = os.path.join(folder["path"], photo["filename"])
+        image = load_image(path, max_size=None, raw_decode=RAW_DECODE_LINEAR)
+        if image is None:
+            return recipe
+        with image:
+            # Even a full-size embedded JPEG can have very different
+            # detail and in-camera smoothing from the developed RAW.
+            if image.size != size or image.info.get("vireo_aligned_rendition") == "embedded-preview":
+                return recipe
+            checkpoint()
+            amount = background_amount(image, windows, recipe, photo, mask=mask, checkpoint=checkpoint)
+        if amount:
+            local = recipe.get("local") or {"mask": _snapshot(directory, photo["id"], owner, size)}
+            return normalize_recipe({**recipe, "local": {**local, "background_denoise": amount}})
+    except InterruptedError:
+        raise
+    except OSError, ValueError:
+        log.warning("Background check unavailable for photo %d", photo["id"], exc_info=True)
+    return recipe
+
+
 def _local_recipe(photo, directory, owner, original, tone, reduction):
     """Keep a well-lit animal bright even when the sky needs a substantial pull."""
     size = recipe_source_dimensions(photo, photo["exif_data"])
@@ -76,8 +108,9 @@ def _local_recipe(photo, directory, owner, original, tone, reduction):
     feather = round(max(1.0, min(80.0, short * 0.02, max(size) * 0.01)), 2)
     global_tone: dict = {"blacks": max(-20, tone.get("blacks", 0))}
     subject = {"contrast": 10.0, "highlights": -10.0}
-    if original.middle < 85:
-        subject.update(exposure=min(0.7, (85 - original.middle) / 80), shadows=30)
+    target = 75 if original.shadows < 0.01 else 85
+    if original.middle < target:
+        subject.update(exposure=min(0.7, (target - original.middle) / 80), shadows=30)
     background = {}
     if original.glare > 0.03:
         # A display-rendered JPEG often has no highlight headroom. Follow
@@ -103,6 +136,16 @@ def _local_recipe(photo, directory, owner, original, tone, reduction):
     }
 
 
+def highlight_recovery(plan, original):
+    """Try protecting bright feather or fur detail independently of the scene fit."""
+    if plan.subject is None or original.middle >= 200 or original.bright_subject <= 0.04:
+        return None
+    detail = plan.balanced.get("adjustments", {})
+    recovery = {k: v for k, v in detail.items() if k in ("noise_reduction", "denoise_mode")}
+    recovery.update(highlights=-34, exposure=-0.12, shadows=5, contrast=3, texture=8, sharpen=22)
+    return normalize_recipe({"adjustments": recovery})
+
+
 def tone_options(plan, original, photo, directory, owner):
     """Try each tone once at the same framing. Evaluate cropping separately."""
     adjustments = plan.balanced.get("adjustments", {})
@@ -112,6 +155,12 @@ def tone_options(plan, original, photo, directory, owner):
     options = [{"adjustments": adjustments}, {"adjustments": {**gentle, **detail}}]
     if plan.subject is not None:
         options.append({"adjustments": {**plan.subject, **detail}})
+        # A bright camera preview can conceal detail well below the sensor
+        # ceiling. Bracket the fitted tone only on a confirmed linear decode.
+        if plan.linear and original.glare > 0.20 and original.middle > 175:
+            for exposure in (-0.6, -1.2):
+                if exposure < plan.subject.get("exposure", 0):
+                    options.append({"adjustments": {**plan.subject, **detail, "exposure": exposure}})
         options.append(
             {
                 "adjustments": {
@@ -124,7 +173,12 @@ def tone_options(plan, original, photo, directory, owner):
             }
         )
     reduction = detail.get("noise_reduction", 0)
-    if (
+    # A small, dark silhouette has little texture to lift. Even a slight
+    # preview-to-RAW offset makes a strong local lift outline the wings.
+    silhouette = original.middle < 40 and original.span < 48 and original.area < .10
+    if silhouette:
+        options.append({"adjustments": {**detail, "shadows": 45, "highlights": -10}})
+    elif (
         plan.use_mask
         and owner
         and 0.005 < original.area < 0.95

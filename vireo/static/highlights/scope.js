@@ -112,8 +112,13 @@ export function requestScopeParams() {
   }
   params.set('min_quality', (parseInt(/** @type {HTMLInputElement} */ (document.getElementById('qualitySlider')).value) / 100).toFixed(2));
   params.set('confidence_threshold', (parseInt(/** @type {HTMLInputElement} */ (document.getElementById('confidenceSlider')).value) / 100).toFixed(2));
-  params.set('confirmation', /** @type {HTMLSelectElement} */ (document.getElementById('confirmationFilter')).value || 'all');
-  params.set('highlight_selection', /** @type {HTMLSelectElement} */ (document.getElementById('highlightSelectionFilter')).value || 'all');
+  const confirmation = /** @type {HTMLSelectElement} */ (document.getElementById('confirmationFilter')).value;
+  const choice = /** @type {HTMLSelectElement} */ (document.getElementById('highlightSelectionFilter')).value;
+  params.set('confirmation', confirmation === 'life' ? 'confirmed' : confirmation || 'all');
+  if (confirmation === 'life') params.set('species_only', '1');
+  params.set('highlight_selection', choice === 'only' ? 'all' : choice || 'all');
+  if (choice === 'only') params.set('chosen_only', '1');
+  if (!/** @type {HTMLInputElement} */ (document.getElementById('includeUnidentified')).checked) params.set('hide_unidentified', '1');
   return params;
 }
 

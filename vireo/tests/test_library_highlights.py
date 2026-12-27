@@ -53,6 +53,22 @@ def test_library_order_covers_and_undo(library):
     assert resolve(client, scope, tool="highlights")["groups"][0]["id"] == 2
 
 
+def test_same_named_unlinked_keywords_keep_their_own_covers(library):
+    client, db, scope = library
+    with db.transaction():
+        db.conn.execute("DELETE FROM photo_keywords")
+        db.conn.executemany("INSERT INTO keywords(id,name,type) VALUES(?,?,'general')",
+                            [(721, "Europe"), (722, "America")])
+        db.conn.executemany("INSERT INTO keywords(id,name,type,parent_id) VALUES(?,'Robin','taxonomy',?)",
+                            [(711, 721), (712, 722)])
+        db.conn.executemany("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,?)",
+                            [(1, 711), (2, 712), (3, 712)])
+    groups = {g["identity"]: g for g in resolve(client, scope, tool="highlights")["groups"]}
+    assert groups["keyword:711"]["id"] == 1
+    assert groups["keyword:712"]["id"] in (2, 3)
+    assert groups["keyword:711"]["highlight_count"] == groups["keyword:712"]["highlight_count"] == 0
+
+
 def test_view_considers_only_its_own_highlights(library):
     client, db, scope = library
     for pid in (1, 2, 3):

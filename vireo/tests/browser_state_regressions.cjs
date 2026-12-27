@@ -472,9 +472,10 @@ async function testAsyncModalOwnership() {
     safeFetch: () => new Promise(resolve => {finish = resolve;}),
     isVireoDesktop: () => false, showToast() {}, escapeAttr: s => s,
   });
-  vm.runInContext(['readyViews', 'orderedViews', 'copySettings', 'previewToken', 'usableInatCoordinates', 'readInatSubmission', 'checkedSubmissions',
+  vm.runInContext(['copySettings', 'previewToken', 'usableInatCoordinates', 'readInatSubmission', 'readyViews', 'checkedSubmissions',
     'reserveInatTab', 'lockInatActions', 'openInatResult', 'beginSubmission', 'inatDoSubmit',
-    'finishInatSubmit'].map(name => fn(navbar, name)).join('\n'), ctx);
+    'finishInatSubmit'].map(name => fn(navbar, name)).concat(fn('vireo/static/lightbox/inat-views.js', 'orderedViews'))
+    .join('\n'), ctx);
   const pending = ctx.inatDoSubmit();
   // Close the old modal and open another while its request is in flight.
   ctx._inatModalGeneration++;

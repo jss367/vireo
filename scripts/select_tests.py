@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Pick the unit tests a change can affect.
 
-The full unit suite is ~7.5k tests and takes 11-23 minutes per OS leg in CI
-(3-4 minutes locally on all cores). Most PRs touch a handful of functions,
+The full unit suite has over 20,000 tests. Many PRs touch a handful of functions,
 and only a small fraction of tests ever execute those functions. This script
 turns a *test-impact map* (per-test line coverage recorded on ``main``) plus
 ``git diff`` into the list of tests that actually exercised the changed code.
@@ -20,8 +19,9 @@ Selection is conservative and precise at the same time:
 * A change outside any function (imports, constants, class bodies, module
   code) falls back to the full suite. Import-time values can flow through
   production modules without executing a line in the defining module under
-  a test context, so coverage cannot safely narrow them. A pure insertion
-  between functions (or at EOF beside a function) is treated the same way.
+  a test context, so coverage cannot safely narrow them. This includes
+  extracting a private helper. Another module can cache the caller's
+  return value during test collection.
 * A changed or added unit-test file runs in full.
 * Non-Python files (templates, static assets, data, shell scripts, docs)
   select every unit-test file that mentions their basename, plus the tests
@@ -29,8 +29,9 @@ Selection is conservative and precise at the same time:
   through the templates that ``include``/``extend`` it, so a change to
   ``_navbar.html`` maps to every page that renders it; a static asset is
   chased through the templates that load it.
-* Non-test files inside a tests directory (contract snapshots, fixtures)
-  run the test files that mention them; if nothing does, the full suite.
+* Assets inside a tests directory (contract snapshots, fixtures) run the
+  tests that mention them. Unknown assets require the full suite. Node
+  test entry points already run in the required frontend job.
 * Anything that changes the harness itself (``conftest.py``, ``pyproject``,
   the test workflows, ``vireo/data``, this script) falls back to the full
   suite.
@@ -62,7 +63,7 @@ Usage::
 
     # Locally: run only what your branch can affect.
     python scripts/select_tests.py fetch-map
-    python scripts/select_tests.py --run -- -n auto -q
+    python scripts/select_tests.py --run -- -n 4 -q
 
     # After a full coverage run with contexts: package the map.
     python scripts/select_tests.py build-map --coverage-file .coverage
@@ -562,6 +563,38 @@ def is_unit_test_file(path: str) -> bool:
     return bool(_TEST_FILE_RE.match(path))
 
 
+def _frontend_runs_test(path: str, head: str, cwd: Path) -> bool:
+    """Only exempt standalone Node tests explicitly run by the frontend gate."""
+    entry = r"tests/frontend/[\w-]+\.test\.[cm]js"
+    if not re.fullmatch(entry, path):
+        return False
+    try:
+        scripts = json.loads(_show(head, "package.json", cwd) or "{}")["scripts"]
+        check = scripts["check:frontend"]
+        tests = scripts["test:frontend-checks"]
+    except (ValueError, KeyError, TypeError):
+        return False
+    return (
+        isinstance(check, str) and isinstance(tests, str)
+        and re.fullmatch(r"(?:npm run [\w:-]+ && )*npm run test:frontend-checks", check) is not None
+        and re.fullmatch(rf"node --test(?: {entry})+", tests) is not None
+        and path in tests.split()
+    )
+
+
+def _only_inserted_comments(source: str, hunks: list[Hunk], head: str, path: str, cwd: Path) -> bool:
+    """Confirm that ambiguous comment or blank insertions leave the program intact."""
+    if not hunks or any(kind != "ins" or code for kind, _, code in hunks):
+        return False
+    updated = _show(head, path, cwd)
+    if updated is None:
+        return False
+    try:
+        return ast.compare(ast.parse(source), ast.parse(updated))
+    except SyntaxError:
+        return False
+
+
 def classify(path: str) -> str:
     """One of ``full``, ``ignore``, ``test``, ``testasset``, ``source``, ``asset``, ``other``."""
     if path in FULL_SUITE_PATHS or path.startswith(FULL_SUITE_PREFIXES):
@@ -897,7 +930,26 @@ def _select_for_diff(
         sel.note("no files changed")
         return sel
 
+    # Decide broad fallbacks before doing a coverage lookup or searching
+    # every test for every changed symbol. Full runs need no selection list.
+    for _, path in changes:
+        if classify(path) == "full":
+            sel.force_full(f"{path} changed")
+            return sel
     hunks_by_path = old_side_hunks(base, head, cwd)
+    sources: dict[str, tuple[str, set[int]]] = {}
+    for status, path in changes:
+        if classify(path) != "source" or status == "A":
+            continue
+        hunks = hunks_by_path.get(path, [])
+        source = _show(base, path, cwd) or ""
+        widened = None if status == "D" or not hunks else impacted_lines(hunks, source)
+        if widened is None:
+            if status != "M" or not _only_inserted_comments(source, hunks, head, path, cwd):
+                sel.force_full(f"{path}: module-level or structurally ambiguous change")
+                return sel
+            widened = set()
+        sources[path] = (source, widened)
     checked_template_readers = False
     test_specs = _unit_test_pathspecs()
     source_specs = ["vireo/*.py", "scripts/*.py"]
@@ -907,9 +959,6 @@ def _select_for_diff(
     for status, path in changes:
         kind = classify(path)
         if kind == "ignore":
-            continue
-        if kind == "full":
-            sel.force_full(f"{path} changed")
             continue
         if kind == "test":
             if status != "D":
@@ -927,8 +976,9 @@ def _select_for_diff(
             mentioned = _add_mention_selections(path, base, head, cwd, impact, test_specs, sel)
 
         if kind == "testasset":
-            if not mentioned and status != "D":
+            if not mentioned and status != "D" and not _frontend_runs_test(path, head, cwd):
                 sel.force_full(f"{path} changed and no test file names it")
+                return sel
             continue
 
         if kind == "source":
@@ -942,13 +992,12 @@ def _select_for_diff(
                 continue
 
             hunks = hunks_by_path.get(path, [])
-            source = _show(base, path, cwd) or ""
-            widened = None if (status == "D" or not hunks) else impacted_lines(hunks, source)
+            source, widened = sources[path]
 
             # A pure comment/whitespace edit alters no code path and no
             # structural contract; skip every fallback so the diff stays
             # ``mode: none``.
-            if hunks and widened is not None and not widened:
+            if not widened:
                 sel.note(f"{path}: comment/blank-only edit; selecting nothing")
                 continue
 
@@ -979,16 +1028,6 @@ def _select_for_diff(
                         path, base, head, cwd, impact, test_specs, sel,
                         needle=name, word=True,
                     )
-
-            if widened is None:
-                # Coverage cannot safely narrow import-time changes. A constant
-                # may be copied into a production consumer during collection,
-                # then affect a test that executes only the consumer; neither
-                # the defining source nor direct test mentions establish that
-                # dependency in the map. Deletions, missing/invalid base
-                # source, and ambiguous insertions carry the same risk.
-                sel.force_full(f"{path}: module-level or structurally ambiguous change")
-                continue
 
             if not impact.has_file(path):
                 sel.note(f"{path}: not in map (never imported by a test)")
@@ -1030,8 +1069,6 @@ def _select_for_diff(
                         sel.note(f"{path}: via '{name}' in {src} -> {len(picked)} tests")
             sel.note(f"{path}: referenced by {sorted(names)} -> {total} tests")
 
-    if sel.mode == "full":
-        return sel
     if not sel.files and not sel.ids:
         sel.mode = "none"
         sel.note("no unit test exercises the changed files")

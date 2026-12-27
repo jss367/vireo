@@ -13,7 +13,6 @@ from repositories.photo_sql import (
     LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE,
     PHOTO_DATE_ASC_ORDER,
     PHOTO_DATE_DESC_ORDER,
-    REPRESENTATIVE_KEYWORD_MATCH,
 )
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
@@ -211,27 +210,19 @@ class LibraryRepository:
             [*rel.params, json.dumps(ids)],
         )}
 
-    def group_highlights(self, rel, identities):
-        """Confirmed choices for the displayed taxa, newest first.
-
-        Keep eligible links outside this view for transitive comparisons,
-        but only photos inside the view can appear on its cards.
-        """
+    def group_candidates(self, rel, identities):
+        """Only read the visible page's confirmed photos for cover selection."""
         return self.conn.execute(
             f"""
-            SELECT {identity_sql()} AS identity, sr.species, sr.photo_id, f.status,
-                   EXISTS (SELECT 1 FROM ({rel.sql}) s WHERE s.id = sr.photo_id) AS in_view
-            FROM species_representatives sr
-            JOIN photos p ON p.id=sr.photo_id
+            SELECT DISTINCT {identity_sql()} AS identity, p.id, f.status, k.name
+            FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
             JOIN folders f ON f.id=p.folder_id
             JOIN photo_keywords pk ON pk.photo_id=p.id
             JOIN keywords k ON k.id=pk.keyword_id
-            WHERE {_VISIBLE} IS TRUE AND {_ONLINE} AND coalesce(p.flag,'none') != 'rejected'
+            WHERE {_ONLINE} AND p.flag IS NOT 'rejected'
               AND (k.is_species=1 OR k.type='taxonomy')
               AND {identity_sql()} IN (SELECT value FROM json_each(?))
-              AND {REPRESENTATIVE_KEYWORD_MATCH}
               {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
-            ORDER BY sr.selected_order DESC, sr.id DESC
             """,
             [*rel.params, json.dumps(identities)],
         )

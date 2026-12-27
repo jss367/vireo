@@ -188,7 +188,8 @@ def test_delegation_requires_both_pinned_checks_and_a_fresh_head(pr_jobs):
         const pr = { number: 2, head: {sha, repo: {full_name: "jss367/vireo"}}, labels: [], user: {login: "jss367"} };
         const context = { repo: {}, sha: "b".repeat(40), issue: {number: 2}, payload: {pull_request: pr} };
         const summary = { addHeading(){return this}, addList(){return this}, write(){} };
-        async function run({app="42", attempt="1", pinned=42, test=15368, prior=0, outage=false} = {}) {
+        async function run({app="42", attempt="1", pinned=42, test=15368, prior=0, outage=false, runNumber=8} = {}) {
+            context.runNumber = runNumber;
             process.env.VERIFIER_APP_ID = app;
             process.env.GITHUB_RUN_ATTEMPT = attempt;
             const outputs = {}, messages = [];
@@ -209,10 +210,11 @@ def test_delegation_requires_both_pinned_checks_and_a_fresh_head(pr_jobs):
             }};
             await classify(core, context, github);
             if (messages[0] !== "vireo-plan-v1 2 "+sha+" "+context.sha+" true false false") throw Error("plan");
+            if (outputs.large_queue !== (runNumber === 9 ? "large-2" : "large")) throw Error("queue");
             return outputs.verifier === true;
         }
         (async()=>{
-            if (!await run()) throw Error("expected delegation");
+            if (!await run() || !await run({runNumber:9}) || !await run({runNumber:10})) throw Error("expected delegation");
             for(const bad of [{app:""}, {app:"15368"}, {pinned:null}, {test:42}, {prior:1}, {attempt:"2"}, {outage:true}])
                 if (await run(bad)) throw Error(JSON.stringify(bad));
         })().catch(e=>{console.error(e);process.exitCode=1});

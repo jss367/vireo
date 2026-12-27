@@ -55,6 +55,20 @@ depends on the mask, so check fine feathers and other important details at
 This control uses the existing camera-aware filter, including its image-noise
 fallback. The experimental neural RAW denoiser is not part of this feature.
 
+## Automatic publication edits
+
+After choosing a crop and tone, Vireo checks small areas of smooth background
+at the original resolution. If it finds visible grain, it renders the chosen
+crop with the existing adjustments. It then tests **Smooth background** on
+those areas using the same noise estimate as a full-resolution export. The
+publication summary shows the amount when the trial reduces grain by at least
+20% in the sampled areas.
+
+This check requires an available original, a reliable mask for a single
+subject, and enough smooth background inside the crop. It can add time to
+the first preparation of a RAW file. Saved edits take precedence and the
+publication adjustment leaves the catalog edit unchanged.
+
 ## Scope and limitations
 
 An 8-bit guide supplies the filter correction. Developed RAW pixels retain

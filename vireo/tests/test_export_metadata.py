@@ -175,3 +175,18 @@ def test_catalog_only_categories_report_presence_or_unavailability(selected, cam
     export_metadata_args(selected, {"rating": rating}, species, camera, source_metadata=None, report=report)
     for key, value in expected.items():
         assert report.get(key) == value
+
+
+def test_export_linked_names_keep_distinct_species_and_skip_unlinked_labels():
+    entries = [
+        {"name": "Local heron label", "common_name": "Night Heron", "scientific_name": "Nycticorax nycticorax"},
+        {"name": "Egret", "common_name": "Great Egret", "scientific_name": "Ardea alba", "highlight": True},
+        {"name": "Unlinked tag", "common_name": None, "scientific_name": None},
+    ]
+    args = export_metadata_args(["scientific_name", "common_name"], {}, entries, {})
+    assert [a.split("=", 1)[1] for a in args if a.startswith("-XMP-dc:Subject")] == [
+        "Great Egret", "Night Heron", "Ardea alba", "Nycticorax nycticorax",
+    ]
+    report = {}
+    assert export_metadata_args(["scientific_name"], {}, entries[-1:], {}, report=report) == []
+    assert report["scientific_name"] == "unavailable:no_scientific_name"

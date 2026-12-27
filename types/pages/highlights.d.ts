@@ -75,6 +75,8 @@ interface HighlightPreparation {
   problem?: string; retry?: boolean;
 }
 interface HighlightsBucket extends HighlightsSection {
+  first_seen?: string | null;
+  taxonomy?: string[];
   preparation?: HighlightPreparation;
   species: string; highlight_count?: number; is_accepted?: boolean; avg_confidence?: number | null; certainty?: string;
   /** Photos in the bucket whose prediction is a whole-frame guess; `certainty` is `whole_frame` when that is all of them. */

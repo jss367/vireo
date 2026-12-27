@@ -250,17 +250,65 @@ def location_args(photo, location, metadata, report):
     return args
 
 
+SPECIES_FIELDS = ("species", "common_name", "scientific_name")
+
+
+def species_for_export(db, photo_ids):
+    """Resolve names in bulk. Only a tagged species can be a filename candidate."""
+    rows = db.photo_species.species_names_for_photos(photo_ids)
+    mixed = [pid for pid, entries in rows.items() if len(entries) > 1]
+    if mixed:
+        highlights = {}
+        for row in db.species_curation.representative_rows_for_photos(mixed):
+            highlights.setdefault(row["photo_id"], set()).add(row["species"])
+        for pid, names in highlights.items():
+            matches = [entry for entry in rows[pid] if entry["name"] in names]
+            if len(matches) == 1:
+                matches[0]["highlight"] = True
+    return rows
+
+
+def filename_species(entries, *, scientific):
+    """Pair both tokens with one species and preserve old templates' catalog order."""
+    if scientific:
+        for entry in entries:
+            if entry.get("highlight"):
+                return entry
+    return entries[0] if entries else {}
+
+
+def species_keywords(species, field):
+    """Write a unique Highlight first for linked names. Keep original tag order."""
+    if field == "species":
+        yield from (entry if isinstance(entry, str) else entry["name"] for entry in species)
+        return
+    linked = (entry for entry in species if isinstance(entry, dict) and entry.get(field))
+    for entry in sorted(linked, key=lambda row: not row.get("highlight")):
+        yield entry[field]
+
+
+def species_args(selected, species, report):
+    # All name choices share one keyword list in each metadata standard.
+    keywords = []
+    for field in SPECIES_FIELDS:
+        if field in selected:
+            values = list(species_keywords(species, field))
+            report_key = "species_keywords" if field == "species" else field
+            report[report_key] = "catalog" if values else f"unavailable:no_{field}"
+            keywords.extend(values)
+    return [
+        assignment(tag + ("+" if index else ""), name)
+        for index, name in enumerate(dict.fromkeys(keywords))
+        for tag in ("XMP-dc:Subject", "IPTC:Keywords")
+    ]
+
+
 def export_metadata_args(fields, photo, species, camera_data, location_data=None, *, source_metadata=None, report=None):
     """Allowlist selected metadata; never copy original image geometry."""
     selected = set(fields)
     metadata = metadata_object(source_metadata)
     report = report if report is not None else {}
-    args = []
-    if "species" in selected:
-        report["species_keywords"] = "catalog" if species else "unavailable:no_species"
-        for index, name in enumerate(species):
-            for tag in ("XMP-dc:Subject", "IPTC:Keywords"):
-                args.append(assignment(tag + ("+" if index else ""), name))
+    args = species_args(selected, species, report)
     args.extend(capture_args(selected, photo, metadata, report))
     if "rating" in selected:
         rating = photo_value(photo, "rating")

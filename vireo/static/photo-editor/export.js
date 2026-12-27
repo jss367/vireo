@@ -189,10 +189,6 @@ export function markExportCustom() {
   /** @type {HTMLSelectElement} */ (document.getElementById('exportPreset')).value = 'custom';
 }
 
-/** @param {unknown} value */ function sanitizeExportFilenamePart(value) {
-  return String(value || '').replace(/[<>:"/|?*\\]/g, '_');
-}
-
 export function updateExportPreview() {
   // Programmatic control changes (presets, inserted template variables)
   // repaint through here without firing input events.
@@ -203,24 +199,7 @@ export function updateExportPreview() {
     /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent = '';
     return;
   }
-  var stem = (photo.filename || ('photo-' + state.photoId)).replace(/\.[^.]+$/, '');
-  var timestamp = photo.timestamp || '';
-  var datePart = timestamp ? timestamp.substring(0, 10) : 'unknown-date';
-  var timePart = timestamp.length >= 19 ? timestamp.substring(11, 19).replace(/:/g, '') : '000000';
-  var species = Array.isArray(photo.species) && photo.species.length ? photo.species[0] : 'unknown';
-  /** @type {Record<string,string>} */ var replacements = {
-    original: stem,
-    date: datePart,
-    datetime: datePart + '_' + timePart,
-    species: sanitizeExportFilenamePart(species),
-    rating: String(photo.rating || 0),
-    seq: '0001',
-    folder: sanitizeExportFilenamePart(photo.folder_name),
-  };
-  var preview = template;
-  Object.keys(replacements).forEach(function(key) {
-    preview = preview.split('{' + key + '}').join(replacements[key] || '');
-  });
+  var preview = VireoExportPresets.previewName(template, photo);
   var extension = exportExtensionForFormat(/** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).value);
   var subPrefix = /** @type {HTMLInputElement} */ (document.getElementById('exportSubfolder')).checked
     ? VireoExportPresets.subfolderName() + '/'
