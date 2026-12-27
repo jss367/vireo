@@ -81,6 +81,20 @@ def test_recover_textured_highlights_without_graying_blank_sky():
     assert score_edit(bright, recovered).total > score_edit(bright, bright).total
 
 
+def test_bright_grass_is_distinct_from_snow_and_pale_sky_at_similar_brightness():
+    def patches(color):
+        with Image.new("RGB", (512, 384), color) as image:
+            return measure_edit(image, BOX).patches
+
+    grass = patches((232, 255, 183))
+    snow = patches((240, 240, 240))
+    sky = patches((230, 241, 253))
+    assert np.allclose(grass.level, snow.level, atol=1)
+    assert not grass.grayed_whites(patches((190, 213, 150)))
+    for white in (sky, snow):
+        assert white.grayed_whites(patches((200, 200, 200))) > .9
+
+
 def test_near_white_sky_has_a_gradual_penalty_and_cannot_hide_behind_new_whites():
     sky = _bird_on_grass(68, 245, 0)
     soft = _bird_on_grass(68, 229, 0)

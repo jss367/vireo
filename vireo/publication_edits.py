@@ -3,12 +3,15 @@
 import hashlib
 import logging
 import math
+import os
 
 import local_masks
 from auto_tone import gentle_adjustments
 from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
 from config import config_value
 from edit_recipe import normalize_recipe
+from image_loader import RAW_DECODE_LINEAR, load_image
+from publication_detail import background_amount, background_windows
 from render_source import recipe_source_dimensions
 
 log = logging.getLogger(__name__)
@@ -62,6 +65,35 @@ def snapshot_current(db, pid, recipe, directory):
         return all(expected[k] == v for k, v in actual.items())
     except OSError, ValueError:
         return False
+
+
+def finish_background(recipe, photo, folder, directory, owner, mask, checkpoint):
+    """Refine only a winning automatic edit with a verified single subject."""
+    try:
+        size = recipe_source_dimensions(photo)
+        windows = background_windows(size, recipe, mask)
+        if len(windows) < 3:
+            return recipe
+        checkpoint()
+        path = os.path.join(folder["path"], photo["filename"])
+        image = load_image(path, max_size=None, raw_decode=RAW_DECODE_LINEAR)
+        if image is None:
+            return recipe
+        with image:
+            # Even a full-size embedded JPEG can have very different
+            # detail and in-camera smoothing from the developed RAW.
+            if image.size != size or image.info.get("vireo_aligned_rendition") == "embedded-preview":
+                return recipe
+            checkpoint()
+            amount = background_amount(image, windows, recipe, photo)
+        if amount:
+            local = recipe.get("local") or {"mask": _snapshot(directory, photo["id"], owner, size)}
+            return normalize_recipe({**recipe, "local": {**local, "background_denoise": amount}})
+    except InterruptedError:
+        raise
+    except OSError, ValueError:
+        log.warning("Background check unavailable for photo %d", photo["id"], exc_info=True)
+    return recipe
 
 
 def _local_recipe(photo, directory, owner, original, tone, reduction):

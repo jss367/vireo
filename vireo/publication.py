@@ -25,7 +25,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from job_contract import ProgressInterval
 from photo_preparation import PreparationCache
 from PIL import Image
-from publication_edits import snapshot_current, tone_options, trusted_eye
+from publication_edits import finish_background, snapshot_current, tone_options, trusted_eye
 from publication_quality import Appearance, framed_subject, measure, native_focus, projected, projected_mask
 from publication_species import WebsiteSubjects
 from resource_ledger import ResourceWaitCancelled
@@ -391,6 +391,9 @@ class Publication:
                     winner = self._compare_edits(photo, folder, candidate.box, original, evidence,
                                                  options, plan.balanced.get("crop"), mask, eye)
                     if winner:
+                        if plan.use_mask and owner and mask is not None:
+                            winner = finish_background(winner, photo, folder, self.media_dir, owner, mask,
+                                                       self.checkpoint)
                         return Version(original, winner, True)
             except InterruptedError:
                 raise
@@ -780,6 +783,8 @@ class Publication:
                 steps.append(tone)
             if adjustments.get("sharpen"):
                 steps.append("Sharpened")
+            if amount := recipe.get("local", {}).get("background_denoise"):
+                steps.append(f"Smooth background {amount:g}")
             for region in recipe.get("local", {}).get("regions", []):
                 changes = describe_adjustments(region["adjustments"])
                 steps.append(f"{region['region'].capitalize()} adjustments ({changes})")

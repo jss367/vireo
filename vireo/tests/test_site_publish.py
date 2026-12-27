@@ -1918,7 +1918,8 @@ def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monke
     db.close()
 
 
-def test_exposure_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("version", "reason"), [(4, "exposure"), (5, "background noise")])
+def test_render_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch, version, reason):
     import publication
     import site_selections
 
@@ -1926,9 +1927,9 @@ def test_exposure_change_rechecks_automatic_choices_and_preserves_saved_edits(tm
     with db.transaction():
         db.set_photo_edit_recipe(1, {"rotation": 90})
     with monkeypatch.context() as old:
-        old.setattr(site_selections, "_SELECTION_VERSION", 4)
+        old.setattr(site_selections, "_SELECTION_VERSION", version)
         assert _automatic_publish(client, tmp_path / "before")["status"] == "completed"
-    assert "exposure" in _cardinal_status(client)["reason"]
+    assert reason in _cardinal_status(client)["reason"]
     rendered = []
     original = publication.Publication._best_render
 
