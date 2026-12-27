@@ -454,7 +454,7 @@ async function main() {
 main().catch(err => { console.error(err); process.exitCode = 1; });
 
 async function testAsyncModalOwnership() {
-  const navbar = 'vireo/static/lightbox/inat.js';
+  const navbar = ['inat', 'inat-views', 'inat-copies'].map(name => 'vireo/static/lightbox/' + name + '.js');
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {value: '', style: {}, textContent: '', classList: {add() {}, remove() {}}, remove() {}, setAttribute() {}});
@@ -465,15 +465,14 @@ async function testAsyncModalOwnership() {
     inatQueue: [{photo_id: 1, cardIndex: 0, tags: [], additional_photo_ids: []}], _inatModalGeneration: 1, _inatSubmitOwner: 0,
     _inatSubmitting: false, _inatCancelled: false,
     _lbGuardReadOnly: () => false, validInatTags: () => true,
-    // Local copies off, as in a dialog that never enabled them.
-    copySettings: () => ({}),
+    // Local copies off (no #inatCopies host), as in a dialog that never enabled them.
     // No manual JPEG export is running, so no export button is disabled.
-    document: {getElementById: id => id === 'inatPicker' ? null : element(id),
+    document: {getElementById: id => ['inatPicker', 'inatCopies'].includes(id) ? null : element(id),
       querySelector: s => s.includes(':disabled') ? null : element(s), querySelectorAll: () => []},
     safeFetch: () => new Promise(resolve => {finish = resolve;}),
     isVireoDesktop: () => false, showToast() {}, escapeAttr: s => s,
   });
-  vm.runInContext(['previewToken', 'usableInatCoordinates', 'readInatSubmission', 'readyViews', 'checkedSubmissions',
+  vm.runInContext(['copySettings', 'previewToken', 'usableInatCoordinates', 'readInatSubmission', 'readyViews', 'checkedSubmissions',
     'reserveInatTab', 'lockInatActions', 'openInatResult', 'beginSubmission', 'inatDoSubmit',
     'finishInatSubmit'].map(name => fn(navbar, name)).concat(fn('vireo/static/lightbox/inat-views.js', 'orderedViews'))
     .join('\n'), ctx);

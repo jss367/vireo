@@ -23,6 +23,7 @@ from __future__ import annotations
 JOB_TYPE_NAMES: dict[str, str] = {
     "duplicate-cleanup": "Clean up duplicate photos",
     "assign-locations": "Assign photo locations",
+    "google-photos": "Upload to Google Photos",
     "inat-submit": "Submit iNaturalist observations",
     "recompute-misses": "Recompute possible misses",
     "cache-cleanup": "Clear cached files",

@@ -20,6 +20,7 @@ from flask import (
     Blueprint,
     Response,
     abort,
+    current_app,
     redirect,
     render_template,
     request,
@@ -208,6 +209,11 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
 
     @blueprint.route("/")
     def index() -> ResponseReturnValue:
+        # Google Desktop OAuth redirects to the bare loopback origin.
+        if request.args.get("state", "").startswith("google-photos-"):
+            from web.google_photos import oauth_callback
+
+            return oauth_callback(current_app.extensions["publishing_schedule"].google)
         # Resume onboarding until the install can actually classify, OR the
         # user explicitly finished/skipped setup. Redirecting on
         # "model downloaded" alone stranded a user who bailed after the model

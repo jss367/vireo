@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../vireo/static/google-photos/upload.js",
     "../types/pages/life-explorer.d.ts",
     "../types/dialogs.d.ts",
     "../types/pages/browse-pins.d.ts",

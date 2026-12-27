@@ -13,21 +13,17 @@ import json
 import os
 import re
 import secrets
-import sys
 import tempfile
 import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 import requests
 from file_replace import replace_file
 from inat import INAT_RAILS, INAT_TIMEOUT
-
-if TYPE_CHECKING:
-    from keyring.backend import KeyringBackend
+from os_credentials import system_store as _system_store
 
 CALLBACK = "/oauth/inaturalist/callback"
 REGISTERED_URI = "http://127.0.0.1" + CALLBACK
@@ -42,21 +38,6 @@ class OAuthError(Exception):
         super().__init__(message)
         self.status = status
         self.code = code
-
-
-def _system_store() -> KeyringBackend:
-    # Choose only OS-backed stores, including in a frozen desktop build where
-    # package entry point discovery cannot be relied on.
-    if sys.platform == "darwin":
-        from keyring.backends.macOS import Keyring
-    elif sys.platform == "win32":
-        from keyring.backends.Windows import WinVaultKeyring as Keyring
-    else:
-        from keyring.backends.SecretService import Keyring
-    store = Keyring()
-    if store.priority <= 0:
-        raise RuntimeError("Credential storage is unavailable")
-    return store
 
 
 def _credential(key: str, *, save: str | None = None, delete: bool = False) -> str | None:

@@ -138,3 +138,5 @@ export function buildPhotoMenu(ids, options) {
 }
 
 export {exportHistory} from '../export-history/panel.js';
+
+export {bindPhotoExport} from '../google-photos/upload.js';

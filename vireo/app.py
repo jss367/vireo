@@ -63,6 +63,7 @@ from web.editing import create_editing_blueprint
 from web.encounters import create_encounters_blueprint
 from web.export import create_export_blueprint
 from web.folders import create_folders_blueprint
+from web.google_photos import create_google_blueprint
 from web.highlights import create_highlights_blueprint
 from web.history import create_history_blueprint
 from web.identity_alternatives import create_identity_alternatives_blueprint
@@ -203,6 +204,8 @@ class _QuietRequestFilter(logging.Filter):
 
     def filter(self, record):
         msg = record.getMessage()
+        if "state=google-photos-" in msg:
+            return False  # The callback query includes a one-use authorization code.
         if "200" in msg or "304" in msg:
             for path in self._quiet_paths:
                 if f"GET {path}" in msg:
@@ -915,6 +918,8 @@ def _start_catalog_backups(app, db_path, startup):
         app._highlight_rankings.close()
         app._browse_summary_cache.close()
         app._catalog_backups.stop()
+        if "publishing_schedule" in app.extensions:
+            app.extensions["publishing_schedule"].stop()
         if "library_sources" in app.extensions:
             app.extensions["library_sources"].stopped.set()
             app.extensions["library_sources"].wake.set()
@@ -1347,6 +1352,19 @@ def _register_job_blueprints(app, w):
             start_thumbnail_recheck=app._start_thumbnail_recheck,
         )
     )
+    import config
+    from google_photos import GooglePhotos
+    from services.publication_rules import PublishingSchedule
+
+    google = GooglePhotos(config.CONFIG_PATH)
+    media = media_root(app.config["THUMB_CACHE_DIR"])
+    schedule = PublishingSchedule(google, db_path, media, w.visual_scope, lambda: app._job_runner)
+    app.extensions["publishing_schedule"] = schedule
+    app.register_blueprint(create_google_blueprint(
+        _get_db, lambda: app._job_runner, db_path, media, google, w.visual_scope,
+    ))
+    if not os.environ.get("VIREO_DISABLE_STARTUP_BACKFILL_TIMERS"):
+        schedule.schedule()
     app.register_blueprint(
         create_export_blueprint(
             _get_db,

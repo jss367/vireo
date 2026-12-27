@@ -34,3 +34,5 @@ export {exportHistory} from '../export-history/panel.js';
 
 /** @param {VireoConfirmOptions} options */
 export function confirmInPage(options) { return window.Vireo.confirm(options); }
+
+export {bindGoogleUpload} from '../google-photos/upload.js';

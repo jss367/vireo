@@ -6,6 +6,7 @@
 import { importSettingsFile, loadAllSettings, setSettingsScope } from './all-settings.js';
 import { setSettingsBaseline } from './autosave.js';
 import { loadCatalogBackups, setupCatalogBackups } from './catalog-backups.js';
+import { setupGooglePhotos } from './google-photos.js';
 import { setupInatAccount } from './inat-account.js';
 import { addToClaudeDesktop, loadClaudeDesktopStatus, removeFromClaudeDesktop } from './claude-desktop.js';
 import {
@@ -163,6 +164,7 @@ loadTaxonomy();
 loadSystemInfo();
 loadMcpConnectInfo();
 loadClaudeDesktopStatus();
+setupGooglePhotos();
 Promise.all([loadConfig(), setupInatAccount()]).then(([loaded]) => {
   const manual = document.getElementById('inatManual');
   const token = /** @type {HTMLInputElement} */ (document.getElementById('cfgInatToken'));

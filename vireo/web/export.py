@@ -405,7 +405,7 @@ def create_export_blueprint(
     def api_prepare_folder_export(ctx: JobLaunch) -> ResponseReturnValue:
         """Compare a pinned Library selection without exporting or changing edits."""
         body = request.get_json(silent=True)
-        if not isinstance(body, dict) or body.get("mode") not in ("edit", "best"):
+        if not isinstance(body, dict) or body.get("mode") not in ("edit", "best", "species"):
             return json_error("Choose how to prepare these photos.")
         try:
             _, ids = library_actions.verify(get_db(), body.get("library_manifest"), "export")
@@ -423,7 +423,7 @@ def create_export_blueprint(
                 site_source.bind(db, ids)
                 return folder_publication.prepare(
                     db, media_root(config["THUMB_CACHE_DIR"]), os.path.dirname(ctx.db_path), ids,
-                    body["mode"] == "best", lambda: ctx.checkpoint(job), progress,
+                    body["mode"] == "best", lambda: ctx.checkpoint(job), progress, species=body["mode"] == "species",
                 )
 
         return ctx.start("prepare-export", work, pausable=True)

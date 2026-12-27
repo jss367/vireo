@@ -86,6 +86,7 @@ GET          /api/folders/<int:folder_id>
 GET          /api/folders/<int:folder_id>/bursts
 GET          /api/folders/check-health/<check_id>
 GET          /api/folders/missing
+GET          /api/google-photos
 GET          /api/health
 GET          /api/highlights
 GET          /api/highlights/bucket
@@ -372,6 +373,11 @@ POST         /api/folders/<int:folder_id>/relocate
 POST         /api/folders/<int:folder_id>/rescan
 POST         /api/folders/check-health
 POST         /api/folders/reveal
+POST         /api/google-photos/oauth/disconnect
+POST         /api/google-photos/oauth/finish
+POST         /api/google-photos/oauth/start
+POST         /api/google-photos/preview
+POST         /api/google-photos/rules
 POST         /api/highlights/confirm
 POST         /api/highlights/relabel
 POST         /api/highlights/save
@@ -423,6 +429,7 @@ POST         /api/jobs/extract-masks
 POST         /api/jobs/fetch-labels
 POST         /api/jobs/focus-stack
 POST         /api/jobs/folder-health
+POST         /api/jobs/google-photos
 POST         /api/jobs/hdr
 POST         /api/jobs/import
 POST         /api/jobs/import-in-place

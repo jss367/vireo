@@ -53,7 +53,7 @@ def test_names_are_plain_sentence_case_text():
         # noun or an abbreviation.
         for word in name.split()[1:]:
             if word[0].isupper():
-                assert word.strip("()") in {"NAS", "HDR", "MegaDetector", "Highlights", "iNaturalist", "IDs"}, (job_type, name)
+                assert word.strip("()") in {"NAS", "HDR", "MegaDetector", "Google", "Photos", "Highlights", "iNaturalist", "IDs"}, (job_type, name)
     assert len(set(JOB_TYPE_NAMES.values())) == len(JOB_TYPE_NAMES)
 
 
