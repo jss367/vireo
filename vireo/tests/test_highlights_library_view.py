@@ -156,3 +156,26 @@ def test_life_preset_only_counts_linked_species_and_aliases_once(library):
     more = client.get("/api/highlights/bucket", query_string={**query, "scope": "workspace",
                                                               "species": "Finch", "offset": 1})
     assert sorted([*_finch(first), more.json["photos"][0]["id"]]) == [1, 2]
+
+
+def test_life_list_pages_and_places_a_source_linked_alias_with_its_taxon(library):
+    client, db, _ = library
+    with db.transaction():
+        db.conn.execute("INSERT INTO keywords(id,name,type,source_taxon_id) VALUES(702,'Alias','taxonomy',801)")
+        db.conn.execute("INSERT INTO keywords(id,name,type) VALUES(704,'Marsh','location')")
+        db.conn.execute("UPDATE photo_keywords SET keyword_id=702 WHERE photo_id IN (2,3)")
+        db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (2,704)")
+    finch, = [e for e in client.get("/api/life-list").json["species"] if e["species"] == "Finch"]
+    assert finch["photo_count"] == 3
+    assert finch["locations"] == ["Marsh"]
+    page = client.get("/api/life-list/species", query_string={"species": "Finch", "offset": 1})
+    assert page.status_code == 200, page.json
+    assert page.json["photo_count"] == 3
+    assert {p["id"] for p in [finch["best"], *page.json["photos"]]} == {1, 2, 3}
+    places = db.species_curation.get_life_list_location_rows(species="Finch")
+    assert [(r["taxon_id"], r["location"]) for r in places] == [(901, "Marsh")]
+    with db.transaction():
+        db.conn.execute("DELETE FROM photo_keywords WHERE keyword_id=701")
+    only_alias = client.get("/api/life-list/species", query_string={"species": "Finch"})
+    assert only_alias.status_code == 200, only_alias.json
+    assert sorted(p["id"] for p in only_alias.json["photos"]) == [2, 3]

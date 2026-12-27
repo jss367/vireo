@@ -92,6 +92,36 @@ ACTIVE_MASK_JOIN = """LEFT JOIN photo_masks pm ON pm.photo_id = p.id
 # as not analyzed (``highlights_payload``).
 EMPTY_MASK_COLUMN = f"({CURRENT_SEGMENTATION_MISS_SQL} OR COALESCE(pm.subject_size = 0, 0)) AS empty_subject_mask"
 
+
+def _resolved_taxon_sql(alias):
+    """The ``taxa.id`` a Life List identification keyword stands for.
+
+    A keyword's ``source_taxon_id`` (an iNat id) wins over its ``taxon_id``,
+    so every Life List read — the entries, species paging and locations —
+    groups a source-linked alias under the same taxon.
+    """
+    return (
+        f"CASE WHEN {alias}.source_taxon_id IS NULL THEN {alias}.taxon_id"
+        f" ELSE (SELECT id FROM taxa WHERE inat_id = {alias}.source_taxon_id) END"
+    )
+
+
+def _life_list_species_filter():
+    """Match a requested Life List name directly or through a shared taxon."""
+    return f"""
+                 AND (
+                     k.name = ?
+                     OR (
+                         {_resolved_taxon_sql('k')} IS NOT NULL
+                         AND EXISTS (
+                             SELECT 1 FROM keywords rk
+                             WHERE {_resolved_taxon_sql('rk')} = {_resolved_taxon_sql('k')}
+                               AND (rk.is_species = 1 OR rk.type = 'taxonomy')
+                               AND rk.name = ?
+                         )
+                     )
+                 )"""
+
 _HIGHLIGHT_ELIGIBILITY_JOINS = """
                    JOIN photos p ON p.id = sh.photo_id
                    JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
@@ -848,19 +878,7 @@ class SpeciesCurationRepository:
         """
         ws = self.workspace_id
         if species is not None:
-            species_filter = """
-                 AND (
-                     k.name = ?
-                     OR (
-                         k.taxon_id IS NOT NULL
-                         AND EXISTS (
-                             SELECT 1 FROM keywords rk
-                             WHERE rk.taxon_id = k.taxon_id
-                               AND (rk.is_species = 1 OR rk.type = 'taxonomy')
-                               AND rk.name = ?
-                         )
-                     )
-                 )"""
+            species_filter = _life_list_species_filter()
             params = (ws, species, species)
         else:
             species_filter = ""
@@ -897,8 +915,7 @@ class SpeciesCurationRepository:
                JOIN folders f ON f.id = p.folder_id
                 AND f.status IN ('ok', 'partial')
                {ACTIVE_MASK_JOIN}
-               LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
-                    ELSE (SELECT id FROM taxa WHERE inat_id = k.source_taxon_id) END
+               LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
                WHERE COALESCE(p.flag, 'none') != 'rejected'
                  {species_filter}
                  {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
@@ -913,9 +930,8 @@ class SpeciesCurationRepository:
         the same name even when only one alias has visible photos.
         """
         return self.conn.execute(
-            """SELECT k.name AS species, t.id AS taxon_id
-               FROM keywords k LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
-                    ELSE (SELECT id FROM taxa WHERE inat_id = k.source_taxon_id) END
+            f"""SELECT k.name AS species, t.id AS taxon_id
+               FROM keywords k LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
                WHERE k.is_species = 1 OR k.type = 'taxonomy'
                ORDER BY (k.parent_id IS NOT NULL), k.id""",
         ).fetchall()
@@ -1316,19 +1332,7 @@ class SpeciesCurationRepository:
         species_filter = ""
         params = []
         if species:
-            species_filter = """
-                 AND (
-                     k.name = ?
-                     OR (
-                         k.taxon_id IS NOT NULL
-                         AND EXISTS (
-                             SELECT 1 FROM keywords rk
-                             WHERE rk.taxon_id = k.taxon_id
-                               AND (rk.is_species = 1 OR rk.type = 'taxonomy')
-                               AND rk.name = ?
-                         )
-                     )
-                 )"""
+            species_filter = _life_list_species_filter()
             params.extend([species, species])
         params.append(ws)
         return self.conn.execute(
@@ -1337,7 +1341,7 @@ class SpeciesCurationRepository:
                JOIN keywords k ON k.id = pk.keyword_id
                 AND (k.is_species = 1 OR k.type = 'taxonomy')
                 {species_filter}
-               LEFT JOIN taxa t ON t.id = k.taxon_id
+               LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
                JOIN photos p ON p.id = pk.photo_id
                 AND COALESCE(p.flag, 'none') != 'rejected'
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
