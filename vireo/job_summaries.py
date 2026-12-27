@@ -710,6 +710,17 @@ def _prepare_inat(result: dict, config: dict) -> tuple[str, list[str]]:
     return _preparation(result, inat=True)
 
 
+def _prepare_export(result: dict, config: dict) -> tuple[str, list[str]]:
+    selected = result.get("selected")
+    if not isinstance(selected, dict):
+        return "", _error_details(result)
+    summary = _n(len(selected), "photo") + " prepared for export"
+    details = [_n(result["automatic"], "automatic edit")] if result.get("automatic") else []
+    if result.get("skipped"):
+        details.append(_n(result["skipped"], "photo") + " left out of this selection")
+    return summary, details + _error_details(result)
+
+
 def _prepare_highlights(result: dict, config: dict) -> tuple[str, list[str]]:
     return _preparation(result, inat=False)
 
@@ -1318,6 +1329,7 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "edit-suggestions": _edit_suggestions,
     "prepare-inat": _prepare_inat,
     "prepare-highlights": _prepare_highlights,
+    "prepare-export": _prepare_export,
     "inat-export": _inat_export,
     "offline-cache": _offline_cache,
     "working_copy_backfill": _working_copies,

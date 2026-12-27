@@ -44,7 +44,10 @@ def prepare(
         from highlights_payload import build_life_list_payload
         from publication import WebsiteSubjects
 
-        entries = build_life_list_payload(db, photos_per_species=None, include_lineage=True)["species"]
+        # The legacy Life List also carries genus, family and unlinked
+        # identifications. Match the confirmed-species checklist used for albums.
+        life = build_life_list_payload(db, photos_per_species=None, include_lineage=True)
+        entries = [entry for entry in life["species"] if entry["taxon_rank"] == "species"]
         run.candidate_total = sum(len(entry["photos"]) for entry in entries)
         subjects = WebsiteSubjects(db, checkpoint)
         for entry in entries:
@@ -59,7 +62,10 @@ def prepare(
         if len(group) > 1:
             photos = [dict(rows[pid], edit_recipe=saved.get(pid)) for pid in group]
             winners = run.choose({"photos": photos})
-            chosen.update([winners[0]["id"]] if winners else group)
+            if winners and run.unreliable.isdisjoint(group):
+                chosen.add(winners[0]["id"])
+            else:
+                chosen.update(group)
         else:
             pid = group[0]
             chosen.add(pid)

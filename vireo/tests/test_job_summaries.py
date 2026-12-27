@@ -303,6 +303,14 @@ def test_verify_hashes_reports_every_problem_count():
     assert out["summary"] == "0 files checked"
 
 
+def test_folder_preparation_counts_photos_without_disclosing_preview_tokens():
+    result = {"selected": {"10": "private-token", "11": None}, "automatic": 1, "skipped": 2}
+    out = describe_result("prepare-export", result)
+    assert out["summary"] == "2 photos prepared for export"
+    assert out["details"] == ["1 automatic edit", "2 photos left out of this selection"]
+    assert "private-token" not in str(out)
+
+
 def test_every_job_has_a_result_describer_or_writes_its_own_summary():
     from job_summaries import _COVERAGE_DESCRIBERS, _DESCRIBERS
     from job_type_names import JOB_TYPE_NAMES
@@ -313,7 +321,7 @@ def test_every_job_has_a_result_describer_or_writes_its_own_summary():
         "browsing-cache-cleanup", "browsing-cache-review", "catalog-backup",
         "catalog-backups", "catalog-restore-prepare", "highlight-ranking",
         "preview-cache-maintenance", "send-to-nas", "thumb_path_backfill",
-        "thumbnail-camera-rendering",
+        "thumbnail-camera-rendering", "google-photos",
     }
     assert JOB_TYPE_NAMES.keys() - _DESCRIBERS.keys() - _COVERAGE_DESCRIBERS.keys() == authored
 

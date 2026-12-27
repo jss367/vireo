@@ -1193,6 +1193,33 @@ def _competing_frames(tmp_path, monkeypatch):
     return app.test_client(), db, pid, taxon, original
 
 
+def test_album_preparation_only_compares_confirmed_species(tmp_path, monkeypatch):
+    import publication
+
+    client, db, pid, _, _ = _competing_frames(tmp_path, monkeypatch)
+    with db.transaction():
+        tid = db.conn.execute("INSERT INTO taxa (rank, name) VALUES ('genus', 'Passer')").lastrowid
+        db.conn.execute("UPDATE keywords SET taxon_id=? WHERE name='House Sparrow'", (tid,))
+        keyword_tagging.tag_photo(db, 3, db.keywords.add("Unlinked bird", is_species=True))
+    seen = []
+    choose = publication.Publication.choose
+
+    def compare(run, entry, **kwargs):
+        seen.append(entry["taxon_rank"])
+        return choose(run, entry, **kwargs)
+
+    monkeypatch.setattr(publication.Publication, "choose", compare)
+    manifest = client.post("/api/library/preview", json={
+        "view": {"version": 1, "source": {"kind": "library"}}, "action": "export", "selection": [1, 2, 3, pid],
+    }).json
+    start = client.post("/api/jobs/prepare-export", json={"library_manifest": manifest["token"], "mode": "species"})
+    job = wait_for_job_via_client(client, start.json["job_id"])
+    assert job["status"] == "completed", job
+    assert seen == ["species"]
+    assert list(job["result"]["selected"]) == [str(pid)]
+    db.close()
+
+
 def test_publish_species_to_google_keeps_prepared_winner_and_location(tmp_path, monkeypatch):
     from metadata import exiftool_available, extract_metadata
 
