@@ -2340,7 +2340,8 @@ def _confirmed_gallery_entries(db, buckets, identities):
                 "has_preferred_photo": photo["is_highlighted"],
                 "best_source": "highlight" if photo["is_highlighted"] else "algorithm",
             })
-            entry["photos"].append(photo)
+            if all(p["id"] != photo["id"] for p in entry["photos"]):
+                entry["photos"].append(photo)
     return list(groups.values())
 
 
@@ -2357,7 +2358,8 @@ def _selected_checklist(db, buckets, count, species_only):
         tid = entry["taxon_id"]
         # A choice note belongs to the catalog, even when the photo is public.
         public = {**entry, "best_decision": None, "taxonomic_class": lines.get(tid, {}).get("class")}
-        record = _life_list_species_entry(public, locations.get(("taxon", tid), []), 0, count)
+        # The rows already hold the selection; merged aliases keep every pick.
+        record = _life_list_species_entry(public, locations.get(("taxon", tid), []), 0, None)
         if species_only:
             record["first_seen"], record["last_seen"] = entry["first_seen"], entry["last_seen"]
         species.append(record)

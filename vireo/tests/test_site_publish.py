@@ -2300,6 +2300,29 @@ def test_shared_website_presets_only_count_confirmed_species(tmp_path, monkeypat
     db.close()
 
 
+def test_merged_taxon_aliases_keep_every_selected_photo_in_the_checklist(tmp_path, monkeypatch):
+    from highlights_payload import species_site_payloads
+
+    app, db, _ = _seed_publish_app(tmp_path, monkeypatch)
+    with db.transaction():
+        db.conn.execute("INSERT INTO taxa(id, name, rank) VALUES (901, 'Cardinalis cardinalis', 'species')")
+        db.conn.execute("UPDATE keywords SET taxon_id=901 WHERE name='Northern Cardinal'")
+    alias = db.keywords.add("Cardinalis cardinalis", is_species=True)
+    db.conn.execute("UPDATE keywords SET taxon_id=901 WHERE id=?", (alias,))
+    keyword_tagging.tag_photo(db, 3, alias)
+    db.commit()
+    db.conn.commit()
+    options = dict(species_preset="highlights", photos_per_species=1,
+                   include_highlights=True, include_life_list=True)
+    checklist, gallery = species_site_payloads(db, options)
+    chosen = {p["id"] for b in gallery["buckets"] if b["taxon_id"] == 901 for p in b["photos"]}
+    cardinal, = [s for s in checklist["species"] if s["taxon_id"] == 901]
+    assert len(chosen) == 2
+    assert {p["id"] for p in cardinal["photos"]} == chosen
+    assert cardinal["has_more"] is False
+    db.close()
+
+
 def test_trip_export_preset_writes_one_edited_jpeg_with_selected_metadata(tmp_path, monkeypatch):
     from metadata import exiftool_available, extract_metadata
 

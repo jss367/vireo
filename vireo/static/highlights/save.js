@@ -4,6 +4,7 @@
 import { collapsedRowPhotos } from './cards.js';
 import { confirmAction, safeFetch, showToast } from './shared.js';
 import { loadHighlights, sortedBuckets } from './loading.js';
+import { loadMoreSection } from './render.js';
 import { state } from './state.js';
 import { otherSections } from './ordering.js';
 import { highlightsScopeParams } from './scope.js';
@@ -90,7 +91,25 @@ export async function exportSpeciesPhotos() {
   const seq = state.highlightsLoadSeq;
   const changed = () => showToast('The photo selection changed. Review Species and try again.', 'error');
   if (!data?.catalog || scope !== state.loadedHighlightsScope) return changed();
-  const rows = [...(data.buckets || []), ...otherSections(data)];
+  const buckets = data.buckets || [];
+  const rows = [...buckets, ...otherSections(data)];
+  // A loaded prefix can end in burst mates while eligible photos remain on
+  // later pages. Load those rows until they hold the requested count.
+  if (limit !== 21) {
+    button.disabled = true;
+    try {
+      for (const row of rows) {
+        while (row.has_more && collapsedRowPhotos(row.photos, limit).length < limit) {
+          if (!await loadMoreSection(row, !buckets.includes(row))) return changed();
+        }
+      }
+    } catch {
+      return changed();
+    } finally {
+      button.disabled = false;
+    }
+    if (data !== state.currentData || seq !== state.highlightsLoadSeq) return changed();
+  }
   const shown = new Set(rows.flatMap(row => collapsedRowPhotos(row.photos, limit).map(p => p.id)));
   if (!shown.size) return showToast('No photos match this selection.', 'info');
   params.set('view', 'selection');

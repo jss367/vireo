@@ -562,6 +562,24 @@ test('All includes later pages even if the photographer never expanded them', as
   assert.deepEqual(reviews,[['export',[2,1,3,4]]]);
 });
 
+test('A loaded prefix of burst mates loads the rest of the row before export compares counts', async () => {
+  const {context,assigned,reviews} = speciesExportHarness(3, async () => ({catalog:'birds',photo_ids:[2,6,7]}));
+  const heron = context.state.currentData.buckets[0];
+  heron.photos = [{id:2}, {id:5, burst_mate:true}];
+  const loads = [];
+  context.loadMoreSection = async (row, isOther) => {
+    loads.push([row.species, isOther]);
+    row.photos = row.photos.concat([{id:6}, {id:7}]);
+    row.has_more = false;
+    return true;
+  };
+  await context.exportSpeciesPhotos();
+  assert.deepEqual(loads,[['Heron',false]]);
+  assert.deepEqual(assigned,['/library?species_export=handoff']);
+  await context.reviewSpeciesExport();
+  assert.deepEqual(reviews,[['export',[2,6,7]]]);
+});
+
 test('Changed leaders, limits, or catalogs cancel export and an empty handoff cannot expand to the whole view', async () => {
   for (const response of [{catalog:'birds',photo_ids:[1]}, {catalog:'another',photo_ids:[2]}, {catalog:'birds',photo_ids:[]}]) {
     const {context,assigned,messages} = speciesExportHarness(1,async () => response);
