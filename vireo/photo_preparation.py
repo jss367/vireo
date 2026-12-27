@@ -43,7 +43,8 @@ def _ranking(entry, photos):
     decision = entry.get("best_decision") or {}
     # Compact cards omit false flags. Life List and Highlights can order
     # the same candidates differently (e.g. one frame per burst first).
-    return _digest((decision.get("tied_photo_ids") or [],
+    reviewer = (decision.get("photo_id"), decision.get("source")) if decision.get("kind") == "highlight" else None
+    return _digest((reviewer, decision.get("tied_photo_ids") or [],
                     sorted((p["id"], p.get("highlight_score"), p.get("highlight_rank"),
                             p.get("flag") or "none", p.get("species_presence") or "subject",
                             bool(p.get("scored_on_other_subject"))) for p in photos)))

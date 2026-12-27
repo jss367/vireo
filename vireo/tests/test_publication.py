@@ -63,6 +63,54 @@ def test_distinct_moments_and_saved_edits_reach_the_finalists():
     assert {0, 1, 10, 11} <= {c.pid for c in finalists}
 
 
+@pytest.mark.parametrize("source", ["claude-model", "Codex gpt-6", "gpt-5", "agent"])
+def test_automated_highlight_competes_with_picks_and_unflagged_subjects(monkeypatch, source):
+    run = _fake_run(monkeypatch, scores={1: .4, 2: .6, 3: .8, 4: .95})
+    entry = _entry(1, 2, 3, 4)
+    entry["best_decision"] = {"kind": "highlight", "photo_id": 1, "source": source}
+    entry["photos"][0].update(is_highlighted=True, flag="flagged")
+    entry["photos"][1]["flag"] = "flagged"
+    entry["photos"][3]["scored_on_other_subject"] = True
+    render = Mock(side_effect=lambda c: _render(c.priority))
+    monkeypatch.setattr(run, "_version", render)
+    assert [p["id"] for p in run.choose(entry, limit=2)] == [3, 2]
+    assert {call.args[0].pid for call in render.call_args_list} == {1, 2, 3}
+    assert entry["photos"][0]["is_highlighted"]
+    assert run.choose(entry, cover=1)[0]["id"] == 1
+
+
+@pytest.mark.parametrize("source", ["user", None, "field reviewer", "Claude Smith"])
+def test_user_and_unknown_highlights_remain_pinned(monkeypatch, source):
+    run = _fake_run(monkeypatch, scores={1: .5, 2: .9})
+    entry = _entry(1, 2)
+    entry["best_decision"] = {"kind": "highlight", "photo_id": 1, "source": source}
+    entry["photos"][0]["is_highlighted"] = True
+    monkeypatch.setattr(run, "_version", lambda c: _render(c.priority))
+    assert run.choose(entry)[0]["id"] == 1
+    assert run.checked == 1
+
+
+def test_shortlist_includes_prior_choice_close_flight_pose_and_later_encounter():
+    photos = _entry(*range(43))["photos"]
+    photos[42].update(is_highlighted=True, flag="flagged")
+    photos[41]["flag"] = "flagged"
+    photos[40]["timestamp"] = "2020-01-04T12:00:00"
+    candidates = [Candidate(p, 1 - p["id"] / 50, BOX, subject_size=.01) for p in photos]
+    candidates[15].subject_size = .04
+    finalists = publication._shortlist(candidates, 1, revisit=True)
+    assert {0, 15, 40, 41, 42} <= {c.pid for c in finalists}
+    assert len(finalists) == 10
+
+
+def test_close_technical_scores_favor_a_larger_subject_but_cannot_rescue_a_soft_frame():
+    leader, close, soft = _entry(1, 2, 3)["photos"]
+    ready = [Candidate(leader, .8, BOX, score=.72, subject_size=.012),
+             Candidate(close, .7, BOX, score=.70, subject_size=.019),
+             Candidate(soft, .6, BOX, score=.60, subject_size=.04)]
+    publication._prefer_closer_view(ready)
+    assert [c.pid for c in ready] == [2, 1, 3]
+
+
 def test_explicit_choices_keep_precedence_and_true_ties_do_not_fall_through(monkeypatch):
     run = _fake_run(monkeypatch, scores={1: .5, 2: .5, 3: .9})
     entry = _entry(1, 2, 3)

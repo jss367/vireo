@@ -305,6 +305,7 @@ class PublicationPlan:
     balanced: JsonDict
     subject: JsonDict | None
     use_mask: bool
+    linear: bool = False
 
 
 def publication_plan(
@@ -340,6 +341,7 @@ def publication_plan(
     one_species = len(db.photo_species.get_species_for_photos([pid]).get(pid, [])) <= 1
     single = plan.single and one_species
     subject = None
+    linear = False
     bounds = None
     mask = load_active_mask(db, pid) if single and gathered.mask_usable else None
     try:
@@ -353,6 +355,7 @@ def publication_plan(
             if img is None:
                 raise OSError("Could not decode the photo for Auto Tone")
             with closing(img):
+                linear = getattr(img, "encoding", None) == "linear"
                 if not current:
                     fit, _, _ = _proposal(db, photo, gathered, edit, img)
                 if single:
@@ -376,7 +379,7 @@ def publication_plan(
     if framing:
         recipe["crop"] = framing["crop"]
     balanced = normalize_recipe(recipe)
-    return PublicationPlan(balanced, subject, bounds is not None) if balanced else None
+    return PublicationPlan(balanced, subject, bounds is not None, linear) if balanced else None
 
 
 def _still_needed(db: Database, photo_id: int, fingerprint: str | None, media_dir: str) -> bool:

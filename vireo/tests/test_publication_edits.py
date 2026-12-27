@@ -60,6 +60,64 @@ def test_softer_sky_can_win_but_gray_whites_and_lost_fur_cannot():
         assert score_edit(source, degraded).total < base
 
 
+def test_highlight_recovery_distinguishes_water_detail_from_blank_gray_sky():
+    pixels, mask = _scene()
+    x = np.indices(mask.shape)[1]
+
+    def metrics(background):
+        with Image.fromarray(np.where(mask, pixels, background).astype("uint8")) as image:
+            return measure_edit(image, BOX, mask)
+
+    source = metrics(255)
+    water = metrics(208 + 14 * np.sin(x / 5))
+    gray = metrics(208)
+    assert score_edit(source, water).total > score_edit(source, source).total > score_edit(source, gray).total
+    # A textured near-white source should also be free to move below 230.
+    bright = metrics(242 + 9 * np.sin(x / 5))
+    assert score_edit(bright, water).endpoints == score_edit(bright, bright).endpoints
+    assert bright.washes_out(water)
+    assert not water.washes_out(bright)
+
+
+def test_dark_plumage_with_detail_is_not_treated_as_a_blocked_silhouette():
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        source = replace(measure_edit(image, BOX, mask), middle=60, shadows=0)
+    lifted = replace(source, middle=91)
+    assert score_edit(source, source).exposure > score_edit(source, lifted).exposure
+    blocked = replace(source, shadows=0.25, span=20)
+    assert score_edit(blocked, lifted).exposure > score_edit(blocked, blocked).exposure
+
+
+def test_white_plumage_retains_its_tone_unless_clipped():
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        white = replace(measure_edit(image, BOX, mask), middle=224, span=40, highlights=0.01)
+    gray = replace(white, middle=172)
+    assert score_edit(white, white).exposure > score_edit(white, gray).exposure
+    blown = replace(white, highlights=0.3)
+    assert score_edit(blown, gray).total > score_edit(blown, blown).total
+
+
+def test_deeper_exposure_bracket_requires_a_bright_subject_and_linear_raw():
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        source = replace(measure_edit(image, BOX, mask), middle=199, glare=0.78)
+    plan = PublicationPlan({"adjustments": {"exposure": -0.2}}, {"exposure": -0.2}, False, linear=True)
+
+    def exposures(plan, source):
+        return {option["adjustments"].get("exposure") for option in tone_options(plan, source, {}, "", None)}
+
+    assert {-0.6, -1.2} <= exposures(plan, source)
+    for other, scene in (
+        (replace(plan, linear=False), source),
+        (plan, replace(source, middle=90)),
+        (plan, replace(source, glare=0.01)),
+    ):
+        assert -0.6 not in exposures(other, scene)
+        assert -1.2 not in exposures(other, scene)
+
+
 def test_reliable_eye_controls_clarity_only_on_the_active_animal():
     pixels, mask = _scene()
     owner = dict(

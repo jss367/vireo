@@ -112,6 +112,12 @@ def tone_options(plan, original, photo, directory, owner):
     options = [{"adjustments": adjustments}, {"adjustments": {**gentle, **detail}}]
     if plan.subject is not None:
         options.append({"adjustments": {**plan.subject, **detail}})
+        # A bright camera preview can conceal detail well below the sensor
+        # ceiling. Bracket the fitted tone only on a confirmed linear decode.
+        if plan.linear and original.glare > 0.20 and original.middle > 175:
+            for exposure in (-0.6, -1.2):
+                if exposure < plan.subject.get("exposure", 0):
+                    options.append({"adjustments": {**plan.subject, **detail, "exposure": exposure}})
         options.append(
             {
                 "adjustments": {

@@ -1823,6 +1823,9 @@ def test_crop_rule_rechecks_only_affected_challenger_and_reuses_other_species(tm
     import publication
     import site_selections
 
+    # Exercise the historical, render-only change from 3 to 4 in isolation.
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 4)
+
     client, db, alternate, rows = _inat_batch(tmp_path, monkeypatch)
     crop = dict(x=.25, y=.25, w=.5, h=.5)
     whole = dict(x=0., y=0., w=1., h=1.)
@@ -1895,18 +1898,36 @@ def test_crop_change_does_not_trust_a_measurement_replaced_by_another_trip():
     assert not _saved_crop_change(None, None)
 
 
+def test_inat_reconsiders_automated_highlight_until_user_confirms_it(tmp_path, monkeypatch):
+    from services.species_choices import choose_best
+
+    client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    with db.transaction():
+        choose_best(db, "Northern Cardinal", 1, source="claude")
+    result = _prepare_cardinal(client, taxon)
+    assert result["photo_id"] == pid
+    assert result["preparation"]["compared"] == 2
+    assert _cardinal_status(client)["inat"] == pid
+    with db.transaction():
+        choose_best(db, "Northern Cardinal", 1, source="user")
+    assert _cardinal_status(client)["state"] == "changed"
+    # The user's chosen frame is blank. Hold it for review instead of
+    # silently substituting the previous automatic winner.
+    assert _prepare_cardinal(client, taxon)["recommendation"]["state"] == "review"
+    assert _cardinal_status(client)["inat"] == 1
+    db.close()
+
+
 def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monkeypatch):
     import site_selections
 
     client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
     with monkeypatch.context() as old:
-        old.setattr(site_selections, "_SELECTION_VERSION", 3)
+        old.setattr(site_selections, "_SELECTION_VERSION", 4)
         assert _prepare_cardinal(client, taxon)["photo_id"] == pid
-
+    assert "selection rules" in _cardinal_status(client)["reason"]
+    assert _prepare_cardinal(client, taxon)["photo_id"] == pid
     assert _cardinal_status(client)["state"] == "ready"
-    with monkeypatch.context() as changed:
-        changed.setattr(site_selections, "_SELECTION_VERSION", 5)
-        assert "selection rules" in _cardinal_status(client)["reason"]
     with monkeypatch.context() as changed:
         changed.setattr(site_selections, "EDIT_MATH_VERSION", -1)
         assert "settings" in _cardinal_status(client)["reason"]

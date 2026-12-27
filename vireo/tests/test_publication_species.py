@@ -59,6 +59,18 @@ def test_two_models_dispute_a_pick_and_a_matching_unflagged_photo_replaces_it(db
     assert (run.checked, run.skipped) == (2, 0)
 
 
+def test_automated_highlight_still_needs_a_matching_subject(db, frame, monkeypatch):
+    duck, [bird] = frame("duck.jpg", "Canada Goose")
+    db.predictions.add(bird, "Mallard", .99, "one")
+    db.predictions.add(bird, "Mallard", .95, "two")
+    duck["is_highlighted"] = True
+    entry = {"species": "Canada Goose", "photos": [duck],
+             "best_decision": {"kind": "highlight", "source": "codex", "photo_id": duck["id"]}}
+    run, published = _prepare(db, monkeypatch, [entry])
+    assert not published
+    assert any("No clear replacement" in reason for reason in run.review)
+
+
 @pytest.mark.parametrize("choice", ["highlight", "cover"])
 def test_explicit_choices_are_never_replaced_by_predictions(db, frame, monkeypatch, choice):
     photo, [det] = frame("bird.jpg", "Canada Goose")
