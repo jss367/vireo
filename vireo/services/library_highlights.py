@@ -28,10 +28,15 @@ def apply_covers(db: Database, rel: Relation, groups: list[JsonDict]) -> None:
     """Rank the matching photos for this page, retaining offline-only checklist entries."""
     if not groups:
         return
-    members = db.library.group_candidates(rel, [g["identity"] for g in groups])
+    members = list(db.library.group_candidates(rel, [g["identity"] for g in groups]))
     status = {row["id"]: row["status"] for row in members}
     if not status:
         return
+    # Same-named unlinked keywords share one name-keyed ranking but are
+    # separate cards, so each card only takes photos carrying its own identity.
+    by_identity: dict[str, set[int]] = {}
+    for row in members:
+        by_identity.setdefault(row["identity"], set()).add(row["id"])
     rows = db.species_curation.get_life_list_candidates(photo_ids=status)
     ranked = ranked_confirmed_species(db, rows)
     canonical = species_canonicalizer(db)
@@ -41,9 +46,14 @@ def apply_covers(db: Database, rel: Relation, groups: list[JsonDict]) -> None:
         entry = ranked.get(key)
         if not entry:
             continue
-        winner = entry["photos"][0]["id"]
-        group.update(id=winner, folder_status=status[winner], highlight_count=entry["highlight_count"],
-                     tied=entry["best_decision"]["kind"] == "tie")
+        own = by_identity.get(group["identity"], set())
+        photos = [p for p in entry["photos"] if p["id"] in own]
+        if not photos:
+            continue
+        winner = photos[0]["id"]
+        tied = winner == entry["photos"][0]["id"] and entry["best_decision"]["kind"] == "tie"
+        group.update(id=winner, folder_status=status[winner],
+                     highlight_count=sum(1 for p in photos if p.get("is_highlighted")), tied=tied)
 
 
 def _choices(db: Database, rel: Relation, photo_id: int, species: str) -> JsonDict:
