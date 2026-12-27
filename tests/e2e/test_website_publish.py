@@ -81,6 +81,8 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     page.locator("#publishHighlights").check()
     page.locator("#publishSpeciesPreset").select_option("highlights")
     expect(page.locator("#publishSpeciesCount")).to_have_value("5")
+    # Publish stays disabled until the summary for this selection arrives.
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
     expect(page.locator("#publishPreflight")).to_contain_text("2 gallery groups")
     assert requests[-1]["species_preset"] == "highlights"
     assert requests[-1]["photos_per_species"] == requests[-1]["limit_per_bucket"] == 5
