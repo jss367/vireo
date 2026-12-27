@@ -63,13 +63,20 @@ function openMode(mode) {
     limit:field('perRowSlider').value, sort:field('sortSelect').value,
     search:field('highlightSearch').value, speciesSearch:field('speciesSearch').value,
   }));
-  const params = new URLSearchParams({tool:'life-list', mode});
+  const params = speciesLibraryParams();
+  params.set('tool','life-list');
+  params.set('mode',mode);
+  location.assign('/library?' + params);
+}
+
+export function speciesLibraryParams() {
+  const params = new URLSearchParams();
   if (!readsLibraryView()) {
     sessionStorage.setItem('vireo.library.transfer',
       JSON.stringify({...speciesNavigation.selection(), base:highlightSpeciesScope()}));
     params.set('source','filters');
   }
-  location.assign('/library?' + params);
+  return params;
 }
 
 function restorePhotos() {

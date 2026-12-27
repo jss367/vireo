@@ -2,9 +2,12 @@
 // ES module.
 
 import { collapsedRowPhotos } from './cards.js';
-import { confirmAction, safeFetch } from './shared.js';
+import { confirmAction, safeFetch, showToast } from './shared.js';
 import { loadHighlights, sortedBuckets } from './loading.js';
 import { state } from './state.js';
+import { otherSections } from './ordering.js';
+import { highlightsScopeParams } from './scope.js';
+import { speciesLibraryParams } from './views.js';
 
 /** @type {number[]} */
 let visibleSnapshot = [];
@@ -73,6 +76,43 @@ export function collectVisiblePhotoIds() {
   });
   if (data.unidentified?.photo_count) addRow(data.unidentified, state.unidentifiedExpanded);
   return ids;
+}
+
+// Export follows the photo limit even when a row is expanded for comparison.
+// Ask for the full selection so All includes photos beyond the first page.
+export async function exportSpeciesPhotos() {
+  const button = /** @type {HTMLButtonElement} */ (document.getElementById('exportSpecies'));
+  const slider = /** @type {HTMLInputElement} */ (document.getElementById('perRowSlider'));
+  const limit = Number(slider.value);
+  const data = state.currentData;
+  const params = highlightsScopeParams();
+  const scope = params.toString();
+  const seq = state.highlightsLoadSeq;
+  const changed = () => showToast('The photo selection changed. Review Species and try again.', 'error');
+  if (!data?.catalog || scope !== state.loadedHighlightsScope) return changed();
+  const rows = [...(data.buckets || []), ...otherSections(data)];
+  const shown = new Set(rows.flatMap(row => collapsedRowPhotos(row.photos, limit).map(p => p.id)));
+  if (!shown.size) return showToast('No photos match this selection.', 'info');
+  params.set('view', 'selection');
+  params.set('per_species', String(limit === 21 ? 0 : limit));
+  button.disabled = true;
+  try {
+    /** @type {{catalog:string, photo_ids:number[]}} */
+    const result = await safeFetch('/api/highlights?' + params, undefined, {toast:false});
+    const ids = new Set(result.photo_ids);
+    if (data !== state.currentData || seq !== state.highlightsLoadSeq || scope !== highlightsScopeParams().toString()
+        || limit !== Number(slider.value) || data.catalog !== result.catalog
+        || (limit !== 21 && ids.size !== shown.size) || [...shown].some(id => !ids.has(id))) return changed();
+    const destination = speciesLibraryParams();
+    const key = crypto.randomUUID();
+    sessionStorage.setItem('vireo.species.export', JSON.stringify({...result, key}));
+    destination.set('species_export', key);
+    location.assign('/library?' + destination);
+  } catch (error) {
+    showToast('Could not open Export. ' + (error instanceof Error ? error.message : String(error)), 'error');
+  } finally {
+    button.disabled = false;
+  }
 }
 
 /** @param {'replace' | 'new'} mode */

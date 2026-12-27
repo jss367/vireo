@@ -64,7 +64,8 @@ def _prepare_publication(
 
     def comparing(checked: int, skipped: int, total: int, filename: str) -> None:
         ctx.runner.push_event(job["id"], "progress", {
-            "phase": "Comparing publication candidates", "current_file": filename,
+            "phase": "Preparing selected photos" if options.get("species_preset") else "Comparing publication candidates",
+            "current_file": filename,
             "phase_label": "Candidates checked or skipped",
             "phase_current": checked + skipped, "phase_total": total,
             "checked": checked, "skipped": skipped, "reused": run.reused,
@@ -730,7 +731,12 @@ def create_export_blueprint(
             limit_per_bucket = int(body.get("limit_per_bucket", 3))
         except (TypeError, ValueError):
             return {}, "photos_per_species and limit_per_bucket must be numbers"
-        photos_per_species = max(1, min(photos_per_species, 100))
+        preset = body.get("species_preset")
+        if preset is not None and preset not in ("life", "highlights", "portfolio", "unknown"):
+            return {}, "Unknown species photo selection"
+        if preset and not 0 <= photos_per_species <= 100:
+            return {}, "Choose a photo count from 1 to 100 or All."
+        photos_per_species = max(0 if preset else 1, min(photos_per_species, 100))
         limit_per_bucket = max(1, min(limit_per_bucket, 100))
 
         auto_prepare, error = _publish_site_bool(body, "auto_prepare", False)
@@ -794,7 +800,8 @@ def create_export_blueprint(
             "include_life_list": include_life_list,
             "photos_per_species": photos_per_species,
             "include_highlights": include_highlights,
-            "limit_per_bucket": limit_per_bucket,
+            "limit_per_bucket": photos_per_species if preset else limit_per_bucket,
+            **({"species_preset": preset} if preset else {}),
             "include_locations": include_locations,
             "include_pages": include_pages,
             "site_title": site_title,
@@ -829,9 +836,18 @@ def create_export_blueprint(
             "scope": "workspace",
         }
 
-    def _build_publish_site_payloads(db: Database, options: JsonDict, *, full: bool = False) -> tuple[JsonDict, JsonDict]:
+    def _build_publish_site_payloads(
+        db: Database, options: JsonDict, *, launch: JsonDict | None = None,
+    ) -> tuple[JsonDict, JsonDict]:
+        from highlights_payload import species_site_payloads
         from publication import preparation_status
 
+        if options.get("species_preset"):
+            life_list, gallery = species_site_payloads(db, options)
+            if launch is not None and launch.get("selection_token") != _selection_token(life_list, gallery):
+                raise ValueError("Species choices changed. Review the website selection again.")
+            return life_list, gallery
+        full = launch is not None and options["auto_prepare"]
         preparation = preparation_status(db, config["THUMB_CACHE_DIR"]) if options["auto_prepare"] and not full else None
         if options["include_life_list"]:
             life_list = build_life_list_payload(
@@ -854,6 +870,12 @@ def create_export_blueprint(
                 options["limit_per_bucket"],
             )
         return life_list, highlights
+
+    def _selection_token(life_list: JsonDict, highlights: JsonDict) -> str:
+        from library_view import digest
+
+        groups = [*life_list["species"], *highlights["buckets"], highlights["unidentified"]]
+        return digest([(g.get("taxon_id"), g.get("species"), [p["id"] for p in g["photos"]]) for g in groups])
 
     def _publish_site_photo_ids(life_list: JsonDict, highlights: JsonDict) -> set[int]:
         photo_ids = {
@@ -935,7 +957,11 @@ def create_export_blueprint(
         available = map_points(db, photo_ids)
         points = available if options["include_map"] else {}
         extra: JsonDict = {}
-        if options["auto_prepare"]:
+        if options.get("species_preset"):
+            extra["selection_token"] = _selection_token(life_list, highlights)
+            if options["auto_prepare"]:
+                extra["preparation"] = {"without_edits": len(photo_ids) - len(db.edits.get_photo_recipes(photo_ids))}
+        elif options["auto_prepare"]:
             entries = life_list["species"]
             groups = [*entries, *highlights["buckets"]]
             states = [(e.get("preparation") or {}).get("state") for e in groups]
@@ -995,9 +1021,7 @@ def create_export_blueprint(
         def publish(job: JobDict, thread_db: Database) -> JsonDict:
             from site_publish import publish_site
 
-            life_list, highlights = _build_publish_site_payloads(
-                thread_db, options, full=options["auto_prepare"],
-            )
+            life_list, highlights = _build_publish_site_payloads(thread_db, options, launch=body)
             run = None
             if options["auto_prepare"]:
                 run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,

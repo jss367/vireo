@@ -30,7 +30,7 @@ has no Jinja values to hand over, and its controls name their handlers in
 | `rejects.js` | Whether a reject needs a reload under a curation filter, and pruning a rejected photo from the loaded rows |
 | `lightbox.js` | Advancing the lightbox after a reject, the reject undo bar, and the highlight controls beside the open photo |
 | `flag-changes.js` | `onHighlightFlagChanged`: what a lightbox reject, un-reject, pick or unpick does to the grid |
-| `save.js` | The Save as Collection modal |
+| `save.js` | Save visible photos as a collection or send the chosen number per species to Library export review |
 | `suggestions.js` | Suggested edits on the cards: `refreshSuggestions()` (one status read per set of loaded photos, with its sequence guard), the line that counts suggestions to review and photos without one, the Prepare and Cancel buttons, and polling while the job runs |
 | `suggestion-review.js` | The review dialog: the adjusted frame with its crop outlined, the cropped and before views, Accept, Discard with its Undo, and stepping through the page's suggestions |
 | `boot.js` | The entry module: registering the page hooks, the `data-highlights-on` handler table, the filter control listeners, the lightbox event listeners, restoring view preferences, and the first load |

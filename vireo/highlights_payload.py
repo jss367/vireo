@@ -789,7 +789,7 @@ def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=Tr
         # After the count above, which reads the score order's own tail.
         bucket["burst_mate_count"] = _lead_each_burst(photos) if lead_bursts else 0
         bucket["best_decision"] = best_decision(
-            top, ranking, choice_note(notes, species, top.get("id")),
+            top, ranking, choice_note(notes, species, top["id"]) if photos else None,
         )
         _mark_automatic_highlights(bucket["best_decision"], notes, species)
         _link_reason_photos(bucket["best_decision"], photos)
@@ -974,11 +974,7 @@ def _species_candidates(candidates, confidence_threshold, confirmation_filter, c
                 # fallback subject here as well as on the bucket path.
                 fallback = subjects[0] if subjects else None
                 photo = _highlight_candidate_photo(
-                    r, HighlightMembership(
-                        None, None, fallback,
-                        whole_frame=bool(fallback) and subject_is_whole_frame(fallback),
-                    ),
-                    confirmed, all_buckets,
+                    r, None, confirmed, all_buckets, unidentified=fallback,
                 )
                 photo.update(_undecided_fields(
                     fallback, undecided_pair(subjects, canonicalize_species, confidence_threshold),
@@ -1283,7 +1279,7 @@ def _location_pick_sentence(prediction):
 
 def _highlight_candidate_photo(
     r, membership, confirmed_species, bucket_species, presence=None,
-    *, background_scored=False,
+    *, background_scored=False, unidentified=None,
 ):
     """The Highlights photo entry for one candidate row in one bucket.
 
@@ -1305,9 +1301,9 @@ def _highlight_candidate_photo(
     (``Presence.measured``), which carries ``scored_on_other_subject``, and
     an entry whose subject mask is empty (the row's ``empty_subject_mask``).
     """
-    accepted = membership.accepted_name
-    species = membership.species
-    prediction = membership.prediction or {}
+    accepted = membership.accepted_name if membership else None
+    species = membership.species if membership else None
+    prediction = (membership.prediction if membership else unidentified) or {}
     presence = presence or {}
     here = presence.get(species) or Presence(SUBJECT)
     other_scored = here.kind == SUBJECT and not here.measured
@@ -1371,7 +1367,7 @@ def _highlight_candidate_photo(
         # The prediction came from the whole frame (the detector found no
         # animal) or from a region the classifier scored like background;
         # either way the page says so instead of showing a bare "ID 96%".
-        "whole_frame": membership.whole_frame,
+        "whole_frame": membership.whole_frame if membership else bool(prediction) and subject_is_whole_frame(prediction),
         "background_like": bool(prediction) and subject_is_background_like(prediction),
         "has_accepted_species": accepted is not None,
         "is_unidentified": species is None,
@@ -2107,11 +2103,12 @@ def _rank_confirmed_entry(entry, representative_ids, choices):
     entry.update(
         best_source=best_source if photos else None,
         best_decision=best_decision(
-            best_photo, ranking, choice_note(notes, species, best_photo.get("id")),
+            best_photo, ranking, choice_note(notes, species, best_photo["id"]) if photos else None,
             fallback_kind=_LIFE_LIST_DECISION_KINDS.get(best_source),
         ),
         best_timestamp=best_photo.get("timestamp"), best_quality=best_photo.get("quality_score"),
         first_seen=min((p["timestamp"] for p in photos if p.get("timestamp")), default=None),
+        last_seen=max((p["timestamp"] for p in photos if p.get("timestamp")), default=None),
     )
     _mark_automatic_highlights(entry["best_decision"], notes, species)
 
@@ -2296,3 +2293,104 @@ def build_life_list_payload(
             "photos_per_species": photo_limit,
         },
     }
+
+
+def selected_species_photos(db, query, count):
+    """One ordered selection for Species export and both website sections.
+
+    Take the first N distinct moments per row, as in the collapsed photo
+    strips. All includes burst mates and rows beyond the first page.
+    """
+    ranked = with_undecided_split(ranked_highlights(db, query, include_score_parts=False))
+
+    def selected(row):
+        photos = row["photos"]
+        if count:
+            photos = [p for p in photos if not p.get("burst_mate")][:count]
+        return {**row, "photos": photos, "loaded_count": len(photos), "has_more": False}
+
+    buckets = [selected(b) for b in ranked["buckets"]]
+    other = [p for row in [*ranked["undecided"], ranked["unidentified"]] for p in selected(row)["photos"]]
+    return buckets, other
+
+
+def _confirmed_gallery_entries(db, buckets, identities):
+    """Join accepted names to selected photos without promoting a prediction.
+
+    A frame may appear in several rows. Match each accepted keyword on that
+    frame, preserving the order in which it appears in its own gallery row.
+    """
+    selected = [p for b in buckets for p in b["photos"] if p["has_accepted_species"]]
+    if not selected:
+        return []
+    rows = db.species_curation.get_life_list_candidates(photo_ids={p["id"] for p in selected})
+    records = {}
+    for row in rows:
+        if row["taxon_rank"] == "species":
+            records.setdefault((row["id"], row["species"]), []).append(row)
+    groups = {}
+    for photo in selected:
+        for row in records.get((photo["id"], photo["species"]), ()):
+            key = identities.key(row)
+            entry = groups.setdefault(key, {
+                "species": identities.names[key], "photos": [],
+                "scientific_name": row["scientific_name"], "common_name": row["common_name"],
+                "taxon_id": row["taxon_id"], "taxon_rank": "species", "inat_id": row["inat_id"],
+                "preferred_photo_id": photo["id"] if photo["is_highlighted"] else None,
+                "has_preferred_photo": photo["is_highlighted"],
+                "best_source": "highlight" if photo["is_highlighted"] else "algorithm",
+            })
+            entry["photos"].append(photo)
+    return list(groups.values())
+
+
+def _selected_checklist(db, buckets, count, species_only):
+    """Project the confirmed members of the selection without choosing another cover."""
+    identities = _LifeListIdentities(db) if buckets else None
+    entries = buckets if species_only else _confirmed_gallery_entries(db, buckets, identities)
+    lines = db.species_curation.get_taxon_lineages([e["taxon_id"] for e in entries])
+    locations = _merge_life_list_locations(
+        identities, db.species_curation.get_life_list_location_rows(),
+    ) if entries else {}
+    species = []
+    for entry in entries:
+        tid = entry["taxon_id"]
+        # A choice note belongs to the catalog, even when the photo is public.
+        public = {**entry, "best_decision": None, "taxonomic_class": lines.get(tid, {}).get("class")}
+        record = _life_list_species_entry(public, locations.get(("taxon", tid), []), 0, count)
+        if species_only:
+            record["first_seen"], record["last_seen"] = entry["first_seen"], entry["last_seen"]
+        species.append(record)
+    _number_life_list(species, lines)
+    return {"species": species, "meta": {
+        "species_count": len(species), "photo_count": len({p["id"] for e in species for p in e["photos"]}),
+        "photos_per_species": count,
+    }}
+
+
+def species_site_payloads(db, options):
+    """The page switches project one selection. Preparing edits cannot change it."""
+    preset = options["species_preset"]
+    query = HighlightsQuery(
+        scope="workspace", species_only=preset == "life", chosen_only=preset == "portfolio",
+        confirmation_filter={"life": "confirmed", "unknown": "unconfirmed"}.get(preset, "all"),
+    )
+    count = options["photos_per_species"] or None
+    buckets, other = selected_species_photos(db, query, count)
+    checklist = _selected_checklist(db, buckets if options["include_life_list"] else [], count, query.species_only)
+    if not options["include_highlights"]:
+        buckets, other = [], []
+    # Publish only the public card fields. Notes, alternate IDs, detector
+    # evidence and the local paths behind a photo belong to the catalog.
+    gallery = {
+        "buckets": [{
+            "species": b["species"], "taxon_id": b.get("taxon_id"),
+            "is_accepted": all(p["has_accepted_species"] for p in b["photos"]),
+            "photos": [_compact_life_list_photo(p) for p in b["photos"]],
+            "photo_count": len(b["photos"]), "loaded_count": len(b["photos"]), "has_more": False,
+        } for b in buckets],
+        "unidentified": {"photo_count": len(other), "photos": [_compact_life_list_photo(p) for p in other],
+                         "loaded_count": len(other), "has_more": False},
+        "meta": {"limit_per_bucket": count, "selection": preset},
+    }
+    return checklist, gallery

@@ -21,7 +21,7 @@
   .publish-content { margin:14px 0 0; padding:0; border:0; }
   .publish-content legend { margin-bottom:8px; }
   .publish-content-row { display:grid; grid-template-columns:minmax(0, 1fr) minmax(170px, .7fr); gap:12px; align-items:center; margin-top:8px; }
-  .publish-content-row .publish-option { margin-top:0; color:var(--text-primary); }
+  .publish-content-row[hidden] { display:none; }
   .publish-content-row .modal-input:disabled { opacity:.55; }
   .publish-preflight { margin-top:14px; padding:10px 12px; border:1px solid var(--border-primary); border-radius:6px; background:var(--bg-tertiary); color:var(--text-secondary); font-size:12px; line-height:1.4; }
   .publish-status { min-height:16px; margin-top:10px; font-size:12px; color:var(--text-secondary); }
@@ -77,7 +77,7 @@
     <div class="modal-hint" id="publishHint">
       For a new site, choose an empty folder. Vireo saves the photo source with each published site.
       Open index.html locally or upload the folder to a static host.
-      Visitors can browse linked Life List species by family or explore the full taxonomy.
+      Visitors can browse confirmed species by family or explore the full taxonomy.
     </div>
     <label class="publish-option">
       <input id="publishPages" type="checkbox" checked data-site-on="change:publishSettingsChanged">
@@ -87,42 +87,44 @@
     <fieldset class="publish-content">
       <legend class="modal-label">Content</legend>
       <div class="publish-content-row">
-        <label class="publish-option">
-          <input id="publishLifeList" type="checkbox" checked data-site-on="change:publishSettingsChanged">
-          <span>Include Life List</span>
-        </label>
-        <select id="publishLifeListPhotos" class="modal-input" aria-label="Life List photos per species" data-site-on="change:publishSettingsChanged">
-          <option value="1">Top photo only</option>
-          <option value="3">Up to 3 per species</option>
-          <option value="12">Up to 12 per species</option>
+        <label class="modal-label" for="publishSpeciesPreset">Photo selection</label>
+        <select id="publishSpeciesPreset" class="modal-input" data-site-on="change:publishSettingsChanged" aria-describedby="publishSelectionHint">
+          <option value="life">Life List</option>
+          <option value="highlights">Highlights</option>
+          <option value="portfolio">Portfolio</option>
+          <option value="unknown">Needs identification</option>
+          <option value="legacy" hidden>Previous settings</option>
         </select>
       </div>
-      <div class="publish-content-row">
-        <label class="publish-option">
-          <input id="publishHighlights" type="checkbox" data-site-on="change:publishSettingsChanged">
-          <span>Include Highlights</span>
-        </label>
-        <select id="publishHighlightPhotos" class="modal-input" aria-label="Highlight photos per category" data-site-on="change:publishSettingsChanged" disabled>
-          <option value="1">1 per category</option>
-          <option value="3" selected>Up to 3 per category</option>
-          <option value="12">Up to 12 per category</option>
+      <div class="publish-content-row" id="publishCountRow">
+        <label class="modal-label" for="publishSpeciesCount">Photos per species</label>
+        <select id="publishSpeciesCount" class="modal-input" data-site-on="change:publishSettingsChanged">
+          <option value="1">1</option>
+          <option value="3">3</option>
+          <option value="5">5</option>
+          <option value="12">12</option>
+          <option value="0">All</option>
         </select>
       </div>
+      <p id="publishSelectionHint" class="modal-hint"></p>
+      <label class="publish-option">
+        <input id="publishLifeList" type="checkbox" checked data-site-on="change:publishSettingsChanged">
+        <span>Include species checklist</span>
+      </label>
+      <label class="publish-option">
+        <input id="publishHighlights" type="checkbox" checked data-site-on="change:publishSettingsChanged">
+        <span>Include photo gallery</span>
+      </label>
     </fieldset>
 
     <label class="publish-option">
       <input id="publishPrepare" type="checkbox" checked data-site-on="change:publishSettingsChanged"
              aria-describedby="publishPrepareHint">
-      <span>Automatically choose and edit photos for this website</span>
+      <span id="publishPrepareLabel">Automatically edit photos without saved edits</span>
     </label>
     <p id="publishPrepareHint" class="modal-hint">
-      Compare finalists, adjust tone and detail, and crop when there’s room. Keep saved edits,
-      chosen Highlights and your cover. Check automatic choices against saved species predictions.
-      If the subject conflicts with the label, look for a matching photo and list unresolved choices for review.
-      Vireo can reuse measurements from Highlights and iNaturalist. Repeat publishes also reuse
-      selections and automatic edits when the candidates and settings are unchanged.
-      Checking unprocessed originals can take time and uses the installed animal detector when needed.
-      Your catalog stays unchanged.
+      Vireo adjusts tone and detail and crops when there’s room. Your saved edits and catalog stay unchanged.
+      Checking unprocessed originals can take time.
     </p>
     <label class="publish-option">
       <input id="publishLocations" type="checkbox" data-site-on="change:publishSettingsChanged">

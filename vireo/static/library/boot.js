@@ -1384,6 +1384,19 @@ async function openLinkedPhoto(id) {
   await detail(id,row);
 }
 
+async function reviewSpeciesExport() {
+  const raw = sessionStorage.getItem('vireo.species.export');
+  sessionStorage.removeItem('vireo.species.export');
+  const transfer = JSON.parse(raw || 'null');
+  const ids = transfer?.photo_ids;
+  // An empty selection has a different meaning in Library (the entire view).
+  if (!ready || !transfer || transfer.key !== query.get('species_export') || transfer.catalog !== catalog.catalog
+      || !Array.isArray(ids) || !ids.length || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+    throw new Error('The export selection is unavailable. Reopen Export photos in Species.');
+  }
+  await previewAction('export', ids);
+}
+
 async function start() {
   bindPicker(chooseView);
   // The saved expression belongs to the view. Fetch the grid even if the
@@ -1436,6 +1449,7 @@ async function start() {
   // as a click on that tab here does. An entry already in history shows the grid.
   if (!history.state?.scope && !checked?.length && reviewTools.has(tool) && wholeLibrary(tool)) return leaveFor(tool, null, {replace:true});
   await loadFromHistory(checked);
+  if (query.has('species_export')) return reviewSpeciesExport().catch(failure);
   if (query.get('folders') === 'add') await openFolderDraft();
   else if (query.has('folders')) await libraryFolders();
 }

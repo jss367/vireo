@@ -152,9 +152,12 @@ def test_website_page_renders(life_app):
     app, _, _ = life_app
     html = page_with_scripts(app.test_client(), "/website")
     assert 'id="publishLifeList" type="checkbox" checked' in html
-    assert "Top photo only" in html
+    assert 'id="publishSpeciesPreset"' in html
+    assert 'id="publishSpeciesCount"' in html
+    assert 'per category' not in html
+    assert "Include species checklist" in html
     assert 'id="publishHighlights" type="checkbox"' in html
-    assert "Include Highlights" in html
+    assert "Include photo gallery" in html
     assert "/api/jobs/publish-site/preflight" in html
     assert "Calculating what will be published" in html
     assert 'id="folderBrowser"' in html
