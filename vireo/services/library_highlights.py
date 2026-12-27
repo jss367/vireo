@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from highlights_payload import ranked_confirmed_species, species_canonicalizer
 from library_view import digest, positive
 from photo_payload import render_key_for_recipe
 from services import decision_history, species_choices
@@ -24,34 +25,25 @@ _ACTIONS = {
 
 
 def apply_covers(db: Database, rel: Relation, groups: list[JsonDict]) -> None:
-    """Apply the photographer's choices before falling back to the SQL rating order."""
+    """Rank the matching photos for this page, retaining offline-only checklist entries."""
     if not groups:
         return
-    rows: dict[str, list[JsonDict]] = {}
-    for row in db.library.group_highlights(rel, [g["identity"] for g in groups]):
-        rows.setdefault(row["identity"], []).append(dict(row))
-    if not rows:
+    members = db.library.group_candidates(rel, [g["identity"] for g in groups])
+    status = {row["id"]: row["status"] for row in members}
+    if not status:
         return
-    # Only load comparisons for species on this page with competing photos.
-    competing = {r["species"] for bucket in rows.values() if len(bucket) > 1 for r in bucket}
-    edges = db.species_choices.comparisons_by_species(competing) if competing else {}
-    # Cards only show confirmed photos, but a comparison may chain through
-    # any still-eligible highlight, such as a prediction-only one, as the
-    # viewer and the Highlights page do.
-    eligible = {name: species_choices.contenders_in_scope(db, name) for name in competing}
+    rows = db.species_curation.get_life_list_candidates(photo_ids=status)
+    ranked = ranked_confirmed_species(db, rows)
+    canonical = species_canonicalizer(db)
     for group in groups:
-        choices = rows.get(group["identity"], [])
-        visible = {r["photo_id"]: r for r in choices if r["in_view"]}
-        if not visible:
+        taxon = group.get("taxon_id")
+        key = ("taxon", taxon) if taxon is not None else ("name", canonical(group["label"]))
+        entry = ranked.get(key)
+        if not entry:
             continue
-        names = {r["species"] for r in choices}
-        preferences = Preferences(c for name in names for c in edges.get(name, ()))
-        through = {r["photo_id"] for r in choices}
-        through.update(pid for name in names for pid in eligible.get(name, ()))
-        order = preferences.rank(list(visible), through)
-        winner = visible[order.order[0]]
-        group.update(id=winner["photo_id"], folder_status=winner["status"],
-                     highlight_count=len(visible), tied=order.tied)
+        winner = entry["photos"][0]["id"]
+        group.update(id=winner, folder_status=status[winner], highlight_count=entry["highlight_count"],
+                     tied=entry["best_decision"]["kind"] == "tie")
 
 
 def _choices(db: Database, rel: Relation, photo_id: int, species: str) -> JsonDict:

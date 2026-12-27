@@ -812,7 +812,7 @@ class SpeciesCurationRepository:
             subjects.setdefault(row["photo_id"], []).append(subject_from_row(row))
         return subjects
 
-    def get_life_list_candidates(self, species=None, *, trip=None):
+    def get_life_list_candidates(self, species=None, *, trip=None, photo_ids=None):
         """Return (photo x accepted-identification-keyword) life-list rows.
 
         Every non-rejected photo in a workspace-visible folder carrying an
@@ -833,11 +833,8 @@ class SpeciesCurationRepository:
         :data:`_LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE` for the shared
         SQL fragment.
 
-        Unlike :meth:`get_highlights_candidates`, photos without a
-        ``quality_score`` are included — a species the user confirmed but
-        never ran through the pipeline still belongs on the life list. The
-        API layer ranks each species' photos with the highlights scorer,
-        which falls back gracefully when metric columns are NULL.
+        Pass photo_ids to intersect a Library view or page with eligible
+        sightings before scoring. Unscored photos are eligible.
 
         When ``species`` is provided, return the bucket for that species.
         A photo's surviving hierarchy leaf can have a different stored
@@ -868,6 +865,9 @@ class SpeciesCurationRepository:
         else:
             species_filter = ""
             params = (ws,)
+        if photo_ids is not None:
+            species_filter += " AND p.id IN (SELECT value FROM json_each(?))"
+            params += (json.dumps(list(photo_ids)),)
         if trip:
             trip_filter, trip_params = _life_list_trip_filter(trip)
             species_filter += trip_filter
@@ -897,7 +897,8 @@ class SpeciesCurationRepository:
                JOIN folders f ON f.id = p.folder_id
                 AND f.status IN ('ok', 'partial')
                {ACTIVE_MASK_JOIN}
-               LEFT JOIN taxa t ON t.id = k.taxon_id
+               LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
+                    ELSE (SELECT id FROM taxa WHERE inat_id = k.source_taxon_id) END
                WHERE COALESCE(p.flag, 'none') != 'rejected'
                  {species_filter}
                  {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
@@ -913,7 +914,8 @@ class SpeciesCurationRepository:
         """
         return self.conn.execute(
             """SELECT k.name AS species, t.id AS taxon_id
-               FROM keywords k LEFT JOIN taxa t ON t.id = k.taxon_id
+               FROM keywords k LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
+                    ELSE (SELECT id FROM taxa WHERE inat_id = k.source_taxon_id) END
                WHERE k.is_species = 1 OR k.type = 'taxonomy'
                ORDER BY (k.parent_id IS NOT NULL), k.id""",
         ).fetchall()
