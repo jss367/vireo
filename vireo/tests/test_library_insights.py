@@ -61,6 +61,14 @@ def test_life_list_sorts_before_paging_and_uses_reviewed_names(birds, monkeypatc
     assert bad.status_code == 400
 
 
+def test_checklist_places_are_scoped_and_paged_without_photo_ranking(birds):
+    body = {**_scope(1, 2), "tool": "life-list", "life_mode": "checklist", "size": 1, "life_order": "first"}
+    row, = birds.post("/api/library/resolve", json=body).json["groups"]
+    assert row["locations"] == ["Marsh"] and "id" not in row
+    other, = birds.post("/api/library/resolve", json={**body, "page": 2}).json["groups"]
+    assert other["locations"] == []
+
+
 def test_scoped_life_list_exports(birds):
     body = {"library_source": _scope(1, 2), "life_names": "scientific"}
     path = "/api/life-list/export?format="

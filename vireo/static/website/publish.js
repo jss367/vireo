@@ -8,18 +8,32 @@ import {
   estimateSuffix, jobLink, safeFetch, showToast,
 } from './shared.js';
 
+let selectionToken = '';
+
+function speciesPreset() {
+  return /** @type {HTMLSelectElement} */ (document.getElementById('publishSpeciesPreset'));
+}
+
+function speciesCount() {
+  return /** @type {HTMLSelectElement} */ (document.getElementById('publishSpeciesCount'));
+}
+
 /** @returns {WebsitePublishOptions} */ export function publishRequestOptions() {
   var pages = /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked;
   var locations = /** @type {HTMLInputElement} */ (document.getElementById('publishLocations'));
   var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
+  const preset = speciesPreset();
+  const legacy = preset.value === 'legacy';
+  const count = Number(speciesCount().value);
   return {
+    ...(legacy ? {} : {species_preset:preset.value}),
     auto_prepare: /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked,
     include_map: pages && /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).checked,
     cover_id: pages && cover.value ? Number(cover.value) : null,
     include_life_list: /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked,
-    photos_per_species: parseInt(/** @type {HTMLSelectElement} */ (document.getElementById('publishLifeListPhotos')).value, 10),
+    photos_per_species: legacy ? Number(preset.dataset.checklist) : count,
     include_highlights: /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked,
-    limit_per_bucket: parseInt(/** @type {HTMLSelectElement} */ (document.getElementById('publishHighlightPhotos')).value, 10),
+    limit_per_bucket: legacy ? Number(preset.dataset.gallery) : count,
     include_locations: !locations.disabled && locations.checked,
     include_pages: pages,
     site_title: /** @type {HTMLInputElement} */ (document.getElementById('publishTitle')).value.trim(),
@@ -80,20 +94,21 @@ function renderPublishPrivacy() {
 /** @param {WebsitePublishPreflight} data */ export function renderPublishPreflight(data) {
   var options = publishRequestOptions();
   describeSource(data);
+  selectionToken = data.selection_token || '';
   if (data.covers) updateCovers(data.covers);
   var parts = [];
   if (options.include_life_list) {
     parts.push(pluralizePublishCount(
-      data.life_list_species, 'Life List species', 'Life List species'
+      data.life_list_species, 'confirmed species', 'confirmed species'
     ));
   }
   if (options.include_highlights) {
     parts.push(pluralizePublishCount(
-      data.highlight_buckets, 'Highlight category', 'Highlight categories'
+      data.highlight_buckets, 'gallery group', 'gallery groups'
     ));
     if (data.unidentified_photos) {
       parts.push(pluralizePublishCount(
-        data.unidentified_photos, 'unidentified Highlight', 'unidentified Highlights'
+        data.unidentified_photos, 'unidentified photo', 'unidentified photos'
       ));
     }
   }
@@ -105,7 +120,7 @@ function renderPublishPrivacy() {
   parts.push(pluralizePublishCount(data.data_file_count, 'data file', 'data files'));
   const summary = /** @type {HTMLElement} */ (document.getElementById('publishPreflight'));
   const prep = data.preparation;
-  summary.textContent = (prep ? 'Before automatic preparation · ' : 'Will publish ') + parts.join(' · ') + '.';
+  summary.textContent = (prep && !options.species_preset ? 'Before automatic preparation · ' : 'Will publish ') + parts.join(' · ') + '.';
   if (prep) {
     const note = document.createElement('div');
     if (prep.ready != null) {
@@ -115,9 +130,11 @@ function renderPublishPrivacy() {
       summary.append(readiness);
     }
     note.textContent = pluralizePublishCount(prep.without_edits, 'photo', 'photos') + ' without saved edits. '
-      + (options.include_life_list ? prep.candidates.toLocaleString() + ' Life List candidates. '
-        + prep.unresolved.toLocaleString() + ' species tied or missing a quality score. ' : '')
-      + 'Photos and counts can change during preparation.';
+      + (options.species_preset ? 'Automatic edits keep the selected photos.'
+        : (options.include_life_list && prep.candidates != null && prep.unresolved != null
+          ? prep.candidates.toLocaleString() + ' Life List candidates. '
+          + prep.unresolved.toLocaleString() + ' species tied or missing a quality score. ' : '')
+          + 'Photos and counts can change during preparation.');
     summary.append(note);
   }
 }
@@ -130,7 +147,7 @@ export async function refreshPublishPreflight() {
   state.publishPreflightReady = false;
   btn.disabled = true;
   if (!options.include_life_list && !options.include_highlights) {
-    preview.textContent = 'Select Life List, Highlights, or both.';
+    preview.textContent = 'Select the species checklist, photo gallery, or both.';
     return;
   }
   preview.textContent = 'Calculating what will be published…';
@@ -164,11 +181,7 @@ export function publishSettingsChanged() {
   const auto = /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked;
   /** @type {HTMLElement} */ (document.getElementById('publishPrepareHint')).hidden = !auto;
   previewCover();
-  var includeLifeList = /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked;
-  var includeHighlights = /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked;
-  /** @type {HTMLSelectElement} */ (document.getElementById('publishLifeListPhotos')).disabled = !includeLifeList;
-  /** @type {HTMLInputElement} */ (document.getElementById('publishLocations')).disabled = !includeLifeList;
-  /** @type {HTMLSelectElement} */ (document.getElementById('publishHighlightPhotos')).disabled = !includeHighlights;
+  updateSpeciesControls();
   state.publishPreflightReady = false;
   state.publishPreflightSequence++;
   renderPublishPrivacy();
@@ -177,7 +190,40 @@ export function publishSettingsChanged() {
   state.publishPreflightTimer = setTimeout(refreshPublishPreflight, 250);
 }
 
+function updateSpeciesControls() {
+  const preset = speciesPreset();
+  const legacy = preset.value === 'legacy';
+  const checklist = /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList'));
+  const gallery = /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights'));
+  checklist.disabled = preset.value === 'unknown';
+  if (checklist.disabled) {
+    checklist.checked = false;
+    gallery.checked = true;
+  }
+  gallery.disabled = checklist.disabled;
+  /** @type {HTMLInputElement} */ (document.getElementById('publishLocations')).disabled = !checklist.checked;
+  /** @type {HTMLElement} */ (document.getElementById('publishCountRow')).hidden = legacy;
+  /** @type {HTMLElement} */ (document.getElementById('publishPrepareLabel')).textContent = legacy
+    ? 'Automatically choose and edit photos' : 'Automatically edit photos without saved edits';
+  /** @type {Record<string,string>} */
+  const hints = {
+    life:'Confirmed species only. Both pages use the same photos, even for species with no quality score.',
+    highlights:'The gallery includes predictions and unidentified photos. Only confirmed species appear on the checklist.',
+    portfolio:'Only photos you chose as highlights. Only confirmed species appear on the checklist.',
+    unknown:'The gallery shows predictions and unidentified photos. These do not count as confirmed sightings.',
+    legacy:'This site keeps its previous limits of ' + preset.dataset.checklist + ' per checklist species and '
+      + preset.dataset.gallery + ' per gallery group. Choose a preset to use one selection for both.',
+  };
+  /** @type {HTMLElement} */ (document.getElementById('publishSelectionHint')).textContent = hints[preset.value] || '';
+}
+
 export function bindPublishFields() {
+  const preset = speciesPreset();
+  preset.addEventListener('change', () => {
+    const checklist = /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList'));
+    if (checklist.disabled) checklist.checked = true;
+    speciesCount().value = preset.value === 'life' ? '1' : preset.value === 'portfolio' ? '0' : '5';
+  });
   const title = /** @type {HTMLInputElement} */ (document.getElementById('publishTitle'));
   title.addEventListener('keydown', event => {
     if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
@@ -307,6 +353,7 @@ export async function startPublishSite() {
   try {
     var publishOptions = publishRequestOptions();
     publishOptions.destination = dest;
+    if (publishOptions.species_preset) publishOptions.selection_token = selectionToken;
     /** @type {{job_id:string}} */ var data = await safeFetch('/api/jobs/publish-site', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

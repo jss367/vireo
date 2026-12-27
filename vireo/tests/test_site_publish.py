@@ -2239,3 +2239,211 @@ def test_distinct_recommendations_keep_their_own_edits_on_review(tmp_path, monke
         preview = client.get(f"/api/inat/prepare/{photo_id}", headers=headers)
         assert preview.get_json()["publication_recipe"]["crop"] == crops[photo_id]
     db.close()
+
+
+def _trip_selection(tmp_path, monkeypatch):
+    app, db, _ = _seed_publish_app(tmp_path, monkeypatch)
+    with db.transaction():
+        db.conn.execute("INSERT INTO taxa(id, name, rank) VALUES (901, 'Cardinalis cardinalis', 'species')")
+        db.conn.execute("UPDATE keywords SET taxon_id=901 WHERE name='Northern Cardinal'")
+        db.conn.execute("""INSERT INTO photo_keywords(photo_id,keyword_id)
+                           SELECT 2,id FROM keywords WHERE name='Northern Cardinal'""")
+        db.conn.execute("""INSERT INTO photo_keywords(photo_id,keyword_id)
+                           SELECT 3,id FROM keywords WHERE name='Northern Cardinal'""")
+        db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=2")
+    from services import species_choices
+    with db.transaction():
+        species_choices.choose_best(db, "Northern Cardinal", 3)
+    source = {"catalog": db.library.catalog(), "view": {"version": 1, "source": {"kind": "library"},
+              "rules": [{"field": "photo_ids", "value": [1, 2]}]}}
+    return app.test_client(), db, source
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_one_photo_per_confirmed_species_matches_trip_export_and_both_pages(tmp_path, monkeypatch, auto):
+    import publication
+
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    recipe = {"crop": {"x": 0.25, "y": 0, "w": 0.5, "h": 1}}
+    assert client.put("/api/photos/2/edit-recipe", json={"recipe": recipe}).status_code == 200
+    query = dict(scope="workspace", library_view=json.dumps(source), view="selection",
+                 species_only=1, confirmation="confirmed", per_species=1)
+    ids = client.get("/api/highlights", query_string=query).json["photo_ids"]
+    assert ids == [2]
+    manifest = client.post("/api/library/preview", json={**source, "action": "export", "selection": ids}).json
+    assert manifest["token"] and manifest["count"] == 1
+    assert client.get("/api/highlights", query_string={**query, "per_species": 0}).json["photo_ids"] == [2, 1]
+    dest = tmp_path / "site"
+    request = dict(library_source=source, species_preset="life", photos_per_species=1, include_highlights=True,
+                   include_life_list=True, cover_choices=True, auto_prepare=auto, destination=str(dest))
+    def no_reranking(*args, **kwargs):
+        pytest.fail("A species selection must never be ranked again during publication")
+    monkeypatch.setattr(publication.Publication, "choose", no_reranking)
+    for checklist, gallery in [(True, False), (False, True), (True, True)]:
+        pre = client.post("/api/jobs/publish-site/preflight", json={**request, "include_life_list": checklist,
+                                                                    "include_highlights": gallery}).json
+        assert pre["life_list_species"] == int(checklist)
+        assert pre["highlight_buckets"] == int(gallery)
+        assert pre["image_count"] == 1 and [c["id"] for c in pre["covers"]] == ids
+    start = {**request, "source_token": pre["source_token"], "selection_token": pre["selection_token"]}
+    run = client.post("/api/jobs/publish-site", json=start)
+    job = wait_for_job_via_client(client, run.json["job_id"])
+    assert job["status"] == "completed" and job["result"]["exported_images"] == 1, job
+    life = json.loads((dest / "data/life-list.json").read_text())["species"][0]
+    gallery = json.loads((dest / "data/highlights.json").read_text())["buckets"][0]
+    assert life["best"]["id"] == gallery["photos"][0]["id"] == 2
+    assert life["first_seen"].startswith("2024-01-15") and life["last_seen"].startswith("2024-02-01")
+    with Image.open(dest / life["best"]["image"]) as image:
+        assert image.size == (450, 900)
+    assert db.get_photo_edit_recipe(2)["crop"] == recipe["crop"]
+    assert client.get("/api/website/sites").json["sites"][0]["settings"]["species_preset"] == "life"
+    db.close()
+
+
+def test_changed_species_selection_stops_publish_before_writing(tmp_path, monkeypatch):
+    from services import species_choices
+
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    dest = tmp_path / "stale"
+    body = dict(library_source=source, species_preset="life", destination=str(dest))
+    pre = client.post("/api/jobs/publish-site/preflight", json=body).json
+    with db.transaction():
+        species_choices.choose_best(db, "Northern Cardinal", 1)
+    run = client.post("/api/jobs/publish-site", json={
+        **body, "source_token": pre["source_token"], "selection_token": pre["selection_token"]})
+    job = wait_for_job_via_client(client, run.json["job_id"])
+    assert job["status"] == "failed" and "choices changed" in str(job)
+    assert not (dest / "index.html").exists()
+    db.close()
+
+
+def test_trip_automatic_edits_apply_to_the_selected_file_once(tmp_path, monkeypatch):
+    import publication
+
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    rendered = []
+
+    def render(self, candidate, *args):
+        rendered.append(candidate.pid)
+        crop = {"x": 0, "y": 0.25, "w": 1, "h": 0.5}
+        return publication.Version(publication.Appearance(.9, 500, 0, 1), {"crop": crop}, True)
+
+    monkeypatch.setattr(publication.Publication, "_best_render", render)
+    dest = tmp_path / "automatic"
+    body = dict(library_source=source, species_preset="life", photos_per_species=1,
+                include_highlights=True, auto_prepare=True, destination=str(dest))
+    pre = client.post("/api/jobs/publish-site/preflight", json=body).json
+    assert pre["preparation"] == {"without_edits": 1}
+    start = {**body, "source_token": pre["source_token"], "selection_token": pre["selection_token"]}
+    run = client.post("/api/jobs/publish-site", json=start)
+    job = wait_for_job_via_client(client, run.json["job_id"])
+    assert job["status"] == "completed", job
+    assert job["result"]["preparation"]["automatic_edits"] == 1
+    assert rendered == [2] and not db.get_photo_edit_recipe(2)
+    item = json.loads((dest / "data/life-list.json").read_text())["species"][0]
+    with Image.open(dest / item["best"]["image"]) as image:
+        assert image.size == (900, 450)
+    db.close()
+
+
+@pytest.mark.parametrize("preset, expected", [
+    ("life", (1, 1, 0, 1)),
+    ("highlights", (1, 2, 1, 3)),
+    ("portfolio", (1, 1, 0, 1)),
+    ("unknown", (0, 0, 1, 1)),
+])
+def test_shared_website_presets_only_count_confirmed_species(tmp_path, monkeypatch, preset, expected):
+    from services import species_choices
+
+    app, db, _ = _seed_publish_app(tmp_path, monkeypatch)
+    with db.transaction():
+        db.conn.execute("INSERT INTO taxa(id, name, rank) VALUES (901, 'Cardinalis cardinalis', 'species')")
+        db.conn.execute("UPDATE keywords SET taxon_id=901 WHERE name='Northern Cardinal'")
+        species_choices.choose_best(db, "Northern Cardinal", 1)
+    body = dict(species_preset=preset, photos_per_species=0, include_highlights=True, include_life_list=True)
+    pre = app.test_client().post("/api/jobs/publish-site/preflight", json=body)
+    assert pre.status_code == 200
+    assert tuple(pre.json[k] for k in (
+        "life_list_species", "highlight_buckets", "unidentified_photos", "image_count",
+    )) == expected
+    db.close()
+
+
+def test_merged_taxon_aliases_keep_every_selected_photo_in_the_checklist(tmp_path, monkeypatch):
+    from highlights_payload import species_site_payloads
+
+    app, db, _ = _seed_publish_app(tmp_path, monkeypatch)
+    with db.transaction():
+        db.conn.execute("INSERT INTO taxa(id, name, rank) VALUES (901, 'Cardinalis cardinalis', 'species')")
+        db.conn.execute("UPDATE keywords SET taxon_id=901 WHERE name='Northern Cardinal'")
+    alias = db.keywords.add("Cardinalis cardinalis", is_species=True)
+    db.conn.execute("UPDATE keywords SET taxon_id=901 WHERE id=?", (alias,))
+    keyword_tagging.tag_photo(db, 3, alias)
+    db.commit()
+    db.conn.commit()
+    options = dict(species_preset="highlights", photos_per_species=1,
+                   include_highlights=True, include_life_list=True)
+    checklist, gallery = species_site_payloads(db, options)
+    chosen = {p["id"] for b in gallery["buckets"] if b["taxon_id"] == 901 for p in b["photos"]}
+    cardinal, = [s for s in checklist["species"] if s["taxon_id"] == 901]
+    assert len(chosen) == 2
+    assert {p["id"] for p in cardinal["photos"]} == chosen
+    assert cardinal["has_more"] is False
+    db.close()
+
+
+def test_portfolio_checklist_keeps_dates_of_every_confirmed_sighting(tmp_path, monkeypatch):
+    from highlights_payload import species_site_payloads
+    from services import species_choices
+
+    app, db, _ = _seed_publish_app(tmp_path, monkeypatch)
+    with db.transaction():
+        db.conn.execute("INSERT INTO taxa(id, name, rank) VALUES (901, 'Cardinalis cardinalis', 'species')")
+        db.conn.execute("UPDATE keywords SET taxon_id=901 WHERE name='Northern Cardinal'")
+    keyword_tagging.tag_photo(db, 3, db.keywords.add("Northern Cardinal", is_species=True))
+    db.commit()
+    db.conn.commit()
+    with db.transaction():
+        species_choices.choose_best(db, "Northern Cardinal", 3)
+    options = dict(species_preset="portfolio", photos_per_species=1,
+                   include_highlights=True, include_life_list=True)
+    checklist, _ = species_site_payloads(db, options)
+    cardinal, = [s for s in checklist["species"] if s["taxon_id"] == 901]
+    assert [p["id"] for p in cardinal["photos"]] == [3]
+    assert cardinal["first_seen"].startswith("2024-01-15")
+    assert cardinal["last_seen"].startswith("2024-03-01")
+    db.close()
+
+
+def test_trip_export_preset_writes_one_edited_jpeg_with_selected_metadata(tmp_path, monkeypatch):
+    from metadata import exiftool_available, extract_metadata
+
+    if not exiftool_available():
+        pytest.skip("ExifTool is not available")
+    client, db, source = _trip_selection(tmp_path, monkeypatch)
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET latitude=-33.86, longitude=-117.25 WHERE id=2")
+    recipe = {"crop": {"x": 0.25, "y": 0, "w": 0.5, "h": 1}}
+    assert client.put("/api/photos/2/edit-recipe", json={"recipe": recipe}).status_code == 200
+    dest = tmp_path / "trip"
+    settings = {"destination": str(dest), "format": "jpg", "metadata_fields": ["location", "species"]}
+    assert client.post("/api/export/presets", json={"name": "Trip", "settings": settings}).status_code == 200
+    saved = client.get("/api/export/presets").json["presets"][0]["settings"]
+    query = dict(scope="workspace", library_view=json.dumps(source), view="selection",
+                 species_only=1, confirmation="confirmed", per_species=1)
+    selected = client.get("/api/highlights", query_string=query).json
+    manifest = client.post("/api/library/preview", json={
+        **source, "action": "export", "selection": selected["photo_ids"],
+    }).json
+    body = {**saved, "library_manifest": manifest["token"]}
+    assert client.post("/api/jobs/export/preflight", json=body).status_code == 200
+    run = client.post("/api/jobs/export", json=body)
+    job = wait_for_job_via_client(client, run.json["job_id"])
+    assert job["status"] == "completed", job
+    jpeg, = dest.glob("*.jpg")
+    assert jpeg.name == "sparrow.jpg"
+    with Image.open(jpeg) as image:
+        assert image.size == (450, 900)
+    metadata = extract_metadata([str(jpeg)])[str(jpeg)]
+    assert metadata["Composite"]["GPSPosition"] == "-33.86 -117.25"
+    db.close()

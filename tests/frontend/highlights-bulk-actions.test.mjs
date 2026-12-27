@@ -505,3 +505,126 @@ test('Species presets set eligibility independently of the Library scope and pho
   }
   assert.equal(loads,3);
 });
+
+function speciesExportHarness(limit, fetch) {
+  const slider = {value:String(limit)};
+  const assigned = [];
+  const messages = [];
+  const saved = new Map();
+  const params = {scope:'workspace',confirmation:'confirmed',species_only:'1'};
+  const data = {catalog:'birds',buckets:[
+    {species:'Heron', photos:[{id:2}, {id:1}], has_more:true},
+    {species:'Egret', photos:[{id:2}]},
+  ]};
+  const context = vm.createContext({
+    state:{currentData:data, loadedHighlightsScope:new URLSearchParams(params).toString(),
+      expandedBuckets:new Set(['Heron']), highlightsLoadSeq:1},
+    document:{getElementById:id => id === 'perRowSlider' ? slider : {}},
+    location:{assign:url => assigned.push(url)}, safeFetch:fetch, crypto:{randomUUID:() => 'handoff'},
+    sessionStorage:{setItem:(k,v)=>saved.set(k,v), getItem:k=>saved.get(k), removeItem:k=>saved.delete(k)},
+    highlightsScopeParams:() => new URLSearchParams(params), speciesLibraryParams:() => new URLSearchParams(),
+    showToast:message => messages.push(message),
+  });
+  for (const file of ['cards.js','ordering.js','save.js']) {
+    const url = new URL('../../vireo/static/highlights/' + file, import.meta.url);
+    vm.runInContext(moduleAsScript(readFileSync(url,'utf8')),context);
+  }
+  const boot = readFileSync(new URL('../../vireo/static/library/boot.js', import.meta.url),'utf8');
+  vm.runInContext(boot.slice(boot.indexOf('async function reviewSpeciesExport()'),boot.indexOf('async function start()')),context);
+  const reviews = [];
+  Object.assign(context, {catalog:{catalog:data.catalog}, ready:true, query:new URLSearchParams({species_export:'handoff'}),
+    previewAction:(action,ids)=>reviews.push([action,Array.from(ids)])});
+  return {context, assigned, messages, reviews, saved, slider};
+}
+
+test('Species export sends one unique photo even after expanding a row and opens a single Library review', async () => {
+  const {context,assigned,reviews} = speciesExportHarness(1, async url => {
+    const query = new URL(url,'http://localhost').searchParams;
+    assert.equal(query.get('species_only'),'1');
+    assert.equal(query.get('view'),'selection');
+    assert.equal(query.get('per_species'),'1');
+    return {catalog:'birds',photo_ids:[2]};
+  });
+  await context.exportSpeciesPhotos();
+  assert.deepEqual(assigned,['/library?species_export=handoff']);
+  await context.reviewSpeciesExport();
+  await assert.rejects(context.reviewSpeciesExport(), /unavailable/);
+  assert.deepEqual(reviews,[['export',[2]]]);
+});
+
+test('All includes later pages even if the photographer never expanded them', async () => {
+  const {context,reviews} = speciesExportHarness(21, async url => {
+    assert.equal(new URL(url,'http://localhost').searchParams.get('per_species'),'0');
+    return {catalog:'birds',photo_ids:[2,1,3,4]};
+  });
+  await context.exportSpeciesPhotos();
+  await context.reviewSpeciesExport();
+  assert.deepEqual(reviews,[['export',[2,1,3,4]]]);
+});
+
+test('A loaded prefix of burst mates loads the rest of the row before export compares counts', async () => {
+  const {context,assigned,reviews} = speciesExportHarness(3, async () => ({catalog:'birds',photo_ids:[2,6,7]}));
+  const heron = context.state.currentData.buckets[0];
+  heron.photos = [{id:2}, {id:5, burst_mate:true}];
+  const loads = [];
+  context.loadMoreSection = async (row, isOther) => {
+    loads.push([row.species, isOther]);
+    row.photos = row.photos.concat([{id:6}, {id:7}]);
+    row.has_more = false;
+    return true;
+  };
+  await context.exportSpeciesPhotos();
+  assert.deepEqual(loads,[['Heron',false]]);
+  assert.deepEqual(assigned,['/library?species_export=handoff']);
+  await context.reviewSpeciesExport();
+  assert.deepEqual(reviews,[['export',[2,6,7]]]);
+});
+
+test('Changed leaders, limits, or catalogs cancel export and an empty handoff cannot expand to the whole view', async () => {
+  for (const response of [{catalog:'birds',photo_ids:[1]}, {catalog:'another',photo_ids:[2]}, {catalog:'birds',photo_ids:[]}]) {
+    const {context,assigned,messages} = speciesExportHarness(1,async () => response);
+    await context.exportSpeciesPhotos();
+    assert.deepEqual(assigned,[]);
+    assert.match(messages[0],/changed/);
+  }
+  const {context,assigned,reviews,slider,saved} = speciesExportHarness(1, async () => {
+    slider.value = '5';
+    return {catalog:'birds',photo_ids:[2]};
+  });
+  await context.exportSpeciesPhotos();
+  assert.deepEqual(assigned,[]);
+  saved.set('vireo.species.export',JSON.stringify({catalog:'birds',key:'handoff',photo_ids:[]}));
+  await assert.rejects(context.reviewSpeciesExport(),/unavailable/);
+  assert.deepEqual(reviews,[]);
+});
+
+test('Website starts with one shared count and keeps separate limits only for an earlier site', () => {
+  const fields = {};
+  const field = id => fields[id] ??= {dataset:{}, checked:true, value:'', type:'checkbox'};
+  for (const id of ['publishSpeciesPreset','publishSpeciesCount']) field(id).type = 'select-one';
+  const context = vm.createContext({document:{getElementById:field}});
+  for (const file of ['source.js','publish.js']) {
+    const url = new URL('../../vireo/static/website/' + file, import.meta.url);
+    vm.runInContext(moduleAsScript(readFileSync(url,'utf8')),context);
+  }
+  context.restoreOptions({include_life_list:true, photos_per_species:1, limit_per_bucket:12});
+  context.updateSpeciesControls();
+  const legacy = context.publishRequestOptions();
+  assert.equal(legacy.species_preset,undefined);
+  assert.equal(legacy.photos_per_species,1);
+  assert.equal(legacy.limit_per_bucket,12);
+  assert.equal(field('publishCountRow').hidden,true);
+  context.restoreOptions({species_preset:'life',photos_per_species:3,include_life_list:false,include_highlights:true});
+  context.updateSpeciesControls();
+  const site = context.publishRequestOptions();
+  assert.equal(site.species_preset,'life');
+  assert.equal(site.photos_per_species,3);
+  assert.equal(site.limit_per_bucket,3);
+  assert.equal(field('publishCountRow').hidden,false);
+  assert.equal(field('publishLocations').disabled,true);
+  context.restoreOptions({species_preset:'unknown',photos_per_species:0});
+  context.updateSpeciesControls();
+  assert.equal(context.publishRequestOptions().photos_per_species,0);
+  assert.equal(field('publishLifeList').disabled,true);
+  assert.equal(field('publishLifeList').checked,false);
+});

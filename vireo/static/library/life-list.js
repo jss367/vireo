@@ -12,7 +12,7 @@ let order = 'name';
 let names = 'common';
 
 export function lifeOrdering() {
-  return {life_order:order, life_names:names};
+  return {life_order:order, life_names:names, life_mode:lifeMode()};
 }
 
 /** @param {Data} data @param {Data} scope @param {AbortSignal} signal @param {Browse} browse */
@@ -22,7 +22,7 @@ function checklist(data,scope,signal,browse) {
   const head = table.createTHead().insertRow();
   const numbered = order === 'first';
   if (numbered) head.append(node('th','No.'));
-  for (const title of ['Species','Photos','First seen','Last seen']) head.append(node('th',title));
+  for (const title of ['Species','Photos','First seen','Last seen','Locations']) head.append(node('th',title));
   const body = table.createTBody();
   wrap.append(table);
   const more = button('Show more species',async () => {
@@ -52,6 +52,7 @@ function checklist(data,scope,signal,browse) {
       row.insertCell().textContent = group.total.toLocaleString();
       row.insertCell().textContent = group.first_seen?.slice(0,10) || 'Unknown';
       row.insertCell().textContent = group.last_seen?.slice(0,10) || 'Unknown';
+      row.insertCell().textContent = group.locations?.join(', ') || '—';
     }
     more.hidden = body.rows.length >= batch.card_total || !batch.groups.length;
   }

@@ -575,15 +575,18 @@ class LibraryRepository:
                 ORDER BY p.timestamp, p.id""", rel.params,
         )
 
-    def checklist_places(self, rel):
+    def checklist_places(self, rel, identities=None):
         """Names only for the photos of that species in this view."""
+        page = "" if identities is None else f"AND {identity_sql()} IN (SELECT value FROM json_each(?))"
+        params = rel.params if identities is None else [*rel.params, json.dumps(identities)]
         return self.conn.execute(
             f"""SELECT DISTINCT {identity_sql()} AS identity, place.name
                 FROM ({rel.sql}) s JOIN photo_keywords pk ON pk.photo_id=s.id
                 JOIN keywords k ON k.id=pk.keyword_id {_TAG_TAXON}
                 JOIN photo_keywords loc ON loc.photo_id=s.id JOIN keywords place ON place.id=loc.keyword_id
                 WHERE place.type='location' AND (k.type='taxonomy' OR k.is_species=1) AND t.rank='species'
-                ORDER BY place.name COLLATE NOCASE""", rel.params,
+                {page}
+                ORDER BY place.name COLLATE NOCASE""", params,
         )
 
     def checklist_other_taxa(self, rel):

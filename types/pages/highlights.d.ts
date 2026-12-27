@@ -114,6 +114,7 @@ interface HighlightsBucketPage extends HighlightsSection {
   avg_confidence?: number | null; single_guess_count?: number;
 }
 interface HighlightsData {
+  catalog?: string;
   workspace?: {id: number; name: string};
   years?: string[];
   card_fields?: string[];

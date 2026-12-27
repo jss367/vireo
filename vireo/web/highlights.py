@@ -38,6 +38,7 @@ from highlights_payload import (
     normalize_highlight_confirmation_filter,
     ranked_highlight_cards,
     ranked_highlights,
+    selected_species_photos,
     species_canonicalizer,
     split_undecided,
     workspace_card_payload,
@@ -1206,6 +1207,14 @@ def create_highlights_blueprint(
 
         preparation = preparation_status(db, config["THUMB_CACHE_DIR"]) if request_bool_arg("preparation") else None
         try:
+            if request.args.get("view") == "selection":
+                count = request.args.get("per_species", type=int)
+                if count is None or not 0 <= count <= 100:
+                    return json_error("Choose a photo count or All.")
+                buckets, others = selected_species_photos(db, query, count)
+                ids = dict.fromkeys(p["id"] for b in buckets for p in b["photos"])
+                ids.update(dict.fromkeys(p["id"] for p in others))
+                return jsonify(catalog=db.library.catalog(), photo_ids=list(ids))
             if wants_workspace_cards(query):
                 ranked = workspace_ranking(db, query)
                 payload = workspace_card_payload(db, query, ranked)
@@ -1229,6 +1238,7 @@ def create_highlights_blueprint(
         except ValueError as exc:
             return json_error(str(exc), 400)
         if request_bool_arg("taxonomy"):
+            payload["catalog"] = db.library.catalog()
             attach_species_taxonomy(db, payload["buckets"])
         if request_bool_arg("include_collections"):
             payload["years"] = db.species_curation.capture_years()

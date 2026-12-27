@@ -208,7 +208,8 @@ def create_library_blueprint(
                 result["review"] = resolved.review()
             if not body.get("preview"):
                 result.update(resolved.page(body))
-                cards = result.get("photos") or result.get("groups") or []
+                # The text checklist and taxonomy summary have no photo covers to hydrate.
+                cards = result.get("photos") or [g for g in result.get("groups") or [] if "id" in g]
                 if result.get("photos"):
                     fields = db.effective_config().get("browse_card_fields") or []
                     if "species" in fields:

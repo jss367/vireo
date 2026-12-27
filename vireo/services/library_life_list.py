@@ -38,7 +38,19 @@ def page(db: Database, rel: Relation, body: JsonDict, size: int, number: int) ->
     )
     groups = result["groups"]
     _names(db, groups, body.get("life_names", "common"))
-    library_highlights.apply_covers(db, rel, groups)
+    mode = body.get("life_mode")
+    if mode in ("checklist", "explorer"):
+        # Only the photo views and checklist downloads need ranked covers.
+        for row in groups:
+            del row["id"], row["folder_status"]
+        if mode == "checklist" and groups:
+            places = {row["identity"]: [] for row in groups}
+            for place in db.library.checklist_places(rel, list(places)):
+                places[place["identity"]].append(place["name"])
+            for row in groups:
+                row["locations"] = places[row["identity"]]
+    else:
+        library_highlights.apply_covers(db, rel, groups)
     if order == "first":
         for i, row in enumerate(groups, start=offset + 1):
             row["life_number"] = i

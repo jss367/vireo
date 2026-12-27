@@ -938,6 +938,28 @@ def preparation_status(db, cache_dir):
     return Publication(db, media_root(cache_dir), db.effective_config(), cache_dir=cache_dir).prepared
 
 
+def _prepare_species_selection(run, groups, cover):
+    """Prepare each selected file once. A conflict requires review, never a silent swap."""
+    photos = {p["id"]: p for entry in groups for p in entry["photos"]}
+    run.candidate_total = run.placements = len(photos)
+    for pid, photo in photos.items():
+        run.checkpoint()
+        if run.explicit(pid) is None:
+            raise ValueError(f"{photo['filename']} is unavailable. Review the species selection.")
+    subjects = WebsiteSubjects(run.db, run.checkpoint)
+    for entry in groups:
+        if not entry.get("species"):
+            continue
+        ids = [p["id"] for p in entry["photos"] if not p.get("is_highlighted") and p["id"] != cover]
+        for pid, check in subjects.check(entry, ids, run.overrides(ids)):
+            if check.conflict:
+                raise ValueError(f"{entry['species']} — {photos[pid]['filename']}: {check.conflict}. "
+                                 "Review the photo in Species before publishing.")
+        if ids:
+            run._site_checks.append((entry, ids, False))
+    run._report("")
+
+
 def prepare_site(run, life_list, highlights, options):
     """Reduce the full ranked lists to the requested sizes before staging.
 
@@ -950,6 +972,9 @@ def prepare_site(run, life_list, highlights, options):
     entries = life_list["species"]
     buckets = highlights["buckets"]
     other = highlights["unidentified"]
+    if options.get("species_preset"):
+        _prepare_species_selection(run, [*entries, *buckets, other], cover)
+        return
     groups = [(e, limit, True) for e in entries] + [(b, per_bucket, False) for b in [*buckets, other]]
     # Each appearance is a separate selection decision, even when the
     # Life List and Highlights share a photo and reuse its measurements.

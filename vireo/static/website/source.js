@@ -19,7 +19,7 @@ function restoreOptions(options) {
   const pairs = {
     publishPages:'include_pages', publishLifeList:'include_life_list', publishHighlights:'include_highlights',
     publishMap:'include_map', publishPrepare:'auto_prepare', publishLocations:'include_locations',
-    publishLifeListPhotos:'photos_per_species', publishHighlightPhotos:'limit_per_bucket',
+    publishSpeciesCount:'photos_per_species', publishSpeciesPreset:'species_preset',
     publishMaxSize:'max_size', publishTitle:'site_title',
   };
   for (const [id,key] of Object.entries(pairs)) {
@@ -27,6 +27,13 @@ function restoreOptions(options) {
     const item = field(id);
     if (item.type === 'checkbox') item.checked = options[key];
     else item.value = options[key] ?? '';
+  }
+  const preset = field('publishSpeciesPreset');
+  if (!options.species_preset && 'include_life_list' in options) {
+    // An existing site keeps its two limits until the user chooses a preset.
+    preset.value = 'legacy';
+    preset.dataset.checklist = String(options.photos_per_species ?? 1);
+    preset.dataset.gallery = String(options.limit_per_bucket ?? 3);
   }
   const cover = field('publishCover');
   cover.value = '';
@@ -44,7 +51,7 @@ export function describeSource(data) {
   const count = data.source_count;
   const title = picker.selectedOptions[0]?.text || data.source_name;
   text.textContent = title + ' · ' + (count ?? 0).toLocaleString() + (count === 1 ? ' source photo. ' : ' source photos. ') +
-    'Life List and Highlights choose from this view.';
+    'The photo selection uses this view.';
 }
 
 /** @param {Data} catalog */

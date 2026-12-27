@@ -13,7 +13,7 @@ import { debounceLoad, highlightsAfterHistoryChange, loadHighlights, updateAdvan
 import { bindLibraryView, readsLibraryView } from './library-view.js';
 import { highlightSpeciesScope } from './scope.js';
 import { render } from './render.js';
-import { closeSaveModal, doSave, refreshSaveTarget, showSaveModal } from './save.js';
+import { closeSaveModal, doSave, exportSpeciesPhotos, refreshSaveTarget, showSaveModal } from './save.js';
 import { closeSpeciesModal, submitSpeciesModal } from './species.js';
 import { state } from './state.js';
 import {
@@ -42,6 +42,7 @@ var HIGHLIGHTS_HANDLERS = {
   searchWholeWord: function() { VireoTextSearch.toggle('highlightSearch', 'whole_word', debounceLoad); },
   speciesMatchCase: function() { VireoTextSearch.toggle('highlightSpecies', 'match_case', debounceLoad); },
   speciesWholeWord: function() { VireoTextSearch.toggle('highlightSpecies', 'whole_word', debounceLoad); },
+  exportSpeciesPhotos,
   showSaveModal: function() { return showSaveModal(); },
   undoLastHighlightReject: function() { return undoLastHighlightReject(); },
   hideHighlightUndo: function() { hideHighlightUndo(); },
