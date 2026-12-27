@@ -1625,3 +1625,27 @@ def test_folder_preparation_is_bound_to_selection_and_export_preview(app_and_db,
     assert job.status_code == 200, job.json
     result = wait_for_job_via_client(client, job.json["job_id"])
     assert (tmp_path / "out" / "bird1.jpg").exists(), result
+
+
+def test_folder_comparison_keeps_every_frame_when_one_cannot_be_measured(app_and_db, monkeypatch, tmp_path):
+    from services import folder_publication
+
+    _, db = app_and_db
+    monkeypatch.setattr(folder_publication, "_groups", lambda *args: [[1, 2]])
+
+    unreadable = {2}
+
+    def compare(self, entry):
+        self.unreliable.update(unreadable)
+        return entry["photos"][:1]
+
+    monkeypatch.setattr(folder_publication.Publication, "choose", compare)
+
+    def selected():
+        result = folder_publication.prepare(db, str(tmp_path), str(tmp_path), [1, 2], True,
+                                            lambda: None, lambda *args: None)
+        return set(result["selected"])
+
+    assert selected() == {"1", "2"}
+    unreadable.clear()
+    assert selected() == {"1"}

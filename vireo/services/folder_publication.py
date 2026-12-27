@@ -59,7 +59,10 @@ def prepare(
         if len(group) > 1:
             photos = [dict(rows[pid], edit_recipe=saved.get(pid)) for pid in group]
             winners = run.choose({"photos": photos})
-            chosen.update([winners[0]["id"]] if winners else group)
+            if winners and run.unreliable.isdisjoint(group):
+                chosen.add(winners[0]["id"])
+            else:
+                chosen.update(group)
         else:
             pid = group[0]
             chosen.add(pid)
