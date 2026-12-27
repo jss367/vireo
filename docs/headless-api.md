@@ -1187,6 +1187,13 @@ available photographic metadata, send the same request to
 }
 ```
 
+Add `"common_name"`, `"scientific_name"`, or both to `metadata_fields` for
+keywords from linked species. The existing `"species"` option writes the
+stored catalog labels. Set `"naming_template": "{scientific_name}_{original}"`
+to include the scientific name in the filename independently of the metadata
+selection. See [Species names](export-metadata.md#species-names) for
+multi-species photos and missing names.
+
 Preflight's `metadata` object contains `requested_fields`, `metadata_free`, and
 a readable `description`. An empty or omitted list explicitly requests a
 metadata-free export; Vireo never silently adds fields. Image/container fields

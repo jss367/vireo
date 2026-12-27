@@ -1866,6 +1866,8 @@ def test_crop_rule_rechecks_only_affected_challenger_and_reuses_other_species(tm
             measurement.pop("catalog", None)
         path.write_text(json.dumps({"content": data, "checksum": site_selections._digest(data)}))
 
+    # Isolate the crop rule from later changes to automatic exposure.
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 4)
     measured.clear()
     entries = client.get("/api/life-list?trip=1&photos_per_species=1").json["species"]
     status = {e["species"]: e["preparation"] for e in entries}
@@ -1905,13 +1907,10 @@ def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monke
     monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 4)
 
     client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
-    with monkeypatch.context() as old:
-        old.setattr(site_selections, "_SELECTION_VERSION", 3)
-        assert _prepare_cardinal(client, taxon)["photo_id"] == pid
-
+    assert _prepare_cardinal(client, taxon)["photo_id"] == pid
     assert _cardinal_status(client)["state"] == "ready"
     with monkeypatch.context() as changed:
-        changed.setattr(site_selections, "_SELECTION_VERSION", 5)
+        changed.setattr(site_selections, "_SELECTION_VERSION", site_selections._SELECTION_VERSION + 1)
         assert "selection rules" in _cardinal_status(client)["reason"]
     with monkeypatch.context() as changed:
         changed.setattr(site_selections, "EDIT_MATH_VERSION", -1)
@@ -1922,6 +1921,34 @@ def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monke
     with db.transaction():
         db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=1")
     assert "ranking" in _cardinal_status(client)["reason"]
+    db.close()
+
+
+def test_exposure_change_rechecks_automatic_choices_and_preserves_saved_edits(tmp_path, monkeypatch):
+    import publication
+    import site_selections
+
+    client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    with db.transaction():
+        db.set_photo_edit_recipe(1, {"rotation": 90})
+    with monkeypatch.context() as old:
+        old.setattr(site_selections, "_SELECTION_VERSION", 4)
+        assert _automatic_publish(client, tmp_path / "before")["status"] == "completed"
+    assert "exposure" in _cardinal_status(client)["reason"]
+    rendered = []
+    original = publication.Publication._best_render
+
+    def record(self, candidate, *args):
+        rendered.append(candidate.pid)
+        return original(self, candidate, *args)
+
+    monkeypatch.setattr(publication.Publication, "_best_render", record)
+    assert _automatic_publish(client, tmp_path / "after")["status"] == "completed"
+    assert pid in rendered and 1 not in rendered
+    assert _cardinal_status(client)["state"] == "ready"
+    rendered.clear()
+    assert _prepare_cardinal(client, taxon)["photo_id"] == pid
+    assert not rendered
     db.close()
 
 

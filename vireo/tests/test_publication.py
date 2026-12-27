@@ -130,6 +130,25 @@ def test_new_crop_must_keep_subject_and_avoid_new_clipping(monkeypatch):
     assert run._compare_edits(*args) == tone
 
 
+def test_cropped_tone_cannot_spend_the_clipping_removed_by_the_crop(monkeypatch):
+    run = _fake_run(monkeypatch)
+    with Image.new("RGB", (400, 300), "gray") as image:
+        evidence = measure_edit(image, BOX)
+    original = Appearance(.6, 500, 0, 1, frame_clipping=.4)
+    clean = replace(original, frame_clipping=.01)
+    tone = {"adjustments": {"exposure": .5}}
+    crop = {"x": .25, "y": .25, "w": .5, "h": .5}
+    # Cropping removes a white border. Adding the tone to that crop
+    # clips the remaining background despite improving the subject.
+    dim = replace(evidence, middle=30, shadows=.2)
+    monkeypatch.setattr(run, "_measure", Mock(side_effect=[
+        (original, replace(evidence, middle=70)),
+        (clean, dim),
+        (replace(clean, frame_clipping=.2), replace(evidence, middle=85, area=.25)),
+    ]))
+    assert run._compare_edits({}, {}, BOX, original, dim, [tone], crop, None, None) == tone
+
+
 def test_native_focus_respects_eye_setting_confidence_and_region(monkeypatch):
     import keypoints
 

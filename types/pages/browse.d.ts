@@ -1,5 +1,7 @@
 // Browse's catalog, selection and asynchronous page-state contracts.
 interface BrowsePhoto {
+  folder_name?: string;
+  export_taxon?: {name: string | null; scientific_name: string | null};
   browse_group?: string;
   virtual_copy_count?: number;
   id: number; filename: string; rating: number | null;
@@ -211,7 +213,7 @@ interface BrowseLocationResult {location?: BrowseLocation | null}
 interface BrowseExportRequest {preset_name?:string|null;version_id?:string; version_revision?:string;photo_ids: number[]; destination: string; export_to_subfolder: boolean; subfolder_name: string; naming_template: string; max_size: number | null; format: string; quality?: number; metadata_fields?: string[]; reveal_after_export?: boolean}
 interface BrowseExportPreflight {error?: string; collision_count?: number}
 declare var VireoExportCollisions: {reset(): void; schedule(): void; cancelPending(): void; acknowledged(result: BrowseExportPreflight): boolean};
-declare var VireoExportPresets: {applyBuiltin(preset:string):void; migrateExportCaptureDateTimePreference(): void; selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord): void; markCustom(): void; subfolderName(): string};
+declare var VireoExportPresets: {applyBuiltin(preset:string):void; migrateExportCaptureDateTimePreference(): void; selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord): void; markCustom(): void; subfolderName(): string; previewName(template: string, photo: BrowsePhoto): string};
 declare var VireoExportJob: {watch(id: string): void};
 declare var VireoFolderBrowser: new(options: {overlayId: string; defaultMode: string; modes: Record<string, {title: string; multiple: boolean; showCounts: boolean; startPath(): string; onSelect(path: string): void}>}) => {sequence: number; open(mode: string, options?: {skipInitialBrowse: boolean}): void};
 interface BrowseMenuItem {heading?: string; label?: string; title?: string; disabled?: boolean; disabledHint?: string; separator?: boolean; children?: BrowseMenuItem[]; chips?: BrowseMenuItem[]; onClick?: () => void; color?: string | null; colorBaseTitle?: string; danger?: boolean}

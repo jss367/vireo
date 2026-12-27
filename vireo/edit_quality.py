@@ -7,6 +7,47 @@ import cv2
 import numpy as np
 
 
+@dataclass(frozen=True, eq=False)
+class HighlightMap:
+    """Compare corresponding patches at one framing, even across RAW and camera preview sizes."""
+
+    level: np.ndarray
+    detail: np.ndarray
+    background: np.ndarray
+
+    def _flat(self):
+        # Smooth gradients and defocused foliage can lack fine detail but
+        # still show gradation across neighboring patches.
+        spread = cv2.morphologyEx(self.level, cv2.MORPH_GRADIENT, None)
+        return (self.detail < 1) & (spread < 6)
+
+    def grayed_whites(self, render):
+        # A blank white sky turned gray is a loss. Restoring texture to a
+        # bright patch, or darkening bright grass that had detail, is not.
+        white = (self.level > 238) & self._flat()
+        # Ease into the penalty so a one-level change at the edge of
+        # display white cannot decide the edit of a sky-dominated frame.
+        gray = np.clip((230 - render.level) / 30, 0, 1)
+        return float(np.mean(gray * (white & render._flat())))
+
+    def washed_out(self, render):
+        # Check detail in the patches pushed near white, before hard clipping.
+        # Flat sky and small specular highlights should not veto an edit.
+        brightened = (self.background & render.background & (render.level > 230)
+                      & (render.level > self.level + 10) & (self.detail >= 1))
+        return (np.mean(brightened) > 0.10
+                and render.detail[brightened].mean() < 0.8 * self.detail[brightened].mean())
+
+
+def _highlight_map(y, structure, background):
+    # About 8 pixels per patch on the long edge of a publication preview.
+    def patches(values):
+        return cv2.resize(values, (128, 128), interpolation=cv2.INTER_AREA)
+
+    return HighlightMap(patches(y), patches(np.minimum(structure, 12)),
+                        patches(background.astype(np.float32)) > 0.9)
+
+
 @dataclass(frozen=True)
 class Evidence:
     middle: float
@@ -17,11 +58,10 @@ class Evidence:
     shadows: float
     highlights: float
     glare: float
-    background_edges: float
     white: float
+    background_edges: float
+    patches: HighlightMap = field(repr=False, compare=False)
     area: float
-    # Transient comparison data only. Never stored in a prepared Version.
-    luma: np.ndarray = field(repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -111,6 +151,8 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
     # A large expanse of display white competes with the subject. No extra
     # credit for making the sky gray or for crossing a clipping threshold.
     glare = np.clip((y[bg] - 238) / 17, 0, 1).mean() if bg.any() else 0.0
+    # Share of the background at or near display white.
+    white = np.mean(y[bg] >= 250) if bg.any() else 0.0
     edges = np.minimum(structure[bg], 12).mean() if bg.any() else 0.0
     return Evidence(
         float(middle),
@@ -121,10 +163,10 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
         float(np.mean(subject < 12)),
         float(np.mean(subject > 245)),
         float(glare),
+        float(white),
         float(edges),
-        float(np.mean(y > 230)),
+        _highlight_map(y, structure, bg),
         float(foreground.mean()),
-        luma,
     )
 
 
@@ -139,27 +181,17 @@ def washes_out_background(source: Evidence, render: Evidence) -> bool:
             and render.background_edges < .85 * source.background_edges)
 
 
-def _lost_whites(source, render):
-    # Protect only flat, nearly white patches at their original positions.
-    # Darkening textured highlights can recover detail. New whites elsewhere
-    # cannot compensate for turning a genuinely white patch gray.
-    if source.luma is render.luma:
-        return 0.
-    y = source.luma
-    flat = (y > 250) & (cv2.blur(y, (7, 7)) > 249)
-    after = render.luma
-    if y.shape != after.shape:
-        # Embedded previews and RAW renders can round to different sizes.
-        after = cv2.resize(after, (y.shape[1], y.shape[0]))
-    return float(np.mean(flat & (after < 230)))
-
-
 def score_edit(source: Evidence, render: Evidence) -> EditScore:
     """Score preservation against the original. Sharpening earns no extra detail credit."""
-    # A broad acceptable range keeps a black animal dark and white plumage
-    # light. Resist moving a well-exposed subject to rescue its surroundings.
-    distance = max(0.0, 85 - render.middle, render.middle - 175)
-    drift = max(0.0, abs(render.middle - min(175, max(85, source.middle))) - 12)
+    # A dark subject with tonal separation and intact shadows may have
+    # naturally dark plumage. Aim for at most one tolerance band of lift
+    # unless the subject is very dim or has lost its shadow detail.
+    tolerance = 12
+    floor = 85
+    if source.shadows < 0.02 and source.span >= 32 and source.texture >= 2:
+        floor = min(85, max(60, source.middle + tolerance))
+    distance = max(0.0, floor - render.middle, render.middle - 175)
+    drift = max(0.0, abs(render.middle - min(175, max(floor, source.middle))) - tolerance)
     light = _unit(1 - distance / 85 - drift / 100)
     texture = (render.texture + 1) / (source.texture + 1)
     span = (render.span + 8) / (source.span + 8)
@@ -167,8 +199,9 @@ def score_edit(source: Evidence, render: Evidence) -> EditScore:
     glare = _unit(render.glare * 2)
     background = 1 - 0.75 * glare - 0.25 * _unit(render.background_edges / 4)
     endpoints = _unit(1 - 3 * (render.shadows + render.highlights))
-    # Losing flat whites to a gray wash is not highlight recovery.
-    endpoints = _unit(endpoints - 3 * _lost_whites(source, render))
+    # Losing flat whites to a gray wash is not highlight recovery. Compare
+    # at the original positions so new whites elsewhere cannot compensate.
+    endpoints = _unit(endpoints - 3 * source.patches.grayed_whites(render.patches))
     cast = max(abs(a - b) for a, b in zip(source.color, render.color, strict=True))
     natural = _unit(1 - 3 * cast - max(0.0, 0.85 - span, span - 1.20))
     artifacts = _unit(1 - max(0.0, texture - 1.25) - max(0.0, render.noise - source.noise - 0.5) / 4)

@@ -27,7 +27,7 @@ interface EditorRecipe extends EditorSettings {
   disabledSections?: string[];
 }
 interface EditorLensProfile {matched:boolean;lens:string;message:string;warp:number[]|null;vignette:number[]|null}
-interface EditorPhoto {original_is_raw?:boolean;lens_profile?:EditorLensProfile;id:number;filename:string;width?:number;height?:number;timestamp?:string;species?:string[];rating?:number;folder_name?:string;metadata?:unknown;edit_recipe?:EditorRecipe;denoise_profile?:{camera_model?:string;camera_make?:string;iso?:number;source?:string;match?:string;profile_iso?:number[]}}
+interface EditorPhoto {original_is_raw?:boolean;lens_profile?:EditorLensProfile;id:number;filename:string;width?:number;height?:number;timestamp?:string;species?:string[];export_taxon?:{name:string|null;scientific_name:string|null};rating?:number;folder_name?:string;metadata?:unknown;edit_recipe?:EditorRecipe;denoise_profile?:{camera_model?:string;camera_make?:string;iso?:number;source?:string;match?:string;profile_iso?:number[]}}
 interface EditorPreset {id:number;name:string;recipe?:EditorRecipe;fields?:string[]}
 interface EditorLocalDraft {subject:Record<string,number>;background:Record<string,number>;feather:number;backgroundDenoise:number}
 interface EditorVersion {id:string;name:string;kind:"copy"|"snapshot";recipe:EditorRecipe|null;revision:string;created_at:string;updated_at:string}
@@ -62,7 +62,7 @@ interface Window {
   pickDirectory?(title:string,options:{defaultPath?:string}):Promise<string|string[]|null>;
   VireoViewPreferences:{read(key:string):string|null;write(key:string,value:string):void};
   VireoBatchEdits:{fields():Promise<{path:string}[]>;selectFields(options:{title:string;fields?:string[];available?:string[];action?:string;hint?:string}):Promise<string[]|null>;copy(photoId:number,recipe:EditorRecipe):Promise<void>};
-  VireoExportPresets:{applyBuiltin(preset:string):void;markCustom():void;selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord):void;subfolderName():string;init(options:unknown):void};
+  VireoExportPresets:{applyBuiltin(preset:string):void;markCustom():void;selectedSavedName():string|null; modalOpened(previous?:import('../../vireo/static/export-history/panel.js').ExportRecord):void;subfolderName():string;previewName(template:string,photo:EditorPhoto):string;init(options:unknown):void};
   VireoExportCollisions:{schedule():void;reset():void;cancelPending():void;acknowledged(preflight:EditorExportPreflight):boolean;init(options:unknown):void};
   VireoExportJob:{watch(jobId:string):void};
   VireoFolderBrowser:new(options:EditorFolderBrowserOptions)=>EditorFolderBrowser;
