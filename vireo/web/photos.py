@@ -40,6 +40,7 @@ from burst_evidence import (
 )
 from config import config_value
 from db import Database
+from export_metadata import filename_species, species_for_export
 from file_replace import replace_file
 from flask import Blueprint, after_this_request, jsonify, request
 from highlights_payload import photo_highlight_entries
@@ -1054,9 +1055,10 @@ def create_photos_blueprint(
         # than the detail payload's life-list identifications (that list can
         # also contain genus/family rows). Expose the exact export metadata so
         # editor filename previews agree with the file the worker will write.
-        result["species"] = db.photo_species.get_species_for_photos(
-            [photo_id]
-        ).get(photo_id, [])
+        species = species_for_export(db, [photo_id]).get(photo_id, [])
+        result["species"] = [entry["name"] for entry in species]
+        subject = filename_species(species, scientific=True)
+        result["export_taxon"] = {"name": subject.get("name"), "scientific_name": subject.get("scientific_name")}
 
         # Representative block: the photo's eligible species plus whether this
         # photo is the primary species representative. Only the primary (item 0

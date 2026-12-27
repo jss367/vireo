@@ -1,10 +1,51 @@
 """Compare renderings of one exposure. These measurements never rank different photos."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import ceil, sqrt
 
 import cv2
 import numpy as np
+
+
+@dataclass(frozen=True, eq=False)
+class HighlightMap:
+    """Compare corresponding patches at one framing, even across RAW and camera preview sizes."""
+
+    level: np.ndarray
+    detail: np.ndarray
+    background: np.ndarray
+
+    def _flat(self):
+        # Smooth gradients and defocused foliage can lack fine detail but
+        # still show gradation across neighboring patches.
+        spread = cv2.morphologyEx(self.level, cv2.MORPH_GRADIENT, None)
+        return (self.detail < 1) & (spread < 6)
+
+    def grayed_whites(self, render):
+        # A blank white sky turned gray is a loss. Restoring texture to a
+        # bright patch, or darkening bright grass that had detail, is not.
+        white = (self.level > 238) & self._flat()
+        # Ease into the penalty so a one-level change at the edge of
+        # display white cannot decide the edit of a sky-dominated frame.
+        gray = np.clip((230 - render.level) / 30, 0, 1)
+        return float(np.mean(gray * (white & render._flat())))
+
+    def washed_out(self, render):
+        # Check detail in the patches pushed near white, before hard clipping.
+        # Flat sky and small specular highlights should not veto an edit.
+        brightened = (self.background & render.background & (render.level > 230)
+                      & (render.level > self.level + 10) & (self.detail >= 1))
+        return (np.mean(brightened) > 0.10
+                and render.detail[brightened].mean() < 0.8 * self.detail[brightened].mean())
+
+
+def _highlight_map(y, structure, background):
+    # About 8 pixels per patch on the long edge of a publication preview.
+    def patches(values):
+        return cv2.resize(values, (128, 128), interpolation=cv2.INTER_AREA)
+
+    return HighlightMap(patches(y), patches(np.minimum(structure, 12)),
+                        patches(background.astype(np.float32)) > 0.9)
 
 
 @dataclass(frozen=True)
@@ -18,9 +59,9 @@ class Evidence:
     highlights: float
     glare: float
     background_edges: float
-    flat_white: float
     bright_background: float
     bright_subject: float
+    patches: HighlightMap = field(repr=False, compare=False)
     area: float
 
 
@@ -111,9 +152,6 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
     # credit for making the sky gray or for crossing a clipping threshold.
     glare = np.clip((y[bg] - 238) / 17, 0, 1).mean() if bg.any() else 0.0
     edges = np.minimum(structure[bg], 12).mean() if bg.any() else 0.0
-    # Protect only contiguous, nearly blank whites. Textured grass and
-    # reflections near the top of the tone curve can still have detail.
-    flat_white = cv2.erode(y, np.ones((5, 5), "uint8")) >= 250
     # A gradual shoulder also catches washed-out patches below clipping.
     bright = np.clip((y - 225) / 20, 0, 1)
     return Evidence(
@@ -126,9 +164,9 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
         float(np.mean(subject > 245)),
         float(glare),
         float(edges),
-        float(flat_white[bg].mean()) if bg.any() else 0.0,
         float(bright[bg].mean()) if bg.any() else 0.0,
         float(bright[core].mean()),
+        _highlight_map(y, structure, bg),
         float(foreground.mean()),
     )
 
@@ -141,10 +179,15 @@ def score_edit(source: Evidence, render: Evidence) -> EditScore:
     """Score preservation against the original. Sharpening earns no extra detail credit."""
     # A broad acceptable range keeps a black animal dark and white plumage
     # light. Resist moving a well-exposed subject to rescue its surroundings.
-    # A dark coat with open shadows need not be lifted to a midtone.
-    floor = 60 if source.shadows < 0.01 else 85
+    # A dark subject with tonal separation and intact shadows may have
+    # naturally dark plumage. Aim for at most one tolerance band of lift
+    # unless the subject is very dim or has lost its shadow detail.
+    tolerance = 12
+    floor = 85
+    if source.shadows < 0.02 and source.span >= 32 and source.texture >= 2:
+        floor = min(85, max(60, source.middle + tolerance))
     distance = max(0.0, floor - render.middle, render.middle - 175)
-    drift = max(0.0, abs(render.middle - min(175, max(floor, source.middle))) - 12)
+    drift = max(0.0, abs(render.middle - min(175, max(floor, source.middle))) - tolerance)
     light = _unit(1 - distance / 85 - drift / 100)
     texture = (render.texture + 1) / (source.texture + 1)
     span = (render.span + 8) / (source.span + 8)
@@ -153,7 +196,7 @@ def score_edit(source: Evidence, render: Evidence) -> EditScore:
     background = 1 - 0.75 * glare - 0.25 * _unit(render.background_edges / 4)
     endpoints = _unit(1 - 3 * (render.shadows + render.highlights))
     # Losing flat whites to a gray wash is not highlight recovery.
-    gray = max(0.0, source.flat_white * 0.8 - render.bright_background)
+    gray = source.patches.grayed_whites(render.patches)
     # A bright patch on a midtone subject can lose feather detail well
     # before it clips. Taper this preference away for white plumage.
     patch = max(0.0, render.bright_subject - 0.04) * _unit((200 - source.middle) / 25)

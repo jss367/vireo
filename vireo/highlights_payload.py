@@ -103,8 +103,7 @@ def _highlight_area_score(subject_size):
 def _species_is_subject(photo):
     """False for an entry in the bucket of a species the photo is not a
     picture of (``species_presence``): another bird is its subject, or the
-    crop leaves this species out. Entries built without a presence (the Life
-    List's, the unidentified section's) are their photo's subject."""
+    crop leaves this species out. Unidentified photos default to subject."""
     return photo.get("species_presence", SUBJECT) == SUBJECT
 
 
@@ -189,10 +188,8 @@ def _pick_counts(photo):
 def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=True):
     """Attach highlight scores and compact reason labels to one species bucket.
 
-    picked_first promotes flagged photos above unflagged ones regardless of
-    score — desired on the Highlights page. It is off by default so callers
-    such as Life List can calculate the ranked baseline before applying their
-    own Representative / Pick curation tiers.
+    Species views put Picks of this subject first. A caller comparing
+    quality alone can request the baseline without that preference.
     """
     ranked = [p for p in photos if _ranked_subject(p)]
     subject_values = _Ranks(p.get("subject_tenengrad") for p in ranked)
@@ -705,6 +702,20 @@ def _link_reason_photos(decision, photos):
         decision["reason_parts"] = parts
 
 
+def _place_highlights(photos, ranking):
+    """User choices lead the subject-aware order, including unscored choices."""
+    position = {photo_id: idx for idx, photo_id in enumerate(ranking.order)}
+    for photo in photos:
+        place = position.get(photo.get("id"))
+        photo["is_highlighted"] = place is not None
+        photo["highlight_rank"] = None if place is None else place + 1
+        photo["is_species_representative"] = place is not None
+    # Highlights lead the bucket; the picked-first and score order of
+    # _highlight_score_bucket stays for everything after them.
+    if position:
+        _sort_highlights_first(photos, position)
+
+
 def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=True):
     """Mark each bucket's highlights, number them and put them first.
 
@@ -746,23 +757,14 @@ def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=Tr
         ranking = choices.rank(
             [pid for pid in chosen_ids if pid in visible_ids], through,
         )
-        position = {photo_id: idx for idx, photo_id in enumerate(ranking.order)}
-        for photo in photos:
-            place = position.get(photo.get("id"))
-            photo["is_highlighted"] = place is not None
-            photo["highlight_rank"] = None if place is None else place + 1
-            photo["is_species_representative"] = place is not None
-        # Highlights lead the bucket; the picked-first and score order of
-        # _highlight_score_bucket stays for everything after them.
-        if position:
-            _sort_highlights_first(photos, position)
+        _place_highlights(photos, ranking)
         workspace_order = choices.rank(chosen_ids, through).order
         top = photos[0] if photos else {}
         bucket["preferred_photo_id"] = workspace_order[0] if workspace_order else None
         bucket["has_highlight_selection"] = bool(chosen_ids)
         bucket["has_species_representative"] = bool(chosen_ids)
-        bucket["has_preferred_photo"] = bool(position)
-        bucket["highlight_count"] = len(position)
+        bucket["has_preferred_photo"] = bool(ranking.order)
+        bucket["highlight_count"] = len(ranking.order)
         bucket["best_quality"] = top.get("quality_score")
         # Rank by the highest-scored photo in the bucket, not photos[0]: a
         # highlight or pick may sit first with a lower highlight_score, and
@@ -921,6 +923,20 @@ def collect_highlight_buckets(
     is a member of, whatever ``confirmation_filter`` then keeps, so a caller
     can say how many species its filter left out.
     """
+    bucket_map, unidentified_photos = _species_candidates(
+        candidates, confidence_threshold, confirmation_filter, canonicalize_species, seen_species,
+    )
+    buckets = []
+    for species, entry in bucket_map.items():
+        buckets.append(_highlight_bucket_entry(species, entry, include_score_parts))
+
+    _highlight_score_bucket(unidentified_photos, picked_first=True, include_score_parts=include_score_parts)
+    sort_highlight_buckets(buckets)
+    return buckets, unidentified_photos
+
+
+def _species_candidates(candidates, confidence_threshold, confirmation_filter, canonicalize_species, seen_species=None):
+    """Build each photo's subject-specific evidence before grouping aliases or ranking."""
     confirmation_filter = normalize_highlight_confirmation_filter(
         confirmation_filter
     )
@@ -982,13 +998,7 @@ def collect_highlight_buckets(
                 )
             entry["photos"].append(photo)
 
-    buckets = []
-    for species, entry in bucket_map.items():
-        buckets.append(_highlight_bucket_entry(species, entry, include_score_parts))
-
-    _highlight_score_bucket(unidentified_photos, picked_first=True, include_score_parts=include_score_parts)
-    sort_highlight_buckets(buckets)
-    return buckets, unidentified_photos
+    return bucket_map, unidentified_photos
 
 
 def sort_highlight_buckets(buckets):
@@ -1381,6 +1391,7 @@ def _highlight_bucket_entry(species, entry, include_score_parts):
         "best_quality": top.get("quality_score"),
         "best_score": bucket_best_score(photos),
         "best_timestamp": top.get("timestamp"),
+        "first_seen": min((p["timestamp"] for p in photos if p.get("timestamp")), default=None),
         "photos": photos,
     }
 
@@ -1588,6 +1599,9 @@ class HighlightsQuery:
     """The free-text search over sections and photos."""
     confirmation_filter: str = "all"
     highlight_filter: str = "all"
+    species_only: bool = False
+    chosen_only: bool = False
+    include_unidentified: bool = True
     collection_id: int | None = None
     rules: object = None
     """Capture date and visual membership restrictions, when applicable."""
@@ -1625,6 +1639,50 @@ def highlight_folders(folders):
     ]
 
 
+def _rank_species_view(db, query, candidates, include_score_parts):
+    """Resolve eligibility before taking a page. A chosen-only view filters photos, not just species."""
+    if query.species_only:
+        rows = db.species_curation.get_life_list_candidates(photo_ids={r["id"] for r in candidates})
+        rows = [r for r in rows if r["taxon_rank"] == "species"]
+        ranked = ranked_confirmed_species(db, rows, candidates=candidates, search=query.search)
+        buckets, other = list(ranked.values()), []
+        sort_highlight_buckets(buckets)
+    else:
+        buckets, other = collect_highlight_buckets(
+            candidates, query.confidence_threshold, query.confirmation_filter,
+            canonicalize_species=species_canonicalizer(db), include_score_parts=include_score_parts,
+        )
+        buckets, other = filter_highlight_sections(
+            buckets, other, query.search.text, query.search.match_case, query.search.whole_word,
+        )
+        apply_highlight_preferences(db, buckets)
+    if query.chosen_only:
+        for bucket in buckets:
+            bucket["photos"] = [p for p in bucket["photos"] if p["is_highlighted"]]
+            _refresh_highlight_bucket_metadata(bucket)
+            bucket.update(burst_mate_count=0, unanalyzed_count=0)
+        buckets = [b for b in buckets if b["photos"]]
+        other = []
+    return buckets, other if query.include_unidentified else []
+
+
+def attach_species_taxonomy(db, buckets):
+    """Annotate only the requested species, never guess between homonyms."""
+    aliases = _LifeListIdentities(db).aliases
+    ids = {}
+    for bucket in buckets:
+        keys = aliases.get(bucket["species"], set())
+        if len(keys) == 1:
+            kind, key = next(iter(keys))
+            if kind == "taxon":
+                ids[bucket["species"]] = key
+    taxa = {b.get("taxon_id") or ids.get(b["species"]) for b in buckets}
+    lines = db.species_curation.get_taxon_lineages(taxa)
+    for bucket in buckets:
+        line = lines.get(bucket.get("taxon_id") or ids.get(bucket["species"]), {})
+        bucket["taxonomy"] = [line.get(rank, {}).get("name") or "~" for rank in ("class", "order", "family", "genus")]
+
+
 def ranked_highlights(db, query, *, include_score_parts=True):
     """Full ranked sections. Pagination and card hydration run after ranking."""
     folders = db.folders.with_quality_data()
@@ -1641,10 +1699,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
             query.rules or [], collection_id=query.collection_id, folder_id=folder_id,
         )
 
-    buckets, unidentified_photos = collect_highlight_buckets(
-        query.candidates(db, folder_id), query.confidence_threshold, confirmation_filter,
-        canonicalize_species=species_canonicalizer(db), include_score_parts=include_score_parts,
-    )
+    buckets, unidentified_photos = _rank_species_view(db, query, query.candidates(db, folder_id), include_score_parts)
     # Distinct photos: a two-species photo sits in two buckets.
     eligible_count = len(
         {p["id"] for b in buckets for p in b["photos"]}
@@ -1655,14 +1710,6 @@ def ranked_highlights(db, query, *, include_score_parts=True):
         query.species.whole_word,
     )
 
-    buckets, unidentified_photos = filter_highlight_sections(
-        buckets,
-        unidentified_photos,
-        query.search.text,
-        query.search.match_case,
-        query.search.whole_word,
-    )
-    apply_highlight_preferences(db, buckets)
     buckets, unidentified_photos = filter_highlight_curation_state(
         buckets,
         unidentified_photos,
@@ -1929,7 +1976,7 @@ def _life_list_orders(db, identities, buckets):
     return comparisons, through
 
 
-def _life_list_buckets(rows, identities, class_by_taxon):
+def _life_list_buckets(rows, identities, class_by_taxon, evidence):
     """Group linked names by taxon and unlinked names by stored spelling."""
     buckets = {}
     for row in rows:
@@ -1965,29 +2012,15 @@ def _life_list_buckets(rows, identities, class_by_taxon):
         if r["id"] in entry["seen_ids"]:
             continue
         entry["seen_ids"].add(r["id"])
-        entry["photos"].append({
-            "id": r["id"],
-            "filename": r["filename"],
-            "timestamp": r.get("timestamp"),
-            "rating": r.get("rating") or 0,
-            "flag": r.get("flag") or "none",
-            "quality_score": r.get("quality_score"),
-            "subject_sharpness": r.get("subject_sharpness"),
-            "subject_size": r.get("subject_size"),
-            "sharpness": r.get("sharpness"),
-            "subject_tenengrad": r.get("subject_tenengrad"),
-            "bg_tenengrad": r.get("bg_tenengrad"),
-            "crop_complete": r.get("crop_complete"),
-            "bg_separation": r.get("bg_separation"),
-            "subject_clip_high": r.get("subject_clip_high"),
-            "subject_clip_low": r.get("subject_clip_low"),
-            "subject_y_median": r.get("subject_y_median"),
-            "noise_estimate": r.get("noise_estimate"),
-            "eye_tenengrad": r.get("eye_tenengrad"),
-            **focus_evidence(r),
-            "subject_detail": r.get("subject_detail"),
-            "empty_subject_mask": bool(r.get("empty_subject_mask")),
-        })
+        name = identities.canonicalize(r["species"])
+        photo = evidence.get((name, r["id"]))
+        if photo is None:
+            # A linked name may have no prediction or a different root
+            # spelling. Its accepted keyword still establishes membership.
+            photo = _highlight_candidate_photo(
+                r, HighlightMembership(name, r["species"], None), [name], [name],
+            )
+        entry["photos"].append(dict(photo))
     return buckets
 
 
@@ -2034,58 +2067,82 @@ def _rank_listed_representatives(
     ]
 
 
-def _life_list_species_entry(
-    species, entry, photos, representative_ids,
-    locations, photo_offset, photo_limit, choices,
-):
-    """Rank one species' photos and build its Life List entry.
-
-    ``choices`` is ``(preferences, notes, globally_chosen)``: the recorded
-    comparisons, each chosen photo's choices, and the catalog-wide eligible
-    representatives of this species used as the ranking's traversal set.
-    """
+def _rank_confirmed_entry(entry, representative_ids, choices):
+    """Apply the same score, Pick, comparison and burst ordering to a confirmed taxon."""
     preferences, notes, globally_chosen = choices
-    from video_sightings import observed_at, video_encounters
-
-    sightings = entry.get("sightings", [])
-    timestamps = [p["timestamp"] for p in photos if p.get("timestamp")]
-    timestamps.extend(ts for row in sightings if (ts := observed_at(row)))
-    _highlight_score_bucket(photos)
+    photos = entry["photos"]
+    species = entry["species"]
+    if photos:
+        entry.update(_highlight_bucket_entry(species, {"photos": photos, "is_accepted": True}, True))
     ranking, representative_ids = _rank_listed_representatives(
-        preferences, representative_ids, photos,
-        chosen_for_species=globally_chosen,
+        preferences, representative_ids, photos, chosen_for_species=globally_chosen,
     )
-    representative_order = {
-        photo_id: idx for idx, photo_id in enumerate(representative_ids)
-    }
-    preferred_id = representative_ids[0] if representative_ids else None
-    listed_place = {photo_id: idx for idx, photo_id in enumerate(ranking.order)}
-    for photo in photos:
-        place = listed_place.get(photo["id"])
-        photo["is_highlighted"] = place is not None
-        photo["highlight_rank"] = None if place is None else place + 1
-        photo["is_species_representative"] = place is not None
-    preferred_applied = bool(listed_place)
-    # Life List order is the highlights, in their order, then Picks (the P
-    # flag), then the algorithmic ranking. Ranked positions are the final
-    # tie-breaker, so several Picks keep their quality order.
-    ranked_position = {
-        photo["id"]: idx for idx, photo in enumerate(photos)
-    }
-    photos.sort(key=lambda photo: (
-        0 if photo["id"] in representative_order else (
-            1 if photo.get("flag") == "flagged" else 2
-        ),
-        representative_order.get(photo["id"], 0),
-        ranked_position.get(photo["id"], 0),
-    ))
+    _place_highlights(photos, ranking)
+    entry["unanalyzed_count"] = _bucket_unanalyzed_count(photos)
+    entry["burst_mate_count"] = _lead_each_burst(photos)
+    entry["preferred_photo_id"] = representative_ids[0] if representative_ids else None
+    entry["has_preferred_photo"] = bool(ranking.order)
+    entry["has_highlight_selection"] = bool(representative_ids)
+    entry["highlight_count"] = len(ranking.order)
+    entry.pop("seen_ids")
     best_photo = photos[0] if photos else {}
     if best_photo.get("is_highlighted"):
         best_source = "highlight"
-    elif best_photo.get("flag") == "flagged":
+    elif best_photo.get("flag") == "flagged" and _species_is_subject(best_photo):
         best_source = "pick"
     else:
         best_source = "algorithm"
+    entry.update(
+        best_source=best_source if photos else None,
+        best_decision=best_decision(
+            best_photo, ranking, choice_note(notes, species, best_photo.get("id")),
+            fallback_kind=_LIFE_LIST_DECISION_KINDS.get(best_source),
+        ),
+        best_timestamp=best_photo.get("timestamp"), best_quality=best_photo.get("quality_score"),
+        first_seen=min((p["timestamp"] for p in photos if p.get("timestamp")), default=None),
+    )
+
+
+def ranked_confirmed_species(db, rows, *, candidates=None, class_by_taxon=None, search=None):
+    """One confirmed ranking for Library pages, checklists and publishing.
+
+    Membership is by taxon (including aliases), while comparison edges keep
+    the spelling under which the photographer made a choice.
+    """
+    identities = _LifeListIdentities(db)
+    if candidates is None:
+        ids = {r["id"] for r in rows if not (isinstance(r, dict) and "video_id" in r)}
+        candidates = db.species_curation.get_highlights_candidates(None, photo_ids=ids) if ids else []
+    groups, _ = _species_candidates(candidates, 0.70, "confirmed", identities.canonicalize)
+    evidence = {(name, p["id"]): p for name, group in groups.items() for p in group["photos"]}
+    buckets = _life_list_buckets(rows, identities, class_by_taxon or {}, evidence)
+    if search and search.text.strip():
+        for key, entry in list(buckets.items()):
+            entry["photos"] = [p for p in entry["photos"] if _highlight_photo_matches_query(
+                p, search.text.strip(), search.match_case, search.whole_word,
+            )]
+            if not entry["photos"]:
+                del buckets[key]
+    representatives = _life_list_selection_maps(db, identities, buckets, scoped=True)
+    comparisons, notes, globally_chosen = {}, {}, {}
+    if representatives:
+        comparisons, globally_chosen = _life_list_orders(db, identities, buckets)
+        notes = db.species_choices.notes()
+    for identity, entry in buckets.items():
+        _rank_confirmed_entry(entry, representatives.get(identity, []), (
+            Preferences(comparisons.get(identity, ())), notes, globally_chosen.get(identity),
+        ))
+    return buckets
+
+
+def _life_list_species_entry(entry, locations, photo_offset, photo_limit):
+    """Project an already ranked species into the checklist and download format."""
+    from video_sightings import observed_at, video_encounters
+
+    species, photos = entry["species"], entry["photos"]
+    sightings = entry.get("sightings", [])
+    timestamps = [p["timestamp"] for p in photos if p.get("timestamp")]
+    timestamps.extend(ts for row in sightings if (ts := observed_at(row)))
     if photo_limit is None:
         top = photos[photo_offset:]
     else:
@@ -2104,13 +2161,10 @@ def _life_list_species_entry(
         "first_seen": min(timestamps) if timestamps else None,
         "last_seen": max(timestamps) if timestamps else None,
         "locations": locations,
-        "preferred_photo_id": preferred_id,
-        "has_preferred_photo": preferred_applied,
-        "best_source": best_source if photos else None,
-        "best_decision": best_decision(
-            best_photo, ranking, choice_note(notes, species, best_photo.get("id")),
-            fallback_kind=_LIFE_LIST_DECISION_KINDS.get(best_source),
-        ),
+        "preferred_photo_id": entry["preferred_photo_id"],
+        "has_preferred_photo": entry["has_preferred_photo"],
+        "best_source": entry["best_source"],
+        "best_decision": entry["best_decision"],
         "best": _compact_life_list_photo(photos[0]) if photos else None,
         "photos": [_compact_life_list_photo(p) for p in top],
         "loaded_count": min(len(photos), photo_offset + len(top)),
@@ -2195,14 +2249,7 @@ def build_life_list_payload(
     # because keyword writes and saved curation still use those spellings.
     identities = _LifeListIdentities(db)
     locations = _merge_life_list_locations(identities, location_rows)
-    buckets = _life_list_buckets(rows, identities, class_by_taxon)
-    representatives = _life_list_selection_maps(
-        db, identities, buckets, scoped=species_filter is not None,
-    )
-    comparisons, notes, globally_chosen = {}, {}, {}
-    if representatives:
-        comparisons, globally_chosen = _life_list_orders(db, identities, buckets)
-        notes = db.species_choices.notes()
+    buckets = ranked_confirmed_species(db, rows, class_by_taxon=class_by_taxon)
 
     species_entries = []
     distinct_photo_ids = set()
@@ -2213,11 +2260,8 @@ def build_life_list_payload(
             distinct_photo_ids.update(p["id"] for p in photos)
             distinct_video_ids.update(s["video_id"] for s in entry.get("sightings", []))
         species_entries.append(_life_list_species_entry(
-            entry["species"], entry, photos, representatives.get(identity, []),
-            locations.get(identity, []), photo_offset, photo_limit,
-            (Preferences(comparisons.get(identity, ())), notes, globally_chosen.get(identity)),
+            entry, locations.get(identity, []), photo_offset, photo_limit,
         ))
-
         if preparation:
             preparation.attach(species_entries[-1], photos)
     _number_life_list(species_entries, lineages)

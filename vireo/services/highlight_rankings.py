@@ -159,6 +159,7 @@ def storable(db: Database, query: HighlightsQuery) -> bool:
     """Whether ``query`` is the whole-library view the stored ranking holds."""
     return (
         query.scope == "workspace" and query.collection_id is None and query.rules is None
+        and not query.species_only and not query.chosen_only and query.include_unidentified
         and not query.year and not (query.search.text or "").strip()
         and not db.in_transaction
     )

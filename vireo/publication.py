@@ -429,9 +429,10 @@ class Publication:
     def _compare_edits(self, photo, folder, box, original, evidence, options, crop, mask, eye, *, recovery=None):
         """Compare tones, then test the crop alone, with the winner and with highlight recovery."""
         best = None
-        threshold = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
+        minimum = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
+        threshold = minimum
 
-        def consider(recipe, reference):
+        def consider(recipe, reference, baseline=original):
             nonlocal best, threshold
             appearance, rendered = self._measure(photo, folder, box, recipe, mask, eye)
             if rendered is None:
@@ -440,16 +441,23 @@ class Publication:
                 # Cropping changes detail scale and the fraction of white sky.
                 # Keep the original subject's brightness, color and contrast.
                 reference = replace(evidence, texture=rendered.texture, noise=rendered.noise,
-                                    flat_white=rendered.flat_white, bright_background=rendered.bright_background)
+                                    patches=rendered.patches, glare=rendered.glare,
+                                    bright_background=rendered.bright_background)
             if (appearance.usable and appearance.visible >= .995
                     # Lifting shadows should not wash out a large swath of the background.
                     and rendered.bright_background <= reference.bright_background + .10
-                    and appearance.clipping <= original.clipping + .01
-                    and appearance.frame_clipping <= original.frame_clipping + .02):
+                    and appearance.clipping <= min(original.clipping, baseline.clipping) + .01
+                    and appearance.frame_clipping <= min(original.frame_clipping, baseline.frame_clipping) + .02
+                    and not reference.patches.washed_out(rendered.patches)):
                 score = score_edit(reference, rendered)
-                if score.total > threshold:
-                    best, threshold = recipe, score.total
-            return reference
+                # Break close ties in favor of treating a dark animal and
+                # glaring background separately. Never waive the minimum gain.
+                preference = 0.
+                if recipe.get("local") and reference.middle < 85 and reference.glare > .03:
+                    preference = _MIN_EDIT_GAIN
+                if score.total > minimum and score.total + preference > threshold:
+                    best, threshold = recipe, score.total + preference
+            return reference, appearance
 
         for recipe in options:
             consider(recipe, evidence)
@@ -461,10 +469,10 @@ class Publication:
             tone = best
             cropped = consider({"version": 1, "crop": crop}, None)
             if tone and cropped is not None:
-                consider({**tone, "crop": crop}, cropped)
+                consider({**tone, "crop": crop}, *cropped)
             # A bright patch may only become prominent after cropping.
             if recovery and recovery != tone and cropped is not None:
-                consider({**recovery, "crop": crop}, cropped)
+                consider({**recovery, "crop": crop}, *cropped)
         return best
 
     def _focus(self, candidate, taxon_class):
