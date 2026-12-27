@@ -373,6 +373,7 @@ POST         /api/folders/<int:folder_id>/relocate
 POST         /api/folders/<int:folder_id>/rescan
 POST         /api/folders/check-health
 POST         /api/folders/reveal
+POST         /api/google-photos/compare
 POST         /api/google-photos/oauth/disconnect
 POST         /api/google-photos/oauth/finish
 POST         /api/google-photos/oauth/start

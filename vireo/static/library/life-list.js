@@ -2,6 +2,7 @@
 // requested ordering before it takes a page, including in the thumbnail grid.
 import {button, el, failure, node, results, select} from './controls.js';
 import {lifeExplorer, request} from './shared.js';
+import {compareSpecies} from './compare-species.js';
 import {exportChecklist} from './life-export.js';
 
 /** @typedef {Record<string,any>} Data */
@@ -86,6 +87,10 @@ export function lifeControls(data,scope,signal,browse,refresh) {
     modes.append(tab);
   }
   tools.append(modes);
+  if (compareSpecies(tools,scope,lifeOrdering(),signal,browse,refresh)) {
+    summary.append(tools);
+    return true;
+  }
   if (mode !== 'Explorer') {
     const sort = select('Species order',[
       ['name','Common name (A–Z)'],['first','Life order (oldest first)'],['latest','Last seen'],['count','Most photos'],

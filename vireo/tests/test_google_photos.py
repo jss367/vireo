@@ -336,3 +336,46 @@ def test_google_commit_errors_hide_credentials(monkeypatch, tmp_path, code, unce
         google.create("secret-access", "album", "secret-upload-token", "bird.jpg")
     assert isinstance(exc.value, provider.Unconfirmed) is uncertain
     assert "secret" not in str(exc.value)
+
+
+def test_species_comparison_rechecks_live_album_before_upload_and_restore(connected, monkeypatch):
+    client, db, pid, schedule, events = connected
+    google = schedule.google
+    with db.transaction():
+        taxon = db.conn.execute("INSERT INTO taxa (name,common_name,rank) VALUES ('Testus rubra','Red bird','species')").lastrowid
+        keyword = db.keywords.add("Red bird", is_species=True)
+        db.conn.execute("UPDATE keywords SET taxon_id=? WHERE id=?", (taxon, keyword))
+        db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,?)", (pid, keyword))
+    google.save({**google.read(), "albums": {"profile": {"Brazil": "album-A"}}, "album_access": True})
+    remote = set()
+    monkeypatch.setattr(google, "album_items", lambda conn, album: remote.copy())
+    source = dict(view={"version": 1, "source": {"kind": "library"}})
+    request = dict(library_source=source, album="Brazil", connection="test")
+
+    def compare():
+        return client.post("/api/google-photos/compare", json=request).json
+
+    def review():
+        data = compare()
+        assert [(row["state"], row["photo_id"]) for row in data["rows"]] == [("missing", pid)], data
+        manifest = client.post("/api/library/preview", json={**source, "action": "export", "selection": [pid]}).json
+        return dict(comparison={**request, "revision": data["revision"]},
+                    library_manifest=manifest["token"], album="Brazil")
+
+    body = review()
+    plan = preview(client, body)
+    assert plan["new"] == 1 and not events
+    remote.add("another-item")
+    assert client.post("/api/jobs/google-photos", json={**body, "revision": plan["revision"]}).status_code == 409
+    assert not events
+    remote.clear()
+    assert send(client, body)["result"]["uploaded"] == 1
+    remote.add("remote-photo")
+    assert compare()["rows"][0]["state"] == "uploaded"
+    remote.clear()
+    assert preview(client, dict(photo_ids=[pid], album="Brazil"))["sent"] == 1
+    again = review()
+    assert preview(client, again)["removed"] == 1
+    assert send(client, again)["result"]["uploaded"] == 0
+    assert send(client, {**review(), "restore_removed": True})["result"]["uploaded"] == 1
+    assert [event[0] for event in events] == ["bytes", "create", "bytes", "create"]

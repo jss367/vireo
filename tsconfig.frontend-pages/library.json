@@ -13,6 +13,7 @@
     "../vireo/static/library/dashboard.js",
     "../vireo/static/life-export/columns.js",
     "../vireo/static/library/life-list.js",
+    "../vireo/static/library/compare-species.js",
     "../vireo/static/library/life-export.js",
     "../vireo/static/library/job-settings.js",
     "../vireo/static/library/process-settings.js",

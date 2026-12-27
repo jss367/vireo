@@ -23,18 +23,18 @@ async function request(path, body) {
 function fileSummary(plan) {
   const details = node('details');
   details.append(node('summary','Review filenames'));
-  for (const [state, label] of Object.entries({new:'New', changed:'Changed', uncertain:'Unconfirmed', sent:'Already sent'})) {
+  for (const [state, label] of Object.entries({new:'New', changed:'Changed', uncertain:'Unconfirmed', sent:'Already sent', removed:'Previously uploaded, now missing'})) {
     const names = plan.filenames[state];
-    if (!names.length) continue;
+    if (!names?.length) continue;
     const remaining = plan[state] - names.length;
     details.append(node('strong',label),node('p', names.join(' · ') + (remaining ? ' · ' + remaining + ' more' : '')));
   }
   return details;
 }
 
-/** @param {Data} plan @param {boolean} includeChanged @param {boolean} [retry] */
-export function uploadCount(plan, includeChanged, retry = false) {
-  return plan.new + (includeChanged ? plan.changed : 0) + (retry ? plan.uncertain : 0);
+/** @param {Data} plan @param {boolean} includeChanged @param {boolean} [retry] @param {boolean} [restore] */
+export function uploadCount(plan, includeChanged, retry = false, restore = false) {
+  return plan.new + (includeChanged ? plan.changed : 0) + (retry ? plan.uncertain : 0) + (restore ? plan.removed : 0);
 }
 
 /** @param {HTMLDialogElement} dialog @param {Data} body @param {Data} plan @param {string[]} albums
@@ -50,16 +50,20 @@ function review(dialog, body, plan, albums, finished) {
   retry.type = 'checkbox';
   const retryLabel = node('label');
   retryLabel.append(retry, ' I checked Google Photos. Retry unconfirmed uploads even if this creates duplicates.');
+  const restore = node('input');
+  restore.type = 'checkbox';
+  const restoreLabel = node('label');
+  restoreLabel.append(restore,' Upload again (' + plan.removed + ' previously sent, now missing from this album)');
   const back = node('button','Back');
   const send = node('button');
   const message = node('p');
   message.setAttribute('role','status');
   const gps = node('p');
   const update = () => {
-    const locations = uploadCount(plan.gps_by_state, changed.checked, retry.checked);
+    const locations = uploadCount(plan.gps_by_state, changed.checked, retry.checked, restore.checked);
     gps.textContent = body.metadata_fields?.includes('location') ?
       'GPS included in ' + locations + (locations === 1 ? ' upload' : ' uploads') : 'Location excluded';
-    const count = uploadCount(plan, changed.checked, retry.checked);
+    const count = uploadCount(plan, changed.checked, retry.checked, restore.checked);
     send.disabled = count === 0;
     send.textContent = count ? 'Upload ' + count + (count === 1 ? ' photo' : ' photos') : 'Nothing to upload';
   };
@@ -67,27 +71,31 @@ function review(dialog, body, plan, albums, finished) {
   send.className = 'gp-send';
   actions.append(back, send);
   dialog.replaceChildren(title, node('strong',plan.account), node('p',destination),
-    node('p', plan.new + ' new · ' + plan.sent + ' already sent · ' + plan.changed + ' changed'),
+    node('p', plan.new + ' new · ' + plan.sent + ' already sent · ' + plan.changed + ' changed' +
+      (plan.removed ? ' · ' + plan.removed + ' removed' : '')),
     node('p', 'JPEG ' + plan.quality + ' · ' + (plan.max_size ? plan.max_size + ' px long edge' : 'Full size')),
     node('p','Metadata · ' + plan.metadata),
     gps);
-  if (plan.new || plan.changed || plan.uncertain || plan.sent) dialog.append(fileSummary(plan));
+  if (plan.removed) dialog.append(restoreLabel);
+  if (plan.new || plan.changed || plan.uncertain || plan.sent || plan.removed) dialog.append(fileSummary(plan));
   if (body.prepared_views) dialog.append(node('p',plan.automatic + ' automatic edits · Saved edits stay unchanged'));
   if (plan.skipped) dialog.append(node('p',plan.skipped + ' unavailable and skipped. Check the originals.'));
   if (plan.uncertain) dialog.append(node('p',plan.uncertain + ' previous uploads unconfirmed.'),retryLabel);
   if (plan.changed) dialog.append(include);
   dialog.append(node('p','Uploads use Google storage. Anyone with access to this album may see the photos.'),
     message, actions);
+  restore.addEventListener('change',update);
   retry.addEventListener('change',update);
   changed.addEventListener('change',update);
   update();
   back.addEventListener('click', () => chooseAlbum(dialog, body, albums, finished));
   send.addEventListener('click', async () => {
-    send.disabled = back.disabled = changed.disabled = retry.disabled = true;
+    send.disabled = back.disabled = changed.disabled = retry.disabled = restore.disabled = true;
     const controller = new AbortController();
     dialog.addEventListener('cancel',event => event.preventDefault(),{signal:controller.signal});
     try {
-      await request('jobs/google-photos', {...body, revision:plan.revision, include_changed:changed.checked, retry_uncertain:retry.checked});
+      await request('jobs/google-photos', {...body, revision:plan.revision, include_changed:changed.checked, retry_uncertain:retry.checked,
+        ...(restore.checked ? {restore_removed:true} : {})});
       dialog.close();
       finished();
     } catch (error) {
@@ -106,6 +114,7 @@ function chooseAlbum(dialog, body, albums, finished) {
   field.type = 'text';
   field.maxLength = 500;
   field.value = body.album || '';
+  field.readOnly = !!body.comparison;
   field.placeholder = 'Leave blank for library only';
   const label = node('label','Album');
   const choices = node('datalist');
@@ -122,7 +131,8 @@ function chooseAlbum(dialog, body, albums, finished) {
   const actions = node('footer');
   actions.append(cancel, check);
   dialog.replaceChildren(node('h2','Google Photos'),label,
-    node('p','Choose an album created here or type a new name. A matching name in Google Photos may create a separate album.'),
+    node('p',body.comparison ? 'This upload uses the album you compared. Review the selection before uploading.' :
+      'Choose an album created here or type a new name. A matching name in Google Photos may create a separate album.'),
     node('p','Uses your JPEG and metadata settings. No local copy is saved.'), message, actions);
   if (body.preparationNotes?.length) message.textContent = body.preparationNotes.join(' · ');
   check.addEventListener('click', async () => {

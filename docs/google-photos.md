@@ -8,7 +8,7 @@ You can upload edited JPEGs from Export or set a rule to send new favorites whil
 2. Configure the [OAuth consent screen](https://console.cloud.google.com/auth/overview). If the project is in testing, add your Google account as a test user. Create a **Desktop app** OAuth client under **Clients** and download its JSON file. Keep this file private.
 3. Open **Settings → Integrations → Google Photos** in Vireo on the same computer. Choose the JSON file, click **Connect Google Photos**, and approve access in your browser. Return to Vireo and check the email address.
 
-Vireo uses [Google’s desktop sign-in flow](https://developers.google.com/identity/protocols/oauth2/native-app) and requests your email and [permission to add photos and create albums](https://developers.google.com/photos/overview/authorization). It cannot browse your Google Photos library. Use the same client and account when reconnecting so Vireo recognizes previous uploads and albums. If authorization expires, disconnect and reconnect.
+Vireo uses [Google’s desktop sign-in flow](https://developers.google.com/identity/protocols/oauth2/native-app) and requests your email and [permission to add photos and create albums](https://developers.google.com/photos/overview/authorization). It cannot browse unrelated photos or albums. Use the same client and account when reconnecting so Vireo recognizes previous uploads and albums. If authorization expires, disconnect and reconnect.
 
 ## Send a selection
 
@@ -18,7 +18,22 @@ Vireo uses [Google’s desktop sign-in flow](https://developers.google.com/ident
 4. Click **Review upload**. Check the account, album, number of photos, and metadata. For example, to send a Brazil selection with GPS, choose the **Main** preset with **Location** checked and verify how many selected photos have coordinates. The JPEG includes available coordinates. Google controls how it displays or shares location.
 5. Confirm the upload. Follow progress in **Jobs** and check each photo’s publication history. Vireo renders one temporary file at a time and removes it after sending.
 
-Vireo compares against this catalog’s upload history for the same account, client, and album. Unchanged uploads are skipped. Choose whether to send changed photos as new copies. If an upload was interrupted after Google may have received it, check Google Photos before explicitly retrying. Vireo cannot detect deletions or renames made in Google Photos.
+Vireo compares against this catalog’s upload history for the same account, client, and album. Unchanged uploads are skipped. Choose whether to send changed photos as new copies. If an upload was interrupted after Google may have received it, check Google Photos before explicitly retrying. Vireo uses its original album names even if you rename an album in Google Photos.
+
+## Find species missing from an album
+
+Open **Species → Checklist** for the trip or saved view you want to check. In versions with a separate **Life List** tab, use that tab. Choose **Compare species with… → Google Photos** and select a Vireo album. The same selector opens the iNaturalist comparison.
+
+By default, Vireo checks its local upload history. To detect photos removed or moved in Google Photos, use **Settings → Integrations → Google Photos → Enable album access**. Approve the [additional read permission](https://developers.google.com/photos/overview/authorization) with the same Google account. Your automatic upload rules stay in place. Return to the comparison and refresh.
+
+The comparison uses confirmed species in the whole view. A different photo of a species in the album counts, even if the photo came from another trip. Vireo can identify only photos linked to this catalog through its upload history. A photo added outside Vireo might show a species listed as missing.
+
+- **Missing** shows species with no matching photo in the album. The best available photo for each is selected. Offline and rejected photos count toward the checklist but are never suggested for upload.
+- **Better photo available** means another photo in this view ranks above the one in the album. Select it if you want to send an additional photo.
+- **Uploaded** covers the remaining species with a matching photo.
+- **Unconfirmed** means a past upload may have succeeded. Check Google Photos before manually retrying from Export.
+
+Select the photos you want, click **Review** next to the photo count, and check the JPEG preset, suggested edits, and GPS settings. A photo representing several species is sent once. Choose **Google Photos…** and review the upload. If a previously uploaded JPEG has left the album, you must explicitly choose to upload it again. After the job finishes, refresh the comparison.
 
 ## Automatically send new favorites
 

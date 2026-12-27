@@ -8,7 +8,7 @@ from db import Database
 from export import ExportPreflightError
 from flask import Blueprint, Response, g, jsonify, request
 from google_photos import GooglePhotos
-from services import google_publication, library_actions, publication_rules, site_source
+from services import google_album, google_publication, library_actions, publication_rules, site_source
 from web.background_jobs import make_background_job
 from web.responses import json_error
 
@@ -43,9 +43,11 @@ def create_google_blueprint(get_db: GetDb, get_runner: GetRunner, path: str, med
             return jsonify(connected=False)
         albums = [name for name, key in data["albums"].get(data["profile"], {}).items() if key]
         result: JsonDict = dict(connected=True, account=data["email"], albums=albums)
+        if request.args.get("settings") == "1" or request.args.get("comparison") == "1":
+            result.update(connection=data["connection"], album_access=data.get("album_access", False))
         if request.args.get("settings") == "1":
             db = get_db()
-            result.update(connection=data["connection"], sources=publication_rules.sources(db),
+            result.update(sources=publication_rules.sources(db),
                           presets=list(publication_rules.presets()), rules=[
                               publication_rules.describe(rule) for rule in data["rules"]
                               if rule["catalog"] == db.library.catalog()])
@@ -59,16 +61,26 @@ def create_google_blueprint(get_db: GetDb, get_runner: GetRunner, path: str, med
             return jsonify(ok=True)
         return jsonify(publication_rules.configure(get_db(), google, visual, body))
 
+    @bp.post("/api/google-photos/compare")
+    def compare_album() -> ResponseReturnValue:
+        return jsonify(google_album.compare(get_db(), google, visual, request.json or {}))
+
+    def reviewed(db: Database, body: JsonDict) -> google_publication.Plan:
+        plan = google_publication.prepare(db, google, media, body)
+        if "comparison" in body:
+            google_album.validate(db, google, visual, plan, body)
+        return plan
+
     @bp.post("/api/google-photos/preview")
     def preview() -> ResponseReturnValue:
-        return jsonify(google_publication.prepare(get_db(), google, media, request.json or {}).summary())
+        return jsonify(reviewed(get_db(), request.json or {}).summary())
 
     @bp.post("/api/jobs/google-photos")
     @background_job
     def publish(ctx: JobLaunch) -> ResponseReturnValue:
         body = request.json or {}
         db = get_db()
-        plan = google_publication.prepare(db, google, media, body)
+        plan = reviewed(db, body)
         if body.get("revision") != plan.summary()["revision"]:
             return json_error("The account, settings or photos changed. Review the upload again.", 409)
         manifest = body.get("library_manifest")
@@ -83,6 +95,7 @@ def create_google_blueprint(get_db: GetDb, get_runner: GetRunner, path: str, med
                 if scoped:
                     site_source.bind(worker, [item["photo_id"] for item in plan.files])
                 return google_publication.deliver(worker, google, plan, changed=body.get("include_changed") is True,
+                                                  restore=body.get("restore_removed") is True,
                                                   retry_uncertain=body.get("retry_uncertain") is True,
                                                   checkpoint=lambda: ctx.checkpoint(job), progress=progress,
                                                   paused=lambda: ctx.runner.pause_requested(job["id"]))

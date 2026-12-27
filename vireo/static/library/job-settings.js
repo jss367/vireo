@@ -42,14 +42,30 @@ function targetManifest(editor,data,targets,signal) {
   };
 }
 
-/** @param {string} action @param {Data} data @param {Data|undefined} previous @param {Data} targets */
-export async function jobSettings(action,data,previous,targets) {
+/** The checklist has already chosen one frame per species.
+ * @param {HTMLElement} editor @param {HTMLInputElement} check @param {AbortSignal} signal */
+function configureAlbumReview(editor,check,signal) {
+  const preparation = input('folderPreparation');
+  preparation.value = 'edit';
+  const alternatives = editor.querySelectorAll(/** @type {'option'} */ ('#folderPreparation option[value=species], #folderPreparation option[value=best]'));
+  for (const option of alternatives) option.disabled = true;
+  check.hidden = true;
+  editor.classList.add('lv-album-export');
+  signal.addEventListener('abort',() => {
+    check.hidden = false;
+    for (const option of alternatives) option.disabled = false;
+    editor.classList.remove('lv-album-export');
+  },{once:true});
+}
+
+/** @param {string} action @param {Data} data @param {Data|undefined} previous @param {Data} targets @param {Data} [comparison] */
+export async function jobSettings(action,data,previous,targets,comparison) {
   const signal = panelSignal();
   const process = action === 'process';
   const editor = el(process ? 'libraryProcessEditor' : 'libraryExportEditor');
   const check = input(process ? 'libraryReviewPlan' : 'exportSubmitBtn');
   const heading = modal.querySelector('h2');
-  if (heading) heading.textContent = 'Review targets · ' + (process ? 'Process' : 'Export');
+  if (heading) heading.textContent = comparison ? 'Review photos for Google Photos' : 'Review targets · ' + (process ? 'Process' : 'Export');
   if (previous) modal.append(node('p','Re-export ' + (previous.version?.name || 'the original') + ' with its latest saved edit.'));
   const loading = node('p','Loading settings…');
   loading.setAttribute('role','status');
@@ -69,11 +85,13 @@ export async function jobSettings(action,data,previous,targets) {
     loading.remove();
   }
   if (signal.aborted || !dialog.open) return;
+  if (comparison) configureAlbumReview(editor,check,signal);
   modal.append(editor);
   const manifest = targetManifest(editor,data,targets,signal);
   if (!process) bindGoogleUpload(async () => {
     /** @type {Data} */
     const body = {...exportBody(data.count),library_manifest:await manifest()};
+    if (comparison) Object.assign(body,{comparison, album:comparison.album});
     const prepared = await prepareExport(body,loading,signal);
     if (prepared) body.preparationNotes = [
       prepared.automatic + ' automatic edits · ' + prepared.skipped + ' photos omitted after comparison.',

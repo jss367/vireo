@@ -1,6 +1,7 @@
   <div class="section" id="google-photos">
     <div class="section-title">Google Photos</div>
     <p id="gpStatus" role="status"></p>
+    <button class="btn-sm" type="button" id="gpCancel" hidden>Cancel sign-in</button>
     <div id="gpConnect" hidden>
       <details>
         <summary>Set up a Google Desktop client</summary>
@@ -14,10 +15,12 @@
         in your system credential store.</p>
       <label>Desktop client JSON <input type="file" id="gpClient" accept=".json,application/json"></label>
       <button class="btn-sm" type="button" id="gpStart">Connect Google Photos</button>
-      <button class="btn-sm" type="button" id="gpCancel" hidden>Cancel sign-in</button>
     </div>
     <div id="gpConnected" hidden>
       <button class="btn-sm" type="button" id="gpDisconnect">Disconnect</button>
+      <h3>Species comparison</h3>
+      <p id="gpAccessInfo"></p>
+      <button class="btn-sm" type="button" id="gpAccess" hidden>Enable album access…</button>
       <h3>Automatic uploads</h3>
       <div id="gpRules"></div>
       <p>Vireo checks for new matches every minute while it’s open. A photo must match twice.

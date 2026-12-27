@@ -20,6 +20,7 @@ from file_replace import replace_file
 from os_credentials import system_store
 
 SCOPE = "https://www.googleapis.com/auth/photoslibrary.appendonly"
+READ_SCOPE = "https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata"
 CALLBACK = "/"
 _API = "https://photoslibrary.googleapis.com/v1/"
 _TOKEN = "https://oauth2.googleapis.com/token"
@@ -62,6 +63,8 @@ def _request(url: str, *, token: str = "", write: bool = False, **kwargs: Any) -
     try:
         response = requests.request("GET" if "userinfo" in url else "POST", url, headers=headers,
                                     timeout=(10, 90), allow_redirects=False, **kwargs)
+        if url.endswith("/mediaItems:search") and response.status_code in (400, 403, 404):
+            raise GoogleError("Cannot read this album. Check album access in Settings and whether the album still exists.")
         if response.status_code in (400, 401, 403):
             if url == _TOKEN:
                 raise GoogleError("Google refused authorization. Check the Desktop client and reconnect.")
@@ -97,6 +100,7 @@ class Attempt:
     client_id: str
     secret: str = field(repr=False)
     redirect: str
+    upgrade: str = ""
     id: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     state: str = field(default_factory=lambda: "google-photos-" + secrets.token_urlsafe(32))
     verifier: str = field(default_factory=lambda: secrets.token_urlsafe(64), repr=False)
@@ -108,7 +112,8 @@ class Attempt:
         return "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
             "client_id": self.client_id, "redirect_uri": self.redirect, "response_type": "code",
             "code_challenge": challenge.decode(), "code_challenge_method": "S256", "state": self.state,
-            "scope": "openid email " + SCOPE, "access_type": "offline", "prompt": "consent select_account",
+            "scope": "openid email " + SCOPE + (" " + READ_SCOPE if self.upgrade else ""),
+            "access_type": "offline", "prompt": "consent select_account",
         })
 
 
@@ -143,13 +148,19 @@ class GooglePhotos:
             replace_file(temp, self.path)
 
     def start(self, client: Data, port: int) -> Data:
+        upgrade = ""
+        if client.get("album_access") is True:
+            upgrade = self.current(client.get("connection", ""))["connection"]
+            client = _secret(upgrade)
         cid, secret = client.get("client_id"), client.get("client_secret")
         if (not isinstance(cid, str) or not re.fullmatch(r"[\w-]{1,220}\.apps\.googleusercontent\.com", cid)
                 or not isinstance(secret, str) or not 0 < len(secret) <= 256):
             raise GoogleError("Choose the OAuth client JSON for a Desktop app.")
-        attempt = Attempt(cid, secret, f"http://127.0.0.1:{port}{CALLBACK}")
+        attempt = Attempt(cid, secret, f"http://127.0.0.1:{port}{CALLBACK}", upgrade)
         with self.lock:
-            if self.read().get("connection"):
+            if upgrade:
+                self.current(upgrade)
+            elif self.read().get("connection"):
                 raise GoogleError("Disconnect the current Google account first.")
             self.pending = attempt
         return {"authorize_url": attempt.url(), "attempt": attempt.id}
@@ -183,6 +194,8 @@ class GooglePhotos:
         })
         if SCOPE not in str(tokens.get("scope", "")).split():
             raise GoogleError("Google Photos upload permission is required.")
+        if attempt.upgrade and READ_SCOPE not in str(tokens.get("scope", "")).split():
+            raise GoogleError("Album access was not granted. You can still compare upload history.")
         access = _required(tokens, "access_token")
         user = _request("https://openidconnect.googleapis.com/v1/userinfo", token=access)
         profile = hashlib.sha256((attempt.client_id + ":" + _required(user, "sub")).encode()).hexdigest()
@@ -192,15 +205,20 @@ class GooglePhotos:
             if self.pending is not attempt or time.monotonic() >= attempt.deadline:
                 raise GoogleError("This sign-in expired. Connect again.")
             self.pending = None
-            data = self.read()
+            data = self.current(attempt.upgrade) if attempt.upgrade else self.read()
+            if attempt.upgrade and data["profile"] != profile:
+                raise GoogleError("Choose the connected Google account to enable album access.")
             _secret(connection, {**credentials, "refresh_token": _required(tokens, "refresh_token")})
             try:
-                data.update(profile=profile, email=email, connection=connection, rules=[])
+                data.update(profile=profile, email=email, connection=connection,
+                            album_access=bool(attempt.upgrade), rules=data.get("rules", []) if attempt.upgrade else [])
                 self.save(data)
             except OSError:
                 _secret(connection, remove=True)
                 raise
             self.cached = (connection, access, time.time() + int(tokens.get("expires_in", 0)) - 90)
+            if attempt.upgrade:
+                _secret(attempt.upgrade, remove=True)
         return True
 
     def disconnect(self) -> None:
@@ -231,6 +249,31 @@ class GooglePhotos:
             self.current(connection)
             self.cached = (connection, access, time.time() + int(tokens.get("expires_in", 0)) - 90)
         return access
+
+    def album_items(self, connection: str, album_id: str) -> set[str]:
+        """Read only identifiers from a known album. Never treat a partial read as an empty album."""
+        data = self.current(connection)
+        if not data.get("album_access") or not album_id or album_id not in data["albums"].get(data["profile"], {}).values():
+            raise GoogleError("Choose an album created by Vireo and enable album access in Settings.")
+        ids: set[str] = set()
+        seen: set[str] = set()
+        body: Data = {"albumId": album_id, "pageSize": 100}
+        while True:
+            page = _request(_API + "mediaItems:search", token=self.token(connection),
+                            params={"fields": "mediaItems(id),nextPageToken"}, json=body.copy())
+            items = page.get("mediaItems", [])
+            if (page.keys() - {"mediaItems", "nextPageToken"} or not isinstance(items, list)
+                    or not all(isinstance(item, dict) for item in items)):
+                raise GoogleError("Could not verify the whole album. Refresh and try again.")
+            ids.update(_required(item, "id") for item in items)
+            if "nextPageToken" not in page:
+                self.current(connection)
+                return ids
+            cursor = _required(page, "nextPageToken")
+            if cursor in seen:
+                raise GoogleError("Google repeated an album page. Refresh and try again.")
+            seen.add(cursor)
+            body["pageToken"] = cursor
 
     def album(self, connection: str, title: str) -> str:
         if not title:
