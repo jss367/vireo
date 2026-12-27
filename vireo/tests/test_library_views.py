@@ -1649,3 +1649,28 @@ def test_folder_comparison_keeps_every_frame_when_one_cannot_be_measured(app_and
     assert selected() == {"1", "2"}
     unreadable.clear()
     assert selected() == {"1"}
+
+
+def test_folder_comparison_keeps_every_frame_when_one_was_not_measured(app_and_db, monkeypatch, tmp_path):
+    from services import folder_publication
+
+    _, db = app_and_db
+    monkeypatch.setattr(folder_publication, "_groups", lambda *args: [[1, 2]])
+
+    missing = ["Animal detector not installed"]
+
+    def compare(self, entry):
+        for reason in missing:
+            self.unmeasured[reason] += 1
+        return entry["photos"][:1]
+
+    monkeypatch.setattr(folder_publication.Publication, "choose", compare)
+
+    def selected():
+        result = folder_publication.prepare(db, str(tmp_path), str(tmp_path), [1, 2], True,
+                                            lambda: None, lambda *args: None)
+        return set(result["selected"])
+
+    assert selected() == {"1", "2"}
+    missing.clear()
+    assert selected() == {"1"}
