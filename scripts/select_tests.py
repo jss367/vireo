@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Pick the unit tests a change can affect.
 
-The full unit suite is ~7.5k tests and takes 11-23 minutes per OS leg in CI
-(3-4 minutes locally on all cores). Most PRs touch a handful of functions,
+The full unit suite has over 20,000 tests. Many PRs touch a handful of functions,
 and only a small fraction of tests ever execute those functions. This script
 turns a *test-impact map* (per-test line coverage recorded on ``main``) plus
 ``git diff`` into the list of tests that actually exercised the changed code.
@@ -20,8 +19,9 @@ Selection is conservative and precise at the same time:
 * A change outside any function (imports, constants, class bodies, module
   code) falls back to the full suite. Import-time values can flow through
   production modules without executing a line in the defining module under
-  a test context, so coverage cannot safely narrow them. A pure insertion
-  between functions (or at EOF beside a function) is treated the same way.
+  a test context, so coverage cannot safely narrow them. An exception for
+  new private helpers selects the whole module's tests when the original
+  module structure and import-time expressions are intact.
 * A changed or added unit-test file runs in full.
 * Non-Python files (templates, static assets, data, shell scripts, docs)
   select every unit-test file that mentions their basename, plus the tests
@@ -29,8 +29,9 @@ Selection is conservative and precise at the same time:
   through the templates that ``include``/``extend`` it, so a change to
   ``_navbar.html`` maps to every page that renders it; a static asset is
   chased through the templates that load it.
-* Non-test files inside a tests directory (contract snapshots, fixtures)
-  run the test files that mention them; if nothing does, the full suite.
+* Assets inside a tests directory (contract snapshots, fixtures) run the
+  tests that mention them. Unknown assets require the full suite. Node
+  test entry points already run in the required frontend job.
 * Anything that changes the harness itself (``conftest.py``, ``pyproject``,
   the test workflows, ``vireo/data``, this script) falls back to the full
   suite.
@@ -62,7 +63,7 @@ Usage::
 
     # Locally: run only what your branch can affect.
     python scripts/select_tests.py fetch-map
-    python scripts/select_tests.py --run -- -n auto -q
+    python scripts/select_tests.py --run -- -n 4 -q
 
     # After a full coverage run with contexts: package the map.
     python scripts/select_tests.py build-map --coverage-file .coverage
@@ -562,6 +563,94 @@ def is_unit_test_file(path: str) -> bool:
     return bool(_TEST_FILE_RE.match(path))
 
 
+def _frontend_runs_test(path: str, head: str, cwd: Path) -> bool:
+    """Only exempt standalone Node tests explicitly run by the frontend gate."""
+    entry = r"tests/frontend/[\w-]+\.test\.[cm]js"
+    if not re.fullmatch(entry, path):
+        return False
+    try:
+        scripts = json.loads(_show(head, "package.json", cwd) or "{}")["scripts"]
+        check = scripts["check:frontend"]
+        tests = scripts["test:frontend-checks"]
+    except (ValueError, KeyError, TypeError):
+        return False
+    return (
+        isinstance(check, str) and isinstance(tests, str)
+        and re.fullmatch(r"(?:npm run [\w:-]+ && )*npm run test:frontend-checks", check) is not None
+        and re.fullmatch(rf"node --test(?: {entry})+", tests) is not None
+        and path in tests.split()
+    )
+
+
+def _new_private_helpers(old: ast.Module, new: ast.Module, source: str) -> set[str]:
+    """Recognize new private functions without changing import-time behavior.
+
+    Ignore the bodies of existing top-level functions only. The order and
+    contents of all other statements, including defaults and decorators,
+    must still match. Rebinding an existing name can change old callers.
+    """
+    added = set()
+    kept = []
+    for stmt in new.body:
+        if isinstance(stmt, ast.FunctionDef) and stmt.name not in source:
+            if (
+                not re.fullmatch(r"_[a-zA-Z]\w*", stmt.name) or stmt.name in added
+                or stmt.decorator_list or stmt.type_params or stmt.args.defaults
+                or any(stmt.args.kw_defaults) or stmt.returns
+                or any(isinstance(arg, ast.arg) and arg.annotation for arg in ast.walk(stmt.args))
+            ):
+                return set()
+            added.add(stmt.name)
+        else:
+            kept.append(stmt)
+    if not added:
+        return set()
+    if len(old.body) != len(kept):
+        return set()
+    for before, after in zip(old.body, kept, strict=True):
+        if not isinstance(before, ast.FunctionDef) or not isinstance(after, ast.FunctionDef):
+            if not ast.compare(before, after):
+                return set()
+            continue
+        if not ast.compare(before, after):
+            nested = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            if before.decorator_list or any(
+                isinstance(child, nested) for stmt in before.body + after.body for child in ast.walk(stmt)
+            ):
+                return set()
+        before.body = []
+        after.body = []
+        if not ast.compare(before, after):
+            return set()
+    # Even an unchanged assignment like CACHE = build() may publish a
+    # changed function's return value to consumers at collection time.
+    if any(isinstance(node, ast.Call) for node in ast.walk(old)):
+        return set()
+    return added
+
+
+def _ambiguous_scope(
+    source: str, updated: str, hunks: list[Hunk], base: str, cwd: Path,
+) -> set[str] | None:
+    """Return added helpers, an empty set for comments, or None for a full run."""
+    try:
+        old, new = ast.parse(source), ast.parse(updated)
+    except SyntaxError:
+        return None
+    if all(kind == "ins" and not code for kind, _, code in hunks) and ast.compare(old, new):
+        return set()
+    helpers = _new_private_helpers(old, new, source)
+    if not helpers:
+        return None
+    # A caller elsewhere could already probe for an optional name at
+    # import time. Only a confirmed no-match permits the narrower plan.
+    result = subprocess.run(
+        ["git", "grep", "-q", "-w", "-E", "-e", "|".join(sorted(helpers)), base, "--", "*.py"],
+        cwd=cwd,
+    )
+    return helpers if result.returncode == 1 else None
+
+
 def classify(path: str) -> str:
     """One of ``full``, ``ignore``, ``test``, ``testasset``, ``source``, ``asset``, ``other``."""
     if path in FULL_SUITE_PATHS or path.startswith(FULL_SUITE_PREFIXES):
@@ -897,7 +986,30 @@ def _select_for_diff(
         sel.note("no files changed")
         return sel
 
+    # Decide broad fallbacks before doing a coverage lookup or searching
+    # every test for every changed symbol. Full runs need no selection list.
+    for _, path in changes:
+        if classify(path) == "full":
+            sel.force_full(f"{path} changed")
+            return sel
     hunks_by_path = old_side_hunks(base, head, cwd)
+    sources: dict[str, tuple[str, set[int] | None]] = {}
+    for status, path in changes:
+        if classify(path) != "source" or status == "A":
+            continue
+        hunks = hunks_by_path.get(path, [])
+        source = _show(base, path, cwd) or ""
+        widened = None if status == "D" or not hunks else impacted_lines(hunks, source)
+        if widened is None:
+            helpers = _ambiguous_scope(source, _show(head, path, cwd) or "", hunks, base, cwd) if status == "M" else None
+            if helpers is None or (helpers and not impact.has_file(path)):
+                sel.force_full(f"{path}: module-level or structurally ambiguous change")
+                return sel
+            if helpers:
+                sel.note(f"{path}: new private helpers {sorted(helpers)}, select all module coverage")
+            else:
+                widened = set()
+        sources[path] = (source, widened)
     checked_template_readers = False
     test_specs = _unit_test_pathspecs()
     source_specs = ["vireo/*.py", "scripts/*.py"]
@@ -907,9 +1019,6 @@ def _select_for_diff(
     for status, path in changes:
         kind = classify(path)
         if kind == "ignore":
-            continue
-        if kind == "full":
-            sel.force_full(f"{path} changed")
             continue
         if kind == "test":
             if status != "D":
@@ -927,8 +1036,9 @@ def _select_for_diff(
             mentioned = _add_mention_selections(path, base, head, cwd, impact, test_specs, sel)
 
         if kind == "testasset":
-            if not mentioned and status != "D":
+            if not mentioned and status != "D" and not _frontend_runs_test(path, head, cwd):
                 sel.force_full(f"{path} changed and no test file names it")
+                return sel
             continue
 
         if kind == "source":
@@ -942,8 +1052,7 @@ def _select_for_diff(
                 continue
 
             hunks = hunks_by_path.get(path, [])
-            source = _show(base, path, cwd) or ""
-            widened = None if (status == "D" or not hunks) else impacted_lines(hunks, source)
+            source, widened = sources[path]
 
             # A pure comment/whitespace edit alters no code path and no
             # structural contract; skip every fallback so the diff stays
@@ -980,21 +1089,21 @@ def _select_for_diff(
                         needle=name, word=True,
                     )
 
-            if widened is None:
-                # Coverage cannot safely narrow import-time changes. A constant
-                # may be copied into a production consumer during collection,
-                # then affect a test that executes only the consumer; neither
-                # the defining source nor direct test mentions establish that
-                # dependency in the map. Deletions, missing/invalid base
-                # source, and ambiguous insertions carry the same risk.
-                sel.force_full(f"{path}: module-level or structurally ambiguous change")
-                continue
-
             if not impact.has_file(path):
                 sel.note(f"{path}: not in map (never imported by a test)")
                 continue
 
             picked = impact.tests_for_lines(path, widened)
+            if widened is None:
+                # Include inspection and import-only consumers as whole files.
+                # A new helper has no lines in the map.
+                if not picked:
+                    sel.force_full(f"{path}: no test contexts for the module")
+                    return sel
+                for rev in (base, head):
+                    sel.files.update(_grep_files(Path(path).stem, rev, test_specs, cwd, word=True))
+                sel.files.update(node.split("::", 1)[0] for node in picked)
+                continue
             sel.note(f"{path}: {len(hunks)} hunks in {len(widened)} function lines -> {len(picked)} tests")
             sel.ids |= picked
             continue
@@ -1030,8 +1139,6 @@ def _select_for_diff(
                         sel.note(f"{path}: via '{name}' in {src} -> {len(picked)} tests")
             sel.note(f"{path}: referenced by {sorted(names)} -> {total} tests")
 
-    if sel.mode == "full":
-        return sel
     if not sel.files and not sel.ids:
         sel.mode = "none"
         sel.note("no unit test exercises the changed files")

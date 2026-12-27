@@ -148,7 +148,10 @@ def test_hosted_browser_journeys_use_two_workers_after_serial_photo_checks():
     assert [row["browser"] for row in windows] == ["chromium"]
     journeys = next(step for step in smoke["steps"] if step.get("id") == "journeys")
     photos = next(step for step in smoke["steps"] if step.get("id") == "photos")
-    assert smoke["steps"].index(photos) < smoke["steps"].index(journeys)
+    ports = next(step for step in smoke["steps"] if "netsh" in step.get("run", ""))
+    assert ports["if"] == "runner.os == 'Windows' && steps.worker.outputs.status_id == ''"
+    assert "netsh interface ipv4 set dynamicportrange tcp 16384 49152" in ports["run"]
+    assert smoke["steps"].index(photos) < smoke["steps"].index(ports) < smoke["steps"].index(journeys)
     assert "PYTEST_ADDOPTS" not in photos.get("env", {})
     assert journeys["env"]["PYTEST_ADDOPTS"] == "-n 2"
     assert journeys["run"] == "bash scripts/browser_smoke.sh ${{ matrix.browser }}"

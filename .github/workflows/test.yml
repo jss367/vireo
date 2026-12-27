@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      large_queue: ${{ steps.filter.outputs.large_queue }}
       windows_times: ${{ steps.times.outputs.cache-matched-key }}
       local: ${{ steps.filter.outputs.local }}
       verifier: ${{ steps.filter.outputs.verifier }}
@@ -117,6 +118,8 @@ jobs:
             // full-suite runs and dependency changes entirely on GitHub.
             const local = python && !full && pr.user.login === "jss367" &&
               pr.head.repo?.full_name === "jss367/vireo" && !paths.includes("pyproject.toml");
+            // Alternate consecutive workflow runs. Reruns keep the same number.
+            core.setOutput("large_queue", context.runNumber % 2 === 0 ? "large" : "large-2");
             core.setOutput("local", String(local));
             core.setOutput("qa", String(qa));
             core.setOutput("python", String(python));
@@ -266,10 +269,10 @@ jobs:
     name: ${{ matrix.os == 'windows-latest' && format('unit-windows ({0})', matrix.shard) || format('unit ({0})', matrix.shard) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    # Share one slot per OS and shard across large PRs. Smaller selections
-    # keep independent slots. Queue competing PRs without replacing them.
+    # Two slots per OS and shard. Keep the original group for one slot
+    # so older workflows still share it. Small selections stay independent.
     concurrency:
-      group: pr-unit-${{ matrix.os }}-${{ matrix.shard }}-${{ needs.changes.outputs.shards == '4' && 'large' || github.run_id }}
+      group: pr-unit-${{ matrix.os }}-${{ matrix.shard }}-${{ needs.changes.outputs.shards == '4' && (needs.changes.outputs.large_queue || 'large') || github.run_id }}
       queue: max
     strategy:
       fail-fast: false
@@ -642,6 +645,16 @@ jobs:
             build/photo-review/
             tests/e2e/photo_references/
           retention-days: 7
+
+      # Chromium fetches hundreds of modules per page from short-lived
+      # loopback servers. Two workers can exhaust Windows' dynamic ports.
+      - name: Expand the Windows browser runner's TCP port range
+        if: runner.os == 'Windows' && steps.worker.outputs.status_id == ''
+        shell: pwsh
+        run: |
+          netsh interface ipv4 set dynamicportrange tcp 16384 49152
+          if ($LASTEXITCODE -ne 0) { throw "Cannot expand the IPv4 TCP port range" }
+          netsh interface ipv4 show dynamicportrange tcp
 
       - name: Run critical browser journeys
         id: journeys
