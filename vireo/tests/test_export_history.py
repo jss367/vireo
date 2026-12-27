@@ -246,3 +246,15 @@ def test_survives_merge_and_deletion_never_deletes_export(client_with_photo, tmp
         deletion.delete({survivor: None})
     assert not db.photo_exports.records(survivor)
     assert Path(row["path"]).is_file()
+
+
+def test_publication_receipts_keep_settings_and_destination_specific_ids(client_with_photo):
+    app, db, pid = client_with_photo
+    with db.transaction():
+        db.photo_exports.publish("op", "Album", "2026-12-20T00:00:00Z", [
+            dict(photo_id=pid, status="pending", details={"quality": 92, "album": "Birds"}),
+        ])
+        db.photo_exports.outcome("op", pid, "saved", {"media_id": "media-1"})
+    event, = app.test_client().get(f"/api/photos/{pid}/exports").json["publications"]
+    assert event["status"] == "saved"
+    assert event["details"] == dict(quality=92, album="Birds", media_id="media-1")

@@ -426,6 +426,7 @@ def test_new_places_reviews_two_views_as_one_observation(live_server, page):
         "photos": [{"id": 2, "filename": "side.jpg"}], "photo_count": 2,
     }))
     page.route("**/api/inat/prepare/1", lambda r: r.fulfill(json=_prepared("direct", [])))
+    page.route("**/api/inat/prepare/2", lambda r: r.fulfill(json={**_prepared("direct", []), "filename": "side.jpg"}))
     submissions = []
 
     def accept(route):
@@ -456,6 +457,7 @@ def test_new_places_reviews_two_views_as_one_observation(live_server, page):
     page.get_by_label("side.jpg").check()
     page.get_by_role("button", name="Review observation").click()
     expect(page.locator("#inatCards")).to_contain_text("2 views of one individual")
+    expect(page.locator('.inat-selected img[alt="side.jpg"]')).to_have_count(1)
     expect(page.locator("#inatReviewBtn")).to_be_disabled()
     page.locator("#inatSubmitBtn").click()
     expect(page.locator("#receipt a")).to_have_text("View observation on iNaturalist")

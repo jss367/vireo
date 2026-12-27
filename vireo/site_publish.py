@@ -10,7 +10,9 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import threading
+import uuid
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
@@ -21,6 +23,7 @@ from config import config_value
 from export import (
     _get_photo_exif_data,
     load_export_image,
+    save_publication_jpeg,
 )
 from site_render import build_pages, foreign_files, plan_page_paths
 
@@ -126,11 +129,11 @@ def _export_image(vireo_dir, photo, rel_path, destination, options, folders,
         # for one bad image. A write error affects the whole destination.
         with contextlib.closing(img):
             image = BytesIO()
-            img.save(image, "JPEG", quality=int(options.get("quality", 88)))
+            save_publication_jpeg(img, image, int(options.get("quality", 88)))
             image_width, image_height = img.size
             img.thumbnail((THUMB_LONG_EDGE, THUMB_LONG_EDGE))
             thumb = BytesIO()
-            img.save(thumb, "JPEG", quality=THUMB_QUALITY)
+            save_publication_jpeg(img, thumb, THUMB_QUALITY)
             thumb_width, thumb_height = img.size
     except MemoryError as exc:
         raise MemoryError("Not enough memory to publish. Try a smaller image size.") from exc
@@ -279,11 +282,13 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
     photos_map = db.photos.get_by_ids(photo_ids) if photo_ids else {}
     recipes = db.edits.get_photo_recipes(photo_ids)
     # An edit saved during a long comparison always takes precedence.
-    for pid, recipe in options.get("recipe_overrides", {}).items():
-        recipes.setdefault(pid, recipe)
+    overrides = options.get("recipe_overrides", {})
+    automatic = overrides.keys() - recipes.keys()
+    recipes.update({pid: overrides[pid] for pid in automatic})
     exif_data = _get_photo_exif_data(db, photo_ids)
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
     image_paths = []
+    published = []
     exported = 0
     errors = []
 
@@ -309,6 +314,11 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
         if fields:
             exported += 1
             image_paths.extend([fields["image"], fields["thumb"]])
+            published.append({"photo_id": photo_id, "status": "published", "details": {
+                "image": fields["image"], "recipe": recipes.get(photo_id),
+                "automatic": photo_id in automatic, "quality": int(options.get("quality", 88)),
+                "max_size": options.get("max_size"), "include_locations": bool(options.get("include_locations")),
+            }})
             for ref, _context in refs[photo_id]:
                 ref.update(fields)
         elif err:
@@ -316,7 +326,7 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
 
         if progress_cb:
             progress_cb(i, total, db_photo.get("filename") or "")
-    return image_paths, exported, errors
+    return image_paths, exported, errors, published
 
 
 def _write_pages(staging_path, published_life_list, published_highlights,
@@ -363,7 +373,7 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
         if refusal:
             return {**unpublished, "errors": [refusal]}
 
-    image_paths, exported, errors = _export_photos(
+    image_paths, exported, errors, published = _export_photos(
         db, vireo_dir, staging, refs, options, progress_cb, cancel_check,
     )
     unpublished.update(exported_images=exported, errors=errors)
@@ -394,6 +404,16 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
                         image_paths + data_files + page_paths,
                         cancel_check, begin_commit):
         return unpublished
+
+    if published:
+        try:
+            for entry in published:
+                entry["details"]["folder"] = str(destination)
+            with db.transaction():
+                db.photo_exports.publish(str(uuid.uuid4()), "Website", generated_at, published)
+        except sqlite3.Error:
+            log.exception("Published site but could not record membership")
+            errors.append("Website published. Its photo history could not be saved.")
 
     return {
         "destination": destination,

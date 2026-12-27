@@ -1,59 +1,14 @@
 import {safeFetch} from '../navbar-shared-helpers.js';
 import {bindPublicationPreviews, publicationPreview} from './inat-preview.js';
 
-/** iNaturalist accepts up to 20 photos in one observation; the server enforces the same limit. */
-const MAX_VIEWS = 20;
-
-/** @param {InatQueueItem} item @param {boolean} editable */
-function viewsHtml(item, editable) {
-  const extra = item.additional_photo_ids;
-  if (!editable && !extra.length) return '';
-  const full = 1 + extra.length >= MAX_VIEWS;
-  return `<div class="inat-views">
-    ${extra.length ? `<div class="inat-view-list">${extra.map((id, i) => `<span class="inat-view">
-      <img src="/thumbnails/${id}.jpg" alt="View ${i + 2}">
-      ${editable ? `<button type="button" class="inat-view-remove" data-inat-remove-view="${id}"
-        aria-label="Remove view ${i + 2}" title="Remove this view">×</button>` : ''}</span>`).join('')}</div>
-      <span>${1 + extra.length} views of one individual</span>` : ''}
-    ${editable ? `<button type="button" class="inat-secondary" data-inat-add-view${full ? ' disabled' : ''}
-      title="${full ? 'One observation can include up to 20 photos.' : 'Add another photo of this animal to this observation'}">Add view</button>` : ''}
-  </div>`;
-}
-
-/**
- * Show the extra views with remove buttons and an Add view button that calls
- * ``addView`` with a function that redraws the list.
- * @param {HTMLElement} card @param {InatQueueItem} item
- * @param {(item: InatQueueItem, redraw: () => void) => void} addView
- */
-export function bindViews(card, item, addView) {
-  function redraw() {
-    const views = card.querySelector('.inat-views');
-    if (!views) return;
-    views.outerHTML = viewsHtml(item, true);
-    bind();
-  }
-  function bind() {
-    const views = /** @type {HTMLElement} */ (card.querySelector('.inat-views'));
-    views.querySelector('[data-inat-add-view]')?.addEventListener('click', () => addView(item, redraw));
-    views.querySelectorAll('[data-inat-remove-view]').forEach(button => button.addEventListener('click', () => {
-      const id = Number(/** @type {HTMLElement} */ (button).dataset.inatRemoveView);
-      item.additional_photo_ids = item.additional_photo_ids.filter(view => view !== id);
-      redraw();
-      /** @type {HTMLElement | null} */ (card.querySelector('[data-inat-add-view]'))?.focus();
-    }));
-  }
-  bind();
-}
-
 /**
  * The original and the photo that will be sent, followed by the extra views.
- * @param {InatQueueItem} item @param {boolean} [editable]
+ * @param {InatQueueItem} item
  */
-export function photoPreview(item, editable = false) {
+export function photoPreview(item) {
   return `<div class="inat-photo">
     ${publicationPreview(item, item.cardIndex, '')}
-    ${viewsHtml(item, editable)}
+    <div class="inat-views"></div>
   </div>`;
 }
 

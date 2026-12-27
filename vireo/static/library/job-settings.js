@@ -1,7 +1,7 @@
 // Both jobs are bound to the Library preview's manifest. Keep the same form
 // and selection when going back, and launch only the last reviewed request.
 import {button, dialog, el, failure, input, modal, node, panel, panelSignal} from './controls.js';
-import {configureExport, exportBody, renderExportPlan} from './export-settings.js';
+import {configureExport, exportBody, prepareExport, renderExportPlan} from './export-settings.js';
 import {configureProcess, processBody, renderProcessPlan} from './process-settings.js';
 import {request} from './shared.js';
 
@@ -73,11 +73,18 @@ export async function jobSettings(action,data,previous,targets) {
     try {
       /** @type {Data} */
       const body = {...(process ? processBody() : exportBody(data.count)),library_manifest:await manifest()};
+      const preparation = process ? null : await prepareExport(body,loading,signal);
+      if (signal.aborted) return;
       const plan = process ? await request('pipeline/plan',{...body,describe_run:true},signal) :
         await request('jobs/export/preflight',body,signal);
       if (signal.aborted || !dialog.open) return;
       if (process) body.expected_run = plan.run;
       const review = node('section','','lv-job-review');
+      if (preparation) {
+        review.append(node('p',preparation.automatic + ' automatic edits · ' + preparation.skipped +
+          ' photos omitted after comparison. Your saved edits are unchanged.'));
+        for (const message of preparation.review) review.append(node('p',message));
+      }
       const ready = process ? renderProcessPlan(review,plan) : renderExportPlan(review,plan,body);
       const back = button('Back to settings',() => {
         el('dialogError').replaceChildren();

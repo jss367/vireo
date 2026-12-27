@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import os
+import sqlite3
 import tempfile
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -42,6 +43,7 @@ from render_source import (
     recipe_source_dimensions as _recipe_source_dimensions,
 )
 from services import location_picks, photo_locations
+from services.photo_delivery import Delivery, View, render_view
 from services.retained_cache import guarded_reader
 from species_identity import SpeciesResolver, resolved_prediction_taxonomy
 from web.background_jobs import make_background_job
@@ -306,6 +308,7 @@ def _inat_export_work(
                 metadata = _inat_export_metadata(item)
 
                 try:
+                    override = resolve_preview(thread_db, photo_id, item.get("publication_token"), vireo_dir)
                     path = export_inat_photo(
                         thread_db,
                         vireo_dir,
@@ -314,7 +317,7 @@ def _inat_export_work(
                         metadata,
                         quality=quality,
                         working_copy_max_size=wc_max_size,
-                        recipe_override=resolve_preview(thread_db, photo_id, item.get("publication_token"), vireo_dir),
+                        recipe_override=override,
                     )
                     exported.append({
                         "photo_id": photo_id,
@@ -662,6 +665,28 @@ def create_inat_blueprint(
         _remember_inat_login(observer["login"])
         return jsonify(observer)
 
+    @blueprint.post("/api/inat/views")
+    def api_inat_views() -> ResponseReturnValue:
+        """Rank additional views within the current observation's scope."""
+        from services.inat_views import suggest
+        from web.life_list import trip_scope
+
+        db = get_db()
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Choose a photo.")
+        ids, exclude = body.get("selected"), body.get("exclude", [])
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 20 or not isinstance(exclude, list)
+                or len(exclude) > MAX_SELECTION_PHOTOS
+                or any(type(i) is not int or not 0 < i < 2**63 for i in ids + exclude)
+                or len(set(ids)) != len(ids)):
+            return json_error("Choose up to 20 distinct views.")
+        try:
+            trip = trip_scope(db, visual, preparing=True)
+        except ValueError as exc:
+            return json_error(str(exc))
+        return jsonify(views=suggest(db, os.path.dirname(db_path), ids, set(exclude), trip or {}))
+
     @blueprint.post("/api/jobs/prepare-inat")
     @background_job
     def api_prepare_inat(ctx: JobLaunch) -> ResponseReturnValue:
@@ -790,8 +815,11 @@ def create_inat_blueprint(
         user_cfg = cfg.load()
         account = oauth.account()
         mode = "direct" if account.login or user_cfg.get("inat_token") else "quick"
+        from publication import saved_preview
+
         try:
             prepared = prepare_edit(db, photo_id)
+            prepared["saved_token"] = saved_preview(db, photo_id)
         except ValueError as exc:
             return json_error(str(exc), 409)
 
@@ -991,10 +1019,10 @@ def create_inat_blueprint(
         return {}
 
     def _inat_upload_photo_path(
-        db: Database, photo: Row, fallback_path: str, directory: str,
+        db: Database, photo: Row, fallback_path: str, directory: str, override: JsonDict | None,
     ) -> tuple[str, None] | tuple[None, str]:
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
-        recipe = upload_recipe(db, photo)
+        recipe = override or upload_recipe(db, photo)
         if recipe is None:
             return _plain_upload_copy(fallback_path, directory, photo["id"])
 
@@ -1110,60 +1138,59 @@ def create_inat_blueprint(
             )
         )
 
-    def prepared_upload(
-        db: Database, photo: Row, token: Any, files: contextlib.ExitStack,
-    ) -> str:
-        """Use the comparison renderer. Keep a private JPEG only through this upload."""
-        from export import load_export_image
+    def prepare_views(
+        db: Database, photo: Row, data: JsonDict, directory: str,
+    ) -> tuple[list[View], ResponseReturnValue | None]:
+        """Validate all attachments and their order before any remote write."""
+        extra = data.get("additional_photo_ids", [])
+        if (not isinstance(extra, list) or len(extra) > 19
+                or any(type(pid) is not int or not 0 < pid < 2**63 for pid in extra)
+                or len(set(extra)) != len(extra) or photo["id"] in extra):
+            return [], json_error("Select up to 20 distinct photos for one observation.")
+        selected = [photo["id"], *extra]
+        order = data.get("view_order", selected)
+        tokens = data.get("view_tokens", {})
+        if (not isinstance(order, list) or any(type(pid) is not int for pid in order)
+                or sorted(order) != sorted(selected) or not isinstance(tokens, dict)
+                or not set(tokens) <= {str(pid) for pid in extra}):
+            return [], json_error("Refresh the observation and check the selected views.")
+        rows = {photo["id"]: photo}
+        for pid in extra:
+            other = db.photos.get_with_folder_path(pid)
+            if not other or not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
+                return [], json_error("Additional photo unavailable in this library", 404)
+            rows[pid] = other
         from publication import resolve_preview
 
-        pid = photo["id"]
-        media_dir = media_root(config["THUMB_CACHE_DIR"])
-        recipe = resolve_preview(db, pid, token, media_dir) or db.get_photo_edit_recipe(pid)
-        settings = db.effective_config()
-        directory = files.enter_context(tempfile.TemporaryDirectory(prefix="vireo-inat-"))
-        path = os.path.join(directory, f"{pid}.jpg")
-        image = load_export_image(
-            photo, media_dir, {photo["folder_id"]: photo["folder_path"]},
-            recipe=recipe, exif_data=photo["exif_data"],
-        )
-        with contextlib.closing(image):
-            # The source JPEG's comment or XMP can carry a withheld location.
-            image.info.clear()
-            image.save(path, format="JPEG", quality=config_value(settings, "working_copy_quality"))
-        return path
-
-    def prepare_views(
-        db: Database, photo: Row, extra_ids: Any, token: Any, files: contextlib.ExitStack, directory: str,
-    ) -> tuple[list[tuple[int, str]], ResponseReturnValue | None]:
-        """Resolve every selected view before creating the remote observation."""
-        if (not isinstance(extra_ids, list) or len(extra_ids) > 19
-                or any(type(pid) is not int or pid <= 0 for pid in extra_ids)
-                or len(set(extra_ids)) != len(extra_ids) or photo["id"] in extra_ids):
-            return [], json_error("Select up to 20 distinct photos for one observation.")
-        views = [photo]
-        for pid in extra_ids:
-            extra = db.photos.get_with_folder_path(pid)
-            if not extra or not db.workspace_folders.photo_in_workspace(pid, db.catalog_key):
-                return [], json_error("Additional photo unavailable in this library", 404)
-            views.append(extra)
+        media = media_root(config["THUMB_CACHE_DIR"])
+        private = any(k in data for k in ("view_order", "view_tokens", "copy_destination", "copy_preset"))
         uploads = []
-        for view in views:
-            if view is photo and token is not None:
-                try:
-                    uploads.append((view["id"], prepared_upload(db, view, token, files)))
-                except ValueError as exc:
-                    return [], json_error(str(exc), 409)
-                except OSError as exc:
-                    return [], json_error(str(exc), 500)
-                continue
+        for pid in order:
+            view = rows[pid]
+            token = data.get("publication_token") if pid == photo["id"] else tokens.get(str(pid))
             source = os.path.join(view["folder_path"], view["filename"])
             if not os.path.isfile(source) and not _offline_original_has_render_source(db, view):
                 return [], json_error("Photo file not found on disk", 404)
-            path, error = _inat_upload_photo_path(db, view, source, directory)
-            if path is None:
-                return [], json_error(error or "Photo could not be prepared", 500)
-            uploads.append((view["id"], path))
+            try:
+                override = resolve_preview(db, pid, token, media)
+                if os.path.isfile(source) and (private or token is not None):
+                    uploads.append(render_view(db, media, view, override, directory))
+                else:
+                    # Offline RAW frames may have only a smaller working copy.
+                    # The full-size folder renderer deliberately rejects those.
+                    path, error = _inat_upload_photo_path(db, view, source, directory, override)
+                    if path is None:
+                        return [], json_error(error or "Photo could not be prepared", 500)
+                    if (private or token is not None) and os.path.dirname(path) != directory:
+                        import shutil
+                        path = shutil.copyfile(path, os.path.join(directory, f"offline-{pid}.jpg"))
+                    recipe = override or db.get_photo_edit_recipe(pid)
+                    quality = 95 if upload_recipe(db, view) is None else config_value(db.effective_config(), "working_copy_quality")
+                    uploads.append(View(view, path, recipe, quality, bool(override)))
+            except ValueError as exc:
+                return [], json_error(str(exc), 409)
+            except OSError as exc:
+                return [], json_error(str(exc), 500)
         return uploads, None
 
     def upload_token(user_cfg: JsonDict, submissions: list[JsonDict]) -> str:
@@ -1238,31 +1265,31 @@ def create_inat_blueprint(
             return json_error("Photo not found in the library.", 404)
         with contextlib.ExitStack() as files:
             directory = files.enter_context(tempfile.TemporaryDirectory(prefix="vireo-inat-"))
-            uploads, error = prepare_views(db, photo, [], data.get("publication_token"), files, directory)
+            uploads, error = prepare_views(db, photo, data, directory)
             if error:
                 return error
             # Notes travel via XMP. Never rewrite an edited render in the shared cache.
             path = os.path.join(directory, "review.jpg")
+            delivery = Delivery(db, uploads)
             try:
-                shutil.copyfile(uploads[0][1], path)
+                shutil.copyfile(uploads[0].path, path)
+                uploads[0].path = path
                 write_inat_metadata(path, {"description": data.get("description")}, for_review=True)
+                delivery.prepare(data, media_root(config["THUMB_CACHE_DIR"]), review=True)
+            except (OSError, InatExportError, ValueError, sqlite3.Error) as exc:
+                return jsonify(error=f"Nothing uploaded. {exc}", before_upload=True, **delivery.result()), 400
+            try:
                 url = inat.upload_for_review(
                     token, path, taxon_id=data.get("taxon_id"), taxon_name=data.get("taxon_name"),
                     observed_on=data.get("observed_on"), latitude=lat, longitude=lng,
                     positional_accuracy=data.get("positional_accuracy"),
                 )
             except inat.InatAuthError as exc:
-                oauth.invalidate(token)
-                if oauth.account().login:
-                    return json_error(str(exc), 401)
-                return json_error(
-                    "The saved iNaturalist token has expired. Paste a new token.", 401, code=TOKEN_NEEDED,
-                )
-            except inat.InatApiError as exc:
-                return json_error(str(exc), 502)
-            except (OSError, InatExportError) as exc:
-                return json_error(str(exc), 500)
-        return jsonify({"review_url": url})
+                return rejected_token(delivery, token, str(exc))
+            except (inat.InatApiError, OSError, ValueError) as exc:
+                return jsonify(error=str(exc), **delivery.result()), 502
+            delivery.mark(uploads[0], "review")
+        return jsonify({"review_url": url, **delivery.result()})
 
     @blueprint.route("/api/inat/submit", methods=["POST"])
     @guarded_reader("inat-uploads")
@@ -1314,14 +1341,16 @@ def create_inat_blueprint(
 
         return start_operation(ctx, "inat-submit", submissions, work, exclusive=True, config={"total": len(submissions)})
 
-    def submit_one(files: contextlib.ExitStack, db: Database, data: JsonDict) -> ResponseReturnValue:
+    def submit_one(
+        files: contextlib.ExitStack, db: Database, data: JsonDict, token: str | None = None,
+    ) -> ResponseReturnValue:
         import config as cfg
         import inat
 
         user_cfg = cfg.load()
         if error := _tag_error(data) or _observation_accuracy_error(data):
             return json_error(error)
-        token = upload_token(user_cfg, [data])
+        token = token or upload_token(user_cfg, [data])
         photo_id = data.get("photo_id")
         if not photo_id:
             return json_error("photo_id is required")
@@ -1335,20 +1364,11 @@ def create_inat_blueprint(
             )
 
         directory = files.enter_context(tempfile.TemporaryDirectory(prefix="vireo-inat-"))
-        uploads, error = prepare_views(
-            db, photo, data.get("additional_photo_ids", []), data.get("publication_token"), files, directory,
-        )
+        uploads, error = prepare_views(db, photo, data, directory)
         if error:
             return error
 
-        # Use overrides from request, or fall back to DB data. The helper
-        # picks the highest-confidence prediction from the CURRENT
-        # fingerprint, scoped to the library, and respecting the
-        # effective library detector_confidence floor — submitting a
-        # stale or below-threshold taxon to iNaturalist is permanent and
-        # not easily reversible. A location pick is left out: its species
-        # goes to iNaturalist only when the request names it, which the
-        # dialog does after showing the pick's sentence.
+        # Only send the observation fields reviewed for the original selection.
         min_conf = config_value(db.get_effective_config(user_cfg), "detector_confidence")
         pred = db.predictions.get_top_for_photo(
             photo_id, min_detector_confidence=min_conf, location_pick=False,
@@ -1370,11 +1390,18 @@ def create_inat_blueprint(
             lat = photo_lat
             lng = photo_lng
 
+        from inat_export import InatExportError
+        delivery = Delivery(db, uploads)
+        try:
+            delivery.prepare(data, media_root(config["THUMB_CACHE_DIR"]))
+        except (ValueError, OSError, InatExportError, sqlite3.Error) as exc:
+            return jsonify(error=f"Nothing uploaded. {exc}", before_upload=True, **delivery.result()), 400
+
         try:
             obs_id, obs_url = inat.submit_observation(
                 token=token,
                 taxon_id=data.get("taxon_id"),
-                photo_path=uploads[0][1],
+                photo_path=uploads[0].path,
                 taxon_name=taxon,
                 observed_on=observed_on,
                 latitude=lat,
@@ -1385,141 +1412,58 @@ def create_inat_blueprint(
                 geoprivacy=data.get("geoprivacy", "open"),
             )
         except inat.InatAuthError as e:
-            oauth.invalidate(token)
-            if oauth.account().login:
-                return json_error(str(e), 401)
-            return json_error(
-                "The saved iNaturalist token has expired. Paste a new token.", 401, code=TOKEN_NEEDED,
-            )
+            return rejected_token(delivery, token, str(e))
         except inat.InatPartialUploadError as e:
+            delivery.mark(uploads[0], "unconfirmed", e.observation_id)
             if isinstance(e.__cause__, inat.InatAuthError):
                 oauth.invalidate(token)
             return jsonify({
                 "error": str(e),
-                "partial": True,
+                "partial": True, **delivery.result(),
                 "observation_id": e.observation_id,
                 "observation_url": e.observation_url,
             }), 502
         except inat.InatApiError as e:
-            return json_error(str(e), 502)
+            return jsonify(error=str(e), **delivery.result()), 502
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return jsonify(error="Upload unconfirmed. Check iNaturalist before trying again.",
+                           unconfirmed=True, **delivery.result()), 502
 
-        with db.transaction():
-            db.inat.record_submission(photo_id, obs_id, obs_url)
-        return attach_extra_views(db, inat, token, obs_id, obs_url, uploads[1:])
+        delivery.mark(uploads[0], "attached", obs_id, obs_url)
+        return attach_extra_views(delivery, inat, token, obs_id, obs_url)
+
+    def rejected_token(delivery: Delivery, token: str, message: str) -> ResponseReturnValue:
+        delivery.mark(delivery.views[0], "unsent")
+        oauth.invalidate(token)
+        if oauth.account().login:
+            return jsonify(error=message, code="unauthorized", **delivery.result()), 401
+        return jsonify(error="The saved iNaturalist token has expired. Paste a new token.",
+                       code=TOKEN_NEEDED, **delivery.result()), 401
 
     def attach_extra_views(
-        db: Database, inat: ModuleType, token: str, obs_id: Any, obs_url: Any,
-        uploads: list[tuple[int, str]],
+        delivery: Delivery, inat: ModuleType, token: str, obs_id: Any, obs_url: Any,
     ) -> ResponseReturnValue:
-        """Attach the remaining views to the created observation."""
-        for pid, path in uploads:
+        """Preserve the created observation even if a later attachment fails."""
+        from requests import RequestException
+
+        for view in delivery.views[1:]:
+            delivery.mark(view, "unconfirmed", obs_id)
             try:
-                inat.upload_photo(token, obs_id, path)
-            except (inat.InatApiError, inat.InatAuthError, OSError, ValueError) as exc:
+                inat.upload_photo(token, obs_id, view.path)
+            except (inat.InatApiError, inat.InatAuthError, OSError, ValueError, RequestException) as exc:
                 if isinstance(exc, inat.InatAuthError):
                     oauth.invalidate(token)
-                return jsonify({"error": f"Observation created. Could not attach photo {pid}: {exc}",
-                                "partial": True, "observation_id": obs_id, "observation_url": obs_url}), 502
-            with db.transaction():
-                db.inat.record_submission(pid, obs_id, obs_url)
-        return jsonify({"observation_id": obs_id, "observation_url": obs_url})
-
-    def _submit_batch_item(
-        db: Database, inat: ModuleType, token: str, min_conf: float, sub: JsonDict,
-        files: contextlib.ExitStack, directory: str,
-    ) -> JsonDict:
-        """Submit one batch entry; the entry's result row."""
-        # The entry's raw value: the photo lookup below rejects any non-id.
-        photo_id: Any = sub.get("photo_id")
-        if error := _tag_error(sub) or _observation_accuracy_error(sub):
-            return {"photo_id": photo_id, "error": error}
-        has_latitude = "latitude" in sub
-        has_longitude = "longitude" in sub
-        if has_latitude != has_longitude:
-            return {
-                "photo_id": photo_id,
-                "error": "latitude and longitude must be provided together",
-            }
-        photo = db.photos.get_with_folder_path(photo_id)
-        if not photo:
-            return {"photo_id": photo_id, "error": "Photo not found"}
-        if not db.workspace_folders.photo_in_workspace(photo_id, db.catalog_key):
-            return {
-                "photo_id": photo_id,
-                "error": (
-                    f"Photo {photo_id} does not belong to the library"
-                ),
-            }
-
-        photo_path = os.path.join(photo["folder_path"], photo["filename"])
-        if not os.path.isfile(photo_path):
-            return {"photo_id": photo_id, "error": "Photo file not found on disk"}
-
-        if sub.get("publication_token") is not None:
-            try:
-                upload_path = prepared_upload(db, photo, sub["publication_token"], files)
-            except (OSError, ValueError) as exc:
-                return {"photo_id": photo_id, "error": str(exc)}
-        else:
-            upload_path, upload_error = _inat_upload_photo_path(db, photo, photo_path, directory)
-            if upload_error:
-                return {"photo_id": photo_id, "error": upload_error}
-
-        # Current-fingerprint + library-scoped top prediction,
-        # respecting the active detector_confidence floor — avoids
-        # submitting a stale-label-set or now-hidden taxon to iNaturalist.
-        # A location pick is left out, as in the single submission.
-        pred = db.predictions.get_top_for_photo(
-            photo_id, min_detector_confidence=min_conf, location_pick=False,
-        )
-
-        taxon, observed_on, photo_lat, photo_lng, radius = _observation_defaults(
-            db, photo, photo_id, sub, pred,
-        )
-        if has_latitude:
-            lat = sub["latitude"]
-            lng = sub["longitude"]
-        else:
-            lat = photo_lat
-            lng = photo_lng
-
-        try:
-            obs_id, obs_url = inat.submit_observation(
-                token=token,
-                photo_path=upload_path,
-                taxon_name=taxon,
-                observed_on=observed_on,
-                latitude=lat,
-                longitude=lng,
-                positional_accuracy=radius,
-                description=sub.get("description"),
-                tags=sub.get("tags"),
-                geoprivacy=sub.get("geoprivacy", "open"),
-            )
-            with db.transaction():
-                db.inat.record_submission(photo_id, obs_id, obs_url)
-            return {"photo_id": photo_id, "observation_id": obs_id, "observation_url": obs_url}
-        except inat.InatPartialUploadError as e:
-            if isinstance(e.__cause__, inat.InatAuthError):
-                oauth.invalidate(token)
-            return {
-                "photo_id": photo_id,
-                "error": str(e),
-                "partial": True,
-                "observation_id": e.observation_id,
-                "observation_url": e.observation_url,
-            }
-        except (inat.InatAuthError, inat.InatApiError) as e:
-            if isinstance(e, inat.InatAuthError):
-                oauth.invalidate(token)
-            return {"photo_id": photo_id, "error": str(e)}
+                return jsonify({"error": f"Observation created. Check attachment {view.photo['filename']}: {exc}",
+                                "partial": True, "observation_id": obs_id, "observation_url": obs_url,
+                                **delivery.result()}), 502
+            delivery.mark(view, "attached", obs_id, obs_url)
+        return jsonify({"observation_id": obs_id, "observation_url": obs_url, **delivery.result()})
 
     @blueprint.route("/api/inat/submit-batch", methods=["POST"])
     @guarded_reader("inat-uploads")
     def api_inat_submit_batch() -> ResponseReturnValue:
         """Submit multiple observations to iNaturalist."""
         import config as cfg
-        import inat
 
         user_cfg = cfg.load()
         submissions = (request.json or {}).get("submissions", [])
@@ -1528,15 +1472,14 @@ def create_inat_blueprint(
         token = upload_token(user_cfg, submissions)
 
         db = get_db()
-        # Resolve the effective library detector_confidence floor once for
-        # the whole batch — read-time thresholding means below-threshold
-        # detections should never seed an iNat submission.
-        min_conf = config_value(db.get_effective_config(user_cfg), "detector_confidence")
         results = []
         for sub in submissions:
             with contextlib.ExitStack() as files:
-                directory = files.enter_context(tempfile.TemporaryDirectory(prefix="vireo-inat-"))
-                results.append(_submit_batch_item(db, inat, token, min_conf, sub, files, directory))
+                response = current_app.make_response(submit_one(files, db, sub, token))
+                result = response.get_json()
+                result.pop("request_id", None)
+                result.pop("code", None)
+                results.append({"photo_id": sub.get("photo_id"), **result})
 
         return jsonify({"results": results})
 

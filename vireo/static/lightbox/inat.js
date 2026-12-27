@@ -1,6 +1,7 @@
 import { _lbGuardReadOnly, _lbPageBrowseDisabledHint } from './state.js';
-import {bindCoordinates, bindPreview, bindTags, bindViews, chooseObservation, choosePhoto, directFields, photoPreview, validRadius} from './inat-review.js';
-import { bindPublicationPreviews } from './inat-preview.js';
+import {bindCoordinates, bindPreview, bindTags, chooseObservation, choosePhoto, directFields, photoPreview, validRadius} from './inat-review.js';
+import {addCopies, copySettings, showCopies} from './inat-copies.js';
+import {bindViews, orderedViews} from './inat-views.js';
 import { editInatReview, takeInatReview } from '../navbar-edit-nav.js';
 import { bindExternalLinks, safeEventSource, safeFetch, showToast } from '../navbar-shared-helpers.js';
 
@@ -57,6 +58,7 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
     edit_recipe: data.edit_recipe,
     publication_recipe: data.publication_recipe,
     publication_token: data.publication_token,
+    saved_token: data.saved_token,
     publication_warning: data.publication_warning,
     already_submitted: data.already_submitted,
     existing_url: data.existing_observation_url,
@@ -315,13 +317,14 @@ async function resumeInatReview(key) {
   const current = ++preparationRequest;
   showInatPreparation();
   try {
-    /** @type {{recipe:LightboxRecipe|null}} */
-    const saved = await safeFetch('/api/photos/' + item.photo_id + '/edit-recipe', {}, {toast:false});
+    /** @type {InatPreparedPhoto} */
+    const saved = await safeFetch('/api/inat/prepare/' + item.photo_id, {}, {toast:false});
     if (current !== preparationRequest) return;
     // A save supersedes the signed suggestion. Discarding the draft leaves
     // the original suggestion available to accept or decline as before.
-    if (saved.recipe) {
-      item.edit_recipe = saved.recipe;
+    item.saved_token = saved.saved_token;
+    if (saved.edit_recipe) {
+      item.edit_recipe = saved.edit_recipe;
       delete item.publication_recipe;
       delete item.publication_token;
       if (item.comparison) delete item.comparison.preparation;
@@ -368,7 +371,7 @@ export function bindInatReviewReturn() {
 /** @param {InatQueueItem} item @param {number} idx */
 function previewToken(item, idx) {
   const choice = /** @type {HTMLInputElement | null} */ (document.getElementById('inatAuto' + idx));
-  return choice && !choice.checked ? undefined : item.publication_token;
+  return choice && !choice.checked ? item.saved_token : item.publication_token || item.saved_token;
 }
 
 /** @param {string} title @param {string} [sendLabel] */
@@ -383,6 +386,7 @@ function showInatDialog(title, sendLabel = '') {
 
   document.getElementById('inatTokenSetup')?.remove();
   document.getElementById('inatPicker')?.remove();
+  document.getElementById('inatCopies')?.remove();
   document.getElementById('inatAccount')?.remove();
   const cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
   cards.replaceChildren();
@@ -562,7 +566,10 @@ function reopenInatSubmission() {
     if (status) { status.className = 'inat-card-status'; status.textContent = ''; }
   });
   /** @type {HTMLElement} */ (document.getElementById('inatProgress')).style.display = 'none';
+  document.querySelectorAll('#inatCopies input, #inatCopies select, #inatCopies button, #inatOpenAfter')
+    .forEach(control => control.removeAttribute('disabled'));
   btn.disabled = false;
+  updateInatReview();
   btn.textContent = inatQueue.length === 1 ? 'Publish now'
     : pending === 1 ? 'Send to iNaturalist' : 'Send ' + pending + ' observations';
   const cancel = document.querySelector('#inatActions .modal-btn-cancel'); if (cancel) cancel.textContent = 'Cancel';
@@ -575,21 +582,13 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
   _inatQuickFailures = (failures || []).slice();
   const cards = showInatDialog('Send to iNaturalist');
   showInatTokenSetup('Direct submission needs an iNaturalist token.', 'for 24 hours of manual access.', () => {
-    if (!inatQueue[0]?.additional_photo_ids.length) _inatApplyQuickChoicesToQueue();
+    _inatApplyQuickChoicesToQueue();
     openInatModal(_inatQuickFailures);
   });
-  if (items[0]?.additional_photo_ids.length) {
-    const first = items[0];
-    if (first) {
-      cards.innerHTML = photoPreview({...first, publication_recipe: undefined});
-      bindPublicationPreviews(cards, () => undefined, () => {});
-    }
-    return;
-  }
   const handoff = document.createElement('div');
   handoff.className = 'inat-handoff';
   handoff.innerHTML = `<div><strong>Upload through your browser</strong>
-    <p>Export the selected details and tags with each JPEG, then add it on the upload page.</p></div>
+    <p>Export the selected details and tags with each JPEG. Group views of one individual into one observation on the upload page.</p></div>
     <button type="button" class="modal-btn modal-btn-primary" id="inatQuickExportBtn"></button>
     <div class="inat-card-status" id="inatQuickExportStatus"></div>`;
   handoff.querySelector('button')?.addEventListener('click', exportInatQuickPhotos);
@@ -676,7 +675,7 @@ function _inatApplyQuickChoicesToQueue() {
   choices.forEach(function(choice, idx) {
     var item = inatQueue[idx];
     if (!item) return;
-    if (!choice.publication_token) {
+    if (choice.publication_token !== item.publication_token) {
       item.publication_token = undefined;
       item.publication_recipe = undefined;
     }
@@ -773,17 +772,33 @@ function _inatWatchExport(/** @type {InatExportRun} */ run, /** @type {number} *
   _inatExportStream = exportStream;
 }
 
+function readyViews() {
+  const missing = inatQueue.find(item => !item.submitted &&
+    item.additional_photo_ids.some(id => !item.viewDetails?.[id]));
+  if (!missing) return true;
+  selectObservation(missing.cardIndex);
+  showToast('Check the previews of all views before continuing.', 'warning');
+  return false;
+}
+
 export async function exportInatQuickPhotos() {
   var status = /** @type {HTMLElement} */ (document.getElementById('inatQuickExportStatus'));
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('inatQuickExportBtn'));
-  if (!button || button.disabled || !validInatTags()) return;
+  if (!button || button.disabled || !validInatTags() || !readyViews()) return;
   var queue = inatQueue;
-  var itemCount = queue.length;
+  const choices = button.dataset.manual ? inatQueue.map(manualExportFields) : _inatQuickExportSubmissions();
+  var submissions = choices.flatMap((choice, i) => {
+    const item = queue[i];
+    if (!item) return [];
+    return orderedViews(item).map(id => ({...choice, photo_id:id,
+      publication_token:id === item.photo_id ? choice.publication_token : item.viewDetails?.[id]?.publication_token || item.viewDetails?.[id]?.saved_token}));
+  });
+  var itemCount = submissions.length;
   /** @type {InatExportRun} */ var run = {
     status: status, button: button, generation: _inatModalGeneration, itemCount: itemCount,
-    label: itemCount === 1 ? 'Export JPEG…' : 'Export ' + itemCount + ' JPEGs…',
+    label: button.textContent || 'Export JPEG…',
   };
-  var submissions = _inatQuickExportSubmissions();
+
   var destination;
   button.disabled = true;
   lockObservationList(true);
@@ -838,6 +853,7 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
     document.getElementById('inatActions')?.prepend(account);
   }
   addSingleActions();
+  void addCopies(_inatPickExportFolder);
   reviewObservations(cards, false, failures);
   // Tags, views, coordinates and geoprivacy decide whether review is possible.
   if (!cards.dataset.inatReviewBound) {
@@ -879,7 +895,7 @@ function observationCard(item, quick, failures) {
   card.id = 'inatCard' + idx;
   card.hidden = true;
   card.innerHTML = `<div class="inat-card-status" id="inatStatus${idx}" role="status"></div>
-    ${photoPreview(item, !quick)}
+    ${photoPreview(item)}
     <div class="inat-card-fields">
       ${_inatAlreadySubmittedWarning(item)}
       ${_inatSpeciesChoiceHtml(item, idx)}
@@ -888,7 +904,13 @@ function observationCard(item, quick, failures) {
     </div>`;
   bindExternalLinks(card);
   bindPreview(card, item, entry => editInatPhoto(entry, quick, failures));
-  if (!quick) bindViews(card, item, addView);
+  bindViews(card, item, inatQueue, addView, () => {
+    if (quick) {
+      const button = document.getElementById('inatQuickExportBtn');
+      const count = inatQueue.reduce((n, entry) => n + orderedViews(entry).length, 0);
+      if (button) button.textContent = count === 1 ? 'Export JPEG…' : 'Export ' + count + ' JPEGs…';
+    } else updateInatReview();
+  });
   bindTags(card, item, quick);
   bindCoordinates(card, item, quick);
   _inatBindSpeciesChoices(card, quick ? _inatQuickSpeciesChanged : _inatDirectSpeciesChanged);
@@ -903,6 +925,7 @@ function observationCard(item, quick, failures) {
 function selectObservation(idx) {
   const cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
   cards.querySelectorAll('.inat-card').forEach(card => card.toggleAttribute('hidden', card.id !== 'inatCard' + idx));
+  document.getElementById('inatCard' + idx)?.dispatchEvent(new Event('inat:visible'));
   cards.scrollTop = 0;
   const strip = /** @type {HTMLElement} */ (document.getElementById('inatStrip'));
   strip.querySelector('[aria-current]')?.removeAttribute('aria-current');
@@ -931,6 +954,9 @@ function refreshObservations(quick, current) {
   button.textContent = quick ? (count === 1 ? 'Export JPEG…' : 'Export ' + count + ' JPEGs…')
     : count === 1 ? 'Publish now' : 'Send ' + count + ' observations';
   if (!quick) updateInatReview();
+  else if (inatQueue.some(item => item.additional_photo_ids.length)) {
+    button.textContent = 'Export ' + inatQueue.reduce((n, item) => n + orderedViews(item).length, 0) + ' JPEGs…';
+  }
   const strip = /** @type {HTMLElement} */ (document.getElementById('inatStrip'));
   strip.hidden = count < 2;
   strip.replaceChildren();
@@ -1039,6 +1065,9 @@ function readInatSubmission(item) {
     taxon_id: item.comparison?.name === taxon ? item.comparison.id : undefined,
     expected_login: item.comparison?.login,
     additional_photo_ids: item.additional_photo_ids,
+    ...copySettings(),
+    view_order: orderedViews(item),
+    view_tokens: Object.fromEntries(item.additional_photo_ids.map(id => [id, item.viewDetails?.[id]?.publication_token || item.viewDetails?.[id]?.saved_token])),
     observed_on: field('inatDate'),
     latitude: lat === '' ? null : Number(lat),
     longitude: lng === '' ? null : Number(lng),
@@ -1053,13 +1082,27 @@ function readInatSubmission(item) {
 // dialog opened while an old upload finishes must still check eligibility.
 let reviewingGeneration = -1;
 
+/** The browser uploader cannot carry geoprivacy. Keep exact coordinates out of manual copies.
+ * @param {InatQueueItem} item */
+function manualExportFields(item) {
+  const {taxon_name, observed_on, tags, description, publication_token} = readInatSubmission(item);
+  return {taxon_name, observed_on, tags, description, publication_token, include_taxon:!!taxon_name,
+    include_date:!!observed_on, include_description:!!description, include_location:false};
+}
+
 /** Offer review on iNaturalist and opening the result. updateInatReview shows them for one observation. */
 function addSingleActions() {
   const submit = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
   const options = document.createElement('div');
   options.id = 'inatSingleOptions';
   options.innerHTML = '<p id="inatReviewHint" aria-live="polite"></p>' +
+    '<div id="inatManual" hidden><button type="button" class="inat-link" data-manual="true" id="inatQuickExportBtn">' +
+    'Export all JPEGs…</button> without GPS for <a href="https://www.inaturalist.org/observations/upload" ' +
+    'target="_blank" rel="noopener" data-external-link>browser upload</a>. Group the files as one observation.' +
+    '<div id="inatQuickExportStatus" role="status"></div></div>' +
     '<label><input type="checkbox" id="inatOpenAfter"> Open after publishing</label>';
+  options.querySelector('button')?.addEventListener('click', exportInatQuickPhotos);
+  bindExternalLinks(options);
   submit.parentElement?.before(options);
   const open = /** @type {HTMLInputElement} */ (options.querySelector('input'));
   open.checked = isVireoDesktop();
@@ -1084,20 +1127,26 @@ function updateInatReview() {
   const submit = document.getElementById('inatSubmitBtn');
   const item = inatQueue[0];
   if (!options || !review || !hint || !submit || !item || reviewingGeneration === _inatModalGeneration) return;
+  const copies = document.querySelector('#inatCopies label span');
+  const count = inatQueue.reduce((n, entry) => n + (entry.submitted ? 0 : orderedViews(entry).length), 0);
+  if (copies) copies.textContent = count > 1 ? '(' + count + ' files)' : '';
   const single = inatQueue.length === 1;
   options.hidden = review.hidden = !single;
+  options.querySelector('#inatManual')?.toggleAttribute('hidden', !item.additional_photo_ids.length);
   submit.classList.toggle('modal-btn-primary', !single);
   if (!single || !document.getElementById('inatTaxon' + item.cardIndex)) return;
   const observation = readInatSubmission(item);
   const located = usableInatCoordinates(observation);
   let reason = '';
   if (item.additional_photo_ids.length) {
-    reason = 'Review on iNaturalist supports one photo. Remove the other views to review, or publish directly.';
+    reason = 'Review each view here. Publishing sends them together. The iNaturalist review form accepts one photo.';
   } else if (observation.tags.length) {
     reason = 'iNaturalist’s form can’t preset tags. Omit the tags to review, or publish directly with them.';
   } else if (located && observation.geoprivacy !== 'open') {
     reason = 'iNaturalist’s form can’t preset geoprivacy. Omit coordinates to review, or publish directly with this setting.';
   }
+  if (!submit.hasAttribute('disabled')) submit.textContent = item.additional_photo_ids.length
+    ? 'Publish 1 observation with ' + orderedViews(item).length + ' photos' : 'Publish now';
   review.disabled = !!reason;
   hint.textContent = reason || 'Review uploads the photo with any notes. You save the observation on iNaturalist.' +
     (located ? ' The link includes exact coordinates.' : '');
@@ -1129,6 +1178,11 @@ async function openInatResult(tab, url) {
 }
 
 function checkedSubmissions() {
+  if (!readyViews()) return null;
+  if (copySettings().copy_destination === '') {
+    showToast('Choose an available preset or folder, or turn off Save local copies.', 'warning');
+    return null;
+  }
   const submissions = inatQueue.map(readInatSubmission);
   const invalid = submissions.findIndex(s =>
     ((s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s)) ||
@@ -1148,7 +1202,7 @@ function checkedSubmissions() {
 function lockInatActions() {
   const controls = document.querySelectorAll(/** @type {'input'} */ (
     '#inatCards input, #inatCards select, #inatCards textarea, #inatCards button, ' +
-    '#inatReviewBtn, #inatSubmitBtn, #inatOpenAfter, #inatAdd, #inatRemove'
+    '#inatCopies input, #inatCopies select, #inatCopies button, #inatReviewBtn, #inatSubmitBtn, #inatOpenAfter, #inatAdd, #inatRemove'
   ));
   const enabled = Array.from(controls).filter(control => !control.disabled);
   enabled.forEach(control => { control.disabled = true; });
@@ -1174,11 +1228,12 @@ async function reviewOnInat() {
   const unlock = lockInatActions();
   reviewingGeneration = generation;
   review.textContent = 'Uploading photo…';
-  let url;
+  let url, saved;
   try {
-    const result = await /** @type {Promise<{review_url: string}>} */ (safeFetch('/api/inat/review', {
+    const result = await /** @type {Promise<{review_url: string} & import('./inat-copies.js').CopyResult>} */ (safeFetch('/api/inat/review', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(submission),
     }, {toast: false}));
+    saved = result;
     url = result.review_url;
     if (!url) throw new Error('iNaturalist did not return a review link.');
   } catch (error) {
@@ -1186,6 +1241,7 @@ async function reviewOnInat() {
     tab?.close();
     if (generation !== _inatModalGeneration) return;
     unlock();
+    showCopies(options, /** @type {{body?:import('./inat-copies.js').CopyResult}} */ (error).body || {});
     review.textContent = 'Review on iNaturalist';
     if (/** @type {{code?: string}} */ (error).code === 'inat_token_needed') {
       // Ask for a new token in place so the filled-in details are kept.
@@ -1207,6 +1263,7 @@ async function reviewOnInat() {
   if (cancel) cancel.textContent = 'Close';
   options.innerHTML = 'Photo uploaded. Sign in to the same iNaturalist account and click Save observation there. ' +
     '<a href="' + escapeAttr(url) + '" data-external-link target="_blank" rel="noopener">Open review page</a>';
+  showCopies(options, saved);
   bindExternalLinks(options);
   if (!await openInatResult(tab, url) && generation === _inatModalGeneration) {
     showToast('Could not open iNaturalist. Use the review link to continue.', 'warning');
@@ -1229,7 +1286,7 @@ function showInatSubmitted(item, statusEl, url) {
 
 /**
  * @param {InatQueueItem} item @param {HTMLElement} statusEl
- * @param {Error & {body?: {partial?: boolean, observation_url?: string}}} failure
+ * @param {Error & {body?: {partial?: boolean, observation_url?: string, unconfirmed?:boolean}}} failure
  */
 function showInatSubmitFailure(item, statusEl, failure) {
   statusEl.className = 'inat-card-status error';
@@ -1241,14 +1298,17 @@ function showInatSubmitFailure(item, statusEl, failure) {
     bindExternalLinks(statusEl);
   } else {
     statusEl.textContent = '✗ ' + failure.message;
+    // A later card may need another token. Never replay an uncertain creation.
+    if (failure.body?.unconfirmed) item.submitted = true;
   }
+  if (failure.body) showCopies(statusEl, /** @type {import('./inat-copies.js').CopyResult} */ (failure.body));
 }
 
 /** @param {HTMLButtonElement} btn */
 function beginSubmission(btn) {
-  lockInatActions();
-  document.getElementById('inatSingleOptions')?.remove();
-  document.getElementById('inatReviewBtn')?.remove();
+  const unlock = lockInatActions();
+  document.getElementById('inatSingleOptions')?.setAttribute('hidden', '');
+  document.getElementById('inatReviewBtn')?.setAttribute('hidden', '');
   btn.classList.add('modal-btn-primary');
   btn.disabled = true;
   btn.textContent = 'Submitting…';
@@ -1261,7 +1321,7 @@ function beginSubmission(btn) {
   fill.style.width = '0%';
   text.textContent = '';
   progress.style.display = 'block';
-  return {fill, text};
+  return {fill, text, unlock};
 }
 
 /**
@@ -1295,6 +1355,7 @@ async function submitQueue(queue, submissions, generation, owner, btn, fill, tex
         }
       } else {
         showInatSubmitted(item, status, result.observation_url);
+        showCopies(status, /** @type {import('./inat-copies.js').CopyResult} */ (result));
         succeeded++;
         const sub = body[index];
         if (sub?.taxon_id) document.dispatchEvent(new CustomEvent('inat:species-submitted', {
@@ -1321,14 +1382,14 @@ async function submitQueue(queue, submissions, generation, owner, btn, fill, tex
 export async function inatDoSubmit() {
   if (_lbGuardReadOnly()) return false;
   const btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
-  if (btn.disabled || !inatQueue.length || document.getElementById('inatPicker') || !validInatTags()) return false;
+  if (document.querySelector('#inatManual button:disabled') || btn.disabled || !inatQueue.length || document.getElementById('inatPicker') || !validInatTags()) return false;
   const submissions = checkedSubmissions();
   if (!submissions) return false;
   // The option is only offered while the dialog holds one observation.
   const open = inatQueue.length === 1 &&
     /** @type {HTMLInputElement | null} */ (document.getElementById('inatOpenAfter'))?.checked;
   let tab = open ? reserveInatTab() : null;
-  const {fill, text} = beginSubmission(btn);
+  const {fill, text, unlock} = beginSubmission(btn);
   var queue = inatQueue;
   var generation = _inatModalGeneration;
   var owner = ++_inatSubmitOwner;
@@ -1355,7 +1416,7 @@ export async function inatDoSubmit() {
     statusEl.textContent = 'Submitting...';
 
     try {
-      var result = await /** @type {Promise<{error?: string, observation_url?: string}>} */ (safeFetch('/api/inat/submit', {
+      var result = await /** @type {Promise<{error?: string, observation_url?: string} & import('./inat-copies.js').CopyResult>} */ (safeFetch('/api/inat/submit', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(submission),
@@ -1376,6 +1437,7 @@ export async function inatDoSubmit() {
         statusEl.textContent = '✗ ' + result.error;
       } else {
         showInatSubmitted(item, statusEl, result.observation_url);
+        showCopies(statusEl, result);
         succeeded++;
         if (open && result.observation_url) {
           const opened = await openInatResult(tab, result.observation_url);
@@ -1386,6 +1448,16 @@ export async function inatDoSubmit() {
     } catch(e) { const failure = /** @type {Error & {body?: {partial?: boolean, observation_url?: string}}} */ (e instanceof Error ? e : new Error(String(e)));
       if (generation !== _inatModalGeneration) break;
       showInatSubmitFailure(item, statusEl, failure);
+      if (/** @type {{before_upload?:boolean}|undefined} */ (failure.body)?.before_upload) {
+        tab?.close();
+        _inatSubmitting = false;
+        unlock();
+        document.getElementById('inatAdd')?.removeAttribute('hidden');
+        const progress = document.getElementById('inatProgress');
+        if (progress) progress.style.display = 'none';
+        updateInatReview();
+        return;
+      }
       if (/** @type {{code?: string}} */ (failure).code === 'inat_token_needed') {
         // Every later observation would fail the same way.
         tokenNeeded = true;

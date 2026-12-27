@@ -23,5 +23,5 @@ interface Window {
       recommendation?:PreparedSpecies; preparation?:{compared:number;measurements_reused?:number;unmeasured:number;measurement_note?:string}}}):void;
     onError():void; quietError:boolean;
   }):unknown;
-  submitToInat(id: number, comparison: {login: string; name: string; id: number; additionalPhotoIds?: number[]; preparation?:string; note?:string}): Promise<unknown>;
+  submitToInat(id: number, comparison: {login: string; name: string; id: number; additionalPhotoIds?: number[]; trip?:string; source?:Record<string,unknown>; preparation?:string; note?:string}): Promise<unknown>;
 }

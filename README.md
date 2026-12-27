@@ -95,7 +95,11 @@ If the recommendations differ, choose one and select **Review observation**. The
 
 Compare the small **Original** with the larger **Photo to send**. **Your edits** means Vireo will use the crop and adjustments you saved. If you see **Automatic edits**, you can uncheck **Use automatic edits for this photo** to send the original or choose **Keep editing** to open the suggestion in the editor. Choose **Save Changes**, then **Back to iNaturalist** to review the result before sending.
 
-Choose **Add observation** to include another photo as a separate observation. Select each thumbnail to review its tags, coordinates, and geoprivacy before sending.
+For a second angle of the same individual, compare **Suggested views** or choose **Add view**. Suggestions use nearby photos with subject analysis and may be empty. Check that they show the same individual. Only views you add go into the observation. **Move up** changes the photo order while the date and location stay with the original selection. Use **Add observation** for a separate sighting. Review tags, coordinates, and geoprivacy before sending.
+
+Publish multiple views together from Vireo. The **Review on iNaturalist** form accepts one photo. For a manual upload, group the exported JPEGs into one observation on the upload page.
+
+Turn on **Save local copies** to keep the exact upload JPEGs, or choose a preset for a separate export with its own size and metadata. Check the preset’s location setting if the photos are sensitive. Open **Publication history** on any included photo to find saved files, check attachment status, or see local website builds. If an upload was interrupted, check the observation on iNaturalist before sending anything again.
 
 ### Connecting iNaturalist for automatic token renewal
 

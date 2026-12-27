@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -55,6 +56,21 @@ def record(
     }
     with db.transaction(join=True):
         db.photo_exports.add(photo, export_id, path, exported_at, details)
+
+
+def record_jpeg(
+    db: Database, photo: sqlite3.Row, path: str, quality: int, recipe: JsonDict | None,
+    metadata: list[str], label: str, automatic: bool,
+) -> str:
+    from PIL import Image
+
+    settings = dict(format="jpg", destination=os.path.dirname(path), quality=quality,
+                    metadata_fields=metadata, publication=label, automatic=automatic)
+    export_id = str(uuid.uuid4())
+    with Image.open(path) as image:
+        size = image.size
+    record(db, photo, photo["folder_path"], export_id, path, size, settings, recipe, None, None)
+    return export_id
 
 
 def history(db: Database, photo_id: int) -> list[JsonDict]:

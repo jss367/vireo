@@ -52,6 +52,7 @@ from canonical_schema import (
     create_photo_exports,
     create_photo_metadata_index,
     create_photo_versions,
+    create_publications,
     create_reviewed_gps,
     create_same_shot_reviews,
     create_set_aside_analysis,
@@ -1259,6 +1260,7 @@ MIGRATIONS = (
     Migration(85, "location_accuracy", _add_location_accuracy),
     Migration(86, "audit_reports", create_audit_reports),
     Migration(87, "capture_time_history", create_capture_time_history),
+    Migration(88, "publications", create_publications),
 )
 
 

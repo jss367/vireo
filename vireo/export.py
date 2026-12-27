@@ -883,6 +883,7 @@ class _PhotoExportBatch:
         self.cancel_only_check = cancel_only_check
         options = options or {}
         self.recipe_overrides = options.get("recipe_overrides") or {}
+        self.automatic_ids = set(options.get("automatic_ids", []))
         self.template = options.get("naming_template", "{original}")
         self.max_size = options.get("max_size")
         if self.max_size is not None:
@@ -925,6 +926,7 @@ class _PhotoExportBatch:
         self.single_file = None
         self.renamed_outputs = []
         self.exported_files = [] if collect_files else None
+        self.receipts = [] if options.get("collect_receipts") else None
         self.errors = []
         self.history_error_count = 0
         self.metadata_jobs = []
@@ -1192,14 +1194,18 @@ class _PhotoExportBatch:
             try:
                 photo = self.photos_map[pid]
                 export_history.record(
-                    self.db, photo, self.folders[photo["folder_id"]], export_id, out_path, size, self.settings,
+                    self.db, photo, self.folders[photo["folder_id"]], export_id, out_path, size,
+                    {**self.settings, "automatic": True} if pid in self.automatic_ids else self.settings,
                     self.edit_recipes.get(pid), self.version, self.preset,
                 )
             except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+                export_id = None
                 # A catalog failure must never delete a finished image.
                 log.warning("Could not save export history for %s", out_path, exc_info=True)
                 self.history_error_count += 1
                 self.errors.append(f"{out_path} was written but its export history could not be saved: {exc}")
+        if self.receipts is not None:
+            self.receipts.append(dict(photo_id=pid, id=export_id, path=out_path))
         self.metadata_report.finish(out_path, True)
         self.exported += 1
         self.single_file = out_path if self.exported == 1 else None
@@ -1268,6 +1274,8 @@ class _PhotoExportBatch:
             result["single_file"] = self.single_file
         if self.exported_files is not None:
             result["files"] = self.exported_files
+        if self.receipts is not None:
+            result["receipts"] = self.receipts
         if self.metadata_fields:
             result.update(self._metadata_result())
         return result
@@ -1288,6 +1296,12 @@ class _PhotoExportBatch:
         if self.exported_files is not None:
             result["metadata_details"] = details
         return result
+
+
+def save_publication_jpeg(img, output, quality):
+    """Write only the rendered pixels. Destination metadata is added separately."""
+    img.info.clear()
+    _save_export_image(img, output, normalize_output_format("jpg"), quality)
 
 
 def _save_export_image(img, output, format_info, quality):

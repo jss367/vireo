@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -210,6 +211,10 @@ def export_inat_photo(
     if not photo:
         raise InatExportError("Photo not found in the library")
 
+    from services import export_history
+
+    source = db.photos.get_with_folder_path(photo_id)
+    recipe = recipe_override or db.get_photo_edit_recipe(photo_id)
     os.makedirs(destination, exist_ok=True)
     temp_root = os.path.join(vireo_dir, "inat-exports")
     os.makedirs(temp_root, exist_ok=True)
@@ -237,34 +242,46 @@ def export_inat_photo(
         rendered_path = files[0]
         write_inat_metadata(rendered_path, metadata)
 
-        original_stem = Path(photo["filename"]).stem
-        filename = sanitize_filename(f"{original_stem}-iNaturalist.jpg")
-        final_path = None
-        staged_path = None
+        path = save_finished_jpeg(rendered_path, destination, photo["filename"])
         try:
-            final_path = _reserve_destination(
-                os.path.join(destination, filename),
-                preserve_suffix="-iNaturalist",
-            )
-            stage_fd, staged_path = tempfile.mkstemp(
-                prefix=".inat-", suffix=".tmp", dir=destination,
-            )
-            os.close(stage_fd)
-            shutil.copy2(rendered_path, staged_path)
-            # Preserve the normal umask-derived mode of the rendered export;
-            # mkstemp starts the staging file at owner-only permissions.
-            os.chmod(
-                staged_path,
-                stat.S_IMODE(os.stat(rendered_path).st_mode),
-            )
-            replace_file(staged_path, final_path)
-            staged_path = None
-        except OSError as exc:
-            for cleanup_path in (staged_path, final_path):
-                if cleanup_path:
-                    with suppress(FileNotFoundError):
-                        os.unlink(cleanup_path)
-            raise InatExportError(f"Could not save exported photo: {exc}") from exc
+            export_history.record_jpeg(db, source, path, quality, recipe, list(metadata),
+                                       "iNaturalist JPEG", bool(recipe_override))
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            raise InatExportError(f"Saved {path}, but could not save its history: {exc}") from exc
+        return path
+
+
+def save_finished_jpeg(rendered_path: str, destination: str, source_name: str) -> str:
+    """Reserve a unique name and publish the completed JPEG without re-encoding."""
+    os.makedirs(destination, exist_ok=True)
+    original_stem = Path(source_name).stem
+    filename = sanitize_filename(f"{original_stem}-iNaturalist.jpg")
+    final_path = None
+    staged_path = None
+    try:
+        final_path = _reserve_destination(
+            os.path.join(destination, filename),
+            preserve_suffix="-iNaturalist",
+        )
+        stage_fd, staged_path = tempfile.mkstemp(
+            prefix=".inat-", suffix=".tmp", dir=destination,
+        )
+        os.close(stage_fd)
+        shutil.copy2(rendered_path, staged_path)
+        # Preserve the normal umask-derived mode of the rendered export;
+        # mkstemp starts the staging file at owner-only permissions.
+        os.chmod(
+            staged_path,
+            stat.S_IMODE(os.stat(rendered_path).st_mode),
+        )
+        replace_file(staged_path, final_path)
+        staged_path = None
+    except OSError as exc:
+        for cleanup_path in (staged_path, final_path):
+            if cleanup_path:
+                with suppress(FileNotFoundError):
+                    os.unlink(cleanup_path)
+        raise InatExportError(f"Could not save exported photo: {exc}") from exc
     return final_path
 
 

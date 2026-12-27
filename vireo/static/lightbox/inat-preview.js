@@ -2,7 +2,7 @@
 // follows the choice that will be sent, including an existing saved edit.
 
 /** @param {number} id @param {LightboxRecipe|null|undefined} recipe @param {number} [size] */
-function previewUrl(id, recipe, size = 720) {
+export function previewUrl(id, recipe, size = 720) {
   const params = new URLSearchParams({size: String(size)});
   if (recipe) params.set('apply_crop', '1');
   params.set('recipe', JSON.stringify(recipe || {}));

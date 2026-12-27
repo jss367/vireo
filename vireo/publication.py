@@ -63,6 +63,11 @@ def _revision(db, pid):
     return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
+def saved_preview(db, pid):
+    """Bind a reviewed original or existing saved edit without applying an override."""
+    return _PREVIEWS.dumps({"revision": _revision(db, pid), "override": None})
+
+
 def resolve_preview(db, pid, token, media_dir):
     """Only accept an override Vireo actually previewed for this photo."""
     if token is None:

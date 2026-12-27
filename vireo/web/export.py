@@ -18,7 +18,7 @@ from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from flask import Blueprint, g, jsonify, request
 from highlights_payload import HighlightsQuery, build_highlights_payload, build_life_list_payload
-from services import export_history, library_actions, library_sources, site_source
+from services import export_history, folder_publication, library_actions, library_sources, site_source
 from services.photo_versions import export_version_options
 from web.background_jobs import make_background_job
 
@@ -290,7 +290,8 @@ def create_export_blueprint(
         db = get_db()
         if not db.photos.get(photo_id, verify_workspace=True):
             return json_error("Photo not found", 404)
-        response = jsonify(photo_id=photo_id, exports=export_history.history(db, photo_id))
+        response = jsonify(photo_id=photo_id, exports=export_history.history(db, photo_id),
+                           publications=db.photo_exports.publications(photo_id))
         if request.args.get("download") == "1":
             response.headers["Content-Disposition"] = f'attachment; filename="photo-{photo_id}-exports.json"'
         response.headers["Cache-Control"] = "no-store"
@@ -399,6 +400,34 @@ def create_export_blueprint(
             cfg.save(raw)
         return jsonify({"ok": True})
 
+    @blueprint.post("/api/jobs/prepare-export")
+    @background_job
+    def api_prepare_folder_export(ctx: JobLaunch) -> ResponseReturnValue:
+        """Compare a pinned Library selection without exporting or changing edits."""
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or body.get("mode") not in ("edit", "best"):
+            return json_error("Choose how to prepare these photos.")
+        try:
+            _, ids = library_actions.verify(get_db(), body.get("library_manifest"), "export")
+        except ValueError as exc:
+            return json_error(str(exc), 409)
+
+        def work(job: JobDict) -> JsonDict:
+            def progress(checked: int, skipped: int, total: int, filename: str) -> None:
+                ctx.runner.push_event(job["id"], "progress", {
+                    "phase": "Preparing export", "current": checked + skipped,
+                    "total": total, "current_file": filename,
+                })
+
+            with ctx.thread_db() as db:
+                site_source.bind(db, ids)
+                return folder_publication.prepare(
+                    db, media_root(config["THUMB_CACHE_DIR"]), os.path.dirname(ctx.db_path), ids,
+                    body["mode"] == "best", lambda: ctx.checkpoint(job), progress,
+                )
+
+        return ctx.start("prepare-export", work, pausable=True)
+
     @blueprint.route("/api/jobs/export/preflight", methods=["POST"])
     def api_job_export_preflight() -> ResponseReturnValue:
         """Preview filenames, destinations and the explicit metadata selection.
@@ -410,6 +439,7 @@ def create_export_blueprint(
         if "library_manifest" in body:
             try:
                 library_actions.bind(get_db(), body, "export", start=False)
+                folder_publication.restrict(body)
             except ValueError as exc:
                 return json_error(str(exc), 409)
         return _preview_export(body)
@@ -469,6 +499,7 @@ def create_export_blueprint(
 
         try:
             version_options = export_version_options(db, photo_ids, body, media_root(config["THUMB_CACHE_DIR"]))
+            version_options.update(folder_publication.overrides(db, body, media_root(config["THUMB_CACHE_DIR"])))
         except ValueError as exc:
             return json_error(str(exc), 409)
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
@@ -510,6 +541,7 @@ def create_export_blueprint(
         if "library_manifest" in body:
             try:
                 library_actions.bind(get_db(), body, "export", start=True)
+                folder_publication.restrict(body)
             except ValueError as exc:
                 return json_error(str(exc), 409)
         return _enqueue_export(ctx, body)
@@ -571,6 +603,7 @@ def create_export_blueprint(
             return json_error("no exportable photos in the library")
         try:
             version_options = export_version_options(db, photo_ids, body, media_root(config["THUMB_CACHE_DIR"]))
+            version_options.update(folder_publication.overrides(db, body, media_root(config["THUMB_CACHE_DIR"])))
             expected_content = _expected_content(body, photo_ids)
         except ValueError as exc:
             return json_error(str(exc), 409)
