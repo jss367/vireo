@@ -92,6 +92,36 @@ ACTIVE_MASK_JOIN = """LEFT JOIN photo_masks pm ON pm.photo_id = p.id
 # as not analyzed (``highlights_payload``).
 EMPTY_MASK_COLUMN = f"({CURRENT_SEGMENTATION_MISS_SQL} OR COALESCE(pm.subject_size = 0, 0)) AS empty_subject_mask"
 
+
+def _resolved_taxon_sql(alias):
+    """The ``taxa.id`` a Life List identification keyword stands for.
+
+    A keyword's ``source_taxon_id`` (an iNat id) wins over its ``taxon_id``,
+    so every Life List read — the entries, species paging and locations —
+    groups a source-linked alias under the same taxon.
+    """
+    return (
+        f"CASE WHEN {alias}.source_taxon_id IS NULL THEN {alias}.taxon_id"
+        f" ELSE (SELECT id FROM taxa WHERE inat_id = {alias}.source_taxon_id) END"
+    )
+
+
+def _life_list_species_filter():
+    """Match a requested Life List name directly or through a shared taxon."""
+    return f"""
+                 AND (
+                     k.name = ?
+                     OR (
+                         {_resolved_taxon_sql('k')} IS NOT NULL
+                         AND EXISTS (
+                             SELECT 1 FROM keywords rk
+                             WHERE {_resolved_taxon_sql('rk')} = {_resolved_taxon_sql('k')}
+                               AND (rk.is_species = 1 OR rk.type = 'taxonomy')
+                               AND rk.name = ?
+                         )
+                     )
+                 )"""
+
 _HIGHLIGHT_ELIGIBILITY_JOINS = """
                    JOIN photos p ON p.id = sh.photo_id
                    JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
@@ -812,7 +842,7 @@ class SpeciesCurationRepository:
             subjects.setdefault(row["photo_id"], []).append(subject_from_row(row))
         return subjects
 
-    def get_life_list_candidates(self, species=None, *, trip=None):
+    def get_life_list_candidates(self, species=None, *, trip=None, photo_ids=None):
         """Return (photo x accepted-identification-keyword) life-list rows.
 
         Every non-rejected photo in a workspace-visible folder carrying an
@@ -833,11 +863,8 @@ class SpeciesCurationRepository:
         :data:`_LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE` for the shared
         SQL fragment.
 
-        Unlike :meth:`get_highlights_candidates`, photos without a
-        ``quality_score`` are included — a species the user confirmed but
-        never ran through the pipeline still belongs on the life list. The
-        API layer ranks each species' photos with the highlights scorer,
-        which falls back gracefully when metric columns are NULL.
+        Pass photo_ids to intersect a Library view or page with eligible
+        sightings before scoring. Unscored photos are eligible.
 
         When ``species`` is provided, return the bucket for that species.
         A photo's surviving hierarchy leaf can have a different stored
@@ -851,23 +878,14 @@ class SpeciesCurationRepository:
         """
         ws = self.workspace_id
         if species is not None:
-            species_filter = """
-                 AND (
-                     k.name = ?
-                     OR (
-                         k.taxon_id IS NOT NULL
-                         AND EXISTS (
-                             SELECT 1 FROM keywords rk
-                             WHERE rk.taxon_id = k.taxon_id
-                               AND (rk.is_species = 1 OR rk.type = 'taxonomy')
-                               AND rk.name = ?
-                         )
-                     )
-                 )"""
+            species_filter = _life_list_species_filter()
             params = (ws, species, species)
         else:
             species_filter = ""
             params = (ws,)
+        if photo_ids is not None:
+            species_filter += " AND p.id IN (SELECT value FROM json_each(?))"
+            params += (json.dumps(list(photo_ids)),)
         if trip:
             trip_filter, trip_params = _life_list_trip_filter(trip)
             species_filter += trip_filter
@@ -897,7 +915,7 @@ class SpeciesCurationRepository:
                JOIN folders f ON f.id = p.folder_id
                 AND f.status IN ('ok', 'partial')
                {ACTIVE_MASK_JOIN}
-               LEFT JOIN taxa t ON t.id = k.taxon_id
+               LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
                WHERE COALESCE(p.flag, 'none') != 'rejected'
                  {species_filter}
                  {LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE}
@@ -912,8 +930,8 @@ class SpeciesCurationRepository:
         the same name even when only one alias has visible photos.
         """
         return self.conn.execute(
-            """SELECT k.name AS species, t.id AS taxon_id
-               FROM keywords k LEFT JOIN taxa t ON t.id = k.taxon_id
+            f"""SELECT k.name AS species, t.id AS taxon_id
+               FROM keywords k LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
                WHERE k.is_species = 1 OR k.type = 'taxonomy'
                ORDER BY (k.parent_id IS NOT NULL), k.id""",
         ).fetchall()
@@ -1314,19 +1332,7 @@ class SpeciesCurationRepository:
         species_filter = ""
         params = []
         if species:
-            species_filter = """
-                 AND (
-                     k.name = ?
-                     OR (
-                         k.taxon_id IS NOT NULL
-                         AND EXISTS (
-                             SELECT 1 FROM keywords rk
-                             WHERE rk.taxon_id = k.taxon_id
-                               AND (rk.is_species = 1 OR rk.type = 'taxonomy')
-                               AND rk.name = ?
-                         )
-                     )
-                 )"""
+            species_filter = _life_list_species_filter()
             params.extend([species, species])
         params.append(ws)
         return self.conn.execute(
@@ -1335,7 +1341,7 @@ class SpeciesCurationRepository:
                JOIN keywords k ON k.id = pk.keyword_id
                 AND (k.is_species = 1 OR k.type = 'taxonomy')
                 {species_filter}
-               LEFT JOIN taxa t ON t.id = k.taxon_id
+               LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
                JOIN photos p ON p.id = pk.photo_id
                 AND COALESCE(p.flag, 'none') != 'rejected'
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id

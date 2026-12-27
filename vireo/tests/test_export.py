@@ -3199,3 +3199,103 @@ def test_export_uses_reviewed_gps(export_env, original):
     if original != "camera":
         assert metadata["XMP"]["Location"] == metadata["IPTC"]["Sub-location"] == "Lagoon"
     assert result["metadata_summary"]["location_coordinates"] == {"catalog_reviewed_gps": 1}
+
+
+def _tag_export_taxon(env, tag, common, scientific):
+    db = env["db"]
+    with db.transaction():
+        taxon_id = db.conn.execute(
+            "INSERT INTO taxa(name, common_name, rank) VALUES (?, ?, 'species')",
+            (scientific, common),
+        ).lastrowid
+        keyword = db.keywords.add(tag, is_species=True)
+        db.conn.execute("UPDATE keywords SET taxon_id=? WHERE id=?", (taxon_id, keyword))
+        keyword_tagging.tag_photo(db, env["p1"], keyword)
+
+
+@pytest.mark.parametrize(("fields", "expected"), [
+    (["common_name"], ["Black-crowned Night Heron"]),
+    (["scientific_name"], ["Nycticorax nycticorax"]),
+    (["common_name", "scientific_name"], ["Black-crowned Night Heron", "Nycticorax nycticorax"]),
+    (["species", "common_name", "scientific_name"], ["Black-crowned Night Heron", "Nycticorax nycticorax"]),
+])
+def test_export_taxon_keywords_and_preset(export_env, fields, expected):
+    from metadata import exiftool_available, extract_metadata
+
+    if not exiftool_available():
+        pytest.skip("ExifTool is not available")
+    env = export_env
+    db = env["db"]
+    db.conn.execute("DELETE FROM photo_keywords WHERE photo_id=?", (env["p1"],))
+    db.commit()
+    _tag_export_taxon(env, "Black-crowned Night Heron", "Black-crowned Night Heron", "Nycticorax nycticorax")
+    options = export_mod.normalize_export_preset_settings({
+        "naming_template": "{scientific_name}/{scientific_name}_{seq}", "metadata_fields": fields,
+    })
+    options["collect_files"] = True
+    ids = [env["p1"], env["p2"]]
+    preview = export_mod.preview_export(db, ids, env["dest"], options)
+    plan = export_mod.describe_export_files(db, preview["files"], fields)
+    options["expected_content"] = {f["photo_id"]: (f["path"], f["content_key"]) for f in plan}
+    result = export_photos(db, env["vireo_dir"], ids, env["dest"], options)
+    assert result["errors"] == []
+    assert sorted(result["files"]) == sorted(f["path"] for f in plan)
+    assert [f["path"] for f in plan] == [
+        str(Path(env["dest"]) / "Nycticorax nycticorax" / "Nycticorax nycticorax_0001.jpg"),
+        str(Path(env["dest"]) / "unknown" / "unknown_0001.jpg"),
+    ]
+    written, missing = (f["path"] for f in plan)
+    metadata = extract_metadata(result["files"])
+    for group, tag in (("XMP", "Subject"), ("IPTC", "Keywords")):
+        values = metadata[written][group][tag]
+        assert (values if isinstance(values, list) else [values]) == expected
+        assert tag not in metadata[missing].get(group, {})
+    for field in fields:
+        counts = result["metadata"]["categories"][field]
+        assert counts["written"] == counts["unavailable"] == 1
+
+
+def test_scientific_template_uses_highlight_without_changing_existing_names(export_env):
+    env = export_env
+    db, pid = env["db"], env["p1"]
+    _tag_export_taxon(env, "Red-tailed Hawk", "Red-tailed Hawk", "Buteo jamaicensis")
+    _tag_export_taxon(env, "American Robin", "American Robin", "Turdus migratorius")
+    db.species_curation.set_global_representative("Red-tailed Hawk", pid)
+    db.commit()
+
+    def path(template):
+        plan = export_mod.preview_export(db, [pid], env["dest"], {"naming_template": template})
+        return Path(plan["files"][0]["path"]).name
+
+    assert path("{species}") == "American Robin.jpg"
+    assert path("{species} - {scientific_name}") == "Red-tailed Hawk - Buteo jamaicensis.jpg"
+    assert path("{scientific_name}") == "Buteo jamaicensis.jpg"
+    assert resolve_template("{scientific_name}", {"filename": "photo.jpg"}, scientific_name="A/B") == "A_B"
+    assert resolve_template("{original}", {"filename": "{scientific_name}.jpg"}) == "{scientific_name}"
+    db.species_curation.set_global_representative("American Robin", pid)
+    db.commit()
+    assert path("{scientific_name}") == "Turdus migratorius.jpg"
+
+
+def test_unlinked_species_does_not_borrow_scientific_name(export_env):
+    env = export_env
+    db, pid = env["db"], env["p1"]
+    _tag_export_taxon(env, "Snowy Egret", "Snowy Egret", "Egretta thula")
+    options = {"naming_template": "{species} - {scientific_name}", "collect_files": True}
+    result = export_photos(db, env["vireo_dir"], [pid], env["dest"], options)
+    assert result["files"] == [str(Path(env["dest"]) / "Red-tailed Hawk - unknown.jpg")]
+    assert result["metadata"]["metadata_free"]
+
+
+def test_export_rechecks_scientific_name_before_writing(export_env):
+    env = export_env
+    db, pid = env["db"], env["p1"]
+    _tag_export_taxon(env, "Red-tailed Hawk", "Red-tailed Hawk", "Buteo jamaicensis")
+    files = export_mod.preview_export(db, [pid], env["dest"])["files"]
+    plan = export_mod.describe_export_files(db, files, ["scientific_name"])[0]
+    with db.transaction():
+        db.conn.execute("UPDATE taxa SET name='Revised name' WHERE name='Buteo jamaicensis'")
+    options = {"metadata_fields": ["scientific_name"], "expected_content": {pid: (plan["path"], plan["content_key"])}}
+    result = export_photos(db, env["vireo_dir"], [pid], env["dest"], options)
+    assert result["errors"] and result["exported"] == 0
+    assert not Path(plan["path"]).exists()

@@ -791,14 +791,16 @@ def test_library_group_pages_match_filtered_results_for_aliases_and_hidden_photo
     # Matching every ID goes through the general, filtered query.
     manual = view(rules=[{"field": "photo_ids", "value": [1, 2, 3, remote, sibling]}])
     expected = post(client, tool=tool, view=manual)["groups"]
-    assert [(g["label"], g["total"], g["id"]) for g in expected] == [("Gold Finch", 1, 2), ("Red Finch", 2, remote)]
+    # Both sightings count. Species covers prefer an available photo over an offline file.
+    winner = remote if tool == "keywords" else 1
+    assert [(g["label"], g["total"], g["id"]) for g in expected] == [("Gold Finch", 1, 2), ("Red Finch", 2, winner)]
     for page in (1, 2):
         actual = post(client, tool=tool, view=view(), size=1, page=page)
         assert actual["card_total"] == 2
         assert actual["groups"] == [expected[page - 1]]
     match = post(client, tool=tool, view=view(), term="ReD")
     assert match["card_total"] == 1
-    assert match["groups"][0]["folder_status"] == "missing"
+    assert match["groups"][0]["folder_status"] == ("missing" if tool == "keywords" else "ok")
     assert post(client, tool=tool, view=view(), term="hidden")["groups"] == []
 
 

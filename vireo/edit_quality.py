@@ -7,6 +7,47 @@ import cv2
 import numpy as np
 
 
+@dataclass(frozen=True, eq=False)
+class HighlightMap:
+    """Compare corresponding patches at one framing, even across RAW and camera preview sizes."""
+
+    level: np.ndarray
+    detail: np.ndarray
+    background: np.ndarray
+
+    def _flat(self):
+        # Smooth gradients and defocused foliage can lack fine detail but
+        # still show gradation across neighboring patches.
+        spread = cv2.morphologyEx(self.level, cv2.MORPH_GRADIENT, None)
+        return (self.detail < 1) & (spread < 6)
+
+    def grayed_whites(self, render):
+        # A blank white sky turned gray is a loss. Restoring texture to a
+        # bright patch, or darkening bright grass that had detail, is not.
+        white = (self.level > 238) & self._flat()
+        # Ease into the penalty so a one-level change at the edge of
+        # display white cannot decide the edit of a sky-dominated frame.
+        gray = np.clip((230 - render.level) / 30, 0, 1)
+        return float(np.mean(gray * (white & render._flat())))
+
+    def washed_out(self, render):
+        # Check detail in the patches pushed near white, before hard clipping.
+        # Flat sky and small specular highlights should not veto an edit.
+        brightened = (self.background & render.background & (render.level > 230)
+                      & (render.level > self.level + 10) & (self.detail >= 1))
+        return (np.mean(brightened) > 0.10
+                and render.detail[brightened].mean() < 0.8 * self.detail[brightened].mean())
+
+
+def _highlight_map(y, structure, background):
+    # About 8 pixels per patch on the long edge of a publication preview.
+    def patches(values):
+        return cv2.resize(values, (128, 128), interpolation=cv2.INTER_AREA)
+
+    return HighlightMap(patches(y), patches(np.minimum(structure, 12)),
+                        patches(background.astype(np.float32)) > 0.9)
+
+
 @dataclass(frozen=True)
 class Evidence:
     middle: float
@@ -19,8 +60,8 @@ class Evidence:
     glare: float
     background_edges: float
     bright_background: float
+    patches: HighlightMap = field(repr=False, compare=False)
     area: float
-    luminance: np.ndarray = field(repr=False, compare=False)
 
     def washes_out(self, source: Evidence) -> bool:
         """Catch a broad loss of background detail even below the clipping threshold."""
@@ -127,10 +168,8 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
         float(glare),
         float(edges),
         float(np.mean(y[bg] > 230)) if bg.any() else 0.0,
+        _highlight_map(y, structure, bg),
         float(foreground.mean()),
-        # Compare the same patches across renders. Average away grain and
-        # tolerate the small size differences between camera and RAW decodes.
-        cv2.resize(y, (128, 128), interpolation=cv2.INTER_AREA),
     )
 
 
@@ -140,11 +179,15 @@ def _unit(value):
 
 def score_edit(source: Evidence, render: Evidence) -> EditScore:
     """Score preservation against the original. Sharpening earns no extra detail credit."""
-    # Preserve naturally dark or light subjects with intact tones. Blocked
-    # shadows and blown highlights still benefit from moving toward midtones.
-    dark = 45 <= source.middle < 85 and source.shadows < 0.02 and source.span >= 40
+    # Preserve naturally dark or light subjects with intact tones. A dark
+    # subject with tonal separation and intact shadows may have naturally
+    # dark plumage: keep its tone and allow a modest lift, but still lift a
+    # very dim subject. Blocked shadows and blown highlights still benefit
+    # from moving toward midtones.
+    dark = (source.middle < 85 and source.shadows < 0.02 and source.span >= 32
+            and source.texture >= 2)
     light_plumage = source.middle > 175 and source.highlights < 0.02 and source.span < 70
-    floor = source.middle if dark else 85
+    floor = min(85, max(60, source.middle)) if dark else 85
     ceiling = source.middle if light_plumage else 175
     distance = max(0.0, floor - render.middle, render.middle - ceiling)
     target = min(ceiling, max(floor, source.middle))
@@ -158,11 +201,7 @@ def score_edit(source: Evidence, render: Evidence) -> EditScore:
     endpoints = _unit(1 - 3 * (render.shadows + render.highlights))
     # Preserve blank white sky, but let a RAW render reveal structure in
     # water or foliage that the camera preview rendered as featureless white.
-    kernel = np.ones((3, 3), np.uint8)
-    white = cv2.erode(source.luminance, kernel) > 249
-    spread = cv2.morphologyEx(render.luminance, cv2.MORPH_GRADIENT, kernel)
-    gray_wash = white & (render.luminance < 230) & (spread < 6)
-    endpoints = _unit(endpoints - 3 * float(gray_wash.mean()))
+    endpoints = _unit(endpoints - 3 * source.patches.grayed_whites(render.patches))
     cast = max(abs(a - b) for a, b in zip(source.color, render.color, strict=True))
     natural = _unit(1 - 3 * cast - max(0.0, 0.85 - span, span - 1.20))
     artifacts = _unit(1 - max(0.0, texture - 1.25) - max(0.0, render.noise - source.noise - 0.5) / 4)

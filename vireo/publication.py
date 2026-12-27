@@ -456,9 +456,10 @@ class Publication:
     def _compare_edits(self, photo, folder, box, original, evidence, options, crop, mask, eye):
         """Compare tones at one scale, then try the crop alone and with the best tone."""
         best = None
-        threshold = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
+        minimum = score_edit(evidence, evidence).total + _MIN_EDIT_GAIN
+        threshold = minimum
 
-        def consider(recipe, reference):
+        def consider(recipe, reference, baseline=original):
             nonlocal best, threshold
             appearance, rendered = self._measure(photo, folder, box, recipe, mask, eye)
             if rendered is None:
@@ -466,15 +467,23 @@ class Publication:
             if reference is None:
                 # Cropping changes detail scale and the fraction of white sky.
                 # Keep the original subject's brightness, color and contrast.
+                # Its background measurements, including highlight patches
+                # and glare, come from the crop itself.
                 reference = replace(rendered, middle=evidence.middle, span=evidence.span, color=evidence.color)
             if (appearance.usable and appearance.visible >= .995
                     and not rendered.washes_out(reference)
-                    and appearance.clipping <= original.clipping + .01
-                    and appearance.frame_clipping <= original.frame_clipping + .02):
+                    and appearance.clipping <= min(original.clipping, baseline.clipping) + .01
+                    and appearance.frame_clipping <= min(original.frame_clipping, baseline.frame_clipping) + .02
+                    and not reference.patches.washed_out(rendered.patches)):
                 score = score_edit(reference, rendered)
-                if score.total > threshold:
-                    best, threshold = recipe, score.total
-            return reference
+                # Break close ties in favor of treating a dark animal and
+                # glaring background separately. Never waive the minimum gain.
+                preference = 0.
+                if recipe.get("local") and reference.middle < 85 and reference.glare > .03:
+                    preference = _MIN_EDIT_GAIN
+                if score.total > minimum and score.total + preference > threshold:
+                    best, threshold = recipe, score.total + preference
+            return reference, appearance
 
         for recipe in options:
             consider(recipe, evidence)
@@ -484,7 +493,7 @@ class Publication:
             tone = best
             cropped = consider({"version": 1, "crop": crop}, None)
             if tone and cropped is not None:
-                consider({**tone, "crop": crop}, cropped)
+                consider({**tone, "crop": crop}, *cropped)
         return best
 
     def _focus(self, candidate, taxon_class):
