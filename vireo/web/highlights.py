@@ -29,11 +29,10 @@ from highlights_payload import (
     HighlightsQuery,
     TextMatch,
     apply_highlight_preferences,
+    attach_species_taxonomy,
     bucket_best_score,
     build_highlights_payload,
     collect_highlight_buckets,
-    filter_highlight_curation_state,
-    filter_highlight_sections,
     highlight_card_page,
     is_other_section_key,
     normalize_highlight_confirmation_filter,
@@ -1075,6 +1074,9 @@ def create_highlights_blueprint(
             ),
             confirmation_filter=request.args.get("confirmation") or "all",
             highlight_filter=request.args.get("highlight_selection") or "all",
+            species_only=request_bool_arg("species_only"),
+            chosen_only=request_bool_arg("chosen_only"),
+            include_unidentified=not request_bool_arg("hide_unidentified"),
         )
 
     def preparation_bucket(db: Database, query: HighlightsQuery, species: str) -> JsonDict | None:
@@ -1226,6 +1228,8 @@ def create_highlights_blueprint(
                 payload = build_highlights_payload(db, query, split_unidentified=True, preparation=preparation)
         except ValueError as exc:
             return json_error(str(exc), 400)
+        if request_bool_arg("taxonomy"):
+            attach_species_taxonomy(db, payload["buckets"])
         if request_bool_arg("include_collections"):
             payload["years"] = db.species_curation.capture_years()
             ws = db.catalog_settings.get(db.catalog_key)
@@ -1373,7 +1377,6 @@ def create_highlights_blueprint(
         query = highlights_query(db)
         if not isinstance(query, HighlightsQuery):
             return query
-        confirmation_filter = normalize_highlight_confirmation_filter(query.confirmation_filter)
         species = query.species.text.strip()
         # A row under the species rows is asked for as ``section``, so its
         # key never competes with a species that happens to share it.
@@ -1393,29 +1396,12 @@ def create_highlights_blueprint(
             return jsonify({**page, "species": page.get("species", "Unidentified"),
                             "best_decision": page.get("best_decision")})
 
-        folder_id = query.resolved_folder(db.folders.with_quality_data())
         try:
-            candidates = query.candidates(db, folder_id)
+            ranked = ranked_highlights(db, replace(query, species=TextMatch()))
         except ValueError as exc:
             return json_error(str(exc), 400)
-        buckets, unidentified_photos = collect_highlight_buckets(
-            candidates, query.confidence_threshold, confirmation_filter,
-            canonicalize_species=species_canonicalizer(db),
-        )
-        buckets, unidentified_photos = filter_highlight_sections(
-            buckets,
-            unidentified_photos,
-            query.search.text, query.search.match_case, query.search.whole_word,
-        )
-        apply_highlight_preferences(db, buckets)
-        buckets, unidentified_photos = filter_highlight_curation_state(
-            buckets,
-            unidentified_photos,
-            query.highlight_filter, within_view=bool(query.rules),
-        )
-        # The rows under the species rows, as the page's first load splits them.
-        undecided, no_guess = split_undecided(unidentified_photos)
-        row = _requested_row(species, section_key, buckets, no_guess, undecided)
+        undecided, no_guess = split_undecided(ranked["unidentified"]["photos"])
+        row = _requested_row(species, section_key, ranked["buckets"], no_guess, undecided)
         if row is None:
             return json_error("species not found", 404)
         photos = row["photos"]

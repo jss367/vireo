@@ -71,7 +71,7 @@ log = logging.getLogger(__name__)
 #: Bump when the ranking of the same catalog values changes: how a photo is
 #: scored or ordered, which species it is put under, or what a stored section
 #: or card row holds. Every stored ranking is then computed again.
-RANKING_VERSION = 9
+RANKING_VERSION = 10
 #: More marked photos than this are ranked as a whole library.
 MAX_DIRTY_PHOTOS = 500
 #: Sections holding more photos than this, together, likewise.
@@ -159,6 +159,7 @@ def storable(db: Database, query: HighlightsQuery) -> bool:
     """Whether ``query`` is the whole-library view the stored ranking holds."""
     return (
         query.scope == "workspace" and query.collection_id is None and query.rules is None
+        and not query.species_only and not query.chosen_only and query.include_unidentified
         and not query.year and not (query.search.text or "").strip()
         and not db.in_transaction
     )

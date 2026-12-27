@@ -119,3 +119,63 @@ def test_a_text_search_in_the_view_narrows_the_ranking(library):
     resolved = client.post("/api/library/resolve", json={**search, "ids_only": True}).json["ids"]
     assert 2 in resolved
     assert _finch(_highlights(client, search)) == [pid for pid in (1, 3, 2) if pid in resolved]
+
+
+def test_species_order_is_shared_by_life_list_library_and_filtered_cards(library):
+    client, db, scope = library
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET rating=5 WHERE id=1")
+        db.conn.execute("UPDATE photos SET flag='flagged',quality_score=NULL WHERE id=2")
+    params = {"species_only": 1, "confirmation": "confirmed"}
+    assert _finch(_highlights(client, **params, limit_per_bucket=1)) == [2]
+    assert _finch(_highlights(client, **params))[0] == 2
+    assert _finch(_highlights(client, confirmation="confirmed"))[0] == 2
+    assert client.post("/api/library/resolve", json={**scope, "tool": "life-list"}).json["groups"][0]["id"] == 2
+    assert client.get("/api/life-list").json["species"][0]["best"]["id"] == 2
+    with db.transaction():
+        species_choices.choose_best(db, "Finch", 3)
+    assert _finch(_highlights(client, **params))[0] == 3
+    assert _finch(_highlights(client, _only(scope, [1, 2]), **params))[0] == 2
+    assert _finch(_highlights(client, chosen_only=1)) == [3]
+    assert _highlights(client, _only(scope, [1, 2]), chosen_only=1).json["buckets"] == []
+
+
+def test_life_preset_only_counts_linked_species_and_aliases_once(library):
+    client, db, _ = library
+    with db.transaction():
+        db.conn.execute("INSERT INTO keywords(id,name,type,source_taxon_id) VALUES(702,'Alias','taxonomy',801)")
+        db.conn.execute("INSERT INTO keywords(id,name,type) VALUES(703,'Unknown finch','taxonomy')")
+        db.conn.execute("UPDATE photo_keywords SET keyword_id=702 WHERE photo_id=2")
+        db.conn.execute("UPDATE photo_keywords SET keyword_id=703 WHERE photo_id=3")
+    query = dict(species_only=1, confirmation="confirmed", taxonomy=1)
+    first = _highlights(client, **query, limit_per_bucket=1)
+    assert len(first.json["buckets"]) == 1
+    assert first.json["buckets"][0]["photo_count"] == 2
+    assert first.json["buckets"][0]["taxonomy"]
+    assert not first.json["unidentified"]["photo_count"]
+    more = client.get("/api/highlights/bucket", query_string={**query, "scope": "workspace",
+                                                              "species": "Finch", "offset": 1})
+    assert sorted([*_finch(first), more.json["photos"][0]["id"]]) == [1, 2]
+
+
+def test_life_list_pages_and_places_a_source_linked_alias_with_its_taxon(library):
+    client, db, _ = library
+    with db.transaction():
+        db.conn.execute("INSERT INTO keywords(id,name,type,source_taxon_id) VALUES(702,'Alias','taxonomy',801)")
+        db.conn.execute("INSERT INTO keywords(id,name,type) VALUES(704,'Marsh','location')")
+        db.conn.execute("UPDATE photo_keywords SET keyword_id=702 WHERE photo_id IN (2,3)")
+        db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (2,704)")
+    finch, = [e for e in client.get("/api/life-list").json["species"] if e["species"] == "Finch"]
+    assert finch["photo_count"] == 3
+    assert finch["locations"] == ["Marsh"]
+    page = client.get("/api/life-list/species", query_string={"species": "Finch", "offset": 1})
+    assert page.status_code == 200, page.json
+    assert page.json["photo_count"] == 3
+    assert {p["id"] for p in [finch["best"], *page.json["photos"]]} == {1, 2, 3}
+    places = db.species_curation.get_life_list_location_rows(species="Finch")
+    assert [(r["taxon_id"], r["location"]) for r in places] == [(901, "Marsh")]
+    with db.transaction():
+        db.conn.execute("DELETE FROM photo_keywords WHERE keyword_id=701")
+    only_alias = client.get("/api/life-list/species", query_string={"species": "Finch"})
+    assert only_alias.status_code == 200, only_alias.json
+    assert sorted(p["id"] for p in only_alias.json["photos"]) == [2, 3]
