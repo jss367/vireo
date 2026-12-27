@@ -263,6 +263,8 @@ export function updateExportPreview() {
   // outside Browse's currently loaded page. Their metadata remains available
   // through the lightbox cache/list after the viewer closes for this modal.
   if (!photo) photo = _lbPhotoData(firstId);
+  // Photo detail resolves the highlighted species and its linked name.
+  if (template.includes('{scientific_name}')) photo = null;
   // Select-all-matching with Stacks enabled puts every underlying member id
   // in selectedPhotos, but browseStackMembers only carries trays the user
   // expanded — and the selection spans pages the grid never loaded. So the
@@ -286,19 +288,7 @@ export function updateExportPreview() {
     return;
   }
   if (!photo.filename) { /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent = ''; return; }
-  var stem = photo.filename.replace(/\.[^.]+$/, '');
-  var ts = photo.timestamp || '';
-  var datePart = ts ? ts.substring(0, 10) : 'unknown-date';
-  var timePart = ts && ts.length >= 19 ? ts.substring(11, 19).replace(/:/g, '') : '000000';
-  var species = (photo.species && photo.species.length > 0) ? photo.species[0] || 'unknown' : 'unknown';
-  var preview = template
-    .replace('{original}', stem)
-    .replace('{date}', datePart)
-    .replace('{datetime}', datePart + '_' + timePart)
-    .replace('{species}', species)
-    .replace('{rating}', String(photo.rating || 0))
-    .replace('{seq}', '0001')
-    .replace('{folder}', '');
+  var preview = VireoExportPresets.previewName(template, photo);
   var ext = exportExtensionForFormat(/** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).value);
   var subPrefix = /** @type {HTMLInputElement} */ (document.getElementById('exportSubfolder')).checked
     ? VireoExportPresets.subfolderName() + '/'

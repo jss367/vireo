@@ -184,3 +184,41 @@ def test_export_review_shows_metadata_selection(live_server, page, export_photos
     page.locator('#exportOverlay .export-modal').screenshot(
         path=f".context/export-metadata-{'editor' if editor else 'browse'}.png",
     )
+
+
+@pytest.mark.parametrize("editor", [False, True], ids=["browse", "editor"])
+def test_export_scientific_name_preview_and_keywords(live_server, page, export_photos, editor):
+    from services import keyword_tagging
+
+    db = live_server["db"]
+    pid = export_photos["ids"][0]
+    with db.transaction():
+        taxon = db.conn.execute(
+            "INSERT INTO taxa(name, common_name, rank) VALUES ('Falco sparverius', 'American Kestrel', 'species')"
+        ).lastrowid
+        keyword = db.keywords.add("American Kestrel", is_species=True)
+        db.conn.execute("UPDATE keywords SET taxon_id=? WHERE id=?", (taxon, keyword))
+        keyword_tagging.tag_photo(db, pid, keyword)
+
+    if editor:
+        page.goto(f"{live_server['url']}/edit/{pid}")
+        page.locator("#exportBtn").click()
+    else:
+        _open_browse_export(page, live_server, [pid])
+    expect(page.locator("#exportSubmitBtn")).to_be_enabled()
+    page.locator("#exportTemplate").fill("")
+    page.get_by_role("button", name="{scientific_name}", exact=True).click()
+    expect(page.locator("#exportPreview")).to_contain_text("Falco sparverius.jpg")
+    expect(page.locator("#exportMetadataScientificName")).not_to_be_checked()
+    page.locator("#exportMetadataCommonName").check()
+    page.locator("#exportMetadataScientificName").check()
+    expect(page.locator("#exportMetadataSummary")).to_contain_text("Common names, Scientific names")
+    page.locator("#exportOverlay [data-export-cancel]").click()
+    if editor:
+        page.reload()
+        page.locator("#exportBtn").click()
+    else:
+        _open_browse_export(page, live_server, [pid])
+    expect(page.locator("#exportPreview")).to_contain_text("Falco sparverius.jpg")
+    expect(page.locator("#exportMetadataScientificName")).to_be_checked()
+    expect(page.locator("#exportMetadataCommonName")).to_be_checked()
