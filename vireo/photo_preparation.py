@@ -61,10 +61,18 @@ def _saved_crop_change(render, recipe):
     return None
 
 
+def _exposure_change(render, recipe):
+    # Even a decision to keep the unedited original may change. A saved
+    # edit bypasses automatic tone comparisons altogether.
+    if not recipe:
+        return "Vireo needs to recheck automatic edits for highlight detail and subject exposure."
+    return None
+
+
 # Only list changes confined to the render step. Each check must cover
 # every challenger, including photos that lost or failed the quality check.
 # A gap (ranking, sampling or any unclassified change) stops reuse entirely.
-_RENDER_CHANGES = {4: _saved_crop_change}
+_RENDER_CHANGES = {4: _saved_crop_change, 5: _exposure_change}
 
 
 def _compatible_settings(settings):
