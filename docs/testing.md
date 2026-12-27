@@ -10,10 +10,9 @@ The full unit suite contains over 20,000 tests. `scripts/select_tests.py` compar
 
 The selector first checks for changes that require the full suite. Imports, constants, class definitions, test infrastructure and ambiguous edits can affect tests at collection time. When a change requires a full run, the selector stops before looking up individual tests.
 
-Two common edits can use a narrower selection.
+Extracting a private helper still requires the full suite. A different module may cache a function's result while pytest collects tests, before per-test coverage starts. The selector can skip an ambiguous comment or blank line insertion when the Python syntax tree stays identical.
 
-- Adding a plain private helper can select all test files that exercised or named the module. The selector checks the module structure, including existing signatures and import-time calls. Decorated helpers, defaults, previously referenced names and missing module coverage keep the full run.
-- Standalone JavaScript tests listed in the required frontend command run there. The selector still includes Python tests that reference those files. Unrecognized fixtures and scripts keep the full fallback.
+Standalone JavaScript tests listed in the required frontend command run there. The selector still includes Python tests that reference those files. Unrecognized fixtures and scripts keep the full fallback.
 
 The diff starts at the map commit so line numbers match coverage. A second diff from the PR base identifies files the change touched. Files changed only by `main` since the map are covered by the post-merge run. For a file both branches changed, the selector keeps the entire diff from the map commit.
 

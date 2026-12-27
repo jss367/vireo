@@ -19,9 +19,9 @@ Selection is conservative and precise at the same time:
 * A change outside any function (imports, constants, class bodies, module
   code) falls back to the full suite. Import-time values can flow through
   production modules without executing a line in the defining module under
-  a test context, so coverage cannot safely narrow them. An exception for
-  new private helpers selects the whole module's tests when the original
-  module structure and import-time expressions are intact.
+  a test context, so coverage cannot safely narrow them. This includes
+  extracting a private helper. Another module can cache the caller's
+  return value during test collection.
 * A changed or added unit-test file runs in full.
 * Non-Python files (templates, static assets, data, shell scripts, docs)
   select every unit-test file that mentions their basename, plus the tests
@@ -582,73 +582,17 @@ def _frontend_runs_test(path: str, head: str, cwd: Path) -> bool:
     )
 
 
-def _new_private_helpers(old: ast.Module, new: ast.Module, source: str) -> set[str]:
-    """Recognize new private functions without changing import-time behavior.
-
-    Ignore the bodies of existing top-level functions only. The order and
-    contents of all other statements, including defaults and decorators,
-    must still match. Rebinding an existing name can change old callers.
-    """
-    added = set()
-    kept = []
-    for stmt in new.body:
-        if isinstance(stmt, ast.FunctionDef) and stmt.name not in source:
-            if (
-                not re.fullmatch(r"_[a-zA-Z]\w*", stmt.name) or stmt.name in added
-                or stmt.decorator_list or stmt.type_params or stmt.args.defaults
-                or any(stmt.args.kw_defaults) or stmt.returns
-                or any(isinstance(arg, ast.arg) and arg.annotation for arg in ast.walk(stmt.args))
-            ):
-                return set()
-            added.add(stmt.name)
-        else:
-            kept.append(stmt)
-    if not added:
-        return set()
-    if len(old.body) != len(kept):
-        return set()
-    for before, after in zip(old.body, kept, strict=True):
-        if not isinstance(before, ast.FunctionDef) or not isinstance(after, ast.FunctionDef):
-            if not ast.compare(before, after):
-                return set()
-            continue
-        if not ast.compare(before, after):
-            nested = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-            if before.decorator_list or any(
-                isinstance(child, nested) for stmt in before.body + after.body for child in ast.walk(stmt)
-            ):
-                return set()
-        before.body = []
-        after.body = []
-        if not ast.compare(before, after):
-            return set()
-    # Even an unchanged assignment like CACHE = build() may publish a
-    # changed function's return value to consumers at collection time.
-    if any(isinstance(node, ast.Call) for node in ast.walk(old)):
-        return set()
-    return added
-
-
-def _ambiguous_scope(
-    source: str, updated: str, hunks: list[Hunk], base: str, cwd: Path,
-) -> set[str] | None:
-    """Return added helpers, an empty set for comments, or None for a full run."""
+def _only_inserted_comments(source: str, hunks: list[Hunk], head: str, path: str, cwd: Path) -> bool:
+    """Confirm that ambiguous comment or blank insertions leave the program intact."""
+    if not hunks or any(kind != "ins" or code for kind, _, code in hunks):
+        return False
+    updated = _show(head, path, cwd)
+    if updated is None:
+        return False
     try:
-        old, new = ast.parse(source), ast.parse(updated)
+        return ast.compare(ast.parse(source), ast.parse(updated))
     except SyntaxError:
-        return None
-    if all(kind == "ins" and not code for kind, _, code in hunks) and ast.compare(old, new):
-        return set()
-    helpers = _new_private_helpers(old, new, source)
-    if not helpers:
-        return None
-    # A caller elsewhere could already probe for an optional name at
-    # import time. Only a confirmed no-match permits the narrower plan.
-    result = subprocess.run(
-        ["git", "grep", "-q", "-w", "-E", "-e", "|".join(sorted(helpers)), base, "--", "*.py"],
-        cwd=cwd,
-    )
-    return helpers if result.returncode == 1 else None
+        return False
 
 
 def classify(path: str) -> str:
@@ -993,7 +937,7 @@ def _select_for_diff(
             sel.force_full(f"{path} changed")
             return sel
     hunks_by_path = old_side_hunks(base, head, cwd)
-    sources: dict[str, tuple[str, set[int] | None]] = {}
+    sources: dict[str, tuple[str, set[int]]] = {}
     for status, path in changes:
         if classify(path) != "source" or status == "A":
             continue
@@ -1001,14 +945,10 @@ def _select_for_diff(
         source = _show(base, path, cwd) or ""
         widened = None if status == "D" or not hunks else impacted_lines(hunks, source)
         if widened is None:
-            helpers = _ambiguous_scope(source, _show(head, path, cwd) or "", hunks, base, cwd) if status == "M" else None
-            if helpers is None or (helpers and not impact.has_file(path)):
+            if status != "M" or not _only_inserted_comments(source, hunks, head, path, cwd):
                 sel.force_full(f"{path}: module-level or structurally ambiguous change")
                 return sel
-            if helpers:
-                sel.note(f"{path}: new private helpers {sorted(helpers)}, select all module coverage")
-            else:
-                widened = set()
+            widened = set()
         sources[path] = (source, widened)
     checked_template_readers = False
     test_specs = _unit_test_pathspecs()
@@ -1057,7 +997,7 @@ def _select_for_diff(
             # A pure comment/whitespace edit alters no code path and no
             # structural contract; skip every fallback so the diff stays
             # ``mode: none``.
-            if hunks and widened is not None and not widened:
+            if not widened:
                 sel.note(f"{path}: comment/blank-only edit; selecting nothing")
                 continue
 
@@ -1094,16 +1034,6 @@ def _select_for_diff(
                 continue
 
             picked = impact.tests_for_lines(path, widened)
-            if widened is None:
-                # Include inspection and import-only consumers as whole files.
-                # A new helper has no lines in the map.
-                if not picked:
-                    sel.force_full(f"{path}: no test contexts for the module")
-                    return sel
-                for rev in (base, head):
-                    sel.files.update(_grep_files(Path(path).stem, rev, test_specs, cwd, word=True))
-                sel.files.update(node.split("::", 1)[0] for node in picked)
-                continue
             sel.note(f"{path}: {len(hunks)} hunks in {len(widened)} function lines -> {len(picked)} tests")
             sel.ids |= picked
             continue

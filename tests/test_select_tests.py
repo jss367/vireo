@@ -535,21 +535,18 @@ def test_insertion_at_eof_falls_back_to_full_suite(repo):
     assert "structurally ambiguous" in sel.full_reason
 
 
-def test_new_private_helper_selects_all_module_users_and_inspectors(repo):
-    _write(repo, "tests/test_inspect.py", "import vireo.app as module\n")
-    _write(repo, "tests/test_other.py", "def test_other(): pass\n")
-    _commit(repo, "add import-only consumer")
+def test_helper_extraction_keeps_tests_of_values_cached_by_other_modules(repo):
+    # The consumer calls alpha during collection. Its test only reads the
+    # cached result, so even every per-test context for app.py would miss it.
+    _write(repo, "vireo/consumer.py", "from vireo.app import alpha\nCACHED = alpha(1)\n")
+    _write(repo, "tests/test_consumer.py", "from vireo.consumer import CACHED\ndef test_value(): assert CACHED == 2\n")
+    base = _commit(repo, "cache the provider result during import")
     source = APP_SRC.replace("return x + 1", "return _increment(x)")
     _write(repo, "vireo/app.py", source + "\n\ndef _increment(x):\n    return x + 2\n")
-    _commit(repo, "extract private helper")
-
-    sel = _select(repo, own_base="HEAD^")
-
-    assert sel.mode == "subset"
-    assert sel.files == {
-        "vireo/tests/test_app.py", "vireo/tests/test_pages.py",
-        "vireo/tests/test_comments.py", "tests/test_inspect.py",
-    }
+    head = _commit(repo, "extract private helper and change the cached result")
+    impact = select_tests.ImpactMap(repo / select_tests.MAP_DIR / select_tests.MAP_DB)
+    assert impact.tests_for_lines("vireo/app.py", None)
+    assert select_tests.select(base, head, impact, cwd=repo).mode == "full"
 
 
 @pytest.mark.parametrize("extra", [
