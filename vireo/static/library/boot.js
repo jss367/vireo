@@ -5,7 +5,7 @@ import {disclosure} from './stacks.js';
 import {keywordManager,bindAxes,dateLabel,drawSavedViews,libraryFolders,openFolderDraft,showComparison} from './shared.js';
 import {bindPicker,populatePicker,showView,syncSidebar} from './view-picker.js';
 import {showDashboard} from './dashboard.js';
-import {lifeControls,lifeOrdering} from './life-list.js';
+import {lifeControls,lifeOrdering,lifeMode} from './life-list.js';
 import {jobSettings} from './job-settings.js';
 import {applyExportPreset, markExportCustom, selectedExportMetadataFields, updateExportFormatControls} from './export-settings.js';
 import {mapView} from './map.js';
@@ -29,7 +29,7 @@ import {reviewChoices,reviewProgress,reviewSetFacts,reviewSetName,reviewStatus} 
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
 /** @typedef {{view:View, saved_id?:number,revision?:number,collection_id?:number,review_token?:string,}} Scope */
 const tools = new Map(Object.entries({browse:'Browse', map:'Map',
-  dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Life List', cull:'By species', review:'Identify',
+  dashboard:'Dashboard', keywords:'Keywords', 'life-list':'Species', cull:'By species', review:'Identify',
   inaturalist:'iNaturalist', locations:'Review Photo Locations', audit:'Audit', 'id-conflicts':'ID Conflicts',
   misses:'Possible misses', process:'Process', export:'Export'}));
 const reviewTools = new Set(['cull','review','locations','id-conflicts','misses','audit']);
@@ -159,6 +159,7 @@ function remember(push = false, leaving = false) {
     addr.searchParams.set('catalog', catalog.catalog);
   }
   if (tool !== 'browse') addr.searchParams.set('tool', tool);
+  if (tool === 'life-list') addr.searchParams.set('mode', lifeMode());
   // Save checks only on a handoff, never as a filter or part of a shared URL.
   // Returning validates their membership against the newly resolved view.
   const handoff = leaving && selected.size ? {...state,toolSelection:[...selected]} : state;
@@ -1088,7 +1089,7 @@ function render(position) {
       '  ' + total.toLocaleString() + ' tags used in this view');
   }
   const lifeHandled = tool === 'life-list' &&
-    lifeControls(result,scope,cancel.signal,browseRule,() => { page=1; void load(); });
+    lifeControls(result,scope,cancel.signal,browseRule,() => { page=1; remember(); void load(); });
   const note = missingTagNote(tool, scope.view);
   if (note) status.append(node('p', note));
   if (lifeHandled) return;

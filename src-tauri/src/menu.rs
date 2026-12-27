@@ -359,7 +359,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id(ids::NAV_HIGHLIGHTS, "Highlights")
+            &MenuItemBuilder::with_id(ids::NAV_HIGHLIGHTS, "Species")
                 .accelerator("CmdOrCtrl+8")
                 .build(app)?,
         )
@@ -369,7 +369,6 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
                 .build(app)?,
         )
         .item(&MenuItemBuilder::with_id(ids::NAV_INATURALIST, "iNaturalist").build(app)?)
-        .item(&MenuItemBuilder::with_id(ids::NAV_LIFE_LIST, "Life List").build(app)?)
         .item(&MenuItemBuilder::with_id(ids::NAV_WEBSITE, "Website").build(app)?)
         .item(&MenuItemBuilder::with_id(ids::NAV_KEYWORDS, "Keywords").build(app)?)
         .separator()

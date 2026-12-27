@@ -464,3 +464,44 @@ test('a row of undecided photos loads its pages under its own key', async () => 
   assert.equal(pair.avg_confidence, 0.8);
   assert.deepEqual(toasts, []);
 });
+
+test('Species presets set eligibility independently of the Library scope and photo count', () => {
+  const fields = new Map();
+  const listeners = {};
+  function element(id) {
+    if (!fields.has(id)) fields.set(id, {
+      value:'',checked:false, setAttribute() {},
+      addEventListener: (name,fn) => {listeners[id + name] = fn;},
+    });
+    return fields.get(id);
+  }
+  const scope = {saved_id:87};
+  const context = vm.createContext({
+    URLSearchParams, location:{search:'?preset=life'}, document:{getElementById:element},
+    readsLibraryView:()=>true, libraryScope:()=>scope,
+  });
+  for (const file of ['views.js','scope.js']) {
+    const url = new URL('../../vireo/static/highlights/' + file, import.meta.url);
+    vm.runInContext(moduleAsScript(readFileSync(url, 'utf8')), context);
+  }
+  let loads = 0;
+  context.bindSpeciesViews(()=>loads++);
+  const params = () => context.requestScopeParams();
+  assert.equal(params().get('species_only'),'1');
+  assert.equal(params().get('confirmation'),'confirmed');
+  assert.equal(element('perRowSlider').value,'1');
+  element('perRowSlider').value = '5';
+  listeners.perRowSliderchange();
+  assert.equal(params().get('species_only'),'1');
+  for (const [preset,key,value] of [
+    ['portfolio','chosen_only','1'],['unknown','confirmation','unconfirmed'],['highlights','confirmation','all'],
+  ]) {
+    element('speciesPreset').value = preset;
+    listeners.speciesPresetchange();
+    assert.equal(params().get(key),value);
+    assert.equal(params().has('species_only'),false);
+    assert.equal(params().get('library_view'),JSON.stringify(scope));
+    assert.equal(params().has('hide_unidentified'),preset === 'portfolio');
+  }
+  assert.equal(loads,3);
+});

@@ -40,7 +40,9 @@ function libraryHandoff() {
     if (new URLSearchParams(location.search).get('classic') === '1') sessionStorage.removeItem('vireo.library.active');
     // Only a bare tool path opens inside the Library. An address with a query
     // or a hash names its own photos, and the page shows those.
-    if (tool && !location.search && !location.hash &&
+    if (tool === 'life-list' && !location.search && !location.hash) {
+      location.replace('/highlights?preset=life');
+    } else if (tool && !location.search && !location.hash &&
         (tool === 'inaturalist' || sessionStorage.getItem('vireo.library.active'))) {
       location.replace('/library?tool=' + tool);
     }

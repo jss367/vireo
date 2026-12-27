@@ -333,7 +333,7 @@ NO_LOCATION_INFORMATION_RULES = {
 ALL_NAV_IDS = frozenset({
     "import",
     "pipeline", "jobs", "pipeline_review", "pipeline_rapid_review", "review", "cull",
-    "misses", "highlights", "life_list", "website", "inaturalist", "browse", "edit", "map", "location_review",
+    "misses", "highlights", "website", "inaturalist", "browse", "edit", "map", "location_review",
     "dashboard", "storage", "audit", "card_cleanup", "move", "id_conflicts",
     "settings", "library_tools", "lightroom", "shortcuts",
     "keywords", "duplicates", "system_health", "logs",
@@ -348,6 +348,7 @@ DEFAULT_TABS = [
 # tabs so a pinned tab written under an old id survives a rename instead of
 # being dropped as unknown. "compare" was renamed to "id_conflicts".
 NAV_ID_ALIASES = {
+    "life_list": "highlights",
     "compare": "id_conflicts",
 }
 

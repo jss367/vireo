@@ -6,7 +6,8 @@ import {exportChecklist} from './life-export.js';
 
 /** @typedef {Record<string,any>} Data */
 /** @typedef {(rule:Data)=>void} Browse */
-let mode = 'Photos';
+let mode = new URLSearchParams(location.search).get('mode') === 'explorer' ? 'Explorer' : 'Checklist';
+export function lifeMode() { return mode.toLowerCase(); }
 let order = 'name';
 let names = 'common';
 
@@ -78,6 +79,7 @@ export function lifeControls(data,scope,signal,browse,refresh) {
   const modes = node('div','','lv-life-modes');
   for (const view of ['Photos','Checklist','Explorer']) {
     const tab = button(view, () => {
+      if (view === 'Photos') return location.assign('/highlights?resume=species');
       if (mode === view) return;
       mode = view;
       refresh();

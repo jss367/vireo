@@ -37,7 +37,7 @@ has no Jinja values to hand over, and its controls name their handlers in
 
 ## Which photos the page shows
 
-The Highlights tab always opens this page. A tab that has opened the Library
+The Species tab opens this page. `views.js` owns the four photo presets and carries the photo view to the Library checklist and taxonomy explorer. The Life List preset uses the confirmed taxon ranking. Portfolio restricts each row to explicitly chosen frames before paging. A tab that has opened the Library
 carries a photo view (All photos, a saved view or a filtered view), which the
 Library keeps in `sessionStorage` (`vireo.library.active` and
 `vireo.library.<catalog>`). `library-view.js` reads it, and then:
