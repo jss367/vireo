@@ -214,6 +214,8 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 
 #library .lv-stage { overflow:hidden; background:#111; touch-action:pan-y; user-select:none; }
 #library .lv-stage img { display:block; pointer-events:none; }
+/* The photo holds focus while it is open and is not a control. */
+#library .lv-stage:focus-visible { outline:none; }
 #library .lv-zoomed { cursor:grab; touch-action:none; }
 #library .lv-zoomed:active { cursor:grabbing; }
 #library .lv-controls small:empty { display:none; }

@@ -130,6 +130,26 @@ def test_grid_keys_and_range_selection(live_server, page):
     expect(page.locator(".lv-card input:checked")).to_have_count(3)
 
 
+def test_space_and_enter_leave_an_open_photo_open(live_server, page):
+    cards = _open(live_server, page)
+    cards.first.locator("img").dblclick()
+    viewer = page.locator("#viewDialog")
+    stage = viewer.locator(".lv-stage")
+    expect(viewer.get_by_role("button", name="Edit photo")).to_be_visible()
+    expect(stage).to_be_focused()
+    for key in ("Space", "Enter"):
+        page.keyboard.press(key)
+        expect(viewer).to_be_visible()
+    page.keyboard.press("ArrowRight")
+    expect(viewer.locator("h2")).to_have_text("robin1.jpg")
+    expect(stage).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(viewer).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(viewer).to_be_hidden()
+    expect(cards.nth(1).get_by_role("button").first).to_be_focused()
+
+
 def test_viewer_shows_the_next_thumbnail_while_details_are_pending(live_server, page):
     cards = _open(live_server, page)
     thumbnail = cards.nth(1).locator("img")

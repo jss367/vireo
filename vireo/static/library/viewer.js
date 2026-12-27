@@ -66,6 +66,11 @@ function present(id, image, shown, ...elements) {
     modal.inert = false;
     modal.replaceChildren(frame);
     reflectFullscreen();
+    // Opening the dialog puts focus on its close button, where Space or
+    // Enter would close the photo. The photo's keys work wherever focus is,
+    // so hold focus on the photo, which neither key activates.
+    const stage = modal.querySelector('.lv-stage');
+    if (stage instanceof HTMLElement && !modal.contains(document.activeElement)) stage.focus({preventScroll:true});
   }
   const previous = modal.querySelector('img.lv-large');
   if (previous instanceof HTMLImageElement && previous.naturalWidth && !(image.complete && image.naturalWidth)) {
@@ -176,6 +181,7 @@ export function showPhoto({id, buttons, base, card, filename = '', full, review,
   let image = node('img','','lv-large');
   image.alt = filename;
   const stage = node('div','','lv-stage');
+  stage.tabIndex = -1;
   stage.append(image);
   const zoom = inspect(stage, buttons, fit);
   /** @type {Map<number, HTMLImageElement>} */
