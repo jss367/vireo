@@ -454,7 +454,7 @@ async function main() {
 main().catch(err => { console.error(err); process.exitCode = 1; });
 
 async function testAsyncModalOwnership() {
-  const navbar = 'vireo/static/lightbox/inat.js';
+  const navbar = ['inat', 'inat-views', 'inat-copies'].map(name => 'vireo/static/lightbox/' + name + '.js');
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {value: '', style: {}, textContent: '', classList: {add() {}, remove() {}}, remove() {}, setAttribute() {}});
@@ -462,14 +462,15 @@ async function testAsyncModalOwnership() {
   }
   let finish;
   const ctx = vm.createContext({
-    inatQueue: [{photo_id: 1, cardIndex: 0, tags: []}], _inatModalGeneration: 1, _inatSubmitOwner: 0,
+    inatQueue: [{photo_id: 1, cardIndex: 0, tags: [], additional_photo_ids: []}], _inatModalGeneration: 1, _inatSubmitOwner: 0,
     _inatSubmitting: false, _inatCancelled: false,
     _lbGuardReadOnly: () => false, validInatTags: () => true,
-    document: {getElementById: id => id === 'inatPicker' ? null : element(id), querySelector: element, querySelectorAll: () => []},
+    document: {getElementById: id => ['inatPicker', 'inatCopies'].includes(id) ? null : element(id),
+      querySelector: selector => selector === '#inatManual button:disabled' ? null : element(selector), querySelectorAll: () => []},
     safeFetch: () => new Promise(resolve => {finish = resolve;}),
     isVireoDesktop: () => false, showToast() {}, escapeAttr: s => s,
   });
-  vm.runInContext(['previewToken', 'usableInatCoordinates', 'readInatSubmission', 'checkedSubmissions',
+  vm.runInContext(['readyViews', 'orderedViews', 'copySettings', 'previewToken', 'usableInatCoordinates', 'readInatSubmission', 'checkedSubmissions',
     'reserveInatTab', 'lockInatActions', 'openInatResult', 'beginSubmission', 'inatDoSubmit',
     'finishInatSubmit'].map(name => fn(navbar, name)).join('\n'), ctx);
   const pending = ctx.inatDoSubmit();

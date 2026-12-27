@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from config import config_value
 from keyword_normalization import keyword_match_key
+from services.detection_store import get_detections_for_photos
 
 if TYPE_CHECKING:
     from db import Database
@@ -122,7 +123,7 @@ def suggest(db: Database, cache_dir: str, ids: list[int], exclude: set[int], tri
     if group is not None:
         available.intersection_update(group)
     floor = config_value(db.effective_config(), "detector_confidence")
-    detections = db.detections.get_for_photos(available, floor)
+    detections = get_detections_for_photos(db, available, floor)
     labels = db.photo_species.get_species_for_photos(available)
     predictions = db.predictions.top_unrejected_by_photo(list(available))
     exclude.update(db.inat.get_submissions(available))
