@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 87
+SCHEMA_VERSION = 88
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -591,6 +591,21 @@ def create_photo_exports(conn):
         details TEXT NOT NULL
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_photo_exports_photo ON photo_exports(photo_id, exported_at DESC)")
+
+
+def create_publications(conn):
+    """One outcome per image in a site build or an iNaturalist observation."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS publications (
+        operation TEXT NOT NULL,
+        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        destination TEXT NOT NULL,
+        status TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        details TEXT NOT NULL,
+        PRIMARY KEY (operation, photo_id)
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_publications_photo ON publications(photo_id, created_at DESC)")
 
 
 def create_capture_time_history(conn):
@@ -1223,6 +1238,7 @@ def create_auxiliary_schema_objects(conn):
     create_library_review_sources(conn)
     create_audit_reports(conn)
     create_capture_time_history(conn)
+    create_publications(conn)
     create_species_choices(conn)
     create_subject_candidates(conn)
     create_subject_focus(conn)

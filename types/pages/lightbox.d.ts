@@ -321,6 +321,7 @@ interface InatSpeciesOption {
 }
 interface PublicationPreview {
   publication_token?:string;
+  saved_token?:string;
   publication_recipe?:LightboxRecipe|null;
   publication_warning?:string;
 }
@@ -341,13 +342,16 @@ interface InatQueueItem extends PublicationPreview {
   cardIndex: number;
   tags: {name: string; included: boolean}[];
   oauth_login?: string;
-  comparison?: {login: string; name: string; id: number; additionalPhotoIds?: number[]; preparation?:string; note?:string};
+  comparison?: {login: string; name: string; id: number; additionalPhotoIds?: number[]; trip?:string; source?:Record<string,unknown>; preparation?:string; note?:string};
   photo_id: number; taxon_name: string; observed_on: string; species_options?: InatSpeciesOption[];
   location_pick?: string | null;
   latitude: number | string; longitude: number | string;
   description: string; geoprivacy: string; filename: string; folder_id?: number | null;
   /** Other photos of the same individual, sent with this observation. */
   additional_photo_ids: number[];
+  viewDetails?: Record<number, InatPreparedPhoto>;
+  dismissedViews?: number[];
+  order?: number[];
   edit_recipe?: LightboxRecipe | null; already_submitted?: boolean;
   existing_url?: string; upload_url?: string;
   /** Set once the observation was created, so a retry after a token change skips it. */

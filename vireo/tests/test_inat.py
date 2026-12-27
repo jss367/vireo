@@ -2045,7 +2045,8 @@ def test_account_species_saves_the_loaded_username_in_config(app_and_db):
     assert client.get("/api/config").get_json()["inat_login"] == "birder"
 
 
-def test_multiple_views_render_an_unedited_offline_raw_as_jpeg(app_and_db):
+@pytest.mark.parametrize("reviewed", [False, True])
+def test_multiple_views_render_an_unedited_offline_raw_as_jpeg(app_and_db, reviewed):
     import config as cfg
 
     app, db, primary = app_and_db
@@ -2054,13 +2055,23 @@ def test_multiple_views_render_an_unedited_offline_raw_as_jpeg(app_and_db):
     db.conn.execute("UPDATE photos SET filename='side.NEF', extension='.nef', companion_path='side.jpg' WHERE id=?",
                     (other,))
     db.commit()
+    client = app.test_client()
+    data = {"photo_id": primary, "additional_photo_ids": [other]}
+    if reviewed:
+        data["view_tokens"] = {str(other): client.get(f"/api/inat/prepare/{other}").json["saved_token"]}
+
+    def inspect(_token, _oid, path):
+        with Image.open(path) as image:
+            assert image.format == "JPEG"
+
     with patch("inat.submit_observation", return_value=(42, "https://www.inaturalist.org/observations/42")), patch(
-        "inat.upload_photo",
+        "inat.upload_photo", side_effect=inspect,
     ) as attach:
-        response = app.test_client().post("/api/inat/submit", json={"photo_id": primary, "additional_photo_ids": [other]})
+        response = client.post("/api/inat/submit", json=data)
     assert response.status_code == 200, response.get_json()
-    with Image.open(attach.call_args.args[2]) as image:
-        assert image.format == "JPEG"
+    attach.assert_called_once()
+    if reviewed:
+        assert not os.path.exists(attach.call_args.args[2])
 
 
 def test_grouped_upload_checks_every_view_before_creating_observation(app_and_db):
@@ -2266,3 +2277,259 @@ def test_invalid_radius_never_reaches_inaturalist(app_and_db, radius):
         })
         assert res.status_code == 400
         submit.assert_not_called()
+
+
+def _view_features(db, pid, vector, crop_hash, *, seconds=0):
+    import numpy as np
+
+    db.conn.execute("""UPDATE photos SET timestamp=?, phash_crop=?, dino_subject_embedding=?,
+                    dino_embedding_variant='test', quality_score=.9, subject_size=.08, crop_complete=.95
+                    WHERE id=?""", (f"2024-06-01T10:00:{seconds:02}", crop_hash,
+                                     np.array(vector, dtype=np.float32).tobytes(), pid))
+    db.commit()
+
+
+def test_complementary_suggestions_respect_subject_scope_and_manual_splits(app_and_db, tmp_path):
+    import json
+
+    app, db, pid = app_and_db
+    other = _another_view(db, pid)
+    box = {"box": {"x": .1, "y": .1, "w": .44, "h": .36}, "confidence": .94, "category": "animal"}
+    db.detections.save(other, [box], detector_model="MDV6")
+    _view_features(db, pid, [1., 0.], "0011223344556677")
+    _view_features(db, other, [.85, .5], "0011223344556677", seconds=1)
+    client = app.test_client()
+
+    def suggestions(query="", **body):
+        resp = client.post("/api/inat/views" + query, json={"selected": [pid], **body})
+        assert resp.status_code == 200, resp.json
+        return resp.json["views"]
+
+    assert not suggestions()
+    _view_features(db, other, [.85, .5], "11335577ffaaaaaa", seconds=1)
+    assert [s["photo_id"] for s in suggestions()] == [other]
+    assert not suggestions(exclude=[other])
+    assert not suggestions(selected=[pid, other])
+    assert not suggestions("?trip=1&date_from=2024-06-02")
+    with patch.object(type(db.photo_species), "get_species_for_photos",
+                      return_value={pid: ["Northern Cardinal"], other: ["Blue Jay"]}):
+        assert not suggestions()
+    cache = tmp_path / f"pipeline_results_ws{db.catalog_key}.json"
+    cache.write_text(json.dumps({"encounters": [{"photo_ids": [pid]}, {"photo_ids": [other]}]}))
+    assert not suggestions()
+    cache.write_text(json.dumps({"encounters": [{"photo_ids": [pid, other]}]}))
+    assert suggestions()
+    db.detections.save(other, [box, {**box, "box": dict(x=.7, y=.1, w=.2, h=.3)}], detector_model="MDV6")
+    db.commit()
+    assert not suggestions()
+
+
+@pytest.mark.parametrize("mode", ["submit", "submit-batch"])
+def test_exact_local_copies_follow_view_order_and_preserve_originals(app_and_db, tmp_path, mode):
+    from pathlib import Path
+
+    import config as cfg
+
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "fake"})
+    other = _another_view(db, pid)
+    folder = tmp_path / "published"
+    folder.mkdir()
+    collision = folder / "side-iNaturalist.jpg"
+    collision.write_bytes(b"previous")
+    uploads = []
+
+    def submit(**args):
+        uploads.append(Path(args["photo_path"]).read_bytes())
+        return 42, "https://www.inaturalist.org/observations/42"
+
+    def attach(token, oid, path):
+        assert oid == 42
+        uploads.append(Path(path).read_bytes())
+
+    body = {"photo_id": pid, "additional_photo_ids": [other], "view_order": [other, pid],
+            "copy_destination": str(folder)}
+    client = app.test_client()
+    with patch("inat.submit_observation", side_effect=submit) as create, patch("inat.upload_photo", side_effect=attach):
+        response = client.post("/api/inat/" + mode, json=body if mode == "submit" else {"submissions": [body]})
+    create.assert_called_once()
+    assert response.status_code == 200, response.json
+    result = response.json if mode == "submit" else response.json["results"][0]
+    assert [copy["photo_id"] for copy in result["copies"]] == [other, pid]
+    assert [Path(copy["path"]).read_bytes() for copy in result["copies"]] == uploads
+    assert collision.read_bytes() == b"previous"
+    assert len(uploads) == 2
+    for photo_id in (pid, other):
+        data = client.get(f"/api/photos/{photo_id}/exports").json
+        assert len(data["exports"]) == 1
+        event, = data["publications"]
+        assert event["status"] == "attached"
+        assert event["details"]["export_id"] == data["exports"][0]["id"]
+        assert [v["photo_id"] for v in event["details"]["views"]] == [other, pid]
+
+
+def test_failed_copy_or_invalid_view_selection_never_creates_observation(app_and_db, tmp_path):
+    import config as cfg
+
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "fake"})
+    other = _another_view(db, pid)
+    client = app.test_client()
+    with patch("inat.submit_observation") as create:
+        for options in ({"copy_destination": str(tmp_path / "offline" / "photos")},
+                        {"view_order": [pid, pid]}, {"view_order": [other]},
+                        {"view_tokens": {str(other): "stale"}}):
+            response = client.post("/api/inat/submit", json={
+                "photo_id": pid, "additional_photo_ids": [other], **options,
+            })
+            assert response.status_code >= 400
+            if "copy_destination" in options:
+                assert response.json["before_upload"]
+        create.assert_not_called()
+    assert not db.photo_exports.publications(pid)
+
+
+def test_review_copy_contains_the_final_notes_and_no_observation(app_and_db, tmp_path):
+    from pathlib import Path
+
+    import config as cfg
+    from metadata import find_exiftool
+
+    if not find_exiftool():
+        pytest.skip("ExifTool not installed")
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "fake"})
+    uploaded = []
+
+    def review(token, path, **kwargs):
+        uploaded.append(Path(path).read_bytes())
+        return "https://www.inaturalist.org/observations/new?local_photo_id=5&latitude=123"
+
+    with patch("inat.upload_for_review", side_effect=review):
+        response = app.test_client().post("/api/inat/review", json={
+            "photo_id": pid, "copy_destination": str(tmp_path / "review"), "description": "Wings open",
+        })
+    assert response.status_code == 200, response.json
+    assert Path(response.json["copies"][0]["path"]).read_bytes() == uploaded[0]
+    assert b"Wings open" in uploaded[0]
+    entry, = db.photo_exports.publications(pid)
+    assert entry["status"] == "review" and "local_photo_id" not in str(entry)
+    assert not db.inat.get_submissions([pid])
+
+
+def test_inat_preset_delivery_is_separate_from_uploaded_file(app_and_db, tmp_path):
+    from pathlib import Path
+
+    import config as cfg
+
+    app, db, pid = app_and_db
+    out = tmp_path / "copies"
+    out.mkdir()
+    preset = {"name": "PNG copy", "settings": {"format": "png", "destination": str(out)}}
+    cfg.save({"inat_token": "fake", "export_presets": [preset]})
+    client = app.test_client()
+    with patch("inat.submit_observation", return_value=(42, "https://www.inaturalist.org/observations/42")) as submit:
+        response = client.post("/api/inat/submit", json={"photo_id": pid, "copy_preset": preset})
+    assert response.status_code == 200, response.json
+    assert submit.call_args.kwargs["photo_path"].endswith(".jpg")
+    path = Path(response.json["copies"][0]["path"])
+    with Image.open(path) as image:
+        assert image.format == "PNG"
+    export, = db.photo_exports.records(pid)
+    assert export["preset"] == "PNG copy"
+    assert response.json["copies"][0]["id"] == export["id"]
+
+
+def test_changed_extra_edit_invalidates_set_even_when_it_becomes_lead(app_and_db):
+    import config as cfg
+
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "fake"})
+    other = _another_view(db, pid)
+    client = app.test_client()
+    token = client.get(f"/api/inat/prepare/{other}").json["saved_token"]
+    db.set_photo_edit_recipe(other, {"rotation": 90})
+    db.commit()
+    with patch("inat.submit_observation") as create:
+        result = client.post("/api/inat/submit", json={
+            "photo_id": pid, "additional_photo_ids": [other], "view_order": [other, pid],
+            "view_tokens": {str(other): token},
+        })
+    assert result.status_code == 409
+    create.assert_not_called()
+
+
+def test_interrupted_creation_retains_copies_and_only_marks_attempted_view(app_and_db, tmp_path):
+    from pathlib import Path
+
+    import config as cfg
+    import requests
+
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "fake"})
+    other = _another_view(db, pid)
+    with patch("inat.submit_observation", side_effect=requests.Timeout) as create:
+        response = app.test_client().post("/api/inat/submit", json={
+            "photo_id": pid, "additional_photo_ids": [other], "copy_destination": str(tmp_path / "out"),
+        })
+    assert response.status_code == 502
+    assert "before_upload" not in response.json
+    create.assert_called_once()
+    assert all(Path(c["path"]).is_file() for c in response.json["copies"])
+    assert len(response.json["copies"]) == 2
+    first, = db.photo_exports.publications(pid)
+    second, = db.photo_exports.publications(other)
+    assert first["operation"] == second["operation"]
+    assert (first["status"], second["status"]) == ("unconfirmed", "unsent")
+    assert not db.inat.get_submissions([pid, other])
+
+
+def test_rank_suppresses_second_similar_angle_and_keeps_distinct_view():
+    import numpy as np
+    from services.inat_views import _rank
+
+    def frame(pid, vector, bits, aspect):
+        return dict(id=pid, vector=np.asarray(vector), hash=bits, dino_embedding_variant="model",
+                    file_hash=None, quality_score=.9, seconds=pid, aspect=aspect, subject_size=.05,
+                    filename=f"{pid}.jpg")
+
+    lead = frame(1, [1, 0, 0], 0, 1.4)
+    back = frame(2, [.70, .714, 0], 0xff00ff00ff00ff00, .6)
+    similar = frame(3, [.75, .66, 0], 0xf0f0f0f0f0f0f0f0, .67)
+    wing = frame(4, [.76, 0, .65], 0x3333333333333333, 1.96)
+    assert [s["photo_id"] for s in _rank([lead], [similar, back, wing])] == [2, 4]
+
+
+def test_preset_gps_is_local_only_and_uses_same_approved_crop(app_and_db, tmp_path):
+    from metadata import exiftool_available, extract_metadata
+
+    if not exiftool_available():
+        pytest.skip("ExifTool not installed")
+    import config as cfg
+
+    app, db, pid = app_and_db
+    db.conn.execute("UPDATE photos SET latitude=?, longitude=? WHERE id=?", (33.86, -117.25, pid))
+    db.set_photo_edit_recipe(pid, {"crop": {"x": 0, "y": 0, "w": 0.5, "h": 1}})
+    db.commit()
+    preset = {"name": "Main", "settings": {"destination": str(tmp_path / "out"), "metadata_fields": ["location"]}}
+    (tmp_path / "out").mkdir()
+    cfg.save({"inat_token": "fake", "export_presets": [preset]})
+
+    def inspect(**kwargs):
+        assert kwargs["latitude"] is None and kwargs["longitude"] is None
+        with Image.open(kwargs["photo_path"]) as image:
+            assert not image.getexif()
+            assert image.size == (50, 100)
+        return 42, "https://www.inaturalist.org/observations/42"
+
+    client = app.test_client()
+    token = client.get(f"/api/inat/prepare/{pid}").json["saved_token"]
+    with patch("inat.submit_observation", side_effect=inspect):
+        response = client.post("/api/inat/submit", json={
+            "photo_id": pid, "copy_preset": preset, "publication_token": token, "latitude": None, "longitude": None,
+        })
+    assert response.status_code == 200, response.json
+    path = response.json["copies"][0]["path"]
+    with Image.open(path) as image:
+        assert image.size == (50, 100)
+    assert extract_metadata([path])[path]["Composite"]["GPSPosition"] == "33.86 -117.25"

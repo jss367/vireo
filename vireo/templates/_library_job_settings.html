@@ -50,6 +50,12 @@
   <div id="libraryExportEditor" class="lv-job">
     <div id="exportOverlay">
       {% include "_photo_export_settings.html" %}
+      <label for="folderPreparation">Photo preparation</label>
+      <select id="folderPreparation" class="modal-input">
+        <option value="">All selected photos with saved edits</option>
+        <option value="edit">All selected photos with suggested edits where available</option>
+        <option value="best">Best photo per encounter with suggested edits</option>
+      </select>
       <div class="lv-dialog-footer">
         <button type="button" class="lv-primary" id="exportSubmitBtn">Check export</button>
       </div>

@@ -1598,3 +1598,81 @@ def test_expanded_metadata_reads_only_visible_photos_and_skips_offline_sidecars(
         db.conn.execute("UPDATE folders SET status='ok'")
     response = client.post(path, json=dict(view=view(), metadata_id=offline))
     assert response.status_code == 200 and reads == [1, offline]
+
+
+def test_folder_preparation_is_bound_to_selection_and_export_preview(app_and_db, tmp_path):
+    from PIL import Image
+    from wait import wait_for_job_via_client
+
+    app, db = app_and_db
+    client = app.test_client()
+    Image.new("RGB", (200, 200), "navy").save(tmp_path / "bird1.jpg")
+    db.conn.execute("UPDATE folders SET path=? WHERE id=1", (str(tmp_path),))
+    db.commit()
+    manifest = client.post("/api/library/preview", json=dict(view=view(), selection=[1], action="export")).json
+    body = {"library_manifest": manifest["token"], "destination": str(tmp_path / "out")}
+    start = client.post("/api/jobs/prepare-export", json={**body, "mode": "best"})
+    assert start.status_code == 200, start.json
+    prepared = wait_for_job_via_client(client, start.json["job_id"])
+    assert prepared["status"] == "completed", prepared
+    selected = prepared["result"]["selected"]
+    assert list(selected) == ["1"]
+    url = "/api/jobs/export"
+    assert client.post(url + "/preflight", json={**body, "prepared_views": {"2": None}}).status_code == 409
+    body["prepared_views"] = selected
+    check = client.post(url + "/preflight", json=body)
+    assert check.status_code == 200, check.json
+    assert client.post(url, json={**body, "prepared_views": {}}).status_code == 409
+    job = client.post(url, json=body)
+    assert job.status_code == 200, job.json
+    result = wait_for_job_via_client(client, job.json["job_id"])
+    assert (tmp_path / "out" / "bird1.jpg").exists(), result
+
+
+def test_folder_comparison_keeps_every_frame_when_one_cannot_be_measured(app_and_db, monkeypatch, tmp_path):
+    from services import folder_publication
+
+    _, db = app_and_db
+    monkeypatch.setattr(folder_publication, "_groups", lambda *args: [[1, 2]])
+
+    unreadable = {2}
+
+    def compare(self, entry):
+        self.unreliable.update(unreadable)
+        return entry["photos"][:1]
+
+    monkeypatch.setattr(folder_publication.Publication, "choose", compare)
+
+    def selected():
+        result = folder_publication.prepare(db, str(tmp_path), str(tmp_path), [1, 2], True,
+                                            lambda: None, lambda *args: None)
+        return set(result["selected"])
+
+    assert selected() == {"1", "2"}
+    unreadable.clear()
+    assert selected() == {"1"}
+
+
+def test_folder_comparison_keeps_every_frame_when_one_was_not_measured(app_and_db, monkeypatch, tmp_path):
+    from services import folder_publication
+
+    _, db = app_and_db
+    monkeypatch.setattr(folder_publication, "_groups", lambda *args: [[1, 2]])
+
+    missing = ["Animal detector not installed"]
+
+    def compare(self, entry):
+        for reason in missing:
+            self.unmeasured[reason] += 1
+        return entry["photos"][:1]
+
+    monkeypatch.setattr(folder_publication.Publication, "choose", compare)
+
+    def selected():
+        result = folder_publication.prepare(db, str(tmp_path), str(tmp_path), [1, 2], True,
+                                            lambda: None, lambda *args: None)
+        return set(result["selected"])
+
+    assert selected() == {"1", "2"}
+    missing.clear()
+    assert selected() == {"1"}

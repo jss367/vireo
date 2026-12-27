@@ -462,16 +462,21 @@ async function testAsyncModalOwnership() {
   }
   let finish;
   const ctx = vm.createContext({
-    inatQueue: [{photo_id: 1, cardIndex: 0, tags: []}], _inatModalGeneration: 1, _inatSubmitOwner: 0,
+    inatQueue: [{photo_id: 1, cardIndex: 0, tags: [], additional_photo_ids: []}], _inatModalGeneration: 1, _inatSubmitOwner: 0,
     _inatSubmitting: false, _inatCancelled: false,
     _lbGuardReadOnly: () => false, validInatTags: () => true,
-    document: {getElementById: id => id === 'inatPicker' ? null : element(id), querySelector: element, querySelectorAll: () => []},
+    // Local copies off, as in a dialog that never enabled them.
+    copySettings: () => ({}),
+    // No manual JPEG export is running, so no export button is disabled.
+    document: {getElementById: id => id === 'inatPicker' ? null : element(id),
+      querySelector: s => s.includes(':disabled') ? null : element(s), querySelectorAll: () => []},
     safeFetch: () => new Promise(resolve => {finish = resolve;}),
     isVireoDesktop: () => false, showToast() {}, escapeAttr: s => s,
   });
-  vm.runInContext(['previewToken', 'usableInatCoordinates', 'readInatSubmission', 'checkedSubmissions',
+  vm.runInContext(['previewToken', 'usableInatCoordinates', 'readInatSubmission', 'readyViews', 'checkedSubmissions',
     'reserveInatTab', 'lockInatActions', 'openInatResult', 'beginSubmission', 'inatDoSubmit',
-    'finishInatSubmit'].map(name => fn(navbar, name)).join('\n'), ctx);
+    'finishInatSubmit'].map(name => fn(navbar, name)).concat(fn('vireo/static/lightbox/inat-views.js', 'orderedViews'))
+    .join('\n'), ctx);
   const pending = ctx.inatDoSubmit();
   // Close the old modal and open another while its request is in flight.
   ctx._inatModalGeneration++;

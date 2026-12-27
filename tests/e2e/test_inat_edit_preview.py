@@ -76,7 +76,7 @@ def _automatic(page, photo, mode):
             {"species": name, "scientific_name": name, "source": "confirmed"}
             for name in ["House Finch", "Purple Finch"]
         ],
-    }))
+    }), times=1)
 
 
 def test_continue_automatic_edit_and_return_to_observation(live_server, page, photo):
@@ -108,7 +108,7 @@ def test_continue_automatic_edit_and_return_to_observation(live_server, page, ph
     expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
     with page.expect_request("**/api/inat/submit") as submit:
         page.locator("#inatSubmitBtn").click()
-    assert "publication_token" not in submit.value.post_data_json
+    assert submit.value.post_data_json["publication_token"] != "suggestion"
     assert submit.value.post_data_json["photo_id"] == photo
     assert submit.value.post_data_json["latitude"] is None
 

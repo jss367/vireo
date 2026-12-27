@@ -66,3 +66,44 @@ class PhotoExportsRepository:
                 (new_path, photo_id, export_id, old_path),
             ).rowcount
         )
+
+    def publish(self, operation: str, destination: str, created: str, entries: list[dict[str, Any]]) -> None:
+        self.conn.executemany(
+            """INSERT INTO publications(operation, photo_id, created_at, destination, status, position, details)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            [(operation, item["photo_id"], created, destination, item["status"], index, json.dumps(item["details"]))
+             for index, item in enumerate(entries)],
+        )
+
+    def outcome(self, operation: str, pid: int, status: str, details: dict[str, Any] | None = None) -> None:
+        """Merge a destination's receipt without replacing the reviewed settings."""
+        self.conn.execute(
+            """UPDATE publications SET status=?, details=json_patch(details,?)
+               WHERE operation=? AND photo_id=?""", (status, json.dumps(details or {}), operation, pid),
+        )
+
+    def publications(self, pid: int) -> list[dict[str, Any]]:
+        items = []
+        rows = self.conn.execute(
+            """SELECT operation, created_at, destination, status, position, details
+               FROM publications WHERE photo_id=? ORDER BY created_at DESC""", (pid,))
+        existing = set()
+        for row in rows:
+            details = json.loads(row["details"])
+            if row["destination"] == "iNaturalist":
+                if details.get("observation_id"):
+                    existing.add(str(details["observation_id"]))
+                details["views"] = [dict(view) for view in self.conn.execute(
+                    """SELECT v.photo_id, p.filename, v.status FROM publications v
+                       JOIN photos p ON p.id=v.photo_id WHERE v.operation=?
+                       AND EXISTS (SELECT 1 FROM photo_workspace_visibility w WHERE w.photo_id=p.id)
+                       ORDER BY v.position""", (row["operation"],))]
+            items.append({**dict(row), "details": details})
+        for obs in self.conn.execute(
+            "SELECT observation_id, submitted_at FROM inat_submissions WHERE photo_id=?", (pid,),
+        ):
+            if str(obs["observation_id"]) not in existing:
+                items.append({"destination": "iNaturalist", "status": "attached",
+                              "created_at": obs["submitted_at"].replace(" ", "T") + "Z",
+                              "details": {"observation_id": obs["observation_id"]}})
+        return sorted(items, key=lambda item: item["created_at"], reverse=True)

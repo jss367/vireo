@@ -108,6 +108,7 @@ class PhotoRowDeletion:
                     SELECT view_id, ? FROM library_snapshot_members WHERE photo_id=?
                 """, (survivor, losing))
                 _remap_observations(self.conn, losing, survivor)
+                self.conn.execute("UPDATE OR IGNORE publications SET photo_id=? WHERE photo_id=?", (survivor, losing))
                 self.conn.execute("UPDATE photo_exports SET photo_id=? WHERE photo_id=?", (survivor, losing))
                 self.conn.execute('UPDATE assignment_reviews SET photo_id=? WHERE photo_id=?', (survivor, losing))
                 self.conn.execute("UPDATE edit_history_items SET photo_id=? WHERE photo_id=? AND edit_id IN "

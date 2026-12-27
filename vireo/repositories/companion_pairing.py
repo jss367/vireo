@@ -233,6 +233,7 @@ class CompanionPairingRepository:
 
     def transfer_inat_submissions(self, primary_id: int, companion_id: int) -> None:
         """Move the companion's submissions to the primary, dropping ones it already has."""
+        self.conn.execute("UPDATE OR IGNORE publications SET photo_id=? WHERE photo_id=?", (primary_id, companion_id))
         self.conn.execute(
             """DELETE FROM inat_submissions
                WHERE photo_id = ? AND observation_id IN (

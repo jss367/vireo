@@ -374,7 +374,7 @@ function prepareBest(entry, login, scope, send) {
             return;
           }
           submitToInat(chosen?.id ?? result.photo_id, {login, name: entry.scientific_name, id: entry.inat_id,
-            preparation: chosen?.token ?? result.publication_token, note});
+            trip:String(scope), source, preparation: chosen?.token ?? result.publication_token, note});
         },
         quietError: true,
         onError: () => finish('Lost contact with the preparation job. Check Jobs for details.'),
@@ -415,7 +415,7 @@ function candidate(entry, login) {
     if (!active()) return;
     preparation++;
     return submitToInat(ids[0] ?? entry.best.id, {
-      login, name: entry.scientific_name, id: entry.inat_id, additionalPhotoIds: ids.slice(1),
+      login, name: entry.scientific_name, id: entry.inat_id, trip:String(scope), source, additionalPhotoIds: ids.slice(1),
     });
   };
   preview.addEventListener('contextmenu', event => showPhotoMenu(event, photos[index] || entry.best,

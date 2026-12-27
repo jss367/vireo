@@ -1250,6 +1250,24 @@
   ],
   [
    "table",
+   "publications",
+   "publications",
+   "CREATE TABLE publications (\n        operation TEXT NOT NULL,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        created_at TEXT NOT NULL,\n        destination TEXT NOT NULL,\n        status TEXT NOT NULL,\n        position INTEGER NOT NULL,\n        details TEXT NOT NULL,\n        PRIMARY KEY (operation, photo_id)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_publications_1",
+   "publications",
+   null
+  ],
+  [
+   "index",
+   "idx_publications_photo",
+   "publications",
+   "CREATE INDEX idx_publications_photo ON publications(photo_id, created_at DESC)"
+  ],
+  [
+   "table",
    "species_choices",
    "species_choices",
    "CREATE TABLE species_choices (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        species TEXT NOT NULL,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        source TEXT,\n        reason TEXT,\n        created_at TEXT NOT NULL DEFAULT (datetime('now'))\n    )"

@@ -89,6 +89,7 @@ JOB_TYPE_NAMES: dict[str, str] = {
     "work-locally-folder-discard": "Remove a folder's local copy",
     # Exports and sharing
     "export": "Export photos",
+    "prepare-export": "Prepare photos for export",
     "panorama": "Stitch a panorama",
     "hdr": "Merge an HDR photo",
     "focus-stack": "Merge a focus stack",

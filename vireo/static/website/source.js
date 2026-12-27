@@ -140,7 +140,18 @@ export async function initializeSource(changed) {
       loadSite();
     }
     folder.addEventListener('vireo:restore-site',restoreSite);
-    restoreSite();
+    const requested = location.hash === '#publication' && sessionStorage.getItem('vireo.reviewSite');
+    if (requested) {
+      sessionStorage.removeItem('vireo.reviewSite');
+      const index = profiles.sites.findIndex(/** @param {Data} site */ site => site.destination === requested);
+      if (index < 0) {
+        text.textContent = 'This site no longer has saved settings. Choose a photo view to begin a new site.';
+        folder.value = '';
+      } else {
+        sites.value = String(index);
+        loadSite();
+      }
+    } else restoreSite();
     field('exportView').disabled = false;
     picker.addEventListener('change',()=>{
       field('publishCover').value = '';
@@ -149,7 +160,7 @@ export async function initializeSource(changed) {
     });
     picker.hidden = false;
     sites.hidden = !profiles.sites.length;
-    update();
+    if (!requested) update();
   } catch {
     text.textContent = 'Could not load the photo source. Reopen the view in Browse.';
   }

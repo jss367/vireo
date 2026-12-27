@@ -1,6 +1,6 @@
 // File actions address a catalog entry. Only Locate supplies a new path,
 // which the server verifies against the original file's checksum.
-/** @typedef {{destination:string, export_to_subfolder:boolean, subfolder_name:string,
+/** @typedef {{publication?:string, automatic?:boolean, destination:string, export_to_subfolder:boolean, subfolder_name:string,
  *   format:string, max_size:number|null, quality:number, naming_template:string,
  *   metadata_fields:string[], reveal_after_export:boolean}} ExportSettings */
 /** @typedef {{id:string, path:string, original_path:string, width:number, height:number,
@@ -73,11 +73,12 @@ function locate(item, message, relink) {
 function description(row) {
   const {format, quality, metadata_fields:fields} = row.settings;
   const type = format === 'jpg' ? 'JPEG ' + quality : format.toUpperCase();
-  const label = [row.preset, row.version?.name || 'Original', type, row.width + ' × ' + row.height];
+  const label = [row.settings.publication || row.preset, row.settings.automatic ? 'Automatic edit' :
+    row.version?.name || 'Original', type, row.width + ' × ' + row.height];
   const info = node('div', label.filter(Boolean).join(' · '));
   const date = node('time', window.VireoTime.dateTime(new Date(row.exported_at)));
   date.dateTime = row.exported_at;
-  const status = row.edit_status === 'changed' ? 'Edit changed since export' :
+  const status = row.settings.automatic ? 'Prepared for this publication' : row.edit_status === 'changed' ? 'Edit changed since export' :
     row.edit_status === 'version_missing' ? 'Version removed' : 'Matches saved edit';
   const line = node('div');
   line.append(date, ' · ', node(row.edit_status === 'current' ? 'span' : 'strong', status));
@@ -111,7 +112,7 @@ function record(base, row, repeat, refresh) {
     await request(url + '/relink', {previous_path:row.path, path});
     await refresh();
   }));
-  if (repeat && row.edit_status !== 'version_missing') {
+  if (repeat && !row.settings.publication && row.edit_status !== 'version_missing') {
     const button = action('Re-export…', message, () => repeat(row));
     button.title = 'Review these settings with the latest saved edit. Existing files are kept.';
     actions.append(button);
@@ -120,11 +121,57 @@ function record(base, row, repeat, refresh) {
   return item;
 }
 
+/** @typedef {{status:string, destination:string, created_at:string, details:{
+ * folder?:string, recipe?:unknown, observation_id?:number, views?:{filename:string, status:string}[], image?:string, automatic?:boolean}}} Publication */
+/** @param {Publication} row */
+function publication(row) {
+  const item = node('article');
+  const details = row.details;
+  const labels = /** @type {Record<string,string>} */ ({
+    review:'Uploaded for review · Observation unconfirmed', attached:'Attached', unconfirmed:'Check upload on iNaturalist',
+    unsent:'Not sent',
+  });
+  const inat = row.destination === 'iNaturalist';
+  const site = row.destination === 'Website';
+  const status = inat ? labels[row.status] : site && row.status === 'published' ? 'Built locally' : row.status;
+  const label = node('div', row.destination + ' · ' + (status || row.status));
+  label.className = 'eh-path';
+  item.append(label, node('time',window.VireoTime.dateTime(new Date(row.created_at))));
+  if ('recipe' in details) item.append(details.automatic ? ' · Automatic edit' : details.recipe ? ' · Saved edit' : ' · Original');
+  const folder = details.folder;
+  if (site && folder && details.image) {
+    const settings = node('button','Review current site settings…');
+    settings.type = 'button';
+    settings.addEventListener('click', () => {
+      sessionStorage.setItem('vireo.reviewSite', folder);
+      location.assign('/website#publication');
+    });
+    item.append(node('div',folder + '/' + details.image), settings);
+  }
+  if (inat && details.views && details.views.length > 1) {
+    for (const view of details.views) item.append(node('div',view.filename + ' · ' + labels[view.status]));
+  }
+  if (inat && details.observation_id && Number.isSafeInteger(Number(details.observation_id))) {
+    const link = node('a','Open observation');
+    link.href = 'https://www.inaturalist.org/observations/' + Number(details.observation_id);
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.addEventListener('click', event => {
+      const desktop = /** @type {NativePicker & {openExternalWithRecovery?:(url:string)=>unknown}} */ (window);
+      if (!desktop.isVireoDesktop?.() || !desktop.openExternalWithRecovery) return;
+      event.preventDefault();
+      void desktop.openExternalWithRecovery(link.href);
+    });
+    item.append(node('br'), link);
+  }
+  return item;
+}
+
 /** @param {number} photoId @param {Repeat} [repeat] */
 export function exportHistory(photoId, repeat) {
   const root = node('details');
   root.className = 'export-history';
-  const heading = node('summary','Export history');
+  const heading = node('summary','Publication history');
   const list = node('div');
   root.append(heading, list);
   const base = '/api/photos/' + photoId + '/exports';
@@ -137,7 +184,9 @@ export function exportHistory(photoId, repeat) {
       if (!root.isConnected || active !== generation) return;
       /** @type {ExportRecord[]} */
       const rows = data.exports;
-      heading.textContent = 'Export history (' + rows.length + ')';
+      const events = /** @type {Publication[]} */ (data.publications || []);
+      const count = rows.length + events.length;
+      heading.textContent = 'Publication history (' + count + ')';
       const tools = node('div');
       tools.className = 'eh-actions';
       // History-level actions report into their own status line; clearing
@@ -145,9 +194,11 @@ export function exportHistory(photoId, repeat) {
       const status = node('div');
       status.setAttribute('role','status');
       tools.append(action('Refresh',status,refresh));
-      list.replaceChildren(...rows.map(row => record(base,row,repeat,refresh)));
-      if (!rows.length) list.append(node('span','No recorded exports for this photo.'));
-      if (rows.length) {
+      const timeline = [...rows.map(row => ({at:row.exported_at, element:record(base,row,repeat,refresh)})),
+        ...events.map(row => ({at:row.created_at, element:publication(row)}))];
+      list.replaceChildren(...timeline.sort((a,b) => Date.parse(b.at) - Date.parse(a.at)).map(row => row.element));
+      if (!count) list.append(node('span','No recorded publications for this photo.'));
+      if (count) {
         // Fetch through the browser transport so a library review scope
         // (X-Vireo-Review) still applies; a plain link navigation cannot carry it.
         tools.append(action('Download history (JSON)', status, async () => {

@@ -1,7 +1,7 @@
 // Use the same form, saved preset store and serializer as photo export in
 // Browse. Library adds a preflight and a fixed set of photo IDs.
 import {el, input, node, failure} from './controls.js';
-import {browseForFolder, exportPresets} from './shared.js';
+import {browseForFolder, exportPresets, request} from './shared.js';
 
 /** @typedef {Record<string, any>} Data */
 
@@ -29,6 +29,8 @@ export function markExportCustom() {
 /** @param {AbortSignal} signal @param {Data} [previous] */
 export async function configureExport(signal,previous) {
   const overlay = el('exportOverlay');
+  input('folderPreparation').value = '';
+  input('folderPreparation').disabled = !!previous?.version;
   overlay.classList.add('open');
   signal.addEventListener('abort',() => overlay.classList.remove('open'),{once:true});
   el('exportQuality').addEventListener('input',() => {
@@ -57,6 +59,30 @@ export async function configureExport(signal,previous) {
   if (!signal.aborted && input('exportSubmitBtn').disabled) {
     throw new Error('Could not load export presets. Close the dialog and try again.');
   }
+}
+
+/** @param {Data} body @param {HTMLElement} loading @param {AbortSignal} signal
+ * @returns {Promise<Data|null>} */
+export async function prepareExport(body,loading,signal) {
+  const mode = input('folderPreparation').value;
+  if (!mode) return null;
+  loading.textContent = 'Preparing photos for review. Follow progress or cancel in Jobs.';
+  const job = await request('jobs/prepare-export',{mode, library_manifest:body.library_manifest},signal);
+  return new Promise((resolve,reject) => {
+    if (signal.aborted) return resolve(null);
+    const stream = /** @type {EventSource} */ (window.safeEventSource('/api/jobs/' + job.job_id + '/stream',{
+      onComplete:done => {
+        if (done.status !== 'completed' || !done.result?.selected) {
+          reject(new Error(done.errors?.[0] || 'Preparation stopped. Review the selection again.'));
+          return;
+        }
+        body.prepared_views = done.result.selected;
+        resolve(done.result);
+      },
+      onError:() => reject(new Error('Lost contact during preparation. Check Jobs.')),
+    }));
+    signal.addEventListener('abort',() => { stream.close(); resolve(null); },{once:true});
+  });
 }
 
 /** @param {number} count */

@@ -53,3 +53,26 @@ class InatRepository:
             values[index:index + self.chunk_size]
             for index in range(0, len(values), self.chunk_size)
         )
+
+    def nearby_views(self, photo_id: int, catalog: int, trip: dict[str, Any]) -> list[dict[str, Any]]:
+        """Bound the feature read to nearby exposures in the current trip and library."""
+        from repositories.species_curation import _life_list_trip_filter
+
+        scope, params = _life_list_trip_filter(trip)
+        rows = self.conn.execute(f"""
+            WITH nearby AS (
+                SELECT p.id, (julianday(p.timestamp)-julianday(a.timestamp))*86400 AS seconds
+                FROM photos a JOIN photos p ON p.folder_id=a.folder_id
+                JOIN photo_workspace_visibility v ON v.photo_id=p.id AND v.workspace_id=?
+                WHERE a.id=? AND p.flag IS NOT 'rejected' AND p.wildlife_excluded=0
+                  AND p.camera_model IS a.camera_model AND p.camera_make IS a.camera_make
+                  AND p.timestamp BETWEEN replace(datetime(a.timestamp,'-91 seconds'),' ','T')
+                      AND replace(datetime(a.timestamp,'+91 seconds'),' ','T')
+                  AND ABS(seconds)<=90 {scope}
+                ORDER BY ABS(seconds), p.id LIMIT 240
+            )
+            SELECT p.id, p.filename, n.seconds, p.burst_id, p.file_hash, p.phash_crop,
+                   p.dino_subject_embedding, p.dino_embedding_variant, p.quality_score,
+                   p.crop_complete, p.subject_size, p.latitude, p.longitude
+            FROM nearby n JOIN photos p ON p.id=n.id""", (catalog, photo_id, *params))
+        return [dict(row) for row in rows]

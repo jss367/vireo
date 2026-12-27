@@ -411,6 +411,11 @@ def test_publish_skips_one_bad_photo_across_sections(tmp_path, monkeypatch, stag
     result = job["result"]
     assert result["photo_count"] == 3
     assert result["exported_images"] == 2
+    assert not db.photo_exports.publications(meta["p1"])
+    records = db.conn.execute("SELECT photo_id, destination, details FROM publications").fetchall()
+    assert len(records) == 2
+    assert all(row["destination"] == "Website" and json.loads(row["details"])["folder"] == str(dest) for row in records)
+    assert all((dest / json.loads(row["details"])["image"]).exists() for row in records)
     assert job["errors"] == result["errors"] == ["cardinal.jpg: bad pixels"]
     assert "2 of 3 photos" in job["summary"]
     assert len(list(dest.rglob("*.jpg"))) == 4
@@ -604,6 +609,8 @@ def test_publish_cancellation_is_coordinated_with_manifest_commit(
         release.set()
 
     job = wait_for_job_via_client(client, job_id)
+    history_count = db.conn.execute("SELECT count(*) FROM publications").fetchone()[0]
+    assert history_count == (0 if boundary == "before_commit" else job["result"]["exported_images"])
     if boundary == "before_commit":
         assert job["status"] == "cancelled"
         assert job["result"]["data_files"] == []

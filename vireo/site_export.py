@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryFile, mkdtemp
 
 from config import config_value
-from export import _get_photo_exif_data, load_export_image
+from export import _get_photo_exif_data, load_export_image, save_publication_jpeg
 from site_publish import _write_json, slugify
 
 log = logging.getLogger(__name__)
@@ -249,12 +249,7 @@ def _render_snapshot(snapshot, captured, workspace_id, vireo_dir, destination,
                         wc_max=config_value(options, "working_copy_max_size"),
                     )
                     try:
-                        save_img = img if img.mode in ("RGB", "L") else img.convert("RGB")
-                        try:
-                            save_img.save(output / path, "JPEG", quality=95)
-                        finally:
-                            if save_img is not img:
-                                save_img.close()
+                        save_publication_jpeg(img, output / path, 95)
                     finally:
                         img.close()
                     record["image"] = path
