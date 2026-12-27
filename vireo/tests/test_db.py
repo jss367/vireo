@@ -21284,7 +21284,7 @@ def test_all_nav_ids_covers_every_page():
     expected = {
         "import", "card_cleanup",
         "pipeline", "jobs", "pipeline_review", "pipeline_rapid_review", "review", "cull",
-        "misses", "highlights", "life_list", "website", "inaturalist", "browse", "edit", "map", "location_review",
+        "misses", "highlights", "website", "inaturalist", "browse", "edit", "map", "location_review",
         "dashboard", "storage", "audit", "move", "id_conflicts",
         "settings", "library_tools", "lightroom", "shortcuts",
         "keywords", "duplicates", "system_health", "logs",

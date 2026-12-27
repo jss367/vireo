@@ -10964,7 +10964,7 @@ def test_highlights_page_renders_after_redesign(app_and_db):
     resp = client.get("/highlights")
     assert resp.status_code == 200
     assert b"Min relative species score" in resp.data
-    assert b"Per row" in resp.data
+    assert b"Photos per species" in resp.data
 
 
 def test_highlights_get_includes_unscored_photos(app_and_db):

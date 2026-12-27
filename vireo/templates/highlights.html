@@ -7,12 +7,26 @@
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
 <link rel="stylesheet" href="/static/vireo-species-navigation.css">
-<title>Vireo - Highlights</title>
+<title>Vireo - Species</title>
 <style>
   /* A tab that came from the Library shows its photo view: the navbar picker
      chooses the photos, so the page's own folder, year and species controls go. */
   html[data-library-mode] #speciesView, html[data-library-mode] .highlights-controls .browse-axes,
   html[data-library-mode] .own-scope { display:none; }
+  .species-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px 22px; padding:12px 24px; border-bottom:1px solid var(--border-primary); }
+  .species-bar h1 { font-size:18px; margin:0; }
+  .species-modes { display:inline-flex; border:1px solid var(--border-secondary); border-radius:6px; overflow:hidden; }
+  .species-modes button { font:inherit; font-size:13px; padding:6px 12px; border:none; color:var(--text-primary); background:var(--bg-secondary); cursor:pointer; }
+  .species-modes button + button { border-left:1px solid var(--border-secondary); }
+  .species-modes button:hover { background:var(--bg-tertiary); }
+  .species-modes button[aria-pressed=true] { background:var(--accent); color:var(--accent-text); }
+  #presetHint { font-size:13px; color:var(--text-secondary); }
+  #content.single { display:grid; gap:16px; grid-template-columns:repeat(auto-fill,minmax(min(275px,100%),1fr)); padding:4px 24px 24px; }
+  .single .bucket { padding:12px; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:8px; }
+  .single .bucket-header { flex-wrap:wrap; }
+  .single .bucket-actions { justify-content:flex-start; }
+  .single .unid-divider, .single .highlights-empty, .single .bucket:has(.highlights-card + .highlights-card) { grid-column:1/-1; }
+  .single .bucket-strip:has(.highlights-card:only-of-type) { grid-template-columns:1fr; }
   #libraryViewLine a { color:var(--accent); }
   /* Leave the last row's expand button above the fixed status bar. */
   body { padding-bottom: 36px; }
@@ -176,15 +190,34 @@
 <body>
 {% include '_navbar.html' %}
 
+<div class="species-bar">
+  <h1>Species</h1>
+  <div class="species-modes" role="group" aria-label="Species view">
+    <button type="button" aria-pressed="true">Photos</button>
+    <button type="button" id="speciesChecklist" aria-pressed="false">Checklist</button>
+    <button type="button" id="speciesExplorer" aria-pressed="false">Explorer</button>
+  </div>
+  <div class="control-group">
+    <label for="speciesPreset">Photo selection</label>
+    <select id="speciesPreset" aria-describedby="presetHint">
+      <option value="life">Life List</option>
+      <option value="highlights" selected>Highlights</option>
+      <option value="portfolio">Portfolio</option>
+      <option value="unknown">Needs identification</option>
+      <option value="custom" disabled>Custom</option>
+    </select>
+  </div>
+  <span id="presetHint"></span>
+</div>
 {% include '_species_view.html' %}
 <div class="highlights-meta" id="libraryViewLine" hidden>
-  Showing highlights from <strong id="libraryViewName"></strong>.
+  Showing species from <strong id="libraryViewName"></strong>.
   <a href="/library">Open these photos in the Library</a> to choose a folder, date, species or place.
 </div>
 <div class="highlights-controls" id="controlsBar">
   {% include '_species_navigation.html' %}
   <div class="control-group own-scope">
-    <label for="folderSelect">Show highlights from</label>
+    <label for="folderSelect">Photos from</label>
     <select id="folderSelect"></select>
   </div>
   <div class="control-group own-scope">
@@ -208,20 +241,25 @@
     </div>
   </div>
   <div class="control-group">
-    <label for="confirmationFilter">Species keyword</label>
+    <label for="confirmationFilter">Identification</label>
     <select id="confirmationFilter" title="Whether the species keyword has been confirmed on the photo">
       <option value="all">Any</option>
-      <option value="confirmed">Confirmed</option>
+      <option value="life">Confirmed species only</option>
+      <option value="confirmed">All confirmed keywords</option>
       <option value="unconfirmed">Not confirmed</option>
     </select>
   </div>
   <div class="control-group">
-    <label for="highlightSelectionFilter">Highlight chosen</label>
+    <label for="highlightSelectionFilter">Highlights</label>
     <select id="highlightSelectionFilter" title="Whether this species has at least one chosen highlight">
       <option value="all">Any</option>
-      <option value="yes">Yes</option>
-      <option value="no">No</option>
+      <option value="only">Chosen photos only</option>
+      <option value="yes">Species with highlights</option>
+      <option value="no">Species without highlights</option>
     </select>
+  </div>
+  <div class="control-group">
+    <label><input type="checkbox" id="includeUnidentified" checked> Include unidentified</label>
   </div>
   <div class="control-group">
     <label for="qualitySlider">Min quality</label>
@@ -234,8 +272,8 @@
     <span class="control-value" id="confidenceValue">70%</span>
   </div>
   <div class="control-group">
-    <label for="perRowSlider">Per row</label>
-    <input type="range" id="perRowSlider" min="1" max="20" value="5"
+    <label for="perRowSlider">Photos per species</label>
+    <input type="range" id="perRowSlider" min="1" max="21" value="5"
            data-view-preference="vireo.highlights.perRow">
     <span class="control-value" id="perRowValue">5</span>
   </div>
@@ -243,6 +281,8 @@
     <label for="sortSelect">Sort</label>
     <select id="sortSelect" data-view-preference="vireo.highlights.sort">
       <option value="best" data-default-label="Recommended first" data-advanced-label="Best photo first">Recommended first</option>
+      <option value="taxonomy">Taxonomic order</option>
+      <option value="first_seen">First seen</option>
       <option value="fewest">Fewest photos</option>
       <option value="most">Most photos</option>
       <option value="worst" data-advanced-best-sort>Worst photo first</option>

@@ -150,6 +150,7 @@ export function burstChip(p) {
 // photos that repeat a burst already shown.
 /** @param {HighlightsPhoto[]} photos @param {number} perRow */
 export function collapsedRowPhotos(photos, perRow) {
+  if (perRow === 21) return photos; // All, paged by the row’s Load more control.
   return photos.filter(function(p) { return !p.burst_mate; }).slice(0, perRow);
 }
 

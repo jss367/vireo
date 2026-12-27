@@ -163,6 +163,7 @@ export function bucketDecision(bucket) {
 export function renderBucket(bucket) {
   var badge = bucketBadge(bucket);
   var meta = bucket.photo_count + ' photo' + (bucket.photo_count === 1 ? '' : 's');
+  if (bucket.first_seen) meta += ' · First seen ' + escapeAttr(bucket.first_seen.slice(0, 10));
   if (bucket.highlight_count) meta += ' · ' + bucket.highlight_count + ' highlighted';
   if (isHighlightsAdvancedMode()) meta += ' · best ' + formatScore(bucket.best_score);
   if (!bucket.is_accepted && bucket.avg_confidence != null) meta += ' · Average relative species score ' + formatPercent(bucket.avg_confidence);
@@ -201,14 +202,14 @@ function photosText(count) {
 function rowBody(section, expanded, expandAttr) {
   var perRow = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('perRowSlider')).value);
   var collapsed = collapsedRowPhotos(section.photos, perRow);
-  var visible = expanded ? section.photos : collapsed;
+  var visible = expanded || perRow === 21 ? section.photos : collapsed;
   var remaining = section.photo_count - visible.length;
   var expandBtn = '';
   // Even a short row can hide burst frames or have more photos to load
   // after a rejection. Keep the button available for both cases.
   if (section.photos.length > collapsed.length || section.has_more) {
     expandBtn = '<button class="bucket-expand" ' + expandAttr + '>'
-      + (expanded ? (section.has_more ? 'Load more' : 'Show fewer') : '+ ' + remaining + ' more')
+      + (perRow === 21 ? 'Load more' : expanded ? (section.has_more ? 'Load more' : 'Show fewer') : '+ ' + remaining + ' more')
       + '</button>';
   }
   return '<div class="bucket-strip">' + renderStripCards(visible, section.burst_mate_count) + '</div>' + expandBtn;
@@ -370,15 +371,17 @@ export function highlightsMetaText(bucketCount) {
   var highlightSelection = /** @type {HTMLSelectElement} */ (document.getElementById('highlightSelectionFilter')).value;
   var filterLabel = (search || speciesSearch) ? ' matching species' : ' species';
   if (confirmation === 'all') filterLabel += ' from tags or AI predictions';
+  if (confirmation === 'life') filterLabel += ' with confirmed species IDs';
   if (confirmation === 'confirmed') filterLabel += ' with confirmed keywords';
   if (confirmation === 'unconfirmed') filterLabel += ' without confirmed keywords';
+  if (highlightSelection === 'only') filterLabel += ' · chosen photos only';
   if (highlightSelection === 'yes') filterLabel += ' with highlights chosen';
   if (highlightSelection === 'no') filterLabel += ' without highlights chosen';
   var data = /** @type {HighlightsData} */ (state.currentData);
   var missing = data.meta.missing_folder_photos || 0;
   return bucketCount + filterLabel + ' · '
     + data.meta.eligible + ' of '
-    + data.meta.total_in_scope + ' photos scored'
+    + data.meta.total_in_scope + ' photos eligible before search and species filters'
     + (missing ? ' · ' + missing + (missing === 1 ? ' photo' : ' photos')
       + ' not shown (folder marked missing)' : '');
 }
@@ -516,6 +519,7 @@ export function render() {
   empty.style.display = 'none';
   controls.style.display = '';
 
+  content.classList.toggle('single', /** @type {HTMLInputElement} */ (document.getElementById('perRowSlider')).value === '1');
   var buckets = sortedBuckets();
   updateComparisonCount(buckets);
   meta.textContent = highlightsMetaText(buckets.length);

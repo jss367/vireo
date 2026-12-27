@@ -97,6 +97,7 @@ export async function loadHighlights(refreshCollections = false) {
   var params = highlightsScopeParams();
   var scope = params.toString();
   params.set('preparation', '1');
+  params.set('taxonomy', '1');
   highlightsLoadStatus().start('Loading highlights…', {
     hint: params.get('scope') === 'workspace' && !params.has('library_view') ? workspaceLoadHint() : '',
   });
@@ -201,6 +202,11 @@ export function sortedBuckets() {
     return newest ? String(tb).localeCompare(String(ta)) : String(ta).localeCompare(String(tb));
   }
   buckets.sort(function(a, b) {
+    if (sort === 'first_seen' || sort === 'taxonomy') {
+      const key = (/** @type {HighlightsBucket} */ row) => sort === 'first_seen'
+        ? row.first_seen || '9999' : (row.taxonomy || []).join('/');
+      return key(a).localeCompare(key(b)) || a.species.localeCompare(b.species);
+    }
     if (sort === 'most') return b.photo_count - a.photo_count;
     if (sort === 'best') return (b.best_score || 0) - (a.best_score || 0);
     if (sort === 'worst') return (a.best_score || 0) - (b.best_score || 0);
