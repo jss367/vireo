@@ -146,6 +146,17 @@ export function burstChip(p) {
     + '">+' + more + ' in burst</span>';
 }
 
+// A photo whose folder is not reachable is ranked with the rest. The chip
+// says why the open photo offers no changes.
+/** @param {HighlightsPhoto} p */
+export function offlineChip(p) {
+  if (!p.offline) return '';
+  return '<span class="card-chip offline" title="'
+    + escapeAttr('This photo is in a folder Vireo cannot reach now, such as one on an unplugged drive. '
+      + 'It keeps its place here. Reconnect the drive to change it or open the original.')
+    + '">Offline</span>';
+}
+
 // The cards of a row that is not expanded: one row's worth, without the
 // photos that repeat a burst already shown.
 /** @param {HighlightsPhoto[]} photos @param {number} perRow */
@@ -233,6 +244,7 @@ export function renderCard(p, idx) {
   return '<div class="highlights-card'
     + (p.is_highlighted ? ' highlight-card' : '')
     + (idx === 0 ? ' best-card' : '')
+    + (p.offline ? ' offline-card' : '')
     + (p.flag === 'flagged' && speciesIsSubject(p) ? ' pick-flag-card' : '')
     + (p.flag === 'flagged' && !speciesIsSubject(p) ? ' other-pick-card' : '')
     + '" data-photo-lightbox data-photo-id="' + p.id + '" title="' + escapeAttr(title) + '">'
@@ -241,7 +253,7 @@ export function renderCard(p, idx) {
     + order
     + image
     + '<div class="card-filename" title="' + escapeAttr(p.filename) + '">' + escapeAttr(p.filename) + '</div>'
-    + '<div class="card-info">' + scoreChip + conf + locationPickChip(p) + burstChip(p) + presence + scoreRegionChip(p) + alsoTagged + reasons + '</div>'
+    + '<div class="card-info">' + offlineChip(p) + scoreChip + conf + locationPickChip(p) + burstChip(p) + presence + scoreRegionChip(p) + alsoTagged + reasons + '</div>'
     + '</div>';
 }
 

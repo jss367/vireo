@@ -726,7 +726,7 @@ def _place_highlights(photos, ranking):
         _sort_highlights_first(photos, position)
 
 
-def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=True):
+def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=True, include_offline=False):
     """Mark each bucket's highlights, number them and put them first.
 
     A species' highlights are ranked within the bucket's own photos, so a
@@ -745,16 +745,23 @@ def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=Tr
     ``only_these`` reads the highlights of these buckets' species alone, for
     a caller that ranks a few species of a large catalog. The result is the
     same either way.
+
+    ``include_offline`` counts the highlights in folders that are not
+    reachable, for buckets that list those photos.
     """
     names = [bucket["species"] for bucket in buckets] if only_these else None
-    highlights = db.species_curation.get_highlights(eligible_only=True, names=names)
+    highlights = db.species_curation.get_highlights(
+        eligible_only=True, names=names, include_offline_folders=include_offline,
+    )
     any_chosen = any(highlights.get(bucket["species"]) for bucket in buckets)
     comparisons = db.species_choices.comparisons_by_species() if any_chosen else {}
     notes = db.species_choices.notes() if any_chosen else {}
     # A highlight visible only in another workspace is still chosen for the
     # species, so comparisons chained through it settle a pair shown here.
     globally_chosen = (
-        db.species_curation.get_globally_eligible_representatives(names=names)
+        db.species_curation.get_globally_eligible_representatives(
+            names=names, include_offline_folders=include_offline,
+        )
         if any_chosen else {}
     )
     for bucket in buckets:
@@ -1277,6 +1284,12 @@ def _location_pick_sentence(prediction):
     )
 
 
+def _in_offline_folder(row):
+    """Whether a candidate row's folder is not reachable, so the photo's
+    original cannot be read now. A row without the column counts as reachable."""
+    return "folder_status" in row and row["folder_status"] not in ("ok", "partial")
+
+
 def _highlight_candidate_photo(
     r, membership, confirmed_species, bucket_species, presence=None,
     *, background_scored=False, unidentified=None,
@@ -1312,8 +1325,8 @@ def _highlight_candidate_photo(
         "filename": r["filename"],
         "timestamp": r.get("timestamp"),
         "folder_id": r.get("folder_id"),
-        "folder_name": r.get("folder_name"),
-        "folder_path": r.get("folder_path"),
+        "folder_name": r.get("folder_name"), "folder_path": r.get("folder_path"),
+        "offline": _in_offline_folder(r),
         "keyword_names": r.get("keyword_names") or "",
         "rating": r.get("rating") or 0,
         "flag": r.get("flag") or "none",
@@ -1613,6 +1626,10 @@ class HighlightsQuery:
     rules: object = None
     """Capture date and visual membership restrictions, when applicable."""
     year: str | None = None
+    include_offline: bool = False
+    """Also rank the photos in folders that are not reachable, as the Species
+    page does. Their cards say ``offline``. Without it those photos are left
+    out and ``meta.missing_folder_photos`` counts them."""
 
     def resolved_folder(self, folders):
         """Use the most recent folder only when no broader scope was requested."""
@@ -1626,16 +1643,39 @@ class HighlightsQuery:
         return db.species_curation.get_highlights_candidates(
             folder_id, min_quality=self.min_quality,
             collection_id=self.collection_id, rules=self.rules,
+            include_offline_folders=self.include_offline,
         )
 
-    def missing_folder_photos(self, db, folder_id):
-        """How many photos ``candidates`` leaves out of the same scope only
-        because their folder is marked missing."""
+    def offline_folder_photos(self, db, folder_id):
+        """How many photos of the scope sit in folders marked missing.
+
+        ``candidates`` lists them with ``include_offline`` and leaves them
+        out without it.
+        """
         folders = db.species_curation.get_missing_folder_highlight_folders(
             folder_id, min_quality=self.min_quality,
             collection_id=self.collection_id, rules=self.rules,
         )
         return sum(folder["photo_count"] for folder in folders)
+
+    def scope_counts(self, db, folder_id):
+        """The summary line's counts: ``total_in_scope``, the photos the
+        scope holds, ``offline_photos``, the listed ones whose folder is
+        marked missing, and ``missing_folder_photos``, the ones left out for
+        that reason alone."""
+        offline = self.offline_folder_photos(db, folder_id)
+        if self.include_offline or self.collection_id is not None or self.rules is not None:
+            total = db.collections.count_photos_for_rules(
+                self.rules or [], collection_id=self.collection_id, folder_id=folder_id,
+                include_offline_folders=self.include_offline,
+            )
+        else:
+            total = db.photos.count_filtered(folder_id=folder_id)
+        return {
+            "total_in_scope": total,
+            "offline_photos": offline if self.include_offline else 0,
+            "missing_folder_photos": 0 if self.include_offline else offline,
+        }
 
 
 def highlight_folders(folders):
@@ -1649,9 +1689,13 @@ def highlight_folders(folders):
 def _rank_species_view(db, query, candidates, include_score_parts):
     """Resolve eligibility before taking a page. A chosen-only view filters photos, not just species."""
     if query.species_only:
-        rows = db.species_curation.get_life_list_candidates(photo_ids={r["id"] for r in candidates})
+        rows = db.species_curation.get_life_list_candidates(
+            photo_ids={r["id"] for r in candidates}, include_offline_folders=query.include_offline,
+        )
         rows = [r for r in rows if r["taxon_rank"] == "species"]
-        ranked = ranked_confirmed_species(db, rows, candidates=candidates, search=query.search)
+        ranked = ranked_confirmed_species(
+            db, rows, candidates=candidates, search=query.search, include_offline=query.include_offline,
+        )
         buckets, other = list(ranked.values()), []
         sort_highlight_buckets(buckets)
     else:
@@ -1662,7 +1706,7 @@ def _rank_species_view(db, query, candidates, include_score_parts):
         buckets, other = filter_highlight_sections(
             buckets, other, query.search.text, query.search.match_case, query.search.whole_word,
         )
-        apply_highlight_preferences(db, buckets)
+        apply_highlight_preferences(db, buckets, include_offline=query.include_offline)
     if query.chosen_only:
         for bucket in buckets:
             bucket["photos"] = [p for p in bucket["photos"] if p["is_highlighted"]]
@@ -1703,12 +1747,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     scope_name = "workspace" if folder_id is None else "folder"
     if query.collection_id is not None:
         scope_name = "collection"
-    if query.collection_id is None and query.rules is None:
-        total_in_scope = db.photos.count_filtered(folder_id=folder_id)
-    else:
-        total_in_scope = db.collections.count_photos_for_rules(
-            query.rules or [], collection_id=query.collection_id, folder_id=folder_id,
-        )
+    counts = query.scope_counts(db, folder_id)
 
     buckets, unidentified_photos = _rank_species_view(db, query, query.candidates(db, folder_id), include_score_parts)
     # Distinct photos: a two-species photo sits in two buckets.
@@ -1732,9 +1771,8 @@ def ranked_highlights(db, query, *, include_score_parts=True):
         "unidentified": _unidentified_section(unidentified_photos),
         "folders": highlight_folders(folders),
         "meta": {
-            "total_in_scope": total_in_scope,
+            **counts,
             "eligible": eligible_count,
-            "missing_folder_photos": query.missing_folder_photos(db, folder_id),
             "confirmation": confirmation_filter,
             "confidence_threshold": query.confidence_threshold,
             "highlight_selection": highlight_filter,
@@ -1781,7 +1819,7 @@ def build_highlights_payload(db, query=None, *, split_unidentified=False, all_ca
 # Cards and their lightbox navigation share these fields. The API's ordinary
 # photo dictionaries (also used by site export) retain all quality metrics.
 _CARD_FIELDS = (
-    "id", "filename", "timestamp", "flag", "species", "bucket_species",
+    "id", "filename", "timestamp", "flag", "offline", "species", "bucket_species",
     "confirmed_species_list", "bucket_species_list", "species_presence",
     "subject_species_list", "species_region_id", "score_region", "predicted_species",
     "predicted_confidence",
@@ -1839,7 +1877,9 @@ def card_sections(db, query, candidates, *, only=None, others=True):
     )
     if only is not None:
         buckets = [bucket for bucket in buckets if bucket["species"] in only]
-    apply_highlight_preferences(db, buckets, only_these=only is not None)
+    apply_highlight_preferences(
+        db, buckets, only_these=only is not None, include_offline=query.include_offline,
+    )
     species = {bucket["species"]: _compact_section(bucket) for bucket in buckets}
     other = {}
     if others and unidentified:
@@ -1963,14 +2003,16 @@ def _life_list_selection_maps(db, identities, buckets, scoped):
     return highlights
 
 
-def _life_list_orders(db, identities, buckets):
+def _life_list_orders(db, identities, buckets, include_offline=False):
     """Group comparisons and eligible intermediates like the selections.
 
     Linked aliases can have different spellings. For a name shared by
     different taxa, only use photos known to belong to this entry.
     """
     comparisons, through = {}, {}
-    eligible = db.species_curation.get_globally_eligible_representatives()
+    eligible = db.species_curation.get_globally_eligible_representatives(
+        include_offline_folders=include_offline,
+    )
     edges = db.species_choices.comparisons_by_species()
     for name, keys in identities.aliases.items():
         for key in keys.intersection(buckets):
@@ -2117,16 +2159,22 @@ def _rank_confirmed_entry(entry, representative_ids, choices):
     _mark_automatic_highlights(entry["best_decision"], notes, species)
 
 
-def ranked_confirmed_species(db, rows, *, candidates=None, class_by_taxon=None, search=None):
+def ranked_confirmed_species(
+    db, rows, *, candidates=None, class_by_taxon=None, search=None, include_offline=False,
+):
     """One confirmed ranking for Library pages, checklists and publishing.
 
     Membership is by taxon (including aliases), while comparison edges keep
     the spelling under which the photographer made a choice.
+    ``include_offline`` says ``rows`` hold photos in folders that are not
+    reachable, so the highlights among them count too.
     """
     identities = _LifeListIdentities(db)
     if candidates is None:
         ids = {r["id"] for r in rows if not (isinstance(r, dict) and "video_id" in r)}
-        candidates = db.species_curation.get_highlights_candidates(None, photo_ids=ids) if ids else []
+        candidates = db.species_curation.get_highlights_candidates(
+            None, photo_ids=ids, include_offline_folders=include_offline,
+        ) if ids else []
     groups, _ = _species_candidates(candidates, 0.70, "confirmed", identities.canonicalize)
     evidence = {(name, p["id"]): p for name, group in groups.items() for p in group["photos"]}
     buckets = _life_list_buckets(rows, identities, class_by_taxon or {}, evidence)
@@ -2140,7 +2188,7 @@ def ranked_confirmed_species(db, rows, *, candidates=None, class_by_taxon=None, 
     representatives = _life_list_selection_maps(db, identities, buckets, scoped=True)
     comparisons, notes, globally_chosen = {}, {}, {}
     if representatives:
-        comparisons, globally_chosen = _life_list_orders(db, identities, buckets)
+        comparisons, globally_chosen = _life_list_orders(db, identities, buckets, include_offline)
         notes = db.species_choices.notes()
     for identity, entry in buckets.items():
         _rank_confirmed_entry(entry, representatives.get(identity, []), (

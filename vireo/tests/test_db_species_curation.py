@@ -1483,7 +1483,7 @@ def test_species_curation_signatures_unchanged():
     })
     assert sig["repo.get_highlights_candidates"] == (
         "(self, folder_id, min_quality=0.0, photo_id=None, rules=None, "
-        "collection_id=None, *, photo_ids=None)"
+        "collection_id=None, *, photo_ids=None, include_offline_folders=False)"
     )
     assert sig["repo.set_photo_preference"] == (
         "(self, purpose, species, photo_id)"
@@ -1501,10 +1501,12 @@ def test_species_curation_signatures_unchanged():
     assert sig["repo.get_taxon_subtree"] == "(self, root_id, max_depth=12)"
     assert sig["repo.get_explorer_root"] == "(self, name='Aves', rank='class')"
     assert sig["repo.get_representative_lists"] == (
-        "(self, eligible_only=False, species=None, ranked=True)"
+        "(self, eligible_only=False, species=None, ranked=True, *, "
+        "include_offline_folders=False)"
     )
     assert sig["repo.get_highlights"] == (
-        "(self, species=None, eligible_only=False, *, names=None)"
+        "(self, species=None, eligible_only=False, *, names=None, "
+        "include_offline_folders=False)"
     )
 
 

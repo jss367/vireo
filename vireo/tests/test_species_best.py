@@ -784,19 +784,132 @@ def test_a_collection_scope_counts_its_members_in_a_missing_folder(missing_trip)
     assert data["meta"]["missing_folders"]["species"] == ["Osprey"]
 
 
-def test_highlights_counts_the_photos_a_missing_folder_hides(missing_trip):
-    app, _db, folders, _photos = missing_trip
+def _species_page(client, **params):
+    data = client.get("/api/highlights", query_string=params).get_json()
+    return data, {bucket["species"]: bucket for bucket in data["buckets"]}
+
+
+def _offline_by_id(bucket):
+    return {photo["id"]: photo["offline"] for photo in bucket["photos"]}
+
+
+def test_the_species_page_ranks_the_photos_of_a_missing_folder_and_says_they_are_offline(missing_trip):
+    app, db, folders, photos = missing_trip
     client = app.test_client()
 
-    payload = client.get("/api/highlights?scope=workspace").get_json()
-    assert payload["meta"]["missing_folder_photos"] == 3
+    data, species = _species_page(client, scope="workspace")
 
-    payload = client.get(f"/api/highlights?folder_id={folders['first']}").get_json()
-    assert payload["meta"]["missing_folder_photos"] == 0
+    assert list(species) == ["Bald Eagle", "Osprey"]
+    assert _offline_by_id(species["Bald Eagle"]) == {
+        photos["a2"]: False, photos["b2"]: True, photos["a1"]: False, photos["b1"]: True,
+    }
+    assert _offline_by_id(species["Osprey"]) == {photos["osprey"]: True}
+    # Every photo but the rejected one is ranked. None is left out for its folder.
+    meta = data["meta"]
+    assert meta["total_in_scope"] == db.conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+    assert meta["eligible"] == meta["total_in_scope"] - 1
+    assert (meta["offline_photos"], meta["missing_folder_photos"]) == (3, 0)
 
-    payload = client.get(f"/api/highlights?folder_id={folders['second']}").get_json()
-    assert payload["buckets"] == []
-    assert payload["meta"]["missing_folder_photos"] == 3
+    data, species = _species_page(client, folder_id=folders["first"])
+    assert _offline_by_id(species["Bald Eagle"]) == {photos["a2"]: False, photos["a1"]: False}
+    assert data["meta"]["offline_photos"] == 0
+
+    data, species = _species_page(client, folder_id=folders["second"])
+    assert list(species) == ["Bald Eagle", "Osprey"]
+    assert (data["meta"]["total_in_scope"], data["meta"]["offline_photos"]) == (4, 3)
+
+    # The confirmed-species selection reads its sightings the same way.
+    def sightings(**options):
+        return {row["id"] for row in db.species_curation.get_life_list_candidates("Osprey", **options)}
+
+    assert sightings() == set()
+    assert sightings(include_offline_folders=True) == {photos["osprey"]}
+
+
+def test_the_stored_species_ranking_holds_the_photos_of_a_missing_folder(missing_trip):
+    app, _db, _folders, photos = missing_trip
+
+    data = app.test_client().get("/api/highlights?scope=workspace&view=cards").get_json()
+
+    fields = data["card_fields"]
+    cards = {
+        row[fields.index("id")]: row[fields.index("offline")]
+        for bucket in data["buckets"] for row in bucket["card_rows"]
+    }
+    assert cards == {
+        photos["a1"]: False, photos["a2"]: False,
+        photos["b1"]: True, photos["b2"]: True, photos["osprey"]: True,
+    }
+    assert (data["meta"]["offline_photos"], data["meta"]["missing_folder_photos"]) == (3, 0)
+
+
+def test_a_highlight_stays_chosen_on_the_species_page_while_its_folder_is_missing(trips):
+    app, db, folders, photos = trips
+    with db.transaction():
+        choose_best(db, "Bald Eagle", photos["b2"])
+        db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (folders["second"],))
+    client = app.test_client()
+
+    _data, species = _species_page(client, scope="workspace")
+
+    eagle = species["Bald Eagle"]
+    assert eagle["preferred_photo_id"] == photos["b2"]
+    assert [(p["id"], p["is_highlighted"]) for p in eagle["photos"]][0] == (photos["b2"], True)
+    # The list an export is made from still holds only photos it can read.
+    _data, best = _best(client, per_species=10)
+    assert {p["id"] for p in best["Bald Eagle"]["photos"]} == {photos["a1"], photos["a2"]}
+
+
+def test_choosing_the_best_photo_on_the_species_page_beats_a_highlight_in_a_missing_folder(trips):
+    app, db, folders, photos = trips
+    with db.transaction():
+        choose_best(db, "Bald Eagle", photos["b2"])
+        db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (folders["second"],))
+    client = app.test_client()
+
+    chosen = client.post("/api/photo-preferences", json={
+        "purpose": "species_representative", "species": "Bald Eagle", "photo_id": photos["a2"],
+    })
+
+    assert chosen.status_code == 200
+    assert chosen.get_json()["over"] == [photos["b2"]]
+    _data, species = _species_page(client, scope="workspace")
+    ranked = [(p["id"], p["highlight_rank"]) for p in species["Bald Eagle"]["photos"] if p["is_highlighted"]]
+    assert ranked == [(photos["a2"], 1), (photos["b2"], 2)]
+
+
+def test_a_highlight_in_a_missing_folder_can_still_win_a_comparison(trips):
+    app, db, folders, photos = trips
+    with db.transaction():
+        choose_best(db, "Bald Eagle", photos["a2"], scope=PhotoScope(folder_id=folders["first"]))
+        choose_best(db, "Bald Eagle", photos["b2"], scope=PhotoScope(folder_id=folders["second"]))
+        db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (folders["second"],))
+    client = app.test_client()
+    pair = [photos["a2"], photos["b2"]]
+
+    _data, species = _species_page(client, scope="workspace")
+    decision = species["Bald Eagle"]["best_decision"]
+    assert (decision["kind"], sorted(decision["tied_photo_ids"])) == ("tie", pair)
+
+    chosen = client.post("/api/photo-preferences", json={
+        "purpose": "species_representative", "species": "Bald Eagle", "photo_id": photos["b2"],
+        "rules": [{"field": "photo_ids", "value": pair}],
+    })
+
+    assert chosen.status_code == 200
+    _data, species = _species_page(client, scope="workspace")
+    ranked = [(p["id"], p["highlight_rank"]) for p in species["Bald Eagle"]["photos"] if p["is_highlighted"]]
+    assert ranked == [(photos["b2"], 1), (photos["a2"], 2)]
+
+
+def test_a_photo_in_a_missing_folder_cannot_become_a_highlight(missing_trip):
+    app, _db, _folders, photos = missing_trip
+
+    response = app.test_client().post("/api/species-highlights", json={
+        "species": "Bald Eagle", "photo_id": photos["b1"],
+    })
+
+    assert response.status_code == 400
 
 
 @pytest.fixture

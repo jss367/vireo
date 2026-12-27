@@ -7,6 +7,8 @@ interface HighlightsPhoto {
   has_accepted_species?: boolean; is_confirmable_prediction?: boolean;
   is_species_representative?: boolean; is_highlighted?: boolean; highlight_rank?: number | null;
   timestamp?: string | null; is_analyzed?: boolean;
+  /** The photo's folder is not reachable, so its original cannot be read now. */
+  offline?: boolean;
   /** The prediction came from the whole frame: the detector found no animal. */
   whole_frame?: boolean;
   /** The prediction's region matched background about as well as any listed species. */
@@ -125,7 +127,9 @@ interface HighlightsData {
   collections?: {id: number; name: string; degraded: boolean}[];
   folders: {id: number; name: string; path?: string; photo_count?: number}[];
   meta: {
-    eligible: number; total_in_scope: number; missing_folder_photos?: number;
+    eligible: number; total_in_scope: number;
+    /** The listed photos whose folder is not reachable. */
+    offline_photos?: number;
     /** The confidence a guess needed to open a species row. */
     confidence_threshold?: number; [key: string]: unknown;
   };
@@ -153,7 +157,7 @@ interface HighlightSuggestionStatus {
   top_per_species?: number;
 }
 interface HighlightsFlagChange {photoId?: number | null; flag?: string; previousFlag?: string}
-interface HighlightsLightboxPhoto {id: number; filename?: string; flag?: string}
+interface HighlightsLightboxPhoto {id: number; filename?: string; flag?: string; offline?: boolean}
 interface Window {
   escapeAttr(value: unknown): string;
   photoThumbnailUrl(photo: HighlightsPhoto | null | undefined): string;
@@ -176,7 +180,7 @@ interface Window {
   }):unknown;
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   showToast?(message: string, kind?: string): void;
-  openLightbox(id: number, filename: string, photos: HighlightsLightboxPhoto[]): void;
+  openLightbox(id: number, filename: string, photos: HighlightsLightboxPhoto[], options?: {readOnly?: boolean; readOnlyMessage?: string}): void;
   closeLightbox(): void;
   vireoLightboxSession?: {requestedPhotoId(): number | null};
   _lightboxPhotoList?: HighlightsLightboxPhoto[];

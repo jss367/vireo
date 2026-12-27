@@ -81,7 +81,8 @@ from species_preference import Preferences
 from species_presence import crop_geometry
 
 # ``get_highlights(eligible_only=True)``: the joins and filter that keep only
-# highlights whose photo is reachable, not rejected and still in the bucket.
+# highlights whose photo is not rejected and still in the bucket, and whose
+# folder is reachable unless the caller also counts offline folders.
 # The mask a photo's quality and eye measurements were taken on. Its prompt
 # box is the subject those measurements describe, so its size says whether
 # the eye window could resolve an eye (``scoring.eye_measurement_reliable``).
@@ -122,12 +123,24 @@ def _life_list_species_filter():
                      )
                  )"""
 
-_HIGHLIGHT_ELIGIBILITY_JOINS = """
+_REACHABLE_FOLDER = "f.status IN ('ok', 'partial')"
+
+
+def _folder_reachability(include_offline_folders):
+    """The folder test of an eligibility read: reachable folders only, or
+    every folder for a caller that also lists the photos in offline ones."""
+    return "1 = 1" if include_offline_folders else _REACHABLE_FOLDER
+
+
+def _highlight_eligibility_joins(include_offline_folders):
+    return f"""
                    JOIN photos p ON p.id = sh.photo_id
                    JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                     AND wf.workspace_id = sh.workspace_id
                    JOIN folders f ON f.id = p.folder_id
-                    AND f.status IN ('ok', 'partial')"""
+                    AND {_folder_reachability(include_offline_folders)}"""
+
+
 # Two-branch species eligibility. Accepted keyword compares
 # exact: same-NOCASE homonyms preserved by the migration
 # (legacy general ``Robin`` alongside taxonomy ``robin``) are
@@ -376,9 +389,10 @@ _HIGHLIGHT_ELIGIBILITY_FILTER = f"""
 # identification (``American Robin``) — otherwise the class
 # bucket the Life List query already hides would still show a
 # current representative here.
-_REPRESENTATIVE_ELIGIBILITY_FILTER = f"""
+def _representative_eligibility_filter(include_offline_folders=False):
+    return f"""
                  AND COALESCE(p.flag, 'none') != 'rejected'
-                 AND f.status IN ('ok', 'partial')
+                 AND {_folder_reachability(include_offline_folders)}
                  AND EXISTS (
                      SELECT 1
                      FROM photo_keywords pk
@@ -459,9 +473,12 @@ class SpeciesCurationRepository:
 
     def get_highlights_candidates(
         self, folder_id, min_quality=0.0, photo_id=None, rules=None,
-        collection_id=None, *, photo_ids=None,
+        collection_id=None, *, photo_ids=None, include_offline_folders=False,
     ):
         """Return photos eligible for highlights selection.
+
+        Photos sit in reachable folders unless ``include_offline_folders`` is
+        set. Each row's ``folder_status`` says which kind its folder is.
 
         When ``folder_id`` is an int, returns photos in that folder and its
         descendant folders. When ``folder_id`` is ``None``, returns photos
@@ -512,7 +529,7 @@ class SpeciesCurationRepository:
         """
         scope_sql, scope_params = self._highlight_scope(
             folder_id, photo_id, min_quality, rules, collection_id,
-            photo_ids=photo_ids,
+            photo_ids=photo_ids, include_offline_folders=include_offline_folders,
         )
         cursor = self._highlight_candidate_rows(scope_sql, scope_params)
         columns = [column[0] for column in cursor.description]
@@ -598,13 +615,13 @@ class SpeciesCurationRepository:
 
     def _highlight_scope(
         self, folder_id, photo_id, min_quality, rules, collection_id,
-        *, missing_folders=False, photo_ids=None,
+        *, missing_folders=False, photo_ids=None, include_offline_folders=False,
     ):
         """``(sql, params)`` selecting the ids of the photos in a Highlights scope.
 
         The photos sit in reachable folders; ``missing_folders=True`` selects
         the complement instead, the scope's photos whose folder is marked
-        missing.
+        missing, and ``include_offline_folders=True`` selects both.
         """
         ws = self.workspace_id
         if folder_id is None:
@@ -625,12 +642,13 @@ class SpeciesCurationRepository:
             photo_filter += " AND p.id IN (SELECT value FROM json_each(?))"
             photo_params += (json.dumps([int(pid) for pid in photo_ids]),)
         rules_filter, rules_params = self._rules_scope_filter(
-            rules, collection_id, include_offline_folders=missing_folders,
+            rules, collection_id,
+            include_offline_folders=missing_folders or include_offline_folders,
         )
-        folder_status = (
-            "(f.status IS NULL OR f.status NOT IN ('ok', 'partial'))"
-            if missing_folders else "f.status IN ('ok', 'partial')"
-        )
+        if missing_folders:
+            folder_status = "(f.status IS NULL OR f.status NOT IN ('ok', 'partial'))"
+        else:
+            folder_status = _folder_reachability(include_offline_folders)
         visibility_join = "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id"
         membership = "wf.workspace_id = ?"
         workspace_params = (ws,)
@@ -688,6 +706,7 @@ class SpeciesCurationRepository:
                       p.timestamp, p.width, p.height, p.exif_data,
                       p.rating, p.flag,
                       f.name AS folder_name, f.path AS folder_path,
+                      f.status AS folder_status,
                       p.thumb_path, p.quality_score, p.subject_sharpness,
                       p.subject_size, p.sharpness, p.phash_crop,
                       p.mask_path, p.subject_tenengrad, p.bg_tenengrad,
@@ -842,7 +861,9 @@ class SpeciesCurationRepository:
             subjects.setdefault(row["photo_id"], []).append(subject_from_row(row))
         return subjects
 
-    def get_life_list_candidates(self, species=None, *, trip=None, photo_ids=None):
+    def get_life_list_candidates(
+        self, species=None, *, trip=None, photo_ids=None, include_offline_folders=False,
+    ):
         """Return (photo x accepted-identification-keyword) life-list rows.
 
         Every non-rejected photo in a workspace-visible folder carrying an
@@ -864,7 +885,9 @@ class SpeciesCurationRepository:
         SQL fragment.
 
         Pass photo_ids to intersect a Library view or page with eligible
-        sightings before scoring. Unscored photos are eligible.
+        sightings before scoring. Unscored photos are eligible. Photos in
+        folders that are not reachable are left out unless
+        ``include_offline_folders`` is set.
 
         When ``species`` is provided, return the bucket for that species.
         A photo's surviving hierarchy leaf can have a different stored
@@ -913,7 +936,7 @@ class SpeciesCurationRepository:
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                 AND wf.workspace_id = ?
                JOIN folders f ON f.id = p.folder_id
-                AND f.status IN ('ok', 'partial')
+                AND {_folder_reachability(include_offline_folders)}
                {ACTIVE_MASK_JOIN}
                LEFT JOIN taxa t ON t.id = {_resolved_taxon_sql('k')}
                WHERE COALESCE(p.flag, 'none') != 'rejected'
@@ -1368,7 +1391,9 @@ class SpeciesCurationRepository:
         ).fetchall()
         return {r["species"]: r["photo_id"] for r in rows}
 
-    def get_globally_eligible_representatives(self, species=None, *, names=None):
+    def get_globally_eligible_representatives(
+        self, species=None, *, names=None, include_offline_folders=False,
+    ):
         """``{species: [photo_id, ...]}`` of catalog-wide eligible representatives.
 
         Confirmed highlights use :meth:`get_representative_lists` eligibility
@@ -1381,6 +1406,8 @@ class SpeciesCurationRepository:
         chain's photo is still chosen for the species, just not in sight.
 
         ``names`` keeps the rows stored under exactly those species names.
+        ``include_offline_folders`` also counts the highlights whose folder
+        is not reachable.
         """
         params: list = []
         species_filter = ""
@@ -1398,7 +1425,7 @@ class SpeciesCurationRepository:
                FROM species_representatives sr
                JOIN photos p ON p.id = sr.photo_id
                JOIN folders f ON f.id = p.folder_id
-                 {_REPRESENTATIVE_ELIGIBILITY_FILTER}
+                 {_representative_eligibility_filter(include_offline_folders)}
                  {species_filter}
                ORDER BY sr.species, sr.selected_order DESC, sr.id DESC""",
             tuple(params),
@@ -1430,12 +1457,15 @@ class SpeciesCurationRepository:
             repository = SpeciesCurationRepository(self.conn, lambda ws=workspace_id: ws)
             for name, photo_ids in repository.get_highlights(
                 species, eligible_only=True, names=names,
+                include_offline_folders=include_offline_folders,
             ).items():
                 ids = result.setdefault(name, [])
                 ids.extend(pid for pid in photo_ids if pid not in ids)
         return result
 
-    def get_representative_lists(self, eligible_only=False, species=None, ranked=True):
+    def get_representative_lists(
+        self, eligible_only=False, species=None, ranked=True, *, include_offline_folders=False,
+    ):
         """Return {species: [photo_id, ...]} representative photos.
 
         Representative markings are global, but this read is still scoped to
@@ -1450,7 +1480,8 @@ class SpeciesCurationRepository:
 
         When ``eligible_only`` is true, omit preferences whose photo is
         rejected, unavailable, or no longer carries the stored species keyword.
-        The preference row remains intact for undo.
+        The preference row remains intact for undo. ``include_offline_folders``
+        keeps the ones whose only fault is a folder that is not reachable.
 
         When ``species`` is given, only return rows for that species — used
         by the single-species Life List paging endpoint so incremental
@@ -1460,7 +1491,7 @@ class SpeciesCurationRepository:
             species = self._keyword_taxa.resolve_species_display(species)
         ws = self.workspace_id
         eligibility_filter = (
-            _REPRESENTATIVE_ELIGIBILITY_FILTER if eligible_only else ""
+            _representative_eligibility_filter(include_offline_folders) if eligible_only else ""
         )
         species_filter = ""
         params = [ws, ws]
@@ -1590,7 +1621,9 @@ class SpeciesCurationRepository:
             (ws, species),
         )
 
-    def get_highlights(self, species=None, eligible_only=False, *, names=None):
+    def get_highlights(
+        self, species=None, eligible_only=False, *, names=None, include_offline_folders=False,
+    ):
         """``{species: [photo_id, ...]}``: each species' highlights that the
         library can see, newest selection first.
 
@@ -1614,6 +1647,8 @@ class SpeciesCurationRepository:
         highlight the user just chose until analysis ran.
 
         ``names`` keeps the rows stored under exactly those species names.
+        An eligible highlight sits in a reachable folder unless
+        ``include_offline_folders`` is set.
         """
         if species is not None:
             species = self._keyword_taxa.resolve_species_display(species)
@@ -1624,7 +1659,7 @@ class SpeciesCurationRepository:
         eligibility_filter = ""
         keyword_match = "1"
         if eligible_only:
-            joins = _HIGHLIGHT_ELIGIBILITY_JOINS
+            joins = _highlight_eligibility_joins(include_offline_folders)
             eligibility_filter = _HIGHLIGHT_ELIGIBILITY_FILTER
             keyword_match = _HIGHLIGHT_KEYWORD_MATCH
         # The detector floor, then whether location picks are in force.

@@ -362,8 +362,8 @@ export async function loadMoreSection(target, isOther) {
   return true;
 }
 
-/** "N species with … · X of Y photos scored", naming the active filters and
- * the photos left out because their folder is marked missing. @param {number} bucketCount */
+/** "N species with … · X of Y photos eligible", naming the active filters and
+ * how many of the listed photos are in offline folders. @param {number} bucketCount */
 export function highlightsMetaText(bucketCount) {
   var search = /** @type {HTMLInputElement} */ (document.getElementById('highlightSearch')).value.trim();
   var speciesSearch = /** @type {HTMLInputElement} */ (document.getElementById('speciesSearch')).value.trim();
@@ -378,12 +378,11 @@ export function highlightsMetaText(bucketCount) {
   if (highlightSelection === 'yes') filterLabel += ' with highlights chosen';
   if (highlightSelection === 'no') filterLabel += ' without highlights chosen';
   var data = /** @type {HighlightsData} */ (state.currentData);
-  var missing = data.meta.missing_folder_photos || 0;
+  var offline = data.meta.offline_photos || 0;
   return bucketCount + filterLabel + ' · '
-    + data.meta.eligible + ' of '
-    + data.meta.total_in_scope + ' photos eligible before search and species filters'
-    + (missing ? ' · ' + missing + (missing === 1 ? ' photo' : ' photos')
-      + ' not shown (folder marked missing)' : '');
+    + data.meta.eligible.toLocaleString() + ' of '
+    + data.meta.total_in_scope.toLocaleString() + ' photos eligible before search and species filters'
+    + (offline ? ' · ' + offline.toLocaleString() + ' in offline folders' : '');
 }
 
 /** Each row's Show more / Show less button. @param {HTMLElement} content */
