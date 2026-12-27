@@ -369,6 +369,29 @@ def test_machine_highlight_competes_across_bursts_and_keeps_close_calls(monkeypa
     assert run.choose(entry)[0]["id"] == 0
 
 
+@pytest.mark.parametrize("challenger", [.5, .50005])
+def test_machine_highlight_settles_its_own_tie_only(monkeypatch, challenger):
+    scores = {1: .5, 2: challenger, 3: challenger}
+    run = _fake_run(monkeypatch, scores=scores)
+    entry = _entry(*scores)
+    for photo in entry["photos"]:
+        photo["quality_score"] = scores[photo["id"]]
+    entry["photos"][0].update(is_highlighted=True, highlight_rank=1)
+    entry["best_decision"] = {"kind": "highlight", "agent_selected": True}
+    monkeypatch.setattr(run, "_version", lambda c: _render(c.priority))
+
+    assert run.choose(entry) == entry["photos"][:1]
+    assert not run.tied and not run.review
+    # The remaining slot is disputed, but the retained first photo is safe.
+    assert run.choose(entry, limit=2) == entry["photos"][:1]
+    assert run.tied
+
+    # Two equally strong replacements still require review.
+    scores[2] = scores[3] = .9
+    assert not run.choose(entry)
+    assert run.tied
+
+
 def test_agent_highlight_does_not_hide_an_unprocessed_collection(monkeypatch):
     run = _fake_run(monkeypatch)
     entry = _entry(1, 2)

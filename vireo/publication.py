@@ -574,11 +574,20 @@ class Publication:
             gain = alternate.identification_score - primary.identification_score
             if gain >= _IDENTIFICATION_MARGIN:
                 self.alternatives[primary.pid] = (alternate.pid, round(100 * gain, 1))
-        if len(ready) > limit and abs(ready[limit-1].score - ready[limit].score) < .0001:
+
+        def tied_at(index):
+            left, right = ready[index - 1], ready[index]
+            # The earlier Highlight settles its own close call, even when
+            # more than one remaining slot is tied at the cutoff.
+            if reconsider and left.photo.get("highlight_rank") == 1:
+                return False
+            return abs(left.score - right.score) < .0001
+
+        if len(ready) > limit and tied_at(limit):
             self.review.append(f"{ready[limit-1].photo['filename']} — indistinguishable finalists")
             self.tied = True
             end = limit - 1
-            while end and abs(ready[end - 1].score - ready[end].score) < .0001:
+            while end and tied_at(end):
                 end -= 1
             return ready[:end], True
         return ready[:limit], False
