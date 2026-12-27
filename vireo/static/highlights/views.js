@@ -61,6 +61,7 @@ function openMode(mode) {
     choice:field('highlightSelectionFilter').value, unidentified:field('includeUnidentified').checked,
     quality:field('qualitySlider').value, confidence:field('confidenceSlider').value,
     limit:field('perRowSlider').value, sort:field('sortSelect').value,
+    search:field('highlightSearch').value, speciesSearch:field('speciesSearch').value,
   }));
   const params = new URLSearchParams({tool:'life-list', mode});
   if (!readsLibraryView()) {
@@ -84,6 +85,8 @@ function restorePhotos() {
   field('qualityValue').textContent = (Number(saved.quality) / 100).toFixed(2);
   field('confidenceSlider').value = saved.confidence;
   field('confidenceValue').textContent = saved.confidence + '%';
+  field('highlightSearch').value = saved.search ?? '';
+  field('speciesSearch').value = saved.speciesSearch ?? '';
 }
 
 /** @param {()=>void} reload */
