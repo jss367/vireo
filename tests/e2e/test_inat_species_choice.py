@@ -822,6 +822,7 @@ def test_review_opens_prefilled_page_without_publishing(live_server, page):
     popup.value.close()
     assert request.value.post_data_json == {
         "photo_id": 1, "taxon_name": "Haemorhous mexicanus", "observed_on": "2026-01-02",
+        "view_order": [1], "view_tokens": {},
         "latitude": 0, "longitude": -117.1, "geoprivacy": "open", "description": "Down by the creek",
     }
     expect(page.locator("#inatSubmitBtn")).to_be_hidden()
