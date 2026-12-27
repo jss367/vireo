@@ -260,6 +260,28 @@ def test_rule_sources_and_excluding_current_matches(connected, source):
     assert not events
 
 
+def test_view_rule_survives_cosmetic_edits_but_not_a_new_definition(connected):
+    client, db, pid, schedule, _ = connected
+    library = {"version": 1, "source": {"kind": "library"}}
+    with db.transaction():
+        view = db.library.create("Trip", json.dumps(library), "2026-12-25T12:00:00Z")
+    body = dict(connection="test", source=f"view-{view['id']}", preset="Main")
+    url = "/api/google-photos/rules"
+    plan = client.post(url, json=body).json
+    assert client.post(url, json={**body, "revision": plan["revision"]}).json["ok"]
+    rule = schedule.google.read()["rules"][0]
+    with db.transaction():
+        view = db.library.update({**view, "name": "Renamed", "group_name": "Trips", "pin_order": 1},
+                                 view["revision"], "2026-12-25T13:00:00Z")
+    assert view["revision"] == 2
+    assert publication_rules.matches(db, rule, schedule.visual) == [pid]
+    with db.transaction():
+        db.library.update({**view, "definition": json.dumps({**library, "filters": {"rating_min": 5}})},
+                          view["revision"], "2026-12-25T14:00:00Z")
+    with pytest.raises(ValueError, match="photo source changed"):
+        publication_rules.matches(db, rule, schedule.visual)
+
+
 def test_scheduler_launches_only_for_ready_matches(connected, monkeypatch):
     client, db, pid, schedule, events = connected
     monkeypatch.setattr(schedule, "schedule", lambda: None)

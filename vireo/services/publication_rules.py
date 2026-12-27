@@ -46,7 +46,9 @@ def _definition(db: Database, source: str) -> str:
         view = db.library.saved(int(source.split("-")[1]))
         if view["deleted"]:
             raise ValueError("The saved view was deleted.")
-        return digest([view["definition"], view["revision"]])
+        # Renaming, pinning or grouping bumps the view revision but not its photos.
+        # A snapshot's membership is fixed when it is created, so the view id binds it.
+        return digest([view["definition"], view["snapshot"]])
     if source.startswith("collection-"):
         row = db.collections.get(int(source.split("-")[1]))
         if not row:
