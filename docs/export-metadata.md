@@ -6,6 +6,26 @@ writes an allowlist to the rendered image rather than copying source metadata
 wholesale. Original orientation, dimensions, thumbnails, and unrelated metadata
 are never copied as attributes of a cropped or resized derivative.
 
+## Species names
+
+Under **Include metadata in exported files**, select **Common names**,
+**Scientific names**, or both. For example, the same photo can carry
+`Black-crowned Night Heron` and `Nycticorax nycticorax` as separate
+XMP Subject and IPTC Keywords entries. Vireo includes the available names
+of all linked species in the photo. It skips missing names and ignores
+unconfirmed predictions. **Species as tagged** keeps the catalog labels,
+including custom tags without a taxonomy link. Existing presets keep this
+behavior. Identical keywords are written once.
+
+To name a JPEG `Nycticorax nycticorax.jpg`, choose `{scientific_name}` in
+the naming template. Filename and metadata choices are independent.
+For a photo tagged with several species, this template uses the one
+highlighted species if there is exactly one. Otherwise it uses the first
+species in catalog order. If the chosen species lacks a scientific name,
+the token becomes `unknown`. A template with both `{species}` and
+`{scientific_name}` uses the same species for both. Existing templates
+with just `{species}` keep their original ordering.
+
 ## Export history
 
 Open a photo in Library, select one photo in Browse, or open the editor.

@@ -28,11 +28,20 @@ fresh repository per access.
 
 import sqlite3
 from collections.abc import Callable, Collection, Iterable
-from typing import Any
+from typing import Any, Literal
 
 from keyword_normalization import keyword_match_key
 from repositories import chunks
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+
+
+def _species_source_key(row: sqlite3.Row) -> str:
+    source_id = row["source_taxon_id"] or row["inat_id"]
+    if source_id:
+        return f"taxon:{source_id}"
+    if row["scientific_name"]:
+        return "scientific:" + row["scientific_name"].casefold()
+    return "name:" + keyword_match_key(row["name"])
 
 
 class PhotoSpeciesRepository:
@@ -155,6 +164,17 @@ class PhotoSpeciesRepository:
         Returns a dict mapping photo_id -> list of species name strings.
         With include_identities, each entry contains the stored name and a
         source-aware identity key for comparisons that must preserve homonyms.
+        """
+        return self._species_rows(photo_ids, "identity" if include_identities else "name")
+
+    def species_names_for_photos(self, photo_ids: Collection[int]) -> dict[int, list[dict[str, Any]]]:
+        """Return catalog tags with names from their exact linked taxa, in catalog order."""
+        return self._species_rows(photo_ids, "taxon_names")
+
+    def _species_rows(
+        self, photo_ids: Collection[int], mode: Literal["name", "identity", "taxon_names"],
+    ) -> dict[int, list[Any]]:
+        """Resolve tags once for the catalog, identity checks and photo exports.
 
         A linked taxon must actually have rank ``species``; linked family,
         genus, and other ancestor keywords remain taxonomy keywords but are
@@ -179,12 +199,13 @@ class PhotoSpeciesRepository:
         # in a later chunk would double-append it under setdefault.
         photo_ids = list(dict.fromkeys(photo_ids))
         chosen = {}
-        source_keys = {}
+        details = {}
         for chunk in chunks(photo_ids):
             placeholders = ",".join("?" for _ in chunk)
             rows = self.conn.execute(
                 f"""SELECT pk.photo_id, k.id, k.name, k.parent_id,
-                           k.taxon_id, k.source_taxon_id, t.inat_id, t.name AS scientific_name, t.rank AS taxon_rank
+                           k.taxon_id, k.source_taxon_id, t.inat_id, t.name AS scientific_name,
+                           t.common_name, t.rank AS taxon_rank
                     FROM photo_keywords pk
                     JOIN keywords k ON k.id = pk.keyword_id
                     LEFT JOIN taxa t ON t.id = k.taxon_id
@@ -216,12 +237,12 @@ class PhotoSpeciesRepository:
                 chosen.setdefault(r["photo_id"], {}).setdefault(
                     identity, (r["name"], is_root)
                 )
-                source_id = r["source_taxon_id"] or r["inat_id"]
-                key = f"taxon:{source_id}" if source_id else (
-                    "scientific:" + r["scientific_name"].casefold() if r["scientific_name"]
-                    else "name:" + keyword_match_key(r["name"])
-                )
-                source_keys.setdefault((r["photo_id"], identity), key)
+                if mode == "identity":
+                    details.setdefault((r["photo_id"], identity), {"key": _species_source_key(r)})
+                elif mode == "taxon_names":
+                    details.setdefault((r["photo_id"], identity), {
+                        "common_name": r["common_name"], "scientific_name": r["scientific_name"],
+                    })
         canonical_roots = self._canonical_species_roots(chosen)
         result = {}
         for photo_id, by_identity in chosen.items():
@@ -229,8 +250,8 @@ class PhotoSpeciesRepository:
             for identity, (name, is_root) in by_identity.items():
                 if identity[0] == "taxon" and not is_root:
                     name = canonical_roots.get(identity[1], name)
-                names.append({"name": name, "key": source_keys[(photo_id, identity)]} if include_identities else name)
-            result[photo_id] = sorted(names, key=lambda n: keyword_match_key(n["name"] if include_identities else n))
+                names.append(name if mode == "name" else {"name": name, **details[photo_id, identity]})
+            result[photo_id] = sorted(names, key=lambda n: keyword_match_key(n if mode == "name" else n["name"]))
         return result
 
 
