@@ -20,6 +20,7 @@ from playwright.sync_api import expect
 from services import keyword_tagging, photo_ingest, species_choices
 
 from e2e.module_pages import expose_page_modules
+from e2e.seeded_species import link_seeded_species
 from e2e.viewport_test_support import install_viewport_test_helpers
 
 HIGHLIGHTS_NAVIGATION_TIMEOUT_MS = 10_000
@@ -1024,9 +1025,7 @@ def test_highlights_selection_filter_control(live_server, page):
 
     _goto_highlights(page, live_server["url"])
     expect(page.locator(".highlights-card").first).to_be_visible(timeout=5000)
-    expect(page.locator("label[for='confirmationFilter']")).to_have_text(
-        "Species keyword"
-    )
+    expect(page.locator("label[for='confirmationFilter']")).to_have_text("Identification")
     # One filter covers every highlight: there is no separate control for
     # the photo that leads them.
     expect(page.locator("#representativeFilter")).to_have_count(0)
@@ -1429,7 +1428,7 @@ def test_collection_scope_spans_folders_and_survives_reload(live_server, page):
     with db.transaction():
         cid = db.collections.add("Weekend birds", json.dumps([{"field": "photo_ids", "value": members}]))
     _goto_highlights(page, live_server["url"])
-    picker = page.get_by_label("Show highlights from")
+    picker = page.get_by_label("Photos from", exact=True)
     picker.select_option(f"collection:{cid}")
     cards = page.locator(".highlights-card")
     expect(cards).to_have_count(2)
@@ -1449,7 +1448,7 @@ def test_unpicking_last_smart_collection_member_empties_highlights(live_server, 
         db.conn.execute("UPDATE photos SET flag = 'flagged' WHERE id = ?", (pid,))
         cid = db.collections.add("My picks", json.dumps([{"field": "flag", "op": "is", "value": "flagged"}]))
     _goto_highlights(page, live_server["url"])
-    page.get_by_label("Show highlights from").select_option(f"collection:{cid}")
+    page.get_by_label("Photos from", exact=True).select_option(f"collection:{cid}")
     cards = page.locator(".highlights-card")
     expect(cards).to_have_count(1)
     cards.click()
@@ -1457,3 +1456,19 @@ def test_unpicking_last_smart_collection_member_empties_highlights(live_server, 
     page.keyboard.press("u")
     expect(cards).to_have_count(0)
     expect(page.locator("#content")).to_contain_text("Nothing matches")
+
+
+def test_life_list_address_opens_the_species_tab_on_confirmed_species(live_server, page):
+    link_seeded_species(live_server["db"])
+    page.goto(live_server["url"] + "/life-list")
+    expect(page).to_have_url(re.compile(r"/highlights\?preset=life$"))
+    expect(page.locator("#speciesPreset")).to_have_value("life")
+    expect(page.locator("#meta")).to_contain_text("2 species with confirmed species IDs")
+    # One photo per species, and none of the photos that only have predictions.
+    expect(page.locator(".highlights-card")).to_have_count(2)
+    page.locator("#speciesPreset").select_option("highlights")
+    expect(page.locator("#meta")).to_contain_text("species from tags or AI predictions")
+    page.locator("#speciesChecklist").click()
+    expect(page.locator(".lv-checklist tbody tr")).to_have_count(2)
+    page.get_by_role("button", name="Photos", exact=True).click()
+    expect(page.locator("#speciesPreset")).to_have_value("highlights")

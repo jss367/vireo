@@ -4,6 +4,7 @@ from PIL import Image
 from playwright.sync_api import expect
 
 from e2e.library_filters import add_rating_filter
+from e2e.seeded_species import link_seeded_species
 
 
 def test_website_starts_with_the_browse_refinements(live_server, page):
@@ -43,7 +44,7 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
 
     page.route("**/api/jobs/publish-site/preflight", preflight)
     page.set_viewport_size({"width": 1600, "height": 900})
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/highlights")
     # Activate the link itself, even when the tab strip is still resizing
     # and the close control briefly occupies the click target.
     page.get_by_test_id("nav-website").press("Enter")
@@ -56,26 +57,33 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
 
     expect(page.locator("#publishLifeList")).to_be_checked()
     expect(page.locator("#publishPrepare")).to_be_checked()
-    expect(page.locator("#publishLifeListPhotos")).to_have_value("1")
-    expect(page.locator("#publishHighlights")).not_to_be_checked()
-    expect(page.locator("#publishHighlightPhotos")).to_be_disabled()
+    expect(page.locator("#publishSpeciesPreset")).to_have_value("life")
+    expect(page.locator("#publishSpeciesCount")).to_have_value("1")
+    expect(page.locator("#publishHighlights")).to_be_checked()
     expect(page.locator("#publishPreflight")).to_have_text(
-        "Will publish 2 Life List species · 2 unique photos · 4 pages · 3 data files."
+        "Will publish 2 confirmed species · 2 gallery groups · "
+        "1 unidentified photo · 5 unique photos · 5 pages · 3 data files."
     )
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
     assert requests[-1]["auto_prepare"] is True
-    assert requests[-1]["photos_per_species"] == 1
+    assert requests[-1]["species_preset"] == "life"
+    assert requests[-1]["photos_per_species"] == requests[-1]["limit_per_bucket"] == 1
+    assert requests[-1]["include_highlights"] is True
+    assert requests[-1]["include_pages"] is True
+
+    page.locator("#publishHighlights").uncheck()
+    expect(page.locator("#publishPreflight")).to_have_text(
+        "Will publish 2 confirmed species · 2 unique photos · 4 pages · 3 data files."
+    )
     assert requests[-1]["include_highlights"] is False
 
+    # Another photo selection sets one shared count for both pages.
     page.locator("#publishHighlights").check()
-    expect(page.locator("#publishHighlightPhotos")).to_be_enabled()
-    expect(page.locator("#publishPreflight")).to_have_text(
-        "Will publish 2 Life List species · 2 Highlight categories · "
-        "1 unidentified Highlight · 5 unique photos · 5 pages · 3 data files."
-    )
-    assert requests[-1]["include_highlights"] is True
-    assert requests[-1]["limit_per_bucket"] == 3
-    assert requests[-1]["include_pages"] is True
+    page.locator("#publishSpeciesPreset").select_option("highlights")
+    expect(page.locator("#publishSpeciesCount")).to_have_value("5")
+    expect(page.locator("#publishPreflight")).to_contain_text("2 gallery groups")
+    assert requests[-1]["species_preset"] == "highlights"
+    assert requests[-1]["photos_per_species"] == requests[-1]["limit_per_bucket"] == 5
 
     privacy = page.locator("#publishPrivacy")
     expect(privacy).to_contain_text("1 photo has GPS")
@@ -163,15 +171,17 @@ def test_publish_late_destination_does_not_undo_a_clear(live_server, page, tmp_p
 
 
 def test_publish_site_requires_some_content(live_server, page):
+    link_seeded_species(live_server["db"])
     page.goto(f"{live_server['url']}/website")
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
 
     page.locator("#publishLifeList").uncheck()
-
-    expect(page.locator("#publishLifeListPhotos")).to_be_disabled()
     expect(page.locator("#publishLocations")).to_be_disabled()
+    expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    page.locator("#publishHighlights").uncheck()
+
     expect(page.locator("#publishPreflight")).to_have_text(
-        "Select Life List, Highlights, or both."
+        "Select the species checklist, photo gallery, or both."
     )
     expect(page.locator("#publishSubmitBtn")).to_be_disabled()
 
@@ -183,6 +193,7 @@ def test_publish_shows_job_error_without_result(live_server, page, tmp_path, mon
         raise OSError("No space left on device")
 
     monkeypatch.setattr(site_publish, "publish_site", fail_publish)
+    link_seeded_species(live_server["db"])
     page.goto(f"{live_server['url']}/website")
     page.locator("#publishPrepare").uncheck()
     page.locator("#publishDest").fill(str(tmp_path / "site"))
@@ -209,6 +220,7 @@ def _write_publish_sources(live_server, tmp_path):
 
 def test_publish_reports_skipped_photos_and_keeps_previous_site(live_server, page, tmp_path):
     sources = _write_publish_sources(live_server, tmp_path)
+    link_seeded_species(live_server["db"])
     sources["hawk1.jpg"].unlink()
     destination = tmp_path / "site"
     page.goto(f"{live_server['url']}/website")
@@ -234,6 +246,7 @@ def test_publish_reports_skipped_photos_and_keeps_previous_site(live_server, pag
 def test_publish_website_end_to_end(live_server, page, tmp_path):
     """Publish for real, follow the job on the page, then open the site."""
     _write_publish_sources(live_server, tmp_path)
+    link_seeded_species(live_server["db"])
     opened = []
 
     def site_action(route):
@@ -254,9 +267,10 @@ def test_publish_website_end_to_end(live_server, page, tmp_path):
     expect(page.locator("#publishStatus")).to_contain_text(str(destination / "index.html"))
     expect(page.locator("#publishStatus")).to_contain_text("candidates checked")
     expect(page.locator("#publishDone")).to_be_visible()
-    page.locator("#publishSubmitBtn").click()
-    expect(page.locator("#publishStatus")).to_contain_text("2 selections reused", timeout=60_000)
-    expect(page.locator("#publishStatus")).to_contain_text("0 candidates checked")
+    # Publishing again replaces the site with the same two chosen photos.
+    with page.expect_response("**/api/jobs/publish-site"):
+        page.locator("#publishSubmitBtn").click()
+    expect(page.locator("#publishStatus")).to_contain_text("Published 2 photos", timeout=60_000)
     expect(page.locator("#publishDone")).to_be_visible()
     with page.expect_request("**/published-site"):
         page.get_by_role("button", name="Open website").click()
@@ -351,10 +365,11 @@ def test_publish_site_offers_folder_browser(live_server, page):
     )
 
 
-def test_preparation_explains_failed_measurements_before_replacing_a_site(live_server, page, tmp_path, monkeypatch):
+def test_chosen_photos_publish_when_automatic_edits_cannot_measure_them(live_server, page, tmp_path, monkeypatch):
     import publication
 
     _write_publish_sources(live_server, tmp_path)
+    link_seeded_species(live_server["db"])
     monkeypatch.setattr(publication.detection_store, "get_detections_for_photos", lambda *args: {})
     monkeypatch.setattr(publication.detection_store, "get_detections", lambda *args, **kwargs: [])
     monkeypatch.setattr(publication.detector, "MEGADETECTOR_ONNX_PATH", __file__)
@@ -367,7 +382,10 @@ def test_preparation_explains_failed_measurements_before_replacing_a_site(live_s
     status = page.locator("#publishStatus")
     expect(status).to_contain_text("Measured 0 of 2 on a second look")
     expect(status).to_contain_text("Could not locate the animal reliably (2)")
-    assert not (destination / "index.html").exists()
+    # Automatic edits never decide which chosen photos reach the site.
+    expect(status).to_contain_text("Published 2 photos")
+    expect(status).to_contain_text("0 automatic edits")
+    assert (destination / "index.html").is_file()
 
 
 def test_published_family_viewer_from_disk(page, tmp_path):
@@ -524,6 +542,7 @@ def test_photo_links_follow_the_photo_across_species_and_republishing(page, tmp_
 def test_reopen_site_from_a_different_browse_view(live_server, page, tmp_path):
     _write_publish_sources(live_server, tmp_path)
     db = live_server["db"]
+    link_seeded_species(db)
     db.conn.execute("UPDATE photos SET timestamp='2021-02-01' WHERE id=1")
     db.commit()
     site = str(tmp_path / "published")
@@ -553,6 +572,7 @@ def test_reopen_site_from_a_different_browse_view(live_server, page, tmp_path):
 
 def test_site_after_narrowing_a_saved_view(live_server, page, tmp_path):
     _write_publish_sources(live_server, tmp_path)
+    link_seeded_species(live_server["db"])
     page.set_default_timeout(5000)
     page.goto(live_server["url"] + "/library?source=library")
     expect(page.locator(".lv-card")).to_have_count(5)

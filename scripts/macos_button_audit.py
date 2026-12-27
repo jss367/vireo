@@ -45,7 +45,7 @@ def audit_buttons(ui):
     # visible button, which could upload photos or perform destructive actions.
     for page, prefixes in [
         ("Keywords", ["kwSearch"]),
-        ("Highlights", ["highlightSearch", "highlightSpecies"]),
+        ("Species", ["highlightSearch", "highlightSpecies"]),
         ("Logs", ["logSearch"]),
     ]:
         visit(ui, page, prefixes[0] + "MatchCaseBtn")

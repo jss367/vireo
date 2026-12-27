@@ -396,7 +396,7 @@ def test_pinned_navigation_stays_in_order_across_pages(live_server, page):
         strip = page.locator("#navTabStrip")
         tabs = strip.locator(".nav-tab:not(.is-ephemeral):visible")
         expect(tabs.filter(has_text="Identify")).to_have_count(1)
-        expect(tabs.filter(has_text="Highlights")).to_have_count(1)
+        expect(tabs.and_(page.locator('[data-nav-id="highlights"]'))).to_have_count(1)
         order = tabs.evaluate_all("tabs => tabs.map(tab => tab.dataset.navId)")
         if expected is None:
             expected = order
