@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 # Bump for ranking, sampling or publication changes. A bump expires all
 # comparisons unless photo_preparation can prove a render change irrelevant.
-_SELECTION_VERSION = 4
+_SELECTION_VERSION = 5
 
 
 def _digest(value):
@@ -100,7 +100,7 @@ def selection_key(run, entry, candidates, limit, cover, life):
     """
     fields = ("id", "timestamp", "flag", "is_highlighted", "highlight_score", "quality_score",
               "species_presence", "scored_on_other_subject", "scored_region_is_background",
-              "empty_subject_mask", "edit_recipe")
+              "empty_subject_mask", "eye_reliable", "edit_recipe")
     order = [[photo.get(k) for k in fields] for photo in entry["photos"]]
     inputs = []
     for ids in chunked([p["id"] for p in candidates], 128):

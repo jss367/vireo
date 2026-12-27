@@ -285,3 +285,52 @@ def test_small_gain_keeps_original_and_cancellation_propagates(backlit, monkeypa
     with pytest.raises(InterruptedError):
         run.choose({"species": "Blue Jay", "photos": [{"id": pid, "filename": "test.jpg"}]})
     assert not run.versions
+
+
+def test_textured_highlights_can_recover_without_sacrificing_flat_whites():
+    pixels, mask = _scene()
+    bright = (np.indices(mask.shape)[1] < 210) & ~mask
+    pixels[bright] = np.where(np.indices(mask.shape)[1][bright] % 8 < 4, 239, 254)
+    with Image.fromarray(pixels) as image:
+        source = measure_edit(image, BOX, mask)
+    pixels[bright] -= 32
+    with Image.fromarray(pixels) as image:
+        recovered = measure_edit(image, BOX, mask)
+    assert score_edit(source, recovered).total > score_edit(source, source).total
+
+    # Whites moving to a different part of the frame do not restore the sky.
+    pixels[bright] = 255
+    with Image.fromarray(pixels) as image:
+        white = measure_edit(image, BOX, mask)
+    pixels[bright] = 190
+    pixels[:, -210:][~mask[:, -210:]] = 255
+    with Image.fromarray(pixels) as image:
+        shifted = measure_edit(image, BOX, mask)
+    assert shifted.white == pytest.approx(white.white, abs=.002)
+    assert score_edit(white, shifted).endpoints < score_edit(white, white).endpoints
+
+
+def test_avoid_flattening_a_bright_background_even_below_clipping_limit(monkeypatch):
+    run = Publication(None, "", {})
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        look = measure(image, BOX, foreground=mask)
+        source = replace(measure_edit(image, BOX, mask), middle=62, background_edges=3)
+    blown = replace(source, middle=103, white=source.white + .20, glare=source.glare + .05, background_edges=1)
+    assert score_edit(source, blown).total > score_edit(source, source).total
+    monkeypatch.setattr(run, "_measure", lambda *args: (look, blown))
+    tone = {"adjustments": {"exposure": .6}}
+    assert run._compare_edits({}, {}, BOX, look, source, [tone], None, mask, None) is None
+
+
+def test_small_silhouettes_get_an_unmasked_shadow_option(backlit):
+    _, db, pid, directory, _ = backlit
+    photo = db.photos.get(pid)
+    owner = dict(db.masks_features.active_prompt_detection(pid, include_eye_source=True))
+    pixels, mask = _scene()
+    with Image.fromarray(pixels) as image:
+        dark = replace(measure_edit(image, BOX, mask), middle=22, span=27, area=.03)
+    plan = PublicationPlan({"adjustments": {"shadows": 90}}, {"exposure": 1}, True)
+    choices = tone_options(plan, dark, photo, directory, owner)
+    assert not any("local" in c for c in choices)
+    assert any(c["adjustments"].get("shadows") == 45 for c in choices)

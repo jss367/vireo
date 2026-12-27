@@ -612,6 +612,21 @@ def _bucket_unanalyzed_count(photos):
     return tail
 
 
+def _selection_decision(top, ranking, notes, species, fallback_kind=None):
+    decision = best_decision(top, ranking, choice_note(notes, species, top.get("id")), fallback_kind)
+    if decision and decision["kind"] == "highlight":
+        # The displayed explanation can predate a manual reorder. Only reopen
+        # a fully attributed machine ranking. Unknown sources stay pinned.
+        def automatic(pid):
+            latest = next((n for n in reversed(notes.get(pid, ())) if n["species"] == species), None)
+            source = (latest or {}).get("source") or ""
+            return re.fullmatch(r"(?:claude|codex|(?:codex )?gpt|chatgpt)(?:-[\w.]+)*", source.strip(), re.I)
+
+        if all(automatic(pid) for pid in ranking.order):
+            decision["agent_selected"] = True
+    return decision
+
+
 def best_decision(top, ranking, note, fallback_kind=None):
     """Why ``top`` is the photo shown first for its species in this set.
 
@@ -774,9 +789,7 @@ def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=Tr
         bucket["unanalyzed_count"] = _bucket_unanalyzed_count(photos)
         # After the count above, which reads the score order's own tail.
         bucket["burst_mate_count"] = _lead_each_burst(photos) if lead_bursts else 0
-        bucket["best_decision"] = best_decision(
-            top, ranking, choice_note(notes, species, top.get("id")),
-        )
+        bucket["best_decision"] = _selection_decision(top, ranking, notes, species)
         _link_reason_photos(bucket["best_decision"], photos)
 
 
@@ -1998,6 +2011,7 @@ def _compact_life_list_photo(photo):
         "flag": photo.get("flag") or "none",
         "quality_score": photo.get("quality_score"),
         "highlight_score": photo.get("highlight_score"),
+        **({"eye_reliable": True} if photo.get("eye_reliable") else {}),
         "reasons": photo.get("reasons") or [],
         "is_species_representative": bool(
             photo.get("is_species_representative")
@@ -2105,8 +2119,8 @@ def _life_list_species_entry(
         "preferred_photo_id": preferred_id,
         "has_preferred_photo": preferred_applied,
         "best_source": best_source if photos else None,
-        "best_decision": best_decision(
-            best_photo, ranking, choice_note(notes, species, best_photo.get("id")),
+        "best_decision": _selection_decision(
+            best_photo, ranking, notes, species,
             fallback_kind=_LIFE_LIST_DECISION_KINDS.get(best_source),
         ),
         "best": _compact_life_list_photo(photos[0]) if photos else None,

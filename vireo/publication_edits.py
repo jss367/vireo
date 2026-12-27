@@ -124,7 +124,12 @@ def tone_options(plan, original, photo, directory, owner):
             }
         )
     reduction = detail.get("noise_reduction", 0)
-    if (
+    # A small, dark silhouette has little texture to lift. Even a slight
+    # preview-to-RAW offset makes a strong local lift outline the wings.
+    silhouette = original.middle < 40 and original.span < 48 and original.area < .10
+    if silhouette:
+        options.append({"adjustments": {**detail, "shadows": 45, "highlights": -10}})
+    elif (
         plan.use_mask
         and owner
         and 0.005 < original.area < 0.95

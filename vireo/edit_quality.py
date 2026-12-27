@@ -1,6 +1,6 @@
 """Compare renderings of one exposure. These measurements never rank different photos."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import ceil, sqrt
 
 import cv2
@@ -20,6 +20,8 @@ class Evidence:
     background_edges: float
     white: float
     area: float
+    # Transient comparison data only. Never stored in a prepared Version.
+    luma: np.ndarray = field(repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -88,7 +90,8 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
         raise ValueError("No visible subject to meter")
     with image.convert("RGB") as rgb:
         pixels = np.asarray(rgb)
-        y = cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        luma = cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY)
+        y = luma.astype(np.float32)
     subject = y[core]
     low, middle, high = np.percentile(subject, [5, 50, 95])
     window = _detail_window(core, eye)
@@ -121,11 +124,34 @@ def measure_edit(image, box, foreground=None, eye=None) -> Evidence:
         float(edges),
         float(np.mean(y > 230)),
         float(foreground.mean()),
+        luma,
     )
 
 
 def _unit(value):
     return min(1.0, max(0.0, value))
+
+
+def washes_out_background(source: Evidence, render: Evidence) -> bool:
+    """Reject broad highlight loss even before hard clipping sets in."""
+    return (render.white > source.white + .10
+            and render.glare > source.glare + .02
+            and render.background_edges < .85 * source.background_edges)
+
+
+def _lost_whites(source, render):
+    # Protect only flat, nearly white patches at their original positions.
+    # Darkening textured highlights can recover detail. New whites elsewhere
+    # cannot compensate for turning a genuinely white patch gray.
+    if source.luma is render.luma:
+        return 0.
+    y = source.luma
+    flat = (y > 250) & (cv2.blur(y, (7, 7)) > 249)
+    after = render.luma
+    if y.shape != after.shape:
+        # Embedded previews and RAW renders can round to different sizes.
+        after = cv2.resize(after, (y.shape[1], y.shape[0]))
+    return float(np.mean(flat & (after < 230)))
 
 
 def score_edit(source: Evidence, render: Evidence) -> EditScore:
@@ -142,7 +168,7 @@ def score_edit(source: Evidence, render: Evidence) -> EditScore:
     background = 1 - 0.75 * glare - 0.25 * _unit(render.background_edges / 4)
     endpoints = _unit(1 - 3 * (render.shadows + render.highlights))
     # Losing flat whites to a gray wash is not highlight recovery.
-    endpoints = _unit(endpoints - 3 * max(0.0, source.white * 0.8 - render.white))
+    endpoints = _unit(endpoints - 3 * _lost_whites(source, render))
     cast = max(abs(a - b) for a, b in zip(source.color, render.color, strict=True))
     natural = _unit(1 - 3 * cast - max(0.0, 0.85 - span, span - 1.20))
     artifacts = _unit(1 - max(0.0, texture - 1.25) - max(0.0, render.noise - source.noise - 0.5) / 4)

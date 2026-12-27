@@ -1823,6 +1823,9 @@ def test_crop_rule_rechecks_only_affected_challenger_and_reuses_other_species(tm
     import publication
     import site_selections
 
+    # Exercise the historical version 3 to 4 render-only migration.
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 4)
+
     client, db, alternate, rows = _inat_batch(tmp_path, monkeypatch)
     crop = dict(x=.25, y=.25, w=.5, h=.5)
     whole = dict(x=0., y=0., w=1., h=1.)
@@ -1897,6 +1900,9 @@ def test_crop_change_does_not_trust_a_measurement_replaced_by_another_trip():
 
 def test_preparation_rejects_unknown_versions_and_changed_inputs(tmp_path, monkeypatch):
     import site_selections
+
+    # Exercise the historical version 3 to 4 render-only migration.
+    monkeypatch.setattr(site_selections, "_SELECTION_VERSION", 4)
 
     client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
     with monkeypatch.context() as old:
