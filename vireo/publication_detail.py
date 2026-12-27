@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 from camera_denoise import apply_camera_denoise, resolve_profile
 from float_image import FloatImage
-from image_edits import apply_recipe_to_loaded_image
+from image_edits import apply_recipe_to_loaded_image, detail_render_scale
 from PIL import Image
 from publication_quality import FULL, projected_mask
 
@@ -15,10 +15,14 @@ _BORDER = 16
 _GRID = 6
 
 
+def _origin(size, crop):
+    return round(crop["x"] * size[0]), round(crop["y"] * size[1])
+
+
 def background_windows(size, recipe, mask):
     """Find nonoverlapping windows in the *retained* part of the original."""
     crop = recipe.get("crop", FULL)
-    left, top = round(crop["x"] * size[0]), round(crop["y"] * size[1])
+    left, top = _origin(size, crop)
     # Match the renderer, which rounds the endpoints independently.
     width = round((crop["x"] + crop["w"]) * size[0]) - left
     height = round((crop["y"] + crop["h"]) * size[1]) - top
@@ -45,11 +49,12 @@ def background_windows(size, recipe, mask):
     return windows
 
 
-def _samples(image, windows):
-    # Work on a bounded set of native pixels even for a large uncropped RAW.
+def _samples(image, windows, origin=(0, 0)):
+    """Read source-coordinate windows from the original or its native crop."""
     patches = []
-    for window in windows:
-        with image.crop(window) as tile:
+    left, top = origin
+    for x, y, right, bottom in windows:
+        with image.crop((x - left, y - top, right - left, bottom - top)) as tile:
             if isinstance(tile, FloatImage):
                 patches.append(np.asarray(tile).copy())
             else:
@@ -74,8 +79,15 @@ def _grain(image):
     return np.median(residual, axis=(1, 2)) / .67449, flat
 
 
-def background_amount(image, windows, recipe, photo):
-    """Try a camera-aware pass. Require a measurable gain on the same smooth patches."""
+def _noise_level(samples):
+    grain, flat = _grain(samples)
+    if flat.sum() < max(3, len(grain) * .15):
+        return 0, flat
+    return float(np.median(grain[flat])), flat
+
+
+def _propose_amount(image, windows, recipe, photo):
+    """Screen out quiet backgrounds before developing the entire crop."""
     # Coordinates are already cropped. A black mask applies any existing
     # background adjustments, leaving subject edits out of these samples.
     tone = {k: v for k, v in recipe.items() if k != "crop"}
@@ -87,15 +99,31 @@ def background_amount(image, windows, recipe, photo):
             samples, tone, local_mask=background, camera_metadata=photo, detail_scale=1.,
         )
         with rendered:
-            grain, flat = _grain(rendered)
-            if flat.sum() < max(3, len(windows) * .15):
-                return 0
-            before = float(np.median(grain[flat]))
+            level, _ = _noise_level(rendered)
             # Below two display levels the grain is slight. Leave mild grain
             # alone and cap the blend so real texture still contributes.
-            if before < 2:
-                return 0
-            amount = min(85, round(25 * before))
-            with apply_camera_denoise(rendered, amount, profile=resolve_profile(photo)) as trial:
-                after, _ = _grain(trial)
-            return amount if np.median(after[flat]) <= .8 * before else 0
+            return min(85, round(25 * level)) if level >= 2 else 0
+
+
+def background_amount(image, windows, recipe, photo, *, mask=None, checkpoint=lambda: None):
+    """Validate the proposed blend with the native render's filter coefficients."""
+    amount = _propose_amount(image, windows, recipe, photo)
+    if not amount:
+        return 0
+    checkpoint()
+    # Tone, local detail and any first denoise pass all affect the noise
+    # estimate. Develop the same crop as export before measuring it.
+    origin = _origin(image.size, recipe.get("crop", FULL))
+    with apply_recipe_to_loaded_image(
+        image, recipe, native_size=image.size, local_mask=mask, camera_metadata=photo,
+    ) as rendered, _samples(rendered, windows, origin) as samples:
+        checkpoint()
+        before, flat = _noise_level(samples)
+        if before < 2:
+            return 0
+        scale = detail_render_scale(rendered.size, image.size, recipe)
+        with apply_camera_denoise(
+            samples, amount, profile=resolve_profile(photo), scale=scale, strength_source=rendered,
+        ) as trial:
+            after, _ = _grain(trial)
+        return amount if np.median(after[flat]) <= .8 * before else 0

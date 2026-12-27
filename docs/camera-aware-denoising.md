@@ -58,10 +58,11 @@ fallback. The experimental neural RAW denoiser is not part of this feature.
 ## Automatic publication edits
 
 After choosing a crop and tone, Vireo checks small areas of smooth background
-at the original resolution. It measures the grain left after the chosen edits
-and tries **Smooth background** at a strength based on that measurement.
-The publication summary shows the amount when the trial reduces grain by at
-least 20% in the sampled areas.
+at the original resolution. If it finds visible grain, it renders the chosen
+crop with the existing adjustments. It then tests **Smooth background** on
+those areas using the same noise estimate as a full-resolution export. The
+publication summary shows the amount when the trial reduces grain by at least
+20% in the sampled areas.
 
 This check requires an available original, a reliable mask for a single
 subject, and enough smooth background inside the crop. It can add time to
