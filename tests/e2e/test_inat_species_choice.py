@@ -327,6 +327,7 @@ def test_review_row_explains_the_problem_and_offers_the_held_pick(live_server, p
         for tid, name in [(20, "Ready species"), (30, "Held species"), (40, "Unreadable species")]
     ]
     species[0]["preparation"] = {"state": "ready", "primary": 20, "inat": 20, "photos": [species[0]["best"]]}
+    species[1]["common_name"] = "Swallow-tailed Hummingbird"
     problem = "Your pick 30.jpg did not pass Vireo's photo check: only 28% of its saved animal region is inside your crop."
     species[1]["preparation"] = {"state": "review", "retry": False, "primary": 30, "inat": 30,
                                  "problem": problem, "photos": [species[1]["best"]]}
@@ -341,7 +342,7 @@ def test_review_row_explains_the_problem_and_offers_the_held_pick(live_server, p
     page.goto(f"{live_server['url']}/inaturalist")
     page.get_by_label("iNaturalist username").fill("birder")
     page.get_by_role("button", name="Refresh observations").click()
-    held = page.locator("article").filter(has_text="Held species")
+    held = page.locator("article").filter(has_text="Swallow-tailed Hummingbird")
     expect(held.locator(".preparation")).to_contain_text("Needs review · " + problem)
     expect(held.get_by_role("button", name="Try again")).to_have_count(0)
     expect(held.get_by_role("button", name="Send 30.jpg anyway")).to_be_visible()
@@ -355,12 +356,28 @@ def test_review_row_explains_the_problem_and_offers_the_held_pick(live_server, p
     counts.get_by_role("button", name="Needs review (2)").click()
     expect(unreadable.locator(".preparation")).to_be_focused()
 
-    page.evaluate("window.safeEventSource = () => {}")
+    page.evaluate("() => { window.safeEventSource = (url, callbacks) => callbacks.onComplete({status:'completed'}); }")
     with page.expect_request("**/api/jobs/prepare-inat?*") as job:
         page.get_by_role("button", name="Prepare all").click()
     # Only a review that a second run could change is retried.
     assert job.value.post_data_json["entries"] == [
         {"species": "Unreadable species", "taxon_id": 40, "photo_id": 40}]
+    progress = page.locator("#inatBatchProgress")
+    expect(progress).to_have_text("2 species need your attention. Select “Needs review” to check each one.")
+
+    # A fast retry can finish before the progress stream opens. The held pick still needs a decision.
+    species[2]["preparation"] = {"state": "ready", "primary": 40, "inat": 40, "photos": [species[2]["best"]]}
+    page.get_by_role("button", name="Prepare all").click()
+    expect(counts).to_contain_text("2 of 3 species ready")
+    expect(progress).to_have_text("Swallow-tailed Hummingbird needs your attention. Select “Needs review” to see why.")
+    counts.get_by_role("button", name="Needs review (1)").click()
+    expect(held.locator(".preparation")).to_be_focused()
+
+    page.evaluate("""document.dispatchEvent(new CustomEvent('inat:species-submitted', {
+        detail: {login: 'birder', id: 30, url: 'https://www.inaturalist.org/observations/1'}
+    }))""")
+    expect(counts).to_contain_text("2 of 2 species ready")
+    expect(progress).to_have_text("Preparation complete. Review each observation before sending.")
 
 
 def test_review_row_with_two_picks_sends_the_selected_photo(live_server, page):
@@ -805,6 +822,7 @@ def test_review_opens_prefilled_page_without_publishing(live_server, page):
     popup.value.close()
     assert request.value.post_data_json == {
         "photo_id": 1, "taxon_name": "Haemorhous mexicanus", "observed_on": "2026-01-02",
+        "view_order": [1], "view_tokens": {},
         "latitude": 0, "longitude": -117.1, "geoprivacy": "open", "description": "Down by the creek",
     }
     expect(page.locator("#inatSubmitBtn")).to_be_hidden()

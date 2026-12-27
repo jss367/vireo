@@ -862,6 +862,17 @@ def test_inat_prepare_all_uses_visible_species_and_ignores_late_updates(live_ser
     expect(prepare).to_be_enabled()
 
 
+def test_inat_prepare_all_does_not_claim_success_when_a_result_is_missing(live_server, page):
+    _open_inat_comparison(live_server, page)
+    page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "batch"}))
+    page.evaluate("() => { window.safeEventSource = (url, callbacks) => callbacks.onComplete({status:'completed'}); }")
+    prepare = page.get_by_role("button", name="Prepare all")
+    prepare.click()
+    expect(page.locator("#inatBatchProgress")).to_have_text(
+        "Some comparisons are still pending. Select “Prepare all” to finish them.")
+    expect(prepare).to_be_enabled()
+
+
 @pytest.mark.parametrize("unmatched", [True, False], ids=["taxon", "contact-sheet"])
 def test_old_inat_row_errors_stay_out_of_new_view(live_server, page, unmatched):
     _open_inat_comparison(live_server, page, unmatched=unmatched)
