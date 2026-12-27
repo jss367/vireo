@@ -255,7 +255,7 @@ class PublishingSchedule:
         if plan.connection != account["connection"]:
             raise ValueError("Google account changed. Check the publishing rule.")
         result = publication.deliver(db, google, plan, changed=False, checkpoint=checkpoint, progress=progress,
-                                     eligible=eligible)
+                                     eligible=eligible, paused=lambda: runner.pause_requested(job["id"]))
         if plan.skipped:
             result["errors"].append(f"{plan.skipped} photos unavailable. Check the originals.")
             result["ok"] = False

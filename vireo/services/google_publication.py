@@ -176,45 +176,97 @@ def _send(db: Database, google: GooglePhotos, plan: Plan, entry: JsonDict, album
     return True
 
 
-@contextmanager
-def _queue(google: GooglePhotos, checkpoint: Callable[[], None]) -> Iterator[None]:
-    while not google.delivery.acquire(timeout=0.25):
-        checkpoint()
-    try:
-        yield
-    finally:
-        google.delivery.release()
+class _Queue:
+    """Hold the installation-wide delivery slot, but never while parked on a pause."""
+
+    def __init__(self, google: GooglePhotos, checkpoint: Callable[[], None],
+                 paused: Callable[[], bool] | None) -> None:
+        self.google, self.checkpoint, self.paused = google, checkpoint, paused
+        self.held = False
+        self.pauses = 0
+
+    def acquire(self) -> None:
+        while not self.google.delivery.acquire(timeout=0.25):
+            self.checkpoint()
+        self.held = True
+
+    def release(self) -> None:
+        if self.held:
+            self.held = False
+            self.google.delivery.release()
+
+    def wait(self) -> None:
+        """Checkpoint; another upload may run while this one is paused."""
+        if self.paused is None or not self.paused():
+            self.checkpoint()
+            return
+        self.pauses += 1
+        self.release()
+        self.checkpoint()
+        self.acquire()
+
+    @contextmanager
+    def hold(self) -> Iterator[_Queue]:
+        self.acquire()
+        try:
+            yield self
+        finally:
+            self.release()
 
 
 def deliver(db: Database, google: GooglePhotos, plan: Plan, *, changed: bool, checkpoint: Callable[[], None],
             progress: Callable[[int, int, str], None], eligible: Callable[[int], bool] | None = None,
-            retry_uncertain: bool = False) -> JsonDict:
-    """Serialize album creation and recheck history after waiting for another upload."""
+            retry_uncertain: bool = False, paused: Callable[[], bool] | None = None) -> JsonDict:
+    """Serialize album creation and recheck history after waiting for another upload.
+
+    ``paused`` reports a pending pause. The delivery slot is released while
+    this job is parked, and history is reread once it is reacquired.
+    """
     operation = str(uuid.uuid4())
     sent = skipped = 0
     errors: list[str] = []
-    with _queue(google, checkpoint):
-        checkpoint()
-        google.current(plan.connection)
-        if db.library.catalog() != plan.catalog:
-            raise ValueError("The catalog changed. Review the photos again.")
+    queue = _Queue(google, checkpoint, paused)
+    with queue.hold():
+        queue.wait()
         allowed = {"new", "changed"} if changed else {"new"}
         if retry_uncertain:
             allowed.add("uncertain")
         targets = [f for f in plan.files if f["state"] in allowed]
-        previous = db.photo_exports.deliveries(DESTINATION, plan.profile, plan.album, [f["photo_id"] for f in targets])
+        previous: dict[int, list[JsonDict]] = {}
+        seen = -1
+
+        def refresh() -> None:
+            nonlocal previous, seen
+            google.current(plan.connection)
+            if db.library.catalog() != plan.catalog:
+                raise ValueError("The catalog changed. Review the photos again.")
+            previous = db.photo_exports.deliveries(DESTINATION, plan.profile, plan.album,
+                                                   [f["photo_id"] for f in targets])
+            seen = queue.pauses
+
+        def unchanged(entry: JsonDict) -> bool:
+            """Another upload may have run while this job was parked without the slot."""
+            if seen != queue.pauses:
+                refresh()
+            return state(previous.get(entry["photo_id"], []), entry["key"]) == entry["state"]
+
+        refresh()
         album_id = None
         for i, entry in enumerate(targets):
-            checkpoint()
+            queue.wait()
             pid, name = entry["photo_id"], entry["filename"]
-            if (eligible and not eligible(pid)) or state(previous.get(pid, []), entry["key"]) != entry["state"]:
+            if (eligible and not eligible(pid)) or not unchanged(entry):
                 skipped += 1
                 continue
             progress(i, len(targets), name)
             if album_id is None:
                 album_id = google.album(plan.connection, plan.album)
+
+            def ready(photo: int, entry: JsonDict = entry) -> bool:
+                return (not eligible or eligible(photo)) and unchanged(entry)
+
             try:
-                if _send(db, google, plan, entry, album_id, operation, checkpoint, eligible):
+                if _send(db, google, plan, entry, album_id, operation, queue.wait, ready):
                     sent += 1
                 else:
                     skipped += 1

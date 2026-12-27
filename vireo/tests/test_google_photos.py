@@ -7,7 +7,7 @@ import config
 import google_photos as provider
 import pytest
 from PIL import Image
-from services import publication_rules
+from services import google_publication, publication_rules
 from wait import wait_for_job_via_client
 
 
@@ -116,6 +116,33 @@ def test_unknown_result_is_never_automatically_retried(connected, monkeypatch):
     assert preview(client, body)["uncertain"] == 1
     assert send(client, dict(body, include_changed=True))["result"]["uploaded"] == 0
     assert len(events) == 1
+
+
+def test_paused_upload_releases_queue_and_rechecks_history(connected):
+    client, db, pid, schedule, events = connected
+    google = schedule.google
+    plan = google_publication.prepare(db, google, schedule.media, dict(photo_ids=[pid], album="Trip"))
+    pauses = [True]
+    parked = []
+
+    def checkpoint():
+        if parked:
+            return
+        # Parked: another album or rule must be able to take the slot.
+        assert not google.delivery.locked()
+        other = google_publication.deliver(db, google, plan, changed=False, checkpoint=lambda: None,
+                                           progress=lambda *args: None)
+        parked.append(other)
+
+    def paused():
+        return pauses.pop() if pauses else False
+
+    result = google_publication.deliver(db, google, plan, changed=False, checkpoint=checkpoint,
+                                        progress=lambda *args: None, paused=paused)
+    assert parked[0]["uploaded"] == 1
+    assert result["uploaded"] == 0 and result["skipped"] == 1
+    assert [e[0] for e in events] == ["album", "bytes", "create"]
+    assert not google.delivery.locked()
 
 
 def test_rules_require_consent_wait_recheck_and_stop(connected, monkeypatch):

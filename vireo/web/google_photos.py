@@ -84,7 +84,8 @@ def create_google_blueprint(get_db: GetDb, get_runner: GetRunner, path: str, med
                     site_source.bind(worker, [item["photo_id"] for item in plan.files])
                 return google_publication.deliver(worker, google, plan, changed=body.get("include_changed") is True,
                                                   retry_uncertain=body.get("retry_uncertain") is True,
-                                                  checkpoint=lambda: ctx.checkpoint(job), progress=progress)
+                                                  checkpoint=lambda: ctx.checkpoint(job), progress=progress,
+                                                  paused=lambda: ctx.runner.pause_requested(job["id"]))
 
         task = library_actions.guard_job(db, path, manifest, "export", work) if manifest else work
         try:
