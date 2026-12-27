@@ -5,6 +5,8 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from e2e.seeded_species import link_seeded_species
+
 
 def test_shortcut_failed_save_and_later_edits_converge(live_server, page):
     pending = []
@@ -245,6 +247,7 @@ def test_unknown_delete_stays_locked_and_links_only_to_recent_deletions(live_ser
 
 
 def test_publish_keeps_the_job_link_after_stream_failure(live_server, page, tmp_path):
+    link_seeded_species(live_server["db"])
     page.route("**/api/jobs/publish-site", lambda route: route.fulfill(json={"job_id": "my-publish"}))
     page.route("**/api/jobs/my-publish/stream", lambda route: route.abort())
     page.goto(f"{live_server['url']}/website")

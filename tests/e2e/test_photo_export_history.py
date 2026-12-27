@@ -41,7 +41,7 @@ def test_export_from_editor_then_reuse_and_relink(live_server, page, tmp_path):
     page.goto(f"{root}/edit/{pid}")
     history = page.locator(".export-history")
     history.locator("summary").click()
-    expect(history).to_contain_text("No recorded exports")
+    expect(history).to_contain_text("No recorded publications")
     page.locator("#exportBtn").click()
     page.locator("#exportPreset").select_option("saved:Main")
     page.locator("#exportSubmitBtn").click()

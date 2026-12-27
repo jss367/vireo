@@ -48,7 +48,7 @@ EXPECTED_HOOKS = {
         "runSync",
     } | _HISTORY,
     "/locations/review": _HISTORY | {"runSync"},
-    "/life-list": {"afterHistoryChange", "openExportModal"},
+    "/life-list?classic=1": {"afterHistoryChange", "openExportModal"},
     "/edit": _HISTORY | _EXPORT_MODAL | {
         "openExportModal", "localHistoryStatus", "changeLocalHistory", "getLightboxBrowseDisabledHint",
         "moveBrowseSelection",

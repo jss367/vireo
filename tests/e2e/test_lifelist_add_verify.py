@@ -153,7 +153,7 @@ def test_browse_menu_hides_top_highlight_for_multi_select(live_server, page):
 
 def test_lightbox_panel_add_and_flip_to_selected(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/life-list")
+    page.goto(f"{url}/life-list?classic=1")
 
     card = page.locator(".species-card").first
     card.wait_for(state="visible")
@@ -176,7 +176,7 @@ def test_lightbox_panel_hides_after_current_photo_rejected(live_server, page):
     panel must refresh so "Make best of all time" stops offering clicks that would
     be guaranteed 4xxs."""
     url = live_server["url"]
-    page.goto(f"{url}/life-list")
+    page.goto(f"{url}/life-list?classic=1")
 
     card = page.locator(".species-card").first
     card.wait_for(state="visible")
@@ -209,7 +209,7 @@ def test_life_list_pick_badge_and_live_promotion(live_server, page):
     )
     db.conn.commit()
 
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/life-list?classic=1")
     card = page.locator('.species-card[data-species="Red-tailed Hawk"]')
     expect(card.locator("img")).to_have_attribute("data-photo-id", str(hawk1))
     expect(card.locator(".lifelist-pick-badge")).to_have_count(0)
@@ -238,7 +238,7 @@ def test_life_list_pick_badge_and_live_promotion(live_server, page):
 
 def test_default_sort_and_numbering_preferences_persist(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/life-list")
+    page.goto(f"{url}/life-list?classic=1")
     page.locator(".species-card").first.wait_for(state="visible")
 
     expect(page.locator("#sortSelect")).to_have_value("alpha")
@@ -278,7 +278,7 @@ def test_alphabetical_sort_ignores_leading_okina(live_server, page):
         keyword_tagging.tag_photo(db, photo_id, keyword_id)
         db.commit()
 
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/life-list?classic=1")
     page.locator(".species-card").first.wait_for(state="visible")
     page.locator("#sortSelect").select_option("alpha")
 
@@ -343,7 +343,7 @@ def test_taxonomic_group_and_identification_level_filters(live_server, page):
         db.commit()
     db.conn.commit()
 
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/life-list?classic=1")
     page.locator(".species-card").first.wait_for(state="visible")
 
     group = page.locator("#taxonomicGroupSelect")
@@ -374,7 +374,7 @@ def test_taxonomic_group_and_identification_level_filters(live_server, page):
 
 def test_life_list_loads_more_than_initial_100(live_server, page):
     _seed_large_hawk_life_list(live_server)
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/life-list?classic=1")
 
     hawk_card = page.locator('.species-card[data-species="Red-tailed Hawk"]')
     hawk_card.wait_for(state="visible")
@@ -398,7 +398,7 @@ def test_life_list_loads_more_than_initial_100(live_server, page):
 
 def test_life_list_lightbox_continues_across_page_boundary(live_server, page):
     _seed_large_hawk_life_list(live_server)
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/life-list?classic=1")
     page.locator('.species-card[data-species="Red-tailed Hawk"]').wait_for(
         state="visible"
     )
@@ -445,7 +445,7 @@ def test_life_list_merges_aliases_and_opens_same_named_taxa_independently(live_s
         keyword_tagging.tag_photo(db, photo, keyword)
     db.commit()
 
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/life-list?classic=1")
     egret = page.locator(f'.species-card[data-taxon-id="{taxon_ids[0]}"]')
     expect(egret).to_have_count(1)
     expect(egret.locator(".species-meta")).to_contain_text("2 photos")
@@ -483,7 +483,7 @@ def test_unlinked_life_list_card_pages_its_own_same_named_photos(live_server, pa
             if keyword == unlinked:
                 expected.append(photo)
     db.commit()
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/life-list?classic=1")
     card = page.locator('.species-card[data-species="Shared Bird"][data-taxon-id=""]')
     expect(card).to_have_count(1)
     with page.expect_response(lambda response: "/api/life-list/species?" in response.url) as response:
@@ -516,7 +516,7 @@ def test_ebird_names_keep_the_confirmed_photo_and_split_identification(live_serv
         keyword_tagging.tag_photo(db, photo, keyword)
         db.commit()
 
-    page.goto(live_server["url"] + "/life-list")
+    page.goto(live_server["url"] + "/life-list?classic=1")
     starling = page.locator('.species-card[data-species="Common Starling"]')
     expect(starling.locator(".species-name")).to_have_text("Common Starling")
     count = page.locator(".species-card").count()
@@ -544,7 +544,7 @@ def _download_matching_species(page):
 
 
 def test_life_list_filtered_download_and_empty_scope(live_server, page):
-    page.goto(live_server["url"] + "/life-list")
+    page.goto(live_server["url"] + "/life-list?classic=1")
     expect(page.locator(".species-card")).to_have_count(2)
     page.locator("#speciesSearch").fill("Robin")
     expect(page.locator(".species-card")).to_have_count(1)

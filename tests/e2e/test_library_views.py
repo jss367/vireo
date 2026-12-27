@@ -1330,7 +1330,8 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     expect(missing_preset).not_to_have_attribute("hidden", "")
     expect(place_preset).not_to_have_attribute("hidden", "")
 
-    _open_page(page, "Life List")
+    _open_page(page, "Species")
+    page.locator("#speciesChecklist").click()
     expect(summary).to_contain_text("confirmed species")
     expect(missing).to_be_hidden()
     expect(place).to_be_hidden()
@@ -1346,7 +1347,8 @@ def test_life_list_hides_missing_tag_filters_until_one_is_on(live_server, page):
     expect(missing).to_have_attribute("aria-pressed", "true")
 
     # A filter already on keeps its button and says what it does here.
-    _open_page(page, "Life List")
+    _open_page(page, "Species")
+    page.locator("#speciesChecklist").click()
     expect(summary).to_contain_text("“Missing species” is on")
     expect(missing).to_have_attribute("aria-pressed", "true")
     missing.click()

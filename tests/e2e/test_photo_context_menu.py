@@ -80,7 +80,7 @@ def _open_inat(page, url, pid):
 
 @pytest.mark.parametrize(("path", "selector"), [
     ("highlights", '.highlights-card[data-photo-id="{id}"] img'),
-    ("life-list", '.species-card img[data-photo-id="{id}"]'),
+    ("life-list?classic=1", '.species-card img[data-photo-id="{id}"]'),
     ("misses", '.miss-card[data-photo-id="{id}"] img'),
     ("cull", '.cull-card[data-photo-id="{id}"] img'),
     ("inaturalist", ".preview img"),
