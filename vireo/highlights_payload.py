@@ -2345,10 +2345,30 @@ def _confirmed_gallery_entries(db, buckets, identities):
     return list(groups.values())
 
 
-def _selected_checklist(db, buckets, count, species_only):
+def _confirmed_sighting_dates(db, query, identities):
+    """First and last confirmed sighting per species over the whole source.
+
+    The selection holds only a few photos per species; the checklist dates
+    and numbers still describe every confirmed photo the source contains.
+    """
+    ids = {r["id"] for r in query.candidates(db, query.resolved_folder([]))}
+    rows = db.species_curation.get_life_list_candidates(photo_ids=ids) if ids else []
+    dates = {}
+    for row in rows:
+        if row["taxon_rank"] != "species" or not row["timestamp"]:
+            continue
+        key = identities.key(row)
+        first, last = dates.get(key, (row["timestamp"], row["timestamp"]))
+        dates[key] = (min(first, row["timestamp"]), max(last, row["timestamp"]))
+    return dates
+
+
+def _selected_checklist(db, buckets, count, query):
     """Project the confirmed members of the selection without choosing another cover."""
+    species_only = query.species_only
     identities = _LifeListIdentities(db) if buckets else None
     entries = buckets if species_only else _confirmed_gallery_entries(db, buckets, identities)
+    dates = {} if species_only or not entries else _confirmed_sighting_dates(db, query, identities)
     lines = db.species_curation.get_taxon_lineages([e["taxon_id"] for e in entries])
     locations = _merge_life_list_locations(
         identities, db.species_curation.get_life_list_location_rows(),
@@ -2362,6 +2382,8 @@ def _selected_checklist(db, buckets, count, species_only):
         record = _life_list_species_entry(public, locations.get(("taxon", tid), []), 0, None)
         if species_only:
             record["first_seen"], record["last_seen"] = entry["first_seen"], entry["last_seen"]
+        elif ("taxon", tid) in dates:
+            record["first_seen"], record["last_seen"] = dates[("taxon", tid)]
         species.append(record)
     _number_life_list(species, lines)
     return {"species": species, "meta": {
@@ -2379,7 +2401,7 @@ def species_site_payloads(db, options):
     )
     count = options["photos_per_species"] or None
     buckets, other = selected_species_photos(db, query, count)
-    checklist = _selected_checklist(db, buckets if options["include_life_list"] else [], count, query.species_only)
+    checklist = _selected_checklist(db, buckets if options["include_life_list"] else [], count, query)
     if not options["include_highlights"]:
         buckets, other = [], []
     # Publish only the public card fields. Notes, alternate IDs, detector

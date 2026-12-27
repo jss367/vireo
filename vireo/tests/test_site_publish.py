@@ -2323,6 +2323,29 @@ def test_merged_taxon_aliases_keep_every_selected_photo_in_the_checklist(tmp_pat
     db.close()
 
 
+def test_portfolio_checklist_keeps_dates_of_every_confirmed_sighting(tmp_path, monkeypatch):
+    from highlights_payload import species_site_payloads
+    from services import species_choices
+
+    app, db, _ = _seed_publish_app(tmp_path, monkeypatch)
+    with db.transaction():
+        db.conn.execute("INSERT INTO taxa(id, name, rank) VALUES (901, 'Cardinalis cardinalis', 'species')")
+        db.conn.execute("UPDATE keywords SET taxon_id=901 WHERE name='Northern Cardinal'")
+    keyword_tagging.tag_photo(db, 3, db.keywords.add("Northern Cardinal", is_species=True))
+    db.commit()
+    db.conn.commit()
+    with db.transaction():
+        species_choices.choose_best(db, "Northern Cardinal", 3)
+    options = dict(species_preset="portfolio", photos_per_species=1,
+                   include_highlights=True, include_life_list=True)
+    checklist, _ = species_site_payloads(db, options)
+    cardinal, = [s for s in checklist["species"] if s["taxon_id"] == 901]
+    assert [p["id"] for p in cardinal["photos"]] == [3]
+    assert cardinal["first_seen"].startswith("2024-01-15")
+    assert cardinal["last_seen"].startswith("2024-03-01")
+    db.close()
+
+
 def test_trip_export_preset_writes_one_edited_jpeg_with_selected_metadata(tmp_path, monkeypatch):
     from metadata import exiftool_available, extract_metadata
 
