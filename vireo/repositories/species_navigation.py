@@ -133,25 +133,15 @@ def ancestor_identities(conn, identities):
 def shared_group(groups, ancestors):
     """The taxa a species must be at or below to belong to a view of ``groups``.
 
-    Groups that overlap leave what they have in common, which in a taxonomy
-    is the lower of each nested pair. Groups with nothing in common ask for
-    photos holding one species of each, so each adds its own. A group that
-    only widens another then adds nothing.
+    A taxon counts toward every group it sits in. It stays unless another
+    listed taxon counts toward all of the same groups and more. Groups that
+    overlap therefore leave only what they have in common, and a group with
+    nothing in common with the rest, which asks for photos holding a second
+    species, adds its own taxa.
     """
-    def under(taxon, group):
-        return not ancestors[taxon].isdisjoint(group)
-
-    common = set(groups[0])
-    for group in groups[1:]:
-        common = {t for t in common if under(t, group)} | {t for t in group if under(t, common)}
-    if common:
-        return common
-
-    def inside(lower, upper):
-        return all(under(taxon, upper) for taxon in lower)
-
-    return {taxon for group in groups for taxon in group
-            if not any(inside(other, group) and not inside(group, other) for other in groups)}
+    met = {taxon: frozenset(i for i, group in enumerate(groups) if not ancestors[taxon].isdisjoint(group))
+           for taxon in frozenset().union(*groups)}
+    return {taxon for taxon, mine in met.items() if not any(mine < other for other in met.values())}
 
 
 def taxon_choices(conn, query, params, q, limit):

@@ -4,7 +4,7 @@ import json
 
 import pytest
 from highlights_payload import _within_species_groups
-from repositories.species_navigation import required_species_groups
+from repositories.species_navigation import required_species_groups, shared_group
 from services import photo_ingest, workspace_folders
 from services.species_choices import PhotoScope
 from services.species_navigation import species_navigation
@@ -288,6 +288,23 @@ def test_a_view_of_birds_does_not_list_the_horse_beside_the_bird(app_and_db):
     db.commit()
     mammals = {**IN_BIRDS, "value": ["inat:40151"]}
     assert species(IN_BIRDS, mammals, animals)[0] == {"Cardinal", "Domestic horse", "Mystery bird"}
+
+
+@pytest.mark.parametrize("groups, kept", [
+    (["birds mammals", "birds reptiles"], "birds"),
+    # A filter for a second animal does not undo what the first two agree on.
+    (["birds mammals", "birds reptiles", "fish"], "birds fish"),
+    (["fish", "birds mammals", "birds reptiles"], "birds fish"),
+    (["birds mammals", "mammals reptiles", "reptiles fish"], "mammals reptiles"),
+    (["birds mammals", "finches fish"], "finches"),
+    (["birds", "mammals", "animals"], "birds mammals"),
+    (["birds", "birds mammals fish", "fish"], "birds fish"),
+    (["birds", "mammals"], "birds mammals"),
+])
+def test_shared_group_keeps_what_the_filters_agree_on(groups, kept):
+    ancestors = {name: {name, "animals"} for name in ("animals", "birds", "mammals", "reptiles", "fish")}
+    ancestors["finches"] = {"finches", "birds", "animals"}
+    assert shared_group([frozenset(g.split()) for g in groups], ancestors) == set(kept.split())
 
 
 def test_group_overlap_does_not_depend_on_which_species_are_tagged(app_and_db):
