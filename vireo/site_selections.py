@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 # Bump for ranking, sampling or publication changes. A bump expires all
 # comparisons unless photo_preparation can prove a render change irrelevant.
-_SELECTION_VERSION = 10
+_SELECTION_VERSION = 11
 
 
 def _digest(value):
