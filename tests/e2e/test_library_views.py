@@ -199,7 +199,7 @@ def test_library_view_across_tools(live_server, page):
     page.locator("#actionMenu").click()
     page.get_by_role("menuitem", name="Fixed collection…").click()
     expect(page.locator("#dialogBody")).to_contain_text("1 photo ·")
-    page.get_by_label("Collection name").fill("My frames")
+    page.locator("#viewDialog").get_by_label("Collection name", exact=True).fill("My frames")
     page.locator("#dialogBody").get_by_text("Create collection").click()
     page.locator("#dialogBody").get_by_text("Open collection in Browse").click()
     expect(cards).to_have_count(1)

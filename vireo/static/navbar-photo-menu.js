@@ -120,10 +120,10 @@ function viewPhoto(id, filename) {
 
 /** @param {number} id @param {PhotoMenuOptions} options */
 function editPhoto(id, options) {
-  if (openPhotoDestination(id, '/edit/' + id)) {
-    vireoEditNav.setList(options.editList?.() || [id], id);
-    vireoEditNav.setLastPhoto(id);
-  }
+  // A new tab inherits a snapshot of sessionStorage at window.open().
+  vireoEditNav.setList(options.editList?.() || [id], id);
+  vireoEditNav.setLastPhoto(id);
+  openPhotoDestination(id, '/edit/' + id);
 }
 
 /** @param {number[]} ids @param {PhotoDialog} action @param {PhotoMenuOptions} options */

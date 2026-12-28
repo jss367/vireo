@@ -922,160 +922,6 @@ body.sidebar-resizing {
   cursor: pointer;
 }
 .panel-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Predictions panel — shares the selection-keyword row shape so the two
-   sections below each other read as one list, but keeps its own classes so
-   the "what the model thinks" rows stay visually distinct from the "what I
-   tagged" rows. */
-.prediction-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.prediction-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-primary);
-  border-radius: 4px;
-}
-.prediction-row.decided { opacity: 0.6; }
-.prediction-row.ambiguous { border-color: color-mix(in srgb, var(--warning) 55%, var(--border-primary)); }
-.prediction-species {
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.prediction-meta {
-  margin-top: 2px;
-  color: var(--text-dim);
-  font-size: 11px;
-}
-.prediction-why {
-  margin-top: 2px;
-  color: var(--warning);
-  font-size: 11px;
-}
-.prediction-actions {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.prediction-accept {
-  flex-shrink: 0;
-  background: var(--accent);
-  color: var(--accent-text);
-  border: none;
-  border-radius: 4px;
-  padding: 5px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.prediction-accept:hover { filter: brightness(1.05); }
-#selectionPredictions .prediction-actions {
-  flex-direction: column;
-  align-items: stretch;
-}
-/* "Accept on all" is the common case, not the dangerous one: a selection is
-   normally a single bird event, so the whole-selection accept is what gets
-   clicked, and it takes the accent fill and the top slot. The narrower
-   "Accept on N" is the exception and drops to an outline below it. Position
-   is not what makes that safe — both buttons carry the photo count they
-   would write, so "Accept on all 15" under "Predicted on 14 of 15" reads
-   differently from "Accept on all 70" under "Predicted on 2 of 70", right
-   where the click happens. */
-.prediction-accept-subset {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-secondary);
-}
-.prediction-accept:disabled { opacity: 0.6; cursor: wait; }
-.prediction-reject {
-  flex-shrink: 0;
-  background: var(--bg-primary);
-  color: var(--danger);
-  border: 1px solid color-mix(in srgb, var(--danger) 60%, var(--border-secondary));
-  border-radius: 4px;
-  padding: 5px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.prediction-reject:hover { background: color-mix(in srgb, var(--danger) 12%, var(--bg-primary)); }
-.prediction-review-link {
-  flex-shrink: 0;
-  background: var(--bg-primary);
-  color: var(--info);
-  border: 1px solid var(--border-secondary);
-  border-radius: 4px;
-  padding: 5px 8px;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.prediction-review-link:hover { filter: brightness(1.1); }
-/* Deliberately quieter than both Accept buttons: this one only looks at
-   photos, and a third button sharing the accept-all chrome would read as a
-   third way to write keywords. */
-.prediction-show {
-  flex-shrink: 0;
-  background: none;
-  color: var(--info);
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 5px 8px;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.prediction-show:hover { background: var(--bg-primary); text-decoration: underline; }
-.prediction-show:disabled { opacity: 0.6; cursor: wait; text-decoration: none; }
-.prediction-status-tag {
-  flex-shrink: 0;
-  font-size: 11px;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.prediction-toggle {
-  align-self: flex-start;
-  background: none;
-  border: none;
-  padding: 2px 0;
-  color: var(--info);
-  font-size: 11px;
-  cursor: pointer;
-  text-align: left;
-}
-.prediction-toggle:hover { text-decoration: underline; }
-.match-banner {
-  border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--border-primary));
-  border-left-width: 3px;
-  background: color-mix(in srgb, var(--warning) 8%, var(--bg-primary));
-  border-radius: 4px;
-  padding: 8px 10px;
-  margin-bottom: 8px;
-}
-.match-banner-title {
-  color: var(--warning);
-  font-weight: 600;
-  font-size: 12px;
-}
-.match-banner-detail {
-  color: var(--text-dim);
-  font-size: 11px;
-  margin-top: 3px;
-}
-.prediction-below-threshold {
-  margin-top: 8px;
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.4;
-}
 .selection-action-btn {
   width: 100%;
   background: var(--accent);
@@ -1697,14 +1543,6 @@ body.sidebar-resizing {
   outline: none;
 }
 .modal-input:focus { border-color: var(--accent); }
-.rule-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
-.rule-row select, .rule-row input {
-  background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-secondary);
-  border-radius: 4px; padding: 5px 8px; font-size: 12px; outline: none;
-}
-.rule-row select:focus, .rule-row input:focus { border-color: var(--accent); }
-.rule-row .remove-rule { color: var(--text-ghost); cursor: pointer; font-size: 16px; }
-.rule-row .remove-rule:hover { color: var(--danger); }
 .modal-actions { display: flex; gap: 8px; margin-top: 16px; }
 .modal-btn {
   padding: 7px 18px; border: none; border-radius: 4px;
@@ -1797,6 +1635,8 @@ body.sidebar-resizing {
 <link rel="stylesheet" href="/static/vireo-export.css">
 <link rel="stylesheet" href="/static/vireo-export-history.css">
 <link rel="stylesheet" href="/static/vireo-videos.css">
+<link rel="stylesheet" href="/static/vireo-collection-rules.css">
+<link rel="stylesheet" href="/static/vireo-predictions.css">
 </head>
 <body>
 
@@ -2187,21 +2027,7 @@ body.sidebar-resizing {
 
 {% include '_photo_pins.html' %}
 
-<!-- Collection Modal -->
-<div class="modal-overlay" id="collectionModal" role="dialog" aria-modal="true" aria-labelledby="collectionModalTitle">
-  <div class="modal">
-    <h3 id="collectionModalTitle">New Smart Collection</h3>
-    <input class="modal-input" id="collectionName" aria-label="Collection name" placeholder="Collection name">
-    <div id="ruleRows"></div>
-    <button data-browse-on="click:addRuleRow" style="background:var(--bg-tertiary);color:var(--info);border:none;border-radius:4px;padding:4px 10px;font-size:11px;cursor:pointer;margin-bottom:8px;">+ Add Rule</button>
-    <button data-browse-on="click:addRuleGroup" style="background:var(--bg-tertiary);color:var(--info);border:none;border-radius:4px;padding:4px 10px;font-size:11px;cursor:pointer;margin-bottom:8px;">+ Add Group</button>
-    <div class="modal-preview" id="rulePreview"></div>
-    <div class="modal-actions">
-      <button data-browse-on="click:saveCollection" class="modal-btn modal-btn-primary" id="collectionSaveBtn">Save</button>
-      <button data-browse-on="click:hideCollectionModal" class="modal-btn modal-btn-cancel">Cancel</button>
-    </div>
-  </div>
-</div>
+{% include '_collection_rules.html' %}
 
 <!-- Batch Keyword Modal -->
 <div class="modal-overlay" id="batchKeywordModal" role="dialog" aria-modal="true" aria-labelledby="batchKeywordTitle">

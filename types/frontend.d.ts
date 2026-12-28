@@ -1,3 +1,4 @@
+/// <reference path="./selection-predictions.d.ts" />
 // Contracts for the gradually checked classic-script frontend. These shapes
 // describe the selection endpoints and the legacy actions the controllers call.
 interface SelectionKeywordSuggestion {
@@ -8,25 +9,6 @@ interface SelectionKeywordSuggestion {
   missing_count?: number;
   missing_photo_ids?: number[];
   present_photo_ids?: number[];
-}
-
-interface SelectionPredictionSuggestion {
-  species: string;
-  predicted_count?: number;
-  keyworded_count?: number;
-  acceptable_photo_count?: number;
-  acceptable_keyworded_count?: number;
-  acceptable_prediction_ids?: number[];
-  predicted_photo_ids?: number[];
-  ambiguous_photo_ids?: number[];
-  ambiguous_prediction_ids?: number[];
-  min_confidence?: number;
-  max_confidence?: number;
-}
-
-interface SelectionPredictionMeta {
-  threshold?: number;
-  below_threshold_count?: number;
 }
 
 interface KeywordPanelRow {

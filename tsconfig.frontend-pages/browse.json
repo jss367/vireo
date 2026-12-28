@@ -1,6 +1,13 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../vireo/static/species-evidence/predictions.js",
+    "../vireo/static/species-evidence/shared.js",
+    "../types/collection-rules.d.ts",
+    "../vireo/static/collection-rules/editor.js",
+    "../vireo/static/collection-rules/shared.js",
+    "../types/species-evidence.d.ts",
+    "../vireo/static/species-evidence/forms.js",
     "../vireo/static/google-photos/upload.js",
     "../vireo/static/export-history/panel.js",
     "../types/species-navigation.d.ts",
@@ -28,7 +35,6 @@
     "../vireo/static/browse/config.js",
     "../vireo/static/browse/context-menus.js",
     "../vireo/static/browse/detail.js",
-    "../vireo/static/browse/species-provenance.js",
     "../vireo/static/browse/edit-actions.js",
     "../vireo/static/browse/export.js",
     "../vireo/static/browse/folder-health.js",

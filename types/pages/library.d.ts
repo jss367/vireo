@@ -1,6 +1,7 @@
 /// <reference path="../loading-status.d.ts" />
 
 interface Window {
+  safeFetch<T>(url:string, options?:RequestInit):Promise<T>;
   openPanoramaModal(ids:number[], kind:'panorama'|'hdr'|'stack'):void;
   closePanoramaModal():void;
   startPanorama():Promise<void>;
@@ -71,4 +72,18 @@ interface Window {
   refreshLightboxCounter():void;
   vireoLightboxSession: {capture():unknown;isCurrent(token:unknown):boolean;requestedPhotoId():number|null;displayedPhotoId():number|null};
   showToast?(message:string,kind?:string):void;
+}
+
+interface Window {
+  VIREO_REVEAL_LABEL:string;
+  showRevealFeedback(result:unknown):void;
+  vireoPendingArchives?:{folder_ids:number[],state:string,source_available?:boolean,error?:string}[];
+  vireoLocalFolders?:{
+    statusFor(id:number):{state:string}|null;
+    busy():boolean;
+    jobFor(id:number):{id:string}|null;
+    blockingJobFor(id:number):unknown;
+    blockingMessage(job:unknown):string;
+    stage(id:number):Promise<boolean>;
+  };
 }

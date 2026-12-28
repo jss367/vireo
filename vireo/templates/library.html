@@ -17,6 +17,8 @@
 <link rel="stylesheet" href="/static/vireo-keywords.css">
 <link rel="stylesheet" href="/static/vireo-export-history.css">
 <link rel="stylesheet" href="/static/vireo-inaturalist.css">
+<link rel="stylesheet" href="/static/vireo-collection-rules.css">
+<link rel="stylesheet" href="/static/vireo-predictions.css">
 <link rel="stylesheet" href="/static/vireo-videos.css">
 </head>
 <body>
@@ -31,14 +33,15 @@
         All photos
       </button>
     </div>
+    {% include '_pending_archives.html' %}
     {% include '_library_sidebar.html' %}
     <details id="libraryMaintenance">
       <summary>Library tools</summary>
       <ul class="lv-menu">
         <li><button type="button" id="reopenReview" disabled>Reopen review…</button></li>
-        <li><a href="/browse?panel=collections#collectionList">Manage smart collections…</a></li>
+        <li><button type="button" id="manageCollections">Manage smart collections…</button></li>
         <li><button type="button" id="detailedGrid" title="See copy counts, submitted observations, best photos and RAW or JPEG sources">Detailed grid and badges</button></li>
-        <li><button type="button" id="detectionGrid">Detection boxes</button></li>
+        <li><button type="button" id="detectionGrid" aria-pressed="false">Detection boxes</button></li>
         <li><button type="button" id="calendarGrid">Calendar heatmap</button></li>
         <li><a href="/import">Import photos</a></li>
         <li><a href="/storage">Storage</a></li>
@@ -105,6 +108,8 @@
   </section>
   {% include '_library_dialog.html' %}
 </div>
+{% include '_collection_rules.html' %}
+{% include '_work_locally_stage_modal.html' %}
 {% include '_keyword_dialogs.html' %}
 {% include '_library_job_settings.html' %}
 {% include '_photo_pins.html' %}
@@ -122,6 +127,7 @@
 <script defer src="/static/vireo-preview-histogram.js"></script>
 <script defer src="/static/vireo-batch-edits.js"></script>
 <script defer src="/static/vireo-release-originals.js"></script>
+<script defer src="/static/vireo-work-locally.js"></script>
 <script defer src="/static/vireo-browse-compare.js"></script>
 <script defer src="/static/vireo-date-order.js"></script>
 <script defer src="/static/vireo-thumbnail-queue.js"></script>

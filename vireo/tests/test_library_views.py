@@ -42,6 +42,28 @@ def post(client, **opts):
     return result.get_json()
 
 
+def test_calendar_respects_the_whole_scope_and_excludes_invalid_dates(shared):
+    client, db, _, remote, _ = shared
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp='2026-02-30' WHERE id=1")
+        db.conn.execute("UPDATE photos SET timestamp='2026-02-04' WHERE id IN (2,3)")
+    selected = view(rules=[{"field": "photo_ids", "value": [1, 2, remote]}])
+    assert post(client, view=selected, calendar=True)["days"] == {"2026-02-04": 2}
+    assert post(client, view=view(), calendar=True)["days"] == {"2026-02-04": 3}
+
+
+def test_detection_overlays_require_matching_thumbnail_geometry(shared):
+    client, db, _, remote, _ = shared
+    with db.transaction():
+        db.edits.set_photo_recipe(1, {"rotation": 90})
+        db.edits.set_photo_recipe(2, {"crop": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}})
+        db.edits.set_photo_recipe(3, {"adjustments": {"exposure": 1}})
+    assert all("detections" not in p for p in post(client, view=view())["photos"])
+    cards = {p["id"]: p for p in post(client, view=view(), detections=True)["photos"]}
+    assert "detections" in cards[3]
+    assert all("detections" not in cards[pid] for pid in (1, 2, remote))
+
+
 def test_card_place_tags_are_independent_of_coordinates(shared):
     client, db, _, _, _ = shared
     with db.transaction():
@@ -1208,6 +1230,7 @@ def test_library_uses_configured_stack_time_gap_and_cover_first_order(shared):
     assert data["card_total"] == 1
     assert data["photos"][0]["id"] == 3
     assert post(client, **options, ids_only=True)["ids"] == [3, 1]
+    assert post(client, **options, ids_only=True, covers_only=True)["ids"] == [3]
 
 
 def test_retained_selection_is_limited_to_requested_visible_ids_in_scope(shared):

@@ -382,7 +382,8 @@ class LibraryRepository:
             f"""
             SELECT date(substr(p.timestamp,1,10)) AS day, count(*) AS total
             FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
-            WHERE day IS NOT NULL GROUP BY day ORDER BY day
+            WHERE day IS NOT NULL AND date(day, '+0 days') = substr(p.timestamp,1,10)
+            GROUP BY day ORDER BY day
         """,
             rel.params,
         ).fetchall()

@@ -1,6 +1,7 @@
 /* Browse entry point. Compose the filter bar, bind the markup, register page
    hooks and start the grid, folder-health subscription and photo deep link.
    The video dialog loads separately. See browse/README.md. */
+import { editCollection } from './collection-editor.js';
 import { openBestBatchForIds } from './best-batch.js';
 import { openSelectedInBurstReview, updateBatchBar } from './batch-bar.js';
 import { setGridVideos, videoLibraryUnavailable, videoSpecies } from './media-grid.js';
@@ -23,7 +24,7 @@ import { _cfgPromise, applyBrowseConfig } from './config.js';
 import {
   folderMenu, copyPhotoPaths, revealPhoto, setColorLabelFor, setFlagFor, setRatingFor,
 } from './context-menus.js';
-import { loadCalendarData, toggleTimelineMode } from './calendar.js';
+import { loadCalendarData } from './calendar.js';
 import { closeDetail, loadSummary, showGridSummaryCount } from './detail.js';
 import { refreshPendingSyncBanner, setWildlifeExcludedFor } from './edit-actions.js';
 import {
@@ -57,7 +58,7 @@ import {
 import { bindFolderPresentation, renderFolderTree } from './sidebar-folders.js';
 import { renderKeywordTree } from './sidebar-keywords.js';
 import { browseStacksEnabled } from './stacks.js';
-import { updateFilterSummary, updateThumbSize, toggleDetectionBoxes } from './view-controls.js';
+import { updateFilterSummary, updateThumbSize } from './view-controls.js';
 import { bindBrowseHistogram } from './histogram.js';
 
 // The desktop build resolves template includes only, so compose the filter
@@ -497,8 +498,6 @@ async function openLibrarySelection(/** @type {string} */ key) {
   mountSpeciesNavigation();
   loadSummary();
   if (await resetAndLoad() !== true) return;
-  if (transfer.action === 'calendar') toggleTimelineMode();
-  if (transfer.action === 'boxes') toggleDetectionBoxes();
   if (!transfer.ids) return;
   /** @type {number[]} */
   const ids = transfer.ids;
@@ -668,10 +667,17 @@ function renderInitSidebars(/** @type {any} */ data) {
   const url = new URL(location.href);
   const panel = url.searchParams.get('panel');
   if (panel !== 'folder' && panel !== 'collections') return;
+  const editRules = Number(url.searchParams.get('edit_rules'));
+  url.searchParams.delete('edit_rules');
   url.searchParams.delete('panel');
   history.replaceState(history.state,'',url);
   if (panel === 'collections') {
-    document.getElementById('collectionList')?.scrollIntoView({block:'center'});
+    const list = document.getElementById('collectionList');
+    list?.scrollIntoView({block:'center'});
+    const collection = state.collectionsById[editRules];
+    if (collection && !collection.can_add_photos) {
+      void editCollection(editRules,list?.querySelector('[data-collection-id="' + editRules + '"]'));
+    }
     return;
   }
   manageLinkedFolder(Number(url.searchParams.get('folder_id')));

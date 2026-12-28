@@ -30,12 +30,15 @@ export function binding(name) { return window._vireoShortcuts?.browse?.[name] ??
 /** @param {string} keys */
 export function shortcutText(keys) { return window.formatShortcut(keys); }
 
+export {renderSpeciesProvenance} from '../species-evidence/forms.js';
 export {exportHistory} from '../export-history/panel.js';
 
 /** @param {VireoConfirmOptions} options */
 export function confirmInPage(options) { return window.Vireo.confirm(options); }
 
 export {bindGoogleUpload} from '../google-photos/upload.js';
+export {openRuleEditor, hideCollectionModal} from '../collection-rules/editor.js';
+export {formatPredictionConfidence, openPredictionInReview, photoPredictions, selectionPredictionRowHtml} from '../species-evidence/predictions.js';
 
 /** The Manage videos dialog, loaded only when the user opens it. */
 export async function videoDialog() { return import('../videos/dialog.js'); }

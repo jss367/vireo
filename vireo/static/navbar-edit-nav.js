@@ -1,5 +1,5 @@
-// Shared, cross-page handoff for the photo editor (/edit). State lives in
-// localStorage so it survives the full-page navigation into the editor:
+// Editor navigation follows this tab across pages and reloads. Only the
+// settings clipboard is shared with other tabs via localStorage.
 //   - lastPhoto: the most recently viewed photo, so `/edit` (no id) can open
 //     "the photo I was just looking at".
 //   - nav list: the ordered photo ids of the surface you came from, so the
@@ -44,17 +44,26 @@ export var vireoEditNav = (function() {
   var NAV_KEY = 'vireo:editNav';
   var COPY_KEY = 'vireo:copiedRecipe';
   var COPY_PENDING_KEY = 'vireo:copiedRecipePending';
+  /** @param {string} key */
+  function storage(key) {
+    return key === NAV_KEY || key === LAST_KEY ? sessionStorage : localStorage;
+  }
   /** @template [T=unknown] @param {string} key @returns {T | null} */
   function read(key) {
-    try { return JSON.parse(localStorage.getItem(key) || 'null'); }
+    try { return JSON.parse(storage(key).getItem(key) || 'null'); }
     catch (_) { return null; }
   }
   /** @param {string} key @param {unknown} value */
   function write(key, value) {
     try {
-      if (value == null) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify(value));
-    } catch (_) { /* Storage can be disabled; nothing is remembered for the next page. */ }
+      if (value == null) storage(key).removeItem(key);
+      else storage(key).setItem(key, JSON.stringify(value));
+    } catch {
+      // A list too large for this tab must not leave an older order behind.
+      if (key === NAV_KEY || key === LAST_KEY) {
+        try { sessionStorage.removeItem(key); } catch { /* Storage disabled. */ }
+      }
+    }
   }
   /** @template T @param {() => T | Promise<T>} callback @returns {Promise<T>} */
   function withClipboardLock(callback) {

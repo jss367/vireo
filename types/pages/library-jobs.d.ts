@@ -22,6 +22,6 @@ interface LibraryMenuItem {
 interface Window {
   VireoReleaseOriginals: {
     isRunning():boolean;
-    release(scope:{photo_ids:number[]; preparation_token:string}, description:string):Promise<void>;
+    release(scope:{photo_ids:number[]; preparation_token:string}|{folder_id:number}, description:string):Promise<void>;
   };
 }

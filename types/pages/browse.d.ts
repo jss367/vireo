@@ -34,7 +34,6 @@ interface BrowseKeywordAutocomplete {matches: BrowseKeywordOption[]; activeIndex
 interface BrowseAnchor {photoId: number; topOffset: number; index: number; detailVisible?: boolean; stackSelection?: boolean; stackIds?: number[] | null}
 interface BrowseStackRequest {memberIds: Set<number>; stale: boolean}
 interface BrowseStackHydration extends BrowseStackRequest {seq: number}
-interface BrowseCollection {id: number; name: string; photo_count?: number; offline_photo_count?: number; available_photo_count?: number; count_error?: string; visual_json?: string | null; has_visual?: boolean; collection_type?: string; rules_json?: string | null}
 interface BrowseCalendar {year: number; min_year: number; max_year: number; days: Record<string, number>}
 interface BrowseLoadState<T> {status: 'pending' | 'success' | 'failure'; data?: T; key?: string; shouldRender?: () => boolean}
 interface BrowseFolder {id: number; path: string; name?: string; parent_id?: number | null; photo_count?: number; children?: BrowseFolder[]; status?: string; workspace_id?: number}
@@ -44,8 +43,6 @@ interface BrowseSummary {total: number; filtered_total: number; classified: numb
 interface BrowseTotals {total?: number; underlying_total?: number; stack_count?: number}
 interface BrowsePage extends BrowseTotals {total: number; photos: BrowsePhoto[]; page?: number; total_pages?: number; resolved_focus_photo_id?: number | null; focus_photo_id?: number | null}
 interface BrowseSearchLane {key: string | null; seq: number}
-interface BrowsePrediction {id: number; photo_id: number; species: string; status: string; confidence?: number; model?: string; detection_id?: number; consensus_species?: string; species_key?: string; consensus_species_key?: string; alternatives?: unknown[]; effective_category?: string; category?: string; existing_species?: string[]}
-interface BrowsePredictionGroup {species: string; status: string; decided: boolean; ids: number[]; models: Record<string, boolean>; ambiguous: BrowsePrediction[]; confidence: number | null; count: number; unlisted: BrowseMatchRun[]; detections: Record<string, boolean>; unlistedDetections: Record<string, boolean>}
 interface BrowseConfig {keyboard_shortcuts?: Record<string, Record<string, string>>; google_maps_api_key?: string; google_maps_prefer_english?: boolean; photos_per_page?: number; browse_thumb_default?: number; browse_card_fields?: string[]}
 interface Window {
   VireoTextSearch: {
@@ -55,13 +52,9 @@ interface Window {
 }
 interface Window {GOOGLE_MAPS_API_KEY: string; GOOGLE_MAPS_PREFER_ENGLISH: boolean; _vireoShortcuts?: Record<string, Record<string, string>>; _cfgPromise?: Promise<BrowseConfig | null>}
 declare function showToast(message: string, type?: string): void;
-declare function escapeHtml(value: string | number): string;
 declare function escapeAttr(value: string | number): string;
 declare function exposureSummaryParts(metadata: unknown): string[];
 declare var VireoViewPreferences: {read(key: string): string | null; write(key: string, value: string): void; restoreAll(root?: Element | null): void};
-type BrowseRuleValue = string | number | boolean | (string | number)[] | null;
-interface BrowseRule {mode?: string; rules?: BrowseRule[]; field?: string; op?: string; value?: BrowseRuleValue; value_label?: string}
-interface BrowseRuleGroup extends BrowseRule {mode: string; rules: BrowseRule[]}
 interface BrowseVisual {type?: string; query?: string; photo_id?: number; threshold?: number; text?: string; min_similarity?: number}
 interface BrowseFilterChange {reason?: string; transient?: boolean}
 interface BrowseFilterOptions {skipRestore?: boolean; getContextRules?: () => BrowseRule[]; videoSpecies?: (rules: BrowseRuleGroup, query: string) => {only: boolean; values: {value: string; count: number}[]}; page: string; root: HTMLElement | null; scopeLabel?: string; onChange?: (change: BrowseFilterChange) => void; getScope?: () => {folder_id: number | null; collection_id: number | null}; onCollectionSaved?: () => void}
@@ -159,7 +152,6 @@ declare var VireoBrowseCompare: {
 };
 interface BrowseKeywordRefreshOptions {skipPanels?: boolean; skipDetail?: boolean; reportFailure?: boolean}
 interface BrowsePhoto {species_representatives?: {species: string; is_current_photo?: boolean; is_species_representative?: boolean}[]}
-interface BrowseCollection {import_recorded_at?: string | null; capture_dates?: {first_day: string | null; last_day: string | null; undated: number}; can_add_photos?: boolean; rules?: string | BrowseRule | BrowseRule[]}
 interface BrowseCaptureTimeSample {filename?: string; before_time?: string; before_offset?: string; after_time?: string; after_offset?: string; shift_minutes?: number}
 interface BrowseCaptureTimePreview {samples?: BrowseCaptureTimeSample[]; shifts_vary?: boolean; shift_minutes?: number; affected?: number; missing_time?: number; total?: number;}
 interface BrowseCaptureTimeCompletion {status?: string; errors?: string[]; result?: {skipped?: number; updated?: number; failed?: number; cleanup_error?: string}}
@@ -189,10 +181,6 @@ interface BrowsePhoto {subject_sharpness?: number | null}
 interface BrowseStackGesture {ids: number[]; epoch: number}
 interface Window {vireoLightboxSession: {requestedPhotoId(): number | null; displayedPhotoId(): number | null}}
 
-interface BrowseMatchRun {state: string; detection_id?: number; classifier_model?: string; model?: string}
-interface BrowseMatchState {state: string; assessments?: {state: string; explanation: string; model: string}[]; judged_models?: number; unlisted_runs?: BrowseMatchRun[]}
-interface BrowsePredictionPhotoState {threshold?: number; detector_ran?: boolean; classifier_ran?: boolean; detection_count?: number}
-interface BrowseDetailPredictionPayload {predictions?: BrowsePrediction[]; photo_states?: Record<string, BrowsePredictionPhotoState>; match_states?: Record<string, BrowseMatchState>}
 interface BrowsePredictionMutation {accepted?: number; rejected?: number; already_decided?: number; skipped_ambiguous?: number; skipped_superseded?: number; skipped_out_of_workspace?: number; skipped_species_drifted?: number}
 interface BrowsePredictionRefreshOptions {skipDetail?: boolean}
 interface BrowsePredictionMutationOptions {reloadDetail?: boolean; photoId?: number; accepted?: number}
@@ -233,25 +221,6 @@ interface BrowseLocalFolderData {legacy_workspace_session?: boolean; folders?: B
 interface Window {vireoLocalFolderData?: BrowseLocalFolderData; vireoPendingArchives?: {folder_ids: number[]; state: string; destination?: string; source_available?: boolean; error?: string}[]}
 interface BrowseFolderStatusResult {statuses: Record<string, BrowseFolderStatus>; synthetic: BrowseFolder[]}
 
-interface BrowseSpeciesNames {
-  display_name?: string; synonyms?: string[];
-  taxon_id?: number; source_taxon_id?: number | null; scientific_name?: string | null;
-}
-interface BrowseReviewNote {
-  reviewer: string; reason: string; evidence_source: string; recorded_at: string;
-}
-interface BrowseAssignmentReview {
-  id: string; species: string; conflict: BrowseReviewNote;
-  original_provenance: Pick<BrowseSpeciesAssignment, 'method' | 'reviewer' | 'reason' | 'evidence_source' | 'supporting_photo_ids'>;
-  resolution: (BrowseReviewNote & {action: string; species?: string}) | null;
-}
-interface BrowseSpeciesAssignment extends BrowseSpeciesNames {
-  photo_id: number; keyword_id: number; species: string; method: string;
-  review_version?: string; review?: BrowseAssignmentReview | null;
-  reviewer?: string | null; reason?: string | null; evidence_source?: string | null;
-  supporting_photo_ids?: number[]; detection_id?: number | null; subject_photo_id?: number | null;
-  confidence?: number | null; confidence_meaning?: string;
-}
 interface BrowsePhotoDeepLink {
   photoId: number; healthSeq: number; sort: string; loaded: boolean;
   finishLoad: () => boolean; datasetIsCurrent: (() => boolean) | null;

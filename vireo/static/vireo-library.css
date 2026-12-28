@@ -367,3 +367,37 @@ html[data-library-mode]:has(#viewResults) .navbar #navLibrary { display:none; }
 #dialogBody .lv-time label :is(select,input:not([type="checkbox"])) { flex:1; min-width:0; }
 #dialogBody .lv-time + div { overflow:auto; }
 #dialogBody .lv-time + div td { padding:6px; vertical-align:top; overflow-wrap:anywhere; }
+
+#library #detectionGrid[aria-pressed=true] { background:var(--bg-tertiary); border-color:var(--accent); }
+#library #detectionGrid[aria-pressed=true]::after { content:" ✓"; }
+#library .lv-detections { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+#library .lv-detections rect { fill:none; stroke:#ffda56; stroke-width:2; vector-effect:non-scaling-stroke; filter:drop-shadow(0 1px 1px #000); }
+#library dialog:has(.lv-months) { width:min(1000px,94vw); }
+#library .lv-months { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:16px; }
+#library .lv-months section { display:grid; grid-template-columns:repeat(7,1fr); gap:2px; align-content:start; }
+#library .lv-months h3 { grid-column:1 / -1; font-size:14px; margin:6px 0; }
+#library .lv-months :is(span,button) { display:grid; place-items:center; padding:0; min-height:26px; font-size:12px; }
+#library .lv-months span { color:var(--text-tertiary); }
+#library .lv-months button { background:color-mix(in srgb,var(--accent) var(--heat),var(--bg-secondary)); font-weight:bold; }
+#library .lv-months button:hover { border-color:var(--accent); }
+
+#collectionModal, #stageLocalFoldersModal {
+  display: none; position: fixed; inset: 0; z-index: 500;
+  background: color-mix(in srgb, var(--bg-primary) 60%, transparent);
+  align-items: center; justify-content: center;
+}
+#collectionModal.open, #stageLocalFoldersModal.open { display: flex; }
+#collectionModal .modal, #stageLocalFoldersModal .modal {
+  background: var(--bg-secondary); color: var(--text-primary); padding: 24px;
+  border: 1px solid var(--border-primary); border-radius: 8px;
+  width: min(680px, calc(100vw - 32px)); max-height: 85vh; overflow: auto; box-sizing: border-box;
+}
+#collectionModal .modal-input { width: 100%; margin: 0 0 12px; }
+#collectionModal .modal-actions { display: flex; gap: 8px; margin-top: 16px; }
+#collectionModal .modal-preview { font-size: 13px; margin-top: 8px; color: var(--text-secondary); }
+#collectionModal .modal-btn-primary { background: var(--accent); color: var(--bg-primary); }
+
+#stageLocalFoldersModal .modal-error { color: var(--danger); }
+#librarySidebar .pending-archives { margin: 6px; overflow-wrap: anywhere; }
+#librarySidebar .pending-archives-toggle { flex-wrap: wrap; }
+#librarySidebar .pending-archive-row { flex-wrap: wrap; }

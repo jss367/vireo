@@ -68,10 +68,13 @@ profiles, app copy and generated photos are removed when the test finishes.
 
 The release check verifies changes in the app and the resulting files.
 
-- Import a generated JPEG in place, mark it as a pick, relaunch, rate it with
-  the keyboard and check undo and redo. Rotate it, save an export preset,
-  reopen the editor and verify the JPEG dimensions, color and four-star XMP
-  rating. Confirm the original is unchanged.
+- Import a generated JPEG in place, mark it as a pick and relaunch. Use
+  **Photo → Open in External Editor** to send the checked photo to a test
+  program in the temporary profile. Check that it received exactly that path.
+- Rate the photo with the keyboard and check undo and redo. Rotate it, choose
+  **Back** and cancel the discard prompt. Confirm the rotation is still there.
+  Save an export preset, reopen the editor and verify the JPEG dimensions,
+  color and four-star XMP rating. Confirm the original is unchanged.
 - Copy a simulated memory card into an archive and check both files byte for
   byte. Filter to picks, then show both photos again.
 - Exercise the 16 native file and folder pickers across the editor, Library

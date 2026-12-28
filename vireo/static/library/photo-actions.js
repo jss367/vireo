@@ -1,7 +1,6 @@
 // The editor works on a single photo or copy. Species choices always
 // belong to the underlying photo, independent of the selected version.
 import {button, el, node, panelSignal, select} from './controls.js';
-import {editPhoto} from './photo-tools.js';
 import {request} from './shared.js';
 
 /** @typedef {Record<string, any>} Data */
@@ -9,10 +8,10 @@ import {request} from './shared.js';
 /** @typedef {{species: string, revision: string, library: Order, view?: Order, photos: Record<number,{filename:string,render_key:string}>}} Choice */
 
 /**
- * @param {Data} data @param {number[]} ids @param {Set<number>} selected
- * @param {()=>Data} comparison @param {(version:string)=>void} exportPhoto
+ * @param {Data} data @param {(version:string)=>void} openEditor
+ * @param {(version:string)=>void} exportPhoto
  */
-export function photoHeading(data, ids, selected, comparison, exportPhoto) {
+export function photoHeading(data, openEditor, exportPhoto) {
   const header = node('div', '', 'lv-photo-title');
   header.dataset.photoId = data.id;
   header.append(node('h2', data.filename));
@@ -20,7 +19,7 @@ export function photoHeading(data, ids, selected, comparison, exportPhoto) {
   /** @type {{id:string, kind:string, name:string}[]} */
   const versions = data.versions;
   const version = select('Version', [['', 'Current edit'], ...versions.map(v => [v.id, v.name])]);
-  const edit = button('Edit photo', () => editPhoto(data.id,ids,selected,version.value,comparison()), 'lv-primary');
+  const edit = button('Edit photo', () => openEditor(version.value), 'lv-primary');
   const note = node('small');
   version.addEventListener('change', () => {
     const active = versions.find(v => v.id === version.value);

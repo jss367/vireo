@@ -1,9 +1,10 @@
 /* One listener survives every selection-panel repaint. No row data or
    executable handlers are interpolated into button attributes. */
 import {
-  acceptSelectionPrediction, openPredictionInReview, showSelectionPredictionPhotos,
+  acceptSelectionPrediction, showSelectionPredictionPhotos,
   toggleSelectionPredictions,
 } from './prediction-panels.js';
+import { openPredictionInReview } from './shared.js';
 import { selectionPanel } from './selection-panel-state.js';
 import {
   applySelectionKeyword, openBatchDevelopmentEditor, pasteEditSettingsToSelection,

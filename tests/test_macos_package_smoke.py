@@ -3,6 +3,7 @@
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,25 @@ import yaml
 from PIL import Image
 
 from scripts import macos_package_smoke as smoke
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="The macOS test editor uses /bin/sh")
+def test_editor_probe_records_every_path_without_modifying_files(tmp_path):
+    home = tmp_path / "Test profile"
+    settings = home / "Library/Application Support/Vireo/config.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"setup_complete": True}))
+    receipt = smoke.configure_test_editor(home)
+    config = json.loads(settings.read_text())
+    assert config["setup_complete"] is True
+    editor, = config["external_editors"]
+    assert Path(editor["path"]).parent == home
+    photos = [tmp_path / "one photo.jpg", tmp_path / "another.jpg"]
+    for photo in photos:
+        photo.write_bytes(b"original")
+    subprocess.run([editor["path"], *photos], check=True)
+    assert receipt.read_bytes().split(b"\0") == [*(bytes(p) for p in photos), b""]
+    assert all(p.read_bytes() == b"original" for p in photos)
 
 
 def test_runtime_must_belong_to_the_isolated_desktop(tmp_path, monkeypatch):

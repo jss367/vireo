@@ -11,6 +11,7 @@ export {dateLabel};
 /** @typedef {{id: string|number|number[],exclude?:number[], include?:Data, op: string}} Choice */
 /** @typedef {'open'|'toggle'|'extend'|'exclude'} Action */
 /** @typedef {{read:()=>{scope:Data,signal:AbortSignal}|null, labels:Map<string,string>, chips:()=>void,
+ *   manageFolder?:(id:number,path:string,anchor:HTMLElement,filter:()=>void)=>void,
  *   sessionKey:()=>string, choose:(axis:string,choice:Choice|null,label?:string)=>void}} Sidebar */
 
 /** @param {HTMLDetailsElement} details @param {string} axis @param {string} title */
@@ -250,6 +251,14 @@ function closeOnEscape(details) {
   });
 }
 
+// Staging a working copy can change the folder path as well as its badge.
+/** @param {HTMLDetailsElement} details @param {(force:boolean)=>Promise<void>} refresh */
+function followFolderChanges(details,refresh) {
+  const update = () => { if (details.open) void refresh(true); };
+  window.addEventListener('vireo:local-folder-status-changed',update);
+  window.addEventListener('vireo:pending-archives-changed',update);
+}
+
 /** @param {HTMLDetailsElement} details */
 function folderBadges(details) {
   let activity = new Map();
@@ -257,11 +266,11 @@ function folderBadges(details) {
   let latest = 0;
   details.addEventListener('toggle', () => { checkedAt = 0; });
   /** @param {Data[]} rows @param {AbortSignal} signal @param {()=>void} render */
-  return (rows,signal,render) => {
+  return (rows,signal,render,force = false) => {
     if (!details.open || !document.getElementById('library')) return;
     const mine = ++latest;
     for (const row of rows) row.activity = activity.get(row.id);
-    if (Date.now() - checkedAt < 30000) return;
+    if (!force && Date.now() - checkedAt < 30000) return;
     void folderActivity(signal).then(status=>{
       if (signal.aborted || mine !== latest) return;
       activity = status;
@@ -302,7 +311,7 @@ function section(axis,context,details,title) {
     const selected = current.scope.view.choices[axis];
     showFolders?.(selected);
     drawRows({axis,rows,opened,keyName:expandKey(),find,mode,list,direct,selected,
-      empty:emptyText(axis,current.scope.view),
+      empty:emptyText(axis,current.scope.view),manageFolder:context.manageFolder,
       choose:(key,next,label,action) => {
         // Building a set takes several steps, so focus returns to the row. Opening a row leaves
         // focus free for the photo grid's keys.
@@ -323,7 +332,7 @@ function section(axis,context,details,title) {
     else if (!['imports','trips'].includes(axis)) rows.sort((a,b) => a.label.localeCompare(b.label));
   }
   const updateActivity = folderBadges(details);
-  const refresh = async () => {
+  const refresh = async (storageChanged = false) => {
     const current = read();
     if (!current) return;
     const {scope,signal} = current;
@@ -339,7 +348,7 @@ function section(axis,context,details,title) {
       if (signal.aborted || mine !== seq) return;
       if (showFolders) direct.checked = choice?.op === 'exact';
       rows = showFolders ? folders(data.folders) : data.nodes;
-      if (showFolders) updateActivity(rows,signal,render);
+      if (showFolders) updateActivity(rows,signal,render,storageChanged);
       if (axis === 'trips') for (const row of rows) row.label = tripLabel(row.id) || row.label;
       const byId = indexRows(rows);
       sortRows();
@@ -361,6 +370,7 @@ function section(axis,context,details,title) {
       }
     }
   };
+  if (showFolders && context.manageFolder) followFolderChanges(details,refresh);
   closeOnEscape(details);
   details.addEventListener('toggle', () => { if (details.open) refresh(); });
   find.addEventListener('input', render);

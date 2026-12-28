@@ -18,10 +18,7 @@ import {
 } from './batch-actions.js';
 import { openSelectedInBurstReview } from './batch-bar.js';
 import { calendarChangeYear, toggleTimelineMode } from './calendar.js';
-import {
-  addRuleGroup, addRuleRow, commitRuleOnEnter, hideCollectionModal, removeRule, saveCollection,
-  showCollectionModal, updateRule,
-} from './collection-editor.js';
+import { showCollectionModal } from './collection-editor.js';
 import { filterToBrowseGroup, openBatchMoreMenu, openPendingArchiveMenu, showPartialScan } from './context-menus.js';
 import { closeDetail, filterMetadata } from './detail.js';
 import {
@@ -154,19 +151,6 @@ const HANDLERS = {
   },
   clearPhotoLocation: function() { clearPhotoLocation(); },
   filterMetadata: function(event, element) { filterMetadata(inputValue(element)); },
-  // Collection editor: the template's root buttons carry no path; the rule
-  // rows collection-editor.js renders name theirs in data-rule-path.
-  addRuleRow: function(event, element) { addRuleRow(element.dataset.rulePath); },
-  addRuleGroup: function(event, element) { addRuleGroup(element.dataset.rulePath); },
-  updateRule: function(event, element) {
-    updateRule(element.dataset.rulePath || '',
-      /** @type {'mode' | 'field' | 'op' | 'value' | 'value_from' | 'value_to'} */ (element.dataset.ruleKey),
-      inputValue(element));
-  },
-  commitRuleOnEnter: function(event) { commitRuleOnEnter(/** @type {KeyboardEvent} */ (event)); },
-  removeRule: function(event, element) { removeRule(element.dataset.rulePath || ''); },
-  saveCollection: function() { saveCollection(); },
-  hideCollectionModal: function() { hideCollectionModal(); },
   pickBatchCollection: function(event, element) { pickBatchCollection(Number(element.dataset.id)); },
   // Batch keyword and collection dialogs
   confirmBatchKeyword: function() { confirmBatchKeyword(); },

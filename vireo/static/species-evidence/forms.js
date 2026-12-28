@@ -1,5 +1,11 @@
-import {loadDetail} from './detail.js';
-import {safeFetch, escapeHtml, showToast} from './shared.js';
+/** @typedef {(id:number)=>Promise<void>} Reload */
+const {escapeHtml} = window;
+/** @param {string} url @param {RequestInit} options */
+function safeFetch(url, options) {
+  return /** @type {Promise<{pipeline_cache_stale?:boolean}>} */ (window.safeFetch(url,options));
+}
+/** @param {string} message @param {string} [kind] */
+function showToast(message,kind) { window.showToast?.(message,kind); }
 
 const methods = {
   manual_unspecified: 'Manual / unspecified',
@@ -14,7 +20,8 @@ export function speciesDisplayLabel(/** @type {BrowseSpeciesNames} */ names, /**
   return preferred + (names.synonyms?.length ? ' (also known as ' + names.synonyms.join(', ') + ')' : '');
 }
 
-export function renderSpeciesProvenance(/** @type {BrowsePhoto} */ photo, /** @type {HTMLElement} */ container) {
+export function renderSpeciesProvenance(/** @type {EvidencePhoto} */ photo, /** @type {HTMLElement} */ container,
+  /** @type {Reload} */ loadDetail) {
   (photo.species_assignments || []).forEach(assignment => {
     const panel = document.createElement('details');
     panel.className = 'species-provenance';
@@ -46,8 +53,8 @@ export function renderSpeciesProvenance(/** @type {BrowsePhoto} */ photo, /** @t
     });
     panel.appendChild(evidence);
     if (assignment.review) appendReview(panel, assignment.review);
-    panel.appendChild(evidenceForm(photo.id, assignment));
-    if (assignment.review_version) panel.appendChild(reviewForm(photo, assignment));
+    panel.appendChild(evidenceForm(photo.id, assignment, loadDetail));
+    if (assignment.review_version) panel.appendChild(reviewForm(photo, assignment, loadDetail));
     container.appendChild(panel);
   });
   const attached = new Set(photo.species_assignments?.map(a => a.review?.id));
@@ -81,7 +88,8 @@ function appendReview(/** @type {HTMLElement} */ panel, /** @type {BrowseAssignm
   }
 }
 
-function reviewForm(/** @type {BrowsePhoto} */ photo, /** @type {BrowseSpeciesAssignment} */ assignment) {
+function reviewForm(/** @type {EvidencePhoto} */ photo, /** @type {BrowseSpeciesAssignment} */ assignment,
+  /** @type {Reload} */ loadDetail) {
   const pending = assignment.review && !assignment.review.resolution;
   const details = document.createElement('details');
   const summary = document.createElement('summary');
@@ -135,7 +143,8 @@ function reviewForm(/** @type {BrowsePhoto} */ photo, /** @type {BrowseSpeciesAs
   return details;
 }
 
-function evidenceForm(/** @type {number} */ photoId, /** @type {BrowseSpeciesAssignment} */ assignment) {
+function evidenceForm(/** @type {number} */ photoId, /** @type {BrowseSpeciesAssignment} */ assignment,
+  /** @type {Reload} */ loadDetail) {
   const form = document.createElement('form');
   const select = document.createElement('select');
   select.setAttribute('aria-label', 'Identification method');

@@ -10,6 +10,7 @@ from filter_fields import SUGGEST_FIELDS
 from flask import Blueprint, jsonify, request
 from library_view import LibraryView, positive
 from photo_payload import (
+    attach_detections,
     attach_location_names,
     attach_location_statuses,
     attach_prediction_confidence,
@@ -54,6 +55,15 @@ def _attach_grid_badges(db: Database, cards: list[JsonDict]) -> None:
             card["wildlife_excluded"] = True
         if pid in best:
             card["is_species_representative"] = True
+
+
+def _source_geometry(recipe: JsonDict | None) -> bool:
+    """Detection coordinates refer to the uncropped, unwarped original."""
+    if not recipe:
+        return True
+    adjustments = recipe.get("adjustments") or {}
+    return not (any(recipe.get(key) for key in ("crop", "rotation", "flip", "straighten"))
+                or adjustments.get("distortion") or adjustments.get("lens_profile"))
 
 
 def _body() -> JsonDict:
@@ -179,6 +189,8 @@ def create_library_blueprint(
                 )
             if body.get("predicted_species") is True:
                 return jsonify(species=db.library.predicted_species(resolved.rel))
+            if body.get("calendar") is True:
+                return jsonify(days={row["day"]: row["total"] for row in db.library.days(resolved.rel)})
             if body.get("check_edits") is True:
                 ids = body.get("selection")
                 if not isinstance(ids, list) or not ids:
@@ -244,6 +256,11 @@ def create_library_blueprint(
                 if cards:
                     ids = [card["id"] for card in cards]
                     recipes = db.edits.get_photo_recipes(ids)
+                    if body.get("detections") is True:
+                        attach_detections(db, [
+                            card for card in cards if card.get("folder_status") != "missing"
+                            and _source_geometry(recipes.get(card["id"]))
+                        ])
                     labels = db.photo_labels.get_for_photos(ids)
                     restricted = db.library.inspection_restrictions(ids)
                     for card in cards:

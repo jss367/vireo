@@ -1,5 +1,6 @@
 """The installed application's Browse entry owns the selected photo IDs."""
 
+import json
 import re
 from urllib.parse import parse_qs, urlsplit
 
@@ -243,18 +244,24 @@ def test_detailed_tools_use_the_filtered_view_and_return_to_the_batch(live_serve
     ids = _check(_home(live_server, page))
     page.locator("#libraryMaintenance summary").click()
     page.get_by_role("button", name=tool, exact=True).click()
-    expect(page.locator(".grid-card")).to_have_count(3)
     if tool == "Calendar heatmap":
-        expect(page.locator("#calGrid [data-date]").first).to_be_visible()
-    if tool == "Detection boxes":
-        expect(page.locator(".grid-card .det-box").first).to_be_visible()
-    _back(page)
+        days = page.locator(".lv-months [data-date]")
+        expect(days.first).to_be_visible()
+        assert sum(int(title.split(" · ")[1].split()[0]) for title in days.evaluate_all(
+            "days => days.map(day => day.title)")) == 3
+        page.locator("#closeViewDialog").click()
+    elif tool == "Detection boxes":
+        boxes = page.locator(".lv-card .lv-detections rect")
+        expect(boxes.first).to_be_visible()
+        page.locator("#detectionGrid").click()
+        expect(boxes).to_have_count(0)
+    else:
+        expect(page.locator(".grid-card")).to_have_count(3)
+        _back(page)
     _assert_targets(page, ids)
 
 
 def test_evidence_and_collection_tools_are_reachable_with_a_return_path(live_server, page):
-    import json
-
     from services import keyword_tagging
 
     db = live_server["db"]
@@ -271,20 +278,76 @@ def test_evidence_and_collection_tools_are_reachable_with_a_return_path(live_ser
     page.get_by_role("menuitem", name="Species evidence and predictions…").click()
     evidence = page.locator(".species-provenance").filter(has_text="Mallard")
     expect(evidence.get_by_label("Reason or explanation")).to_have_value("Same bird")
-    expect(evidence.get_by_role("link", name=f"Supporting frame {support}")).to_be_visible()
-    _back(page)
+    supporting_frame = evidence.get_by_role("link", name=f"Supporting frame {support}")
+    expect(supporting_frame).to_have_attribute("href", f"/library?photo_id={support}")
+    expect(page.locator("#viewDialog")).to_be_visible()
+    evidence.get_by_label("Reason or explanation").fill("Checked the wing markings")
+    evidence.get_by_role("button", name="Save species evidence").click()
+    expect(evidence.get_by_text("Reason: Checked the wing markings", exact=True)).to_be_visible()
+    expect(page.locator("#viewDialog .prediction-row").first).to_contain_text("Red-tailed Hawk")
+    assert urlsplit(page.url).path == "/library"
+    supporting_frame.click()
+    expect(page.locator("#viewDialog")).to_have_attribute("data-photo-id", str(support))
+    page.locator("#closeViewDialog").click()
+    expect(page.locator("#findPhotos")).to_have_value("hawk")
     expect(cards).to_have_count(3)
     expect(cards.last.locator("input").first).to_be_checked()
     page.locator("#clearSelection").click()
     ids = _check(cards)
     page.locator("#libraryMaintenance summary").click()
-    page.get_by_role("link", name="Manage smart collections…").click()
-    page.locator("#collectionList .tree-item", has_text="Field picks").click(button="right")
-    page.get_by_role("menuitem", name="Edit rules", exact=True).click()
+    page.get_by_role("button", name="Manage smart collections…").click()
+    page.get_by_role("region", name="Field picks").get_by_role("button", name="Edit rules…").click()
     expect(page.locator("#collectionName")).to_have_value("Field picks")
+    assert urlsplit(page.url).path == "/library"
     page.keyboard.press("Escape")
-    _back(page)
+    expect(page.locator("#viewDialog")).to_be_visible()
+    page.locator("#closeViewDialog").click()
     _assert_targets(page, ids)
+
+
+def test_open_smart_collection_in_library_and_return_to_original_checks(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        collection = db.collections.add("One shoot", json.dumps([{"field": "rating", "op": "is", "value": 4}]))
+    cards = _home(live_server, page)
+    ids = _check(cards)
+    page.locator("#libraryMaintenance summary").click()
+    page.get_by_role("button", name="Manage smart collections…").click()
+    page.get_by_role("searchbox", name="Find a smart collection").fill("shoot")
+    page.get_by_role("region", name="One shoot").get_by_role("button", name="Browse photos").click()
+    expect(page.locator("#viewDialog")).to_be_hidden()
+    expected = db.collections.get_photo_ids(collection)
+    expect(cards).to_have_count(len(expected))
+    assert {int(pid) for pid in cards.evaluate_all("cards => cards.map(card => card.dataset.photo)")} == set(expected)
+    expect(cards.locator("input:checked")).to_have_count(0)
+    page.go_back()
+    _assert_targets(page, ids)
+
+
+def test_place_suggestion_is_limited_to_the_inspected_photo(live_server, page):
+    pid = live_server["data"]["photos"][0]
+    with live_server["db"].transaction():
+        live_server["db"].conn.execute("UPDATE photos SET latitude=1.5, longitude=2.5 WHERE id=?", (pid,))
+    page.route("**/api/places/reverse-geocode?*", lambda route: route.fulfill(
+        json={"place_id": "test-park", "summary": "Test park"}))
+    page.route("**/api/batch/location", lambda route: route.fulfill(json={"updated": 1}))
+    cards = _home(live_server, page)
+    cards.last.locator("input").first.check()
+    lookup = page.get_by_role("button", name="Suggest place from GPS")
+    with page.expect_request("**/api/places/reverse-geocode?*") as geocode:
+        lookup.click()
+    assert parse_qs(urlsplit(geocode.value.url).query) == {"lat": ["1.5"], "lng": ["2.5"]}
+    accept = page.get_by_role("button", name="Accept place", exact=True)
+    expect(accept).to_be_visible()
+    cards.first.locator("input").first.check()
+    expect(accept).to_have_count(0)
+    cards.first.locator("input").first.uncheck()
+    lookup.click()
+    with page.expect_request("**/api/batch/location") as save:
+        accept.click()
+    body = save.value.post_data_json
+    assert body["photo_ids"] == [pid] and body["place_id"] == "test-park"
+    assert body["only_unlocated"] and body["require_editable"] and body["inspector_revision"]
 
 
 def test_folder_menu_targets_the_clicked_folder(live_server, page):
@@ -299,9 +362,14 @@ def test_folder_menu_targets_the_clicked_folder(live_server, page):
     folders.get_by_role("button", name="Manage folder park").click()
     expect(page.get_by_role("menuitem", name="View NAS transfer…")).to_be_visible()
     expect(page.get_by_role("menuitem", name="Rescan this folder")).to_be_visible()
-    assert parse_qs(urlsplit(page.url).query)["folder_id"] == [str(park)]
-    page.keyboard.press("Escape")
-    _back(page)
+    assert urlsplit(page.url).path == "/library"
+    page.get_by_role("menuitem", name="View NAS transfer…").click()
+    expect(page.locator('#pendingArchiveItems details[data-archive-id="local"]')).to_have_attribute("open", "")
+    folders.get_by_role("button", name="Manage folder park").click()
+    page.route("**/api/folders/*/rescan", lambda route: route.fulfill(json={"ok": True}))
+    with page.expect_request(f"**/api/folders/{park}/rescan") as sent:
+        page.get_by_role("menuitem", name="Rescan this folder").click()
+    assert sent.value.post_data_json == {"incremental": True}
     _assert_targets(page, ids)
 
 
@@ -413,7 +481,7 @@ def test_editing_an_expanded_stack_follows_the_frame_order(live_server, page):
 def test_review_photo_links_retain_the_window_and_reject_nonmembers(live_server, page):
     ids = _check(_home(live_server, page))
     _action(page, "Fixed collection…")
-    page.get_by_label("Collection name", exact=True).fill("Checked frames")
+    page.locator("#viewDialog").get_by_label("Collection name", exact=True).fill("Checked frames")
     with page.expect_response("**/api/library/collections") as created:
         page.get_by_role("button", name="Create collection", exact=True).click()
     review = created.value.json()
@@ -426,9 +494,297 @@ def test_review_photo_links_retain_the_window_and_reject_nonmembers(live_server,
     page.goto(base + f"{ids[0]}&library_review=expired")
     expect(page.locator("#viewError")).to_contain_text("review is no longer available")
     with page.expect_request("**/api/browse/init?*") as opened:
-        page.goto(base + f"{ids[0]}&library_review={token}")
+        page.goto(base + f"{ids[0]}&library_review={token}", wait_until="commit")
     assert opened.value.headers["x-vireo-review"] == token
     expect(page.locator(f'.grid-card[data-id="{ids[0]}"]')).to_be_visible()
     expect(page.locator(f'.grid-card[data-id="{outside}"]')).to_have_count(0)
     _back(page)
     _assert_targets(page, ids)
+
+
+def test_leaving_during_refresh_keeps_the_checked_targets(live_server, page):
+    ids = _check(_home(live_server, page))
+    held = []
+
+    def delay_refresh(route):
+        body = route.request.post_data_json
+        if not held and body.get("page") and body.get("retain"):
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/library/resolve", delay_refresh)
+    with page.expect_request(lambda r: r.url.endswith("/api/library/resolve") and "retain" in r.post_data_json):
+        page.locator("#refreshView").click()
+    expect(page.locator("#viewResults")).to_have_attribute("aria-busy", "true")
+    _go(page, "Jobs")
+    page.wait_for_url("**/jobs")
+    assert held
+    page.unroute("**/api/library/resolve", delay_refresh)
+    _back(page)
+    for label in ["Export…", "Process…", "Fixed collection…"]:
+        _assert_targets(page, ids, label)
+
+
+def test_editor_reload_uses_this_tabs_filtered_order(live_server, page, tmp_path):
+    from PIL import Image
+
+    db = live_server["db"]
+    with db.transaction():
+        for row in list(db.conn.execute("SELECT id, name FROM folders")):
+            folder = tmp_path / row["name"]
+            folder.mkdir(parents=True, exist_ok=True)
+            db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(folder), row["id"]))
+            for pic in db.conn.execute("SELECT filename FROM photos WHERE folder_id=?", (row["id"],)):
+                Image.new("RGB", (520, 360), (73, 12, 96)).save(folder / pic["filename"])
+    cards = _home(live_server, page)
+    first = cards.first.get_attribute("data-photo")
+
+    def edit(tab, card):
+        card.click(button="right")
+        tab.get_by_role("menuitem", name="Edit photo", exact=True).click()
+        expect(tab.locator("#exportBtn")).to_be_enabled()
+
+    edit(page, cards.first)
+    expect(page.locator("#editorNavPos")).to_have_text("1 / 3")
+    page.wait_for_function("document.querySelector('#editorImg').naturalWidth > 0")
+    second = page.context.new_page()
+    try:
+        second.goto(live_server["url"] + "/library")
+        expect(second.locator(".lv-card")).to_have_count(5)
+        edit(second, second.locator(f'.lv-card[data-photo="{first}"]'))
+        expect(second.locator("#editorNavPos")).to_have_text("3 / 5")
+        expect(page.locator("#editorNavPos")).to_have_text("1 / 3")
+        page.reload()
+        expect(page.locator("#exportBtn")).to_be_enabled()
+        expect(page.locator("#editorNavPos")).to_have_text("1 / 3")
+        expect(page.locator("#prevBtn")).to_be_disabled()
+        page.locator("#nextBtn").click()
+        expect(page.locator("#editorNavPos")).to_have_text("2 / 3")
+        expect(second.locator("#editorNavPos")).to_have_text("3 / 5")
+    finally:
+        second.close()
+
+
+@pytest.mark.parametrize("surface", ["library", "browse"])
+@pytest.mark.parametrize("visual_only", [True, False])
+def test_visual_collection_keeps_search_on_update(live_server, page, surface, visual_only):
+    db = live_server["db"]
+    _home(live_server, page)
+    visual = {"prompt": "flying hawk", "strength": "strict"}
+    rules = [] if visual_only else [{"field": "extension", "op": "is", "value": ".jpg"}]
+    with db.transaction():
+        cid = db.collections.add("Hawk flight", json.dumps(rules), visual_json=json.dumps(visual))
+    if surface == "library":
+        page.locator("#libraryMaintenance summary").click()
+        page.locator("#manageCollections").click()
+        group = page.get_by_role("region", name="Hawk flight")
+        expect(group).to_contain_text("Includes a visual search")
+        group.get_by_role("button", name="Edit rules…").click()
+    else:
+        page.goto(live_server["url"] + "/browse?panel=collections#collectionList")
+        page.locator("#collectionList .tree-item", has_text="Hawk flight").click(button="right")
+        page.get_by_role("menuitem", name="Edit rules", exact=True).click()
+    expect(page.locator("#collectionPrompt")).to_have_value(visual["prompt"])
+    expect(page.locator("#collectionStrength")).to_have_value(visual["strength"])
+    expect(page.locator("#rulePreview")).to_contain_text("Before visual search")
+    with page.expect_response(f"**/api/collections/{cid}") as wrote:
+        page.locator("#collectionSaveBtn").click()
+    assert wrote.value.ok
+    assert "visual" not in wrote.value.request.post_data_json
+    row = db.collections.get(cid)
+    assert json.loads(row["visual_json"]) == visual
+    assert json.loads(row["rules"]) == rules
+    assert urlsplit(page.url).path == "/" + surface
+
+
+def _change_history(page, operation):
+    shortcut = {"undo": "ControlOrMeta+z", "redo": "ControlOrMeta+Shift+z"}[operation]
+    with page.expect_response("**/api/" + operation) as change:
+        page.keyboard.press(shortcut)
+    assert change.value.json()["ok"]
+    page.wait_for_function("!window.vireoHistoryBusy()")
+
+
+def _undo_prediction(page, restored_button):
+    _change_history(page, "undo")
+    expect(restored_button).to_be_visible()
+    expect(restored_button).to_be_enabled()
+    expect(page.locator("#viewDialog [data-decision]")).to_have_count(0)
+
+
+@pytest.mark.parametrize("action", ["accept", "reject"])
+def test_decide_prediction_in_library(live_server, page, action):
+    cards = _home(live_server, page)
+    photo = int(cards.first.get_attribute("data-photo"))
+    cards.first.click(button="right")
+    page.get_by_role("menuitem", name="Species evidence and predictions…").click()
+    row = page.locator("#viewDialog .prediction-row").filter(has_text="Red-tailed Hawk")
+    decide = row.get_by_role("button", name=action.title(), exact=True)
+    with page.expect_response("**/api/predictions/batch-" + action) as saved:
+        decide.click()
+    assert saved.value.ok
+    assert saved.value.json()[action + "ed"] == 1
+    if action == "accept":
+        assert saved.value.request.post_data_json["expected_species"] == "Red-tailed Hawk"
+    expect(row.locator(".prediction-status-tag")).to_have_text(action + "ed")
+    evidence = page.locator("#viewDialog .species-provenance").filter(has_text="Red-tailed Hawk")
+    _undo_prediction(page, decide)
+    expect(evidence).to_have_count(0)
+    _change_history(page, "redo")
+    expect(row.locator(".prediction-status-tag")).to_have_text(action + "ed")
+    if action == "accept":
+        expect(evidence).to_be_visible()
+    page.locator("#closeViewDialog").click()
+    _assert_targets(page, [photo])
+
+
+def test_prediction_group_targets_checked_frames(live_server, page):
+    cards = _home(live_server, page)
+    ids = _check(cards)
+    cards.first.click(button="right")
+    with page.expect_request("**/api/selection/prediction-suggestions") as loaded:
+        page.get_by_role("menuitem", name="Review predictions…").click()
+    assert loaded.value.post_data_json["photo_ids"] == ids
+    row = page.locator("#viewDialog .prediction-row").filter(has_text="Red-tailed Hawk")
+    expect(row.get_by_role("button", name="Show 2 photos")).to_be_visible()
+    accept = row.get_by_role("button", name="Accept on all 2")
+    with page.expect_response("**/api/predictions/batch-accept") as saved:
+        accept.click()
+    assert saved.value.ok
+    body = saved.value.request.post_data_json
+    assert body["photo_ids"] == ids
+    assert body["expected_species"] == "Red-tailed Hawk"
+    expect(page.locator("#viewDialog .prediction-list")).to_contain_text("No pending predictions")
+    _undo_prediction(page, accept)
+    _change_history(page, "redo")
+    expect(page.locator("#viewDialog .prediction-list")).to_contain_text("No pending predictions")
+    page.locator("#closeViewDialog").click()
+    _assert_targets(page, ids)
+
+    # Undo in another dialog must not bring back the closed prediction panel.
+    _action(page, "Fixed collection…")
+    create = page.get_by_role("button", name="Create collection", exact=True)
+    expect(create).to_be_visible()
+    page.locator("#closeViewDialog").focus()
+    _change_history(page, "undo")
+    expect(create).to_be_visible()
+
+
+def test_manage_smart_collection_without_leaving_library(live_server, page):
+    ids = _check(_home(live_server, page))
+    db = live_server["db"]
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#manageCollections").click()
+    page.get_by_role("button", name="New smart collection…").click()
+    page.locator("#collectionModal").get_by_label("Collection name", exact=True).fill("Hawk flight")
+    page.locator('#ruleRows [data-rule-key="value"]').fill("Hawk")
+    page.locator("#collectionVisualEnabled").check()
+    page.locator("#collectionPrompt").fill("landing")
+    page.locator("#collectionStrength").select_option("broad")
+    with page.expect_response(lambda r: r.url.endswith("/api/collections") and r.request.method == "POST") as created:
+        page.locator("#collectionSaveBtn").click()
+    assert created.value.ok
+    cid = created.value.json()["id"]
+    group = page.get_by_role("region", name="Hawk flight", exact=True)
+    expect(group.get_by_text("Includes a visual search")).to_be_visible()
+    expect(group.get_by_text("Location tools")).to_have_count(0)
+    with page.expect_response(f"**/api/collections/{cid}/duplicate") as copied:
+        group.get_by_role("button", name="Duplicate").click()
+    copy_id = copied.value.json()["id"]
+    duplicate = page.get_by_role("region", name="Hawk flight (copy)", exact=True)
+    duplicate.get_by_role("button", name="Edit rules…").click()
+    expect(page.locator("#collectionStrength")).to_have_value("broad")
+    page.locator("#collectionVisualEnabled").uncheck()
+    expect(page.locator("#rulePreview")).to_have_text("Matches: 1 photo")
+    page.locator("#collectionSaveBtn").click()
+    expect(duplicate.get_by_text("Location tools")).to_be_visible()
+    assert db.collections.get(copy_id)["visual_json"] is None
+    duplicate.get_by_role("button", name="Rename…").click()
+    page.locator("#viewDialog").get_by_label("Collection name").fill("Landing")
+    page.get_by_role("button", name="Rename", exact=True).click()
+    renamed = page.get_by_role("region", name="Landing", exact=True)
+    renamed.get_by_role("button", name="Delete…").click()
+    page.get_by_role("button", name="Delete collection", exact=True).click()
+    expect(group).to_be_visible()
+    assert db.collections.get(copy_id) is None
+    assert json.loads(db.collections.get(cid)["visual_json"]) == {"prompt": "landing", "strength": "broad"}
+    page.locator("#closeViewDialog").click()
+    _assert_targets(page, ids)
+
+
+def test_stale_collection_editor_cannot_replace_a_newer_search(live_server, page):
+    db = live_server["db"]
+    with db.transaction():
+        cid = db.collections.add("Flight", "[]", visual_json=json.dumps({"prompt": "hawk"}))
+    _home(live_server, page)
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#manageCollections").click()
+    page.get_by_role("region", name="Flight", exact=True).get_by_role("button", name="Edit rules…").click()
+    page.locator("#collectionPrompt").fill("robin")
+    with db.transaction():
+        db.collections.update(cid, visual_json=json.dumps({"prompt": "kite"}))
+    page.locator("#collectionSaveBtn").click()
+    expect(page.locator("#collectionWarning")).to_contain_text("Collection changed")
+    assert json.loads(db.collections.get(cid)["visual_json"]) == {"prompt": "kite"}
+
+
+def test_disconnected_folder_keeps_checked_frames_until_reconnection(live_server, page, tmp_path):
+    db = live_server["db"]
+    folder_ids = live_server["data"]["folders"]
+    folders = [tmp_path / name for name in ("park", "yard")]
+    with db.transaction():
+        for fid, path in zip(folder_ids, folders, strict=True):
+            path.mkdir()
+            db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(path), fid))
+    cards = _home(live_server, page)
+    ids = _check(cards)
+
+    def check_folder_health(count):
+        result = page.evaluate("window.safeFetch('/api/folders/check-health', {method:'POST'})")
+        assert len(result["missing"]) == count
+        with page.expect_response("**/api/library/resolve"):
+            page.locator("#refreshView").click()
+        expect(page.locator("#coverage")).to_contain_text(f"{3 * count} offline")
+        expect(cards.locator("input:checked")).to_have_count(2)
+
+    detached = folders[0].rename(tmp_path / "disconnected")
+    check_folder_health(1)
+    expect(page.locator(".lv-card[data-offline]")).to_have_count(3)
+    detached.rename(folders[0])
+    check_folder_health(0)
+    _assert_targets(page, ids)
+
+
+def test_folder_local_copy_uses_the_selected_root(live_server, page, tmp_path):
+    source = tmp_path / "park"
+    source.mkdir()
+    original = source / "hawk1.jpg"
+    original.write_bytes(b"original from the selected root")
+    destination = tmp_path / "local"
+    destination.mkdir()
+    db = live_server["db"]
+    with db.transaction():
+        db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(source), live_server["data"]["folders"][0]))
+    ids = _check(_home(live_server, page))
+    folders = page.locator("#viewAxes details:not(.lv-range)", has=page.locator("summary", has_text="Folders"))
+    if folders.get_attribute("open") is None:
+        folders.locator("summary").click()
+    folders.get_by_role("button", name="Manage folder park").click()
+    page.get_by_role("menuitem", name="Work Locally…").click()
+    modal = page.locator("#stageLocalFoldersModal")
+    modal.locator("[data-local-destination-base]").fill(str(destination))
+    expect(modal.locator("[data-local-destination-preview]")).to_contain_text(str(destination / "park"))
+    modal.get_by_role("button", name="Copy Locally", exact=True).click()
+    expect(page.locator("#toastContainer")).to_contain_text("Local folder update complete", timeout=15000)
+    assert (destination / "park" / "hawk1.jpg").read_bytes() == original.read_bytes()
+    expect(folders.get_by_text("Working locally", exact=True)).to_be_visible()
+    folders.get_by_role("button", name="Manage folder park").click()
+    expect(page.get_by_role("menuitem", name="Manage local copy…")).to_be_visible()
+    page.keyboard.press("Escape")
+    with page.expect_response("**/api/library/preview") as preview:
+        _action(page, "Export…")
+    assert preview.value.request.post_data_json["selection"] == ids
+    assert preview.value.json()["blocked"]
+    expect(page.locator("#dialogBody")).to_contain_text("Finish local work")
+    expect(page.locator("#libraryExportEditor")).to_be_hidden()

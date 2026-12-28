@@ -5,7 +5,7 @@ Use an eBird checklist to find photos from a walk and export one JPEG per matche
 ## Find the checklist
 
 1. Open your checklist on eBird. For a [trip report](https://support.ebird.org/en/support/solutions/articles/48001201565-ebird-trip-reports), open each checklist separately. For a shared checklist, accept the share and open your own copy so you can add media.
-2. In Vireo, choose a Library view that includes the walk. Open **Species → Checklist → Compare species with… → eBird**.
+2. In Vireo, choose a Library view that includes the walk. Open **Highlights → Checklist → Compare species with… → eBird**.
 3. Paste the checklist link or its ID, such as `S12345678`. Get a [personal eBird API key](https://ebird.org/api/keygen) and paste it into the key field. Vireo keeps the key only while the comparison form is open.
 4. Choose **Compare checklist**. Check the date, local time and location shown above the results. Change the radius if the walk covered more than the default 3 km from the checklist point.
 

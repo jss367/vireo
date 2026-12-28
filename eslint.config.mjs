@@ -332,6 +332,8 @@ export default [
   ...modulePageConfig('life-export', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('videos', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('process-settings', {pageHooks: [], sharedWrites: []}),
+  ...modulePageConfig('collection-rules', {pageHooks: [], sharedWrites: []}),
+  ...modulePageConfig('species-evidence', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('library-sidebar', {pageHooks: [], sharedWrites: []}),
   ...modulePageConfig('inat-comparison', {pageHooks: [], sharedWrites: []}),
   ...Object.entries(modulePages).flatMap(([page, contract]) => modulePageConfig(page, contract)),
