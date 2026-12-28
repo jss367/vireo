@@ -17,6 +17,7 @@
     "../vireo/static/import/preview-grid.js",
     "../vireo/static/import/preview.js",
     "../vireo/static/import/readiness.js",
+    "../vireo/static/import/parts.js",
     "../vireo/static/import/results.js",
     "../vireo/static/import/selection.js",
     "../vireo/static/import/shared.js",

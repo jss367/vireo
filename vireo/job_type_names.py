@@ -34,6 +34,7 @@ JOB_TYPE_NAMES: dict[str, str] = {
     # Importing and scanning
     "import": "Import photos",
     "import-in-place": "Import photos in place",
+    "import-parts": "Import photos in parts",
     "scan": "Scan folders for photos",
     "new_images_walk": "Check folders for new photos",
     "missing_originals_scan": "Check for missing originals",

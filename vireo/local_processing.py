@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import filecmp
 import math
 import ntpath
@@ -19,6 +20,9 @@ GIB = 1024 ** 3
 DERIVED_OVERHEAD_RATIO = 0.25
 MIN_DERIVED_OVERHEAD_BYTES = 5 * GIB
 RESERVED_FREE_BYTES = 10 * GIB
+# The smallest part an import is split into. Below this, the folder and
+# processing overhead of another part outweighs the photos it imports.
+MIN_PART_BYTES = 2 * GIB
 
 
 def final_destination_name(final_destination: str) -> str:
@@ -443,15 +447,62 @@ def _archive_volume_space(
     return archive_usage.free, archive_usable, archive_required <= archive_usable
 
 
+def directory_bytes(path: str) -> int:
+    """The size of every file under ``path``; 0 when it does not exist."""
+    total = 0
+    for folder, _dirs, names in os.walk(path):
+        for name in names:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(folder, name)).st_size
+    return total
+
+
+def usable_bytes(staging_dir: str) -> int:
+    """Free space an import may fill, after the reserve ``storage_plan`` keeps."""
+    return max(0, shutil.disk_usage(staging_dir).free - RESERVED_FREE_BYTES)
+
+
+def max_source_bytes(usable: int) -> int:
+    """The largest selection whose ``estimate_required_bytes`` fits ``usable``."""
+    fixed_overhead = max(0, usable - MIN_DERIVED_OVERHEAD_BYTES)
+    if math.ceil(fixed_overhead * DERIVED_OVERHEAD_RATIO) <= MIN_DERIVED_OVERHEAD_BYTES:
+        return fixed_overhead
+    return math.floor(usable / (1 + DERIVED_OVERHEAD_RATIO))
+
+
+def estimate_parts(usable: int, source_bytes: int) -> tuple[int, int]:
+    """How an import would split across ``usable`` bytes of free space.
+
+    Returns ``(parts, covered)``: the number of parts and how many source
+    bytes they hold. ``covered`` is less than ``source_bytes`` when the space
+    runs out first. A part's originals leave this computer before the next
+    part starts, but its working copies stay, so each part has less room than
+    the last. An estimate: the import measures the disk again before each part.
+    """
+    parts = covered = 0
+    while covered < source_bytes:
+        remaining = source_bytes - covered
+        size = min(max_source_bytes(usable), remaining)
+        if size < min(MIN_PART_BYTES, remaining):
+            break
+        parts += 1
+        covered += size
+        usable -= math.ceil(size * DERIVED_OVERHEAD_RATIO)
+    return parts, covered
+
+
 def storage_plan(
     staging_dir: str,
     source_bytes: int,
     *,
     archive_parent: str | None = None,
     archive_existing_bytes: int = 0,
+    staged_bytes: int = 0,
     reserved_free_bytes: int | None = None,
 ) -> dict:
     """Return local-storage availability and whether batching is required.
+
+    ``staged_bytes`` is what an earlier attempt left in staging, for a retry to adopt.
 
     ``reserved_free_bytes`` defaults to the module-level constant, looked up
     at call time so monkeypatching it in tests actually takes effect.
@@ -487,7 +538,7 @@ def storage_plan(
     same_device = _same_device(staging_dir, archive_parent)
 
     usage = shutil.disk_usage(staging_dir)
-    required = estimate_required_bytes(source_bytes)
+    required = estimate_required_bytes(source_bytes) - max(0, min(staged_bytes, source_bytes))
     if same_device:
         # Both staging copy and destination copy land on this volume; the
         # destination copy is taken from staging before the staging files

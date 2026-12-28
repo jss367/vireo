@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from app_paths import media_root
 from local_processing import storage_plan
+from services.import_parts import parts_estimate
 from services.import_photos import _ImportPhotosRequest
 from services.imports import ImportFailure
 
@@ -37,6 +38,8 @@ def photo_storage_budget(staging: str, source_bytes: int, remote_free: int | Non
         "reserved_free_bytes": reserve,
         "staging": _capacity(plan["required_bytes"], plan["free_bytes"], reserve),
         "archive": _capacity(source_bytes, remote_free, reserve),
+        # None when the photos fit on this computer at once.
+        "parts": parts_estimate(staging, source_bytes),
     }
 
 

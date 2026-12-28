@@ -671,6 +671,47 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
         result = self._run_import(card, _Runner(cancel_after=cancel_after))
         event(f"interrupted import: cancelled={bool(result.get('cancelled'))}")
 
+    @precondition(lambda self: self._loaded_cards())
+    @rule(data=st.data(), room=st.integers(1, 3), run_parts=st.integers(1, 6))
+    def import_card_in_parts(self, data, room, run_parts):
+        """An import too big for this computer: each part is copied to local
+        staging and archived before the next. ``run_parts`` stops some early."""
+        from pathlib import Path
+
+        import move
+        from import_job import ImportParams, run_import_job
+        from import_job.part_plan import ImportPart, build_units, next_part
+
+        card = data.draw(st.sampled_from(self._loaded_cards()), label="card")
+        paths = [Path(self.cards[card], name) for name in self._card_images(card)]
+        card_hashes = {_sha256(path) for path in paths}
+        times = {path: datetime.fromtimestamp(path.stat().st_mtime) for path in paths}
+        units = build_units(dict.fromkeys(paths, 1), times, "%Y/%Y-%m-%d")
+        for number in range(1, run_parts + 1):
+            count = next_part(units, max([room, *(unit.size for unit in units[:1])]))
+            chosen = {path for unit in units[:count] for path in unit.paths}
+            staged = os.path.join(self.root, "staging", f"import-{self.next_job}", os.path.basename(self.library))
+            result = run_import_job(self._job(), _Runner(), self.db_path, self.ws_id, ImportParams(
+                sources=[self.cards[card]], destination=staged, include_paths=chosen,
+                previewed_count=len(paths), checked_count=len(chosen), part=ImportPart(number, len(paths))))
+            self.db.conn.commit()
+            if os.path.isdir(staged) and any(row["folder_path"].startswith(staged) for row in self._catalog_rows()):
+                folder = workspace_folders.add_folder(self.db, staged, link_to_workspace=False)
+                before_disk, before_rows = self._disk_snapshot(), self._catalog_rows()
+                moved = move.move_folder(self.db, folder, self.root, merge=True, allow_tracked_merge=True)
+                self._record_verified_consolidations(staged, self.library, before_disk, before_rows, moved)
+                if moved.get("errors"):
+                    event(f"part archive error: {_error_kind(moved['errors'][0])}")
+                    return
+            if not result.get("ok"):
+                return
+            del units[:count]
+            if not units:
+                event(f"import in {number} parts finished")
+                self._check_finished_import(result, card, card_hashes)
+                return
+        event("import in parts stopped early")
+
     def _merged_into_raw(self, old_id, new_id, path):
         """A JPEG photo pairing folded into its RAW: its row is gone by design."""
         self.allowed_catalog_deletions.add(old_id)

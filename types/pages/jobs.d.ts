@@ -41,6 +41,7 @@ interface JobsConfig {
 interface JobsDestination { path?: string; relative_path?: string; photo_count?: number; moved?: number; already_in_place?: number; planned?: number }
 interface JobsComparison {login: string; name: string; id: number}
 interface JobsResult {
+  photos_remaining?: number;
   submitted?: {photo_id:number;observation_id:number;partial:boolean}[];
   response_status?:number;
   photo_id?: number; publication_token?: string; comparison?: JobsComparison;

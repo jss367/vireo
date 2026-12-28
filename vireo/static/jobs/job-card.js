@@ -7,6 +7,7 @@ import {
   canRestartInPlace, hasActiveRetryFor, importResumeHint, importResumeTakeover, importRetryBody,
   importTakeoverNote, inPlaceRestartJobId, isResumableImport,
 } from './import-retry.js';
+import { renderPartsRecovery } from './import-parts.js';
 import { findJob, followUpText, isSystemJob, repeatText } from './lineage.js';
 import { renderOutcome } from './outcome.js';
 import { renderMoveRoute } from './move-route.js';
@@ -221,6 +222,7 @@ function jobElapsed(job, isLive) {
   html += renderSourceCleanup(job);
 
   html += renderImportRecovery(job, isLive);
+  html += renderPartsRecovery(job);
 
   // Pause reason banner: when classify (or any pipeline stage) parks the
   // job on an outage it can't recover from on its own — a dropped share,

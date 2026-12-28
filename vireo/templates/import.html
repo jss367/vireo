@@ -457,7 +457,7 @@ body {
       <p id="importClassifierWarning" class="dependency-status bad" role="status" hidden>Species identification requires a classifier. Download and select one in <a href="/settings?category=identification#manage-models" target="_blank" rel="noopener">Settings</a> to run this process after import.</p>
       <div id="localProcessingRow" style="display:none; margin-top:10px;">
         <label><input type="checkbox" id="chkLocalProcessing" checked data-import-on="change:updateAfterMoveUI"> Process locally before sending to NAS</label>
-        <div class="hint">Vireo manages temporary storage on this computer and removes the local originals after the NAS transfer is verified. If the transfer fails, the local copies stay available for recovery.</div>
+        <div class="hint">Vireo manages temporary storage on this computer and removes the local originals after the NAS transfer is verified. If the transfer fails, the local copies stay available for recovery. If the photos do not all fit on this computer, Vireo imports them in parts and sends each part to the NAS before it starts the next.</div>
         <div id="deferNasTransferRow" style="margin-top:10px;">
           <div id="importSpaceRow">
             <button class="btn" type="button" id="checkImportSpace" data-import-on="click:checkImportSpace">Check storage space</button>
@@ -540,6 +540,16 @@ body {
       <div id="sidecarFailureNotice" class="warn" style="display:none;">
         <div id="sidecarFailureNoticeText"></div>
         <ul class="unsafe-list" id="sidecarFailures"></ul>
+      </div>
+      <!-- Filled by renderPartsResult() for an import that ran in parts. -->
+      <div id="importPartsResult" class="hint" style="margin-top:8px;" hidden>
+        <ul class="unsafe-list" id="importPartsErrors" hidden></ul>
+        <ul id="importPartsList" hidden></ul>
+        <div class="row" id="continuePartsRow" style="display:none;margin-top:10px;">
+          <button class="btn btn-primary" type="button" id="btnContinueParts"
+                  data-import-on="click:continuePartsImport">Import the remaining photos</button>
+          <span class="hint" id="continuePartsHint" role="status"></span>
+        </div>
       </div>
       <div class="row" id="retryImportRow" style="display:none;margin-top:10px;">
         <button class="btn btn-primary" type="button" id="btnRetryImport"

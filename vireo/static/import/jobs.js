@@ -12,6 +12,7 @@ import {
 } from './form.js';
 import { importLocationChoices } from './locations.js';
 import { newImagesImportBody } from './new-images.js';
+import { agreeToParts, partsStorageNote } from './parts.js';
 import { renderResult } from './results.js';
 import { importCheckedCount, importGridCards, importSelectableCardPaths } from './selection.js';
 import { formatBytes, jobLink, canRetryImportDirectToNas, directNasImportRetryBody, phaseEstimate, preferredScrollBehavior } from './shared.js';
@@ -155,7 +156,8 @@ export async function checkImportSpace() {
     output.textContent = 'Last check for ' + plan.file_count + ' photos before duplicate checks (videos excluded). '
       + formatBytes(plan.source_bytes) + ' originals, ' + formatBytes(plan.derived_bytes) + ' temporary files. '
       + capacitySummary('This computer', plan.staging) + '. ' + capacitySummary('NAS', plan.archive)
-      + '. Each check leaves ' + formatBytes(plan.reserved_free_bytes) + ' in reserve.';
+      + '. Each check leaves ' + formatBytes(plan.reserved_free_bytes) + ' in reserve.'
+      + partsStorageNote(plan.parts);
   } catch (error) {
     output.textContent = error instanceof Error ? error.message : 'Could not check space.';
   } finally {
@@ -207,6 +209,8 @@ async function launchImport(body, copyMode) {
   body.after_process_move = afterMoveRequest();
   body.local_processing = localProcessingRequest();
   body.defer_nas_transfer = deferNasTransferRequest();
+  // Photos that do not fit on this computer are imported in parts.
+  if (body.local_processing) body.split_to_fit = true;
   state.importStartPending = true;
   updateStartGate();
   const started = Date.now();
@@ -220,7 +224,9 @@ async function launchImport(body, copyMode) {
       body: JSON.stringify(body),
     });
     refused = !resp.ok && resp.status < 500 && resp.status !== 408;
-    /** @type {{job_id: string; error?: string}} */ const data = await resp.json();
+    /** @type {{job_id: string; error?: string; split_needs_transfer?: boolean; parts?: ImportParts}} */
+    const data = await resp.json();
+    if (data.split_needs_transfer && data.parts && await agreeToParts(data.parts)) return launchImport(body, copyMode);
     if (!resp.ok) throw new Error(data.error || 'import failed to start');
     if (!data?.job_id) throw new Error('Missing job id.');
     state.activeJobId = data.job_id;

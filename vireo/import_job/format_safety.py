@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from import_dedup import compute_file_hash
@@ -13,8 +14,6 @@ from ingest import _allowed_source_extensions, discover_source_files
 from sidecar_identity import is_sidecar_name, photo_sidecars
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from import_job.dest_fs import DestFS
     from import_job.destination import _DestContext
     from import_job.import_types import StopCheck
@@ -123,6 +122,40 @@ def _sidecar_archived(state: _ImportRunState, fs: DestFS, path: Path, stop: Stop
     return False
 
 
+def _archive_unchanged(state: _ImportRunState, fs: DestFS, stop: StopCheck) -> bool:
+    """Recheck every verified archive file; False when the user stopped the run."""
+    fs.begin_batch()
+    for path, expected in state.verified_versions.items():
+        if stop():
+            state.cancelled = True
+            return False
+        if expected is None or _version(fs, path) != expected or _content_changed(state, fs, path, stop):
+            state.unsafe_files.append({"path": path, "reason": "Archive file changed or disappeared after verification"})
+    return True
+
+
+def _check_part(state: _ImportRunState, plan: _ImportPlan, fs: DestFS, stop: StopCheck) -> None:
+    """Check one part of a split import: its files and the sidecars beside them.
+
+    The rest of the card belongs to other parts. The import that started this
+    part compares the whole card, including sidecars no photo owns, once every
+    part is done.
+    """
+    if not _archive_unchanged(state, fs, stop):
+        return
+    for file in plan.files:
+        if stop():
+            state.cancelled = True
+            return
+        for sidecar in photo_sidecars(str(file)):
+            if not _sidecar_archived(state, fs, Path(sidecar), stop):
+                state.unsafe_files.append({"path": sidecar, "reason": "No verified archive copy of this XMP sidecar"})
+    state.part_archived = (
+        not state.unsafe_files and not state.dup_link_failed
+        and state.copied + state.skipped_duplicate == len(plan.files)
+    )
+
+
 def check_format_safety(
     state: _ImportRunState, params: ImportParams, plan: _ImportPlan, fs: DestFS, stop: StopCheck,
 ) -> None:
@@ -130,16 +163,15 @@ def check_format_safety(
     from import_job.result import _import_partial_scope
 
     if (state.cancelled or state.failed or state.discovery_errors or state.unverified_duplicate
-            or plan.deselected or plan.vanished_paths or _import_partial_scope(params)):
+            or plan.vanished_paths):
         return
-
-    fs.begin_batch()
-    for path, expected in state.verified_versions.items():
-        if stop():
-            state.cancelled = True
-            return
-        if expected is None or _version(fs, path) != expected or _content_changed(state, fs, path, stop):
-            state.unsafe_files.append({"path": path, "reason": "Archive file changed or disappeared after verification"})
+    if params.part is not None:
+        _check_part(state, plan, fs, stop)
+        return
+    if plan.deselected or _import_partial_scope(params):
+        return
+    if not _archive_unchanged(state, fs, stop):
+        return
 
     files = []
     extensions = [*_allowed_source_extensions(params.file_types), ".xmp"]

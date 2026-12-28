@@ -219,8 +219,10 @@ def _process_pipeline_params(collection_id: int, expanded: JsonDict) -> Pipeline
         # too so a chained/by-id run matches running the same toggles on
         # the page, instead of silently deferring to the library's
         # eye_detect_enabled default and skipping eye detection.
+        # ``eye_scoring`` keeps the scoring on for a run that only regroups
+        # photos whose eyes an earlier run already found.
         eye_detect_override=(
-            None if expanded["skip_eye_keypoints"] else True
+            True if expanded.get("eye_scoring", not expanded["skip_eye_keypoints"]) else None
         ),
     )
 

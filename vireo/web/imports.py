@@ -1071,14 +1071,23 @@ def create_imports_blueprint(
 
     @blueprint.post("/api/jobs/import-photos")
     def api_job_import_photos() -> ResponseReturnValue:
+        from services.import_parts import enqueue_import
+
         body = request.get_json(silent=True) or {}
-        result = imports.import_photos(get_db(), body)
+        result = enqueue_import(imports, get_db(), body)
         if not isinstance(result, ImportFailure) and not body.get("parent_import_job_id"):
             try:
                 _remember_import_destination(body)
             except OSError:
                 log.warning("Could not remember the accepted import destination", exc_info=True)
         return import_response(result)
+
+    @blueprint.post("/api/jobs/import-parts/<job_id>/continue")
+    def api_job_import_parts_continue(job_id: str) -> ResponseReturnValue:
+        """Import the photos a stopped split import never started on."""
+        from services.import_parts import continue_import
+
+        return import_response(continue_import(imports, get_db(), job_id))
 
     @blueprint.get("/api/import/<job_id>/recovery-options")
     def api_import_recovery_options(job_id: str) -> ResponseReturnValue:

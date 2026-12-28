@@ -40,6 +40,7 @@ eligibility, refreshes when the tab regains focus, and is checked again on click
 | `selection.js` | Individual, range, folder, and select-all file selection |
 | `jobs.js` | Import submission, progress, completion, and failed-file retries |
 | `results.js` | Result presentation and the card-cleanup handoff |
+| `parts.js` | An import that does not fit on this computer: the question before it runs in parts, each part's outcome, and importing the photos left |
 | `new-images.js` | Captured new-image lists and their import deep links |
 | `locations.js` | GPS location suggestions and the choices sent as `location_choices` |
 | `clock-check.js` | The camera-clock warning from the duplicate-check stream's `clock_problems` frame |
@@ -177,6 +178,11 @@ Keep the lifecycle boundaries intact when changing this code:
   sends that Google place only while the box still holds its name. The
   server splits such spots into outings and offers only places whose pin
   reaches every photo, so a pick, like any choice, covers the whole group.
+- An import with local processing sends `split_to_fit`, so the server divides
+  one that does not fit. Splitting frees space only by sending photos to the
+  NAS. When “Keep photos local” is on, the server refuses with
+  `split_needs_transfer`, and `launchImport()` turns the box off only after the
+  user agrees in `agreeToParts()`.
 - `loading.js` binds invalidation and selection handlers before its first
   await. Remote targets and metadata readiness start independently; slow
   readiness must not block the rest of the form or snapshot deep links.

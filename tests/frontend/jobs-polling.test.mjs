@@ -292,7 +292,7 @@ test('Jobs startup leaves hidden tabs idle and slows polling after live jobs fin
     state, document, window, Date: {now: () => now}, URLSearchParams, applyJobSearch() {},
     HTMLButtonElement: class {}, HTMLSelectElement: class {}, HTMLInputElement: class {},
     registerPageHooks() {}, jobsElement: () => ({addEventListener() {}}), bindJobListClicks() {}, bindSourceCleanupConfirm() {},
-    bindDetailPaneActions() {}, retryJobsPolling() {}, applyFilters() {}, applyOriginFilter() {},
+    bindDetailPaneActions() {}, bindPartsRecovery() {}, retryJobsPolling() {}, applyFilters() {}, applyOriginFilter() {},
     fetchJobs: () => calls.push('active'), fetchHistory: () => calls.push('history'),
     resolvePendingLinkedJob() {}, isLiveStatus: status => status === 'running',
   });

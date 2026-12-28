@@ -2063,7 +2063,9 @@ class ImportService:
             details={"code": "exiftool_required", "exiftool": status},
         )
 
-    def _create_import_collection(self, thread_db: Database, photo_ids: list[int], *, library: bool = False) -> tuple[int, str]:
+    def _create_import_collection(
+        self, thread_db: Database, photo_ids: list[int], *, library: bool = False, label: str = "",
+    ) -> tuple[int, str]:
         """Create the static collection that records one completed import.
 
         Collection creation belongs to the import itself, not to optional
@@ -2071,7 +2073,7 @@ class ImportService:
         runs remain discoverable in Browse while processed imports can reuse
         the exact same scope for their chained pipeline job.
         """
-        collection_name = "Import " + datetime.now().strftime("%Y-%m-%d %H:%M")
+        collection_name = "Import " + datetime.now().strftime("%Y-%m-%d %H:%M") + label
         with thread_db.transaction():
             collection_id = thread_db.collections.add_import(collection_name, photo_ids)
             thread_db.library.retain_photos(photo_ids)
@@ -2082,7 +2084,7 @@ class ImportService:
 
     def _record_import_collection(
         self, result: JsonDict, workspace_id: int, chain_photo_ids: Iterable[int] | None = None,
-        *, library: bool = False,
+        *, library: bool = False, label: str = "",
     ) -> tuple[Database | None, int | None]:
         """Attach a collection to a complete, successful import result.
 
@@ -2117,7 +2119,7 @@ class ImportService:
             thread_db = Database(self.db_path)
             thread_db.verify_catalog_key(workspace_id)
             collection_id, collection_name = self._create_import_collection(
-                thread_db, collection_ids, library=library,
+                thread_db, collection_ids, library=library, label=label,
             )
             result["collection_id"] = collection_id
             result["collection_name"] = collection_name

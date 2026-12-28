@@ -16,6 +16,7 @@ import { initImportPage } from './loading.js';
 import { onHideDuplicatesToggle } from './preview-grid.js';
 import { clearScheduledImportPreview, previewImport } from './preview.js';
 import { cancelImportLocations } from './locations.js';
+import { continuePartsImport } from './parts.js';
 import { state } from './state.js';
 import { installImportExiftool, startMetadataRepair } from './readiness.js';
 import { openCardCleanupPage } from './results.js';
@@ -55,6 +56,7 @@ const IMPORT_HANDLERS = {
   // data-import-retry="direct" retries the failed files straight to the NAS.
   retryFailedImport: (_event, el) => (el.dataset.importRetry === 'direct' ? retryFailedImport(true) : retryFailedImport()),
   checkImportSpace: () => checkImportSpace(),
+  continuePartsImport: () => continuePartsImport(),
   startImport: () => startImport(),
 };
 
