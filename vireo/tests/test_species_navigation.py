@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from highlights_payload import _within_species_groups
 from repositories.species_navigation import required_species_groups
 from services import photo_ingest, workspace_folders
 from services.species_choices import PhotoScope
@@ -243,9 +244,10 @@ def test_a_view_of_birds_does_not_list_the_horse_beside_the_bird(app_and_db):
     app, db = app_and_db
     db.conn.executemany(
         "INSERT INTO taxa (id, inat_id, name, common_name, rank, parent_id) VALUES (?,?,?,?,?,?)",
-        [(901, 3, "Aves", "Birds", "class", None),
+        [(900, 1, "Animalia", "Animals", "kingdom", None),
+         (901, 3, "Aves", "Birds", "class", 900),
          (902, 9083, "Cardinalis cardinalis", "Northern Cardinal", "species", 901),
-         (903, 40151, "Mammalia", "Mammals", "class", None),
+         (903, 40151, "Mammalia", "Mammals", "class", 900),
          (904, 43327, "Equus caballus", "Domestic Horse", "species", 903)],
     )
     db.conn.execute("UPDATE keywords SET is_species = 1, taxon_id = 902 WHERE name = 'Cardinal'")
@@ -273,3 +275,8 @@ def test_a_view_of_birds_does_not_list_the_horse_beside_the_bird(app_and_db):
     assert species({**IN_BIRDS, "value": ["inat:40151"]}) == ({"Domestic horse", "Mystery bird"}, 1)
     # Birds and mammals together ask for the photo holding one of each.
     assert species(IN_BIRDS, {**IN_BIRDS, "value": ["inat:40151"]})[1] == 2
+    # Nested groups keep the narrower one, even when no bird is left to show.
+    animals = {**IN_BIRDS, "value": ["inat:1"]}
+    assert species(IN_BIRDS, animals)[0] == {"Cardinal", "Mystery bird"}
+    horse = {"species": "Domestic horse", "photos": [], "taxon_id": 904}
+    assert _within_species_groups(db, [horse], [IN_BIRDS, animals]) == []

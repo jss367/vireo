@@ -1753,12 +1753,11 @@ def _within_species_groups(db, buckets, rules):
     if not groups:
         return buckets
     members = [db.species_curation.get_taxa_in_groups(group) for group in groups]
+    # Two groups with no species in common ask for photos holding both. Which
+    # it is depends on the groups alone, never on the rows left after filters.
+    allowed = set.intersection(*members) or set.union(*members)
     taxa = _bucket_taxon_ids(db, buckets)
-    inside = [b for b, tid in zip(buckets, taxa, strict=True) if tid is None or all(tid in m for m in members)]
-    if any(tid is not None and all(tid in m for m in members) for tid in taxa):
-        return inside
-    # Two groups with no species in common ask for photos holding both.
-    return [b for b, tid in zip(buckets, taxa, strict=True) if tid is None or any(tid in m for m in members)]
+    return [b for b, tid in zip(buckets, taxa, strict=True) if tid is None or tid in allowed]
 
 
 def ranked_highlights(db, query, *, include_score_parts=True):
