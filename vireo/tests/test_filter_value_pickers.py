@@ -54,6 +54,47 @@ def test_keyword_choices_match_any_and_exclude_all(db, tmp_path, field):
     assert set(db.collections.query_photo_ids(nested)) == {a, c}
 
 
+@pytest.mark.parametrize("field", ["keyword", "species"])
+def test_name_lists_match_the_same_photos_as_single_names(db, tmp_path, field):
+    """Including the case folding, the taxon's root spelling and leaves without a root."""
+    folder = workspace_folders.add_folder(db, str(tmp_path / "photos"))
+    photos = {name: _photo(db, folder, f"{name}.jpg") for name in ("hawk", "leaf", "rootless", "none")}
+    with db.transaction():
+        for taxon, name in ((9001, "Auriparus flaviceps"), (9002, "Corvus corax")):
+            db.conn.execute("INSERT INTO taxa (id, name, rank) VALUES (?, ?, 'species')", (taxon, name))
+        parent = db.keywords.add("Desert birds")
+        hawk = db.keywords.add("Hawk", is_species=True)
+        verdin = db.keywords.add("Verdin", is_species=True)
+        leaf = db.keywords.add("Desert Verdin", parent_id=parent, is_species=True)
+        raven = db.keywords.add("Desert Raven", parent_id=parent, is_species=True)
+        for taxon, ids in ((9001, (verdin, leaf)), (9002, (raven,))):
+            for kid in ids:
+                db.conn.execute("UPDATE keywords SET taxon_id=? WHERE id=?", (taxon, kid))
+        for name, kid in (("hawk", hawk), ("leaf", leaf), ("rootless", raven)):
+            keyword_tagging.tag_photo(db, photos[name], kid)
+
+    def ids(op, value):
+        return set(db.collections.query_photo_ids([{"field": field, "op": op, "value": value}]))
+
+    everything = set(photos.values())
+    for names in (["HAWK"], ["Verdin"], ["Desert Verdin"], ["desert raven", "Hawk"], ["Absent", None], ["Verdin", "Hawk"]):
+        each = set().union(*(ids("is", name) for name in names))
+        assert ids("in", names) == each, names
+        assert ids("not_in", names) == everything - each, names
+    assert ids("in", ["Verdin"] if field == "species" else ["Desert Verdin"]) == {photos["leaf"]}
+    assert ids("in", ["Desert Raven"]) == {photos["rootless"]}
+
+
+@pytest.mark.parametrize("field", ["keyword", "species"])
+@pytest.mark.parametrize("op", ["in", "not_in"])
+def test_long_name_list_does_not_grow_the_query(db, field, op):
+    """A subquery per name took hours on a large library once a list held hundreds."""
+    def compiled(count):
+        rule = {"field": field, "op": op, "value": [f"Bird {i}" for i in range(count)]}
+        return db.library.relation([rule]).sql
+    assert compiled(2000) == compiled(2)
+
+
 def test_model_choices_respect_workspace_and_visible_predictions(db, tmp_path):
     folder = workspace_folders.add_folder(db, str(tmp_path / "photos"))
     a = _photo(db, folder, "a.jpg")
