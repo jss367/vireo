@@ -6,6 +6,7 @@ without touching the other, and Relabel from a bucket replaces only that
 bucket's species.
 """
 
+import pytest
 from highlights_payload import photo_highlight_entries
 from services import keyword_tagging
 from services.edit_history import redo_last_undo, undo_last_edit
@@ -726,7 +727,8 @@ def test_single_species_still_warns_when_the_unclassified_bird_supplied_the_scor
     assert regions == expected
 
 
-def test_supported_measurement_leads_unsupported_scores_but_picks_and_choices_win(app_and_db):
+@pytest.mark.parametrize("scored", [True, False])
+def test_supported_measurement_leads_unsupported_scores_but_picks_and_choices_win(app_and_db, scored):
     app, db = app_and_db
     fid = _folder(db)
     ids = []
@@ -743,6 +745,9 @@ def test_supported_measurement_leads_unsupported_scores_but_picks_and_choices_wi
                VALUES (?, 'sam', ?, 0, 'MDV6', 0.1, 0.1, 0.3, 0.3, 10)""", (pid, name),
         )
         ids.append((pid, det))
+        if not scored:  # Measured, with the quality score still to be written.
+            db.conn.execute("UPDATE photos SET quality_score=NULL, subject_tenengrad=? WHERE id=?",
+                            (quality * 1000, pid))
     db.commit()
     (leaf, _), (bare, region), (bird, _) = ids
     client = app.test_client()
