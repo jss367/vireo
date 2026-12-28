@@ -170,6 +170,7 @@
     },
     "v0.91.1": {
       "alpha": 1798332942,
+      "approval_required": true,
       "beta": 1798451801,
       "manifest": {
         "notes": "https://github.com/jss367/vireo/releases/tag/v0.91.1",
